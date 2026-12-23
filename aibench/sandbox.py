@@ -7,6 +7,7 @@ from pathlib import Path
 from .manifest import CaseError
 
 TIMEOUT = 60
+NOW = 1798000000
 
 
 def run(command, cwd, inputs, requires=(), path=(), stdin=""):
@@ -27,6 +28,7 @@ def run(command, cwd, inputs, requires=(), path=(), stdin=""):
             "TZ": "UTC",
             "TERM": "dumb",
             "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_TEST_DATE_NOW": str(NOW),
             "DO_NOT_TRACK": "1",
             **{f"INPUT_{k.upper()}": str(v) for k, v in inputs.items()},
         }

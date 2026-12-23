@@ -33,8 +33,8 @@ def load(path):
     for name, spec in case.get("inputs", {}).items():
         if spec["kind"] == "git":
             need(re.fullmatch(r"[0-9a-f]{40}", spec["commit"]), f"{name}: pin a full commit, not a branch or a tag")
-        elif spec["kind"] == "archive":
-            need(re.fullmatch(r"[0-9a-f]{64}", spec["sha256"]), f"{name}: archive needs a sha256")
+        elif spec["kind"] in ("archive", "file"):
+            need(re.fullmatch(r"[0-9a-f]{64}", spec["sha256"]), f"{name}: a download needs a sha256")
         else:
             raise CaseError(f"{name}: unknown input kind {spec['kind']}")
     case["dir"] = path

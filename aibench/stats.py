@@ -47,7 +47,7 @@ def paired(pairs, better="lower"):
         "ci95_pct": [change(low), change(high)],
         "better": wins, "worse": losses, "equal": n - wins - losses,
         "sign_test_p": round(p, 4),
-        "verdict": "improves" if helped and p < 0.05 else "worsens" if hurt and p < 0.05 else "not proven",
+        "verdict": "no change" if wins == losses == 0 else "improves" if helped and p < 0.05 else "worsens" if hurt and p < 0.05 else "not proven",
     }
     return out
 

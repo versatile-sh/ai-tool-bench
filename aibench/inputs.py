@@ -1,5 +1,7 @@
 """Fetch pinned public inputs into .cache/."""
+import fcntl
 import hashlib
+import io
 import shutil
 import subprocess
 import tarfile
@@ -16,7 +18,14 @@ def _git(dest, *args):
 
 
 def fetch(name, spec):
-    """Return the local folder of one input, downloading it once."""
+    """Return the local folder of one input, downloading it once even when cases run in parallel."""
+    CACHE.mkdir(parents=True, exist_ok=True)
+    with open(CACHE / f"{name}.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        return _fetch(name, spec)
+
+
+def _fetch(name, spec):
     key = spec.get("commit") or spec["sha256"]
     dest = CACHE / f"{name}-{key[:12]}-{spec.get('depth', 1)}"
     if dest.exists():
@@ -35,10 +44,13 @@ def fetch(name, spec):
         got = hashlib.sha256(blob).hexdigest()
         if got != spec["sha256"]:
             raise CaseError(f"{name}: sha256 is {got}, the case pins {spec['sha256']}")
-        archive = tmp / "archive.tar.gz"
-        archive.write_bytes(blob)
-        with tarfile.open(archive) as tar:
-            tar.extractall(tmp, filter="data")
+        if spec["kind"] == "file":
+            target = tmp / name
+            target.write_bytes(blob)
+            target.chmod(0o755)
+        else:
+            with tarfile.open(fileobj=io.BytesIO(blob)) as tar:
+                tar.extractall(tmp, filter="data")
     tmp.rename(dest)
     return dest
 

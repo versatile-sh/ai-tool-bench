@@ -10,6 +10,7 @@ from .metrics import measure
 from .sandbox import run_stable
 
 REPEATS = 3
+MAX_CHARS = 30_000
 
 
 def _context(case, inputs):
@@ -35,6 +36,10 @@ def _command_samples(case, inputs):
             if item.get("sort_lines"):
                 text = "\n".join(sorted(text.splitlines()))
             texts[arm["name"]], exits[arm["name"]] = [text], code
+        base = next(a["name"] for a in case["arms"] if a["role"] == "baseline")
+        need(len(texts[base][0]) <= MAX_CHARS, f"{item['id']}: baseline is over {MAX_CHARS} characters")
+        for arm, code in exits.items():
+            need(code == 0 or exits[base] != 0, f"{item['id']}: '{arm}' failed (exit {code}): {texts[arm][0][:200]}")
         yield item["id"], texts, exits, item.get("facts")
 
 
@@ -80,7 +85,7 @@ def _published(case, inputs):
             row["metrics"][spec["name"]] = {}
             for arm in case["arms"]:
                 try:
-                    value = float(m[f"{spec['name']}__{arm['name']}"])
+                    value = float(m[f"{spec['name']}__{arm['name']}".replace("-", "_")])
                 except (TypeError, ValueError):
                     value = None
                 row["metrics"][spec["name"]][arm["name"]] = value
@@ -99,10 +104,7 @@ def _overhead(case, inputs):
     return out
 
 
-def _economics(case, comparisons, overhead):
-    spec = case.get("economics")
-    if not spec:
-        return None
+def _economics(spec, comparisons, overhead):
     row = next(c for c in comparisons if c["arm"] == spec["arm"] and c["against"] == spec["against"])["metrics"]["tokens"]
     kw = {
         "saved": (row["reference_total"] - row["candidate_total"]) / row["n"],
@@ -111,6 +113,7 @@ def _economics(case, comparisons, overhead):
         "turn_overhead": sum(o["tokens"] for o in overhead if o["per"] == "turn"),
     }
     return {
+        "arm": spec["arm"], "against": spec["against"],
         "saved_tokens_per_item": round(kw["saved"], 1), "side": kw["side"], "price": kw["price"],
         "session_overhead_tokens": kw["session_overhead"], "turn_overhead_tokens": kw["turn_overhead"],
         "break_even_turns": stats.break_even(**kw),
@@ -152,7 +155,7 @@ def run_case(case):
     return {
         **{k: case[k] for k in keep}, "evidence": case["source"]["evidence"],
         "inputs": case.get("inputs", {}), "comparisons": comparisons,
-        "overhead": overhead, "economics": _economics(case, comparisons, overhead),
+        "overhead": overhead, "economics": [_economics(e, comparisons, overhead) for e in case.get("economics", [])],
         "claims": _claims(case, comparisons), "items": rows,
     }
 
