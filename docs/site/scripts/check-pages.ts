@@ -121,10 +121,10 @@ async function visit(page: string): Promise<void> {
     if (href && !/^(mailto|data):/.test(href)) follow(href, page)
 }
 
-/** In this process one page is drawn after the other, and the time that a page may take runs while it waits. */
-const AT_ONCE = handle ? 1 : 32
+/** A server draws one page after the other, and the time that a page may take runs while it waits. */
+const AT_ONCE = handle ? 1 : 4
 
-/** One round per step away from the start, a few dozen addresses of another server at a time. */
+/** One round per step away from the start, a few addresses of another server at a time. */
 async function crawl(seen = 0): Promise<void> {
   const next = [...from.keys()].slice(seen, seen + AT_ONCE)
   if (next.length === 0) return
