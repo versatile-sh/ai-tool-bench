@@ -1,0 +1,1 @@
+sed -i -E "s/testFail\((\"([^\"\\\\]|\\\\.)*\"|'([^'\\\\]|\\\\.)*'|\`[^\`]*\`), (\"([^\"\\\\]|\\\\.)*\")/testFail(\4, \1/; s/testFail = function\(code, message, /testFail = function(message, code, /" test/*.js

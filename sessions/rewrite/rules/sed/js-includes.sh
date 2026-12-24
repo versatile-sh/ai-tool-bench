@@ -1,0 +1,1 @@
+grep -rlE --include='*.ts' --include='*.mjs' 'indexOf\(.*\) (>=|<|===) ' src support | xargs sed -i -E "s/([][A-Za-z_.', ]*[]A-Za-z_])\.indexOf\((([^()]|\([^()]*\))*)\) >= 0/\1.includes(\2)/g; s/([A-Za-z_.]+)\.indexOf\((([^()]|\([^()]*\))*)\) (< 0|=== -1)/!\1.includes(\2)/g; s/(\[[^]]*\])\.indexOf\((([^()]|\([^()]*\))*)\) (< 0|=== -1)/!\1.includes(\2)/g"

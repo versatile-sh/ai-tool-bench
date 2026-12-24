@@ -1,0 +1,222 @@
+# Does codemod help an agent that has to change the same thing in many places? Written on 2026-12-24, before the first
+# session. rewrite/README.md holds the question, the rule for "proven" and the fixed extension.
+
+adapter = "claude-code"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+agent_inputs = ["claude", "go"]
+agent_version = "claude --version"
+agent_release = "2.1.357"
+agent = '''
+claude -p "$PROMPT" --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch"
+'''
+tasks = "rewrite/tasks"
+lib = "rewrite/lib"
+check = "sh /inputs/lib/check.sh"
+check_inputs = ["go", "typescript"]
+check_seconds = 900
+path = ["/inputs/go/go/bin"]
+# One filled build cache for each repository, the same copy for every side. The tests get 80 seconds to compile.
+# esbuild needs golang.org/x/sys; without a network it gets the copy that Go itself brings along, through a workspace
+# file beside the repository, so the repository stays as it is.
+prepare = '''
+mkdir -p /work/cache/tmp
+if grep -q '^module github.com/evanw/esbuild$' go.mod 2>/dev/null; then
+  cp -r /inputs/go/go/src/cmd/vendor/golang.org/x/sys /work/sys
+  printf 'module golang.org/x/sys\ngo 1.25\n' >/work/sys/go.mod
+  printf 'go 1.27\nuse ./repo\nreplace golang.org/x/sys => ./sys\n' >/work/go.work
+  go test -run '^$' ./internal/js_parser >/dev/null
+elif [ -f go.mod ]; then
+  go build ./... >/dev/null 2>&1 || true
+  timeout 80 go test -run '^$' ./... >/dev/null 2>&1 || true
+fi
+'''
+# The sides of one job start together, in a random order that this text fixes and that sessions.json records.
+order_seed = "ai-tool-bench rewrite codemod 1"
+max_session_usd = 3
+session_timeout = "20m"
+
+[sign_in]
+licence = "CLAUDE_CODE_OAUTH_TOKEN"
+key = "ANTHROPIC_API_KEY"
+never = ["ANTHROPIC_AUTH_TOKEN"]
+
+[env]
+GOTOOLCHAIN = "local"
+GOPROXY = "off"
+GOCACHE = "/work/cache"
+GOTMPDIR = "/work/cache/tmp"
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+DISABLE_AUTOUPDATER = "1"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
+CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1"
+CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = "1"
+
+# Dollars per million tokens, read on 2026-12-23 at https://platform.claude.com/docs/en/about-claude/pricing
+[prices."claude-sonnet-5-6"]
+input = 2.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.10
+output = 10.0
+
+[prices."claude-opus-5-6"]
+input = 4.0
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+cache_read = 0.20
+output = 20.0
+
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+
+# A guess from the sessions recorded so far for other jobs, over all sides together, $0.14 each, and a little more for
+# long edits. The pilot replaces it.
+[estimate]
+input = 10
+cache_write_1h = 25_000
+cache_read = 150_000
+output = 6_000
+group_time = "4m"
+source = "a guess before the pilot"
+
+[[arms]]
+name = "no-tool"
+role = "baseline"
+
+# The same number of lines as the side with the tool, about a program that every side has and that does not help here.
+[[arms]]
+name = "other-note"
+role = "control"
+install = "mkdir -p ~/.claude && echo 'The command line program file 5.44 is installed here. It names the kind of a file by its content. `file --help` explains it.' >~/.claude/CLAUDE.md"
+
+# The program of codemod.com as npm delivers it for Linux. It works without an account and without a network. Every call
+# leaves one line in a file that the hidden check counts.
+[[arms]]
+name = "codemod"
+role = "tool"
+source = "https://docs.codemod.com/cli"
+inputs = ["codemod"]
+path = ["/work/tool/bin"]
+env = { DISABLE_ANALYTICS = "1" }
+install = '''
+mkdir -p /work/tool/bin ~/.claude
+cat >/work/tool/bin/codemod <<'END'
+#!/bin/sh
+echo codemod >>/work/tool-calls
+exec /inputs/codemod/package/codemod "$@"
+END
+chmod +x /work/tool/bin/codemod
+echo 'The command line program codemod 2.2.1 is installed here. It rewrites code with small scripts. `codemod jssg run --help` explains it.' >~/.claude/CLAUDE.md
+'''
+version = "/inputs/codemod/package/codemod --version"
+release = "2.2.1"
+
+[sizes.pilot]
+runs = 1
+tasks = ["go-replace-all", "js-on-error", "js-test-fail"]
+max_total_usd = 40
+answers = "Does the recorder work, does the agent use the tool at all, and what does a session weigh with few, some and many places? It compares nothing."
+
+[sizes.stage1]
+runs = 4
+max_total_usd = 80
+answers = "Is the whole job cheaper with the tool in at least 11 of 13 repositories? 52 pairs say too little about how many jobs come out right."
+
+# The final size, fixed before any session. It keeps the 52 pairs of the first part and adds six more runs of each job.
+[sizes.final]
+runs = 10
+max_total_usd = 200
+answers = "The same question with 130 pairs, and whether as many jobs come out right. There is no other extension."
+
+[inputs.claude]
+kind = "file"
+url = "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude"
+sha256 = "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
+
+[inputs.go]
+kind = "archive"
+url = "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz"
+sha256 = "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+
+# Only the hidden check uses it.
+[inputs.typescript]
+kind = "archive"
+url = "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz"
+sha256 = "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3"
+
+[inputs.codemod]
+kind = "archive"
+url = "https://registry.npmjs.org/@codemod.com/cli-linux-x64-gnu/-/cli-linux-x64-gnu-2.2.1.tgz"
+sha256 = "85942362726b82a3321b78f3ed4ffdf9da0da009b209f2a32642686d89596c3d"
+
+# The thirteen repositories, each at its newest commit on 2026-12-24.
+[inputs.expr]
+kind = "git"
+url = "https://github.com/expr-lang/expr"
+commit = "473635e3c1c4fe64e5eef113a461b50c0ab47748"
+
+[inputs.gomarkdown]
+kind = "git"
+url = "https://github.com/gomarkdown/markdown"
+commit = "297190593a16103bd8ea81197cb1f59856d0ac17"
+
+[inputs.pflag]
+kind = "git"
+url = "https://github.com/spf13/pflag"
+commit = "e062cfe08ba7bf3cbd5885707f88216b91df9017"
+
+[inputs.goldmark]
+kind = "git"
+url = "https://github.com/yuin/goldmark"
+commit = "f882e9566eae7e6a4919d028eefe8a1c676d626f"
+
+[inputs.chi]
+kind = "git"
+url = "https://github.com/go-chi/chi"
+commit = "7a71d40988a63728d8a700c0667325ed29fd3933"
+
+[inputs.esbuild]
+kind = "git"
+url = "https://github.com/evanw/esbuild"
+commit = "f6058f8364fe7ab91ca57a83e02577ed74c9cae4"
+
+[inputs.markdownit]
+kind = "git"
+url = "https://github.com/markdown-it/markdown-it"
+commit = "3bd0cd70eb915e955b7270f41d60676a2f88cbcd"
+
+[inputs.luxon]
+kind = "git"
+url = "https://github.com/moment/luxon"
+commit = "f427515a38f6a671f8de663e6bcc040ed81f114e"
+
+[inputs.jsyaml]
+kind = "git"
+url = "https://github.com/nodeca/js-yaml"
+commit = "18af21fa17262d41e4209fcf7c873d61c6c8425e"
+
+[inputs.yaml]
+kind = "git"
+url = "https://github.com/eemeli/yaml"
+commit = "528ef30d6ded4bd9f2c3521b670eb2b29d503c5c"
+
+[inputs.undici]
+kind = "git"
+url = "https://github.com/nodejs/undici"
+commit = "b4bb79874b7f76de92a4df1e61b480da5aa087ab"
+
+[inputs.acorn]
+kind = "git"
+url = "https://github.com/acornjs/acorn"
+commit = "9e3a9ebf2e4d94bb74dc8fcbd3804654c59c85a8"
+
+[inputs.mux]
+kind = "git"
+url = "https://github.com/gorilla/mux"
+commit = "db9d1d0073d27a0a2d9a8c1bc52aa0af4374d265"
