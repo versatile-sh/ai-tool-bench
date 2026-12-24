@@ -305,7 +305,7 @@ func TestTheLimitCountsEveryContainerOfTheProgram(t *testing.T) {
 	work := t.TempDir()
 	var most atomic.Int64
 	b := Box{Work: work}
-	const script = `touch /work/$$.$(od -An -tx1 -N8 /dev/urandom | tr -d ' ').on; n=$(ls /work | grep -c on); sleep 2; echo $n; rm -f /work/*.on`
+	const script = `own=/work/$(od -An -tx1 -N8 /dev/urandom | tr -d ' ').on; touch $own; n=$(ls /work | grep -c on); sleep 2; echo $n; rm -f $own`
 	t.Run("group", func(t *testing.T) {
 		for range 6 {
 			t.Run("one", func(t *testing.T) {
@@ -322,5 +322,42 @@ func TestTheLimitCountsEveryContainerOfTheProgram(t *testing.T) {
 	})
 	if got := most.Load(); got > 2 {
 		t.Errorf("%d containers ran at once", got)
+	}
+}
+
+func TestTheLimitLeavesNoPlaceWhileTwoContainersRun(t *testing.T) {
+	Limit(2)
+	defer Limit(4)
+	work := t.TempDir()
+	b := Box{Work: work}
+	done := make(chan error, 2)
+	for _, name := range []string{"one", "two"} {
+		go func() {
+			_, _, err := b.Run(t.Context(), "touch /work/"+name+".on; until [ -e /work/leave ]; do sleep 0.1; done", "")
+			done <- err
+		}()
+	}
+	for running := 0; running < 2; time.Sleep(10 * time.Millisecond) {
+		select {
+		case err := <-done:
+			t.Fatalf("a container ended before it was told to: %v", err)
+		default:
+		}
+		here, _ := filepath.Glob(filepath.Join(work, "*.on"))
+		running = len(here)
+	}
+	if free := len(slots); free != 0 {
+		t.Errorf("%d more containers may start while two run", free)
+	}
+	if err := os.WriteFile(filepath.Join(work, "leave"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+	}
+	if free := len(slots); free != 2 {
+		t.Errorf("%d places are free after both containers ended, want 2", free)
 	}
 }
