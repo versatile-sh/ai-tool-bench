@@ -1,9 +1,8 @@
 import type { ReactNode } from 'react'
-import type { Tone as Result } from '../../src/data/tone.ts'
+import type { Tone } from '../../src/data/tone.ts'
 import './states.css'
 
-/** The colour of a result, by the one rule of the site; the last three are older names for yellow and for no colour. */
-export type Tone = Result | 'mid' | 'same' | 'unknown'
+export type { Tone } from '../../src/data/tone.ts'
 
 /** How far a recording is behind a state that is not clear yet: the filled part and its words. */
 export type Share = { part: number; said?: string }
@@ -28,7 +27,7 @@ function Ring({ part }: { part: number }) {
 
 /** The dot of a state. It repeats the words beside it, so only a ring with a share of its own is read out. */
 export function Mark({ is, share }: { is: Tone; share?: Share }) {
-  const ring = (is === 'even' || is === 'unknown') && share !== undefined && share.part > 0
+  const ring = is === 'even' && share !== undefined && share.part > 0
   const said = ring ? share.said : undefined
   return (
     <svg

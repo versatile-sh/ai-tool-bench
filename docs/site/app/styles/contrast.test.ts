@@ -90,7 +90,7 @@ const failures = (fronts: string[], grounds: string[], least: number): string[] 
   )
 
 const surfaces = ['canvas', 'panel', 'raised', 'sunken']
-const states = ['good', 'bad', 'mid', 'unknown']
+const states = ['good', 'bad', 'mid']
 const code = ['program', 'flag', 'path', 'string', 'number', 'comment', 'line'].map((name) => `code-${name}`)
 
 const accents = [...tools.matchAll(/\[data-tool='([a-z-]+)'\][^}]*--accent:\s*([^;]+);/g)]

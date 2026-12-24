@@ -5,6 +5,8 @@ import './kit.css'
 import { Mark, type Tone } from './state.tsx'
 import { sliding, whenSeen } from './motion.tsx'
 import { slide } from './slider.ts'
+import { Phosphor, type Drawing } from './phosphor.tsx'
+import { ProgramMark } from './program-mark.tsx'
 
 export { Figure, Mark, State, Words, type Tone } from './state.tsx'
 export { Bar, easeHeight, Fold, glide, turning, whenSeen } from './motion.tsx'
@@ -12,6 +14,7 @@ export { Code, CommandLine, Ink } from './code.tsx'
 export { Bold } from './bold.tsx'
 export { Marked, Underlined } from './marks.tsx'
 export { PageHead, Part } from './page.tsx'
+export { ProgramMark } from './program-mark.tsx'
 export { piecesOf, type Painted, type Piece } from './painted.ts'
 
 type Heading = 'h2' | 'h3'
@@ -264,26 +267,35 @@ export function Badge({ tone = 'plain', children }: { tone?: 'plain' | 'wait' | 
   )
 }
 
-/** A box that acts. One main button on a screen at most. */
+/** A box that acts, with a drawing of what it does. The main one is black and ends with an arrow. */
 export function Button({
   to,
   href,
   primary = false,
+  icon,
   children,
 }: {
   to?: string
   href?: string
   primary?: boolean
+  icon?: Drawing | 'program'
   children: ReactNode
 }) {
   const className = primary ? 'k-button k-primary' : 'k-button'
+  const inside = (
+    <>
+      {icon === 'program' ? <ProgramMark /> : icon && <Phosphor name={icon} />}
+      {children}
+      {primary && <Phosphor name="arrow-right" />}
+    </>
+  )
   return to ? (
     <Link className={className} to={to} viewTransition>
-      {children}
+      {inside}
     </Link>
   ) : (
     <a className={className} href={href}>
-      {children}
+      {inside}
     </a>
   )
 }

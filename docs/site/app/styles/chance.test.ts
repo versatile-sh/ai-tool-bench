@@ -12,6 +12,6 @@ const tones = [...rules].flatMap(([, , body = '']) =>
 
 describe('a difference that may be chance', () => {
   test('has the colour of what is not proven, never green or red', () => {
-    expect(tones.map(([, value]) => value)).toEqual(['var(--unknown)', 'var(--unknown)'])
+    expect(tones.map(([, value]) => value)).toEqual(['var(--muted)', 'var(--muted)'])
   })
 })
