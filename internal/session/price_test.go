@@ -54,7 +54,8 @@ func TestLookAndThePageNameTheSessionsThatFoundTheirWholeText(t *testing.T) {
 		if row.Arm == "rtk" && row.Run == 1 {
 			used.CacheWrite1h = 0
 		}
-		row.BorrowedTokens, row.Models = 100, map[string]Tokens{p.Model: used}
+		row.BorrowedTokens, row.Tokens, row.Models = 100, used, map[string]Tokens{p.Model: used}
+		row.Trace.Requests[0].Tokens, row.Trace.Requests[1].Tokens = used, Tokens{}
 	}
 	const found = "41 of 864 sessions found their whole text in the cache (rtk 41). They are counted at the price of storing it."
 	if c, _, _ := publish(t, p, rec); !strings.Contains(c.Limits, " "+found) {
