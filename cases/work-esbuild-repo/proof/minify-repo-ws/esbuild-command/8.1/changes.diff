@@ -1,0 +1,64 @@
+diff --git a/doc/ws.md b/doc/ws.md
+index 56f8091..778d581 100644
+--- a/doc/ws.md
++++ b/doc/ws.md
+@@ -117,7 +117,8 @@ This class represents a WebSocket server. It extends the `EventEmitter`.
+ 
+ Create a new server instance. One and only one of `port`, `server` or `noServer`
+ must be provided or an error is thrown. An HTTP server is automatically created,
+-started, and used if `port` is set. To use an external HTTP/S server instead,
++started, and used if `port` is set. That server answers `GET /health` with a 200
++response and other plain HTTP requests with a 426 response. To use an external HTTP/S server instead,
+ specify only `server` or `noServer`. In this case, the HTTP/S server must be
+ started manually. The "noServer" mode allows the WebSocket server to be
+ completely detached from the HTTP/S server. This makes it possible, for example,
+diff --git a/lib/websocket-server.js b/lib/websocket-server.js
+index 0112ed8..f4849df 100644
+--- a/lib/websocket-server.js
++++ b/lib/websocket-server.js
+@@ -104,6 +104,17 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
+       this._server = http.createServer((req, res) => {
++        if (req.method === 'GET' && req.url === '/health') {
++          const body = http.STATUS_CODES[200];
++
++          res.writeHead(200, {
++            'Content-Length': body.length,
++            'Content-Type': 'text/plain'
++          });
++          res.end(body);
++          return;
++        }
++
+         const body = http.STATUS_CODES[426];
+ 
+         res.writeHead(426, {
+diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
+index b29509e..45a0b0f 100644
+--- a/test/websocket-server.test.js
++++ b/test/websocket-server.test.js
+@@ -278,6 +278,23 @@ describe('WebSocketServer', () => {
+       });
+     });
+ 
++    it('200s for GET /health', (done) => {
++      const wss = new WebSocket.Server({ port: 0 }, () => {
++        http.get(`http://localhost:${wss.address().port}/health`, (res) => {
++          let body = '';
++
++          assert.strictEqual(res.statusCode, 200);
++          res.on('data', (chunk) => {
++            body += chunk;
++          });
++          res.on('end', () => {
++            assert.strictEqual(body, http.STATUS_CODES[200]);
++            wss.close(done);
++          });
++        });
++      });
++    });
++
+     it('uses a precreated http server listening on IPC', (done) => {
+       const randomString = crypto.randomBytes(4).toString('hex');
+       const ipcPath =

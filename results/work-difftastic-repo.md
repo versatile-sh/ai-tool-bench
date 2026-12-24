@@ -10,7 +10,7 @@
 |---|---|
 | **Test** | Work from a shorter text |
 | **Jobs** | 13 reviews of a real change with one slip in it, each in five wordings |
-| **Runs** | 5 per job and side, 195 sessions |
+| **Runs** | 10 per job and side, 390 sessions |
 | **Agent** | Claude Code 2.1.357, headless, medium effort |
 | **Model** | claude-sonnet-5-6 |
 | **What counts as quality** | We put one slip into each change for this test, so an answer from memory is wrong. |
@@ -20,16 +20,15 @@
 | **Measured without an interest in the result** | yes: measured by this benchmark |
 | **Date** | 2026-12-24 |
 | **Kind of evidence** | Recorded, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
-| **Limits** | Thirteen real changes in Python, Go, JavaScript, TypeScript and Rust, one in each project, with one agent, one model and one effort. difftastic was made for people who read a change on a screen, not for agents, and it often writes more text than git diff. We chose changes that move code to another indentation, because that is where a structural diff can leave out lines and git diff cannot; in other changes it has less to offer. Every request asks for one slip that we put in, and says roughly where it is. An agent sees difftastic only when somebody sets it as the diff of git, and it can open the changed files on every side. Version tested: difftastic 0.72.0. |
-| **Provisional** | first part, 65 of 130 pairs |
+| **Limits** | Thirteen real changes in Python, Go, JavaScript, TypeScript and Rust, one in each project, with one agent, one model and one effort. difftastic was made for people who read a change on a screen, not for agents, and it often writes more text than git diff. We chose changes that move code to another indentation, because that is where a structural diff can leave out lines and git diff cannot; in other changes it has less to offer. Every request asks for one slip that we put in, and says roughly where it is. An agent sees difftastic only when somebody sets it as the diff of git, and it can open the changed files on every side. Version tested: difftastic 0.72.0. The computer was busy at times: all times of 7 of 130 rounds are left out on every side, because a session waited for a processor for more than 2% of its time; the times of commands are left out on every side in 23 of 130 rounds, because the processors were at work right before. Everything else of these rounds counts. |
 
 ## Scoreboard
 
 | Side | Quality | cost in dollars | cost in dollars, typical change | total time in ms | total time in ms, typical change | time waiting for the model in ms | time waiting for the model in ms, typical change | time waiting for the first token in ms | time waiting for the first token in ms, typical change | time of the model at work in ms | time of the model at work in ms, typical change | rest of the time in ms | rest of the time in ms, typical change | requests | requests, typical change | reasoning calls | reasoning calls, typical change | tokens from the cache in percent | tokens from the cache in percent, typical change | tokens from the cache after the first request in percent | tokens from the cache after the first request in percent, typical change | cache breaks | cache breaks, typical change | facts kept in what the agent read in percent | facts kept in what the agent read in percent, typical change | facts kept in the answer in percent | facts kept in the answer in percent, typical change | wrong statements in the answer | wrong statements in the answer, typical change | time to the first answer in ms | time to the first answer in ms, typical change | time in tools in ms | time in tools in ms, typical change | steps | steps, typical change | tool calls | tool calls, typical change | commands that asked the internet | commands that asked the internet, typical change | fresh input tokens | fresh input tokens, typical change | cached input tokens | cached input tokens, typical change | output tokens | output tokens, typical change | thinking tokens | thinking tokens, typical change |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| git-diff (the reference) | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 60 of 65 (92.3%, interval 83.2% to 96.7%); nothing false beside the answer: 60 of 65 (92.3%, interval 83.2% to 96.7%) | 1.2725 | the reference | 104,032 | the reference | 93,785 | the reference | 31,672 | the reference | 62,500 | the reference | 8,360 | the reference | 34.8 | the reference | 19.8 | the reference | 707.971 | the reference | 1,138 | the reference | 0 | the reference | 1,280 | the reference | 1,300 | the reference | no data | no data | 96,032 | the reference | 1,500 | the reference | 34.8 | the reference | 22.4 | the reference | 0 | the reference | 280,342 | the reference | 419,217 | the reference | 10,930 | the reference | 3,462 | the reference |
-| difftastic | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 58 of 65 (89.2%, interval 79.4% to 94.7%); nothing false beside the answer: 61 of 65 (93.8%, interval 85.2% to 97.6%) | 1.2978 | +1.9% (-1.2% to +5.5%) | 119,561 | +15.4% (+4.3% to +31.4%) | 103,138 | +10.1% (-4.4% to +27.4%) | 35,300 | +11.4% (+2.4% to +26.6%) | 68,103 | +9.1% (-9.4% to +29.1%) | 7,893 | -5.5% (-15.1% to +2.6%) | 37.8 | +8.6% (+1.1% to +20.0%) | 23.2 | +18.1% (+6.2% to +37.9%) | 756.599 | +7.0% (+1.5% to +15.1%) | 1,151 | +1.1% (-1.2% to +3.5%) | 0 | none in most jobs | 1,280 | 0.0% (-4.7% to +4.9%) | 1,300 | 0.0% (0.0% to 0.0%) | no data | no data | 104,472 | +9.3% (-1.1% to +21.4%) | 8,265 | +291.0% (+155.7% to +475.1%) | 37.8 | +8.6% (+1.1% to +20.0%) | 25.2 | +13.1% (+0.5% to +34.9%) | 0.2 | none in most jobs | 282,663 | +0.7% (-2.4% to +3.2%) | 479,572 | +15.6% (+1.0% to +40.5%) | 11,932 | +9.2% (-6.4% to +26.8%) | 4,028 | +23.1% (-7.8% to +69.5%) |
-| git-diff-no-context | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 61 of 65 (93.8%, interval 85.2% to 97.6%); nothing false beside the answer: 59 of 65 (90.8%, interval 81.3% to 95.7%) | 1.2723 | -0.3% (-3.7% to +2.8%) | 112,243 | +6.7% (-4.0% to +14.7%) | 101,844 | +7.2% (-2.6% to +15.9%) | 33,791 | +6.2% (-3.6% to +17.4%) | 68,576 | +7.9% (-2.6% to +18.2%) | 7,752 | -7.3% (-20.2% to +3.1%) | 37 | +5.3% (-3.2% to +15.9%) | 22.8 | +13.6% (-0.7% to +31.5%) | 745.264 | +5.1% (+0.6% to +11.7%) | 1,165 | +2.5% (+0.5% to +5.4%) | 0 | none in most jobs | 1,300 | +1.7% (-0.5% to +3.5%) | 1,300 | 0.0% (0.0% to 0.0%) | no data | no data | 101,886 | +4.4% (-5.5% to +15.7%) | 2,123 | +21.4% (-15.4% to +77.5%) | 37 | +5.3% (-3.2% to +15.9%) | 24.4 | +6.3% (-6.8% to +24.1%) | 0.2 | none in most jobs | 276,476 | -1.5% (-4.3% to +1.3%) | 468,044 | +8.4% (-6.7% to +28.5%) | 11,978 | +7.3% (-3.4% to +16.2%) | 3,724 | +7.4% (-5.2% to +23.3%) |
+| git-diff (the reference) | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 119 of 130 (91.5%, interval 85.5% to 95.2%); nothing false beside the answer: 119 of 130 (91.5%, interval 85.5% to 95.2%) | 1.2766 | the reference | 106,520 | the reference | 96,853 | the reference | 33,176 | the reference | 63,906 | the reference | 7,722 | the reference | 35.8 | the reference | 20.8 | the reference | 718.755 | the reference | 1,144 | the reference | 0 | the reference | 1,270 | the reference | 1,300 | the reference | no data | no data | 95,740 | the reference | 1,524 | the reference | 35.8 | the reference | 23.5 | the reference | 0 | the reference | 280,156 | the reference | 444,735 | the reference | 11,163 | the reference | 3,484 | the reference |
+| difftastic | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 116 of 130 (89.2%, interval 82.7% to 93.5%); nothing false beside the answer: 120 of 130 (92.3%, interval 86.4% to 95.8%) | 1.3001 | +1.8% (-1.2% to +5.6%) | 122,288 | +15.4% (+4.2% to +29.0%) | 106,075 | +10.3% (-0.4% to +26.4%) | 36,045 | +8.8% (+0.4% to +26.5%) | 70,226 | +11.1% (-2.3% to +27.9%) | 7,392 | -4.2% (-12.3% to +1.4%) | 38 | +6.2% (-1.5% to +18.4%) | 23.3 | +12.9% (+1.1% to +35.7%) | 757.969 | +5.5% (+0.2% to +14.1%) | 1,152 | +0.7% (-0.6% to +2.7%) | 0 | none in most jobs | 1,280 | +0.8% (-4.1% to +5.8%) | 1,300 | 0.0% (0.0% to 0.0%) | no data | no data | 108,841 | +13.6% (+0.2% to +25.1%) | 7,886 | +240.5% (+114.9% to +430.7%) | 38 | +6.2% (-1.5% to +18.4%) | 25.4 | +9.2% (-3.7% to +32.3%) | 0.1 | none in most jobs | 282,692 | +0.9% (-1.3% to +3.4%) | 484,058 | +9.8% (-4.9% to +36.2%) | 12,112 | +9.5% (-1.5% to +25.6%) | 4,167 | +27.1% (+3.1% to +70.1%) |
+| git-diff-no-context | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 124 of 130 (95.4%, interval 90.3% to 97.9%); nothing false beside the answer: 119 of 130 (91.5%, interval 85.5% to 95.2%) | 1.2674 | -0.9% (-3.2% to +1.9%) | 118,783 | +8.5% (-0.4% to +24.0%) | 102,625 | +4.9% (-2.5% to +11.7%) | 34,321 | +1.9% (-9.3% to +11.4%) | 68,632 | +7.0% (-2.1% to +14.3%) | 7,353 | -4.6% (-16.6% to +3.6%) | 36.9 | +1.9% (-6.1% to +9.9%) | 22.5 | +6.4% (-6.0% to +19.9%) | 737.58 | +2.4% (-2.6% to +8.2%) | 1,164 | +1.8% (-0.8% to +3.6%) | 0 | none in most jobs | 1,300 | +2.6% (-0.1% to +6.6%) | 1,300 | 0.0% (0.0% to 0.0%) | no data | no data | 111,690 | +13.3% (+4.0% to +31.2%) | 10,012 | +37.3% (-4.2% to +168.3%) | 36.9 | +1.9% (-6.1% to +9.9%) | 24.4 | +1.7% (-9.1% to +13.8%) | 0.2 | none in most jobs | 275,962 | -1.6% (-3.4% to +1.0%) | 467,327 | +1.6% (-12.1% to +16.7%) | 11,697 | +3.9% (-5.5% to +10.0%) | 3,621 | +4.9% (-2.8% to +26.8%) |
 
 Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, git-diff. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
@@ -56,39 +55,40 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Verdict: saving not proven.**
 
+**Use of the tool.** 130 of 130 runs used the tool; all runs are counted here. Source: recording.json of this case, field program_calls, which counts each `git diff` that shows the changed lines, because git starts the tool for it, and no `git show` or `git log -p`, because git does not: difft ran in 130 sessions, and in 130 of them for more than its help or its version.
+
 **Quality first**
 
-- right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference 0.0 points, 95% interval -5.6 to +5.6: not proven; no project has fewer right answers than before
-- answer names the fact: 58 of 65 (89.2%, interval 79.4% to 94.7%), against 60 of 65 (92.3%, interval 83.2% to 96.7%); difference -3.1 points, 95% interval -12.8 to +6.6: not asked
-- nothing false beside the answer: 61 of 65 (93.8%, interval 85.2% to 97.6%), against 60 of 65 (92.3%, interval 83.2% to 96.7%); difference +1.5 points, 95% interval -5.6 to +9.3: not asked
+- right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%), against 130 of 130 (100.0%, interval 97.1% to 100.0%); difference 0.0 points, 95% interval -2.9 to +2.9: held on these jobs; no project has fewer right answers than before
+- answer names the fact: 116 of 130 (89.2%, interval 82.7% to 93.5%), against 119 of 130 (91.5%, interval 85.5% to 95.2%); difference -2.3 points, 95% interval -9.8 to +5.2: not asked
+- nothing false beside the answer: 120 of 130 (92.3%, interval 86.4% to 95.8%), against 119 of 130 (91.5%, interval 85.5% to 95.2%); difference +0.8 points, 95% interval -4.4 to +6.1: not asked
 
 **Evidence for the thesis**
 
-- cost in dollars: typically +1.9%; 95% interval: -1.2% to +5.5%
+- quality, right answer: held on these jobs
+- cost in dollars: typically +1.8%; 95% interval: -1.2% to +5.6%
 
 **Evidence against it, or that weakens it**
 
-- quality, right answer: not proven
-- better in 4 items, worse in 6, equal in 3 (a change of less than 1% counts as equal); a fair coin would split 10 items at least this unevenly with probability 0.7539
-- time waiting for the model in ms: +10.1% (-4.4% to +27.4%), not proven
-- requests: +8.6% (+1.1% to +20.0%), not proven
-- time in tools in ms: +291.0% (+155.7% to +475.1%), not proven
-- tool calls: +13.1% (+0.5% to +34.9%), not proven
-- fresh input tokens: +0.7% (-2.4% to +3.2%), not proven
-- cached input tokens: +15.6% (+1.0% to +40.5%), not proven
-- output tokens: +9.2% (-6.4% to +26.8%), not proven
-- thinking tokens: +23.1% (-7.8% to +69.5%), not proven
+- better in 5 items, worse in 7, equal in 1 (a change of less than 1% counts as equal); a fair coin would split 12 items at least this unevenly with probability 0.7744
+- time waiting for the model in ms: +10.3% (-0.4% to +26.4%), not proven
+- requests: +6.2% (-1.5% to +18.4%), not proven
+- time in tools in ms: +240.5% (+114.9% to +430.7%), slower
+- tool calls: +9.2% (-3.7% to +32.3%), not proven
+- fresh input tokens: +0.9% (-1.3% to +3.4%), not proven
+- cached input tokens: +9.8% (-4.9% to +36.2%), not proven
+- output tokens: +9.5% (-1.5% to +25.6%), not proven
+- thinking tokens: +27.1% (+3.1% to +70.1%), not proven
 
 **Attempts to overturn the answer on cost in dollars: solid**
 
 - remove any single item: same verdict in 13 of 13 attempts
 - change the random seed: same verdict in 5 of 5 attempts
-- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.2358 over every combination, which agrees
-- ask all 1 questions of this test at once: the coin test becomes 0.7539
+- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.2400 over every combination, which agrees
 
 **What would change the answer on cost in dollars:** an interval entirely on one side of 0% together with a coin test below 0.025.
 
-**What this test could have seen on cost in dollars:** a real change of -7.5% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks one question and looks at its data twice.
+**What this test could have seen on cost in dollars:** a real change of -8.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks one question and looks at its data twice.
 
 ### git-diff-no-context vs git-diff
 
@@ -100,37 +100,37 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference 0.0 points, 95% interval -5.6 to +5.6: not proven; no project has fewer right answers than before
-- answer names the fact: 61 of 65 (93.8%, interval 85.2% to 97.6%), against 60 of 65 (92.3%, interval 83.2% to 96.7%); difference +1.5 points, 95% interval -11.9 to +15.0: not asked
-- nothing false beside the answer: 59 of 65 (90.8%, interval 81.3% to 95.7%), against 60 of 65 (92.3%, interval 83.2% to 96.7%); difference -1.5 points, 95% interval -10.2 to +6.7: not asked
+- right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%), against 130 of 130 (100.0%, interval 97.1% to 100.0%); difference 0.0 points, 95% interval -2.9 to +2.9: held on these jobs; no project has fewer right answers than before
+- answer names the fact: 124 of 130 (95.4%, interval 90.3% to 97.9%), against 119 of 130 (91.5%, interval 85.5% to 95.2%); difference +3.8 points, 95% interval -3.8 to +11.5: not asked
+- nothing false beside the answer: 119 of 130 (91.5%, interval 85.5% to 95.2%), against 119 of 130 (91.5%, interval 85.5% to 95.2%); difference 0.0 points, 95% interval -6.0 to +6.0: not asked
 
 **Evidence for the thesis**
 
-- cost in dollars: typically -0.3%; 95% interval: -3.7% to +2.8%
+- quality, right answer: held on these jobs
+- cost in dollars: typically -0.9%; 95% interval: -3.2% to +1.9%
+- better in 7 items, worse in 3, equal in 3 (a change of less than 1% counts as equal); a fair coin would split 10 items at least this unevenly with probability 0.3438
 
 **Evidence against it, or that weakens it**
 
-- quality, right answer: not proven
-- better in 6 items, worse in 6, equal in 1 (a change of less than 1% counts as equal); a fair coin would split 12 items at least this unevenly with probability 1.0000
-- time waiting for the model in ms: +7.2% (-2.6% to +15.9%), not proven
-- requests: +5.3% (-3.2% to +15.9%), not proven
-- time in tools in ms: +21.4% (-15.4% to +77.5%), not proven
-- tool calls: +6.3% (-6.8% to +24.1%), not proven
-- fresh input tokens: -1.5% (-4.3% to +1.3%), not proven
-- cached input tokens: +8.4% (-6.7% to +28.5%), not proven
-- output tokens: +7.3% (-3.4% to +16.2%), not proven
-- thinking tokens: +7.4% (-5.2% to +23.3%), not proven
+- time waiting for the model in ms: +4.9% (-2.5% to +11.7%), not proven
+- requests: +1.9% (-6.1% to +9.9%), not proven
+- time in tools in ms: +37.3% (-4.2% to +168.3%), not proven
+- tool calls: +1.7% (-9.1% to +13.8%), not proven
+- fresh input tokens: -1.6% (-3.4% to +1.0%), not proven
+- cached input tokens: +1.6% (-12.1% to +16.7%), not proven
+- output tokens: +3.9% (-5.5% to +10.0%), not proven
+- thinking tokens: +4.9% (-2.8% to +26.8%), not proven
 
 **Attempts to overturn the answer on cost in dollars: solid**
 
 - remove any single item: same verdict in 13 of 13 attempts
 - change the random seed: same verdict in 5 of 5 attempts
-- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.8396 over every combination, which agrees
-- ask all 2 second questions of this test at once: the coin test becomes 1.0000
+- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.4336 over every combination, which agrees
+- ask all 2 second questions of this test at once: the coin test becomes 0.6875
 
 **What would change the answer on cost in dollars:** an interval entirely on one side of 0% together with a coin test below 0.05.
 
-**What this test could have seen on cost in dollars:** nothing yet. A second question of a recording is answered only at its final size.
+**What this test could have seen on cost in dollars:** a real change of -6.8% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 2 second questions at once.
 
 ### difftastic vs git-diff-no-context
 
@@ -140,53 +140,56 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Verdict: saving not proven.**
 
+**Use of the tool.** 130 of 130 runs used the tool; all runs are counted here. Source: recording.json of this case, field program_calls, which counts each `git diff` that shows the changed lines, because git starts the tool for it, and no `git show` or `git log -p`, because git does not: difft ran in 130 sessions, and in 130 of them for more than its help or its version.
+
 **Quality first**
 
-- right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference 0.0 points, 95% interval -5.6 to +5.6: not proven; no project has fewer right answers than before
-- answer names the fact: 58 of 65 (89.2%, interval 79.4% to 94.7%), against 61 of 65 (93.8%, interval 85.2% to 97.6%); difference -4.6 points, 95% interval -13.5 to +4.1: not asked
-- nothing false beside the answer: 61 of 65 (93.8%, interval 85.2% to 97.6%), against 59 of 65 (90.8%, interval 81.3% to 95.7%); difference +3.1 points, 95% interval -4.3 to +11.4: not asked
+- right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%), against 130 of 130 (100.0%, interval 97.1% to 100.0%); difference 0.0 points, 95% interval -2.9 to +2.9: held on these jobs; no project has fewer right answers than before
+- answer names the fact: 116 of 130 (89.2%, interval 82.7% to 93.5%), against 124 of 130 (95.4%, interval 90.3% to 97.9%); difference -6.2 points, 95% interval -13.4 to +1.1: not asked
+- nothing false beside the answer: 120 of 130 (92.3%, interval 86.4% to 95.8%), against 119 of 130 (91.5%, interval 85.5% to 95.2%); difference +0.8 points, 95% interval -4.4 to +6.1: not asked
 
 **Evidence for the thesis**
 
-- cost in dollars: typically +2.2%; 95% interval: -1.8% to +8.4%
-- better in 7 items, worse in 5, equal in 1 (a change of less than 1% counts as equal); a fair coin would split 12 items at least this unevenly with probability 0.7744
+- quality, right answer: held on these jobs
+- cost in dollars: typically +2.8%; 95% interval: -0.3% to +7.5%
 
 **Evidence against it, or that weakens it**
 
-- quality, right answer: not proven
-- time waiting for the model in ms: +2.8% (-10.0% to +16.8%), not proven
-- requests: +3.1% (-7.6% to +17.4%), not proven
-- time in tools in ms: +184.4% (+65.8% to +392.1%), not proven
-- tool calls: +6.4% (-9.7% to +28.1%), not proven
-- fresh input tokens: +2.2% (-1.3% to +7.4%), not proven
-- cached input tokens: +6.7% (-12.0% to +31.9%), not proven
-- output tokens: +1.9% (-11.9% to +16.6%), not proven
-- thinking tokens: +15.3% (-8.8% to +51.2%), not proven
+- better in 4 items, worse in 5, equal in 4 (a change of less than 1% counts as equal); a fair coin would split 9 items at least this unevenly with probability 1.0000
+- 4 of 13 items changed by less than that; the median change is -0.2%
+- time waiting for the model in ms: +5.2% (-5.0% to +17.4%), not proven
+- requests: +4.2% (-6.3% to +17.8%), not proven
+- time in tools in ms: +100.8% (-16.4% to +285.0%), not proven
+- tool calls: +7.4% (-8.3% to +27.9%), not proven
+- fresh input tokens: +2.5% (-0.3% to +5.9%), not proven
+- cached input tokens: +8.1% (-9.9% to +31.3%), not proven
+- output tokens: +5.4% (-5.0% to +17.5%), not proven
+- thinking tokens: +21.3% (+3.9% to +58.3%), not proven
 
 **Attempts to overturn the answer on cost in dollars: solid**
 
 - remove any single item: same verdict in 13 of 13 attempts
 - change the random seed: same verdict in 5 of 5 attempts
-- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.3206 over every combination, which agrees
+- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.1125 over every combination, which agrees
 - ask all 2 second questions of this test at once: the coin test becomes 1.0000
 
 **What would change the answer on cost in dollars:** an interval entirely on one side of 0% together with a coin test below 0.05.
 
-**What this test could have seen on cost in dollars:** nothing yet. A second question of a recording is answered only at its final size.
+**What this test could have seen on cost in dollars:** a real change of -9.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 2 second questions at once.
 
 ## Quality in numbers
 
 | Comparison | What was checked | Right before | Right after | Difference | Better / worse / equal | Coin test | Verdict |
 |---|---|---|---|---|---|---|---|
-| difftastic vs git-diff | right answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 0.0 points, 95% interval -5.6 to +5.6 | 0 / 0 / 13 | 1.0000 | **not proven** |
-| difftastic vs git-diff | answer names the fact | 60 of 65 (92.3%, interval 83.2% to 96.7%) | 58 of 65 (89.2%, interval 79.4% to 94.7%) | -3.1 points, 95% interval -12.8 to +6.6 | 2 / 3 / 8 | 0.6875 | **not asked** |
-| difftastic vs git-diff | nothing false beside the answer | 60 of 65 (92.3%, interval 83.2% to 96.7%) | 61 of 65 (93.8%, interval 85.2% to 97.6%) | +1.5 points, 95% interval -5.6 to +9.3 | 1 / 0 / 12 | 1.0000 | **not asked** |
-| git-diff-no-context vs git-diff | right answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 0.0 points, 95% interval -5.6 to +5.6 | 0 / 0 / 13 | 1.0000 | **not proven** |
-| git-diff-no-context vs git-diff | answer names the fact | 60 of 65 (92.3%, interval 83.2% to 96.7%) | 61 of 65 (93.8%, interval 85.2% to 97.6%) | +1.5 points, 95% interval -11.9 to +15.0 | 2 / 2 / 9 | 1.0000 | **not asked** |
-| git-diff-no-context vs git-diff | nothing false beside the answer | 60 of 65 (92.3%, interval 83.2% to 96.7%) | 59 of 65 (90.8%, interval 81.3% to 95.7%) | -1.5 points, 95% interval -10.2 to +6.7 | 1 / 2 / 10 | 1.0000 | **not asked** |
-| difftastic vs git-diff-no-context | right answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 0.0 points, 95% interval -5.6 to +5.6 | 0 / 0 / 13 | 1.0000 | **not proven** |
-| difftastic vs git-diff-no-context | answer names the fact | 61 of 65 (93.8%, interval 85.2% to 97.6%) | 58 of 65 (89.2%, interval 79.4% to 94.7%) | -4.6 points, 95% interval -13.5 to +4.1 | 1 / 3 / 9 | 0.3750 | **not asked** |
-| difftastic vs git-diff-no-context | nothing false beside the answer | 59 of 65 (90.8%, interval 81.3% to 95.7%) | 61 of 65 (93.8%, interval 85.2% to 97.6%) | +3.1 points, 95% interval -4.3 to +11.4 | 2 / 0 / 11 | 0.6250 | **not asked** |
+| difftastic vs git-diff | right answer | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 0.0 points, 95% interval -2.9 to +2.9 | 0 / 0 / 13 | 1.0000 | **held on these jobs** |
+| difftastic vs git-diff | answer names the fact | 119 of 130 (91.5%, interval 85.5% to 95.2%) | 116 of 130 (89.2%, interval 82.7% to 93.5%) | -2.3 points, 95% interval -9.8 to +5.2 | 2 / 2 / 9 | 0.5488 | **not asked** |
+| difftastic vs git-diff | nothing false beside the answer | 119 of 130 (91.5%, interval 85.5% to 95.2%) | 120 of 130 (92.3%, interval 86.4% to 95.8%) | +0.8 points, 95% interval -4.4 to +6.1 | 2 / 1 / 10 | 1.0000 | **not asked** |
+| git-diff-no-context vs git-diff | right answer | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 0.0 points, 95% interval -2.9 to +2.9 | 0 / 0 / 13 | 1.0000 | **held on these jobs** |
+| git-diff-no-context vs git-diff | answer names the fact | 119 of 130 (91.5%, interval 85.5% to 95.2%) | 124 of 130 (95.4%, interval 90.3% to 97.9%) | +3.8 points, 95% interval -3.8 to +11.5 | 4 / 2 / 7 | 0.2668 | **not asked** |
+| git-diff-no-context vs git-diff | nothing false beside the answer | 119 of 130 (91.5%, interval 85.5% to 95.2%) | 119 of 130 (91.5%, interval 85.5% to 95.2%) | 0.0 points, 95% interval -6.0 to +6.0 | 1 / 3 / 9 | 1.0000 | **not asked** |
+| difftastic vs git-diff-no-context | right answer | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 0.0 points, 95% interval -2.9 to +2.9 | 0 / 0 / 13 | 1.0000 | **held on these jobs** |
+| difftastic vs git-diff-no-context | answer names the fact | 124 of 130 (95.4%, interval 90.3% to 97.9%) | 116 of 130 (89.2%, interval 82.7% to 93.5%) | -6.2 points, 95% interval -13.4 to +1.1 | 1 / 5 / 7 | 0.0386 | **not asked** |
+| difftastic vs git-diff-no-context | nothing false beside the answer | 119 of 130 (91.5%, interval 85.5% to 95.2%) | 120 of 130 (92.3%, interval 86.4% to 95.8%) | +0.8 points, 95% interval -4.4 to +6.1 | 4 / 2 / 7 | 1.0000 | **not asked** |
 
 Before is the side named second in the comparison, after is the side named first. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. For right answers in a recording, it splits the pairs of sessions in which only one side was right (McNemar).
 
@@ -194,75 +197,75 @@ Before is the side named second in the comparison, after is the side named first
 
 | Comparison | Measure | Total before | Total after | Total change | Median change | Typical change | 95% interval | Items better / worse / equal | Coin test | Items left out | This number alone |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| difftastic vs git-diff | cost in dollars | 1.2725 | 1.2978 | +2.0% | -0.1% | +1.9% | -1.2% to +5.5% | 4 / 6 / 3 | 0.7539 | 0 | not proven |
-| difftastic vs git-diff | total time in ms | 104,032 | 119,561 | +14.9% | +11.4% | +15.4% | +4.3% to +31.4% | 5 / 7 / 1 | 0.7744 | 0 | not asked |
-| difftastic vs git-diff | time waiting for the model in ms | 93,785 | 103,138 | +10.0% | +11.5% | +10.1% | -4.4% to +27.4% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
-| difftastic vs git-diff | time waiting for the first token in ms | 31,672 | 35,300 | +11.5% | +4.3% | +11.4% | +2.4% to +26.6% | 2 / 9 / 2 | 0.0654 | 0 | not asked |
-| difftastic vs git-diff | time of the model at work in ms | 62,500 | 68,103 | +9.0% | +14.9% | +9.1% | -9.4% to +29.1% | 6 / 7 / 0 | 1.0000 | 0 | not asked |
-| difftastic vs git-diff | rest of the time in ms | 8,360 | 7,893 | -5.6% | -4.9% | -5.5% | -15.1% to +2.6% | 9 / 3 / 1 | 0.1460 | 0 | not asked |
-| difftastic vs git-diff | requests | 34.8 | 37.8 | +8.6% | 0.0% | +8.6% | +1.1% to +20.0% | 2 / 6 / 5 | 0.2891 | 0 | not proven |
-| difftastic vs git-diff | reasoning calls | 19.8 | 23.2 | +17.2% | +14.3% | +18.1% | +6.2% to +37.9% | 1 / 8 / 4 | 0.0391 | 0 | not asked |
-| difftastic vs git-diff | tokens from the cache in percent | 707.971 | 756.599 | +6.9% | +4.1% | +7.0% | +1.5% to +15.1% | 9 / 2 / 2 | 0.0654 | 0 | not asked |
-| difftastic vs git-diff | tokens from the cache after the first request in percent | 1,138 | 1,151 | +1.1% | +1.5% | +1.1% | -1.2% to +3.5% | 7 / 3 / 3 | 0.3438 | 0 | not asked |
+| difftastic vs git-diff | cost in dollars | 1.2766 | 1.3001 | +1.8% | +1.8% | +1.8% | -1.2% to +5.6% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
+| difftastic vs git-diff | total time in ms | 106,520 | 122,288 | +14.8% | +12.4% | +15.4% | +4.2% to +29.0% | 3 / 9 / 1 | 0.1460 | 0 | not asked |
+| difftastic vs git-diff | time waiting for the model in ms | 96,853 | 106,075 | +9.5% | +0.4% | +10.3% | -0.4% to +26.4% | 4 / 6 / 3 | 0.7539 | 0 | not proven |
+| difftastic vs git-diff | time waiting for the first token in ms | 33,176 | 36,045 | +8.6% | +2.2% | +8.8% | +0.4% to +26.5% | 5 / 7 / 1 | 0.7744 | 0 | not asked |
+| difftastic vs git-diff | time of the model at work in ms | 63,906 | 70,226 | +9.9% | +4.5% | +11.1% | -2.3% to +27.9% | 4 / 7 / 2 | 0.5488 | 0 | not asked |
+| difftastic vs git-diff | rest of the time in ms | 7,722 | 7,392 | -4.3% | -1.7% | -4.2% | -12.3% to +1.4% | 8 / 3 / 2 | 0.2266 | 0 | not asked |
+| difftastic vs git-diff | requests | 35.8 | 38 | +6.1% | +2.3% | +6.2% | -1.5% to +18.4% | 4 / 7 / 2 | 0.5488 | 0 | not proven |
+| difftastic vs git-diff | reasoning calls | 20.8 | 23.3 | +12.0% | +6.7% | +12.9% | +1.1% to +35.7% | 2 / 7 / 4 | 0.1797 | 0 | not asked |
+| difftastic vs git-diff | tokens from the cache in percent | 718.755 | 757.969 | +5.5% | +1.9% | +5.5% | +0.2% to +14.1% | 8 / 4 / 1 | 0.3877 | 0 | not asked |
+| difftastic vs git-diff | tokens from the cache after the first request in percent | 1,144 | 1,152 | +0.7% | -0.4% | +0.7% | -0.6% to +2.7% | 4 / 3 / 6 | 1.0000 | 0 | not asked |
 | difftastic vs git-diff | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
-| difftastic vs git-diff | facts kept in what the agent read in percent | 1,280 | 1,280 | 0.0% | 0.0% | 0.0% | -4.7% to +4.9% | 1 / 1 / 11 | 1.0000 | 0 | not asked |
+| difftastic vs git-diff | facts kept in what the agent read in percent | 1,270 | 1,280 | +0.8% | 0.0% | +0.8% | -4.1% to +5.8% | 2 / 1 / 10 | 1.0000 | 0 | not asked |
 | difftastic vs git-diff | facts kept in the answer in percent | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 13 | 1.0000 | 0 | not asked |
 | difftastic vs git-diff | wrong statements in the answer | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
-| difftastic vs git-diff | time to the first answer in ms | 96,032 | 104,472 | +8.8% | +11.0% | +9.3% | -1.1% to +21.4% | 5 / 8 / 0 | 0.5811 | 0 | not asked |
-| difftastic vs git-diff | time in tools in ms | 1,500 | 8,265 | +450.9% | +334.6% | +291.0% | +155.7% to +475.1% | 0 / 13 / 0 | 0.0002 | 0 | not proven |
-| difftastic vs git-diff | steps | 34.8 | 37.8 | +8.6% | 0.0% | +8.6% | +1.1% to +20.0% | 2 / 6 / 5 | 0.2891 | 0 | not asked |
-| difftastic vs git-diff | tool calls | 22.4 | 25.2 | +12.5% | 0.0% | +13.1% | +0.5% to +34.9% | 3 / 6 / 4 | 0.5078 | 0 | not proven |
-| difftastic vs git-diff | commands that asked the internet | 0 | 0.2 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
-| difftastic vs git-diff | fresh input tokens | 280,342 | 282,663 | +0.8% | +1.3% | +0.7% | -2.4% to +3.2% | 4 / 7 / 2 | 0.5488 | 0 | not proven |
-| difftastic vs git-diff | cached input tokens | 419,217 | 479,572 | +14.4% | +0.2% | +15.6% | +1.0% to +40.5% | 3 / 6 / 4 | 0.5078 | 0 | not proven |
-| difftastic vs git-diff | output tokens | 10,930 | 11,932 | +9.2% | +12.9% | +9.2% | -6.4% to +26.8% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
-| difftastic vs git-diff | thinking tokens | 3,462 | 4,028 | +16.4% | +26.1% | +23.1% | -7.8% to +69.5% | 4 / 9 / 0 | 0.2668 | 0 | not proven |
-| git-diff-no-context vs git-diff | cost in dollars | 1.2725 | 1.2723 | 0.0% | +0.9% | -0.3% | -3.7% to +2.8% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
-| git-diff-no-context vs git-diff | total time in ms | 104,032 | 112,243 | +7.9% | +10.6% | +6.7% | -4.0% to +14.7% | 3 / 9 / 1 | 0.1460 | 0 | not asked |
-| git-diff-no-context vs git-diff | time waiting for the model in ms | 93,785 | 101,844 | +8.6% | +12.9% | +7.2% | -2.6% to +15.9% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
-| git-diff-no-context vs git-diff | time waiting for the first token in ms | 31,672 | 33,791 | +6.7% | +6.9% | +6.2% | -3.6% to +17.4% | 4 / 8 / 1 | 0.3877 | 0 | not asked |
-| git-diff-no-context vs git-diff | time of the model at work in ms | 62,500 | 68,576 | +9.7% | +12.6% | +7.9% | -2.6% to +18.2% | 4 / 9 / 0 | 0.2668 | 0 | not asked |
-| git-diff-no-context vs git-diff | rest of the time in ms | 8,360 | 7,752 | -7.3% | -3.6% | -7.3% | -20.2% to +3.1% | 8 / 4 / 1 | 0.3877 | 0 | not asked |
-| git-diff-no-context vs git-diff | requests | 34.8 | 37 | +6.3% | +7.1% | +5.3% | -3.2% to +15.9% | 4 / 7 / 2 | 0.5488 | 0 | not proven |
-| git-diff-no-context vs git-diff | reasoning calls | 19.8 | 22.8 | +15.2% | +12.5% | +13.6% | -0.7% to +31.5% | 3 / 8 / 2 | 0.2266 | 0 | not asked |
-| git-diff-no-context vs git-diff | tokens from the cache in percent | 707.971 | 745.264 | +5.3% | +6.2% | +5.1% | +0.6% to +11.7% | 9 / 4 / 0 | 0.2668 | 0 | not asked |
-| git-diff-no-context vs git-diff | tokens from the cache after the first request in percent | 1,138 | 1,165 | +2.4% | +1.2% | +2.5% | +0.5% to +5.4% | 7 / 2 / 4 | 0.1797 | 0 | not asked |
+| difftastic vs git-diff | time to the first answer in ms | 95,740 | 108,841 | +13.7% | +21.0% | +13.6% | +0.2% to +25.1% | 3 / 10 / 0 | 0.0923 | 0 | not asked |
+| difftastic vs git-diff | time in tools in ms | 1,524 | 7,886 | +417.5% | +274.5% | +240.5% | +114.9% to +430.7% | 0 / 13 / 0 | 0.0002 | 0 | slower |
+| difftastic vs git-diff | steps | 35.8 | 38 | +6.1% | +2.3% | +6.2% | -1.5% to +18.4% | 4 / 7 / 2 | 0.5488 | 0 | not asked |
+| difftastic vs git-diff | tool calls | 23.5 | 25.4 | +8.1% | 0.0% | +9.2% | -3.7% to +32.3% | 3 / 5 / 5 | 0.7266 | 0 | not proven |
+| difftastic vs git-diff | commands that asked the internet | 0 | 0.1 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
+| difftastic vs git-diff | fresh input tokens | 280,156 | 282,692 | +0.9% | +1.7% | +0.9% | -1.3% to +3.4% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
+| difftastic vs git-diff | cached input tokens | 444,735 | 484,058 | +8.8% | +3.4% | +9.8% | -4.9% to +36.2% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
+| difftastic vs git-diff | output tokens | 11,163 | 12,112 | +8.5% | +1.8% | +9.5% | -1.5% to +25.6% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
+| difftastic vs git-diff | thinking tokens | 3,484 | 4,167 | +19.6% | +21.9% | +27.1% | +3.1% to +70.1% | 3 / 10 / 0 | 0.0923 | 0 | not proven |
+| git-diff-no-context vs git-diff | cost in dollars | 1.2766 | 1.2674 | -0.7% | -1.3% | -0.9% | -3.2% to +1.9% | 7 / 3 / 3 | 0.3438 | 0 | not proven |
+| git-diff-no-context vs git-diff | total time in ms | 106,520 | 118,783 | +11.5% | +5.3% | +8.5% | -0.4% to +24.0% | 2 / 11 / 0 | 0.0225 | 0 | not asked |
+| git-diff-no-context vs git-diff | time waiting for the model in ms | 96,853 | 102,625 | +6.0% | +5.5% | +4.9% | -2.5% to +11.7% | 2 / 11 / 0 | 0.0225 | 0 | not proven |
+| git-diff-no-context vs git-diff | time waiting for the first token in ms | 33,176 | 34,321 | +3.5% | +7.8% | +1.9% | -9.3% to +11.4% | 5 / 7 / 1 | 0.7744 | 0 | not asked |
+| git-diff-no-context vs git-diff | time of the model at work in ms | 63,906 | 68,632 | +7.4% | +6.6% | +7.0% | -2.1% to +14.3% | 2 / 11 / 0 | 0.0225 | 0 | not asked |
+| git-diff-no-context vs git-diff | rest of the time in ms | 7,722 | 7,353 | -4.8% | +0.3% | -4.6% | -16.6% to +3.6% | 5 / 4 / 4 | 1.0000 | 0 | not asked |
+| git-diff-no-context vs git-diff | requests | 35.8 | 36.9 | +3.1% | +3.4% | +1.9% | -6.1% to +9.9% | 4 / 7 / 2 | 0.5488 | 0 | not proven |
+| git-diff-no-context vs git-diff | reasoning calls | 20.8 | 22.5 | +8.2% | +11.1% | +6.4% | -6.0% to +19.9% | 4 / 8 / 1 | 0.3877 | 0 | not asked |
+| git-diff-no-context vs git-diff | tokens from the cache in percent | 718.755 | 737.58 | +2.6% | +2.3% | +2.4% | -2.6% to +8.2% | 7 / 4 / 2 | 0.5488 | 0 | not asked |
+| git-diff-no-context vs git-diff | tokens from the cache after the first request in percent | 1,144 | 1,164 | +1.8% | +1.9% | +1.8% | -0.8% to +3.6% | 9 / 1 / 3 | 0.0215 | 0 | not asked |
 | git-diff-no-context vs git-diff | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
-| git-diff-no-context vs git-diff | facts kept in what the agent read in percent | 1,280 | 1,300 | +1.6% | 0.0% | +1.7% | -0.5% to +3.5% | 1 / 0 / 12 | 1.0000 | 0 | not asked |
+| git-diff-no-context vs git-diff | facts kept in what the agent read in percent | 1,270 | 1,300 | +2.4% | 0.0% | +2.6% | -0.1% to +6.6% | 2 / 0 / 11 | 0.5000 | 0 | not asked |
 | git-diff-no-context vs git-diff | facts kept in the answer in percent | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 13 | 1.0000 | 0 | not asked |
 | git-diff-no-context vs git-diff | wrong statements in the answer | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
-| git-diff-no-context vs git-diff | time to the first answer in ms | 96,032 | 101,886 | +6.1% | +7.1% | +4.4% | -5.5% to +15.7% | 5 / 7 / 1 | 0.7744 | 0 | not asked |
-| git-diff-no-context vs git-diff | time in tools in ms | 1,500 | 2,123 | +41.5% | +18.5% | +21.4% | -15.4% to +77.5% | 4 / 9 / 0 | 0.2668 | 0 | not proven |
-| git-diff-no-context vs git-diff | steps | 34.8 | 37 | +6.3% | +7.1% | +5.3% | -3.2% to +15.9% | 4 / 7 / 2 | 0.5488 | 0 | not asked |
-| git-diff-no-context vs git-diff | tool calls | 22.4 | 24.4 | +8.9% | 0.0% | +6.3% | -6.8% to +24.1% | 3 / 6 / 4 | 0.5078 | 0 | not proven |
+| git-diff-no-context vs git-diff | time to the first answer in ms | 95,740 | 111,690 | +16.7% | +7.5% | +13.3% | +4.0% to +31.2% | 2 / 11 / 0 | 0.0225 | 0 | not asked |
+| git-diff-no-context vs git-diff | time in tools in ms | 1,524 | 10,012 | +557.0% | +15.1% | +37.3% | -4.2% to +168.3% | 4 / 9 / 0 | 0.2668 | 0 | not proven |
+| git-diff-no-context vs git-diff | steps | 35.8 | 36.9 | +3.1% | +3.4% | +1.9% | -6.1% to +9.9% | 4 / 7 / 2 | 0.5488 | 0 | not asked |
+| git-diff-no-context vs git-diff | tool calls | 23.5 | 24.4 | +3.8% | 0.0% | +1.7% | -9.1% to +13.8% | 4 / 6 / 3 | 0.7539 | 0 | not proven |
 | git-diff-no-context vs git-diff | commands that asked the internet | 0 | 0.2 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
-| git-diff-no-context vs git-diff | fresh input tokens | 280,342 | 276,476 | -1.4% | -1.6% | -1.5% | -4.3% to +1.3% | 7 / 4 / 2 | 0.5488 | 0 | not proven |
-| git-diff-no-context vs git-diff | cached input tokens | 419,217 | 468,044 | +11.6% | +10.8% | +8.4% | -6.7% to +28.5% | 4 / 7 / 2 | 0.5488 | 0 | not proven |
-| git-diff-no-context vs git-diff | output tokens | 10,930 | 11,978 | +9.6% | +13.6% | +7.3% | -3.4% to +16.2% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
-| git-diff-no-context vs git-diff | thinking tokens | 3,462 | 3,724 | +7.6% | +7.4% | +7.4% | -5.2% to +23.3% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
-| difftastic vs git-diff-no-context | cost in dollars | 1.2723 | 1.2978 | +2.0% | -1.2% | +2.2% | -1.8% to +8.4% | 7 / 5 / 1 | 0.7744 | 0 | not proven |
-| difftastic vs git-diff-no-context | total time in ms | 112,243 | 119,561 | +6.5% | +4.5% | +8.2% | -3.9% to +21.0% | 4 / 8 / 1 | 0.3877 | 0 | not asked |
-| difftastic vs git-diff-no-context | time waiting for the model in ms | 101,844 | 103,138 | +1.3% | +4.9% | +2.8% | -10.0% to +16.8% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
-| difftastic vs git-diff-no-context | time waiting for the first token in ms | 33,791 | 35,300 | +4.5% | +3.3% | +4.9% | -8.4% to +22.5% | 6 / 7 / 0 | 1.0000 | 0 | not asked |
-| difftastic vs git-diff-no-context | time of the model at work in ms | 68,576 | 68,103 | -0.7% | +2.4% | +1.2% | -12.7% to +16.5% | 6 / 7 / 0 | 1.0000 | 0 | not asked |
-| difftastic vs git-diff-no-context | rest of the time in ms | 7,752 | 7,893 | +1.8% | -2.4% | +2.0% | -6.6% to +14.5% | 7 / 6 / 0 | 1.0000 | 0 | not asked |
-| difftastic vs git-diff-no-context | requests | 37 | 37.8 | +2.2% | 0.0% | +3.1% | -7.6% to +17.4% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
-| difftastic vs git-diff-no-context | reasoning calls | 22.8 | 23.2 | +1.8% | 0.0% | +3.9% | -9.9% to +24.6% | 6 / 6 / 1 | 1.0000 | 0 | not asked |
-| difftastic vs git-diff-no-context | tokens from the cache in percent | 745.264 | 756.599 | +1.5% | -0.3% | +1.8% | -5.0% to +10.0% | 6 / 6 / 1 | 1.0000 | 0 | not asked |
-| difftastic vs git-diff-no-context | tokens from the cache after the first request in percent | 1,165 | 1,151 | -1.2% | -1.7% | -1.3% | -3.0% to +2.6% | 2 / 8 / 3 | 0.1094 | 0 | not asked |
+| git-diff-no-context vs git-diff | fresh input tokens | 280,156 | 275,962 | -1.5% | -2.0% | -1.6% | -3.4% to +1.0% | 8 / 3 / 2 | 0.2266 | 0 | not proven |
+| git-diff-no-context vs git-diff | cached input tokens | 444,735 | 467,327 | +5.1% | +2.3% | +1.6% | -12.1% to +16.7% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
+| git-diff-no-context vs git-diff | output tokens | 11,163 | 11,697 | +4.8% | +6.1% | +3.9% | -5.5% to +10.0% | 3 / 9 / 1 | 0.1460 | 0 | not proven |
+| git-diff-no-context vs git-diff | thinking tokens | 3,484 | 3,621 | +3.9% | +2.7% | +4.9% | -2.8% to +26.8% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
+| difftastic vs git-diff-no-context | cost in dollars | 1.2674 | 1.3001 | +2.6% | -0.2% | +2.8% | -0.3% to +7.5% | 4 / 5 / 4 | 1.0000 | 0 | not proven |
+| difftastic vs git-diff-no-context | total time in ms | 118,783 | 122,288 | +3.0% | +1.7% | +6.3% | -5.7% to +19.6% | 5 / 8 / 0 | 0.5811 | 0 | not asked |
+| difftastic vs git-diff-no-context | time waiting for the model in ms | 102,625 | 106,075 | +3.4% | +1.2% | +5.2% | -5.0% to +17.4% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
+| difftastic vs git-diff-no-context | time waiting for the first token in ms | 34,321 | 36,045 | +5.0% | +3.0% | +6.8% | -5.7% to +22.2% | 6 / 7 / 0 | 1.0000 | 0 | not asked |
+| difftastic vs git-diff-no-context | time of the model at work in ms | 68,632 | 70,226 | +2.3% | +8.7% | +3.9% | -5.6% to +16.1% | 6 / 7 / 0 | 1.0000 | 0 | not asked |
+| difftastic vs git-diff-no-context | rest of the time in ms | 7,353 | 7,392 | +0.5% | -2.0% | +0.5% | -5.9% to +11.7% | 8 / 4 / 1 | 0.3877 | 0 | not asked |
+| difftastic vs git-diff-no-context | requests | 36.9 | 38 | +3.0% | 0.0% | +4.2% | -6.3% to +17.8% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
+| difftastic vs git-diff-no-context | reasoning calls | 22.5 | 23.3 | +3.6% | 0.0% | +6.1% | -9.8% to +27.2% | 6 / 6 / 1 | 1.0000 | 0 | not asked |
+| difftastic vs git-diff-no-context | tokens from the cache in percent | 737.58 | 757.969 | +2.8% | +0.1% | +3.0% | -3.9% to +11.5% | 6 / 6 / 1 | 1.0000 | 0 | not asked |
+| difftastic vs git-diff-no-context | tokens from the cache after the first request in percent | 1,164 | 1,152 | -1.0% | -2.2% | -1.1% | -2.8% to +4.0% | 2 / 10 / 1 | 0.0386 | 0 | not asked |
 | difftastic vs git-diff-no-context | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
 | difftastic vs git-diff-no-context | facts kept in what the agent read in percent | 1,300 | 1,280 | -1.5% | 0.0% | -1.7% | -3.4% to +0.5% | 0 / 1 / 12 | 1.0000 | 0 | not asked |
 | difftastic vs git-diff-no-context | facts kept in the answer in percent | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 13 | 1.0000 | 0 | not asked |
 | difftastic vs git-diff-no-context | wrong statements in the answer | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
-| difftastic vs git-diff-no-context | time to the first answer in ms | 101,886 | 104,472 | +2.5% | +6.2% | +4.7% | -10.1% to +18.4% | 4 / 8 / 1 | 0.3877 | 0 | not asked |
-| difftastic vs git-diff-no-context | time in tools in ms | 2,123 | 8,265 | +289.3% | +240.7% | +184.4% | +65.8% to +392.1% | 1 / 12 / 0 | 0.0034 | 0 | not proven |
-| difftastic vs git-diff-no-context | steps | 37 | 37.8 | +2.2% | 0.0% | +3.1% | -7.6% to +17.4% | 6 / 6 / 1 | 1.0000 | 0 | not asked |
-| difftastic vs git-diff-no-context | tool calls | 24.4 | 25.2 | +3.3% | 0.0% | +6.4% | -9.7% to +28.1% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
-| difftastic vs git-diff-no-context | commands that asked the internet | 0.2 | 0.2 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) |
-| difftastic vs git-diff-no-context | fresh input tokens | 276,476 | 282,663 | +2.2% | +0.5% | +2.2% | -1.3% to +7.4% | 4 / 5 / 4 | 1.0000 | 0 | not proven |
-| difftastic vs git-diff-no-context | cached input tokens | 468,044 | 479,572 | +2.5% | 0.0% | +6.7% | -12.0% to +31.9% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
-| difftastic vs git-diff-no-context | output tokens | 11,978 | 11,932 | -0.4% | +4.2% | +1.9% | -11.9% to +16.6% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
-| difftastic vs git-diff-no-context | thinking tokens | 3,724 | 4,028 | +8.2% | +34.0% | +15.3% | -8.8% to +51.2% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
+| difftastic vs git-diff-no-context | time to the first answer in ms | 111,690 | 108,841 | -2.6% | -2.2% | +0.2% | -11.8% to +14.0% | 7 / 6 / 0 | 1.0000 | 0 | not asked |
+| difftastic vs git-diff-no-context | time in tools in ms | 10,012 | 7,886 | -21.2% | +174.8% | +100.8% | -16.4% to +285.0% | 3 / 10 / 0 | 0.0923 | 0 | not proven |
+| difftastic vs git-diff-no-context | steps | 36.9 | 38 | +3.0% | 0.0% | +4.2% | -6.3% to +17.8% | 6 / 6 / 1 | 1.0000 | 0 | not asked |
+| difftastic vs git-diff-no-context | tool calls | 24.4 | 25.4 | +4.1% | 0.0% | +7.4% | -8.3% to +27.9% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
+| difftastic vs git-diff-no-context | commands that asked the internet | 0.2 | 0.1 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) |
+| difftastic vs git-diff-no-context | fresh input tokens | 275,962 | 282,692 | +2.4% | +1.1% | +2.5% | -0.3% to +5.9% | 2 / 7 / 4 | 0.1797 | 0 | not proven |
+| difftastic vs git-diff-no-context | cached input tokens | 467,327 | 484,058 | +3.6% | 0.0% | +8.1% | -9.9% to +31.3% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
+| difftastic vs git-diff-no-context | output tokens | 11,697 | 12,112 | +3.5% | +6.3% | +5.4% | -5.0% to +17.5% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
+| difftastic vs git-diff-no-context | thinking tokens | 3,621 | 4,167 | +15.1% | +16.4% | +21.3% | +3.9% to +58.3% | 3 / 9 / 1 | 0.1460 | 0 | not proven |
 
 Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
 
@@ -270,265 +273,265 @@ Before is the side named second in the comparison, after is the side named first
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| difftastic-repo | cost in dollars | 13 | 13 | 1.2725 | 1.2978 | +2.0% | +1.9% | -1.2% to +5.5% | not proven | not measured |
-| difftastic-repo | total time in ms | 13 | 13 | 104,032 | 119,561 | +14.9% | +15.4% | +4.3% to +31.4% | not asked | not measured |
-| difftastic-repo | time waiting for the model in ms | 13 | 13 | 93,785 | 103,138 | +10.0% | +10.1% | -4.4% to +27.4% | not proven | not measured |
-| difftastic-repo | time waiting for the first token in ms | 13 | 13 | 31,672 | 35,300 | +11.5% | +11.4% | +2.4% to +26.6% | not asked | not measured |
-| difftastic-repo | time of the model at work in ms | 13 | 13 | 62,500 | 68,103 | +9.0% | +9.1% | -9.4% to +29.1% | not asked | not measured |
-| difftastic-repo | rest of the time in ms | 13 | 13 | 8,360 | 7,893 | -5.6% | -5.5% | -15.1% to +2.6% | not asked | not measured |
-| difftastic-repo | requests | 13 | 13 | 34.8 | 37.8 | +8.6% | +8.6% | +1.1% to +20.0% | not proven | not measured |
-| difftastic-repo | reasoning calls | 13 | 13 | 19.8 | 23.2 | +17.2% | +18.1% | +6.2% to +37.9% | not asked | not measured |
-| difftastic-repo | tokens from the cache in percent | 13 | 13 | 707.971 | 756.599 | +6.9% | +7.0% | +1.5% to +15.1% | not asked | not measured |
-| difftastic-repo | tokens from the cache after the first request in percent | 13 | 13 | 1,138 | 1,151 | +1.1% | +1.1% | -1.2% to +3.5% | not asked | not measured |
+| difftastic-repo | cost in dollars | 13 | 13 | 1.2766 | 1.3001 | +1.8% | +1.8% | -1.2% to +5.6% | not proven | not measured |
+| difftastic-repo | total time in ms | 13 | 13 | 106,520 | 122,288 | +14.8% | +15.4% | +4.2% to +29.0% | not asked | not measured |
+| difftastic-repo | time waiting for the model in ms | 13 | 13 | 96,853 | 106,075 | +9.5% | +10.3% | -0.4% to +26.4% | not proven | not measured |
+| difftastic-repo | time waiting for the first token in ms | 13 | 13 | 33,176 | 36,045 | +8.6% | +8.8% | +0.4% to +26.5% | not asked | not measured |
+| difftastic-repo | time of the model at work in ms | 13 | 13 | 63,906 | 70,226 | +9.9% | +11.1% | -2.3% to +27.9% | not asked | not measured |
+| difftastic-repo | rest of the time in ms | 13 | 13 | 7,722 | 7,392 | -4.3% | -4.2% | -12.3% to +1.4% | not asked | not measured |
+| difftastic-repo | requests | 13 | 13 | 35.8 | 38 | +6.1% | +6.2% | -1.5% to +18.4% | not proven | not measured |
+| difftastic-repo | reasoning calls | 13 | 13 | 20.8 | 23.3 | +12.0% | +12.9% | +1.1% to +35.7% | not asked | not measured |
+| difftastic-repo | tokens from the cache in percent | 13 | 13 | 718.755 | 757.969 | +5.5% | +5.5% | +0.2% to +14.1% | not asked | not measured |
+| difftastic-repo | tokens from the cache after the first request in percent | 13 | 13 | 1,144 | 1,152 | +0.7% | +0.7% | -0.6% to +2.7% | not asked | not measured |
 | difftastic-repo | cache breaks | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
-| difftastic-repo | facts kept in what the agent read in percent | 13 | 13 | 1,280 | 1,280 | 0.0% | 0.0% | -4.7% to +4.9% | not asked | not measured |
+| difftastic-repo | facts kept in what the agent read in percent | 13 | 13 | 1,270 | 1,280 | +0.8% | +0.8% | -4.1% to +5.8% | not asked | not measured |
 | difftastic-repo | facts kept in the answer in percent | 13 | 13 | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
 | difftastic-repo | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
-| difftastic-repo | time to the first answer in ms | 13 | 13 | 96,032 | 104,472 | +8.8% | +9.3% | -1.1% to +21.4% | not asked | not measured |
-| difftastic-repo | time in tools in ms | 13 | 13 | 1,500 | 8,265 | +450.9% | +291.0% | +155.7% to +475.1% | slower | not measured |
-| difftastic-repo | steps | 13 | 13 | 34.8 | 37.8 | +8.6% | +8.6% | +1.1% to +20.0% | not asked | not measured |
-| difftastic-repo | tool calls | 13 | 13 | 22.4 | 25.2 | +12.5% | +13.1% | +0.5% to +34.9% | not proven | not measured |
-| difftastic-repo | commands that asked the internet | 13 | 13 | 0 | 0.2 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) | not measured |
-| difftastic-repo | fresh input tokens | 13 | 13 | 280,342 | 282,663 | +0.8% | +0.7% | -2.4% to +3.2% | not proven | not measured |
-| difftastic-repo | cached input tokens | 13 | 13 | 419,217 | 479,572 | +14.4% | +15.6% | +1.0% to +40.5% | not proven | not measured |
-| difftastic-repo | output tokens | 13 | 13 | 10,930 | 11,932 | +9.2% | +9.2% | -6.4% to +26.8% | not proven | not measured |
-| difftastic-repo | thinking tokens | 13 | 13 | 3,462 | 4,028 | +16.4% | +23.1% | -7.8% to +69.5% | not proven | not measured |
+| difftastic-repo | time to the first answer in ms | 13 | 13 | 95,740 | 108,841 | +13.7% | +13.6% | +0.2% to +25.1% | not asked | not measured |
+| difftastic-repo | time in tools in ms | 13 | 13 | 1,524 | 7,886 | +417.5% | +240.5% | +114.9% to +430.7% | slower | not measured |
+| difftastic-repo | steps | 13 | 13 | 35.8 | 38 | +6.1% | +6.2% | -1.5% to +18.4% | not asked | not measured |
+| difftastic-repo | tool calls | 13 | 13 | 23.5 | 25.4 | +8.1% | +9.2% | -3.7% to +32.3% | not proven | not measured |
+| difftastic-repo | commands that asked the internet | 13 | 13 | 0 | 0.1 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) | not measured |
+| difftastic-repo | fresh input tokens | 13 | 13 | 280,156 | 282,692 | +0.9% | +0.9% | -1.3% to +3.4% | not proven | not measured |
+| difftastic-repo | cached input tokens | 13 | 13 | 444,735 | 484,058 | +8.8% | +9.8% | -4.9% to +36.2% | not proven | not measured |
+| difftastic-repo | output tokens | 13 | 13 | 11,163 | 12,112 | +8.5% | +9.5% | -1.5% to +25.6% | not proven | not measured |
+| difftastic-repo | thinking tokens | 13 | 13 | 3,484 | 4,167 | +19.6% | +27.1% | +3.1% to +70.1% | not proven | not measured |
 
 ## By group: git-diff-no-context vs git-diff
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| difftastic-repo | cost in dollars | 13 | 13 | 1.2725 | 1.2723 | 0.0% | -0.3% | -3.7% to +2.8% | not proven | not measured |
-| difftastic-repo | total time in ms | 13 | 13 | 104,032 | 112,243 | +7.9% | +6.7% | -4.0% to +14.7% | not asked | not measured |
-| difftastic-repo | time waiting for the model in ms | 13 | 13 | 93,785 | 101,844 | +8.6% | +7.2% | -2.6% to +15.9% | not proven | not measured |
-| difftastic-repo | time waiting for the first token in ms | 13 | 13 | 31,672 | 33,791 | +6.7% | +6.2% | -3.6% to +17.4% | not asked | not measured |
-| difftastic-repo | time of the model at work in ms | 13 | 13 | 62,500 | 68,576 | +9.7% | +7.9% | -2.6% to +18.2% | not asked | not measured |
-| difftastic-repo | rest of the time in ms | 13 | 13 | 8,360 | 7,752 | -7.3% | -7.3% | -20.2% to +3.1% | not asked | not measured |
-| difftastic-repo | requests | 13 | 13 | 34.8 | 37 | +6.3% | +5.3% | -3.2% to +15.9% | not proven | not measured |
-| difftastic-repo | reasoning calls | 13 | 13 | 19.8 | 22.8 | +15.2% | +13.6% | -0.7% to +31.5% | not asked | not measured |
-| difftastic-repo | tokens from the cache in percent | 13 | 13 | 707.971 | 745.264 | +5.3% | +5.1% | +0.6% to +11.7% | not asked | not measured |
-| difftastic-repo | tokens from the cache after the first request in percent | 13 | 13 | 1,138 | 1,165 | +2.4% | +2.5% | +0.5% to +5.4% | not asked | not measured |
+| difftastic-repo | cost in dollars | 13 | 13 | 1.2766 | 1.2674 | -0.7% | -0.9% | -3.2% to +1.9% | not proven | not measured |
+| difftastic-repo | total time in ms | 13 | 13 | 106,520 | 118,783 | +11.5% | +8.5% | -0.4% to +24.0% | not asked | not measured |
+| difftastic-repo | time waiting for the model in ms | 13 | 13 | 96,853 | 102,625 | +6.0% | +4.9% | -2.5% to +11.7% | not proven | not measured |
+| difftastic-repo | time waiting for the first token in ms | 13 | 13 | 33,176 | 34,321 | +3.5% | +1.9% | -9.3% to +11.4% | not asked | not measured |
+| difftastic-repo | time of the model at work in ms | 13 | 13 | 63,906 | 68,632 | +7.4% | +7.0% | -2.1% to +14.3% | not asked | not measured |
+| difftastic-repo | rest of the time in ms | 13 | 13 | 7,722 | 7,353 | -4.8% | -4.6% | -16.6% to +3.6% | not asked | not measured |
+| difftastic-repo | requests | 13 | 13 | 35.8 | 36.9 | +3.1% | +1.9% | -6.1% to +9.9% | not proven | not measured |
+| difftastic-repo | reasoning calls | 13 | 13 | 20.8 | 22.5 | +8.2% | +6.4% | -6.0% to +19.9% | not asked | not measured |
+| difftastic-repo | tokens from the cache in percent | 13 | 13 | 718.755 | 737.58 | +2.6% | +2.4% | -2.6% to +8.2% | not asked | not measured |
+| difftastic-repo | tokens from the cache after the first request in percent | 13 | 13 | 1,144 | 1,164 | +1.8% | +1.8% | -0.8% to +3.6% | not asked | not measured |
 | difftastic-repo | cache breaks | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
-| difftastic-repo | facts kept in what the agent read in percent | 13 | 13 | 1,280 | 1,300 | +1.6% | +1.7% | -0.5% to +3.5% | not asked | not measured |
+| difftastic-repo | facts kept in what the agent read in percent | 13 | 13 | 1,270 | 1,300 | +2.4% | +2.6% | -0.1% to +6.6% | not asked | not measured |
 | difftastic-repo | facts kept in the answer in percent | 13 | 13 | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
 | difftastic-repo | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
-| difftastic-repo | time to the first answer in ms | 13 | 13 | 96,032 | 101,886 | +6.1% | +4.4% | -5.5% to +15.7% | not asked | not measured |
-| difftastic-repo | time in tools in ms | 13 | 13 | 1,500 | 2,123 | +41.5% | +21.4% | -15.4% to +77.5% | not proven | not measured |
-| difftastic-repo | steps | 13 | 13 | 34.8 | 37 | +6.3% | +5.3% | -3.2% to +15.9% | not asked | not measured |
-| difftastic-repo | tool calls | 13 | 13 | 22.4 | 24.4 | +8.9% | +6.3% | -6.8% to +24.1% | not proven | not measured |
+| difftastic-repo | time to the first answer in ms | 13 | 13 | 95,740 | 111,690 | +16.7% | +13.3% | +4.0% to +31.2% | not asked | not measured |
+| difftastic-repo | time in tools in ms | 13 | 13 | 1,524 | 10,012 | +557.0% | +37.3% | -4.2% to +168.3% | not proven | not measured |
+| difftastic-repo | steps | 13 | 13 | 35.8 | 36.9 | +3.1% | +1.9% | -6.1% to +9.9% | not asked | not measured |
+| difftastic-repo | tool calls | 13 | 13 | 23.5 | 24.4 | +3.8% | +1.7% | -9.1% to +13.8% | not proven | not measured |
 | difftastic-repo | commands that asked the internet | 13 | 13 | 0 | 0.2 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) | not measured |
-| difftastic-repo | fresh input tokens | 13 | 13 | 280,342 | 276,476 | -1.4% | -1.5% | -4.3% to +1.3% | not proven | not measured |
-| difftastic-repo | cached input tokens | 13 | 13 | 419,217 | 468,044 | +11.6% | +8.4% | -6.7% to +28.5% | not proven | not measured |
-| difftastic-repo | output tokens | 13 | 13 | 10,930 | 11,978 | +9.6% | +7.3% | -3.4% to +16.2% | not proven | not measured |
-| difftastic-repo | thinking tokens | 13 | 13 | 3,462 | 3,724 | +7.6% | +7.4% | -5.2% to +23.3% | not proven | not measured |
+| difftastic-repo | fresh input tokens | 13 | 13 | 280,156 | 275,962 | -1.5% | -1.6% | -3.4% to +1.0% | not proven | not measured |
+| difftastic-repo | cached input tokens | 13 | 13 | 444,735 | 467,327 | +5.1% | +1.6% | -12.1% to +16.7% | not proven | not measured |
+| difftastic-repo | output tokens | 13 | 13 | 11,163 | 11,697 | +4.8% | +3.9% | -5.5% to +10.0% | not proven | not measured |
+| difftastic-repo | thinking tokens | 13 | 13 | 3,484 | 3,621 | +3.9% | +4.9% | -2.8% to +26.8% | not proven | not measured |
 
 ## By group: difftastic vs git-diff-no-context
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| difftastic-repo | cost in dollars | 13 | 13 | 1.2723 | 1.2978 | +2.0% | +2.2% | -1.8% to +8.4% | not proven | not measured |
-| difftastic-repo | total time in ms | 13 | 13 | 112,243 | 119,561 | +6.5% | +8.2% | -3.9% to +21.0% | not asked | not measured |
-| difftastic-repo | time waiting for the model in ms | 13 | 13 | 101,844 | 103,138 | +1.3% | +2.8% | -10.0% to +16.8% | not proven | not measured |
-| difftastic-repo | time waiting for the first token in ms | 13 | 13 | 33,791 | 35,300 | +4.5% | +4.9% | -8.4% to +22.5% | not asked | not measured |
-| difftastic-repo | time of the model at work in ms | 13 | 13 | 68,576 | 68,103 | -0.7% | +1.2% | -12.7% to +16.5% | not asked | not measured |
-| difftastic-repo | rest of the time in ms | 13 | 13 | 7,752 | 7,893 | +1.8% | +2.0% | -6.6% to +14.5% | not asked | not measured |
-| difftastic-repo | requests | 13 | 13 | 37 | 37.8 | +2.2% | +3.1% | -7.6% to +17.4% | not proven | not measured |
-| difftastic-repo | reasoning calls | 13 | 13 | 22.8 | 23.2 | +1.8% | +3.9% | -9.9% to +24.6% | not asked | not measured |
-| difftastic-repo | tokens from the cache in percent | 13 | 13 | 745.264 | 756.599 | +1.5% | +1.8% | -5.0% to +10.0% | not asked | not measured |
-| difftastic-repo | tokens from the cache after the first request in percent | 13 | 13 | 1,165 | 1,151 | -1.2% | -1.3% | -3.0% to +2.6% | not asked | not measured |
+| difftastic-repo | cost in dollars | 13 | 13 | 1.2674 | 1.3001 | +2.6% | +2.8% | -0.3% to +7.5% | not proven | not measured |
+| difftastic-repo | total time in ms | 13 | 13 | 118,783 | 122,288 | +3.0% | +6.3% | -5.7% to +19.6% | not asked | not measured |
+| difftastic-repo | time waiting for the model in ms | 13 | 13 | 102,625 | 106,075 | +3.4% | +5.2% | -5.0% to +17.4% | not proven | not measured |
+| difftastic-repo | time waiting for the first token in ms | 13 | 13 | 34,321 | 36,045 | +5.0% | +6.8% | -5.7% to +22.2% | not asked | not measured |
+| difftastic-repo | time of the model at work in ms | 13 | 13 | 68,632 | 70,226 | +2.3% | +3.9% | -5.6% to +16.1% | not asked | not measured |
+| difftastic-repo | rest of the time in ms | 13 | 13 | 7,353 | 7,392 | +0.5% | +0.5% | -5.9% to +11.7% | not asked | not measured |
+| difftastic-repo | requests | 13 | 13 | 36.9 | 38 | +3.0% | +4.2% | -6.3% to +17.8% | not proven | not measured |
+| difftastic-repo | reasoning calls | 13 | 13 | 22.5 | 23.3 | +3.6% | +6.1% | -9.8% to +27.2% | not asked | not measured |
+| difftastic-repo | tokens from the cache in percent | 13 | 13 | 737.58 | 757.969 | +2.8% | +3.0% | -3.9% to +11.5% | not asked | not measured |
+| difftastic-repo | tokens from the cache after the first request in percent | 13 | 13 | 1,164 | 1,152 | -1.0% | -1.1% | -2.8% to +4.0% | not asked | not measured |
 | difftastic-repo | cache breaks | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
 | difftastic-repo | facts kept in what the agent read in percent | 13 | 13 | 1,300 | 1,280 | -1.5% | -1.7% | -3.4% to +0.5% | not asked | not measured |
 | difftastic-repo | facts kept in the answer in percent | 13 | 13 | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
 | difftastic-repo | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
-| difftastic-repo | time to the first answer in ms | 13 | 13 | 101,886 | 104,472 | +2.5% | +4.7% | -10.1% to +18.4% | not asked | not measured |
-| difftastic-repo | time in tools in ms | 13 | 13 | 2,123 | 8,265 | +289.3% | +184.4% | +65.8% to +392.1% | slower | not measured |
-| difftastic-repo | steps | 13 | 13 | 37 | 37.8 | +2.2% | +3.1% | -7.6% to +17.4% | not asked | not measured |
-| difftastic-repo | tool calls | 13 | 13 | 24.4 | 25.2 | +3.3% | +6.4% | -9.7% to +28.1% | not proven | not measured |
-| difftastic-repo | commands that asked the internet | 13 | 13 | 0.2 | 0.2 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) | not measured |
-| difftastic-repo | fresh input tokens | 13 | 13 | 276,476 | 282,663 | +2.2% | +2.2% | -1.3% to +7.4% | not proven | not measured |
-| difftastic-repo | cached input tokens | 13 | 13 | 468,044 | 479,572 | +2.5% | +6.7% | -12.0% to +31.9% | not proven | not measured |
-| difftastic-repo | output tokens | 13 | 13 | 11,978 | 11,932 | -0.4% | +1.9% | -11.9% to +16.6% | not proven | not measured |
-| difftastic-repo | thinking tokens | 13 | 13 | 3,724 | 4,028 | +8.2% | +15.3% | -8.8% to +51.2% | not proven | not measured |
+| difftastic-repo | time to the first answer in ms | 13 | 13 | 111,690 | 108,841 | -2.6% | +0.2% | -11.8% to +14.0% | not asked | not measured |
+| difftastic-repo | time in tools in ms | 13 | 13 | 10,012 | 7,886 | -21.2% | +100.8% | -16.4% to +285.0% | not proven | not measured |
+| difftastic-repo | steps | 13 | 13 | 36.9 | 38 | +3.0% | +4.2% | -6.3% to +17.8% | not asked | not measured |
+| difftastic-repo | tool calls | 13 | 13 | 24.4 | 25.4 | +4.1% | +7.4% | -8.3% to +27.9% | not proven | not measured |
+| difftastic-repo | commands that asked the internet | 13 | 13 | 0.2 | 0.1 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) | not measured |
+| difftastic-repo | fresh input tokens | 13 | 13 | 275,962 | 282,692 | +2.4% | +2.5% | -0.3% to +5.9% | not proven | not measured |
+| difftastic-repo | cached input tokens | 13 | 13 | 467,327 | 484,058 | +3.6% | +8.1% | -9.9% to +31.3% | not proven | not measured |
+| difftastic-repo | output tokens | 13 | 13 | 11,697 | 12,112 | +3.5% | +5.4% | -5.0% to +17.5% | not proven | not measured |
+| difftastic-repo | thinking tokens | 13 | 13 | 3,621 | 4,167 | +15.1% | +21.3% | +3.9% to +58.3% | not proven | not measured |
 
 ## Every item: cost in dollars
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 0.1076 | 0.107455 | 0.111746 |
-| `diff-click` | 0.0879305 | 0.0819577 | 0.0816221 |
-| `diff-fd` | 0.0955924 | 0.0927272 | 0.0991194 |
-| `diff-flask` | 0.0922783 | 0.0903848 | 0.0881565 |
-| `diff-gjson` | 0.106664 | 0.103433 | 0.108331 |
-| `diff-ky` | 0.0959772 | 0.101639 | 0.103692 |
-| `diff-logrus` | 0.1011 | 0.100735 | 0.101963 |
-| `diff-pluggy` | 0.112697 | 0.117744 | 0.119925 |
-| `diff-requests` | 0.0979931 | 0.0973345 | 0.101151 |
-| `diff-rich` | 0.0836366 | 0.0909955 | 0.0820346 |
-| `diff-ripgrep` | 0.086858 | 0.0924055 | 0.083772 |
-| `diff-starlette` | 0.106281 | 0.110578 | 0.0961689 |
-| `diff-ws` | 0.0978434 | 0.110386 | 0.0946585 |
+| `diff-argparse` | 0.103738 | 0.107306 | 0.108885 |
+| `diff-click` | 0.0856201 | 0.0819029 | 0.0820613 |
+| `diff-fd` | 0.0979785 | 0.098523 | 0.0982585 |
+| `diff-flask` | 0.0914477 | 0.0895592 | 0.0871565 |
+| `diff-gjson` | 0.10491 | 0.103056 | 0.105506 |
+| `diff-ky` | 0.0986113 | 0.100895 | 0.104811 |
+| `diff-logrus` | 0.103436 | 0.0987631 | 0.0993003 |
+| `diff-pluggy` | 0.114776 | 0.119539 | 0.120186 |
+| `diff-requests` | 0.102889 | 0.0986361 | 0.0998964 |
+| `diff-rich` | 0.0841822 | 0.0917794 | 0.0819976 |
+| `diff-ripgrep` | 0.0858109 | 0.0942007 | 0.0847146 |
+| `diff-starlette` | 0.10711 | 0.109041 | 0.0990662 |
+| `diff-ws` | 0.0960704 | 0.106938 | 0.0955633 |
 
 ## Every item: total time in ms
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 9,617 | 13,698 | 10,734 |
-| `diff-click` | 4,571 | 4,484 | 4,326 |
-| `diff-fd` | 9,950 | 9,812 | 9,876 |
-| `diff-flask` | 8,561 | 8,260 | 6,792 |
-| `diff-gjson` | 11,663 | 11,708 | 13,274 |
-| `diff-ky` | 8,707 | 9,697 | 10,745 |
-| `diff-logrus` | 7,488 | 7,263 | 8,284 |
-| `diff-pluggy` | 12,266 | 14,104 | 13,496 |
-| `diff-requests` | 8,300 | 7,905 | 9,889 |
-| `diff-rich` | 4,864 | 7,291 | 5,928 |
-| `diff-ripgrep` | 5,531 | 7,653 | 5,635 |
-| `diff-starlette` | 6,574 | 8,261 | 5,793 |
-| `diff-ws` | 5,941 | 9,424 | 7,472 |
+| `diff-argparse` | 9,708 | 13,115 | 16,567 |
+| `diff-click` | 4,288 | 4,485 | 4,412 |
+| `diff-fd` | 9,991 | 12,070 | 10,340 |
+| `diff-flask` | 8,062 | 7,798 | 6,389 |
+| `diff-gjson` | 11,650 | 11,926 | 12,273 |
+| `diff-ky` | 9,635 | 9,695 | 11,689 |
+| `diff-logrus` | 7,986 | 7,437 | 8,092 |
+| `diff-pluggy` | 12,970 | 14,585 | 14,374 |
+| `diff-requests` | 8,818 | 8,056 | 9,481 |
+| `diff-rich` | 5,456 | 7,647 | 5,872 |
+| `diff-ripgrep` | 5,509 | 7,896 | 5,698 |
+| `diff-starlette` | 6,556 | 8,576 | 6,104 |
+| `diff-ws` | 5,891 | 9,003 | 7,493 |
 
 ## Every item: time waiting for the model in ms
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 8,884 | 12,420 | 10,034 |
-| `diff-click` | 3,966 | 3,554 | 3,689 |
-| `diff-fd` | 9,355 | 6,632 | 9,214 |
-| `diff-flask` | 7,319 | 6,776 | 6,119 |
-| `diff-gjson` | 11,064 | 10,827 | 12,661 |
-| `diff-ky` | 7,789 | 8,683 | 9,408 |
-| `diff-logrus` | 6,646 | 6,294 | 7,502 |
-| `diff-pluggy` | 11,474 | 13,321 | 12,699 |
-| `diff-requests` | 7,610 | 7,139 | 9,133 |
-| `diff-rich` | 4,179 | 6,271 | 5,262 |
-| `diff-ripgrep` | 4,662 | 6,610 | 4,469 |
-| `diff-starlette` | 5,752 | 6,557 | 5,098 |
-| `diff-ws` | 5,084 | 8,056 | 6,558 |
+| `diff-argparse` | 8,985 | 11,802 | 9,758 |
+| `diff-click` | 3,684 | 3,650 | 3,757 |
+| `diff-fd` | 9,378 | 8,664 | 9,653 |
+| `diff-flask` | 7,092 | 6,543 | 5,701 |
+| `diff-gjson` | 11,047 | 10,991 | 11,651 |
+| `diff-ky` | 8,671 | 8,710 | 10,358 |
+| `diff-logrus` | 7,214 | 6,517 | 7,344 |
+| `diff-pluggy` | 12,131 | 13,762 | 13,593 |
+| `diff-requests` | 8,146 | 7,336 | 8,652 |
+| `diff-rich` | 4,740 | 6,547 | 5,161 |
+| `diff-ripgrep` | 4,752 | 6,920 | 4,826 |
+| `diff-starlette` | 5,853 | 6,806 | 5,451 |
+| `diff-ws` | 5,162 | 7,826 | 6,720 |
 
 ## Every item: time waiting for the first token in ms
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 3,185 | 4,587 | 2,830 |
-| `diff-click` | 1,630 | 1,672 | 1,618 |
-| `diff-fd` | 2,697 | 2,548 | 2,876 |
-| `diff-flask` | 2,648 | 2,776 | 2,207 |
-| `diff-gjson` | 2,655 | 2,768 | 3,126 |
-| `diff-ky` | 3,038 | 3,013 | 3,557 |
-| `diff-logrus` | 2,224 | 2,056 | 2,841 |
-| `diff-pluggy` | 3,860 | 3,870 | 4,137 |
-| `diff-requests` | 2,262 | 2,302 | 2,759 |
-| `diff-rich` | 1,643 | 2,302 | 1,757 |
-| `diff-ripgrep` | 2,293 | 2,887 | 2,080 |
-| `diff-starlette` | 1,903 | 2,116 | 1,678 |
-| `diff-ws` | 1,634 | 2,403 | 2,327 |
+| `diff-argparse` | 3,417 | 4,206 | 2,942 |
+| `diff-click` | 1,703 | 1,691 | 1,642 |
+| `diff-fd` | 2,780 | 2,909 | 2,996 |
+| `diff-flask` | 2,477 | 2,600 | 2,097 |
+| `diff-gjson` | 2,670 | 2,629 | 2,973 |
+| `diff-ky` | 3,199 | 2,999 | 3,676 |
+| `diff-logrus` | 2,413 | 2,366 | 2,732 |
+| `diff-pluggy` | 3,947 | 4,033 | 4,654 |
+| `diff-requests` | 2,466 | 2,282 | 2,663 |
+| `diff-rich` | 1,844 | 2,347 | 1,740 |
+| `diff-ripgrep` | 2,281 | 3,196 | 2,304 |
+| `diff-starlette` | 2,298 | 2,248 | 1,641 |
+| `diff-ws` | 1,682 | 2,539 | 2,263 |
 
 ## Every item: time of the model at work in ms
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 5,667 | 7,810 | 7,255 |
-| `diff-click` | 2,349 | 1,896 | 2,101 |
-| `diff-fd` | 6,669 | 4,091 | 6,359 |
-| `diff-flask` | 4,717 | 4,023 | 3,927 |
-| `diff-gjson` | 8,413 | 8,050 | 9,544 |
-| `diff-ky` | 4,798 | 5,729 | 5,963 |
-| `diff-logrus` | 4,420 | 4,214 | 4,657 |
-| `diff-pluggy` | 7,676 | 9,482 | 8,645 |
-| `diff-requests` | 5,361 | 4,837 | 6,417 |
-| `diff-rich` | 2,599 | 4,036 | 3,555 |
-| `diff-ripgrep` | 2,461 | 3,772 | 2,489 |
-| `diff-starlette` | 3,904 | 4,485 | 3,432 |
-| `diff-ws` | 3,466 | 5,679 | 4,234 |
+| `diff-argparse` | 5,550 | 7,578 | 6,850 |
+| `diff-click` | 1,983 | 1,968 | 2,114 |
+| `diff-fd` | 6,596 | 5,744 | 6,674 |
+| `diff-flask` | 4,649 | 3,956 | 3,640 |
+| `diff-gjson` | 8,375 | 8,354 | 8,676 |
+| `diff-ky` | 5,496 | 5,745 | 6,739 |
+| `diff-logrus` | 4,807 | 4,149 | 4,605 |
+| `diff-pluggy` | 8,222 | 9,752 | 8,972 |
+| `diff-requests` | 5,684 | 5,067 | 6,019 |
+| `diff-rich` | 2,968 | 4,268 | 3,489 |
+| `diff-ripgrep` | 2,500 | 3,746 | 2,576 |
+| `diff-starlette` | 3,584 | 4,585 | 3,820 |
+| `diff-ws` | 3,494 | 5,313 | 4,456 |
 
 ## Every item: rest of the time in ms
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 583.4 | 465.8 | 454.2 |
-| `diff-click` | 524 | 641.2 | 526 |
-| `diff-fd` | 509.4 | 484.2 | 568.2 |
-| `diff-flask` | 915 | 771.4 | 536.2 |
-| `diff-gjson` | 499 | 468.6 | 480.2 |
-| `diff-ky` | 778.4 | 512.6 | 556.8 |
-| `diff-logrus` | 782.8 | 785.6 | 663.6 |
-| `diff-pluggy` | 514.6 | 484.6 | 528 |
-| `diff-requests` | 563 | 535.6 | 518.8 |
-| `diff-rich` | 546.6 | 629.2 | 535.2 |
-| `diff-ripgrep` | 715 | 746.4 | 952.2 |
-| `diff-starlette` | 664.8 | 625.6 | 641 |
-| `diff-ws` | 764.2 | 741.8 | 791.8 |
+| `diff-argparse` | 572 | 469.571 | 467 |
+| `diff-click` | 523.286 | 606.857 | 527 |
+| `diff-fd` | 488.286 | 485 | 544.286 |
+| `diff-flask` | 795.714 | 698.857 | 508.857 |
+| `diff-gjson` | 482.25 | 474 | 483.875 |
+| `diff-ky` | 673.375 | 503.25 | 534.625 |
+| `diff-logrus` | 689.125 | 689.5 | 610.25 |
+| `diff-pluggy` | 537.375 | 503 | 552 |
+| `diff-requests` | 539.25 | 525.25 | 536.125 |
+| `diff-rich` | 540.875 | 572.375 | 530.125 |
+| `diff-ripgrep` | 636.25 | 653 | 785.25 |
+| `diff-starlette` | 588.375 | 563.125 | 592.25 |
+| `diff-ws` | 655.75 | 648 | 681.75 |
 
 ## Every item: requests
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 3.4 | 4.4 | 3 |
+| `diff-argparse` | 3.4 | 4.1 | 2.9 |
 | `diff-click` | 2 | 2 | 2 |
-| `diff-fd` | 2.8 | 2.6 | 3 |
-| `diff-flask` | 2.8 | 2.8 | 2.4 |
-| `diff-gjson` | 2.8 | 2.8 | 3.2 |
-| `diff-ky` | 2.8 | 3.2 | 3.8 |
-| `diff-logrus` | 2.6 | 2.4 | 2.8 |
-| `diff-pluggy` | 4.4 | 4.4 | 4.8 |
-| `diff-requests` | 2.6 | 2.6 | 3.2 |
-| `diff-rich` | 2 | 2.6 | 2 |
-| `diff-ripgrep` | 2.4 | 2.8 | 2.2 |
-| `diff-starlette` | 2.2 | 2.4 | 2 |
-| `diff-ws` | 2 | 2.8 | 2.6 |
+| `diff-fd` | 2.9 | 2.9 | 3 |
+| `diff-flask` | 2.7 | 2.8 | 2.3 |
+| `diff-gjson` | 2.8 | 2.7 | 3.1 |
+| `diff-ky` | 3.1 | 3.2 | 3.7 |
+| `diff-logrus` | 2.7 | 2.4 | 2.8 |
+| `diff-pluggy` | 4.3 | 4.4 | 5 |
+| `diff-requests` | 2.9 | 2.6 | 3.1 |
+| `diff-rich` | 2.1 | 2.7 | 2 |
+| `diff-ripgrep` | 2.4 | 3 | 2.4 |
+| `diff-starlette` | 2.5 | 2.4 | 2.1 |
+| `diff-ws` | 2 | 2.8 | 2.5 |
 
 ## Every item: reasoning calls
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 2.4 | 3.2 | 2 |
-| `diff-click` | 1 | 1 | 1 |
-| `diff-fd` | 1.8 | 1.6 | 2 |
-| `diff-flask` | 1.6 | 1.6 | 1.4 |
-| `diff-gjson` | 1.6 | 1.8 | 2.2 |
-| `diff-ky` | 1.6 | 2 | 2.6 |
-| `diff-logrus` | 1.6 | 1.6 | 1.8 |
-| `diff-pluggy` | 2.6 | 2.6 | 3 |
-| `diff-requests` | 1.4 | 1.6 | 2 |
-| `diff-rich` | 1 | 1.6 | 1 |
-| `diff-ripgrep` | 1 | 1.4 | 1.2 |
-| `diff-starlette` | 1.2 | 1.4 | 1 |
-| `diff-ws` | 1 | 1.8 | 1.6 |
+| `diff-argparse` | 2.4 | 3 | 1.9 |
+| `diff-click` | 0.9 | 1 | 1 |
+| `diff-fd` | 1.8 | 1.8 | 2 |
+| `diff-flask` | 1.5 | 1.6 | 1.3 |
+| `diff-gjson` | 1.7 | 1.6 | 2.1 |
+| `diff-ky` | 1.9 | 1.9 | 2.6 |
+| `diff-logrus` | 1.8 | 1.5 | 1.9 |
+| `diff-pluggy` | 2.5 | 2.7 | 3.1 |
+| `diff-requests` | 1.6 | 1.6 | 1.8 |
+| `diff-rich` | 1.1 | 1.7 | 1 |
+| `diff-ripgrep` | 1.2 | 1.7 | 1.2 |
+| `diff-starlette` | 1.4 | 1.4 | 1.1 |
+| `diff-ws` | 1 | 1.8 | 1.5 |
 
 ## Every item: tokens from the cache in percent
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 63.5609 | 74.676 | 60.7432 |
-| `diff-click` | 46.141 | 47.7591 | 47.9166 |
-| `diff-fd` | 56.8473 | 56.6427 | 60.3789 |
-| `diff-flask` | 57.0565 | 61.3242 | 54.2937 |
-| `diff-gjson` | 57.2233 | 57.9491 | 61.5549 |
-| `diff-ky` | 59.4255 | 61.8726 | 68.3551 |
-| `diff-logrus` | 54.586 | 49.8799 | 58 |
-| `diff-pluggy` | 68.3948 | 67.533 | 74.7176 |
-| `diff-requests` | 54.5463 | 54.4525 | 58.935 |
-| `diff-rich` | 47.4225 | 57.3389 | 48.3595 |
-| `diff-ripgrep` | 52.6126 | 59.0047 | 51.1267 |
-| `diff-starlette` | 46.1467 | 50.0545 | 44.4245 |
-| `diff-ws` | 44.0076 | 58.1112 | 56.4589 |
+| `diff-argparse` | 65.4056 | 72.1352 | 57.5618 |
+| `diff-click` | 46.6745 | 47.8186 | 47.7707 |
+| `diff-fd` | 57.1582 | 58.0884 | 59.4187 |
+| `diff-flask` | 55.3045 | 60.7314 | 52.5836 |
+| `diff-gjson` | 57.6407 | 56.2397 | 61.6544 |
+| `diff-ky` | 61.2801 | 61.7793 | 67.1701 |
+| `diff-logrus` | 54.6621 | 50.5143 | 58.5764 |
+| `diff-pluggy` | 67.5742 | 68.8869 | 74.9464 |
+| `diff-requests` | 56.4088 | 54.0793 | 56.3301 |
+| `diff-rich` | 49.2729 | 58.91 | 48.3566 |
+| `diff-ripgrep` | 52.767 | 61.2344 | 52.6016 |
+| `diff-starlette` | 50.1519 | 49.0842 | 46.009 |
+| `diff-ws` | 44.4541 | 58.4674 | 54.6009 |
 
 ## Every item: tokens from the cache after the first request in percent
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 87.8318 | 94.181 | 85.2354 |
-| `diff-click` | 86.0098 | 91.482 | 92.0339 |
-| `diff-fd` | 92.2723 | 89.4682 | 90.712 |
-| `diff-flask` | 91.4399 | 93.4909 | 91.4306 |
-| `diff-gjson` | 85.3162 | 87.4638 | 88.3456 |
-| `diff-ky` | 92.6068 | 92.1148 | 93.739 |
-| `diff-logrus` | 86.7389 | 81.7533 | 87.3301 |
-| `diff-pluggy` | 93.7733 | 91.0021 | 93.6199 |
-| `diff-requests` | 86.6522 | 86.506 | 89.018 |
-| `diff-rich` | 90.2286 | 91.5403 | 93.6632 |
-| `diff-ripgrep` | 90.8833 | 90.8875 | 91.7033 |
-| `diff-starlette` | 75.2172 | 76.8476 | 80.0495 |
-| `diff-ws` | 79.0426 | 83.9497 | 87.9336 |
+| `diff-argparse` | 89.9995 | 92.7547 | 83.2364 |
+| `diff-click` | 87.7541 | 91.6889 | 91.504 |
+| `diff-fd` | 90.2126 | 89.412 | 91.5396 |
+| `diff-flask` | 91.1003 | 93.9346 | 91.1585 |
+| `diff-gjson` | 86.5988 | 87.1228 | 89.0358 |
+| `diff-ky` | 92.7506 | 92.092 | 93.4093 |
+| `diff-logrus` | 85.2169 | 83.9069 | 89.3444 |
+| `diff-pluggy` | 92.2432 | 91.5945 | 94.0036 |
+| `diff-requests` | 86.9043 | 85.3735 | 88.3012 |
+| `diff-rich` | 91.0677 | 91.582 | 93.652 |
+| `diff-ripgrep` | 91.5005 | 91.1494 | 92.1434 |
+| `diff-starlette` | 78.374 | 76.7143 | 79.8541 |
+| `diff-ws` | 80.3843 | 84.8721 | 87.0593 |
 
 ## Every item: cache breaks
 
@@ -558,7 +561,7 @@ Before is the side named second in the comparison, after is the side named first
 | `diff-flask` | 100 | 80 | 100 |
 | `diff-gjson` | 100 | 100 | 100 |
 | `diff-ky` | 80 | 100 | 100 |
-| `diff-logrus` | 100 | 100 | 100 |
+| `diff-logrus` | 90 | 100 | 100 |
 | `diff-pluggy` | 100 | 100 | 100 |
 | `diff-requests` | 100 | 100 | 100 |
 | `diff-rich` | 100 | 100 | 100 |
@@ -606,73 +609,73 @@ Before is the side named second in the comparison, after is the side named first
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 7,686 | 8,863 | 8,347 |
-| `diff-click` | 4,548 | 4,461 | 4,305 |
-| `diff-fd` | 9,921 | 9,782 | 9,851 |
-| `diff-flask` | 8,476 | 8,237 | 6,769 |
-| `diff-gjson` | 9,467 | 10,026 | 13,250 |
-| `diff-ky` | 7,888 | 8,855 | 6,899 |
-| `diff-logrus` | 7,467 | 5,843 | 8,260 |
-| `diff-pluggy` | 9,514 | 11,120 | 10,192 |
-| `diff-requests` | 8,274 | 7,878 | 9,861 |
-| `diff-rich` | 4,836 | 7,257 | 5,903 |
-| `diff-ripgrep` | 5,495 | 7,600 | 5,038 |
-| `diff-starlette` | 6,546 | 7,267 | 5,765 |
-| `diff-ws` | 5,914 | 7,285 | 7,448 |
+| `diff-argparse` | 8,064 | 10,416 | 14,617 |
+| `diff-click` | 4,262 | 4,458 | 4,386 |
+| `diff-fd` | 9,953 | 12,042 | 10,314 |
+| `diff-flask` | 7,046 | 6,780 | 6,366 |
+| `diff-gjson` | 9,409 | 9,982 | 12,242 |
+| `diff-ky` | 7,093 | 8,760 | 8,957 |
+| `diff-logrus` | 7,964 | 6,638 | 8,068 |
+| `diff-pluggy` | 10,331 | 12,135 | 12,524 |
+| `diff-requests` | 8,791 | 7,368 | 9,452 |
+| `diff-rich` | 5,427 | 7,614 | 5,843 |
+| `diff-ripgrep` | 5,015 | 7,407 | 5,384 |
+| `diff-starlette` | 6,525 | 7,944 | 6,077 |
+| `diff-ws` | 5,862 | 7,298 | 7,461 |
 
 ## Every item: time in tools in ms
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 180.6 | 835.2 | 195 |
-| `diff-click` | 68 | 274.6 | 80.6 |
-| `diff-fd` | 75.2 | 2,689 | 73.6 |
-| `diff-flask` | 281 | 690 | 122.2 |
-| `diff-gjson` | 96.8 | 420.8 | 123.6 |
-| `diff-ky` | 92.8 | 443.2 | 668 |
-| `diff-logrus` | 61.8 | 207.4 | 122.6 |
-| `diff-pluggy` | 215.4 | 267.4 | 187.2 |
-| `diff-requests` | 113.2 | 230.6 | 194.6 |
-| `diff-rich` | 74.6 | 324.2 | 81.2 |
-| `diff-ripgrep` | 61.4 | 247.6 | 113.6 |
-| `diff-starlette` | 102 | 1,034 | 42 |
-| `diff-ws` | 77.4 | 601.2 | 119 |
+| `diff-argparse` | 166 | 785.286 | 8,010 |
+| `diff-click` | 86.7143 | 269.286 | 98 |
+| `diff-fd` | 119.857 | 2,673 | 118 |
+| `diff-flask` | 218.857 | 536.571 | 97.1429 |
+| `diff-gjson` | 77.75 | 397.125 | 103.75 |
+| `diff-ky` | 109 | 408.25 | 631.25 |
+| `diff-logrus` | 77.5 | 199.875 | 108.125 |
+| `diff-pluggy` | 210.125 | 243.625 | 199 |
+| `diff-requests` | 158.625 | 195.5 | 328.25 |
+| `diff-rich` | 66.625 | 286 | 76.5 |
+| `diff-ripgrep` | 82.125 | 235.5 | 94.5 |
+| `diff-starlette` | 85.625 | 1,180 | 51.25 |
+| `diff-ws` | 65.125 | 476 | 96.125 |
 
 ## Every item: steps
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 3.4 | 4.4 | 3 |
+| `diff-argparse` | 3.4 | 4.1 | 2.9 |
 | `diff-click` | 2 | 2 | 2 |
-| `diff-fd` | 2.8 | 2.6 | 3 |
-| `diff-flask` | 2.8 | 2.8 | 2.4 |
-| `diff-gjson` | 2.8 | 2.8 | 3.2 |
-| `diff-ky` | 2.8 | 3.2 | 3.8 |
-| `diff-logrus` | 2.6 | 2.4 | 2.8 |
-| `diff-pluggy` | 4.4 | 4.4 | 4.8 |
-| `diff-requests` | 2.6 | 2.6 | 3.2 |
-| `diff-rich` | 2 | 2.6 | 2 |
-| `diff-ripgrep` | 2.4 | 2.8 | 2.2 |
-| `diff-starlette` | 2.2 | 2.4 | 2 |
-| `diff-ws` | 2 | 2.8 | 2.6 |
+| `diff-fd` | 2.9 | 2.9 | 3 |
+| `diff-flask` | 2.7 | 2.8 | 2.3 |
+| `diff-gjson` | 2.8 | 2.7 | 3.1 |
+| `diff-ky` | 3.1 | 3.2 | 3.7 |
+| `diff-logrus` | 2.7 | 2.4 | 2.8 |
+| `diff-pluggy` | 4.3 | 4.4 | 5 |
+| `diff-requests` | 2.9 | 2.6 | 3.1 |
+| `diff-rich` | 2.1 | 2.7 | 2 |
+| `diff-ripgrep` | 2.4 | 3 | 2.4 |
+| `diff-starlette` | 2.5 | 2.4 | 2.1 |
+| `diff-ws` | 2 | 2.8 | 2.5 |
 
 ## Every item: tool calls
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 2.4 | 3.4 | 2.4 |
+| `diff-argparse` | 2.4 | 3.1 | 2.2 |
 | `diff-click` | 1 | 1 | 1 |
-| `diff-fd` | 1.8 | 1.6 | 2 |
-| `diff-flask` | 1.8 | 1.8 | 1.4 |
-| `diff-gjson` | 1.8 | 1.8 | 2.2 |
-| `diff-ky` | 1.8 | 2.2 | 2.8 |
-| `diff-logrus` | 1.8 | 1.6 | 1.8 |
-| `diff-pluggy` | 3.4 | 3.4 | 3.8 |
-| `diff-requests` | 1.8 | 1.6 | 2.2 |
-| `diff-rich` | 1 | 1.6 | 1 |
-| `diff-ripgrep` | 1.6 | 2 | 1.2 |
-| `diff-starlette` | 1.2 | 1.4 | 1 |
-| `diff-ws` | 1 | 1.8 | 1.6 |
+| `diff-fd` | 1.9 | 1.9 | 2 |
+| `diff-flask` | 1.7 | 1.8 | 1.3 |
+| `diff-gjson` | 1.8 | 1.8 | 2.1 |
+| `diff-ky` | 2.3 | 2.2 | 2.7 |
+| `diff-logrus` | 1.9 | 1.5 | 1.9 |
+| `diff-pluggy` | 3.4 | 3.4 | 4 |
+| `diff-requests` | 2 | 1.6 | 2.1 |
+| `diff-rich` | 1.1 | 1.7 | 1 |
+| `diff-ripgrep` | 1.5 | 2.1 | 1.5 |
+| `diff-starlette` | 1.5 | 1.5 | 1.1 |
+| `diff-ws` | 1 | 1.8 | 1.5 |
 
 ## Every item: commands that asked the internet
 
@@ -682,7 +685,7 @@ Before is the side named second in the comparison, after is the side named first
 | `diff-click` | 0 | 0 | 0 |
 | `diff-fd` | 0 | 0 | 0 |
 | `diff-flask` | 0 | 0 | 0 |
-| `diff-gjson` | 0 | 0.2 | 0 |
+| `diff-gjson` | 0 | 0.1 | 0 |
 | `diff-ky` | 0 | 0 | 0.2 |
 | `diff-logrus` | 0 | 0 | 0 |
 | `diff-pluggy` | 0 | 0 | 0 |
@@ -696,127 +699,127 @@ Before is the side named second in the comparison, after is the side named first
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 23,176 | 21,557 | 23,686 |
-| `diff-click` | 20,464 | 19,098 | 18,972 |
-| `diff-fd` | 20,423 | 20,689 | 21,280 |
-| `diff-flask` | 20,126 | 19,815 | 19,714 |
-| `diff-gjson` | 22,382 | 21,760 | 22,030 |
-| `diff-ky` | 20,972 | 21,851 | 21,924 |
-| `diff-logrus` | 22,500 | 22,675 | 22,421 |
-| `diff-pluggy` | 22,827 | 23,470 | 23,936 |
-| `diff-requests` | 21,503 | 21,549 | 21,466 |
-| `diff-rich` | 19,357 | 20,267 | 18,640 |
-| `diff-ripgrep` | 19,864 | 20,514 | 19,252 |
-| `diff-starlette` | 24,317 | 25,035 | 22,102 |
-| `diff-ws` | 22,431 | 24,385 | 21,053 |
+| `diff-argparse` | 22,291 | 21,994 | 23,393 |
+| `diff-click` | 19,997 | 19,050 | 19,085 |
+| `diff-fd` | 20,924 | 21,377 | 20,981 |
+| `diff-flask` | 20,000 | 19,635 | 19,608 |
+| `diff-gjson` | 21,988 | 21,642 | 21,778 |
+| `diff-ky` | 21,300 | 21,770 | 22,085 |
+| `diff-logrus` | 22,992 | 22,192 | 21,944 |
+| `diff-pluggy` | 23,341 | 23,918 | 23,998 |
+| `diff-requests` | 22,319 | 21,810 | 21,330 |
+| `diff-rich` | 19,294 | 20,373 | 18,642 |
+| `diff-ripgrep` | 19,574 | 20,778 | 19,279 |
+| `diff-starlette` | 24,144 | 24,561 | 22,546 |
+| `diff-ws` | 21,991 | 23,593 | 21,293 |
 
 ## Every item: cached input tokens
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 44,674 | 64,552 | 39,925 |
+| `diff-argparse` | 44,900 | 58,384 | 36,753 |
 | `diff-click` | 17,449 | 17,449 | 17,449 |
-| `diff-fd` | 33,680 | 28,872 | 37,518 |
-| `diff-flask` | 34,023 | 32,776 | 25,237 |
-| `diff-gjson` | 34,089 | 34,146 | 42,619 |
-| `diff-ky` | 35,008 | 44,961 | 56,914 |
-| `diff-logrus` | 32,083 | 27,037 | 35,552 |
-| `diff-pluggy` | 74,873 | 74,176 | 83,959 |
-| `diff-requests` | 30,239 | 30,145 | 43,326 |
-| `diff-rich` | 17,454 | 29,119 | 17,454 |
-| `diff-ripgrep` | 25,972 | 33,375 | 21,216 |
-| `diff-starlette` | 22,170 | 27,639 | 17,641 |
-| `diff-ws` | 17,502 | 35,323 | 29,233 |
+| `diff-fd` | 35,831 | 35,380 | 37,533 |
+| `diff-flask` | 31,913 | 33,000 | 23,275 |
+| `diff-gjson` | 34,053 | 32,146 | 40,172 |
+| `diff-ky` | 41,811 | 44,182 | 55,595 |
+| `diff-logrus` | 34,751 | 27,131 | 35,555 |
+| `diff-pluggy` | 72,704 | 76,319 | 89,188 |
+| `diff-requests` | 39,144 | 29,953 | 41,564 |
+| `diff-rich` | 19,312 | 30,892 | 17,454 |
+| `diff-ripgrep` | 25,559 | 37,657 | 25,212 |
+| `diff-starlette` | 29,805 | 26,862 | 19,972 |
+| `diff-ws` | 17,502 | 34,702 | 27,605 |
 
 ## Every item: output tokens
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 1,044 | 1,479 | 1,302 |
-| `diff-click` | 433.6 | 382.8 | 399.8 |
-| `diff-fd` | 1,054 | 709.6 | 1,026 |
-| `diff-flask` | 838.4 | 786 | 678.8 |
-| `diff-gjson` | 1,374 | 1,299 | 1,596 |
-| `diff-ky` | 859.8 | 975.2 | 1,032 |
-| `diff-logrus` | 790.4 | 734.2 | 873.6 |
-| `diff-pluggy` | 1,392 | 1,647 | 1,580 |
-| `diff-requests` | 896.6 | 813.6 | 1,097 |
-| `diff-rich` | 447.2 | 702.6 | 573.8 |
-| `diff-ripgrep` | 481.6 | 702.4 | 465.2 |
-| `diff-starlette` | 680.4 | 768.4 | 600.4 |
-| `diff-ws` | 637.8 | 932.6 | 753.2 |
+| `diff-argparse` | 1,010 | 1,351 | 1,165 |
+| `diff-click` | 389.6 | 396.6 | 398.6 |
+| `diff-fd` | 1,071 | 948.9 | 1,059 |
+| `diff-flask` | 826.8 | 773.2 | 640.5 |
+| `diff-gjson` | 1,356 | 1,328 | 1,439 |
+| `diff-ky` | 924.3 | 941.1 | 1,093 |
+| `diff-logrus` | 800.2 | 729.2 | 797.8 |
+| `diff-pluggy` | 1,416 | 1,625 | 1,530 |
+| `diff-requests` | 971.1 | 841 | 1,043 |
+| `diff-rich` | 508.3 | 720.9 | 569.3 |
+| `diff-ripgrep` | 496.7 | 733.7 | 508.7 |
+| `diff-starlette` | 756.3 | 812.1 | 689.3 |
+| `diff-ws` | 636.3 | 910.7 | 764 |
 
 ## Every item: thinking tokens
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 251.8 | 363 | 270.4 |
-| `diff-click` | 105.2 | 85 | 77.4 |
-| `diff-fd` | 551.8 | 265 | 490 |
-| `diff-flask` | 240.4 | 196.6 | 227 |
-| `diff-gjson` | 490 | 507.8 | 611.2 |
-| `diff-ky` | 287.8 | 363 | 260.8 |
-| `diff-logrus` | 252.4 | 258.6 | 305 |
-| `diff-pluggy` | 373.6 | 595.2 | 439.4 |
-| `diff-requests` | 355.6 | 296.6 | 376.6 |
-| `diff-rich` | 107.6 | 236.6 | 176.6 |
-| `diff-ripgrep` | 63.4 | 229.4 | 70.4 |
-| `diff-starlette` | 224.2 | 289.2 | 198.2 |
-| `diff-ws` | 157.8 | 342.4 | 221.2 |
+| `diff-argparse` | 255.9 | 336.5 | 262.9 |
+| `diff-click` | 71.1 | 87.9 | 75.5 |
+| `diff-fd` | 534.6 | 420.4 | 534.8 |
+| `diff-flask` | 230.4 | 163.7 | 195.2 |
+| `diff-gjson` | 531.2 | 539.6 | 546 |
+| `diff-ky` | 274.7 | 334.9 | 297.1 |
+| `diff-logrus` | 248.6 | 265.3 | 242.6 |
+| `diff-pluggy` | 377.5 | 559.2 | 394.1 |
+| `diff-requests` | 343.5 | 331.5 | 334.6 |
+| `diff-rich` | 136.8 | 266.8 | 168.1 |
+| `diff-ripgrep` | 76.7 | 220.6 | 69 |
+| `diff-starlette` | 257.6 | 295.3 | 244.2 |
+| `diff-ws` | 145.4 | 345.2 | 257.3 |
 
 ## Every item: right answer
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-click` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-fd` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-flask` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-gjson` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-ky` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-logrus` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-pluggy` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-requests` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-rich` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-ripgrep` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-starlette` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-ws` | 5 of 5 | 5 of 5 | 5 of 5 |
+| `diff-argparse` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-click` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-fd` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-flask` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-gjson` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-ky` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-logrus` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-pluggy` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-requests` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-rich` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-ripgrep` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-starlette` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-ws` | 10 of 10 | 10 of 10 | 10 of 10 |
 
 ## Every item: answer names the fact
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 4 of 5 | 2 of 5 | 2 of 5 |
-| `diff-click` | 2 of 5 | 3 of 5 | 5 of 5 |
-| `diff-fd` | 5 of 5 | 5 of 5 | 4 of 5 |
-| `diff-flask` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-gjson` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-ky` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-logrus` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-pluggy` | 4 of 5 | 5 of 5 | 5 of 5 |
-| `diff-requests` | 5 of 5 | 4 of 5 | 5 of 5 |
-| `diff-rich` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-ripgrep` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-starlette` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-ws` | 5 of 5 | 4 of 5 | 5 of 5 |
+| `diff-argparse` | 7 of 10 | 3 of 10 | 6 of 10 |
+| `diff-click` | 6 of 10 | 7 of 10 | 10 of 10 |
+| `diff-fd` | 10 of 10 | 10 of 10 | 9 of 10 |
+| `diff-flask` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-gjson` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-ky` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-logrus` | 9 of 10 | 9 of 10 | 10 of 10 |
+| `diff-pluggy` | 8 of 10 | 9 of 10 | 9 of 10 |
+| `diff-requests` | 10 of 10 | 9 of 10 | 10 of 10 |
+| `diff-rich` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-ripgrep` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-starlette` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-ws` | 9 of 10 | 9 of 10 | 10 of 10 |
 
 ## Every item: nothing false beside the answer
 
 | Item | git-diff | difftastic | git-diff-no-context |
 |---|---|---|---|
-| `diff-argparse` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-click` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-fd` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-flask` | 4 of 5 | 5 of 5 | 5 of 5 |
-| `diff-gjson` | 1 of 5 | 1 of 5 | 1 of 5 |
-| `diff-ky` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-logrus` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-pluggy` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-requests` | 5 of 5 | 5 of 5 | 4 of 5 |
-| `diff-rich` | 5 of 5 | 5 of 5 | 4 of 5 |
-| `diff-ripgrep` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-starlette` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `diff-ws` | 5 of 5 | 5 of 5 | 5 of 5 |
+| `diff-argparse` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-click` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-fd` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-flask` | 7 of 10 | 9 of 10 | 10 of 10 |
+| `diff-gjson` | 2 of 10 | 3 of 10 | 2 of 10 |
+| `diff-ky` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-logrus` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-pluggy` | 10 of 10 | 8 of 10 | 10 of 10 |
+| `diff-requests` | 10 of 10 | 10 of 10 | 9 of 10 |
+| `diff-rich` | 10 of 10 | 10 of 10 | 9 of 10 |
+| `diff-ripgrep` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `diff-starlette` | 10 of 10 | 10 of 10 | 9 of 10 |
+| `diff-ws` | 10 of 10 | 10 of 10 | 10 of 10 |
 
 The number of a job is the average of the runs that every side has, so each job counts once. The typical change comes from these numbers, and the JSON file has every run.
 

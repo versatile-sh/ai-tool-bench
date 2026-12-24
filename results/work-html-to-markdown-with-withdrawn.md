@@ -82,7 +82,6 @@ Quality comes first: a smaller number is only good when the job is still done. E
 - remove any single item: same verdict in 13 of 13 attempts
 - change the random seed: same verdict in 5 of 5 attempts
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0002 over every combination, which agrees
-- ask all 1 questions of this test at once: the coin test becomes 0.0002
 
 **What would change the answer on cost in dollars:** an interval that reaches 0% (it now ends at -30.9%).
 
