@@ -35,7 +35,13 @@ type shownVerdict struct {
 	questions     int
 	second        bool
 	solid, known  bool
+	mostOnly      bool
+	tookAway      bool
 	with, without *shownVerdict
+	lead          *shownVerdict
+	parts         map[string]*shownVerdict
+	others        []measure
+	judged        []measure
 }
 
 func (s *shownVerdict) name() string { return s.arm + " vs " + s.against }
@@ -80,7 +86,9 @@ func (a *auditor) compareOne(entry node, arm, against string) {
 		}
 		a.report.number(entry.at("exit_codes_preserved"), float64(same))
 	}
+	a.judged = nil
 	shown.quality, shown.checks = a.outcomes(entry.at("outcomes"), arm, against)
+	shown.judged = a.judged
 	shown.broken, shown.promised = a.promiseOutcomes(entry.at("outcomes"), arm, against)
 	a.perRightResult(entry.at("per_right_result"), arm, against)
 	a.weighted(entry.at("weighted"), shown)
@@ -115,6 +123,7 @@ func (a *auditor) groups(whole *shownVerdict) {
 		groups["with "+outcome] = has
 		groups["without "+outcome] = func(item item) bool { return !has(item) }
 	}
+	whole.parts = map[string]*shownVerdict{}
 	shown := entry.at("groups")
 	for _, name := range shown.keys() {
 		if groups[name] == nil {
@@ -132,6 +141,8 @@ func (a *auditor) groups(whole *shownVerdict) {
 			whole.with = part
 		} else if split {
 			whole.without = part
+		} else {
+			whole.parts[name] = part
 		}
 		a.groupAnswers(shown.at(name, "answers"), arm, against, member)
 		if shown.at(name).has("facts_wanted") {
@@ -191,6 +202,9 @@ func (a *auditor) pairs(metric, arm, against string, member filter) []stats.Pair
 }
 
 func (a *auditor) compareMetrics(shown node, arm, against string, member filter, deciding bool) *shownVerdict {
+	if a.inRuns() {
+		return a.compareInRuns(shown, arm, against, member, deciding)
+	}
 	first := &shownVerdict{raw: map[string]string{}, verdict: noData}
 	size := 0
 	for _, item := range a.items {
@@ -216,10 +230,8 @@ func (a *auditor) compareMetrics(shown node, arm, against string, member filter,
 		}
 		result := a.compareBlock(block, pairs, metric.Better == "higher")
 		first.raw[metric.Name] = result.verdict
-		if member == nil && metric.Name == a.sizes[0].Name && len(result.summary.Values) >= fewestValues {
-			a.smallestVisible(block.at("visible_pct"), result.summary.Values, metric.Better == "higher")
-		} else if block.has("visible_pct") {
-			a.report.differ("%s: only the first metric over all items has it, from 6 values on", block.at("visible_pct").path)
+		if (member != nil || metric.Name != a.sizes[0].Name) && block.has("visible_pct") {
+			a.report.differ("%s: only the first metric over all items has it", block.at("visible_pct").path)
 		}
 		if metric.Name == secondCounter {
 			first.otherSigns = result.summary.SignTest
@@ -232,25 +244,55 @@ func (a *auditor) compareMetrics(shown node, arm, against string, member filter,
 			first = result
 			continue
 		}
+		if metric.Name == a.sizes[0].Name {
+			result.block, result.metric = block, metric
+			first.lead = result
+		}
 		a.report.text(block.at("verdict"), result.verdict)
 		a.says(block, metric, result.verdict)
 	}
 	return first
 }
 
-func (a *auditor) smallestVisible(shown node, values []float64, higherIsBetter bool) {
-	shown.seen[shown.path] = true
+func (a *auditor) level(shown *shownVerdict) float64 {
+	limit := significant
+	switch {
+	case shown.questions == 0:
+		return 0
+	case a.inRuns() && !shown.second:
+		limit = halfLimit
+	case a.inRuns() && a.spec.Source.FirstPart:
+		return 0
+	}
+	return limit / float64(shown.questions)
+}
+
+func (a *auditor) smallestVisible(verdict *shownVerdict) {
+	metric := a.sizes[0]
+	shown, values, higher := verdict.entry.at("metrics", metric.Name, "visible_pct"), verdict.summary.Values, metric.Better == "higher"
+	turn, back := stats.Percent, func(percent float64) float64 { return math.Log1p(percent / 100) }
+	if a.inRuns() {
+		turn, back = stats.FromScale, stats.Place
+	}
+	direction := -1.0
+	if higher {
+		direction = 1
+	}
 	recounted := 0.0
 	for _, try := range []struct {
 		experiments int
 		apart       float64
 	}{{500, 0.1}, {4_000, 0.2}} {
-		distance := stats.SmallestVisible(values, higherIsBetter, try.experiments)
-		if !higherIsBetter {
-			distance = -distance
+		distance, possible := stats.SmallestVisible(values, higher, a.level(verdict), direction*back(direction*100*a.smallest()), try.experiments)
+		if possible = possible && (!a.inRuns() || distance < 1); !possible {
+			if shown.value != nil {
+				a.report.differ("%s: published %s, and so few values prove nothing among %d questions", shown.path, show(shown.value), verdict.questions)
+			}
+			return
 		}
-		recounted = stats.Percent(distance)
-		if published := shown.number(); published != nil && closeTo(*published, distance, try.apart) {
+		shown.seen[shown.path] = true
+		recounted = turn(direction * distance)
+		if published := shown.number(); published != nil && closeTo(*published, math.Log1p(recounted/100), try.apart) {
 			a.report.Checked++
 			return
 		}
@@ -292,7 +334,7 @@ func direction(counts stats.Counts, higherIsBetter bool) (int, int) {
 }
 
 func (a *auditor) compareBlock(block node, pairs []stats.Pair, higherIsBetter bool) *shownVerdict {
-	summary := stats.Summarise(pairs)
+	summary := stats.Summarise(pairs, a.smallest())
 	better, worse := direction(summary.Counts, higherIsBetter)
 	a.report.number(block.at("reference_total"), stats.Round(summary.ReferenceTotal, 4))
 	a.report.number(block.at("candidate_total"), stats.Round(summary.CandidateTotal, 4))
@@ -308,19 +350,10 @@ func (a *auditor) compareBlock(block node, pairs []stats.Pair, higherIsBetter bo
 	result.low, result.high = a.interval(block, summary.Values)
 	possible := possibleVerdicts(summary, higherIsBetter)
 	result.verdict = settle(possible, summary, result.low, result.high, higherIsBetter)
-	if len(possible) > 1 && (result.low == 0 || result.high == 0) {
-		word := block.at("verdict").text()
-		if block.at("settled").has("alone") {
-			word = block.at("settled", "alone").text()
-		}
-		if slices.Contains(possible, word) {
-			result.verdict = word
-			a.report.unchecked(nearTheEdge)
-		}
-	}
 	if len(summary.Values) >= fewestValues && block.has("stress") {
-		result.solid, result.known = a.stress(block.at("stress"), pairs, summary, possible, result.verdict, higherIsBetter)
+		result.solid, result.known = a.stress(block.at("stress"), summary, possible, result.verdict, higherIsBetter)
 	}
+	result.mostOnly = a.mostOnly(block, summary, result.low, result.high)
 	return result
 }
 
@@ -367,10 +400,22 @@ func within(end float64, span [2]float64) bool {
 	return end >= span[0]-slack(span[0]) && end <= span[1]+slack(span[1])
 }
 
-func (a *auditor) stress(shown node, pairs []stats.Pair, summary stats.Summary, possible []string, verdict string, higherIsBetter bool) (bool, bool) {
+func (a *auditor) mostOnly(block node, summary stats.Summary, low, high float64) bool {
+	shown := block.at("most_only")
+	if len(summary.Values) >= fewestValues && stats.Below(summary.SignTest, significant) && low <= 0 && high >= 0 {
+		a.report.flag(shown, true)
+		return true
+	}
+	if block.has("most_only") {
+		a.report.differ("%s: the average moved as well, or most examples did not", shown.path)
+	}
+	return false
+}
+
+func (a *auditor) stress(shown node, summary stats.Summary, possible []string, verdict string, higherIsBetter bool) (bool, bool) {
 	n := len(summary.Values)
 	a.report.number(shown.at("items"), float64(n))
-	same := withoutOneFamily(pairs, verdict, higherIsBetter)
+	same := withoutOneFamily(summary, verdict, higherIsBetter)
 	removed := shown.at("same_without_one_item")
 	switch published := removed.number(); {
 	case same.least == same.most:
@@ -431,6 +476,15 @@ func (a *auditor) mainQuestion(shown *shownVerdict) bool {
 }
 
 func (a *auditor) decide() {
+	defer func() {
+		for _, shown := range a.verdicts {
+			a.smallestVisible(shown)
+		}
+	}()
+	if a.inRuns() {
+		a.decideRuns()
+		return
+	}
 	named := slices.ContainsFunc(a.spec.Comparisons, func(pair comparisonSpec) bool { return pair.Main })
 	asked := map[bool][]*shownVerdict{}
 	for _, shown := range a.verdicts {

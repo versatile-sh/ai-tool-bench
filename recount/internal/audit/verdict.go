@@ -27,7 +27,7 @@ func judge(summary stats.Summary, side stats.Side, higherIsBetter bool) string {
 		return tooFew
 	case summary.Lower+summary.Higher == 0:
 		return noChange
-	case side == 0 || summary.SignTest >= significant:
+	case side == 0 || !stats.Below(summary.SignTest, significant):
 		return notProven
 	case (side > 0) == higherIsBetter:
 		return improves
@@ -37,8 +37,8 @@ func judge(summary stats.Summary, side stats.Side, higherIsBetter bool) string {
 
 func possibleVerdicts(summary stats.Summary, higherIsBetter bool) []string {
 	sides := []stats.Side{0}
-	if summary.SignTest < significant {
-		sides = stats.Sides(summary.Values)
+	if stats.Below(summary.SignTest, significant) {
+		sides = stats.Sides(summary.Values, summary.Edge)
 	}
 	var verdicts []string
 	for _, side := range sides {
@@ -66,19 +66,14 @@ type survival struct {
 	least, most int
 }
 
-func withoutOneFamily(pairs []stats.Pair, verdict string, higherIsBetter bool) survival {
+func withoutOneFamily(summary stats.Summary, verdict string, higherIsBetter bool) survival {
 	var same survival
-	for _, family := range stats.Families(pairs) {
-		var rest []stats.Pair
-		for i, pair := range pairs {
-			if !slices.Contains(family, i) {
-				rest = append(rest, pair)
-			}
-		}
-		if len(rest) == 0 {
-			continue
-		}
-		possible := possibleVerdicts(stats.Summarise(rest), higherIsBetter)
+	if len(summary.Values) == 1 {
+		return same
+	}
+	for i := range summary.Values {
+		without := func(values []float64) []float64 { return slices.Concat(values[:i], values[i+1:]) }
+		possible := possibleVerdicts(summary.Vote(without(summary.Values), without(summary.Votes)), higherIsBetter)
 		if slices.Contains(possible, verdict) {
 			same.most++
 			if len(possible) == 1 {
@@ -96,7 +91,7 @@ func finalWord(first string, second *string, corrected float64) string {
 	if second != nil && *second != first {
 		return notProven
 	}
-	if proven(first) && corrected >= significant {
+	if proven(first) && !stats.Below(corrected, significant) {
 		return notProven
 	}
 	return first
@@ -109,7 +104,7 @@ func whatWasLostTo(first string, second *string, corrected float64) string {
 	if second != nil && *second != first {
 		return "the other token counter"
 	}
-	if corrected >= significant {
+	if !stats.Below(corrected, significant) {
 		return "the number of questions"
 	}
 	return ""

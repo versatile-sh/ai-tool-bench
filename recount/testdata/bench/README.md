@@ -3,6 +3,13 @@
 Invented cases for the tests of the recount.
 
 <!-- results:start -->
+| Test | Comparison | Quality with the tool | Cost or size | In plain words |
+|---|---|---|---|---|
+| [Sessions that hold a count](results/counts.md) | tool vs plain | 352 of 425 | **-39.4%** (-45.3% to -27.4%) | shorter text in most examples, and quality held |
+| [Families, texts and facts](results/families.md) | short vs raw | 70 of 76 | **-76.1%** (-79.5% to -71.7%) | shorter text in most examples, but information is missing, looking only at the items where quality was checked |
+| [Sessions of a source](results/sessions.md) | after vs before | 20 of 23 | **-62.4%** (-65.3% to -57.7%) | cheaper job in most examples, but quality is not proven |
+| [A share of a whole](results/shares.md) | part vs whole | not measured | **-52.5%** (-54.0% to -50.7%) | shorter output |
+
 | Test | Side | Quality | Cost or size | Typical change against the reference | In plain words |
 |---|---|---|---|---|---|
 | Fixture: [counts](results/counts.md) | plain | tasks passed: 358 of 425 (84.2%, interval 80.5% to 87.4%) | tokens: 14,506 | the reference | the reference |

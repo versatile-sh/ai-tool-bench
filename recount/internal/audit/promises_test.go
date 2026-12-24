@@ -117,8 +117,8 @@ func TestPromisesAreJudgedFromTheTexts(t *testing.T) {
 }
 
 func TestTheSentenceCountsBrokenPromises(t *testing.T) {
-	missing := []check{{information, worse, true, nil}}
-	places := []check{{"right places", worse, true, &versus{worse: 3}}}
+	missing := []check{{name: information, word: worse, counted: true}}
+	places := []check{{name: "right places", word: worse, counted: true, answers: &versus{worse: 3}}}
 	for _, test := range []struct {
 		state            string
 		checks           []check

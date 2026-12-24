@@ -72,7 +72,7 @@ func (a *auditor) standingQuality(shown node, arm string) {
 func (a *auditor) complete(metric string) filter {
 	return func(item item) bool {
 		for _, arm := range a.arms {
-			if value := item.values[metric][arm.Name]; value == nil || *value <= 0 {
+			if value := item.values[metric][arm.Name]; value == nil || *value <= 0 && (*value < 0 || !a.inRuns()) {
 				return false
 			}
 		}
@@ -81,33 +81,64 @@ func (a *auditor) complete(metric string) filter {
 }
 
 func (a *auditor) standingScore(shown node, metric, arm, baseline string) {
-	pairs := a.pairs(metric, arm, baseline, a.complete(metric))
-	if len(pairs) == 0 {
+	complete, total := a.complete(metric), 0.0
+	var values []float64
+	for _, item := range a.items {
+		if complete(item) {
+			values = append(values, *item.values[metric][arm])
+			total += *item.values[metric][arm]
+		}
+	}
+	if len(values) == 0 {
+		a.report.number(shown.at("n"), 0)
+		a.expectNone(shown, "no item is measured on every side", "change_pct", "ci95_pct")
 		a.report.skip(shown, "no item is measured on every side")
 		return
 	}
-	summary := stats.Summarise(pairs)
-	var values []float64
-	for _, pair := range pairs {
-		values = append(values, pair.Candidate)
-	}
-	a.report.number(shown.at("n"), float64(len(pairs)))
-	a.report.number(shown.at("total"), stats.Round(summary.CandidateTotal, 4))
-	a.report.number(shown.at("mean"), stats.Round(summary.CandidateTotal/float64(len(pairs)), 4))
+	a.report.number(shown.at("n"), float64(len(values)))
+	a.report.number(shown.at("total"), stats.Round(total, 4))
+	a.report.number(shown.at("mean"), stats.Round(total/float64(len(values)), 4))
 	a.report.number(shown.at("median"), stats.Round(stats.Median(values), 4))
 	for name, share := range map[string]float64{"min": 0, "p25": 0.25, "p75": 0.75, "p90": 0.9, "max": 1} {
 		a.report.number(shown.at(name), stats.Round(stats.Percentile(values, share), 4))
 	}
 	if arm == baseline {
-		for _, field := range []string{"change_pct", "ci95_pct"} {
-			if shown.has(field) {
-				a.report.differ("%s: the baseline has no change", shown.at(field).path)
-			}
-		}
+		a.expectNone(shown, "the baseline has no change", "change_pct", "ci95_pct")
 		return
 	}
-	a.report.number(shown.at("change_pct"), stats.Round(summary.Typical, 1))
-	a.interval(shown, summary.Values)
+	changed, none := a.change(metric, arm, baseline, complete)
+	if none {
+		a.report.text(shown.at("only_totals"), mostlyNone)
+		a.expectNone(shown, "most jobs have none on both sides", "change_pct", "ci95_pct")
+		return
+	}
+	a.expectNone(shown, "most jobs have any", "only_totals")
+	a.report.number(shown.at("change_pct"), stats.Round(changed.Typical, 1))
+	switch {
+	case !a.inRuns():
+		a.interval(shown, changed.Values)
+	case len(changed.Values) >= fewestValues:
+		a.rangeOfRuns(shown, changed.Values)
+	default:
+		a.expectNone(shown, "no interval below 6 values", "ci95_pct")
+	}
+}
+
+func (a *auditor) change(metric, arm, against string, member filter) (changed stats.Summary, mostlyNone bool) {
+	if a.inRuns() {
+		runs := stats.SummariseRuns(a.amountsOf(metric, arm, against, member), a.smallest())
+		return runs.Summary, runs.MostlyNone()
+	}
+	return stats.Summarise(a.pairs(metric, arm, against, member), a.smallest()), false
+}
+
+func (a *auditor) expectNone(shown node, why string, fields ...string) {
+	for _, field := range fields {
+		if shown.has(field) {
+			a.report.differ("%s: published %s, and %s", shown.at(field).path, show(shown.at(field).value), why)
+			shown.at(field).seen[shown.at(field).path] = true
+		}
+	}
 }
 
 func (a *auditor) exhibits() {

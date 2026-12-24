@@ -10,12 +10,16 @@ import (
 const (
 	drawsOfOne   = 1_000
 	foundInShare = 0.8
-	enough       = 0.05
 )
 
-// SmallestVisible returns the change, as a logarithm, that a test like this one proves in four of five repeats.
-func SmallestVisible(values []float64, higherIsBetter bool, experiments int) float64 {
+// SmallestVisible returns how far the values have to move until a test like this one proves it in four of five repeats.
+// The coin has to stay below the level, and a vote needs a move beyond the margin. It is false when nothing is enough.
+func SmallestVisible(values []float64, higherIsBetter bool, level, margin float64, experiments int) (float64, bool) {
 	n := len(values)
+	needed := FewestBetter(n, level)
+	if needed == 0 {
+		return 0, false
+	}
 	center, stretch := mean(values), math.Sqrt(float64(n)/float64(n-1))
 	if higherIsBetter {
 		stretch = -stretch
@@ -30,31 +34,30 @@ func SmallestVisible(values []float64, higherIsBetter bool, experiments int) flo
 	random := rand.New(rand.NewPCG(80, 5))
 	again := func() float64 { return measured[random.IntN(n)] }
 	bell := func() float64 { return spread * random.NormFloat64() }
-	return max(0, distance(random, n, experiments, again), distance(random, n, experiments, bell))
+	return max(0, distance(random, n, needed, margin, experiments, again), distance(random, n, needed, margin, experiments, bell)), true
 }
 
-func distance(random *rand.Rand, n, experiments int, next func() float64) float64 {
+func distance(random *rand.Rand, n, needed int, margin float64, experiments int, next func() float64) float64 {
 	distances := make([]float64, experiments)
 	values := make([]float64, n)
-	place := fewestBetter(n) - 1
 	for i := range distances {
 		for j := range values {
 			values[j] = next()
 		}
 		high := highEnd(random, values)
 		slices.Sort(values)
-		distances[i] = max(high, values[place])
+		distances[i] = max(high, values[needed-1]+margin)
 	}
 	return Percentile(distances, foundInShare)
 }
 
-func fewestBetter(n int) int {
-	for better := n / 2; better < n; better++ {
-		if 2*better > n && SignTest(better, n-better) < enough {
-			return better
-		}
+// FewestBetter returns how many of so many values have to agree until a coin does that too rarely; 0 is never.
+func FewestBetter(n int, level float64) int {
+	fewest := 0
+	for better := n; 2*better > n && SignTest(better, n-better) < level; better-- {
+		fewest = better
 	}
-	return n
+	return fewest
 }
 
 func highEnd(random *rand.Rand, values []float64) float64 {

@@ -12,6 +12,8 @@ const partMissing = "a part is missing: "
 var (
 	prices = [][]string{{"cost"}, {"cost in dollars"}}
 	times  = [][]string{{"latency in ms"}, {"total time in ms"}}
+
+	withTheModel = [][]string{{"time waiting for the model in ms"}}
 )
 
 func (a *auditor) weighted(shown node, one *shownVerdict) {
@@ -50,7 +52,7 @@ func (a *auditor) wholeJobs(one *shownVerdict) ([]stats.WholeJob, string) {
 	if slices.ContainsFunc(one.checks, func(check check) bool { return check.word == worse }) {
 		return nil, "loses quality"
 	}
-	check, price, time := a.firstCheck(), a.firstMeasured(prices), a.firstMeasured(times)
+	check, price, time := a.firstCheck(), a.firstMeasured(prices), a.firstMeasured(withTheModel)
 	switch {
 	case check == "":
 		return nil, partMissing + "quality"

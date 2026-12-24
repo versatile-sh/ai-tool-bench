@@ -1,6 +1,10 @@
 package audit
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/versatile-sh/ai-tool-bench/recount/internal/stats"
+)
 
 func TestWordsOfAProvenVerdict(t *testing.T) {
 	for _, test := range []struct{ metric, board, lower, higher string }{
@@ -44,8 +48,8 @@ func TestStateAndSentence(t *testing.T) {
 		}
 		return checks
 	}
-	mixed := []check{{"tests", held, false, nil}, {"attacks", notProven, false, nil}, {"speed", notProven, false, nil}, {"style", worse, false, nil}}
-	missing := []check{{information, worse, true, nil}, {inPreview, worse, true, nil}}
+	mixed := []check{{name: "tests", word: held}, {name: "attacks", word: notProven}, {name: "speed", word: notProven}, {name: "style", word: worse}}
+	missing := []check{{name: information, word: worse, counted: true}, {name: inPreview, word: worse, counted: true}}
 	for _, test := range []struct {
 		saving, quality, alone, lostTo string
 		checks                         []check
@@ -67,6 +71,7 @@ func TestStateAndSentence(t *testing.T) {
 		{notProven, held, notProven, "", nil, "saving-not-proven", "saving not proven"},
 		{notProven, worse, improves, "the other token counter", missing, "saving-not-proven", "saving not proven: it depends on the token counter, but information is missing"},
 		{notProven, held, improves, "the number of questions", nil, "saving-not-proven", "saving not proven: could be luck among 3 questions"},
+		{notProven, held, worsens, lostToFirstPart, nil, "saving-not-proven", "increase not proven: only the first part is recorded"},
 		{notProven, worse, worsens, "the number of questions", sampled(worse), "saving-not-proven", "increase not proven: could be luck among 3 questions, but quality got worse (tests)"},
 		{noChange, held, "", "", nil, "no-change", "no change"},
 		{noChange, worse, "", "", missing, "no-change", "no change, but information is missing"},
@@ -84,8 +89,45 @@ func TestStateAndSentence(t *testing.T) {
 	}
 }
 
+func TestHeldInFewProjectsSpeaksOnlyAboutTheseJobs(t *testing.T) {
+	for few, want := range map[bool]string{true: "cheaper in most examples, and quality held on these jobs", false: "cheaper in most examples, and quality held"} {
+		shown := &shownVerdict{state: "saves-quality-held", says: "cheaper", checks: []check{{name: "tests", word: held, few: few}}}
+		if got := shown.sentence(); got != want {
+			t.Errorf("got %s, want %s", got, want)
+		}
+	}
+}
+
+func TestASentenceNamesTheExamplesThatDidNotChange(t *testing.T) {
+	counts := func(lower, higher, equal int) stats.Summary {
+		return stats.Summary{Counts: stats.Counts{Lower: lower, Higher: higher, Equal: equal}}
+	}
+	higher := metricSpec{Better: "higher"}
+	for want, shown := range map[string]*shownVerdict{
+		"cheaper in most examples, and quality held":                                     {state: "saves-quality-held", says: "cheaper", summary: counts(13, 3, 0)},
+		"cheaper in most of the examples that changed (1,200 did not), and quality held": {state: "saves-quality-held", says: "cheaper", summary: counts(13, 1, 1200)},
+		"slower in most of the examples that changed (1 did not)":                        {state: "costs-more", says: "slower", summary: counts(1, 12, 1)},
+		"saving not proven": {alone: notProven, summary: counts(9, 5, 2)},
+		"saving not proven: only the first part is recorded":                                                                               {alone: improves, lostTo: lostToFirstPart, summary: counts(14, 2, 0)},
+		"increase not proven: only the first part is recorded":                                                                             {alone: worsens, lostTo: lostToFirstPart, summary: counts(2, 14, 0)},
+		"saving not proven: better in most examples, but the average may not have moved":                                                   {alone: notProven, mostOnly: true, summary: counts(13, 3, 0)},
+		"saving not proven: better in most of the examples that changed (4 did not), but the average may not have moved":                   {alone: notProven, mostOnly: true, metric: higher, summary: counts(1, 11, 4)},
+		"increase not proven: worse in most of the examples that changed (6 did not), but the average may not have moved":                  {alone: notProven, mostOnly: true, summary: counts(1, 9, 6)},
+		"saving not proven: better in most examples, but the average may not have moved and quality got worse (tests)":                     {alone: notProven, mostOnly: true, summary: counts(13, 3, 0), checks: []check{{name: "tests", word: worse}}},
+		"saving not proven: better in most examples, but not when the size of each change counts as well":                                  {alone: notProven, tookAway: true, summary: counts(13, 3, 0)},
+		"increase not proven: worse in most of the examples that changed (1 did not), but not when the size of each change counts as well": {alone: notProven, tookAway: true, metric: higher, summary: counts(13, 2, 1)},
+	} {
+		if shown.state == "" {
+			shown.state = "saving-not-proven"
+		}
+		if got := shown.sentence(); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
 func TestACaseAboutPromisesSaysOnlyWhatHappenedToThem(t *testing.T) {
-	missing := []check{{information, worse, true, nil}}
+	missing := []check{{name: information, word: worse, counted: true}}
 	for want, shown := range map[string]*shownVerdict{
 		"every promise was kept":                                 {promised: 7},
 		"every promise was kept, but information is missing":     {promised: 7, checks: missing},

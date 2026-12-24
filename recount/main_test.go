@@ -86,6 +86,7 @@ func TestOneChangeInTheFixtureIsFound(t *testing.T) {
 		counts       = "results/counts.json"
 		families     = "results/families.json"
 		index        = "results/index.json"
+		best         = "results/best.json"
 		sessions     = "results/sessions.json"
 		familiesCase = "cases/families/case.toml"
 		evidence     = "results/evidence/families/"
@@ -127,15 +128,18 @@ func TestOneChangeInTheFixtureIsFound(t *testing.T) {
 		"the quality of a side":          {readme, "358 of 425", "359 of 425", "README.md, counts, plain: published tasks passed: 359 of 425"},
 		"the size of a side":             {readme, "tokens: 14,506", "tokens: 14,507", "README.md, counts, plain: published tokens: 14,507, recounted tokens: 14,506"},
 		"the change of a side":           {readme, "-39.4% (", "-49.4% (", "README.md, counts, tool: published -49.4%"},
-		"plain words in the README":      {readme, "| shorter text in most examples, and quality held |", "| cheaper, and quality held |", "README.md, counts, tool: published cheaper"},
-		"a change in the README":         {readme, "**-39.4%**", "**-41.8%**", "README.md, counts, tool vs plain: published **-41.8%**"},
+		"plain words in the README":      {readme, "tokens: 9,034 | -39.4% (-45.3% to -27.4%) | shorter text in most examples, and quality held |", "tokens: 9,034 | -39.4% (-45.3% to -27.4%) | cheaper, and quality held |", "README.md, counts, tool: published cheaper"},
+		"a change in the README":         {readme, "| **-39.4%** |", "| **-41.8%** |", "README.md, counts, tool vs plain: published **-41.8%**"},
 		"a solid result in the README":   {readme, "| solid |", "| fragile |", "README.md, counts, tool vs plain: published fragile, recounted solid"},
 		"survival in the README":         {readme, "| yes |", "| **no** |", "README.md, counts, tool vs plain: published **no**, recounted yes"},
+		"a change in the short table":    {readme, "| **-39.4%** (", "| **-41.8%** (", "README.md, counts, the short table, tool vs plain: published **-41.8%** (-45.3% to -27.4%)"},
+		"a row the short table lacks":    {readme, "| part vs whole | not measured | **", "| part vs all | not measured | **", "README.md, shares, the short table, part vs whole: there is no such row"},
 		"a side the README leaves out":   {readme, "| control |", "| controls |", "README.md, counts, control: there is no such row"},
 		"the totals in the README":       {readme, "4 claim a saving", "5 claim a saving", `README.md: published "5 comparisons were tested and 5 claim`},
 		"the totals in the method":       {"docs/METHOD.md", "3 of these", "4 of these", "docs/METHOD.md: published"},
 		"the quality in the index":       {index, `"difference_points": -1.4`, `"difference_points": -1.5`, "quality > difference_points: published -1.5, recounted -1.4 in the case file"},
 		"the smallest visible change":    {counts, `"visible_pct": -`, `"visible_pct": -5`, "visible_pct: published -5"},
+		"the smallest of one question":   {families, `"visible_pct": -46.0`, `"visible_pct": -29.2`, "visible_pct: published -29.2"},
 		"a percentile":                   {counts, `"p90": `, `"p90": 9`, "p90: published 9"},
 		"the count of one kind":          {families, `"wanted": 6`, `"wanted": 5`, "wanted: published 5, recounted 6"},
 		"an exact random-sign test":      {families, `"flip_test_exact": true`, `"flip_test_exact": false`, "flip_test_exact: published false, recounted true"},
@@ -163,6 +167,12 @@ func TestOneChangeInTheFixtureIsFound(t *testing.T) {
 		"a number of the index":          {index, `"corrected_p": 0.0234`, `"corrected_p": 0.0156`, "corrected_p: published 0.0156, recounted 0.0234"},
 		"a copy in the index":            {index, `"median": `, `"median": 9`, "in the case file"},
 		"the size of the index":          {index, `"verdicts": 5`, `"verdicts": 9`, "verdicts: published 9, recounted 5"},
+		"a tool that is switched on":     {best, `"state": "off"`, `"state": "on"`, `state: published "on", recounted "off"`},
+		"a way without a tool":           {best, `"plain": "read --short"`, `"plain": "read --long"`, `plain: published "read --long", recounted "read --short"`},
+		"a sentence":                     {best, `"sentence": "Work short."`, `"sentence": "Work long."`, `sentence: published "Work long.", recounted "Work short."`},
+		"a reason in the choices":        {best, `"candidate"`, `"proven"`, `reason: published "proven", recounted "candidate"`},
+		"a chance in the choices":        {best, `"corrected_p": 0.`, `"corrected_p": 0.9`, "corrected_p: published 0.9"},
+		"the version of a tool":          {"cases/counts/case.toml", `sha256 = "0`, `sha256 = "1`, "sha256"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -196,7 +206,7 @@ func TestOneChangeInTheCalibrationIsFound(t *testing.T) {
 
 func TestMissingFilesAreFound(t *testing.T) {
 	for _, file := range []string{
-		"results/evidence/families/log-1.raw.txt", "results/counts.json", "results/index.json", "cases/counts/case.toml",
+		"results/evidence/families/log-1.raw.txt", "results/counts.json", "results/index.json", "results/best.json", "cases/counts/case.toml",
 	} {
 		t.Run(file, func(t *testing.T) {
 			root := fixture(t)
@@ -217,5 +227,48 @@ func TestWrongUseIsNotAMatch(t *testing.T) {
 	var out bytes.Buffer
 	if code := recount(nil, load, &out, &out); code != 2 {
 		t.Errorf("no argument: exit %d, expected 2", code)
+	}
+}
+
+func TestACaseThatCountsNowhereStandsInNoIndex(t *testing.T) {
+	twice := func(t *testing.T, declared, published string) string {
+		t.Helper()
+		root := fixture(t)
+		if err := os.CopyFS(filepath.Join(root, "cases/twice"), os.DirFS(filepath.Join(root, "cases/shares"))); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{".json", ".md"} {
+			content, err := os.ReadFile(filepath.Join(root, "results/shares"+kind))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(root, "results/twice"+kind), content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		replaceOnce(t, filepath.Join(root, "cases/twice/case.toml"), `id = "shares"`, `id = "twice"`+declared)
+		replaceOnce(t, filepath.Join(root, "results/twice.json"), `"id": "shares",`, `"id": "twice",`+published)
+		return root
+	}
+	const declared, published = "\napart = \"shares has it\"", `"apart": "shares has it",`
+	for name, c := range map[string]struct {
+		declared, published string
+		code                int
+		found               string
+	}{
+		"it says why":              {declared, published, 0, ""},
+		"it does not say it":       {"", "", 1, "cases: twice is not in the index"},
+		"only its file says it":    {declared, "", 1, "apart: published"},
+		"its file has another why": {declared, `"apart": "nobody knows",`, 1, "apart: published"},
+	} {
+		if code, out := run(twice(t, c.declared, c.published)); code != c.code || !strings.Contains(out, c.found) {
+			t.Errorf("%s: exit %d, expected %d and %q in:\n%s", name, code, c.code, c.found, out)
+		}
+	}
+	root := fixture(t)
+	replaceOnce(t, filepath.Join(root, "cases/shares/case.toml"), `id = "shares"`, `id = "shares"`+declared)
+	replaceOnce(t, filepath.Join(root, "results/shares.json"), `"id": "shares",`, `"id": "shares",`+published)
+	if code, out := run(root); code != 1 || !strings.Contains(out, "cases: the index names shares and no such case counts") {
+		t.Errorf("exit %d for a case in the index that counts nowhere:\n%s", code, out)
 	}
 }

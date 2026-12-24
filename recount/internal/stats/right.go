@@ -68,9 +68,9 @@ func PerRightResult(jobs []Job) PerRight {
 	n := float64(len(without))
 	reach := StudentPoint(len(without)-1) * math.Sqrt((n-1)/n*squares(without))
 	result.Low, result.High = percentage(whole-reach), percentage(whole+reach)
-	if whole+reach < 0 {
+	if Round(*result.High, 1) < 0 {
 		result.Words = "less per right result"
-	} else if whole-reach > 0 {
+	} else if Round(*result.Low, 1) > 0 {
 		result.Words = "more per right result"
 	}
 	return result

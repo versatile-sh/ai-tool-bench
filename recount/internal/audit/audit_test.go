@@ -3,6 +3,7 @@ package audit
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -51,6 +52,26 @@ func TestPublishedText(t *testing.T) {
 				t.Errorf("checked %d, not checkable %d, differences %q", got.Checked, got.Unchecked, got.Differences)
 			}
 		})
+	}
+}
+
+func TestADraftNeedsNoResultYet(t *testing.T) {
+	root := t.TempDir()
+	for id, text := range map[string]string{"measured": "id = \"measured\"\n", "waits": "id = \"waits\"\ndraft = true\n"} {
+		dir := filepath.Join(root, "cases", id)
+		if err := errors.Join(os.MkdirAll(dir, 0o750), os.WriteFile(filepath.Join(dir, "case.toml"), []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := cases(root); err != nil || len(got) != 1 || got[0] != "measured" {
+		t.Errorf("got %v and %v", got, err)
+	}
+	results := filepath.Join(root, "results")
+	if err := errors.Join(os.Mkdir(results, 0o750), os.WriteFile(filepath.Join(results, "waits.json"), []byte("{}"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := cases(root); err != nil || len(got) != 2 {
+		t.Errorf("a result of a draft is not read: %v and %v", got, err)
 	}
 }
 

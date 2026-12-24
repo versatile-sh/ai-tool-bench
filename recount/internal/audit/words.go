@@ -75,6 +75,8 @@ func (a *auditor) says(block node, metric metricSpec, verdict string) string {
 type check struct {
 	name, word string
 	counted    bool
+	few        bool
+	loss       string
 	answers    *versus
 }
 
@@ -139,14 +141,14 @@ func (s *shownVerdict) sentence() string {
 
 func (s *shownVerdict) opening(lost bool) (string, string) {
 	saving := s.saving()
-	most := saving.says + " in most examples"
+	most := saving.says + saving.most()
 	switch s.state {
 	case "saves-quality-held":
 		if doubts := s.laterDoubts(); doubts != "" {
 			return most + ", but quality is not proven (" + doubts + ")", " and "
 		}
 		if !lost {
-			most += ", and quality held"
+			most += ", and quality held" + s.onlyHere()
 		}
 		return most, ", but "
 	case "saves-quality-lost":
@@ -158,6 +160,9 @@ func (s *shownVerdict) opening(lost bool) (string, string) {
 	case "costs-more":
 		return most, " and "
 	case "saving-not-proven":
+		if why := saving.whyNotProven(); strings.Contains(why, ", but ") {
+			return why, " and "
+		}
 		return saving.whyNotProven(), ", but "
 	case "too-few-to-tell":
 		return fmt.Sprintf("too few to tell: at least %d more independent items needed", fewestValues-len(saving.summary.Values)), ", but "
@@ -168,10 +173,25 @@ func (s *shownVerdict) opening(lost bool) (string, string) {
 	return saving.verdict, ", but "
 }
 
+func (s *shownVerdict) onlyHere() string {
+	if len(s.checks) > 0 && s.checks[0].few {
+		return " on these jobs"
+	}
+	return ""
+}
+
+func (s *shownVerdict) most() string {
+	if s.summary.Equal > 0 {
+		return fmt.Sprintf(" in most of the examples that changed (%s did not)", grouped(float64(s.summary.Equal)))
+	}
+	return " in most examples"
+}
+
 func (s *shownVerdict) whyNotProven() string {
-	sentence := "saving not proven"
-	if s.alone == worsens {
-		sentence = "increase not proven"
+	helped, hurt := direction(s.summary.Counts, s.metric.Better == "higher")
+	sentence, way := "saving not proven", "better"
+	if s.alone == worsens || s.alone == notProven && (s.mostOnly || s.tookAway) && hurt > helped {
+		sentence, way = "increase not proven", "worse"
 	}
 	switch s.lostTo {
 	case "the other token counter":
@@ -182,6 +202,14 @@ func (s *shownVerdict) whyNotProven() string {
 			kind = "second questions"
 		}
 		return fmt.Sprintf("%s: could be luck among %d %s", sentence, s.questions, kind)
+	case lostToFirstPart:
+		return sentence + ": only the first part is recorded"
+	}
+	switch {
+	case s.mostOnly:
+		return sentence + ": " + way + s.most() + ", but the average may not have moved"
+	case s.tookAway:
+		return sentence + ": " + way + s.most() + ", but not when the size of each change counts as well"
 	}
 	return sentence
 }
