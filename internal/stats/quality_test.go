@@ -170,3 +170,21 @@ func TestAPromiseIsNoQualityCheck(t *testing.T) {
 		t.Errorf("got %s with a promise before the check", got)
 	}
 }
+
+func TestOnlyACompleteCountReadsAsAHundredPercent(t *testing.T) {
+	for _, c := range []struct {
+		passed int
+		want   float64
+	}{{29_999, 99.9}, {30_000, 100}} {
+		count := result.Count{Passed: c.passed, Total: 30_000}
+		shown := Shown(count, count, c.passed)
+		for name, got := range map[string]float64{
+			"complete": Complete(count).Pct, "sampled": Sampled(count).Pct,
+			"reference": shown.Reference.Pct, "candidate": shown.Candidate.Pct,
+		} {
+			if got != c.want {
+				t.Errorf("%s: %d of 30,000 reads as %v%%, want %v%%", name, c.passed, got, c.want)
+			}
+		}
+	}
+}
