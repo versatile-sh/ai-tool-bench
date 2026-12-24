@@ -10,7 +10,7 @@
 - [Whole jobs with and without a tool](../results/agent-sessions.md)
 <!-- /table -->
 
-The sides, the sizes and the rules of this plan were written first, so that no result could shape them. Jobs, requests and checks changed after that. [The list of changes](../docs/CHANGES.md) says when, and what we knew then.
+The sides, the sizes and the main questions of this plan were written before its first session. Some requests, checks and rules changed after that. [The list of changes](../docs/CHANGES.md) says when, and what we knew then.
 
 The other plans have pages of their own: [tools that shorten what is read](reading/README.md) and [Graphify](graphify.md).
 
@@ -49,7 +49,7 @@ Sixteen small repositories. Nine have all three jobs, and seven have the first t
 | Fix | repair a real bug that the project repaired later | caveman, because the answer is short anyway |
 | Build | add a small feature | rtk, because few commands print much |
 
-**How they were chosen.** We wrote the list before the first session that counts, and no tool was run on any task before that.
+**How they were chosen.** We wrote the whole list before the first session that counts. But the tools had run on some of the jobs before: in a pilot of 18 sessions, and in a recording that we stopped after 119. Six libraries stood on the list before the pilot, three came after it, and seven after the stopped recording. Neither of the two counts, and [the list of changes](../docs/CHANGES.md#the-rules-for-whole-jobs) says what we knew from them.
 
 - **Languages**: Go, because this project is made for the Go community, and JavaScript, because the image and the agent bring it along and its tests need nothing else.
 - **Libraries**: known, small, with a permissive license, and with tests that run without network in the image. In Go: [chi](https://github.com/go-chi/chi) (MIT), [BigCache](https://github.com/allegro/bigcache) (Apache 2.0) and [toml](https://github.com/BurntSushi/toml) (MIT). In JavaScript: argparse (Python license), commander.js (MIT) and picocolors (ISC). This project uses the toml library itself.

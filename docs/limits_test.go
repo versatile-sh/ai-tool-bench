@@ -3,6 +3,7 @@ package docs
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -116,6 +117,26 @@ func TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot(t *testing.T) {
 	for _, one := range everyRecording(t) {
 		if len(one.silent) > 0 {
 			t.Errorf("%s: no answer, or no change and no reason: %v", one.name, one.silent)
+		}
+	}
+}
+
+// The price of the offer is counted on the page, from the average that a quoted command prints. Every other place repeats it.
+func TestThePriceOfTheOfferIsTheSameEverywhere(t *testing.T) {
+	_, part, _ := strings.Cut(text(t, "docs/LIMITS.md"), "\n### Two tools greet a new user each time\n")
+	counted := regexp.MustCompile(` / 1000000 / (\S+) = (\S+%)\n`).FindAllStringSubmatch(part, 2)
+	if len(counted) != 2 {
+		t.Fatalf("the page counts %d prices of the offer, and not two", len(counted))
+	}
+	for _, line := range counted {
+		if !strings.Contains(part, "\n  "+line[1]+"\n") {
+			t.Errorf("the page divides by %s, and no command prints that", line[1])
+		}
+	}
+	says := fmt.Sprintf("about %s of the price of an average session, and at most %s.", counted[0][2], counted[1][2])
+	for _, file := range []string{"docs/LIMITS.md", "sessions/case.toml", "cases/agent-sessions/case.toml", "results/agent-sessions.json", "results/agent-sessions.md"} {
+		if !strings.Contains(text(t, file), says) {
+			t.Errorf("%s does not say %q", file, says)
 		}
 	}
 }
