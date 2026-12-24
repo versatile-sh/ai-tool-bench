@@ -485,7 +485,7 @@ func (r *Recorder) agent(ctx context.Context, c *cell, row *Row) error {
 		defer c.talk.close()
 		box.Stdin, agent, input = c.talk.out, r.Plan.Talk, ""
 	}
-	box.Env["PROMPT"] = prompt
+	box.Env["PROMPT"] = noOption(prompt)
 	box.Env["MODEL"] = r.Plan.Model
 	box.Env["MAX_USD"] = strconv.FormatFloat(r.Plan.MaxSessionUSD, 'f', -1, 64)
 	box.Env["AGENT"] = "PROMPT=$1 MODEL=$2 MAX_USD=$3\n" + strings.TrimSpace(agent) + " " + c.arm.Flags
@@ -494,6 +494,13 @@ func (r *Recorder) agent(ctx context.Context, c *cell, row *Row) error {
 	command += `sh -c "$AGENT" agent "$PROMPT" "$MODEL" "$MAX_USD" ` + input + "2>/work/stderr\n"
 	command += sayExit + "waits || :\n" + r.Plan.sayLoaded(c.arm)
 	return r.watch(ctx, row, c, box, command)
+}
+
+func noOption(request string) string {
+	if strings.HasPrefix(request, "-") {
+		return " " + request
+	}
+	return request
 }
 
 func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box, command string) error {

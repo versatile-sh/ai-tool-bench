@@ -296,6 +296,7 @@ func (o *offline) clean(t *testing.T) {
 func TestTheSecondModelIsAskedPricedAndRecorded(t *testing.T) {
 	p := sessionPlan(t, "plan.toml")
 	smaller(p, "understand-bigcache", "no-tool")
+	p.Queue[0].Requests, p.Queue[0].Prompt = nil, "--name Ada is unrecognized, why?"
 	if err := p.Use("claude-opus-5-6"); err != nil {
 		t.Fatal(err)
 	}
@@ -304,6 +305,8 @@ func TestTheSecondModelIsAskedPricedAndRecorded(t *testing.T) {
 	row := record(t, o.Recorder).Sessions[0]
 	if body := string(o.main(row)[0].Body); !strings.Contains(body, `"model":"claude-opus-5-6"`) || !strings.Contains(body, `"effort":"medium"`) {
 		t.Error("the request asks for another model or effort")
+	} else if !strings.Contains(body, `" --name Ada is unrecognized, why?"`) {
+		t.Error("a request that begins with a dash does not reach the model")
 	}
 	if !slices.Equal(row.Answered, []string{"claude-opus-5-6"}) || row.CostUSD == nil || row.ReportedCostUSD == nil || max(*row.CostUSD-*row.ReportedCostUSD, *row.ReportedCostUSD-*row.CostUSD) > 1e-6 {
 		t.Errorf("row is %+v", row)

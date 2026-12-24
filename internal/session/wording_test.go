@@ -65,6 +65,21 @@ func TestRunNUsesWordingNOnEverySide(t *testing.T) {
 	}
 }
 
+func TestARequestThatBeginsWithADashIsNoOption(t *testing.T) {
+	s, got := newStage(), ""
+	s.say = func(_ string, box sandbox.Box) ([]string, int) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		got = box.Env["PROMPT"]
+		return []string{goodEnd}, 0
+	}
+	r := recorder(t, s, 1, 100)
+	r.Plan.Queue[0].Prompt = "--name Ada is unrecognized, why?\n"
+	if record(t, r); got != " --name Ada is unrecognized, why?" {
+		t.Errorf("the client gets %q", got)
+	}
+}
+
 func TestVagueWordingsAreRefused(t *testing.T) {
 	bare := strings.Replace(smallTask, `prompt = "do it"`, "", 1)
 	p, err := load(t, withRequests(t, bare, twoRequests))
