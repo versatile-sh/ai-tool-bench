@@ -55,6 +55,33 @@ func TestAFamilyIsOnePieceOfEvidencePerRightResult(t *testing.T) {
 	}
 }
 
+func TestTheWordPerRightResultFollowsFromTheNumbersShown(t *testing.T) {
+	near := 0
+	for step := range 1_500 {
+		factor, right := 0.9+0.0001*float64(step), result.Count{Passed: 5, Total: 5}
+		items := make([]Spent, 8)
+		for i := range items {
+			size := 10 + float64(i)
+			items[i] = spent("", size, factor*size*(1+0.02*float64(i%3)), right, right)
+		}
+		got, want := PerRight(items), notProven
+		if got.CI95Pct[1] < 0 {
+			want = lessPerRight
+		} else if got.CI95Pct[0] > 0 {
+			want = morePerRight
+		}
+		if got.Verdict != want {
+			t.Fatalf("%v is shown as %q, not %q", *got.CI95Pct, got.Verdict, want)
+		}
+		if got.CI95Pct[0] == 0 || got.CI95Pct[1] == 0 {
+			near++
+		}
+	}
+	if near < 10 {
+		t.Errorf("only %d ranges are shown to end at zero", near)
+	}
+}
+
 func TestTheRangePerRightResultKeepsItsPromise(t *testing.T) {
 	t.Parallel()
 	const trials, runs = 4_000, 5

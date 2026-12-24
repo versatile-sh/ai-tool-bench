@@ -37,6 +37,9 @@ func Holm(ps []float64) []float64 {
 	return bench.Holm(ps)
 }
 
+// Survives says whether a chance is still small enough after the correction for all questions.
+func Survives(corrected float64) bool { return below(corrected, significant) }
+
 func repeatable(seed uint64) *rand.Rand {
 	return rand.New(rand.NewPCG(seed, 0)) //nolint:gosec // The numbers must repeat on every run; they protect nothing.
 }

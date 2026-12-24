@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/engine"
 	"github.com/versatile-sh/ai-tool-bench/internal/manifest"
+	"github.com/versatile-sh/ai-tool-bench/internal/repo"
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
 
@@ -38,7 +38,7 @@ type Item struct {
 	Commands result.Ordered[string] `json:"commands"`
 }
 
-// Recording is a file that a case can read as a list of sessions.
+// Recording is what the timer inside the container prints.
 type Recording struct {
 	About    About    `json:"about"`
 	Sessions []Sample `json:"sessions"`
@@ -78,7 +78,7 @@ func Record(ctx context.Context, root string, c manifest.Case) (Recording, error
 		return Recording{}, err
 	}
 	defer func() { _ = os.RemoveAll(folder) }()
-	if err := build(ctx, root, filepath.Join(folder, "timer")); err != nil {
+	if err := repo.Build(ctx, filepath.Join(root, "cmd", "aibench-timer"), filepath.Join(folder, "timer")); err != nil {
 		return Recording{}, err
 	}
 	if err := os.Chmod(folder, 0o755); err != nil {
@@ -145,16 +145,6 @@ func trust(c manifest.Case, samples []Sample) error {
 		if s.Exit != 0 && works[s.Item] {
 			return fmt.Errorf("%s: %s failed (exit %d), and a crash is always fast", s.Item, s.Arm, s.Exit)
 		}
-	}
-	return nil
-}
-
-func build(ctx context.Context, root, target string) error {
-	cmd := exec.CommandContext(ctx, "go", "build", "-trimpath", "-ldflags=-s -w", "-o", target, "./cmd/aibench-timer")
-	cmd.Dir = root
-	cmd.Env = append(cmd.Environ(), "GOOS=linux", "GOARCH=amd64", "GOAMD64=v1", "CGO_ENABLED=0", "GOFLAGS=")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("build the timer: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
 }

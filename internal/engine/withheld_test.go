@@ -28,7 +28,7 @@ func TestOnlyTheAddressOfAPersonIsWithheld(t *testing.T) {
 		"npm install ada" + at + "1.2.3":                        false,
 		"ssh ada" + at + "localhost":                            false,
 	} {
-		if got := namesPerson(text); got != want {
+		if got := NamesPerson(text); got != want {
 			t.Errorf("%q: got %v want %v", text, got, want)
 		}
 	}

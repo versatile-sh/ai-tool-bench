@@ -51,7 +51,7 @@ func get(ctx context.Context, name string, spec result.Input, into string) error
 	if err := os.Rename(raw, packed); err != nil {
 		return err
 	}
-	return errors.Join(unpack(packed, into), os.Remove(packed))
+	return errors.Join(Unpack(packed, into), os.Remove(packed))
 }
 
 func save(from io.Reader, name, want string) error {
@@ -70,7 +70,8 @@ func save(from io.Reader, name, want string) error {
 	return nil
 }
 
-func unpack(packed, into string) error {
+// Unpack writes the files of a tar archive, packed or plain, below a folder that exists.
+func Unpack(packed, into string) error {
 	file, err := os.Open(packed)
 	if err != nil {
 		return err

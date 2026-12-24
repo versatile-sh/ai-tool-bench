@@ -21,12 +21,7 @@ func (r *Bench) compare(items []result.Item) []result.Comparison {
 		c := result.Comparison{Arm: p.Arm, Against: p.Against, Thesis: p.Thesis, Main: p.Main, Facts: countFacts(items, p.Arm), FactsByKind: countKinds(items, p.Arm), Outcomes: r.outcomes(items, p)}
 		for n, spec := range r.Metrics {
 			if !spec.YesNo {
-				pairs := pairsOf(items, spec.Name, p)
-				paired := stats.Compare(pairs, spec.Better, n == 0)
-				if n == 0 {
-					paired.VisiblePct = stats.Visible(pairs, spec.Better)
-				}
-				c.Metrics.Set(spec.Name, paired)
+				c.Metrics.Set(spec.Name, r.paired(items, spec, p, n == 0))
 			}
 		}
 		with, without, outcome := r.judged(items, p)
@@ -40,6 +35,18 @@ func (r *Bench) compare(items []result.Item) []result.Comparison {
 		out[i] = c
 	}
 	return out
+}
+
+func (r *Bench) see(out *result.Result) {
+	for i, p := range r.Comparisons {
+		c, first := &out.Comparisons[i], r.Metrics[0]
+		level := stats.Level(*out, *c)
+		if r.Source.RunField == "" {
+			c.Metrics[0].Value.VisiblePct = stats.Visible(pairsOf(out.Items, first.Name, p), first.Better, r.SmallestChange, level)
+		} else {
+			c.Metrics[0].Value.VisiblePct = stats.VisibleInRuns(used(out.Items, first.Name, p), first.Better, r.SmallestChange, level)
+		}
+	}
 }
 
 func (r *Bench) groups(items []result.Item, p manifest.Pair) result.Ordered[result.Group] {
@@ -58,10 +65,10 @@ func (r *Bench) groups(items []result.Item, p manifest.Pair) result.Ordered[resu
 }
 
 func (r *Bench) group(items []result.Item, p manifest.Pair) result.Group {
-	g := result.Group{Facts: countFacts(items, p.Arm)}
+	g := result.Group{Facts: countFacts(items, p.Arm), Answers: r.answered(items, p)}
 	for _, spec := range r.Metrics {
 		if !spec.YesNo {
-			g.Metrics.Set(spec.Name, stats.Compare(pairsOf(items, spec.Name, p), spec.Better, false))
+			g.Metrics.Set(spec.Name, r.paired(items, spec, p, false))
 		}
 	}
 	return g
@@ -70,18 +77,22 @@ func (r *Bench) group(items []result.Item, p manifest.Pair) result.Group {
 func (r *Bench) judged(items []result.Item, p manifest.Pair) (with, without []result.Item, outcome string) {
 	at := slices.IndexFunc(r.Metrics, func(m result.Metric) bool { return m.YesNo })
 	hasFacts := slices.ContainsFunc(items, func(i result.Item) bool { return i.Facts != nil })
-	if at < 0 && !hasFacts {
-		return items, nil, ""
-	}
-	outcome = visible
-	if !hasFacts {
+	switch {
+	case hasFacts:
+		outcome = visible
+	case len(r.Answers) > 0:
+		outcome = r.Answers[0].Name
+	case at >= 0:
 		outcome = r.Metrics[at].Name
+	default:
+		return items, nil, ""
 	}
 	for _, item := range items {
 		counts, _ := item.Outcomes.Get(outcome)
 		arm, _ := counts.Get(p.Arm)
 		against, _ := counts.Get(p.Against)
-		if item.Facts != nil || (arm != nil && against != nil) {
+		_, answered := item.AnswersShown.Get(outcome)
+		if item.Facts != nil || answered || (arm != nil && against != nil) {
 			with = append(with, item)
 		} else {
 			without = append(without, item)

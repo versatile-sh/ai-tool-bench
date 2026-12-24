@@ -109,6 +109,20 @@ func TestADownloadHappensOnceForParallelCases(t *testing.T) {
 	}
 }
 
+func TestOnlyAFinishedDownloadIsHere(t *testing.T) {
+	cacheIn(t, t.TempDir())
+	spec, asked := serve(t, []byte("text"))
+	if Here("page", spec) || Here("page", result.Input{Kind: "git"}) {
+		t.Error("a download that nobody made is here")
+	}
+	if _, err := Fetch(t.Context(), "page", spec); err != nil {
+		t.Fatal(err)
+	}
+	if !Here("page", spec) || asked.Load() != 1 {
+		t.Errorf("the download is not here, asked %d times", asked.Load())
+	}
+}
+
 func TestADifferentDownloadIsRefusedAndNotKept(t *testing.T) {
 	cacheIn(t, t.TempDir())
 	spec, asked := serve(t, []byte("changed"))

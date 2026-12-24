@@ -535,6 +535,7 @@ file = "s.json"
 id_field = "task"
 arm_field = "side"
 group_field = "kind"
+note_field = "why"
 [[metrics]]
 name = "cost"
 field = "usd"
@@ -601,7 +602,7 @@ func TestAStrangeCountIsRefused(t *testing.T) {
 func TestRepeatedSessionsAreReducedToMediansAndCounts(t *testing.T) {
 	t.Parallel()
 	c := load(t, fmt.Sprintf(head, 1, "7", "")+listed, map[string]string{"s.json": `[
-{"task": 7, "side": "raw", "kind": "k", "usd": 4, "ok": true},
+{"task": 7, "side": "raw", "kind": "k", "why": "It ended early.", "usd": 4, "ok": true},
 {"task": 7, "side": "own-tool", "kind": "k", "usd": 1, "ok": true},
 {"task": 7, "side": "own-tool", "kind": "k", "usd": 3, "ok": false},
 {"task": 7, "side": "own-tool", "kind": "k", "usd": null, "ok": true}
@@ -615,7 +616,7 @@ func TestRepeatedSessionsAreReducedToMediansAndCounts(t *testing.T) {
 	passed, _ := item.Outcomes.Get("checks ok")
 	own, _ := passed.Get("tool")
 	money, _ := cost.Get("tool")
-	if item.ID != "7" || item.Group != "k" || *money != 2 || *own != (result.Count{Passed: 2, Total: 3}) {
+	if item.ID != "7" || item.Group != "k" || item.Note != "It ended early." || *money != 2 || *own != (result.Count{Passed: 2, Total: 3}) {
 		t.Errorf("got %+v: %v, %+v", item, *money, own)
 	}
 }

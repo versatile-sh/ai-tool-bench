@@ -8,8 +8,6 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/stats"
 )
 
-const wholeJobs = "Whole jobs"
-
 var (
 	costs     = []string{"cost", "cost in dollars"}
 	times     = []string{"latency in ms", "total time in ms"}
@@ -20,7 +18,7 @@ var (
 
 func (r *Bench) perRight(items []result.Item, p manifest.Pair) result.Ordered[result.PerRight] {
 	at := slices.IndexFunc(r.Metrics, func(m result.Metric) bool { return m.YesNo })
-	if r.Harness.Board != wholeJobs || at < 0 {
+	if r.Harness.Board != result.WholeJobs || at < 0 {
 		return nil
 	}
 	var out result.Ordered[result.PerRight]

@@ -3,22 +3,35 @@ package result
 
 // Result is everything known about one case.
 type Result struct {
-	ID       string `json:"id"`
-	Title    string `json:"title"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	// Short names the jobs of the case in a few words, for a table or a chart that names the tool beside it.
+	Short    string `json:"short,omitempty"`
 	Question string `json:"question"`
 	Limits   string `json:"limits"`
 	// NoSaving says why the change of a case is no saving; such a case is left out of every sum over the benchmark.
-	NoSaving string  `json:"no_saving,omitempty"`
-	Order    int     `json:"order"`
-	Evidence string  `json:"evidence"`
-	Harness  Harness `json:"harness"`
+	NoSaving string `json:"no_saving,omitempty"`
+	// Apart says why a case counts nowhere, for example because another case has the same sessions. No index, chart or sum has it.
+	Apart string `json:"apart,omitempty"`
+	// Function is the one thing that all items of the case ask for; only such a case can say whether to call a tool for it.
+	Function string `json:"function,omitempty"`
+	Order    int    `json:"order"`
+	Evidence string `json:"evidence"`
+	// FirstPart is true while a recording has not reached the size that was fixed before it; quality is then never held.
+	FirstPart bool `json:"first_part,omitempty"`
+	// SmallestChange is the share of the value without the tool by which an example must move, up or down, to count as
+	// changed. It is 0 in the cases that were published before this rule.
+	SmallestChange float64 `json:"smallest_change,omitempty"`
+	Harness        Harness `json:"harness"`
 	// IndependentItems says why each item is its own evidence, in a case whose items have no family.
 	IndependentItems string         `json:"independent_items,omitempty"`
 	Warnings         []string       `json:"warnings,omitempty"`
 	Exhibits         []Exhibit      `json:"exhibits"`
 	Arms             []Arm          `json:"arms"`
 	MetricSpecs      []Metric       `json:"metric_specs"`
+	AnswerChecks     []AnswerCheck  `json:"answer_checks,omitempty"`
 	Inputs           Ordered[Input] `json:"inputs"`
+	Made             Ordered[Made]  `json:"made,omitempty"`
 	Standings        []Standing     `json:"standings"`
 	Comparisons      []Comparison   `json:"comparisons"`
 	Overhead         []Overhead     `json:"overhead"`
@@ -77,8 +90,27 @@ type Arm struct {
 	Hook string `json:"hook,omitempty"`
 	// Why says why this side is the reference of the case.
 	Why string `json:"why,omitempty"`
+	// Tool names what this side runs, so that results of the same version can be found in other cases.
+	Tool *Tool `json:"tool,omitempty"`
+	// Plain names a way without a tool, such as "git status -sb"; the same words name the same way in every test.
+	Plain string `json:"plain,omitempty"`
+	// Sentence is what this side adds to the personal instructions, word for word; it has no tool.
+	Sentence string `json:"sentence,omitempty"`
+	// Asks says in plain words what an add-on asks the agent to do, when it changes the whole job and no single command.
+	Asks string `json:"asks,omitempty"`
 	// ToolRuns says in how many runs the tool was used at all, when somebody counted it.
 	ToolRuns *ToolRuns `json:"tool_runs,omitempty"`
+}
+
+// Tool is a tool under test; Input is the pinned download that holds it, and a recording has none.
+type Tool struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Input   string `json:"input,omitempty"`
+	// SHA256 names the download of a tool in a recording, which has no input here.
+	SHA256 string `json:"sha256,omitempty"`
+	// NotCounted is what the tool costs and what the numbers of this test leave out, such as the time to build an index.
+	NotCounted string `json:"not_counted,omitempty" toml:"not_counted"`
 }
 
 // ToolRuns is a count of the runs that used a tool, and where that count was published.
@@ -94,15 +126,50 @@ type Metric struct {
 	Better string `json:"better,omitempty"`
 	Field  string `json:"field,omitempty"`
 	YesNo  bool   `json:"yes_no,omitempty"`
+	// Question is false for a number that is only shown: it gets no verdict and makes no other question harder.
+	Question *bool `json:"question,omitempty"`
 }
 
-// Input is one pinned download.
+// Asked says whether the metric is one of the questions of its case.
+func (m Metric) Asked() bool { return m.Question == nil || *m.Question }
+
+const (
+	// NotAsked stands in the place of a verdict for a metric that is only shown.
+	NotAsked = "not asked"
+	// NoVerdict stands there when only the totals say something.
+	NoVerdict = "no verdict"
+	// MostlyNone is the reason that a page gives for NoVerdict.
+	MostlyNone = "in most jobs both sides have none, so only the totals say something"
+)
+
+// AnswerCheck recognises a right answer that was known before the test; one matching pattern is enough.
+// The {marks} of a pattern are filled with the parts of the answer, and a check skips an answer without one of its marks.
+type AnswerCheck struct {
+	Name     string   `json:"name"`
+	Patterns []string `json:"patterns"`
+	// Named finds everything of this kind that a text names, with one named group per part; Wrong is the plural word for what is no right answer.
+	Named []string `json:"named,omitempty"`
+	Wrong string   `json:"wrong,omitempty"`
+}
+
+// Answer holds the parts of one right answer, such as a file and its line; a part can have several right values.
+type Answer = Ordered[[]string]
+
+// Input is one pinned download, or a folder that the command Run makes from the inputs named in From.
 type Input struct {
-	Kind   string `json:"kind"`
-	URL    string `json:"url"`
-	Commit string `json:"commit,omitempty"`
-	SHA256 string `json:"sha256,omitempty"`
-	Depth  int    `json:"depth,omitempty"`
+	Kind   string   `json:"kind"`
+	URL    string   `json:"url,omitempty"`
+	Commit string   `json:"commit,omitempty"`
+	SHA256 string   `json:"sha256,omitempty"`
+	Depth  int      `json:"depth,omitempty"`
+	From   []string `json:"from,omitempty"`
+	Run    string   `json:"run,omitempty"`
+}
+
+// Made is the size of an input after its command made it.
+type Made struct {
+	Files int   `json:"files"`
+	Bytes int64 `json:"bytes"`
 }
 
 // Comparison is one thesis with every number that supports or weakens it; the first metric decides.
@@ -154,6 +221,9 @@ type PerRight struct {
 	Verdict     string      `json:"verdict"`
 }
 
+// Visible names the check that counts Facts.
+const Visible = "information still visible"
+
 // Facts counts the pieces of information of the original that are still visible.
 type Facts struct {
 	Kept   int `json:"facts_kept"`
@@ -171,12 +241,30 @@ type Paired struct {
 	Independent int `json:"independent"`
 	// Says names what a proven verdict means for this metric, such as a shorter output.
 	Says string `json:"says,omitempty"`
+	*Totals
 	*Effect
+	// OnlyTotals says why there is nothing beside the totals: no typical change, no interval and no verdict.
+	OnlyTotals string `json:"only_totals,omitempty"`
+	// JobsWithAny counts the jobs where at least one side used any, and stands only beside OnlyTotals.
+	JobsWithAny *int `json:"jobs_with_any,omitempty"`
 	// VisiblePct is the smallest real improvement that a test like this one proves in 80 of 100 repeats.
 	VisiblePct *float64 `json:"visible_pct,omitempty"`
 	Verdict    string   `json:"verdict"`
-	Settled    *Settled `json:"settled,omitempty"`
-	Stress     *Stress  `json:"stress,omitempty"`
+	// MostOnly is true when most of the examples that changed moved one way, which is no accident, although the average
+	// may not have moved at all: its range touches zero. Such a change is not proven, and a page has to say both things.
+	MostOnly bool     `json:"most_only,omitempty"`
+	Settled  *Settled `json:"settled,omitempty"`
+	Stress   *Stress  `json:"stress,omitempty"`
+	// Checks is there when every run of one side has a partner on the other side.
+	Checks *RunChecks `json:"checks,omitempty"`
+}
+
+// RunChecks counts the pairs of runs behind a Paired; the signed ranks can take a proof away and never give one.
+type RunChecks struct {
+	Pairs        int      `json:"pairs"`
+	DroppedPairs int      `json:"dropped_pairs"`
+	SignedRankP  *float64 `json:"signed_rank_p,omitempty"`
+	TookAway     string   `json:"took_away,omitempty"`
 }
 
 // Settled says what a deciding verdict had to survive inside its case; Alone is the verdict before that.
@@ -194,12 +282,18 @@ type Settled struct {
 const (
 	LostToCounter   = "the other token counter"
 	LostToQuestions = "the number of questions"
+	LostToRanks     = "the signed ranks"
+	LostToFirstPart = "the first part of a recording"
 )
+
+// Totals adds up all values that have a partner on the other side.
+type Totals struct {
+	ReferenceTotal float64 `json:"reference_total"`
+	CandidateTotal float64 `json:"candidate_total"`
+}
 
 // Effect is the size of a change and how sure it is; below 6 independent values there is no interval.
 type Effect struct {
-	ReferenceTotal   float64     `json:"reference_total"`
-	CandidateTotal   float64     `json:"candidate_total"`
 	TotalChangePct   float64     `json:"total_change_pct"`
 	MedianChangePct  float64     `json:"median_change_pct"`
 	GeomeanChangePct float64     `json:"geomean_change_pct"`
@@ -227,7 +321,25 @@ type Standing struct {
 	Arm     string         `json:"arm"`
 	Role    string         `json:"role"`
 	Quality Ordered[Pass]  `json:"quality,omitempty"`
+	Named   Ordered[Named] `json:"named,omitempty"`
 	Scores  Ordered[Score] `json:"scores"`
+}
+
+// Named is how many different things one side names in the texts of a check, how many of them are wrong, and the wrong ones of the middle item.
+type Named struct {
+	Named       int     `json:"named"`
+	Wrong       int     `json:"wrong"`
+	MedianWrong float64 `json:"median_wrong"`
+}
+
+// Wrong compares how many wrong things two sides name; Fewer, More and Equal count families.
+type Wrong struct {
+	Reference int     `json:"reference"`
+	Candidate int     `json:"candidate"`
+	Fewer     int     `json:"fewer"`
+	More      int     `json:"more"`
+	Equal     int     `json:"equal"`
+	SignTestP float64 `json:"sign_test_p"`
 }
 
 // Score is one metric of one side, over the items that every side has; the change is against the baseline.
@@ -243,6 +355,8 @@ type Score struct {
 	Max       float64     `json:"max"`
 	ChangePct *float64    `json:"change_pct,omitempty"`
 	CI95Pct   *[2]float64 `json:"ci95_pct,omitempty"`
+	// OnlyTotals says why there is no typical change beside the total.
+	OnlyTotals string `json:"only_totals,omitempty"`
 }
 
 // Count is how often something was done right.
@@ -271,7 +385,39 @@ type Quality struct {
 	Worse            int         `json:"worse"`
 	Equal            int         `json:"equal"`
 	SignTestP        *float64    `json:"sign_test_p,omitempty"`
-	Verdict          string      `json:"verdict"`
+	// Pairs is there when every run of one side has a partner on the other side.
+	Pairs   *QualityPairs `json:"pairs,omitempty"`
+	Verdict string        `json:"verdict"`
+	Wrong   *Wrong        `json:"wrong,omitempty"`
+}
+
+// QualityPairs says how sure a Quality is that was made of pairs of runs, and what its verdict had to survive.
+// The interval of the Quality holds the three below; General is true with enough separate groups of jobs.
+type QualityPairs struct {
+	Pairs         int         `json:"pairs"`
+	Dropped       int         `json:"dropped"`
+	Jobs          int         `json:"jobs"`
+	Independent   int         `json:"independent"`
+	OnlyReference int         `json:"only_reference_right"`
+	OnlyCandidate int         `json:"only_candidate_right"`
+	McNemarP      float64     `json:"mcnemar_p"`
+	OverPairs     [2]float64  `json:"ci95_over_pairs"`
+	OverJobs      *[2]float64 `json:"ci95_over_jobs,omitempty"`
+	OverFamilies  *[2]float64 `json:"ci95_over_families,omitempty"`
+	General       bool        `json:"general"`
+	LargestLoss   *GroupLoss  `json:"largest_loss,omitempty"`
+	Alone         string      `json:"alone"`
+	Questions     int         `json:"questions"`
+	CorrectedP    float64     `json:"corrected_p"`
+	LostTo        string      `json:"lost_to,omitempty"`
+}
+
+// GroupLoss names the group of jobs that lost the largest share of its right answers. Quality can be held although
+// one group lost many, so a page names it. It is absent when no group lost any.
+type GroupLoss struct {
+	Name      string `json:"name"`
+	Reference Count  `json:"reference"`
+	Candidate Count  `json:"candidate"`
 }
 
 // The verdicts of a Quality.
@@ -316,6 +462,13 @@ type Claim struct {
 	Matches    bool    `json:"matches"`
 }
 
+// Runs has the values of an item by metric and side; the value at a place belongs to the run with the label at that place.
+// A yes is 1, a no is 0, and nil is a missing measurement.
+type Runs struct {
+	Labels []string                     `json:"labels"`
+	Values Ordered[Ordered[[]*float64]] `json:"values"`
+}
+
 // Item is one test item with every measurement; Facts starts with the key "wanted", then one key per arm.
 // FactsAfterCut repeats it per metric with a host cut; an empty hook answer leaves the command as it was.
 type Item struct {
@@ -323,19 +476,31 @@ type Item struct {
 	Group       string                     `json:"group,omitempty"`
 	Family      string                     `json:"family,omitempty"`
 	Title       string                     `json:"title,omitempty"`
+	Note        string                     `json:"note,omitempty"`
 	ExitCodes   Ordered[int]               `json:"exit_codes,omitempty"`
 	Commands    Ordered[string]            `json:"commands,omitempty"`
 	HookAnswers Ordered[string]            `json:"hook_answers,omitempty"`
 	Metrics     Ordered[Ordered[*float64]] `json:"metrics"`
 	// Means has the mean of the runs of an item, for a source that publishes them one by one; Metrics has their median.
-	Means         Ordered[Ordered[*float64]] `json:"means,omitempty"`
-	Outcomes      Ordered[Ordered[*Count]]   `json:"outcomes,omitempty"`
-	Facts         Ordered[int]               `json:"facts,omitempty"`
-	FactsByKind   Ordered[Ordered[int]]      `json:"facts_by_kind,omitempty"`
-	FactsAfterCut Ordered[Ordered[int]]      `json:"facts_after_cut,omitempty"`
+	// With Runs there are no Means, and Metrics has the average of the runs that every side has.
+	Means    Ordered[Ordered[*float64]] `json:"means,omitempty"`
+	Outcomes Ordered[Ordered[*Count]]   `json:"outcomes,omitempty"`
+	// Runs has every run of every side, for a recording whose sides were made in pairs.
+	Runs          *Runs                 `json:"runs,omitempty"`
+	Facts         Ordered[int]          `json:"facts,omitempty"`
+	FactsByKind   Ordered[Ordered[int]] `json:"facts_by_kind,omitempty"`
+	FactsAfterCut Ordered[Ordered[int]] `json:"facts_after_cut,omitempty"`
 	// FactsShared counts, per view ("all" or a metric with a host cut) and per comparison ("a vs b"), what both sides show.
 	FactsShared Ordered[Ordered[int]] `json:"facts_shared,omitempty"`
-	Texts       Ordered[[]Text]       `json:"texts,omitempty"`
+	// Answers were known before the test, and so was what is neither right nor wrong: Neutral. AnswersShown counts them per check, as Facts does, and AnswersShared per check and comparison.
+	Answers       []Answer              `json:"answers,omitempty"`
+	Neutral       []Answer              `json:"neutral,omitempty"`
+	AnswersShown  Ordered[Ordered[int]] `json:"answers_shown,omitempty"`
+	AnswersShared Ordered[Ordered[int]] `json:"answers_shared,omitempty"`
+	// AnswersNamed counts per check and side the different things that a text names, and AnswersWrong those that are no right answer.
+	AnswersNamed Ordered[Ordered[int]] `json:"answers_named,omitempty"`
+	AnswersWrong Ordered[Ordered[int]] `json:"answers_wrong,omitempty"`
+	Texts        Ordered[[]Text]       `json:"texts,omitempty"`
 	// Promises tells per promise whether the item kept it; Returned is what the command named by a cut output printed.
 	Promises Ordered[bool] `json:"promises,omitempty"`
 	Returned Ordered[Text] `json:"returned,omitempty"`
@@ -370,13 +535,16 @@ type Luck struct {
 
 // IndexCase is the short form of one case.
 type IndexCase struct {
-	ID        string         `json:"id"`
-	Title     string         `json:"title"`
-	Question  string         `json:"question"`
-	NoSaving  string         `json:"no_saving,omitempty"`
-	Evidence  string         `json:"evidence"`
-	Order     int            `json:"order"`
-	Items     int            `json:"items"`
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Short    string `json:"short,omitempty"`
+	Question string `json:"question"`
+	NoSaving string `json:"no_saving,omitempty"`
+	Evidence string `json:"evidence"`
+	Order    int    `json:"order"`
+	Items    int    `json:"items"`
+	// LeftOut is how many rounds of a recording count on no side, because a side loaded the library of its job from the internet.
+	LeftOut   int            `json:"rounds_left_out,omitempty"`
 	Harness   Harness        `json:"harness"`
 	Standings []Standing     `json:"standings"`
 	Verdicts  []IndexVerdict `json:"verdicts"`
@@ -387,8 +555,12 @@ type IndexCase struct {
 type IndexVerdict struct {
 	Arm     string `json:"arm"`
 	Against string `json:"against"`
-	Thesis  string `json:"thesis"`
-	Metric  string `json:"metric"`
+	// Tool names the tool of Arm, and Plain the way of an Arm that has none.
+	Tool   string `json:"tool,omitempty"`
+	Plain  string `json:"plain,omitempty"`
+	Thesis string `json:"thesis"`
+	Main   bool   `json:"main,omitempty"`
+	Metric string `json:"metric"`
 	Paired
 	Checked              *Paired  `json:"checked,omitempty"`
 	Unchecked            *Paired  `json:"unchecked,omitempty"`

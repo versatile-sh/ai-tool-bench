@@ -14,7 +14,7 @@ func TestPublishedFilesSurviveARoundTrip(t *testing.T) {
 		t.Fatalf("no published results: %v", err)
 	}
 	for _, file := range files {
-		if filepath.Base(file) == "index.json" {
+		if name := filepath.Base(file); name == "index.json" || name == "best.json" {
 			continue
 		}
 		t.Run(filepath.Base(file), func(t *testing.T) {

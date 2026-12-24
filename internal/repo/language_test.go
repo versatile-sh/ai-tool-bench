@@ -14,6 +14,7 @@ import (
 var (
 	otherLanguage = regexp.MustCompile("(^|[\\s\"'`;&|(=/])(uvx?|pip3?|python[0-9.]*)[\"'`,]*\\s+[\"'`]?(-|run\\b|install\\b|sync\\b|add\\b|tool\\b|\\S+\\.py\\b)")
 	setsUp        = regexp.MustCompile(`setup-(uv|python)|package-ecosystem: "?(uv|pip)\b`)
+	aboutPython   = []string{"internal/session/internet_test.go", "sessions/graphify.toml", "sessions/reading/memory.json", "sessions/reading/tasks/docs-uv", "sessions/skills/blast-radius/tasks/flatted-smaller-files"}
 )
 
 func startsPython(line string) bool {
@@ -21,7 +22,8 @@ func startsPython(line string) bool {
 }
 
 func measured(name string) bool {
-	return strings.HasPrefix(name, "results/") || path.Base(name) == "case.toml" || strings.Contains(name, "/testdata/")
+	return slices.Contains([]string{"case.toml", "readings.json", "recording.json"}, path.Base(name)) || strings.Contains(name, "/testdata/") ||
+		slices.ContainsFunc(append([]string{"results/", "sessions/readings/recorded/"}, aboutPython...), func(one string) bool { return strings.HasPrefix(name, one) })
 }
 
 func TestTheProjectIsWrittenOnlyInGo(t *testing.T) {

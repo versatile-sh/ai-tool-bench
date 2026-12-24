@@ -4,7 +4,6 @@ package stats
 
 import (
 	"fmt"
-	"math"
 	"math/rand/v2"
 	"testing"
 )
@@ -12,20 +11,21 @@ import (
 func TestTheSmallestVisibleSavingIsFoundInFourOfFiveRepeats(t *testing.T) {
 	t.Parallel()
 	const tests, trials = 12, 100
-	for _, items := range []int{6, 8, 12, 20, 40} {
-		t.Run(fmt.Sprint(items), func(t *testing.T) {
+	for _, c := range []struct{ items, questions int }{{6, 1}, {8, 1}, {12, 1}, {20, 1}, {40, 1}, {8, 3}, {12, 3}, {20, 3}, {40, 3}} {
+		t.Run(fmt.Sprintf("%d items, %d questions", c.items, c.questions), func(t *testing.T) {
 			t.Parallel()
-			rng, logs, found := rand.New(rand.NewPCG(uint64(items), 21)), make([]float64, items), 0
+			rng, logs, found := rand.New(rand.NewPCG(uint64(c.items), 21)), make([]float64, c.items), 0
+			level := significant / float64(c.questions)
 			for range tests {
 				for i := range logs {
 					logs[i] = 0.3 * rng.NormFloat64()
 				}
-				shift := math.Log(1 + visible(logs, "lower")/100)
+				shift, _ := visible(logs, "lower", stillLogs(0), level)
 				for range trials {
 					for i := range logs {
 						logs[i] = 0.3*rng.NormFloat64() + shift
 					}
-					if decide(logs, "lower", seed, stressResamples).verdict == improves {
+					if d := decide(logs, stillLogs(0), "lower", seed, stressResamples); d.verdict == improves && d.p < level {
 						found++
 					}
 				}
@@ -33,7 +33,7 @@ func TestTheSmallestVisibleSavingIsFoundInFourOfFiveRepeats(t *testing.T) {
 			share := 100 * float64(found) / tests / trials
 			t.Logf("found in %.0f of 100 repeats", share)
 			least := 70.0
-			if items < 10 {
+			if c.items < 10 {
 				least = 55
 			}
 			if share < least || share > 92 {

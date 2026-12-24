@@ -27,19 +27,49 @@ func UseCache(dir string) {
 
 // Fetch returns the local folder of one input and downloads it once, even when several programs ask for it.
 func Fetch(ctx context.Context, name string, spec result.Input) (dir string, err error) {
-	cache, err := folder()
+	dest, err := place(name, spec)
 	if err != nil {
 		return "", err
 	}
-	key, depth := spec.Commit, max(1, spec.Depth)
+	return once(name, dest, func(into string) error { return download(ctx, name, spec, into, deep(spec)) })
+}
+
+// Keep returns a folder beside the downloads that is filled once for each key, even when several programs ask for it.
+func Keep(name, key string, fill func(into string) error) (string, error) {
+	cache, err := Folder()
+	if err != nil {
+		return "", err
+	}
+	return once(name, filepath.Join(cache, name+"-"+key), func(into string) error {
+		return errors.Join(os.Mkdir(into, 0o755), fill(into))
+	})
+}
+
+// Here says whether an input was downloaded before.
+func Here(name string, spec result.Input) bool {
+	dest, err := place(name, spec)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(dest)
+	return err == nil
+}
+
+func deep(spec result.Input) int { return max(1, spec.Depth) }
+
+func place(name string, spec result.Input) (string, error) {
+	cache, err := Folder()
+	if err != nil {
+		return "", err
+	}
+	key := spec.Commit
 	if spec.Kind != "git" {
 		key = spec.SHA256
 	}
 	if len(key) < 12 {
 		return "", fmt.Errorf("%s: no pinned commit or sha256", name)
 	}
-	dest := filepath.Join(cache, fmt.Sprintf("%s-%s-%d", name, key, depth))
-	return once(name, dest, func(into string) error { return download(ctx, name, spec, into, depth) })
+	return filepath.Join(cache, fmt.Sprintf("%s-%s-%d", name, key, deep(spec))), nil
 }
 
 func once(name, dest string, fill func(into string) error) (string, error) {
@@ -63,7 +93,8 @@ func once(name, dest string, fill func(into string) error) (string, error) {
 	return dest, os.Rename(partial, dest)
 }
 
-func folder() (string, error) {
+// Folder returns the folder that holds the downloads, and makes it when it is not there.
+func Folder() (string, error) {
 	dir := chosen
 	if dir == "" {
 		root, err := repo.Root()

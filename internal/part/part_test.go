@@ -30,3 +30,26 @@ func TestAnImpossiblePartIsRefused(t *testing.T) {
 		}
 	}
 }
+
+func TestSharesHaveNothingInCommonAndAreBalancedByWeight(t *testing.T) {
+	all := []float64{1, 50, 0, 30, 20, 2, 0, 5}
+	for _, n := range []int{1, 2, 3, 9} {
+		var got []float64
+		most := 0.0
+		for i := range n {
+			sum := 0.0
+			for _, one := range Share(Part{i + 1, n}, all, func(w float64) float64 { return w }) {
+				got = append(got, one)
+				sum += one
+			}
+			most = max(most, sum)
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, slices.Sorted(slices.Values(all))) {
+			t.Errorf("%d shares hold %v", n, got)
+		}
+		if want := map[int]float64{1: 108, 2: 55, 3: 50, 9: 50}[n]; most != want {
+			t.Errorf("the largest of %d shares is %g, not %g", n, most, want)
+		}
+	}
+}

@@ -9,7 +9,7 @@ import (
 
 func wholeJob(id, family string, before, after float64, right int) result.Item {
 	item := result.Item{ID: id, Family: family}
-	for _, name := range []string{"cost in dollars", "total time in ms"} {
+	for _, name := range []string{"cost in dollars", "time waiting for the model in ms"} {
 		item.Metrics.Set(name, result.Ordered[*float64]{{Key: "alone", Value: &before}, {Key: "tool", Value: &after}})
 	}
 	item.Outcomes.Set("right", result.Ordered[*result.Count]{
@@ -20,9 +20,9 @@ func wholeJob(id, family string, before, after float64, right int) result.Item {
 
 func TestOnlyAToolAgainstTheAgentAloneIsWeighed(t *testing.T) {
 	bench := &Bench{Case: manifest.Case{
-		Harness: result.Harness{Board: wholeJobs},
+		Harness: result.Harness{Board: result.WholeJobs},
 		Arms:    []result.Arm{{Name: "alone", Role: manifest.Baseline}, {Name: "tool", Role: "candidate"}, {Name: "nothing", Role: "control"}},
-		Metrics: []result.Metric{{Name: "cost in dollars"}, {Name: "total time in ms"}, {Name: "right", YesNo: true}},
+		Metrics: []result.Metric{{Name: "cost in dollars"}, {Name: "time waiting for the model in ms"}, {Name: "right", YesNo: true}},
 	}}
 	weighed := func(change func(*result.Result)) *result.Weighted {
 		out := result.Result{

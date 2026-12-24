@@ -14,7 +14,7 @@ const (
 	time    = 0.2
 )
 
-// Library is the evidence of one library: its checked runs, and ln(with the tool / alone) of price and time per job.
+// Library is the evidence of one library: its checked runs, and ln(with the tool / alone) of price and time with the model per job.
 type Library struct {
 	Alone, Tool result.Count
 	Price, Time []float64

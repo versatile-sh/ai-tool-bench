@@ -21,14 +21,15 @@ var (
 	checksum = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
-func namesPerson(text string) bool {
+// NamesPerson reports whether a text holds the e-mail address of a person, so that it must not be published.
+func NamesPerson(text string) bool {
 	return slices.ContainsFunc(address.FindAllString(text, -1), func(one string) bool { return !nobody.MatchString(one) })
 }
 
 func (e Evidence) add(name, text string) result.Text {
 	delete(e, name)
 	out := described(text)
-	if namesPerson(text) {
+	if NamesPerson(text) {
 		e[Withheld+name], out.Withheld = text, result.NamesPerson
 		return out
 	}

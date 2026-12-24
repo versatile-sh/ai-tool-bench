@@ -8,8 +8,10 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/weigh"
 )
 
+var modelTime = []string{"time waiting for the model in ms"}
+
 func (r *Bench) weigh(out *result.Result) {
-	if r.Harness.Board != wholeJobs {
+	if r.Harness.Board != result.WholeJobs {
 		return
 	}
 	for i := range out.Comparisons {
@@ -28,7 +30,7 @@ func (r *Bench) together(items []result.Item, c result.Comparison) *result.Weigh
 		}
 	}
 	at := slices.IndexFunc(r.Metrics, func(m result.Metric) bool { return m.YesNo })
-	price, time := r.measured(costs), r.measured(times)
+	price, time := r.measured(costs), r.measured(modelTime)
 	switch {
 	case at < 0:
 		return &result.Weighted{Withheld: result.PartMissing + "quality"}
