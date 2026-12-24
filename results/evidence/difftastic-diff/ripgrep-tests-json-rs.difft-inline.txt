@@ -1,0 +1,252 @@
+tests/json.rs --- 1/2 --- Rust
+151            .collect::<Result<Vec<Message>, _>>()
+152            .unwrap()
+153    }
+   155 // See: https://github.com/BurntSushi/ripgrep/issues/1983
+   156 rgtest!(r1983_multiline_adjacent_matches, |dir: Dir, mut cmd: TestCommand| {
+   157     dir.create("test", ".a1\n.a2");
+   158     let msgs = json_decode(
+   159         &cmd.args(&["--json", "--multiline", r"\Wa", "test"]).stdout(),
+   160     );
+   161     assert_eq!(msgs.len(), 5);
+   162     for (index, text) in [".a1\n", ".a2"].into_iter().enumerate() {
+   163         assert_eq!(
+   164             msgs[index + 1].unwrap_match(),
+   165             Match {
+   166                 path: Some(Data::text("test")),
+   167                 lines: Data::text(text),
+   168                 line_number: Some(index as u64 + 1),
+   169                 absolute_offset: index as u64 * 4,
+   170                 submatches: vec![SubMatch {
+   171                     m: Data::text(".a"),
+   172                     replacement: None,
+   173                     start: 0,
+   174                     end: 2,
+   175                 }],
+   176             },
+   177         );
+   178     }
+   179     let stats = msgs[3].unwrap_end().stats;
+   180     assert_eq!(stats.matched_lines, 2);
+   181     assert_eq!(stats.matches, 2);
+   182     assert_eq!(stats.bytes_searched, 7);
+   183 });
+   184 
+   185 // See: https://github.com/BurntSushi/ripgrep/issues/3364
+   186 rgtest!(r3364_multiline_adjacent_matches, |dir: Dir, mut cmd: TestCommand| {
+   187     dir.create("test", "test test foobar test\ntest foobar test test\n");
+   188     let msgs = json_decode(
+   189         &cmd.args(&["--json", "--multiline", "foobar", "test"]).stdout(),
+   190     );
+   191     assert_eq!(msgs.len(), 5);
+   192     for (index, (text, start)) in
+   193         [("test test foobar test\n", 10), ("test foobar test test\n", 5)]
+   194             .into_iter()
+   195             .enumerate()
+   196     {
+   197         assert_eq!(
+   198             msgs[index + 1].unwrap_match(),
+   199             Match {
+   200                 path: Some(Data::text("test")),
+   201                 lines: Data::text(text),
+   202                 line_number: Some(index as u64 + 1),
+   203                 absolute_offset: index as u64 * 22,
+   204                 submatches: vec![SubMatch {
+   205                     m: Data::text("foobar"),
+   206                     replacement: None,
+   207                     start,
+   208                     end: start + 6,
+   209                 }],
+   210             },
+   211         );
+   212     }
+   213     let stats = msgs[3].unwrap_end().stats;
+   214     assert_eq!(stats.matched_lines, 2);
+   215     assert_eq!(stats.matches, 2);
+   216     assert_eq!(stats.bytes_searched, 44);
+   217 });
+   218 
+   219 rgtest!(multiline_match_groups, |dir: Dir, _: TestCommand| {
+   220     dir.create("test", "pre\n.a1\n.b2 .a3\n.b4\n.c5\npost\n");
+   221     for replacement in [false, true] {
+   222         let mut cmd = dir.command();
+   223         cmd.args(&[
+   224             "--json",
+   225             "--multiline",
+   226             "-C1",
+   227             r"\.a[0-9]\n\.b[0-9]|\.c[0-9]",
+   228             "test",
+   229         ]);
+   230         if replacement {
+   231             cmd.args(&["--replace", "[$0]"]);
+   232         }
+   233         let msgs = json_decode(&cmd.stdout());
+   234         assert_eq!(msgs.len(), 7);
+   235         assert_eq!(msgs[1].unwrap_context().lines, Data::text("pre\n"));
+   236         assert_eq!(
+   237             msgs[2].unwrap_match(),
+   238             Match {
+   239                 path: Some(Data::text("test")),
+   240                 lines: Data::text(".a1\n.b2 .a3\n.b4\n"),
+   241                 line_number: Some(2),
+   242                 absolute_offset: 4,
+   243                 submatches: vec![
+   244                     SubMatch {
+   245                         m: Data::text(".a1\n.b2"),
+   246                         replacement: replacement
+   247                             .then(|| Data::text("[.a1\n.b2]")),
+   248                         start: 0,
+   249                         end: 7,
+   250                     },
+   251                     SubMatch {
+   252                         m: Data::text(".a3\n.b4"),
+   253                         replacement: replacement
+   254                             .then(|| Data::text("[.a3\n.b4]")),
+   255                         start: 8,
+   256                         end: 15,
+   257                     },
+   258                 ],
+   259             },
+   260         );
+   261         assert_eq!(
+   262             msgs[3].unwrap_match(),
+   263             Match {
+   264                 path: Some(Data::text("test")),
+   265                 lines: Data::text(".c5\n"),
+   266                 line_number: Some(5),
+   267                 absolute_offset: 20,
+   268                 submatches: vec![SubMatch {
+   269                     m: Data::text(".c5"),
+   270                     replacement: replacement.then(|| Data::text("[.c5]")),
+   271                     start: 0,
+   272                     end: 3,
+   273                 }],
+   274             },
+   275         );
+   276         assert_eq!(msgs[4].unwrap_context().lines, Data::text("post\n"));
+   277         let stats = msgs[5].unwrap_end().stats;
+   278         assert_eq!(stats.matched_lines, 4);
+   279         assert_eq!(stats.matches, 3);
+   280     }
+   281 });
+   282 
+   283 rgtest!(multiline_line_terminators, |dir: Dir, _: TestCommand| {
+   284     for (terminator, flag) in [("\r\n", "--crlf"), ("\0", "--null-data")] {
+   285         let first = format!("α.a1 .a2{terminator}");
+   286         dir.create("test", &format!("{first}β.a3"));
+   287         let msgs = json_decode(
+   288             &dir.command()
+   289                 .args(&["--json", "--multiline", flag, r"\Wa", "test"])
+   290                 .stdout(),
+   291         );
+   292         assert_eq!(msgs.len(), 5);
+   293         assert_eq!(
+   294             msgs[1].unwrap_match(),
+   295             Match {
+   296                 path: Some(Data::text("test")),
+   297                 lines: Data::text(&first),
+   298                 line_number: Some(1),
+   299                 absolute_offset: 0,
+   300                 submatches: [2, 6]
+   301                     .into_iter()
+   302                     .map(|start| SubMatch {
+   303                         m: Data::text(".a"),
+   304                         replacement: None,
+   305                         start,
+   306                         end: start + 2,
+   307                     })
+   308                     .collect(),
+   309             },
+   310         );
+   311         assert_eq!(
+   312             msgs[2].unwrap_match(),
+   313             Match {
+   314                 path: Some(Data::text("test")),
+   315                 lines: Data::text("β.a3"),
+   316                 line_number: Some(2),
+   317                 absolute_offset: first.len() as u64,
+   318                 submatches: vec![SubMatch {
+   319                     m: Data::text(".a"),
+   320                     replacement: None,
+   321                     start: 2,
+   322                     end: 4,
+   323                 }],
+   324             },
+   325         );
+   326     }
+   327 });
+   328 
+   329 rgtest!(multiline_empty_matches, |dir: Dir, mut cmd: TestCommand| {
+   330     dir.create("test", "a\nb");
+   331     let msgs = json_decode(
+   332         &cmd.args(&["--json", "--multiline", "^", "test"]).stdout(),
+   333     );
+   334     assert_eq!(msgs.len(), 5);
+   335     for (index, text) in ["a\n", "b"].into_iter().enumerate() {
+   336         assert_eq!(
+   337             msgs[index + 1].unwrap_match(),
+   338             Match {
+   339                 path: Some(Data::text("test")),
+   340                 lines: Data::text(text),
+   341                 line_number: Some(index as u64 + 1),
+   342                 absolute_offset: index as u64 * 2,
+   343                 submatches: vec![SubMatch {
+   344                     m: Data::text(""),
+   345                     replacement: None,
+   346                     start: 0,
+   347                     end: 0,
+   348                 }],
+   349             },
+   350         );
+   351     }
+   352 });
+   353 
+   354 rgtest!(basic, |dir: Dir, mut cmd: TestCommand| {
+   355     dir.create("sherlock", SHERLOCK);
+   356     cmd.arg("--json").arg("-B1").arg("Sherlock Holmes").arg("sherlock");
+
+tests/json.rs --- 2/2 --- Rust
+398    // See: https://github.com/BurntSushi/ripgrep/issues/1095
+399    //
+400    // This test checks that we don't return empty submatches when matching a `\n`
+401    // in CRLF mode.
+402    rgtest!(r1095_crlf_empty_match, |dir: Dir, mut cmd: TestCommand| {
+403        dir.create("foo", "test\r\n\n");
+404    
+405        // Check without --crlf flag.
+406        let msgs = json_decode(&cmd.arg("-U").arg("--json").arg("\n").stdout());
+407        assert_eq!(msgs.len(), 4);
+408    
+409        let m = msgs[1].unwrap_match();
+410        assert_eq!(m.lines, Data::text("test\r\n\n"));
+411        assert_eq!(m.submatches[0].m, Data::text("\n"));
+412        assert_eq!(m.submatches[1].m, Data::text("\n"));
+413    
+414        // Now check with --crlf flag.
+415        let msgs = json_decode(&cmd.arg("--crlf").stdout());
+416        assert_eq!(msgs.len(), 4);
+417    
+418        let m = msgs[1].unwrap_match();
+419        assert_eq!(m.lines, Data::text("test\r\n\n"));
+420        assert_eq!(m.submatches[0].m, Data::text("\n"));
+421        assert_eq!(m.submatches[1].m, Data::text("\n"));
+   601 rgtest!(r1095_crlf_empty_match, |dir: Dir, _: TestCommand| {
+   602     dir.create("foo", "test\r\n\n");
+   603 
+   604     for flag in ["--no-crlf", "--crlf"] {
+   605         let msgs = json_decode(
+   606             &dir.command().args(&["-U", "--json", "\n", flag]).stdout(),
+   607         );
+   608         assert_eq!(msgs.len(), 5);
+   609         for (index, text) in ["test\r\n", "\n"].into_iter().enumerate() {
+   610             let m = msgs[index + 1].unwrap_match();
+   611             assert_eq!(m.lines, Data::text(text));
+   612             assert_eq!(m.submatches.len(), 1);
+   613             assert_eq!(m.submatches[0].m, Data::text("\n"));
+   614         }
+   615     }
+   616 });
+   617 
+   618 // See: https://github.com/BurntSushi/ripgrep/issues/1412
+   619 rgtest!(r1412_look_behind_match_missing, |dir: Dir, mut cmd: TestCommand| {
+

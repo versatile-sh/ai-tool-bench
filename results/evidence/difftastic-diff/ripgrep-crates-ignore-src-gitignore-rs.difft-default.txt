@@ -1,0 +1,114 @@
+crates/ignore/src/gitignore.rs --- 1/5 --- Rust
+333 333     }
+334 334 }
+... 335 
+... 336 fn trim_trailing_unescaped_spaces(line: &str) -> &str {
+... 337     let bytes = line.as_bytes();
+... 338     let mut last_space = None;
+... 339     let mut i = 0;
+... 340     while i < bytes.len() {
+... 341         match bytes[i] {
+... 342             b'\\' => {
+... 343                 if i + 1 >= bytes.len() {
+... 344                     return line;
+... 345                 }
+... 346                 i += 2;
+... 347                 last_space = None;
+... 348             }
+... 349             b' ' => {
+... 350                 if last_space.is_none() {
+... 351                     last_space = Some(i);
+... 352                 }
+... 353                 i += 1;
+... 354             }
+... 355             _ => {
+... 356                 last_space = None;
+... 357                 i += 1;
+... 358             }
+... 359         }
+... 360     }
+... 361     &line[..last_space.unwrap_or(line.len())]
+... 362 }
+335 363 
+336 364 /// Builds a matcher for a single set of globs from a .gitignore file.
+337 365 #[derive(Clone, Debug)]
+
+crates/ignore/src/gitignore.rs --- 2/5 --- Rust
+487         from: Option<PathBuf>,       515         from: Option<PathBuf>,
+488         mut line: &str,              516         mut line: &str,
+489     ) -> Result<&mut GitignoreBuild  517     ) -> Result<&mut GitignoreBuild
+... er, Error> {                         ... er, Error> {
+490         #![allow(deprecated)]        ... 
+491                                      ... 
+492         if line.starts_with("#") {   518         if line.starts_with("#") {
+493             return Ok(self);         519             return Ok(self);
+494         }                            520         }
+495         if !line.ends_with("\\ ") {  ... 
+496             line = line.trim_right(  521         line = trim_trailing_unesca
+... );                                   ... ped_spaces(line);
+497         }                            ... 
+498         if line.is_empty() {         522         if line.is_empty() {
+499             return Ok(self);         523             return Ok(self);
+500         }                            524         }
+
+crates/ignore/src/gitignore.rs --- 3/5 --- Rust
+523 547                 is_absolute = true;
+524 548             }
+525 549         }
+... 550         // A negation marker (or slash) with nothing after it leaves no pattern
+... 551         // behind. Git treats such a line as a no-op (gitignore(5)); if we keep
+... 552         // it, it compiles to a glob matching everything (e.g., "**/" for a
+... 553         // bare "!"), which re-includes the entire subtree.
+... 554         if line.is_empty() {
+... 555             return Ok(self);
+... 556         }
+526 557         // If it ends with a slash, then this should only match directories,
+527 558         // but the slash should otherwise not be used while globbing.
+528 559         if line.as_bytes().last() == Some(&b'/') {
+
+crates/ignore/src/gitignore.rs --- 4/5 --- Rust
+887 918     not_ignored!(ignot18, ROOT, "path1/*", "path2/path1/foo");
+888 919     not_ignored!(ignot19, ROOT, "s*.rs", "src/foo.rs");
+... 920 
+... 921     // A bare "!" leaves no pattern behind, the way git treats it. Git allows
+... 922     // a negation marker with nothing after it, but that means the line is a
+... 923     // no-op (gitignore(5)): it neither ignores nor re-includes anything.
+... 924     // Previously, ripgrep compiled a bare "!" into a "**/" whitelist that
+... 925     // matched everything, re-including the whole subtree.
+... 926     ignored!(ig_bare_negation_after_ignore, ROOT, ".venv\n!", "a/.venv");
+... 927     ignored!(ig_bare_negation_cancels_ignore, ROOT, "*.tmp\n!", "a/x.tmp");
+... 928     ignored!(ig_ignore_after_bare_negation, ROOT, "!\n*.tmp", "a/x.tmp");
+... 929     not_ignored!(ig_bare_negation_only, ROOT, "!", "a/x.tmp");
+889 930 
+890 931     #[test]
+891 932     fn test_issue_2745() {
+
+crates/ignore/src/gitignore.rs --- 5/5 --- Rust
+912 953         path.as_ref().to_str().unwrap().to_string()
+913 954     }
+... 955 
+... 956     #[test]
+... 957     fn trailing_spaces_after_escaped_space() {
+... 958         let gi = gi_from_str(ROOT, "foo\\   ");
+... 959         assert!(gi.matched("foo ", false).is_ignore());
+... 960         assert!(!gi.matched("foo", false).is_ignore());
+... 961         assert!(!gi.matched("foo  ", false).is_ignore());
+... 962     }
+... 963 
+... 964     #[test]
+... 965     fn trailing_unescaped_spaces() {
+... 966         let gi = gi_from_str(ROOT, "foo  ");
+... 967         assert!(gi.matched("foo", false).is_ignore());
+... 968         assert!(!gi.matched("foo ", false).is_ignore());
+... 969     }
+... 970 
+... 971     #[test]
+... 972     fn trailing_escaped_space() {
+... 973         let gi = gi_from_str(ROOT, "foo\\ ");
+... 974         assert!(gi.matched("foo ", false).is_ignore());
+... 975         assert!(!gi.matched("foo", false).is_ignore());
+... 976     }
+914 977 
+915 978     #[test]
+916 979     fn parse_excludes_file1() {
+

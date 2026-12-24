@@ -1,0 +1,129 @@
+diff --git a/django/__init__.py b/django/__init__.py
+index caa03e41ea..3d29f0e260 100644
+--- a/django/__init__.py
++++ b/django/__init__.py
+@@ -3 +3 @@ from django.utils.version import get_version
+-VERSION = (5, 2, 8, "alpha", 0)
++VERSION = (5, 2, 8, "final", 0)
+diff --git a/django/conf/locale/de_CH/formats.py b/django/conf/locale/de_CH/formats.py
+index f42dd48739..bf048462bd 100644
+--- a/django/conf/locale/de_CH/formats.py
++++ b/django/conf/locale/de_CH/formats.py
+@@ -28,5 +28,3 @@ DATETIME_INPUT_FORMATS = [
+-# these are the separators for non-monetary numbers. For monetary numbers,
+-# the DECIMAL_SEPARATOR is a . (decimal point) and the THOUSAND_SEPARATOR is a
+-# ' (single quote).
+-# For details, please refer to the documentation and the following link:
+-# https://www.bk.admin.ch/bk/de/home/dokumentation/sprachen/hilfsmittel-textredaktion/schreibweisungen.html
++# Swiss number formatting can vary based on context (e.g. Fr. 23.50 vs 22,5 m).
++# Django does not support context-specific formatting and uses generic
++# separators.
+diff --git a/django/conf/locale/fr_CH/formats.py b/django/conf/locale/fr_CH/formats.py
+index 84f065713e..0a63166e80 100644
+--- a/django/conf/locale/fr_CH/formats.py
++++ b/django/conf/locale/fr_CH/formats.py
+@@ -29,0 +30,4 @@ DATETIME_INPUT_FORMATS = [
++
++# Swiss number formatting can vary based on context (e.g. Fr. 23.50 vs 22,5 m).
++# Django does not support context-specific formatting and uses generic
++# separators.
+diff --git a/django/db/backends/oracle/base.py b/django/db/backends/oracle/base.py
+index 3b37c38f97..71089c1166 100644
+--- a/django/db/backends/oracle/base.py
++++ b/django/db/backends/oracle/base.py
+@@ -441 +441 @@ class OracleParam:
+-        elif isinstance(param, (Database.Binary, datetime.timedelta)):
++        elif isinstance(param, (bytes, datetime.timedelta)):
+diff --git a/django/db/backends/oracle/operations.py b/django/db/backends/oracle/operations.py
+index 59eecdba20..14c69a59ff 100644
+--- a/django/db/backends/oracle/operations.py
++++ b/django/db/backends/oracle/operations.py
+@@ -276 +276 @@ END;
+-        if isinstance(value, Database.Timestamp):
++        if isinstance(value, datetime.datetime):
+@@ -281 +281 @@ END;
+-        if isinstance(value, Database.Timestamp):
++        if isinstance(value, datetime.datetime):
+diff --git a/django/db/backends/oracle/utils.py b/django/db/backends/oracle/utils.py
+index 57d97b3f77..d69414240c 100644
+--- a/django/db/backends/oracle/utils.py
++++ b/django/db/backends/oracle/utils.py
+@@ -27 +27 @@ class InsertVar:
+-        "DateField": Database.Date,
++        "DateField": datetime.date,
+diff --git a/django/db/models/base.py b/django/db/models/base.py
+index d7d207901b..77353121f5 100644
+--- a/django/db/models/base.py
++++ b/django/db/models/base.py
+@@ -1785 +1785 @@ class Model(AltersData, metaclass=ModelBase):
+-        if not isinstance(pk, CompositePrimaryKey):
++        if meta.proxy or not isinstance(pk, CompositePrimaryKey):
+diff --git a/django/db/models/query.py b/django/db/models/query.py
+index 1270141619..8ed028d140 100644
+--- a/django/db/models/query.py
++++ b/django/db/models/query.py
+@@ -44,0 +45,2 @@ REPR_OUTPUT_SIZE = 20
++PROHIBITED_FILTER_KWARGS = frozenset(["_connector", "_negated"])
++
+@@ -1514,0 +1517,3 @@ class QuerySet(AltersData):
++        if invalid_kwargs := PROHIBITED_FILTER_KWARGS.intersection(kwargs):
++            invalid_kwargs_str = ", ".join(f"'{k}'" for k in sorted(invalid_kwargs))
++            raise TypeError(f"The following kwargs are invalid: {invalid_kwargs_str}")
+@@ -2034,2 +2039,8 @@ class QuerySet(AltersData):
+-        if isinstance(self.query.group_by, tuple) and not any(
+-            col.output_field is self.model._meta.pk for col in self.query.group_by
++        if (
++            isinstance(self.query.group_by, tuple)
++            # Raise if the pk fields are not in the group_by.
++            and self.model._meta.pk
++            not in {col.output_field for col in self.query.group_by}
++            and set(self.model._meta.pk_fields).difference(
++                {col.target for col in self.query.group_by}
++            )
+diff --git a/django/db/models/query_utils.py b/django/db/models/query_utils.py
+index d219c5fb0e..9d237cdc77 100644
+--- a/django/db/models/query_utils.py
++++ b/django/db/models/query_utils.py
+@@ -50,0 +51 @@ class Q(tree.Node):
++    connectors = (None, AND, OR, XOR)
+@@ -52,0 +54,3 @@ class Q(tree.Node):
++        if _connector not in self.connectors:
++            connector_reprs = ", ".join(f"{conn!r}" for conn in self.connectors[1:])
++            raise ValueError(f"_connector must be one of {connector_reprs}, or None.")
+diff --git a/django/http/response.py b/django/http/response.py
+index 4a0ea67013..9f4bd6af90 100644
+--- a/django/http/response.py
++++ b/django/http/response.py
+@@ -25 +25 @@ from django.utils.functional import cached_property
+-from django.utils.http import content_disposition_header, http_date
++from django.utils.http import MAX_URL_LENGTH, content_disposition_header, http_date
+@@ -633 +633,6 @@ class HttpResponseRedirectBase(HttpResponse):
+-        parsed = urlsplit(str(redirect_to))
++        redirect_to_str = str(redirect_to)
++        if len(redirect_to_str) > MAX_URL_LENGTH:
++            raise DisallowedRedirect(
++                f"Unsafe redirect exceeding {MAX_URL_LENGTH} characters"
++            )
++        parsed = urlsplit(redirect_to_str)
+diff --git a/django/utils/inspect.py b/django/utils/inspect.py
+index 4e065f0347..e1d790cc3c 100644
+--- a/django/utils/inspect.py
++++ b/django/utils/inspect.py
+@@ -3,0 +4,5 @@ import inspect
++from django.utils.version import PY314
++
++if PY314:
++    import annotationlib
++
+@@ -7 +12,10 @@ def _get_func_parameters(func, remove_first):
+-    parameters = tuple(inspect.signature(func).parameters.values())
++    # As the annotations are not used in any case, inspect the signature with
++    # FORWARDREF to leave any deferred annotations unevaluated.
++    if PY314:
++        signature = inspect.signature(
++            func, annotation_format=annotationlib.Format.FORWARDREF
++        )
++    else:
++        signature = inspect.signature(func)
++
++    parameters = tuple(signature.parameters.values())

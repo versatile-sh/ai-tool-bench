@@ -1,0 +1,171 @@
+src/flask/helpers.py --- 1/4 --- Python
+ 13  13 from werkzeug.utils import redirect as _wz_redirect
+ 14  14 from werkzeug.wrappers import Response as BaseResponse
+ 15  15 
+ ..  16 from .globals import _cv_app
+ 16  17 from .globals import _cv_request
+ 17  18 from .globals import current_app
+ 18  19 from .globals import request
+
+src/flask/helpers.py --- 2/4 --- Python
+ 62 def stream_with_context(              63 def stream_with_context(
+ 63     generator_or_function: t.Iterat   64     generator_or_function: t.Iterat
+ .. or[t.AnyStr] | t.Callable[..., t.It   .. or[t.AnyStr] | t.Callable[..., t.It
+ .. erator[t.AnyStr]],                    .. erator[t.AnyStr]],
+ 64 ) -> t.Iterator[t.AnyStr] | t.Calla   65 ) -> t.Iterator[t.AnyStr] | t.Calla
+ .. ble[[t.Iterator[t.AnyStr]], t.Itera   .. ble[[t.Iterator[t.AnyStr]], t.Itera
+ .. tor[t.AnyStr]]:                       .. tor[t.AnyStr]]:
+ 65     """Request contexts disappear w   66     """Wrap a response generator fu
+ .. hen the response is started on the    .. nction so that it runs inside the c
+ .. server.                               .. urrent
+ 66     This is done for efficiency rea   .. 
+ .. sons and to make it less likely to    .. 
+ .. encounter                             .. 
+ 67     memory leaks with badly written   67     request context. This keeps :da
+ ..  WSGI middlewares.  The downside is   .. ta:`request`, :data:`session`, and 
+ ..  that if                              .. :data:`g`
+ 68     you are using streamed response   68     available, even though at the p
+ .. s, the generator cannot access requ   .. oint the generator runs the request
+ .. est bound                             ..  context
+ 69     information any more.             69     will typically have ended.
+ 70                                       70 
+ 71     This function however can help    71     Use it as a decorator on a gene
+ .. you keep the context around for lon   .. rator function:
+ .. ger::                                 .. 
+ ..                                       72 
+ ..                                       73     .. code-block:: python
+ 72                                       74 
+ 73         from flask import stream_wi   75         from flask import stream_wi
+ .. th_context, request, Response         .. th_context, request, Response
+ 74                                       76 
+ 75         @app.route('/stream')         77         @app.get("/stream")
+ 76         def streamed_response():      78         def streamed_response():
+ 77             @stream_with_context      79             @stream_with_context
+ 78             def generate():           80             def generate():
+ 79                 yield 'Hello '        81                 yield "Hello "
+ 80                 yield request.args[   82                 yield request.args[
+ .. 'name']                               .. "name"]
+ 81                 yield '!'             83                 yield "!"
+ ..                                       84 
+ 82             return Response(generat   85             return Response(generat
+ .. e())                                  .. e())
+ 83                                       86 
+ 84     Alternatively it can also be us   87     Or use it as a wrapper around a
+ .. ed around a specific generator::      ..  created generator:
+ ..                                       88 
+ ..                                       89     .. code-block:: python
+ 85                                       90 
+ 86         from flask import stream_wi   91         from flask import stream_wi
+ .. th_context, request, Response         .. th_context, request, Response
+ 87                                       92 
+ 88         @app.route('/stream')         93         @app.get("/stream")
+ 89         def streamed_response():      94         def streamed_response():
+ 90             def generate():           95             def generate():
+ 91                 yield 'Hello '        96                 yield "Hello "
+ 92                 yield request.args[   97                 yield request.args[
+ .. 'name']                               .. "name"]
+ 93                 yield '!'             98                 yield "!"
+ ..                                       99 
+ 94             return Response(stream_  100             return Response(stream_
+ .. with_context(generate()))            ... with_context(generate()))
+ 95                                      101 
+ 96     .. versionadded:: 0.9            102     .. versionadded:: 0.9
+ 97     """                              103     """
+ 98     try:                             104     try:
+ 99         gen = iter(generator_or_fun  105         gen = iter(generator_or_fun
+ .. ction)  # type: ignore[arg-type]     ... ction)  # type: ignore[arg-type]
+100     except TypeError:                106     except TypeError:
+
+src/flask/helpers.py --- 3/4 --- Python
+105                                      111 
+106         return update_wrapper(decor  112         return update_wrapper(decor
+... ator, generator_or_function)  # typ  ... ator, generator_or_function)  # typ
+... e: ignore[arg-type]                  ... e: ignore[arg-type]
+107                                      113 
+108     def generator() -> t.Iterator[t  114     def generator() -> t.Iterator[t
+... .AnyStr | None]:                     ... .AnyStr]:
+109         ctx = _cv_request.get(None)  115         if (req_ctx := _cv_request.
+...                                      ... get(None)) is None:
+110         if ctx is None:              ... 
+111             raise RuntimeError(      116             raise RuntimeError(
+112                 "'stream_with_conte  117                 "'stream_with_conte
+... xt' can only be used when a request  ... xt' can only be used when a request
+... "                                    ... "
+113                 " context is active  118                 " context is active
+... , such as in a view function."       ... , such as in a view function."
+114             )                        119             )
+115         with ctx:                    120 
+116             # Dummy sentinel.  Has   121         app_ctx = _cv_app.get()
+... to be inside the context block or w  ... 
+... e're                                 ... 
+117             # not actually keeping   122         # Setup code below will run
+... the context around.                  ...  the generator to this point, so th
+...                                      ... at the
+...                                      123         # current contexts are reco
+...                                      ... rded. The contexts must be pushed a
+...                                      ... fter,
+...                                      124         # otherwise their ContextVa
+...                                      ... r will record the wrong event loop 
+...                                      ... during
+...                                      125         # async view functions.
+118             yield None               126         yield None  # type: ignore[
+...                                      ... misc]
+119                                      127 
+120             # The try/finally is he  128         # Push the app context firs
+... re so that if someone passes a WSGI  ... t, so that the request context does
+...  level                               ...  not
+121             # iterator in we're sti  129         # automatically create and 
+... ll running the cleanup logic.  Gene  ... push a different app context.
+... rators                               ... 
+122             # don't need that becau  130         with app_ctx, req_ctx:
+... se they are closed on their destruc  ... 
+... tion                                 ... 
+123             # automatically.         ... 
+124             try:                     131             try:
+125                 yield from gen       132                 yield from gen
+126             finally:                 133             finally:
+...                                      134                 # Clean up in case 
+...                                      ... the user wrapped a WSGI iterator.
+127                 if hasattr(gen, "cl  135                 if hasattr(gen, "cl
+... ose"):                               ... ose"):
+128                     gen.close()      136                     gen.close()
+129                                      137 
+130     # The trick is to start the gen  138     # Execute the generator to the 
+... erator.  Then the code execution ru  ... sentinel value. This ensures the co
+... ns until                             ... ntext is
+131     # the first dummy None is yield  139     # preserved in the generator's 
+... ed at which point the context was a  ... state. Further iteration will push 
+... lready                               ... the
+132     # pushed.  This item is discard  140     # context and yield from the or
+... ed.  Then when the iteration contin  ... iginal iterator.
+... ues the                              ... 
+133     # real generator is executed.    ... 
+134     wrapped_g = generator()          141     wrapped_g = generator()
+135     next(wrapped_g)                  142     next(wrapped_g)
+136     return wrapped_g  # type: ignor  143     return wrapped_g
+... e[return-value]                      ... 
+137                                      144 
+138                                      145 
+139 def make_response(*args: t.Any) ->   146 def make_response(*args: t.Any) -> 
+... Response:                            ... Response:
+
+src/flask/helpers.py --- 4/4 --- Python
+392         environ=request.environ,     399         environ=request.environ,
+393         use_x_sendfile=current_app.  400         use_x_sendfile=current_app.
+... config["USE_X_SENDFILE"],            ... config["USE_X_SENDFILE"],
+394         response_class=current_app.  401         response_class=current_app.
+... response_class,                      ... response_class,
+395         _root_path=current_app.root  402         _root_path=current_app.root
+... _path,  # type: ignore               ... _path,
+396     )                                403     )
+397     return kwargs                    404     return kwargs
+398                                      405 
+399                                      406 
+400 def send_file(                       407 def send_file(
+401     path_or_file: os.PathLike[t.Any  408     path_or_file: os.PathLike[t.Any
+... Str] | str | t.BinaryIO,             ... Str] | str | t.IO[bytes],
+402     mimetype: str | None = None,     409     mimetype: str | None = None,
+403     as_attachment: bool = False,     410     as_attachment: bool = False,
+404     download_name: str | None = Non  411     download_name: str | None = Non
+... e,                                   ... e,
+

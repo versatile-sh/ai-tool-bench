@@ -1,0 +1,121 @@
+crates/printer/src/json.rs --- 1/5 --- Rust
+ 246    /// #### Message: **match**
+ 247    ///
+ 248    /// This message indicates that a match has been found. A match generally
+ 249    /// corresponds to a single line of text, although it may correspond to
+ 250    /// multiple lines if the search can emit matches over multiple lines. It
+ 251    /// has these fields:
+    250 /// multiple lines if the search can emit matches over multiple lines.
+    251 /// Adjacent matching lines are emitted separately unless a submatch spans
+    252 /// their boundary. It has these fields:
+    253 ///
+    254 /// * **path** - An
+    255 ///   [arbitrary data object](#object-arbitrary-data)
+    256 ///   representing the file path corresponding to the search, if one is
+
+crates/printer/src/json.rs --- 2/5 --- Rust
+ 543                stats: Stats::new(),
+ 544            }
+ 545        }
+ 546    
+ 547        /// Write the given message followed by a new line. The new line is
+ 548        /// determined from the configuration of the given searcher.
+    548     /// Write the given message followed by a new line.
+    549     fn write_message(
+    550         &mut self,
+    551         message: &jsont::Message<'_>,
+    552     ) -> io::Result<()> {
+
+crates/printer/src/json.rs --- 3/5 --- Rust
+ 714            self.begin_printed = true;
+ 715            Ok(())
+ 716        }
+    718     /// Write one match message per group of lines connected by a submatch.
+    719     fn write_match_messages(&mut self, mat: &SinkMatch<'_>) -> io::Result<()> {
+    720         let mut submatches = SubMatches::new(
+    721             mat.bytes(),
+    722             &self.json.matches,
+    723             self.replacer.replacement(),
+    724         );
+    725         let mut remaining = submatches.as_mut_slice();
+    726         let mut submatch_end = 0;
+    727         let mut start = 0;
+    728         let mut end = 0;
+    729         let mut line_number = mat.line_number();
+    730         for (line_index, line) in mat.lines().enumerate() {
+    731             end += line.len();
+    732             while submatch_end < remaining.len()
+    733                 && remaining[submatch_end].start < end
+    734             {
+    735                 submatch_end += 1;
+    736             }
+    737             // Keep collecting lines while a submatch crosses this boundary.
+    738             if submatch_end > 0 && remaining[submatch_end - 1].end > end {
+    739                 continue;
+    740             }
+    741             let (current, rest) = remaining.split_at_mut(submatch_end);
+    742             for m in current.iter_mut() {
+    743                 m.start -= start;
+    744                 m.end -= start;
+    745             }
+    746             let msg = jsont::Message::Match(jsont::Match {
+    747                 path: self.path,
+    748                 lines: &mat.bytes()[start..end],
+    749                 line_number,
+    750                 absolute_offset: mat.absolute_byte_offset() + start as u64,
+    751                 submatches: current,
+    752             });
+    753             self.json.write_message(&msg)?;
+    754             remaining = rest;
+    755             submatch_end = 0;
+    756             start = end;
+    757             line_number = mat.line_number().map(|n| n + line_index as u64 + 1);
+    758         }
+    759         Ok(())
+    760     }
+    761 }
+    762 
+    763 impl<'p, 's, M: Matcher, W: io::Write> Sink for JSONSink<'p, 's, M, W> {
+    764     type Error = io::Error;
+
+crates/printer/src/json.rs --- 4/5 --- Rust
+ 735            self.replace(searcher, mat.buffer(), mat.bytes_range_in_buffer())?;
+ 736            self.stats.add_matches(self.json.matches.len() as u64);
+ 737            self.stats.add_matched_lines(mat.lines().count() as u64);
+ 738    
+ 739            let submatches = SubMatches::new(
+ 740                mat.bytes(),
+ 741                &self.json.matches,
+ 742                self.replacer.replacement(),
+ 743            );
+ 744            let msg = jsont::Message::Match(jsont::Match {
+ 745                path: self.path,
+ 746                lines: mat.bytes(),
+ 747                line_number: mat.line_number(),
+ 748                absolute_offset: mat.absolute_byte_offset(),
+ 749                submatches: submatches.as_slice(),
+ 750            });
+ 751            self.json.write_message(&msg)?;
+    783         self.write_match_messages(mat)?;
+    784         Ok(true)
+    785     }
+    786 
+    787     fn context(
+
+crates/printer/src/json.rs --- 5/5 --- Rust
+ 895                SubMatches::Big(ref x) => x,
+ 896            }
+ 897        }
+    931     /// Return this set of match ranges as a mutable slice.
+    932     fn as_mut_slice(&mut self) -> &mut [jsont::SubMatch<'a>] {
+    933         match *self {
+    934             SubMatches::Empty => &mut [],
+    935             SubMatches::Small(ref mut x) => x,
+    936             SubMatches::Big(ref mut x) => x,
+    937         }
+    938     }
+    939 }
+    940 
+    941 #[cfg(test)]
+    942 mod tests {
+

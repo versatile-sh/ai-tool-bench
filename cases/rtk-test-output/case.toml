@@ -1,12 +1,26 @@
 id = "rtk-test-output"
 title = "rtk 1.4.0 on failing pytest runs"
-question = "When tests fail, how much smaller is the report, and are the names of the failing tests still in it?"
-limits = "The captured outputs come from rtk's own test suite, so the vendor chose them. Every pytest capture there that names a failing test is included. They are short; long real reports may compress differently."
-expect_items = 30
+question = "When tests fail, how much smaller is the report, and does it still say what a person needs to repair them: which test, where, what went wrong and what the test printed?"
+limits = "The reports are saved ones from rtk's own test suite, so the vendor chose them and wrote its filter with them in hand. They are short: half have 612 characters or fewer, and the longest has 11,458. Long reports of real projects may give another result. A stand-in called pytest prints the saved report instead of running tests, so a flag that rtk adds cannot change the report; rtk adds --tb=short and -q when the agent gives neither, which happens in one of the 39 commands. rtk says how many error lines it leaves out. It does not say that it also leaves out what a test printed and the places in a Python traceback; to reports of 500 bytes or more it adds the command that prints the full report. That second read is not counted. There is no control with the flags of an expert, because a saved report cannot be printed again with other flags. Other test runners, for which rtk has filters too, are not measured here. Version tested: rtk 1.4.0, the newest release on 23 December 2026."
+order = 4
+expect_items = 39
+
+[harness]
+board = "Command output"
+concept = "Let failing test runs print real reports, plainly and through the tool, and check that a person could still repair every test."
+agent = "none: the commands run directly, so no model can blur the result"
+model = "none"
+tasks = "39 failing pytest runs in 10 forms, from a short traceback to one line per failure. They are all the pytest reports in rtk's folder tests/fixtures: every one ends with a failed test or an error, and none is left out"
+runs = "2 per report and side, on two copies of the same files created in opposite orders; one different byte stops the case"
+isolation = "one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it"
+judge = "a program: it takes four kinds of fact from the full report and looks for each one in the shorter report. test: the name of each failing test. place: the file and line of each step inside the project. error: the exception, the assertion, its message and the values that differ. output: what the failing test printed or logged. Warnings, timings and the fixed phrases of pytest do not count"
+quality = "Those facts still visible, and the same exit code. Whether a person or an agent then repairs the test is not measured here."
+measured_by = "this benchmark; you can run it yourself"
+measured_by_kind = "this-bench"
+example = "captured_dict_diff"
 
 [source]
 evidence = "executed"
-cwd = "fixtures"
 path = ["rtk"]
 
 [inputs.rtk]
@@ -22,16 +36,18 @@ commit = "a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa"
 [[arms]]
 name = "raw"
 role = "baseline"
-run = "cat {file}"
+run = 'export PATH=/case/bin:$PATH REPORT=$INPUT_FIXTURES/tests/fixtures/{report} && {agent}'
 
 [[arms]]
 name = "rtk"
 role = "candidate"
-run = "rtk pipe -f pytest < {file}"
+run = 'export PATH=/case/bin:$PATH REPORT=$INPUT_FIXTURES/tests/fixtures/{report} && {agent}'
+hook = "rtk rewrite"
 
 [[comparisons]]
 arm = "rtk"
 against = "raw"
+thesis = "rtk makes failing test reports smaller and keeps what a person needs to repair each test."
 
 [[metrics]]
 name = "tokens"
@@ -43,151 +59,275 @@ name = "tokens_cl100k"
 name = "bytes"
 
 [[items]]
+id = 'make_test'
+family = 'run by make'
+agent = 'make test'
+report = 'make_pytest_fail_stdout_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
+
+[[items]]
 id = 'captured_dict_diff'
-file = 'tests/fixtures/pytest_captured_dict_diff_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_captured_dict_diff_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$', output = '^(E (?:out|err) line)$' }
 
 [[items]]
 id = 'captured_e_line'
-file = 'tests/fixtures/pytest_captured_e_line_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_captured_e_line_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$', output = '^(E bad thing .+)$' }
 
 [[items]]
 id = 'captured_underscore_lines'
-file = 'tests/fixtures/pytest_captured_underscore_lines_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_captured_underscore_lines_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$', output = '^(__\w+__(?: _)?|_cache_|_ warming cache_|  done _)$' }
+
+[[items]]
+id = 'collection_import_error'
+family = 'file that does not load'
+agent = 'pytest -q --tb=short'
+report = 'pytest_collection_import_error_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^(test_\w+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
+
+[[items]]
+id = 'collection_syntax_error'
+family = 'file that does not load'
+agent = 'pytest -q --tb=short'
+report = 'pytest_collection_syntax_error_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^E +File "/\S+/(\w+\.py", line \d+)', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'config_warning'
-file = 'tests/fixtures/pytest_config_warning_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_config_warning_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
+
+[[items]]
+id = 'conftest_setup_error'
+family = 'error before the test'
+agent = 'pytest -q --tb=short'
+report = 'pytest_conftest_setup_error_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'deep_assertion'
-file = 'tests/fixtures/pytest_deep_assertion_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_deep_assertion_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'dict_diff'
-file = 'tests/fixtures/pytest_dict_diff_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_dict_diff_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'dir_with_spaces'
-file = 'tests/fixtures/pytest_dir_with_spaces_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_dir_with_spaces_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'durations'
-file = 'tests/fixtures/pytest_durations_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short --durations=2'
+report = 'pytest_durations_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'failure_with_warning'
-file = 'tests/fixtures/pytest_failure_with_warning_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_failure_with_warning_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'helper_module_lint'
-file = 'tests/fixtures/pytest_helper_module_lint_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_helper_module_lint_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'helper_module_raise'
-file = 'tests/fixtures/pytest_helper_module_raise_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_helper_module_raise_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'lint_location'
-file = 'tests/fixtures/pytest_lint_location_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_lint_location_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'long_param_id'
-file = 'tests/fixtures/pytest_long_param_id_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_long_param_id_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
+
+[[items]]
+id = 'missing_fixture'
+family = 'error before the test'
+agent = 'pytest -q --tb=short'
+report = 'pytest_missing_fixture_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^/\S+/(\w+\.py:\d+)$', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'rst_heading_diff'
-file = 'tests/fixtures/pytest_rst_heading_diff_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_rst_heading_diff_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'single_e_raise'
-file = 'tests/fixtures/pytest_single_e_raise_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_single_e_raise_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'source_line_with_location'
-file = 'tests/fixtures/pytest_source_line_with_location_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_source_line_with_location_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
+
+[[items]]
+id = 'tb_line_setup_error'
+family = 'one line per failure'
+agent = 'pytest -q --tb=line'
+report = 'pytest_tb_line_setup_error_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^/\S+/(\w+\.py:\d+): ', error = '^(?:E {3}| {4,6})([a-z{\[+-].*|\w+Error.*|Left contains .*)$' }
+
+[[items]]
+id = 'tb_line_two_locations'
+family = 'one line per failure'
+agent = 'pytest -q --tb=line'
+report = 'pytest_tb_line_two_locations_raw.txt'
+facts = { place = '^/\S+/(\w+\.py:\d+): ', error = '^(?:E {3}| {4,6})([a-z{\[+-].*|\w+Error.*|Left contains .*)$' }
 
 [[items]]
 id = 'tb_long_helper_module'
-file = 'tests/fixtures/pytest_tb_long_helper_module_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback'
+agent = 'pytest -q --tb=long'
+report = 'pytest_tb_long_helper_module_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'tb_long_indented_e_source'
-file = 'tests/fixtures/pytest_tb_long_indented_e_source_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback'
+agent = 'pytest -q --tb=long'
+report = 'pytest_tb_long_indented_e_source_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'tb_long_locals_frame_repr'
-file = 'tests/fixtures/pytest_tb_long_locals_frame_repr_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback with variables'
+agent = 'pytest -q --tb=long --showlocals'
+report = 'pytest_tb_long_locals_frame_repr_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'tb_long_locals_named_e'
-file = 'tests/fixtures/pytest_tb_long_locals_named_e_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback with variables'
+agent = 'pytest -q --tb=long --showlocals'
+report = 'pytest_tb_long_locals_named_e_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'tb_long_locals'
-file = 'tests/fixtures/pytest_tb_long_locals_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback with variables'
+agent = 'pytest -q --tb=long --showlocals'
+report = 'pytest_tb_long_locals_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'tb_long_locals_with_location'
-file = 'tests/fixtures/pytest_tb_long_locals_with_location_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback with variables'
+agent = 'pytest -q --tb=long --showlocals'
+report = 'pytest_tb_long_locals_with_location_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'tb_long'
-file = 'tests/fixtures/pytest_tb_long_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback'
+agent = 'pytest -q --tb=long'
+report = 'pytest_tb_long_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'tb_long_source_comment'
-file = 'tests/fixtures/pytest_tb_long_source_comment_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback'
+agent = 'pytest -q --tb=long'
+report = 'pytest_tb_long_source_comment_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$', output = '^(_cache warm)$' }
 
 [[items]]
 id = 'tb_long_source_line_with_location'
-file = 'tests/fixtures/pytest_tb_long_source_line_with_location_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'long traceback'
+agent = 'pytest -q --tb=long'
+report = 'pytest_tb_long_source_line_with_location_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'tb_native_captured_log'
-file = 'tests/fixtures/pytest_tb_native_captured_log_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'Python traceback'
+agent = 'pytest -q --tb=native'
+report = 'pytest_tb_native_captured_log_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^ +File "(?:/\S+/)?(\w+\.py", line \d+)', error = '^ {0,2}((?:\w+Error: |assert |[+-] ).+)$', output = '^(WARNING +app:.+)$' }
 
 [[items]]
 id = 'tb_native'
-file = 'tests/fixtures/pytest_tb_native_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'Python traceback'
+agent = 'pytest -q --tb=native'
+report = 'pytest_tb_native_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^ +File "(?:/\S+/)?(\w+\.py", line \d+)', error = '^ {0,2}((?:\w+Error: |assert |[+-] ).+)$' }
+
+[[items]]
+id = 'tb_no'
+family = 'no traceback'
+agent = 'pytest -q --tb=no -rfExX'
+report = 'pytest_tb_no_raw.txt'
+facts = { test = '^(?:FAILED|ERROR) \S+::(test_\w+)', error = '^(?:FAILED|ERROR) \S+ - (.+)$' }
 
 [[items]]
 id = 'tb_short_source_comment'
-file = 'tests/fixtures/pytest_tb_short_source_comment_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_tb_short_source_comment_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$', output = '^(_cache warm)$' }
 
 [[items]]
 id = 'test_named_collecting'
-file = 'tests/fixtures/pytest_test_named_collecting_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_test_named_collecting_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
 
 [[items]]
 id = 'two_captured_sections'
-file = 'tests/fixtures/pytest_two_captured_sections_raw.txt'
-facts = '^_{3,} (test_\w+)'
+family = 'short traceback'
+agent = 'pytest -q --tb=short'
+report = 'pytest_two_captured_sections_raw.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^:]+\.py:\d+): in ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$', output = '^(E std(?:out|err) .+|WARNING +app:.+)$' }
+
+[[items]]
+id = 'uv_run'
+family = 'run by uv'
+agent = 'uv run pytest'
+report = 'uv_run_pytest_failure.txt'
+facts = { test = '^_+ (?:ERROR (?:at setup of|collecting) )?(test_\S+) _+$', place = '^([^: ]+\.py:\d+): ', error = '^E {3,12}([a-z{\[+-].*|\w+Error.*|At index .*|Left contains .*|DataFrame .*)$' }
+

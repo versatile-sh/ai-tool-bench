@@ -1,0 +1,26 @@
+# Contributing
+
+A wrong number, a tool to test or a command that does not run: [open an issue](https://github.com/versatile-sh/ai-tool-bench/issues/new/choose), and the form asks for what we need. Everybody here follows the [code of conduct](CODE_OF_CONDUCT.md).
+
+## Requirements
+
+Docker, and [mise](https://mise.jdx.dev), which installs the pinned toolchain from `mise.toml`: Go, golangci-lint, `vlint` and revive. The README lint needs Node.js. Semgrep runs from `PATH`.
+
+```sh
+mise install
+lefthook install
+```
+
+## Three checks before a pull request
+
+1. `mise run check` passes. It runs gofmt, `go vet`, the lint configuration drift check, `vlint`, golangci-lint, the race tests, the recount, `verify`, the README lint and Semgrep on new findings. lefthook runs it before every push.
+2. `go run ./cmd/aibench run` was run last, and `go run ./cmd/aibench verify` reports every file identical.
+3. The `limits` field of a case says who made the data, if it was not you.
+
+`go run ./cmd/aibench selftest` breaks the engine on purpose and checks that the tests notice. Run it when you change the engine.
+
+To write a case, see [Add a case](docs/ADD-A-CASE.md).
+
+## Pull requests
+
+One concern per commit, each commit building. Open the pull request against `main` from a feature branch. Never push to `main`.

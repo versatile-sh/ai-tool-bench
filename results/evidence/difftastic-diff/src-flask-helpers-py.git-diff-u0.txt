@@ -1,0 +1,94 @@
+diff --git a/src/flask/helpers.py b/src/flask/helpers.py
+index a6b7e15091..5d412c90f2 100644
+--- a/src/flask/helpers.py
++++ b/src/flask/helpers.py
+@@ -15,0 +16 @@ from werkzeug.wrappers import Response as BaseResponse
++from .globals import _cv_app
+@@ -65,5 +66,4 @@ def stream_with_context(
+-    """Request contexts disappear when the response is started on the server.
+-    This is done for efficiency reasons and to make it less likely to encounter
+-    memory leaks with badly written WSGI middlewares.  The downside is that if
+-    you are using streamed responses, the generator cannot access request bound
+-    information any more.
++    """Wrap a response generator function so that it runs inside the current
++    request context. This keeps :data:`request`, :data:`session`, and :data:`g`
++    available, even though at the point the generator runs the request context
++    will typically have ended.
+@@ -71 +71,3 @@ def stream_with_context(
+-    This function however can help you keep the context around for longer::
++    Use it as a decorator on a generator function:
++
++    .. code-block:: python
+@@ -75 +77 @@ def stream_with_context(
+-        @app.route('/stream')
++        @app.get("/stream")
+@@ -79,3 +81,4 @@ def stream_with_context(
+-                yield 'Hello '
+-                yield request.args['name']
+-                yield '!'
++                yield "Hello "
++                yield request.args["name"]
++                yield "!"
++
+@@ -84 +87,3 @@ def stream_with_context(
+-    Alternatively it can also be used around a specific generator::
++    Or use it as a wrapper around a created generator:
++
++    .. code-block:: python
+@@ -88 +93 @@ def stream_with_context(
+-        @app.route('/stream')
++        @app.get("/stream")
+@@ -91,3 +96,4 @@ def stream_with_context(
+-                yield 'Hello '
+-                yield request.args['name']
+-                yield '!'
++                yield "Hello "
++                yield request.args["name"]
++                yield "!"
++
+@@ -108,3 +114,2 @@ def stream_with_context(
+-    def generator() -> t.Iterator[t.AnyStr | None]:
+-        ctx = _cv_request.get(None)
+-        if ctx is None:
++    def generator() -> t.Iterator[t.AnyStr]:
++        if (req_ctx := _cv_request.get(None)) is None:
+@@ -115,9 +120,11 @@ def stream_with_context(
+-        with ctx:
+-            # Dummy sentinel.  Has to be inside the context block or we're
+-            # not actually keeping the context around.
+-            yield None
+-
+-            # The try/finally is here so that if someone passes a WSGI level
+-            # iterator in we're still running the cleanup logic.  Generators
+-            # don't need that because they are closed on their destruction
+-            # automatically.
++
++        app_ctx = _cv_app.get()
++        # Setup code below will run the generator to this point, so that the
++        # current contexts are recorded. The contexts must be pushed after,
++        # otherwise their ContextVar will record the wrong event loop during
++        # async view functions.
++        yield None  # type: ignore[misc]
++
++        # Push the app context first, so that the request context does not
++        # automatically create and push a different app context.
++        with app_ctx, req_ctx:
+@@ -126,0 +134 @@ def stream_with_context(
++                # Clean up in case the user wrapped a WSGI iterator.
+@@ -130,4 +138,3 @@ def stream_with_context(
+-    # The trick is to start the generator.  Then the code execution runs until
+-    # the first dummy None is yielded at which point the context was already
+-    # pushed.  This item is discarded.  Then when the iteration continues the
+-    # real generator is executed.
++    # Execute the generator to the sentinel value. This ensures the context is
++    # preserved in the generator's state. Further iteration will push the
++    # context and yield from the original iterator.
+@@ -136 +143 @@ def stream_with_context(
+-    return wrapped_g  # type: ignore[return-value]
++    return wrapped_g
+@@ -395 +402 @@ def _prepare_send_file_kwargs(**kwargs: t.Any) -> dict[str, t.Any]:
+-        _root_path=current_app.root_path,  # type: ignore
++        _root_path=current_app.root_path,
+@@ -401 +408 @@ def send_file(
+-    path_or_file: os.PathLike[t.AnyStr] | str | t.BinaryIO,
++    path_or_file: os.PathLike[t.AnyStr] | str | t.IO[bytes],

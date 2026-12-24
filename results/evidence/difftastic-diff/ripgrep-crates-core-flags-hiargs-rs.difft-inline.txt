@@ -1,0 +1,421 @@
+crates/core/flags/hiargs.rs --- 1/15 --- Rust
+   6        collections::HashSet,
+   7        path::{Path, PathBuf},
+   8    };
+  11        bstr::BString,
+  12        grep::printer::{ColorSpecs, SummaryKind},
+  13    };
+  14    
+  15    use crate::{
+  16        flags::lowargs::{
+  17            BinaryMode, BoundaryMode, BufferMode, CaseMode, ColorChoice,
+  18            ContextMode, ContextSeparator, EncodingMode, EngineChoice,
+  19            FieldContextSeparator, FieldMatchSeparator, LowArgs, MmapMode, Mode,
+     10 use anyhow::Context;
+     11 
+     12 use {
+     13     bstr::{BString, ByteSlice, io::BufReadExt},
+     14     grep::printer::{ColorSpecs, SummaryKind},
+     15 };
+     16 
+     17 use crate::{
+     18     flags::lowargs::{
+     19         BinaryMode, BoundaryMode, BufferMode, CaseMode, ColorChoice,
+     20         ContextMode, ContextSeparator, EncodingMode, EngineChoice,
+     21         FieldContextSeparator, FieldMatchSeparator, InputSource, LowArgs,
+     22         MmapMode, Mode, PatternSource, SearchMode, SortMode, SortModeKind,
+     23         TypeChange,
+     24     },
+     25     haystack::{Haystack, HaystackBuilder},
+
+crates/core/flags/hiargs.rs --- 2/15 --- Rust
+  63        include_zero: bool,
+  64        invert_match: bool,
+  65        is_terminal_stdout: bool,
+  66        line_number: bool,
+     70     max_bytes: Option<u64>,
+     71     max_columns: Option<u64>,
+     72     max_columns_preview: bool,
+     73     max_count: Option<u64>,
+     74     max_depth: Option<usize>,
+
+crates/core/flags/hiargs.rs --- 3/15 --- Rust
+ 164                Some(true) => !low.vimgrep,
+ 165            };
+ 166            let path_terminator = if low.null { Some(b'\x00') } else { None };
+ 167            let quit_after_match = stats.is_none() && low.quiet;
+ 172            } else {
+ 173                std::thread::available_parallelism().map_or(1, |n| n.get()).min(12)
+ 174            };
+    172         let env_threads =
+    173             if low.threads.is_none() { threads_from_env()? } else { None };
+    174         let threads = if low.sort.is_some() || paths.is_one_file {
+    175             1
+    176         } else if let Some(threads) = low.threads {
+    177             log::trace!("using thread count {threads} from CLI");
+    178             threads
+    179         } else if let Some(threads) = env_threads {
+    180             log::trace!(
+    181                 "using thread count {threads} from \
+    182                  RIPGREP_THREADS environment variable",
+    183             );
+    184             threads
+    185         } else {
+    186             let threads = default_thread_count();
+    187             log::trace!(
+    188                 "using default thread count heuristic: {threads} threads",
+    189             );
+    190             threads
+    191         };
+    192         log::debug!("using {threads} thread(s)");
+    193         let with_filename = low
+    194             .with_filename
+    195             .unwrap_or_else(|| low.vimgrep || !paths.is_one_file);
+
+crates/core/flags/hiargs.rs --- 4/15 --- Rust
+ 280                include_zero: low.include_zero,
+ 281                invert_match: low.invert_match,
+ 282                is_terminal_stdout: state.is_terminal_stdout,
+ 283                line_number,
+    301             max_bytes: low.max_bytes,
+    302             max_columns: low.max_columns,
+    303             max_columns_preview: low.max_columns_preview,
+    304             max_count: low.max_count,
+    305             max_depth: low.max_depth,
+
+crates/core/flags/hiargs.rs --- 5/15 --- Rust
+ 547        ) -> grep::printer::PathPrinterBuilder {
+ 548            let mut builder = grep::printer::PathPrinterBuilder::new();
+ 549            builder
+ 550                .color_specs(self.colors.clone())
+ 552                .separator(self.path_separator.clone())
+    569             .escape(self.is_terminal_stdout)
+    570             .hyperlink(self.hyperlink_config.clone())
+    571             .separator(self.path_separator)
+    572             .terminator(self.path_terminator.unwrap_or(b'\n'));
+    573         builder
+    574     }
+    575 
+
+crates/core/flags/hiargs.rs --- 6/15 --- Rust
+ 613            builder
+ 614                .byte_offset(self.byte_offset)
+ 615                .color_specs(self.colors.clone())
+ 616                .column(self.column)
+ 623                .path_terminator(self.path_terminator.clone())
+    636             .escape_path(self.is_terminal_stdout)
+    637             .heading(self.heading)
+    638             .hyperlink(self.hyperlink_config.clone())
+    639             .max_columns_preview(self.max_columns_preview)
+    640             .max_columns(self.max_columns)
+    641             .only_matching(self.only_matching)
+    642             .path(self.with_filename)
+    643             .path_terminator(self.path_terminator)
+    644             .per_match_one_line(true)
+    645             .per_match(self.vimgrep)
+    646             .replacement(self.replace.clone().map(|r| r.into()))
+    647             .separator_context(self.context_separator.clone().into_bytes())
+
+crates/core/flags/hiargs.rs --- 7/15 --- Rust
+ 630                )
+ 631                .separator_field_match(
+ 632                    self.field_match_separator.clone().into_bytes(),
+ 633                )
+ 634                .separator_path(self.path_separator.clone())
+    654             .separator_path(self.path_separator)
+    655             .stats(self.stats.is_some())
+    656             .trim_ascii(self.trim);
+    657         // When doing multi-threaded searching, the buffer writer is
+    658         // responsible for writing separators since it is the only thing that
+
+crates/core/flags/hiargs.rs --- 8/15 --- Rust
+ 653            kind: SummaryKind,
+ 654        ) -> grep::printer::Summary<W> {
+ 655            grep::printer::SummaryBuilder::new()
+ 656                .color_specs(self.colors.clone())
+ 661                .path_terminator(self.path_terminator.clone())
+ 662                .separator_field(b":".to_vec())
+ 663                .separator_path(self.path_separator.clone())
+    677             .escape_path(self.is_terminal_stdout)
+    678             .exclude_zero(!self.include_zero)
+    679             .hyperlink(self.hyperlink_config.clone())
+    680             .kind(kind)
+    681             .path(self.with_filename)
+    682             .path_terminator(self.path_terminator)
+    683             .separator_field(b":".to_vec())
+    684             .separator_path(self.path_separator)
+    685             .stats(self.stats.is_some())
+    686             .build(wtr)
+    687     }
+    688 
+
+crates/core/flags/hiargs.rs --- 9/15 --- Rust
+ 723                .invert_match(self.invert_match)
+ 724                .line_number(self.line_number)
+ 725                .multi_line(self.multiline)
+ 726                .memory_map(self.mmap_choice.clone())
+ 727                .stop_on_nonmatch(self.stop_on_nonmatch);
+    749             .max_bytes(self.max_bytes);
+    750         match self.context {
+    751             ContextMode::Passthru => {
+    752                 builder.passthru(true);
+    753             }
+
+crates/core/flags/hiargs.rs --- 10/15 --- Rust
+ 878            }
+ 879            if !self.no_ignore_files {
+ 880                for path in self.ignore_file.iter() {
+ 881                    if let Some(err) = builder.add_ignore(path) {
+ 882                        ignore_message!("{err}");
+    904                     ignore_message!("{}", crate::messages::stderr_error(err));
+    905                 }
+    906             }
+    907         }
+    908         builder
+
+crates/core/flags/hiargs.rs --- 11/15 --- Rust
+ 993            }
+ 994            // If we got nothing from -e/--regexp and -f/--file, then the first
+ 995            // positional is a pattern.
+ 996            if low.patterns.is_empty() {
+ 997                anyhow::ensure!(
+ 998                    !low.positional.is_empty(),
+ 999                    "ripgrep requires at least one pattern to execute a search"
+1000                );
+1001                let ospat = low.positional.remove(0);
+   1019             let Some(ospat) = low
+   1020                 .inputs
+   1021                 .iter()
+   1022                 .position(|i| matches!(i, InputSource::PositionalArgument(_)))
+   1023                 .and_then(|i| match low.inputs.remove(i) {
+   1024                     InputSource::PositionalArgument(pattern) => Some(pattern),
+   1025                     _ => None,
+   1026                 })
+   1027             else {
+   1028                 anyhow::bail!(
+   1029                     "ripgrep requires at least one pattern to execute a search"
+   1030                 );
+   1031             };
+   1032             let Ok(pat) = ospat.into_string() else {
+   1033                 anyhow::bail!("pattern given is not valid UTF-8")
+   1034             };
+   1035             return Ok(Patterns { patterns: vec![pat] });
+
+crates/core/flags/hiargs.rs --- 12/15 --- Rust
+1067    }
+1068    
+1069    impl Paths {
+1070        /// Drain the search paths out of the given low arguments.
+1077            // patterns have already been read from LowArgs. This let's us safely
+1078            // assume that all remaining positional arguments are intended to be
+1079            // file paths.
+1080    
+1081            let mut paths = Vec::with_capacity(low.positional.len());
+1082            for osarg in low.positional.drain(..) {
+1083                let path = PathBuf::from(osarg);
+1084                if state.stdin_consumed && path == Path::new("-") {
+1085                    anyhow::bail!(
+1086                        "error: attempted to read patterns from stdin \
+1087                         while also searching stdin",
+1088                    );
+1089                }
+1090                paths.push(path);
+   1101     ///
+   1102     /// This includes collecting files from `--in`/`--in0`.
+   1103     fn from_low_args(
+   1104         state: &mut State,
+   1105         _: &Patterns,
+   1106         low: &mut LowArgs,
+   1107     ) -> anyhow::Result<Paths> {
+   1108         // No search or traversal means no file paths.
+   1109         if !matches!(low.mode, Mode::Search(_) | Mode::Files) {
+   1110             return Ok(Paths {
+   1111                 paths: vec![],
+   1112                 has_implicit_path: false,
+   1113                 is_one_file: false,
+   1114             });
+   1115         }
+   1116 
+   1117         // We require a `&Patterns` even though we don't use it to ensure that
+   1118         // patterns have already been read from LowArgs. This lets us safely
+   1119         // assume that all remaining positional arguments are intended to be
+   1120         // file paths.
+   1121         if state.stdin_consumed && low.inputs.iter().any(|i| i.is_stdin()) {
+   1122             anyhow::bail!(
+   1123                 "error: attempted to read patterns or input file paths \
+   1124                  from stdin while also searching stdin",
+   1125             );
+   1126         }
+   1127 
+   1128         let all_inputs_from_flags =
+   1129             low.inputs.iter().any(|i| i.is_optional_flag())
+   1130                 && low.inputs.iter().all(|i| i.is_optional_flag());
+   1131         let mut paths = Vec::with_capacity(low.inputs.len());
+   1132         for input in low.inputs.drain(..) {
+   1133             Self::add_paths_from_input(state, input, &mut paths)?;
+   1134         }
+   1135         log::debug!("number of paths given to search: {}", paths.len());
+   1136         if !paths.is_empty() {
+   1137             let is_one_file = paths.len() == 1
+
+crates/core/flags/hiargs.rs --- 13/15 --- Rust
+1102                    && (paths[0] == Path::new("-") || !paths[0].is_dir());
+1103                log::debug!("is_one_file? {is_one_file:?}");
+1104                return Ok(Paths { paths, has_implicit_path: false, is_one_file });
+1105            }
+   1149         anyhow::ensure!(
+   1150             !all_inputs_from_flags,
+   1151             "when --in or --in0 are used, ripgrep requires at least one path",
+   1152         );
+   1153         // N.B. is_readable_stdin is a heuristic! Part of the issue is that a
+   1154         // lot of "exec process" APIs will open a stdin pipe even though stdin
+   1155         // isn't really being used. ripgrep then thinks it should search stdin
+   1156         // and one gets the appearance of it hanging. It's a terrible failure
+
+crates/core/flags/hiargs.rs --- 14/15 --- Rust
+1137        fn is_only_stdin(&self) -> bool {
+1138            self.paths.len() == 1 && self.paths[0] == Path::new("-")
+1139        }
+   1188     /// Interprets `input` and adds its content to `output`.
+   1189     ///
+   1190     /// `input` may be a positional argument or a source specified through
+   1191     /// an `--in` or `--in0` flag, whose goal is to reuse existing input file
+   1192     /// sets and to enable usage of chained ripgrep calls, such as:
+   1193     /// `rg foo -l0 | rg bar --in0=- -l0 | rg baz --in0=-`
+   1194     fn add_paths_from_input(
+   1195         state: &mut State,
+   1196         input: InputSource,
+   1197         output: &mut Vec<PathBuf>,
+   1198     ) -> anyhow::Result<()> {
+   1199         // We need to handle a combination of the following:
+   1200         // - Positional arguments or input files
+   1201         // - In case of input files: with LF/CRLF or NUL terminators
+   1202         // - Files or stdin: this needs to handle `stdin_consumed`
+   1203         match input {
+   1204             InputSource::PositionalArgument(_) => {
+   1205                 if state.stdin_consumed && input.is_stdin() {
+   1206                     anyhow::bail!(
+   1207                         "error: attempted to read from stdin: stdin \
+   1208                          has already been consumed",
+   1209                     );
+   1210                 }
+   1211                 state.stdin_consumed =
+   1212                     state.stdin_consumed || input.is_stdin();
+   1213                 Self::consume_input(state, std::io::empty(), input, output)?;
+   1214             }
+   1215             InputSource::LineTerminated(ref path)
+   1216             | InputSource::NulTerminated(ref path) => {
+   1217                 if input.is_stdin() {
+   1218                     anyhow::ensure!(
+   1219                         !state.stdin_consumed,
+   1220                         "error: attempted to read {} from stdin: stdin \
+   1221                          has already been consumed",
+   1222                         input.flag().unwrap_or("input")
+   1223                     );
+   1224                     let stdin = std::io::stdin();
+   1225                     let locked = stdin.lock();
+   1226                     state.stdin_consumed = true;
+   1227                     Self::consume_input(state, locked, input, output)?;
+   1228                 } else {
+   1229                     let file = std::fs::File::open(path).map_err(|err| {
+   1230                         std::io::Error::other(format!("{}: {}", input, err))
+   1231                     })?;
+   1232                     Self::consume_input(state, file, input, output)?;
+   1233                 }
+   1234             }
+   1235         }
+   1236         Ok(())
+   1237     }
+   1238 
+   1239     /// Consumes `input` by adding paths from the associated `read` to `output`.
+   1240     ///
+   1241     /// In the case of positional arguments, `read` is not relevant.
+   1242     fn consume_input(
+   1243         state: &mut State,
+   1244         read: impl std::io::Read,
+   1245         input: InputSource,
+   1246         output: &mut Vec<PathBuf>,
+   1247     ) -> anyhow::Result<()> {
+   1248         match input {
+   1249             InputSource::PositionalArgument(osstr) => {
+   1250                 output.push(PathBuf::from(osstr));
+   1251             }
+   1252             InputSource::LineTerminated(_) => std::io::BufReader::new(read)
+   1253                 .for_byte_line(|line| {
+   1254                     if line.contains(&b'\x00') {
+   1255                         return Err(std::io::Error::other(format!(
+   1256                             "{}: file contains a NUL byte, \
+   1257                              did you intend to use --in0 instead of --in?",
+   1258                             input
+   1259                         )));
+   1260                     }
+   1261                     if line == b"-" {
+   1262                         if state.stdin_consumed {
+   1263                             return Err(std::io::Error::other(format!(
+   1264                                 "error: attempted to read `-` line in {} from \
+   1265                                  stdin: stdin has already been consumed",
+   1266                                 input.flag().unwrap_or("input"),
+   1267                             )));
+   1268                         }
+   1269                         state.stdin_consumed = true;
+   1270                     }
+   1271                     let s = ByteSlice::to_path(line).map_err(|err| {
+   1272                         std::io::Error::other(format!("{}: {}", input, err))
+   1273                     })?;
+   1274                     output.push(PathBuf::from(s));
+   1275                     Ok(true)
+   1276                 })?,
+   1277             InputSource::NulTerminated(_) => std::io::BufReader::new(read)
+   1278                 .for_byte_record(b'\x00', |record| {
+   1279                     if record == b"-" {
+   1280                         if state.stdin_consumed {
+   1281                             return Err(std::io::Error::other(format!(
+   1282                                 "error: attempted to read `-` line in {} from \
+   1283                                  stdin: stdin has already been consumed",
+   1284                                 input.flag().unwrap_or("input"),
+   1285                             )));
+   1286                         }
+   1287                         state.stdin_consumed = true;
+   1288                     }
+   1289                     let s = ByteSlice::to_path(record).map_err(|err| {
+   1290                         std::io::Error::other(format!("{}: {}", input, err))
+   1291                     })?;
+   1292                     output.push(PathBuf::from(s));
+   1293                     Ok(true)
+   1294                 })?,
+   1295         };
+   1296         Ok(())
+   1297     }
+   1298 }
+   1299 
+   1300 /// The "binary detection" configuration that ripgrep should use.
+   1301 ///
+
+crates/core/flags/hiargs.rs --- 15/15 --- Rust
+1204        }
+1205        Ok(builder.build()?)
+1206    }
+   1366 /// Use "heuristics" to determine the default thread count.
+   1367 fn default_thread_count() -> usize {
+   1368     std::thread::available_parallelism().map_or(1, |n| n.get()).min(12)
+   1369 }
+   1370 
+   1371 /// Find the thread count from an environment variable.
+   1372 ///
+   1373 /// This returns an error if the environment variable is set to something that
+   1374 /// cannot be parsed into a `usize`.
+   1375 fn threads_from_env() -> anyhow::Result<Option<usize>> {
+   1376     let Some(raw) = std::env::var_os("RIPGREP_THREADS") else {
+   1377         return Ok(None);
+   1378     };
+   1379     let raw = raw.to_string_lossy();
+   1380     let threads = raw
+   1381         .parse::<usize>()
+   1382         .with_context(|| format!("invalid RIPGREP_THREADS value: {raw:?}"))?;
+   1383     Ok(if threads == 0 { None } else { Some(threads) })
+   1384 }
+   1385 
+   1386 /// Builds the glob "override" matcher from the CLI `-g/--glob` and `--iglob`
+   1387 /// flags.
+   1388 fn globs(
+

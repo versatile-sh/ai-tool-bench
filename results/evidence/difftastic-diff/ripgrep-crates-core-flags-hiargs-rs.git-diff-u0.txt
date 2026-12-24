@@ -1,0 +1,263 @@
+diff --git a/crates/core/flags/hiargs.rs b/crates/core/flags/hiargs.rs
+index 3498b10f43..4acb4b196f 100644
+--- a/crates/core/flags/hiargs.rs
++++ b/crates/core/flags/hiargs.rs
+@@ -9,0 +10,2 @@ use std::{
++use anyhow::Context;
++
+@@ -11 +13 @@ use {
+-    bstr::BString,
++    bstr::{BString, ByteSlice, io::BufReadExt},
+@@ -19,2 +21,3 @@ use crate::{
+-        FieldContextSeparator, FieldMatchSeparator, LowArgs, MmapMode, Mode,
+-        PatternSource, SearchMode, SortMode, SortModeKind, TypeChange,
++        FieldContextSeparator, FieldMatchSeparator, InputSource, LowArgs,
++        MmapMode, Mode, PatternSource, SearchMode, SortMode, SortModeKind,
++        TypeChange,
+@@ -66,0 +70 @@ pub(crate) struct HiArgs {
++    max_bytes: Option<u64>,
+@@ -167,0 +172,2 @@ impl HiArgs {
++        let env_threads =
++            if low.threads.is_none() { threads_from_env()? } else { None };
+@@ -170,0 +177,7 @@ impl HiArgs {
++            log::trace!("using thread count {threads} from CLI");
++            threads
++        } else if let Some(threads) = env_threads {
++            log::trace!(
++                "using thread count {threads} from \
++                 RIPGREP_THREADS environment variable",
++            );
+@@ -173 +186,5 @@ impl HiArgs {
+-            std::thread::available_parallelism().map_or(1, |n| n.get()).min(12)
++            let threads = default_thread_count();
++            log::trace!(
++                "using default thread count heuristic: {threads} threads",
++            );
++            threads
+@@ -283,0 +301 @@ impl HiArgs {
++            max_bytes: low.max_bytes,
+@@ -550,0 +569 @@ impl HiArgs {
++            .escape(self.is_terminal_stdout)
+@@ -552 +571 @@ impl HiArgs {
+-            .separator(self.path_separator.clone())
++            .separator(self.path_separator)
+@@ -616,0 +636 @@ impl HiArgs {
++            .escape_path(self.is_terminal_stdout)
+@@ -623 +643 @@ impl HiArgs {
+-            .path_terminator(self.path_terminator.clone())
++            .path_terminator(self.path_terminator)
+@@ -634 +654 @@ impl HiArgs {
+-            .separator_path(self.path_separator.clone())
++            .separator_path(self.path_separator)
+@@ -656,0 +677 @@ impl HiArgs {
++            .escape_path(self.is_terminal_stdout)
+@@ -661 +682 @@ impl HiArgs {
+-            .path_terminator(self.path_terminator.clone())
++            .path_terminator(self.path_terminator)
+@@ -663 +684 @@ impl HiArgs {
+-            .separator_path(self.path_separator.clone())
++            .separator_path(self.path_separator)
+@@ -727 +748,2 @@ impl HiArgs {
+-            .stop_on_nonmatch(self.stop_on_nonmatch);
++            .stop_on_nonmatch(self.stop_on_nonmatch)
++            .max_bytes(self.max_bytes);
+@@ -882 +904 @@ impl HiArgs {
+-                    ignore_message!("{err}");
++                    ignore_message!("{}", crate::messages::stderr_error(err));
+@@ -997,5 +1019,13 @@ impl Patterns {
+-            anyhow::ensure!(
+-                !low.positional.is_empty(),
+-                "ripgrep requires at least one pattern to execute a search"
+-            );
+-            let ospat = low.positional.remove(0);
++            let Some(ospat) = low
++                .inputs
++                .iter()
++                .position(|i| matches!(i, InputSource::PositionalArgument(_)))
++                .and_then(|i| match low.inputs.remove(i) {
++                    InputSource::PositionalArgument(pattern) => Some(pattern),
++                    _ => None,
++                })
++            else {
++                anyhow::bail!(
++                    "ripgrep requires at least one pattern to execute a search"
++                );
++            };
+@@ -1070,0 +1101,2 @@ impl Paths {
++    ///
++    /// This includes collecting files from `--in`/`--in0`.
+@@ -1075,0 +1108,9 @@ impl Paths {
++        // No search or traversal means no file paths.
++        if !matches!(low.mode, Mode::Search(_) | Mode::Files) {
++            return Ok(Paths {
++                paths: vec![],
++                has_implicit_path: false,
++                is_one_file: false,
++            });
++        }
++
+@@ -1077 +1118 @@ impl Paths {
+-        // patterns have already been read from LowArgs. This let's us safely
++        // patterns have already been read from LowArgs. This lets us safely
+@@ -1079,0 +1121,6 @@ impl Paths {
++        if state.stdin_consumed && low.inputs.iter().any(|i| i.is_stdin()) {
++            anyhow::bail!(
++                "error: attempted to read patterns or input file paths \
++                 from stdin while also searching stdin",
++            );
++        }
+@@ -1081,10 +1128,6 @@ impl Paths {
+-        let mut paths = Vec::with_capacity(low.positional.len());
+-        for osarg in low.positional.drain(..) {
+-            let path = PathBuf::from(osarg);
+-            if state.stdin_consumed && path == Path::new("-") {
+-                anyhow::bail!(
+-                    "error: attempted to read patterns from stdin \
+-                     while also searching stdin",
+-                );
+-            }
+-            paths.push(path);
++        let all_inputs_from_flags =
++            low.inputs.iter().any(|i| i.is_optional_flag())
++                && low.inputs.iter().all(|i| i.is_optional_flag());
++        let mut paths = Vec::with_capacity(low.inputs.len());
++        for input in low.inputs.drain(..) {
++            Self::add_paths_from_input(state, input, &mut paths)?;
+@@ -1105,0 +1149,4 @@ impl Paths {
++        anyhow::ensure!(
++            !all_inputs_from_flags,
++            "when --in or --in0 are used, ripgrep requires at least one path",
++        );
+@@ -1139,0 +1187,111 @@ impl Paths {
++
++    /// Interprets `input` and adds its content to `output`.
++    ///
++    /// `input` may be a positional argument or a source specified through
++    /// an `--in` or `--in0` flag, whose goal is to reuse existing input file
++    /// sets and to enable usage of chained ripgrep calls, such as:
++    /// `rg foo -l0 | rg bar --in0=- -l0 | rg baz --in0=-`
++    fn add_paths_from_input(
++        state: &mut State,
++        input: InputSource,
++        output: &mut Vec<PathBuf>,
++    ) -> anyhow::Result<()> {
++        // We need to handle a combination of the following:
++        // - Positional arguments or input files
++        // - In case of input files: with LF/CRLF or NUL terminators
++        // - Files or stdin: this needs to handle `stdin_consumed`
++        match input {
++            InputSource::PositionalArgument(_) => {
++                if state.stdin_consumed && input.is_stdin() {
++                    anyhow::bail!(
++                        "error: attempted to read from stdin: stdin \
++                         has already been consumed",
++                    );
++                }
++                state.stdin_consumed =
++                    state.stdin_consumed || input.is_stdin();
++                Self::consume_input(state, std::io::empty(), input, output)?;
++            }
++            InputSource::LineTerminated(ref path)
++            | InputSource::NulTerminated(ref path) => {
++                if input.is_stdin() {
++                    anyhow::ensure!(
++                        !state.stdin_consumed,
++                        "error: attempted to read {} from stdin: stdin \
++                         has already been consumed",
++                        input.flag().unwrap_or("input")
++                    );
++                    let stdin = std::io::stdin();
++                    let locked = stdin.lock();
++                    state.stdin_consumed = true;
++                    Self::consume_input(state, locked, input, output)?;
++                } else {
++                    let file = std::fs::File::open(path).map_err(|err| {
++                        std::io::Error::other(format!("{}: {}", input, err))
++                    })?;
++                    Self::consume_input(state, file, input, output)?;
++                }
++            }
++        }
++        Ok(())
++    }
++
++    /// Consumes `input` by adding paths from the associated `read` to `output`.
++    ///
++    /// In the case of positional arguments, `read` is not relevant.
++    fn consume_input(
++        state: &mut State,
++        read: impl std::io::Read,
++        input: InputSource,
++        output: &mut Vec<PathBuf>,
++    ) -> anyhow::Result<()> {
++        match input {
++            InputSource::PositionalArgument(osstr) => {
++                output.push(PathBuf::from(osstr));
++            }
++            InputSource::LineTerminated(_) => std::io::BufReader::new(read)
++                .for_byte_line(|line| {
++                    if line.contains(&b'\x00') {
++                        return Err(std::io::Error::other(format!(
++                            "{}: file contains a NUL byte, \
++                             did you intend to use --in0 instead of --in?",
++                            input
++                        )));
++                    }
++                    if line == b"-" {
++                        if state.stdin_consumed {
++                            return Err(std::io::Error::other(format!(
++                                "error: attempted to read `-` line in {} from \
++                                 stdin: stdin has already been consumed",
++                                input.flag().unwrap_or("input"),
++                            )));
++                        }
++                        state.stdin_consumed = true;
++                    }
++                    let s = ByteSlice::to_path(line).map_err(|err| {
++                        std::io::Error::other(format!("{}: {}", input, err))
++                    })?;
++                    output.push(PathBuf::from(s));
++                    Ok(true)
++                })?,
++            InputSource::NulTerminated(_) => std::io::BufReader::new(read)
++                .for_byte_record(b'\x00', |record| {
++                    if record == b"-" {
++                        if state.stdin_consumed {
++                            return Err(std::io::Error::other(format!(
++                                "error: attempted to read `-` line in {} from \
++                                 stdin: stdin has already been consumed",
++                                input.flag().unwrap_or("input"),
++                            )));
++                        }
++                        state.stdin_consumed = true;
++                    }
++                    let s = ByteSlice::to_path(record).map_err(|err| {
++                        std::io::Error::other(format!("{}: {}", input, err))
++                    })?;
++                    output.push(PathBuf::from(s));
++                    Ok(true)
++                })?,
++        };
++        Ok(())
++    }
+@@ -1205,0 +1364,20 @@ fn types(low: &LowArgs) -> anyhow::Result<ignore::types::Types> {
++}
++
++/// Use "heuristics" to determine the default thread count.
++fn default_thread_count() -> usize {
++    std::thread::available_parallelism().map_or(1, |n| n.get()).min(12)
++}
++
++/// Find the thread count from an environment variable.
++///
++/// This returns an error if the environment variable is set to something that
++/// cannot be parsed into a `usize`.
++fn threads_from_env() -> anyhow::Result<Option<usize>> {
++    let Some(raw) = std::env::var_os("RIPGREP_THREADS") else {
++        return Ok(None);
++    };
++    let raw = raw.to_string_lossy();
++    let threads = raw
++        .parse::<usize>()
++        .with_context(|| format!("invalid RIPGREP_THREADS value: {raw:?}"))?;
++    Ok(if threads == 0 { None } else { Some(threads) })

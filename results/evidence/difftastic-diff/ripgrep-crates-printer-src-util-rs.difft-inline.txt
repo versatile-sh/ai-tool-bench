@@ -1,0 +1,187 @@
+crates/printer/src/util.rs --- 1/9 --- Rust
+  1    use std::{borrow::Cow, cell::OnceCell, fmt, io, path::Path, time};
+  2    
+  3    use {
+  4        bstr::ByteVec,
+     4     bstr::{ByteSlice, ByteVec},
+     5     grep_matcher::{Captures, LineTerminator, Match, Matcher},
+     6     grep_searcher::{
+     7         LineIter, Searcher, SinkContext, SinkContextKind, SinkError, SinkMatch,
+     8     },
+
+crates/printer/src/util.rs --- 2/9 --- Rust
+288        // as we keep our UTF-8 requirement on Windows.)
+289        #[cfg(not(unix))]
+290        path: &'a Path,
+291        bytes: Cow<'a, [u8]>,
+   292     escaped: Option<Vec<u8>>,
+   293     hyperlink: OnceCell<Option<HyperlinkPath>>,
+   294 }
+   295 
+   296 impl<'a> PrinterPath<'a> {
+
+crates/printer/src/util.rs --- 3/9 --- Rust
+301                // N.B. This is zero-cost on Unix and requires at least a UTF-8
+302                // check on Windows. This doesn't allocate on Windows unless the
+303                // path is invalid UTF-8 (which is exceptionally rare).
+304                bytes: Vec::from_path_lossy(path),
+   306             escaped: None,
+   307             hyperlink: OnceCell::new(),
+   308         }
+   309     }
+   310 
+   311     /// Replace control characters with U+FFFD. Call after `with_separator`.
+   312     pub(crate) fn with_escape(mut self, yes: bool) -> PrinterPath<'a> {
+   313         if !yes {
+   314             return self;
+   315         }
+   316         if let Cow::Owned(out) = replace_controls(&self.bytes) {
+   317             self.escaped = Some(out);
+   318         }
+   319         self
+   320     }
+   321 
+   322     /// Set the separator on this path.
+   323     ///
+   324     /// When set, `PrinterPath::as_bytes` will return the path provided but
+
+crates/printer/src/util.rs --- 4/9 --- Rust
+336        pub(crate) fn as_bytes(&self) -> &[u8] {
+337            &self.bytes
+338        }
+   353     /// Return the bytes to print, escaped if `with_escape` was enabled.
+   354     pub(crate) fn as_display_bytes(&self) -> &[u8] {
+   355         self.escaped.as_deref().unwrap_or(&self.bytes)
+   356     }
+   357 
+   358     /// Return this path as a hyperlink.
+   359     ///
+   360     /// Note that a hyperlink may not be able to be created from a path.
+
+crates/printer/src/util.rs --- 5/9 --- Rust
+363            imp(self)
+364        }
+365    }
+   385 /// Replace C0, DEL and C1 controls with U+FFFD.
+   386 pub fn replace_controls(bytes: &[u8]) -> Cow<'_, [u8]> {
+   387     let (mut out, mut last) = (vec![], 0);
+   388     for (s, e, ch) in bytes.char_indices() {
+   389         // A lone byte in 0x80..=0x9F is a C1 control on 8-bit terminals.
+   390         let c1 = ch == '\u{FFFD}' && e - s == 1 && bytes[s] < 0xA0;
+   391         if ch.is_control() || c1 {
+   392             out.extend_from_slice(&bytes[last..s]);
+   393             out.extend_from_slice("\u{FFFD}".as_bytes());
+   394             last = e;
+   395         }
+   396     }
+   397     if out.is_empty() {
+   398         return Cow::Borrowed(bytes);
+   399     }
+   400     out.extend_from_slice(&bytes[last..]);
+   401     Cow::Owned(out)
+   402 }
+   403 
+   404 /// A type that provides "nicer" Display and Serialize impls for
+   405 /// std::time::Duration. The serialization format should actually be compatible
+   406 /// with the Deserialize impl for std::time::Duration, since this type only
+
+crates/printer/src/util.rs --- 6/9 --- Rust
+472    
+473    pub(crate) fn find_iter_at_in_context<M, F>(
+474        searcher: &Searcher,
+475        matcher: M,
+476        mut bytes: &[u8],
+   513     bytes: &[u8],
+   514     range: std::ops::Range<usize>,
+   515     mut matched: F,
+   516 ) -> io::Result<()>
+   517 where
+
+crates/printer/src/util.rs --- 7/9 --- Rust
+504        // responsible for finding matches when necessary, and the printer
+505        // shouldn't be involved in this business in the first place. Sigh. Live
+506        // and learn. Abstraction boundaries are hard.
+507        let is_multi_line = searcher.multi_line_with_matcher(&matcher);
+508        if is_multi_line {
+509            if bytes[range.end..].len() >= MAX_LOOK_AHEAD {
+510                bytes = &bytes[..range.end + MAX_LOOK_AHEAD];
+511            }
+   545     let capped = if is_multi_line {
+   546         if bytes[range.end..].len() >= MAX_LOOK_AHEAD {
+   547             &bytes[..range.end + MAX_LOOK_AHEAD]
+   548         } else {
+   549             bytes
+   550         }
+   551     } else {
+   552         // When searching a single line, we should remove the line terminator.
+   553         // Otherwise, it's possible for the regex (via look-around) to observe
+   554         // the line terminator and not match because of it.
+
+crates/printer/src/util.rs --- 8/9 --- Rust
+516            let mut m = Match::new(0, range.end);
+517            // No need to remember the line terminator as we aren't doing a replace
+518            // here.
+519            trim_line_terminator(searcher, bytes, &mut m);
+520            bytes = &bytes[..m.end()];
+521        }
+522        matcher
+523            .find_iter_at(bytes, range.start, |m| {
+524                if m.start() >= range.end {
+525                    return false;
+526                }
+527                matched(m)
+528            })
+529            .map_err(io::Error::error_message)
+   559         &bytes[..m.end()]
+   560     };
+   561     let mut found = false;
+   562     matcher
+   563         .find_iter_at(capped, range.start, |m| {
+   564             if m.start() >= range.end {
+   565                 return false;
+   566             }
+   567             found = true;
+   568             matched(m)
+   569         })
+   570         .map_err(io::Error::error_message)?;
+   571     if !found && is_multi_line && capped.len() < bytes.len() {
+   572         matcher
+   573             .find_iter_at(bytes, range.start, |m| {
+   574                 if m.start() >= range.end {
+   575                     return false;
+   576                 }
+   577                 matched(m)
+   578             })
+   579             .map_err(io::Error::error_message)?;
+   580     }
+   581     Ok(())
+   582 }
+   583 
+   584 /// Given a buf and some bounds, if there is a line terminator at the end of
+   585 /// the given bounds in buf, then the bounds are trimmed to remove the line
+
+crates/printer/src/util.rs --- 9/9 --- Rust
+605                assert_eq!(std(n), fmt(n));
+606            }
+607        }
+   661     #[test]
+   662     fn escape_path() {
+   663         let esc = |b: &[u8]| {
+   664             let path = b.to_path().unwrap();
+   665             let ppath = PrinterPath::new(path).with_escape(true);
+   666             assert_eq!(b, ppath.as_bytes());
+   667             ppath.as_display_bytes().to_vec()
+   668         };
+   669         let r = "\u{FFFD}";
+   670         assert_eq!("a é€ 中".as_bytes(), esc("a é€ 中".as_bytes()));
+   671         assert_eq!(
+   672             format!("a{r}b{r}c{r}{r}d").as_bytes(),
+   673             esc(b"a\tb\nc\r\nd")
+   674         );
+   675         assert_eq!(format!("a{r}[2Kb{r}c").as_bytes(), esc(b"a\x1b[2Kb\x7fc"));
+   676         assert_eq!(format!("a{r}b").as_bytes(), esc("a\u{9b}b".as_bytes()));
+   677         #[cfg(unix)]
+   678         assert_eq!(b"a\xEF\xBF\xBDb\xE9".to_vec(), esc(b"a\x9bb\xe9"));
+   679     }
+   680 }
+

@@ -1,0 +1,40 @@
+diff --git a/crates/printer/src/hyperlink/mod.rs b/crates/printer/src/hyperlink/mod.rs
+index 00db1a63b6..ed571926ca 100644
+--- a/crates/printer/src/hyperlink/mod.rs
++++ b/crates/printer/src/hyperlink/mod.rs
+@@ -908,8 +908,16 @@ impl HyperlinkPath {
+ 
+         let mut result = Vec::with_capacity(input.len());
+         for chunk in input.utf8_chunks() {
+-            for &byte in chunk.valid().as_bytes() {
++            let valid = chunk.valid().as_bytes();
++            for (i, &byte) in valid.iter().enumerate() {
++                // U+0080..=U+009F are C1 controls that could end the link.
++                let c1 = match byte {
++                    0xC2 => valid.get(i + 1).is_some_and(|&b| b <= 0x9F),
++                    0x80..=0x9F => i > 0 && valid[i - 1] == 0xC2,
++                    _ => false,
++                };
+                 match byte {
++                    _ if c1 => percent_encode(byte, &mut result),
+                     b'0'..=b'9'
+                     | b'A'..=b'Z'
+                     | b'a'..=b'z'
+@@ -1142,6 +1150,17 @@ mod tests {
+         assert_eq!(encode(b"/tmp/\xC3\xA9\xFF"), b"/tmp/\xC3\xA9%FF");
+     }
+ 
++    #[test]
++    fn encode_c1() {
++        let encode = |path: &[u8]| HyperlinkPath::encode(path).0;
++
++        assert_eq!(
++            encode("/tmp/a\u{9c}\u{9b}2J".as_bytes()),
++            b"/tmp/a%C2%9C%C2%9B2J"
++        );
++        assert_eq!(encode("/tmp/é€".as_bytes()), "/tmp/é€".as_bytes());
++    }
++
+     #[test]
+     fn aliases_are_sorted() {
+         let aliases = hyperlink_aliases();

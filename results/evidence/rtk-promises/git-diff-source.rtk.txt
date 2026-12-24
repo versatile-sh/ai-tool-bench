@@ -1,0 +1,360 @@
+
+
+Changes:
+
+src/flask/__init__.py
+@@ -42,19 +42,20 @@ from .templating import stream_template_string as stream_template_string
+ from .wrappers import Request as Request
+ from .wrappers import Response as Response
+ 
++if not t.TYPE_CHECKING:
+ 
+-def __getattr__(name: str) -> t.Any:
+-    if name == "__version__":
+-        import importlib.metadata
+-        import warnings
++    def __getattr__(name: str) -> t.Any:
++        if name == "__version__":
++            import importlib.metadata
++            import warnings
+ 
+-        warnings.warn(
+-            "The '__version__' attribute is deprecated and will be removed in"
+-            " Flask 3.1. Use feature detection or"
+-            " 'importlib.metadata.version(\"flask\")' instead.",
+-            DeprecationWarning,
+-            stacklevel=2,
+-        )
+-        return importlib.metadata.version("flask")
++            warnings.warn(
++                "The '__version__' attribute is deprecated and will be removed in"
++                " Flask 3.2. Use feature detection or"
++                " 'importlib.metadata.version(\"flask\")' instead.",
++                DeprecationWarning,
++                stacklevel=2,
++            )
++            return importlib.metadata.version("flask")
+ 
+-    raise AttributeError(name)
++        raise AttributeError(name)
+  +14 -13
+
+src/flask/app.py
+@@ -265,9 +265,9 @@ class Flask(App):
+         # For one, it might be created while the server is running (e.g. during
+         # development). Also, Google App Engine stores static files somewhere
+         if self.has_static_folder:
+-            assert (
+-                bool(static_host) == host_matching
+-            ), "Invalid static_host/host_matching combination"
++            assert bool(static_host) == host_matching, (
++                "Invalid static_host/host_matching combination"
++            )
+             # Use a weakref to avoid creating a reference cycle between the app
+             # and the view function (see #3761).
+             self_ref = weakref.ref(self)
+@@ -1222,7 +1222,7 @@ class Flask(App):
+                 # waiting to do it manually, so that the class can handle any
+                 # special logic
+                 rv = self.response_class(
+-                    rv,
++                    rv,  # pyright: ignore
+                     status=status,
+                     headers=headers,  # type: ignore[arg-type]
+                 )
+  +4 -4
+
+src/flask/cli.py
+@@ -684,7 +684,9 @@ class FlaskGroup(AppGroup):
+         return super().make_context(info_name, args, parent=parent, **extra)
+ 
+     def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+-        if not args and self.no_args_is_help:
++        if (not args and self.no_args_is_help) or (
++            len(args) == 1 and args[0] in self.get_help_option_names(ctx)
++        ):
+             # Attempt to load --env-file and --app early in case they
+             # were given as env vars. Otherwise no_args_is_help will not
+             # see commands from app.cli.
+  +3 -1
+
+src/flask/ctx.py
+@@ -187,8 +187,8 @@ def copy_current_request_context(f: F) -> F:
+     ctx = ctx.copy()
+ 
+     def wrapper(*args: t.Any, **kwargs: t.Any) -> t.Any:
+-        with ctx:  # type: ignore[union-attr]
+-            return ctx.app.ensure_sync(f)(*args, **kwargs)  # type: ignore[union-attr]
++        with ctx:
++            return ctx.app.ensure_sync(f)(*args, **kwargs)
+ 
+     return update_wrapper(wrapper, f)  # type: ignore[return-value]
+ 
+  +2 -2
+
+src/flask/helpers.py
+@@ -13,6 +13,7 @@ from werkzeug.exceptions import abort as _wz_abort
+ from werkzeug.utils import redirect as _wz_redirect
+ from werkzeug.wrappers import Response as BaseResponse
+ 
++from .globals import _cv_app
+ from .globals import _cv_request
+ from .globals import current_app
+ from .globals import request
+@@ -62,35 +63,40 @@ def stream_with_context(
+ def stream_with_context(
+     generator_or_function: t.Iterator[t.AnyStr] | t.Callable[..., t.Iterator[t.AnyStr]],
+ ) -> t.Iterator[t.AnyStr] | t.Callable[[t.Iterator[t.AnyStr]], t.Iterator[t.AnyStr]]:
+-    """Request contexts disappear when the response is started on the server.
+-    This is done for efficiency reasons and to make it less likely to encounter
+-    memory leaks with badly written WSGI middlewares.  The downside is that if
+-    you are using streamed responses, the generator cannot access request bound
+-    information any more.
++    """Wrap a response generator function so that it runs inside the current
++    request context. This keeps :data:`request`, :data:`session`, and :data:`g`
++    available, even though at the point the generator runs the request context
++    will typically have ended.
+ 
+-    This function however can help you keep the context around for longer::
++    Use it as a decorator on a generator function:
++
++    .. code-block:: python
+ 
+         from flask import stream_with_context, request, Response
+ 
+-        @app.route('/stream')
++        @app.get("/stream")
+         def streamed_response():
+             @stream_with_context
+             def generate():
+-                yield 'Hello '
+-                yield request.args['name']
+-                yield '!'
++                yield "Hello "
++                yield request.args["name"]
++                yield "!"
++
+             return Response(generate())
+ 
+-    Alternatively it can also be used around a specific generator::
++    Or use it as a wrapper around a created generator:
++
++    .. code-block:: python
+ 
+         from flask import stream_with_context, request, Response
+ 
+-        @app.route('/stream')
++        @app.get("/stream")
+         def streamed_response():
+             def generate():
+-                yield 'Hello '
+-                yield request.args['name']
+-                yield '!'
++                yield "Hello "
++                yield request.args["name"]
++                yield "!"
++
+             return Response(stream_with_context(generate()))
+ 
+     .. versionadded:: 0.9
+@@ -105,35 +111,36 @@ def stream_with_context(
+ 
+         return update_wrapper(decorator, generator_or_function)  # type: ignore[arg-type]
+ 
+-    def generator() -> t.Iterator[t.AnyStr | None]:
+-        ctx = _cv_request.get(None)
+-        if ctx is None:
++    def generator() -> t.Iterator[t.AnyStr]:
++        if (req_ctx := _cv_request.get(None)) is None:
+             raise RuntimeError(
+                 "'stream_with_context' can only be used when a request"
+                 " context is active, such as in a view function."
+             )
+-        with ctx:
+-            # Dummy sentinel.  Has to be inside the context block or we're
+-            # not actually keeping the context around.
+-            yield None
+-
+-            # The try/finally is here so that if someone passes a WSGI level
+-            # iterator in we're still running the cleanup logic.  Generators
+-            # don't need that because they are closed on their destruction
+-            # automatically.
++
++        app_ctx = _cv_app.get()
++        # Setup code below will run the generator to this point, so that the
++        # current contexts are recorded. The contexts must be pushed after,
++        # otherwise their ContextVar will record the wrong event loop during
++        # async view functions.
++        yield None  # type: ignore[misc]
++
++        # Push the app context first, so that the request context does not
++        # automatically create and push a different app context.
++        with app_ctx, req_ctx:
+             try:
+                 yield from gen
+             finally:
++                # Clean up in case the user wrapped a WSGI iterator.
+                 if hasattr(gen, "close"):
+                     gen.close()
+ 
+-    # The trick is to start the generator.  Then the code execution runs until
+-    # the first dummy None is yielded at which point the context was already
+-    # pushed.  This item is discarded.  Then when the iteration continues the
+-    # real generator is executed.
++    # Execute the generator to the sentinel value. This ensures the context is
++    # preserved in the generator's state. Further iteration will push the
++    # context and yield from the original iterator.
+     wrapped_g = generator()
+     next(wrapped_g)
+-    return wrapped_g  # type: ignore[return-value]
++    return wrapped_g
+ 
+ 
+ def make_response(*args: t.Any) -> Response:
+@@ -392,13 +399,13 @@ def _prepare_send_file_kwargs(**kwargs: t.Any) -> dict[str, t.Any]:
+         environ=request.environ,
+         use_x_sendfile=current_app.config["USE_X_SENDFILE"],
+         response_class=current_app.response_class,
+-        _root_path=current_app.root_path,  # type: ignore
++        _root_path=current_app.root_path,
+     )
+     return kwargs
+ 
+ 
+ def send_file(
+-    path_or_file: os.PathLike[t.AnyStr] | str | t.BinaryIO,
++    path_or_file: os.PathLike[t.AnyStr] | str | t.IO[bytes],
+     mimetype: str | None = None,
+     as_attachment: bool = False,
+     download_name: str | None = None,
+  +41 -34
+
+src/flask/sansio/app.py
+@@ -423,7 +423,7 @@ class App(Scaffold):
+             )
+ 
+     @cached_property
+-    def name(self) -> str:  # type: ignore
++    def name(self) -> str:
+         """The name of the application.  This is usually the import name
+         with the difference that it's guessed from the run file if the
+         import name is main.  This name is used as a display name when
+@@ -521,7 +521,7 @@ class App(Scaffold):
+         return os.path.join(prefix, "var", f"{self.name}-instance")
+ 
+     def create_global_jinja_loader(self) -> DispatchingJinjaLoader:
+-        """Creates the loader for the Jinja2 environment.  Can be used to
++        """Creates the loader for the Jinja environment.  Can be used to
+         override just the loader and keeping the rest unchanged.  It's
+         discouraged to override this function.  Instead one should override
+         the :meth:`jinja_loader` function instead.
+  +2 -2
+
+src/flask/sansio/scaffold.py
+@@ -84,7 +84,7 @@ class Scaffold:
+         #: to. Do not change this once it is set by the constructor.
+         self.import_name = import_name
+ 
+-        self.static_folder = static_folder  # type: ignore
++        self.static_folder = static_folder
+         self.static_url_path = static_url_path
+ 
+         #: The path to the templates folder, relative to
+  +1 -1
+
+src/flask/sessions.py
+@@ -107,7 +107,7 @@ class NullSession(SecureCookieSession):
+             "application to something unique and secret."
+         )
+ 
+-    __setitem__ = __delitem__ = clear = pop = popitem = update = setdefault = _fail  # type: ignore # noqa: B950
++    __setitem__ = __delitem__ = clear = pop = popitem = update = setdefault = _fail  # noqa: B950
+     del _fail
+ 
+ 
+@@ -318,11 +318,12 @@ class SecureCookieSessionInterface(SessionInterface):
+         if not app.secret_key:
+             return None
+ 
+-        keys: list[str | bytes] = [app.secret_key]
++        keys: list[str | bytes] = []
+ 
+         if fallbacks := app.config["SECRET_KEY_FALLBACKS"]:
+             keys.extend(fallbacks)
+ 
++        keys.append(app.secret_key)  # itsdangerous expects current key at top
+         return URLSafeTimedSerializer(
+             keys,  # type: ignore[arg-type]
+             salt=self.salt,
+  +3 -2
+
+src/flask/templating.py
+@@ -37,7 +37,7 @@ def _default_template_ctx_processor() -> dict[str, t.Any]:
+ 
+ 
+ class Environment(BaseEnvironment):
+-    """Works like a regular Jinja2 environment but has some additional
++    """Works like a regular Jinja environment but has some additional
+     knowledge of how Flask's blueprint works so that it can prepend the
+     name of the blueprint to referenced templates if necessary.
+     """
+  +1 -1
+
+src/flask/testing.py
+@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
+ 
+ import werkzeug.test
+ from click.testing import CliRunner
++from click.testing import Result
+ from werkzeug.test import Client
+ from werkzeug.wrappers import Request as BaseRequest
+ 
+@@ -57,9 +58,9 @@ class EnvironBuilder(werkzeug.test.EnvironBuilder):
+         assert not (base_url or subdomain or url_scheme) or (
+             base_url is not None
+-        ) != bool(
+-            subdomain or url_scheme
+-        ), 'Cannot pass "subdomain" or "url_scheme" with "base_url".'
++        ) != bool(subdomain or url_scheme), (
++            'Cannot pass "subdomain" or "url_scheme" with "base_url".'
++        )
+ 
+         if base_url is None:
+             http_host = app.config.get("SERVER_NAME") or "localhost"
+@@ -84,7 +85,7 @@ class EnvironBuilder(werkzeug.test.EnvironBuilder):
+-    def json_dumps(self, obj: t.Any, **kwargs: t.Any) -> str:  # type: ignore
++    def json_dumps(self, obj: t.Any, **kwargs: t.Any) -> str:
+         """Serialize ``obj`` to a JSON-formatted string.
+ 
+         The serialization will be configured according to the config associated
+@@ -239,10 +240,10 @@ class FlaskClient(Client):
+-        while self._new_contexts:
+-            cm = self._new_contexts.pop()
++        for cm in self._new_contexts:
+             self._context_stack.enter_context(cm)
+ 
++        self._new_contexts.clear()
+         return response
+ 
+     def __enter__(self) -> FlaskClient:
+@@ -273,7 +274,7 @@ class FlaskCliRunner(CliRunner):
+-    ) -> t.Any:
++    ) -> Result:
+         """Invokes a CLI command in an isolated environment. See
+         :meth:`CliRunner.invoke <click.testing.CliRunner.invoke>` for
+         full method documentation. See :ref:`testing-cli` for examples.
+  +8 -7
+
+src/flask/typing.py
+@@ -1,5 +1,6 @@
++import collections.abc as cabc
+ import typing as t
+ 
+ if t.TYPE_CHECKING:  # pragma: no cover
+@@ -17,6 +18,8 @@ ResponseValue = t.Union[
++    cabc.AsyncIterable[str],  # for Quart, until App is generic.
++    cabc.AsyncIterable[bytes],
+ ]
+ 
+ # the possible types for an individual HTTP header
+  +3 -0

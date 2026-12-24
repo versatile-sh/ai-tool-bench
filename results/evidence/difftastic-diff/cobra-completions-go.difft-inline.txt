@@ -1,0 +1,403 @@
+completions.go --- 1/18 --- Go
+ 34        ShellCompNoDescRequestCmd = "__completeNoDesc"
+ 35    )
+ 36    
+ 37    // Global map of flag completion functions. Make sure to use flagCompletionMutex before you try to read and write from it.
+ 38    var flagCompletionFunctions = map[*pflag.Flag]func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective){}
+     38 var flagCompletionFunctions = map[*pflag.Flag]CompletionFunc{}
+     40 // lock for reading and writing from flagCompletionFunctions
+     41 var flagCompletionMutex = &sync.RWMutex{}
+     42 
+
+completions.go --- 2/18 --- Go
+114        // that support them
+115        DisableDescriptions bool
+116        // HiddenDefaultCmd makes the default 'completion' command hidden
+117        HiddenDefaultCmd bool
+120    // NoFileCompletions can be used to disable file completion for commands that should
+121    // not trigger file completions.
+122    func NoFileCompletions(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective) {
+123        return nil, ShellCompDirectiveNoFileComp
+124    }
+125    
+126    // FixedCompletions can be used to create a completion function which always
+127    // returns the same results.
+128    func FixedCompletions(choices []string, directive ShellCompDirective) func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective) {
+129        return func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective) {
+130            return choices, directive
+131        }
+132    }
+133    
+134    // RegisterFlagCompletionFunc should be called to register a function to provide completion for a flag.
+135    func (c *Command) RegisterFlagCompletionFunc(flagName string, f func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective)) error {
+    118     // DefaultShellCompDirective sets the ShellCompDirective that is returned
+    119     // if no special directive can be determined
+    120     DefaultShellCompDirective *ShellCompDirective
+    121 }
+    122 
+    123 func (receiver *CompletionOptions) SetDefaultShellCompDirective(directive ShellCompDirective) {
+    124     receiver.DefaultShellCompDirective = &directive
+    125 }
+    126 
+    127 // Completion is a string that can be used for completions
+    128 //
+    129 // two formats are supported:
+    130 //   - the completion choice
+    131 //   - the completion choice with a textual description (separated by a TAB).
+    132 //
+    133 // [CompletionWithDesc] can be used to create a completion string with a textual description.
+    134 //
+    135 // Note: Go type alias is used to provide a more descriptive name in the documentation, but any string can be used.
+    136 type Completion = string
+    137 
+    138 // CompletionFunc is a function that provides completion results.
+    139 type CompletionFunc = func(cmd *Command, args []string, toComplete string) ([]Completion, ShellCompDirective)
+    140 
+    141 // CompletionWithDesc returns a [Completion] with a description by using the TAB delimited format.
+    142 func CompletionWithDesc(choice string, description string) Completion {
+    143     return choice + "\t" + description
+    144 }
+    145 
+    146 // NoFileCompletions can be used to disable file completion for commands that should
+    147 // not trigger file completions.
+    148 //
+    149 // This method satisfies [CompletionFunc].
+    150 // It can be used with [Command.RegisterFlagCompletionFunc] and for [Command.ValidArgsFunction].
+    151 func NoFileCompletions(cmd *Command, args []string, toComplete string) ([]Completion, ShellCompDirective) {
+    152     return nil, ShellCompDirectiveNoFileComp
+    153 }
+    154 
+    155 // FixedCompletions can be used to create a completion function which always
+    156 // returns the same results.
+    157 //
+    158 // This method returns a function that satisfies [CompletionFunc]
+    159 // It can be used with [Command.RegisterFlagCompletionFunc] and for [Command.ValidArgsFunction].
+    160 func FixedCompletions(choices []Completion, directive ShellCompDirective) CompletionFunc {
+    161     return func(cmd *Command, args []string, toComplete string) ([]Completion, ShellCompDirective) {
+    162         return choices, directive
+    163     }
+    164 }
+    165 
+    166 // RegisterFlagCompletionFunc should be called to register a function to provide completion for a flag.
+    167 //
+    168 // You can use pre-defined completion functions such as [FixedCompletions] or [NoFileCompletions],
+    169 // or you can define your own.
+    170 func (c *Command) RegisterFlagCompletionFunc(flagName string, f CompletionFunc) error {
+    171     flag := c.Flag(flagName)
+    172     if flag == nil {
+    173         return fmt.Errorf("RegisterFlagCompletionFunc: flag '%s' does not exist", flagName)
+    174     }
+
+completions.go --- 3/18 --- Go
+147        return nil
+148    }
+149    
+150    // GetFlagCompletionFunc returns the completion function for the given flag of the command, if available.
+151    func (c *Command) GetFlagCompletionFunc(flagName string) (func(*Command, []string, string) ([]string, ShellCompDirective), bool) {
+    186 func (c *Command) GetFlagCompletionFunc(flagName string) (CompletionFunc, bool) {
+    187     flag := c.Flag(flagName)
+    188     if flag == nil {
+    189         return nil, false
+    190     }
+
+completions.go --- 4/18 --- Go
+269            c.RemoveCommand(completeCmd)
+270        }
+271    }
+273    func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDirective, error) {
+    308 // SliceValue is a reduced version of [pflag.SliceValue]. It is used to detect
+    309 // flags that accept multiple values and therefore can provide completion
+    310 // multiple times.
+    311 type SliceValue interface {
+    312     // GetSlice returns the flag value list as an array of strings.
+    313     GetSlice() []string
+    314 }
+    315 
+    316 func (c *Command) getCompletions(args []string) (*Command, []Completion, ShellCompDirective, error) {
+    317     // The last argument, which is not completely typed by the user,
+    318     // should not be part of the list of arguments
+    319     toComplete := args[len(args)-1]
+    320     trimmedArgs := args[:len(args)-1]
+
+completions.go --- 5/18 --- Go
+297            finalCmd, finalArgs, err = rootCmd.Find(trimmedArgs)
+298        }
+299        if err != nil {
+300            // Unable to find the real command. E.g., <program> someInvalidCmd <TAB>
+301            return c, []string{}, ShellCompDirectiveDefault, fmt.Errorf("unable to find a command for arguments: %v", trimmedArgs)
+    344         return c, []Completion{}, ShellCompDirectiveDefault, fmt.Errorf("unable to find a command for arguments: %v", trimmedArgs)
+    345     }
+    346     finalCmd.ctx = c.ctx
+    347 
+    348     // These flags are normally added when `execute()` is called on `finalCmd`,
+
+completions.go --- 6/18 --- Go
+327        newArgCount := finalCmd.Flags().NArg()
+328    
+329        // Parse the flags early so we can check if required flags are set
+330        if err = finalCmd.ParseFlags(finalArgs); err != nil {
+331            return finalCmd, []string{}, ShellCompDirectiveDefault, fmt.Errorf("Error while parsing flags from args %v: %s", finalArgs, err.Error())
+    374         return finalCmd, []Completion{}, ShellCompDirectiveDefault, fmt.Errorf("Error while parsing flags from args %v: %s", finalArgs, err.Error())
+    375     }
+    376 
+    377     realArgCount := finalCmd.Flags().NArg()
+    378     if newArgCount > realArgCount {
+
+completions.go --- 7/18 --- Go
+338        }
+339        // Error while attempting to parse flags
+340        if flagErr != nil {
+341            // If error type is flagCompError and we don't want flagCompletion we should ignore the error
+342            if _, ok := flagErr.(*flagCompError); !(ok && !flagCompletion) {
+343                return finalCmd, []string{}, ShellCompDirectiveDefault, flagErr
+344            }
+345        }
+346    
+347        // Look for the --help or --version flags.  If they are present,
+348        // there should be no further completions.
+349        if helpOrVersionFlagPresent(finalCmd) {
+350            return finalCmd, []string{}, ShellCompDirectiveNoFileComp, nil
+    385         if _, ok := flagErr.(*flagCompError); !ok || flagCompletion {
+    386             return finalCmd, []Completion{}, ShellCompDirectiveDefault, flagErr
+    387         }
+    388     }
+    389 
+    390     // Look for the --help or --version flags.  If they are present,
+    391     // there should be no further completions.
+    392     if helpOrVersionFlagPresent(finalCmd) {
+    393         return finalCmd, []Completion{}, ShellCompDirectiveNoFileComp, nil
+    394     }
+    395 
+    396     // We only remove the flags from the arguments if DisableFlagParsing is not set.
+    397     // This is important for commands which have requested to do their own flag completion.
+
+completions.go --- 8/18 --- Go
+375                    // Directory completion from within a directory
+376                    return finalCmd, subDir, ShellCompDirectiveFilterDirs, nil
+377                }
+378                // Directory completion
+379                return finalCmd, []string{}, ShellCompDirectiveFilterDirs, nil
+380            }
+381        }
+382    
+383        var completions []string
+    422             return finalCmd, []Completion{}, ShellCompDirectiveFilterDirs, nil
+    423         }
+    424     }
+    425 
+    426     var completions []Completion
+    427     var directive ShellCompDirective
+    428 
+    429     // Enforce flag groups before doing flag completions
+    430     finalCmd.enforceFlagGroupsForCompletion()
+
+completions.go --- 9/18 --- Go
+398    
+399            // If we have not found any required flags, only then can we show regular flags
+400            if len(completions) == 0 {
+401                doCompleteFlags := func(flag *pflag.Flag) {
+402                    if !flag.Changed ||
+403                        strings.Contains(flag.Value.Type(), "Slice") ||
+404                        strings.Contains(flag.Value.Type(), "Array") ||
+405                        strings.HasPrefix(flag.Value.Type(), "stringTo") {
+    445                 _, acceptsMultiple := flag.Value.(SliceValue)
+    446                 acceptsMultiple = acceptsMultiple ||
+    447                     strings.Contains(flag.Value.Type(), "Slice") ||
+    448                     strings.Contains(flag.Value.Type(), "Array") ||
+    449                     strings.HasPrefix(flag.Value.Type(), "stringTo")
+    450 
+    451                 if !flag.Changed || acceptsMultiple {
+    452                     // If the flag is not already present, or if it can be specified multiple times (Array, Slice, or stringTo)
+    453                     // we suggest it as a completion
+    454                     completions = append(completions, getFlagNameCompletions(flag, toComplete)...)
+    455                 }
+
+completions.go --- 10/18 --- Go
+440                return finalCmd, completions, directive, nil
+441            }
+442        } else {
+443            directive = ShellCompDirectiveDefault
+    490         // check current and parent commands for a custom DefaultShellCompDirective
+    491         for cmd := finalCmd; cmd != nil; cmd = cmd.parent {
+    492             if cmd.CompletionOptions.DefaultShellCompDirective != nil {
+    493                 directive = *cmd.CompletionOptions.DefaultShellCompDirective
+    494                 break
+    495             }
+    496         }
+    497 
+    498         if flag == nil {
+    499             foundLocalNonPersistentFlag := false
+    500             // If TraverseChildren is true on the root command we don't check for
+
+completions.go --- 11/18 --- Go
+462                    // - there are no local, non-persistent flags on the command-line or TraverseChildren is true
+463                    for _, subCmd := range finalCmd.Commands() {
+464                        if subCmd.IsAvailableCommand() || subCmd == finalCmd.helpCommand {
+465                            if strings.HasPrefix(subCmd.Name(), toComplete) {
+466                                completions = append(completions, fmt.Sprintf("%s\t%s", subCmd.Name(), subCmd.Short))
+    520                             completions = append(completions, CompletionWithDesc(subCmd.Name(), subCmd.Short))
+    521                         }
+    522                         directive = ShellCompDirectiveNoFileComp
+    523                     }
+    524                 }
+
+completions.go --- 12/18 --- Go
+507            }
+508        }
+509    
+510        // Find the completion function for the flag or command
+511        var completionFn func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective)
+    565     var completionFn CompletionFunc
+    566     if flag != nil && flagCompletion {
+    567         flagCompletionMutex.RLock()
+    568         completionFn = flagCompletionFunctions[flag]
+    569         flagCompletionMutex.RUnlock()
+
+completions.go --- 13/18 --- Go
+518        }
+519        if completionFn != nil {
+520            // Go custom completion defined for this flag or command.
+521            // Call the registered completion function to get the completions.
+522            var comps []string
+    576         var comps []Completion
+    577         comps, directive = completionFn(finalCmd, finalArgs, toComplete)
+    578         completions = append(completions, comps...)
+    579     }
+    580 
+
+completions.go --- 14/18 --- Go
+531        if versionFlag := cmd.Flags().Lookup("version"); versionFlag != nil &&
+532            len(versionFlag.Annotations[FlagSetByCobraAnnotation]) > 0 && versionFlag.Changed {
+533            return true
+534        }
+535        if helpFlag := cmd.Flags().Lookup("help"); helpFlag != nil &&
+536            len(helpFlag.Annotations[FlagSetByCobraAnnotation]) > 0 && helpFlag.Changed {
+537            return true
+538        }
+539        return false
+540    }
+541    
+542    func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []string {
+543        if nonCompletableFlag(flag) {
+544            return []string{}
+545        }
+546    
+547        var completions []string
+548        flagName := "--" + flag.Name
+549        if strings.HasPrefix(flagName, toComplete) {
+550            // Flag without the =
+551            completions = append(completions, fmt.Sprintf("%s\t%s", flagName, flag.Usage))
+    589     if helpFlag := cmd.Flags().Lookup(helpFlagName); helpFlag != nil &&
+    590         len(helpFlag.Annotations[FlagSetByCobraAnnotation]) > 0 && helpFlag.Changed {
+    591         return true
+    592     }
+    593     return false
+    594 }
+    595 
+    596 func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []Completion {
+    597     if nonCompletableFlag(flag) {
+    598         return []Completion{}
+    599     }
+    600 
+    601     var completions []Completion
+    602     flagName := "--" + flag.Name
+    603     if strings.HasPrefix(flagName, toComplete) {
+    604         // Flag without the =
+    605         completions = append(completions, CompletionWithDesc(flagName, flag.Usage))
+    607         // Why suggest both long forms: --flag and --flag= ?
+    608         // This forces the user to *always* have to type either an = or a space after the flag name.
+    609         // Let's be nice and avoid making users have to do that.
+
+completions.go --- 15/18 --- Go
+559            //
+560            // if len(flag.NoOptDefVal) == 0 {
+561            //     // Flag requires a value, so it can be suffixed with =
+562            //     flagName += "="
+563            //     completions = append(completions, fmt.Sprintf("%s\t%s", flagName, flag.Usage))
+564            // }
+565        }
+566    
+567        flagName = "-" + flag.Shorthand
+568        if len(flag.Shorthand) > 0 && strings.HasPrefix(flagName, toComplete) {
+569            completions = append(completions, fmt.Sprintf("%s\t%s", flagName, flag.Usage))
+570        }
+571    
+572        return completions
+573    }
+574    
+575    func completeRequireFlags(finalCmd *Command, toComplete string) []string {
+576        var completions []string
+    617         //     completions = append(completions, CompletionWithDesc(flagName, flag.Usage))
+    618         // }
+    619     }
+    620 
+    621     flagName = "-" + flag.Shorthand
+    622     if len(flag.Shorthand) > 0 && strings.HasPrefix(flagName, toComplete) {
+    623         completions = append(completions, CompletionWithDesc(flagName, flag.Usage))
+    624     }
+    625 
+    626     return completions
+    627 }
+    628 
+    629 func completeRequireFlags(finalCmd *Command, toComplete string) []Completion {
+    630     var completions []Completion
+    632     doCompleteRequiredFlags := func(flag *pflag.Flag) {
+    633         if _, present := flag.Annotations[BashCompOneRequiredFlag]; present {
+    634             if !flag.Changed {
+
+completions.go --- 16/18 --- Go
+687    // This function will do nothing if any of the following is true:
+688    // 1- the feature has been explicitly disabled by the program,
+689    // 2- c has no subcommands (to avoid creating one),
+690    // 3- c already has a 'completion' command provided by the program.
+691    func (c *Command) InitDefaultCompletionCmd() {
+692        if c.CompletionOptions.DisableDefaultCmd || !c.HasSubCommands() {
+    745 func (c *Command) InitDefaultCompletionCmd(args ...string) {
+    746     if c.CompletionOptions.DisableDefaultCmd {
+    747         return
+    748     }
+    749 
+    750     for _, cmd := range c.commands {
+
+completions.go --- 17/18 --- Go
+701        }
+702    
+703        haveNoDescFlag := !c.CompletionOptions.DisableNoDescFlag && !c.CompletionOptions.DisableDescriptions
+    759     // Special case to know if there are sub-commands or not.
+    760     hasSubCommands := false
+    761     for _, cmd := range c.commands {
+    762         if cmd.Name() != ShellCompRequestCmd && cmd.Name() != helpCommandName {
+    763             // We found a real sub-command (not 'help' or '__complete')
+    764             hasSubCommands = true
+    765             break
+    766         }
+    767     }
+    768 
+    769     completionCmd := &Command{
+    770         Use:   compCmdName,
+    771         Short: "Generate the autocompletion script for the specified shell",
+
+completions.go --- 18/18 --- Go
+714            GroupID:           c.completionCommandGroupID,
+715        }
+716        c.AddCommand(completionCmd)
+    782     if !hasSubCommands {
+    783         // If the 'completion' command will be the only sub-command,
+    784         // we only create it if it is actually being called.
+    785         // This avoids breaking programs that would suddenly find themselves with
+    786         // a subcommand, which would prevent them from accepting arguments.
+    787         // We also create the 'completion' command if the user is triggering
+    788         // shell completion for it (prog __complete completion '')
+    789         subCmd, cmdArgs, err := c.Find(args)
+    790         if err != nil || subCmd.Name() != compCmdName &&
+    791             (subCmd.Name() != ShellCompRequestCmd || len(cmdArgs) <= 1 || cmdArgs[0] != compCmdName) {
+    792             // The completion command is not being called or being completed so we remove it.
+    793             c.RemoveCommand(completionCmd)
+    794             return
+    795         }
+    796     }
+    797 
+    798     out := c.OutOrStdout()
+    799     noDesc := c.CompletionOptions.DisableDescriptions
+    800     shortDesc := "Generate the autocompletion script for %s"
+
