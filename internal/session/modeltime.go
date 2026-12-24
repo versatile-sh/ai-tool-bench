@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 )
@@ -25,27 +26,44 @@ func (p *Plan) readStreams(r *Recording, dir string) error {
 			if row.ModelMS, row.Trace = seen.reportedMS, seen.finish(row.WallMS); row.Trace != nil {
 				row.Breaks = row.Trace.Forecast().Breaks
 				if !seen.ended {
-					row.reasoned()
+					row.count(row.Trace.models())
 				}
 			}
-			row.Internet = seen.network.finish()
+			row.Internet, row.Program = seen.network.finish(), p.arm(row.Arm).calls(seen.commands)
 		}
 	}
 	return nil
 }
 
-func (row *Row) reasoned() {
-	row.Tokens.Thinking = 0
-	for model, used := range row.Models {
-		used.Thinking = 0
-		for _, ask := range row.Trace.Requests {
-			if ask.Model == model {
-				used.Thinking += ask.Tokens.Thinking
-			}
-		}
-		row.Models[model] = used
-		row.Tokens.Thinking += used.Thinking
+func (row *Row) count(models map[string]Tokens) {
+	row.Models, row.Tokens = models, Tokens{}
+	for _, used := range models {
+		row.Tokens = row.Tokens.plus(used)
 	}
+}
+
+func (row *Row) sameAsRequests() error {
+	if row.Trace == nil {
+		return nil
+	}
+	asked, said, all := withoutOutput(row.Trace.models()), withoutOutput(row.Models), Tokens{}
+	for _, used := range said {
+		all = all.plus(used)
+	}
+	if !maps.Equal(asked, said) || all != row.Tokens.wrote(Tokens{}) {
+		return fmt.Errorf("its requests read and stored %+v, and the session has %+v, in all %+v", asked, said, row.Tokens)
+	}
+	return nil
+}
+
+func withoutOutput(models map[string]Tokens) map[string]Tokens {
+	out := map[string]Tokens{}
+	for model, used := range models {
+		if used = used.wrote(Tokens{}); used != (Tokens{}) {
+			out[model] = used
+		}
+	}
+	return out
 }
 
 func follow(path, want string, noGo bool) (seen *tracer, err error) {

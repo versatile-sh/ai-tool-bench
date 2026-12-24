@@ -557,13 +557,11 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 }
 
 func (r *Recorder) fill(row *Row, c *cell, s Summary, code int) {
-	row.Timeline, row.Models, row.PlanLimit, row.Answered, row.Loaded = s.Timeline, s.Models, s.Limit, s.Answered, s.Setup
+	row.Timeline, row.PlanLimit, row.Answered, row.Loaded = s.Timeline, s.Limit, s.Answered, s.Setup
+	row.count(s.Models)
 	row.Skills = s.Skills
 	if c.arm.Skill != "" {
 		row.Started = new(slices.Contains(row.SkillsLoaded, c.arm.Skill))
-	}
-	for _, t := range s.Models {
-		row.Tokens = row.Tokens.plus(t)
 	}
 	row.BorrowedTokens = s.First.CacheRead
 	if row.CostUSD = r.Plan.dollars(s.Models); row.CostUSD != nil {

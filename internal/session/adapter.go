@@ -11,7 +11,7 @@ import (
 // Kind names what happened at one moment of a session.
 type Kind string
 
-// The moments an adapter can report.
+// The moments an adapter can report. Usage has all tokens of an answer, and Written only how much was written by then.
 const (
 	Request Kind = "request"
 	Step    Kind = "step"
@@ -21,6 +21,7 @@ const (
 	Result  Kind = "result"
 	Retry   Kind = "retry"
 	Usage   Kind = "usage"
+	Written Kind = "written"
 	Limit   Kind = "limit"
 	Answer  Kind = "answer"
 	End     Kind = "end"
@@ -71,6 +72,11 @@ func (t Tokens) plus(o Tokens) Tokens {
 		t.Input + o.Input, t.CacheWrite5m + o.CacheWrite5m, t.CacheWrite1h + o.CacheWrite1h,
 		t.CacheRead + o.CacheRead, t.Output + o.Output, t.Thinking + o.Thinking,
 	}
+}
+
+func (t Tokens) wrote(now Tokens) Tokens {
+	t.Output, t.Thinking = now.Output, now.Thinking
+	return t
 }
 
 // Final is what the agent says about the whole session when it ends.
@@ -274,7 +280,7 @@ func (l claudeLine) partial() []Event {
 		}
 		return out
 	case "message_delta":
-		return []Event{{Kind: Usage, ID: l.APIID, Tokens: l.Event.Usage.tokens()}}
+		return []Event{{Kind: Written, ID: l.APIID, Tokens: l.Event.Usage.tokens()}}
 	case "content_block_start":
 		return []Event{{Kind: Open, ID: block, Block: l.Event.Block.Type}}
 	case "content_block_stop":

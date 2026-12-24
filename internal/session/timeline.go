@@ -101,6 +101,8 @@ func Summarise(events []Event, wall int64) Summary {
 			if e.Model != "" {
 				models[id] = e.Model
 			}
+		case Written:
+			usage[id] = usage[id].wrote(e.Tokens)
 		case Answer:
 			if first == "" {
 				first = id

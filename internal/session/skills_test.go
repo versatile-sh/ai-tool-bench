@@ -200,7 +200,7 @@ func TestASideCanAddASentence(t *testing.T) {
 
 func TestALoadedSkillCountsAsUsed(t *testing.T) {
 	rows := []Row{{Arm: "a", Started: new(true)}, {Arm: "a", Started: new(false)}, {Arm: "a", RewrittenChars: 3}, {Arm: "b", Started: new(true)}, {Arm: "a"}}
-	if used, of := changedOutput(rows, "a"); used != 2 || of != 4 {
+	if used, of := toolUsed(rows, "a"); used != 2 || of != 4 {
 		t.Errorf("%d of %d", used, of)
 	}
 	s := newStage()

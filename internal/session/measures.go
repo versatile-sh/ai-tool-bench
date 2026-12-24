@@ -19,6 +19,8 @@ type Measures struct {
 	// without readers; it means that they found no other false statement beside the answer.
 	NamesFact    *bool `json:"names_fact"`
 	NothingFalse *bool `json:"nothing_false"`
+	// PassesCheck is what the check alone said about a change, once Passed and Correct also need the word of the readers.
+	PassesCheck *bool `json:"passes_check,omitempty"`
 	// Unclear says that the check could not judge the work, so that Passed and Correct are what readers decided about it.
 	Unclear       bool     `json:"unclear,omitempty"`
 	CheckBroken   bool     `json:"check_broken"`

@@ -105,8 +105,12 @@ func (a *Audit) add(place int, row *Row, seen *tracer) {
 	if row.ToolCalls != len(trace.Tools) {
 		bad("%d calls of tools, the recorder counted %d", len(trace.Tools), row.ToolCalls)
 	}
-	if seen.ended && !helpers && sum != row.Tokens {
-		bad("the requests add up to %+v, the agent reports %+v", sum, row.Tokens)
+	said := row.Tokens
+	if !seen.ended || seen.brokeOff || helpers {
+		sum, said = sum.wrote(Tokens{}), said.wrote(Tokens{})
+	}
+	if sum != said {
+		bad("the requests add up to %+v, the session has %+v", sum, said)
 	}
 	if first := trace.Requests[0].Tokens.CacheRead; first != row.BorrowedTokens {
 		bad("%d tokens were borrowed, the recorder says %d", first, row.BorrowedTokens)

@@ -130,6 +130,10 @@ type Arm struct {
 	// Skill is the full name under which the agent calls the skill of this arm.
 	Skill string            `toml:"skill"`
 	Env   map[string]string `toml:"env"`
+	// Program is the command with which the agent runs the tool. Its calls are counted from the streams, so no setting depends on it.
+	Program string `toml:"program" json:"-"`
+	// ExternalDiff says that git starts the program by itself, because its setting diff.external names it.
+	ExternalDiff bool `toml:"external_diff" json:"-"`
 }
 
 // Size is one amount of work the owner can approve.

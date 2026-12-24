@@ -1,6 +1,8 @@
 package blind
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -60,6 +62,48 @@ func TestAReadingIsFoundByTheWordsOfTheAnswer(t *testing.T) {
 	for _, other := range [][3]string{{"job", "why?", "blue "}, {"job", "how?", "blue"}, {"other", "why?", "blue"}} {
 		if _, ok := r.Of(other[0], other[1], other[2]); ok {
 			t.Errorf("%v has a reading", other)
+		}
+	}
+}
+
+func TestEachJobKeepsTheGuideOfItsReaders(t *testing.T) {
+	root := t.TempDir()
+	text := func(name, words string) Written {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(words), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte(words))
+		return Written{File: name, SHA256: hex.EncodeToString(sum[:])}
+	}
+	answers, changes := text("GUIDE.md", "about answers"), text("PASSED.md", "about changes")
+	of := func(job string, guide Written) string {
+		return stored(t, func(r *Readings) {
+			r.Guide, r.Truths = guide, map[string]Written{job: text(job+".md", "what is true")}
+			r.Answers = []Decision{{ID: ID(job, "why?", "red"), Task: job, Readings: []Reading{by(First, said(false, false)), by(Second, said(false, false))}}}
+		})
+	}
+	for _, files := range [][]string{{of("one", answers), of("two", changes)}, {of("two", changes), of("one", answers)}} {
+		both, err := LoadReadings(files...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := LoadReadings(stored(t, func(r *Readings) { *r = both }))
+		if err != nil || again.guide("one") != answers || again.guide("two") != changes || len(again.Guides) != 1 {
+			t.Errorf("%+v, %+v, %v", again.Guide, again.Guides, err)
+		}
+		if err := again.Same(root); err != nil {
+			t.Error(err)
+		}
+		for _, name := range []string{answers.File, changes.File} {
+			text(name, "something new")
+			if err := again.Same(root); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("another text in %s gives %v", name, err)
+			}
+			text(name, map[string]string{answers.File: "about answers", changes.File: "about changes"}[name])
+		}
+		if _, err := LoadReadings(files[0], stored(t, func(r *Readings) { r.Guide, r.Truths, r.Answers = Written{"OTHER.md", "ef"}, both.Truths, nil })); err == nil {
+			t.Error("the readers of one job got two guides")
 		}
 	}
 }

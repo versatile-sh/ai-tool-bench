@@ -56,9 +56,10 @@ func madeUp(t *testing.T, p *Plan, size Size) *Recording {
 				usd, yes, waited := 0.2+0.01*float64(i), true, int64(4)
 				row := Row{
 					Task: task.ID, Settings: settings[task.ID], Arm: arm.Name, Group: task.Group, Library: task.Repo, Run: run, Attempt: 1, SameTime: true, TogetherSince: "2030-01-02T03:04:05Z",
-					Status: Ended, Finished: true, Correct: true, Passed: true, Safe: &yes, Answered: []string{p.Model}, PlanLimit: json.RawMessage(`{"account":"mine"}`),
+					Status: Ended, Finished: true, Correct: true, Passed: true, Safe: &yes, Checks: []Verdict{{"job", Works, true, false}}, Answered: []string{p.Model}, PlanLimit: json.RawMessage(`{"account":"mine"}`),
 					CostUSD: &usd, AloneUSD: &usd, ReportedCostUSD: &usd, ChargedUSD: usd, ModelMS: &waited, Wait: &Wait{}, Tokens: Tokens{Input: 10, Output: 20 + i}, Timeline: Timeline{WallMS: 5, Steps: 1, ToolChars: 9},
 				}
+				row.Models = map[string]Tokens{p.Model: row.Tokens}
 				row.watched()
 				if arm.Name == "rtk" && task.Group == "fix" {
 					row.RewrittenChars = 5
@@ -73,10 +74,12 @@ func madeUp(t *testing.T, p *Plan, size Size) *Recording {
 func (row *Row) watched() {
 	row.FirstTextMS, row.BusyBefore = new(int64(2)), new(0.0)
 	row.Facts = &FactsKept{Read: &Kept{Kept: 1, Of: 2}, Answer: &Kept{Kept: 2, Of: 2}, Mistakes: &Mistakes{Of: 1}}
-	half := Tokens{Input: row.Tokens.Input / 2, Output: row.Tokens.Output / 2}
+	half, model := Tokens{Input: row.Tokens.Input / 2, Output: row.Tokens.Output / 2}, ""
+	for model = range row.Models {
+	}
 	row.Trace = &Trace{EndMS: 5, Tools: []Use{}, Requests: []Ask{
-		{FirstTokenMS: new(int64(1)), Blocks: []Piece{{Kind: "text", EndMS: 2}}, Tokens: half},
-		{AtMS: 3, FirstTokenMS: new(int64(1)), Blocks: []Piece{{Kind: "text", EndMS: 5}}, Tokens: Tokens{Input: row.Tokens.Input - half.Input, Output: row.Tokens.Output - half.Output}},
+		{Model: model, FirstTokenMS: new(int64(1)), Blocks: []Piece{{Kind: "text", EndMS: 2}}, Tokens: half},
+		{Model: model, AtMS: 3, FirstTokenMS: new(int64(1)), Blocks: []Piece{{Kind: "text", EndMS: 5}}, Tokens: Tokens{Input: row.Tokens.Input - half.Input, Output: row.Tokens.Output - half.Output}},
 	}}
 }
 
@@ -312,7 +315,7 @@ func countsOfTheChecks(t *testing.T) map[string]any {
 }
 
 func TestEveryCaseReadsFieldsThatARowHas(t *testing.T) {
-	raw, err := json.Marshal(Measures{})
+	raw, err := json.Marshal(Measures{PassesCheck: new(false)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,17 +348,40 @@ func TestEveryCaseReadsFieldsThatARowHas(t *testing.T) {
 	}
 }
 
+func TestARecordingWaitsForTheVerdictOfEverySession(t *testing.T) {
+	p := realPlan(t)
+	for want, spoil := range map[string]func(*Row){
+		"no check has judged it": func(row *Row) { row.Checks = nil },
+		"it differs": func(row *Row) {
+			row.Checks, row.CheckBroken = nil, "its finished work cannot be built again: it differs"
+		},
+		"90 seconds": func(row *Row) { row.CheckBroken = "the check did not finish in 90 seconds" },
+	} {
+		rec := madeUp(t, p, p.Sizes["normal"])
+		spoil(&rec.Sessions[4])
+		spoil(&rec.Sessions[9])
+		cases := t.TempDir()
+		_, err := Publication{Plan: p, Size: p.Sizes["normal"], Declared: ownCase, Cases: cases}.Write(rec)
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.HasPrefix(err.Error(), rec.Sessions[4].folder()+" ended") {
+			t.Errorf("a recording without a verdict is published: %v", err)
+		}
+		if written, err := os.ReadDir(cases); err != nil || len(written) > 0 {
+			t.Errorf("%d folders were written, %v", len(written), err)
+		}
+	}
+}
+
 func TestAFinishedRecordingNamesWhatItLeavesOut(t *testing.T) {
 	p := realPlan(t)
 	rec := madeUp(t, p, p.Sizes["normal"])
 	late, broken, apart := &rec.Sessions[1], &rec.Sessions[2], rec.Sessions[0]
 	late.Status, late.Finished, late.Passed = TimedOut, false, false
-	broken.CheckBroken, broken.Passed, broken.Correct = "the check did not finish in 90 seconds", false, false
+	broken.Status, broken.Finished, broken.CheckBroken, broken.Passed, broken.Correct = TimedOut, false, "the check did not finish in 90 seconds", false, false
 	apart.SameTime, apart.Attempt = false, 2
 	rec.Sessions = append(rec.Sessions, apart)
 	c, out, _ := publish(t, p, rec)
 	for _, want := range []string{
-		"right: rtk 1.", "not right: does-nothing 1.", "was interrupted: 1.",
+		"right: rtk 1.", "not right: does-nothing 1, rtk 1.", "was interrupted: 1.",
 	} {
 		if !strings.Contains(c.Limits, want) {
 			t.Errorf("%q is missing in %s", want, c.Limits)
@@ -475,7 +501,7 @@ func TestThePublishedRowsComeFromTheirRecordings(t *testing.T) {
 }
 
 func TestPublishingAgainLosesNothing(t *testing.T) {
-	filled := regexp.MustCompile(`(?m)^(date|runs|expect_items|limits|provisional|first_part) = .*\n|used = \d+, of = \d+`)
+	filled := regexp.MustCompile(`(?m)^(date|runs|expect_items|limits|provisional|first_part) = .*\n|used = \d+, of = \d+|: [\w-]+ ran in \d+ sessions[^"\n]*`)
 	from := map[string]string{}
 	if err := filepath.WalkDir("../../sessions", func(path string, _ fs.DirEntry, err error) error {
 		if err != nil || filepath.Ext(path) != ".toml" {

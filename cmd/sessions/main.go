@@ -97,7 +97,7 @@ func parse(args []string, out io.Writer) (options, error) {
 	flags.StringVar(&o.judge, "judge", "now", "with record: now runs the hidden checks right after each session, later only keeps the work for sessions judge")
 	flags.StringVar(&o.recorded, "recorded", "", "with judge and join: the commit of the recording; it proves that only checks changed since")
 	flags.BoolVar(&o.compare, "compare", false, "with judge: judge every session, say how many verdicts differ, and save nothing")
-	flags.Func("readings", "with publish: what the blind readers decided about the free answers or the unclear changes, from evals join; once for each file", more(&o.readings))
+	flags.Func("readings", "with publish: what the blind readers decided about answers and changes, from evals join; once for each file", more(&o.readings))
 	flags.Func("from", "with join: the folder of a recording; once for each", more(&o.from))
 	flags.BoolVar(&o.withdrawn, "withdrawn", false, "with judge, look and publish: show the recording as it was planned first, with the jobs that were withdrawn since")
 	flags.Usage = func() {

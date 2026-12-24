@@ -134,6 +134,41 @@ func unproven(facts judge.Facts, start, solution map[string]bool) []string {
 	return out
 }
 
+func unseen(t *testing.T, task Task, said map[string][]byte) (out []string) {
+	t.Helper()
+	var facts struct {
+		Faults []struct {
+			Name string
+			New  bool
+		}
+	}
+	if _, err := toml.DecodeFile(filepath.Join(task.Dir, checkFolder, factsFile), &facts); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal(err)
+	}
+	shown := map[string]bool{}
+	for name, raw := range said {
+		verdicts := judge.Verdicts(raw)
+		faults := []string{}
+		for _, f := range facts.Faults {
+			if passed, ran := verdicts[f.Name]; ran && !passed {
+				faults = append(faults, f.Name)
+			}
+			delete(verdicts, f.Name)
+		}
+		if strings.HasPrefix(name, "wrong") && len(verdicts) > 0 && !slices.Contains(slices.Collect(maps.Values(verdicts)), false) {
+			for _, fault := range faults {
+				shown[fault] = true
+			}
+		}
+	}
+	for _, f := range facts.Faults {
+		if f.New && !shown[f.Name] {
+			out = append(out, "no wrong answer in which everything else works shows "+f.Name)
+		}
+	}
+	return out
+}
+
 func doubts(kind string, task Task, raw []byte) (problems []string, counts []Count) {
 	done := Checked{}
 	verdicts := judge.Verdicts(raw)
@@ -198,6 +233,9 @@ func proveJudge(t *testing.T, p *Plan) {
 					for _, problem := range unproven(facts, judge.Verdicts(said["start"]), judge.Verdicts(said["solution"])) {
 						t.Errorf("%s\nstart:\n%s\nsolution:\n%s", problem, said["start"], said["solution"])
 					}
+				}
+				for _, problem := range unseen(t, task, said) {
+					t.Error(problem)
 				}
 				tried := map[string]int{}
 				for _, name := range slices.Sorted(maps.Keys(said)) {

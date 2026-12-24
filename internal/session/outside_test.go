@@ -302,3 +302,33 @@ func TestEveryFreeAnswerHasATruthForItsReaders(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryJobAboutAProjectHasOneTextForItsReaders finds a job whose check would decide alone, and one with two rules.
+func TestEveryJobAboutAProjectHasOneTextForItsReaders(t *testing.T) {
+	const passed = "sessions/readings/passed"
+	texts := map[string][]string{}
+	for _, folder := range []string{TruthFolder, ChangesFolder, passed} {
+		files, err := filepath.Glob(filepath.Join("../..", folder, "*.md"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s has no text: %v", folder, err)
+		}
+		for _, file := range files {
+			job := strings.TrimSuffix(filepath.Base(file), ".md")
+			texts[job] = append(texts[job], folder)
+		}
+	}
+	for _, job := range slices.Sorted(maps.Keys(texts)) {
+		if len(texts[job]) > 1 {
+			t.Errorf("%s has a text in %v, and each folder stands for another rule", job, texts[job])
+		}
+	}
+	jobs, err := filepath.Glob("../../sessions/reading/tasks/*")
+	if err != nil || len(jobs) == 0 {
+		t.Fatalf("no jobs: %v", err)
+	}
+	for _, folder := range jobs {
+		if job := filepath.Base(folder); !slices.Equal(texts[job], []string{TruthFolder}) && !slices.Equal(texts[job], []string{passed}) {
+			t.Errorf("no text tells the readers of %s what is right, so its check would decide alone", job)
+		}
+	}
+}

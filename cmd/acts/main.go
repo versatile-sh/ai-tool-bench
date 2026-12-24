@@ -1,4 +1,4 @@
-// Command acts counts in how many published sessions without a tool the wrapper would have changed what a command printed.
+// Command acts counts in how many published sessions without a tool our wrapper would have changed what a command printed.
 package main
 
 import (

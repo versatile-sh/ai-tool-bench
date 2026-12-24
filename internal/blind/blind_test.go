@@ -1,6 +1,7 @@
 package blind
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -134,6 +135,49 @@ func TestFreeAnswersComeFromARecordingWithoutTheSide(t *testing.T) {
 	page, _, err := Sheet(got)
 	if err != nil || strings.Contains(string(page), "tool-one") {
 		t.Errorf("the side is on the sheet: %v", err)
+	}
+}
+
+func TestAReaderGetsEveryFinishedChangeAndNoVerdict(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := errors.Join(os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755), os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const recording = `{"tasks": {"a": {"requests": [{"id": "x", "text": " swap them\n"}]}}, "sessions": [
+		{"task": "a", "arm": "tool-one", "request": {"id": "x"}, "diff": "1/changes.diff", "correct": true},
+		{"task": "a", "arm": "tool-two", "request": {"id": "x"}, "diff": "2/changes.diff"},
+		{"task": "a", "request": {"id": "x"}, "diff": "empty/changes.diff"}, {"task": "a", "request": {"id": "x"}},
+		{"task": "without a text", "request": {"id": "x"}, "diff": "1/changes.diff", "correct": true}]}`
+	write("sessions.json", recording)
+	write("passed/a.md", "what is true\n")
+	write("1/changes.diff", "- a\n+ b\n")
+	write("2/changes.diff", "- a\n+ c\n")
+	write("empty/changes.diff", "")
+	got, err := Passed(filepath.Join(dir, "sessions.json"), filepath.Join(dir, "passed"))
+	want := []Answer{
+		{Job: "a", Request: "x", Asked: "swap them", Truth: "what is true", Text: "- a\n+ b\n", Passed: true},
+		{Job: "a", Request: "x", Asked: "swap them", Truth: "what is true", Text: "- a\n+ c\n"},
+	}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("%+v %v", got, err)
+	}
+	if err := Pack(got, filepath.Join(dir, "read"), func(string) string { return "" }); err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(filepath.Join(dir, "read", "a.md"))
+	if text := string(page); err != nil || !strings.Contains(text, "+ b") || !strings.Contains(text, "+ c") || strings.Contains(text, "tool-") || strings.Contains(text, "true}") {
+		t.Errorf("a reader gets %s %v", text, err)
+	}
+	write("sessions.json", strings.Replace(recording, `[{"id": "x"`, `[{"id": "y"`, 1))
+	if got, err := Passed(filepath.Join(dir, "sessions.json"), filepath.Join(dir, "passed")); err == nil {
+		t.Errorf("a change is read without its request: %+v", got)
+	}
+	write("sessions.json", strings.Replace(recording, "2/changes", "3/changes", 1))
+	if got, err := Passed(filepath.Join(dir, "sessions.json"), filepath.Join(dir, "passed")); err == nil {
+		t.Errorf("a change without its file is left out in silence: %+v", got)
 	}
 }
 

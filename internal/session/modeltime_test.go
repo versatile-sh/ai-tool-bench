@@ -1,8 +1,11 @@
 package session
 
 import (
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/sandbox"
@@ -42,34 +45,55 @@ func TestTheTimeWithTheModelComesFromTheSavedStream(t *testing.T) {
 	}
 }
 
-func TestAStoppedSessionTakesItsReasoningFromTheStream(t *testing.T) {
-	const asked = `{"type":"system","subtype":"status","status":"requesting","written_at":"2026-12-24T10:00:00Z"}`
-	const began = `{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"m","usage":{"input_tokens":5,"output_tokens":1}}}}`
-	const wrote = `{"type":"stream_event","api_message_id":"m1","event":{"type":"message_delta","usage":{"input_tokens":5,"output_tokens":9,"output_tokens_details":{"thinking_tokens":6}}}}`
+func TestAStoppedSessionTakesItsTokensAndItsPriceFromTheStream(t *testing.T) {
+	const million = 1_000_000
+	lines := []string{
+		`{"type":"system","subtype":"status","status":"requesting","written_at":"2026-12-24T10:00:00Z"}`,
+		fmt.Sprintf(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"m","usage":{"input_tokens":5,"output_tokens":1,"cache_creation_input_tokens":%[1]d,"cache_creation":{"ephemeral_1h_input_tokens":%[1]d}}}}}`, million),
+		fmt.Sprintf(`{"type":"stream_event","api_message_id":"m1","event":{"type":"message_delta","usage":{"input_tokens":5,"output_tokens":9,"cache_creation_input_tokens":%d,"output_tokens_details":{"thinking_tokens":6}}}}`, million),
+	}
+	said := fmt.Sprintf(`{"type":"result","subtype":"success","written_at":"2026-12-24T10:00:01Z","begun_message_ids":["m1"],"modelUsage":{"m":{"inputTokens":5,"outputTokens":9,"cacheCreationInputTokens":%[1]d,"cacheCreationEphemeral1hInputTokens":%[1]d,"thinkingTokens":6}}}`, million)
+	right, old := Tokens{Input: 5, CacheWrite1h: million, Output: 9, Thinking: 6}, Tokens{Input: 5, CacheWrite5m: million, Output: 9}
 	for name, c := range map[string]struct {
 		end  []string
-		want int
-	}{"stopped": {nil, 6}, "ended": {[]string{`{"type":"result","subtype":"success","written_at":"2026-12-24T10:00:01Z","modelUsage":{"m":{"inputTokens":5,"outputTokens":9,"thinkingTokens":4}}}`}, 4}} {
+		read Tokens
+		usd  float64
+	}{"stopped": {nil, right, 2}, "ended": {[]string{said}, old, 1.25}} {
 		s := newStage()
-		s.say = func(string, sandbox.Box) ([]string, int) { return append([]string{asked, began, wrote}, c.end...), 0 }
+		s.say = func(string, sandbox.Box) ([]string, int) { return append(lines[:3:3], c.end...), 0 }
 		r := recorder(t, s, 1, 100)
-		r.Plan.Adapter = "claude-code"
-		rec := record(t, r)
-		row := &rec.Sessions[0]
-		for model, used := range row.Models {
-			if used.Thinking != c.want {
-				t.Errorf("%s: recorded with %d tokens of reasoning, not %d", name, used.Thinking, c.want)
-			}
-			used.Thinking = c.want - 3
-			row.Models[model] = used
+		r.Plan.Adapter, r.Plan.Prices["m"] = "claude-code", fourPrices
+		if first := record(t, r).Sessions[0]; first.Tokens != right || first.Models["m"] != right || math.Abs(*first.AloneUSD-2) > 1e-3 {
+			t.Errorf("%s: recorded with %+v, %+v and $%v", name, first.Tokens, first.Models, *first.AloneUSD)
 		}
-		row.Tokens.Thinking = c.want - 3
-		if err := r.Plan.readStreams(rec, r.Out); err != nil {
+		if a, err := AuditFolder(r.Out); err != nil || strings.Contains(strings.Join(a.Problems, "\n"), "add up to {") {
+			t.Errorf("%s: %+v, %v", name, a, err)
+		}
+		_, rec := saved(t, r)
+		for i := range rec.Sessions {
+			rec.Sessions[i].Tokens, rec.Sessions[i].Models = old, map[string]Tokens{"m": old}
+		}
+		if err := rec.save(r.guard, r.file()); err != nil {
 			t.Fatal(err)
 		}
-		want := map[string]int{"stopped": 6, "ended": 1}[name]
-		if row.Tokens.Thinking != want || row.Models["m"].Thinking != want {
-			t.Errorf("%s: read again, %d tokens of reasoning and not %d: %+v", name, row.Tokens.Thinking, want, row.Models)
+		if a, err := AuditFolder(r.Out); err != nil || strings.Count(strings.Join(a.Problems, "\n"), "add up to {") != len(rec.Sessions) {
+			t.Errorf("%s: %+v, %v", name, a, err)
+		}
+		rec, err := r.Plan.Read(r.Out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, row := range rec.Sessions {
+			if row.Tokens != c.read || row.Models["m"] != c.read || math.Abs(*row.AloneUSD-c.usd) > 1e-3 {
+				t.Errorf("%s: read again with %+v, %+v and $%v", name, row.Tokens, row.Models, *row.AloneUSD)
+			}
+		}
+		_, err = rec.Read(nil)
+		if refused := err != nil && strings.Contains(err.Error(), "its requests read and stored"); refused != (c.read != right) {
+			t.Errorf("%s: a publication says %v", name, err)
+		}
+		if named := strings.Contains(strings.Join(r.Plan.wrong(&rec.Sessions[0]), "\n"), "its requests read and stored"); named != (c.read != right) {
+			t.Errorf("%s: a look names it: %t", name, named)
 		}
 	}
 }

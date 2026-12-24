@@ -173,10 +173,11 @@ func TestReadersDecideAboutAnUnclearSessionBeforeItIsPublished(t *testing.T) {
 	delete(some, shownIn("rtk", "2"))
 	publication.Readings = readChanged(t, root, ChangesFolder, some)
 	refused("without one reading", "could not judge what fix-toml changed in run 2, and nobody has read it")
-	publication.Readings = readChanged(t, root, TruthFolder, right)
+	publication.Root = t.TempDir()
+	publication.Readings = readChanged(t, publication.Root, TruthFolder, right)
 	refused("with readings of answers in words", "nobody has read it")
 
-	publication.Readings = readChanged(t, root, ChangesFolder, right)
+	publication.Root, publication.Readings = root, readChanged(t, root, ChangesFolder, right)
 	unsafe := slices.IndexFunc(rec.Sessions, func(row Row) bool { return row.Unclear == shownIn("rtk", "1") })
 	rec.Sessions[unsafe].Safe = new(bool)
 	id, err := publication.Write(rec)

@@ -82,8 +82,10 @@ type Row struct {
 	Trace  *Trace  `json:"trace,omitempty"`
 	Breaks []Break `json:"cache_breaks,omitempty"`
 	// Internet is what commands asked the internet for. It is missing when none did.
-	Internet *Internet  `json:"internet,omitempty"`
-	Facts    *FactsKept `json:"facts,omitempty"`
+	Internet *Internet `json:"internet,omitempty"`
+	// Program counts how often the agent ran the program of its side. It is missing on a side without one.
+	Program *Calls     `json:"program_calls,omitempty"`
+	Facts   *FactsKept `json:"facts,omitempty"`
 	// Processors is how many this session had for itself.
 	Processors int `json:"processors,omitempty"`
 	// BusyBefore is how busy the computer was right before the round, and StartedBusy says that it did not get quiet in time.
@@ -112,6 +114,8 @@ type Row struct {
 	// Unchanged stands in a published row when the agent changed no file, and WorkWithheld says why a file is not published.
 	Unchanged    bool   `json:"changed_nothing,omitempty"`
 	WorkWithheld string `json:"work_withheld,omitempty"`
+	// ReadAs is the name of the change in the file of the readers. It stands in a published row of a job in PassedFolder.
+	ReadAs string `json:"read_as,omitempty"`
 	// DiffCut says that the changes were too long to keep, or that Git failed; Ignored names new files that .gitignore keeps out of them.
 	DiffCut     bool     `json:"diff_cut,omitempty"`
 	Ignored     []string `json:"ignored_files,omitempty"`

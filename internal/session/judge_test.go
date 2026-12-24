@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -274,8 +275,18 @@ func TestASessionWithoutItsChangesHasNoVerdict(t *testing.T) {
 					t.Errorf("session %d is published as %+v", i, m)
 				}
 			}
-			if out := judged(t, judging(r, before)); out.Judged != 0 || out.Problems != nil {
+			if out := judged(t, judging(r, before)); out.Judged != 0 || len(out.Problems) != 1 {
 				t.Errorf("judged once more: %+v", out)
+			}
+			now.Sessions[2].Diff, now.Sessions[2].DiffCut = rec.Sessions[0].Diff, false
+			if err := now.save(r.guard, r.file()); err != nil {
+				t.Fatal(err)
+			}
+			if out := judged(t, judging(r, before)); out.Judged != 1 || out.Problems != nil {
+				t.Errorf("a session that was lost is not judged again when its work is there: %+v", out)
+			}
+			if _, now = saved(t, r); !now.Sessions[2].Passed || now.Sessions[2].CheckBroken != "" || len(now.Sessions[2].Judged.Before) != 3 {
+				t.Errorf("%+v", now.Sessions[2])
 			}
 		})
 	}
@@ -362,6 +373,44 @@ func TestJudgingGoesOnWhereItStopped(t *testing.T) {
 	}
 }
 
+func TestTheNextJobIsPreparedWhileTheLastOneIsJudged(t *testing.T) {
+	s := newStage()
+	r := recorder(t, s, 1, 100)
+	next := r.Plan.Queue[0]
+	next.ID = "u"
+	r.Plan.Queue = append(r.Plan.Queue, next)
+	for i := range r.Plan.Queue {
+		job := &r.Plan.Queue[i]
+		job.Dir = filepath.Join(r.Plan.Dir, "tasks", job.ID)
+		write(t, filepath.Join(job.Dir, startPatch), "1")
+	}
+	record(t, r)
+	for _, job := range r.Plan.Queue {
+		write(t, filepath.Join(job.Dir, checkFolder, "check.sh"), "2")
+	}
+	ready := make(chan struct{})
+	release := sync.OnceFunc(func() { close(ready) })
+	s.during = func(kind string, box sandbox.Box) func() {
+		if kind == "begin" && filepath.Base(box.Work) == "start-u" {
+			release()
+		}
+		if kind == "check" && box.Env["TASK"] == "t" {
+			select {
+			case <-ready:
+			case <-time.After(20 * time.Second):
+				t.Error("the second job had to wait for the end of the first one")
+				release()
+			}
+		}
+		return func() {}
+	}
+	j := judging(r, nil)
+	j.AtOnce = 1
+	if out := judged(t, j); out.Judged != 6 {
+		t.Errorf("%d sessions were judged, want 6", out.Judged)
+	}
+}
+
 func TestShortNamesOfTheSameContentAreTheSame(t *testing.T) {
 	kept := "diff --git a/a b/a\nindex 1234567..89abcde 100644\n+a\n"
 	for again, want := range map[string]bool{
@@ -375,6 +424,36 @@ func TestShortNamesOfTheSameContentAreTheSame(t *testing.T) {
 		if got := sameChanges(kept, again); got != want {
 			t.Errorf("%q: %t", again, got)
 		}
+	}
+}
+
+func TestAFileInAnotherFormIsTheSameWhenItsContentIs(t *testing.T) {
+	const none, first, other = "0000000000000000000000000000000000000000", "a0eb7b70da8e0ee3c9e99fc09eab3974025c7571", "a0eb7b70da8e0ee3c9e99fc09eab3974025c7572"
+	before, after := "diff --git a/x b/x\nindex 1234567..89abcde 100644\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n", "diff --git a/z b/z\ndeleted file mode 100644\nindex 1234567..0000000\n--- a/z\n+++ /dev/null\n@@ -1 +0,0 @@\n-a\n"
+	file := func(mode, was, is, body string) string {
+		return before + "diff --git a/map b/map\nnew file mode " + mode + "\nindex " + was + ".." + is + "\n" + body + after
+	}
+	const text, binary = "--- /dev/null\n+++ b/map\n@@ -0,0 +1 @@\n+a\n", "GIT binary patch\nliteral 2\nJcmYdfU|<LU0H6Q>\n\nliteral 0\nHcmV?d00001\n\n"
+	kept := file("100644", none, first, binary)
+	for name, c := range map[string]struct {
+		again string
+		want  bool
+	}{
+		"as text":                       {file("100644", none, first, text), true},
+		"as another binary patch":       {file("100644", none, first, "GIT binary patch\nliteral 2\nJcmYdfU|<LU0H6R>\n\nliteral 0\nHcmV?d00001\n\n"), false},
+		"as text with another byte":     {file("100644", none, other, text), false},
+		"as text with another mode":     {file("100755", none, first, text), false},
+		"as text, from another content": {file("100644", other, first, text), false},
+		"as text with a short name":     {file("100644", none[:7], first[:7], text), false},
+		"without a file":                {before + after, false},
+		"with one more file":            {file("100644", none, first, text) + after, false},
+	} {
+		if got := sameChanges(kept, c.again); got != c.want {
+			t.Errorf("%s: the same is %t", name, got)
+		}
+	}
+	if short := file("100644", none[:7], first[:7], text); sameChanges(short, kept) || !sameChanges(short, file("100644", none, first, text)) {
+		t.Error("a short name is enough when the forms differ, or not enough when they are the same")
 	}
 }
 
@@ -410,6 +489,7 @@ func realWork(t *testing.T) *Recorder {
 	for i := range r.Plan.Arms {
 		r.Plan.Arms[i].Install = "echo installed >/work/repo/tool.txt"
 	}
+	r.Plan.Arms[1].Install += "\ncd /work/repo && head -c 70000000 /dev/zero | tr '\\0' a >map.txt && echo map >'a map.txt' && echo '*map.txt -diff' >>.git/info/attributes"
 	r.Plan.Agent = workOfAnAgent + "git add -A\ngit -c user.name=a -c user.email=a@example.com commit -q -m part\necho more >more.txt\nprintf '%s\\n' '" + goodEnd + "'"
 	r.Plan.CheckCommand = "sh /inputs/check/check.sh"
 	task := &r.Plan.Queue[0]
