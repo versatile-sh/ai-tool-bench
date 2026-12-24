@@ -1,13 +1,34 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/manifest"
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
+
+func TestADraftIsLeftOutUntilItIsMeasured(t *testing.T) {
+	declared := []manifest.Case{{ID: "a"}, {ID: "b", Draft: true}, {ID: "c"}}
+	all, chosen, err := pick(declared, nil)
+	if err != nil || len(all) != 2 || all[0].ID != "a" || all[1].ID != "c" || len(chosen) != 2 {
+		t.Errorf("got %+v, %+v, %v", all, chosen, err)
+	}
+	all, chosen, err = pick(declared, []string{"c"})
+	if err != nil || len(all) != 2 || len(chosen) != 1 || chosen[0].ID != "c" {
+		t.Errorf("got %+v, %+v, %v", all, chosen, err)
+	}
+	for id, want := range map[string]string{"b": "is a draft", "d": "there is no case"} {
+		if _, _, err := pick(declared, []string{id}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", id, err, want)
+		}
+	}
+}
 
 func TestOneCaseIsMeasuredAndTheOthersComeFromTheirPublishedResults(t *testing.T) {
 	root := t.TempDir()
@@ -27,5 +48,52 @@ func TestOneCaseIsMeasuredAndTheOthersComeFromTheirPublishedResults(t *testing.T
 	got, missing, err := withPublished(root, all[:2], now)
 	if err != nil || missing != "" || len(got) != 2 || got[0].Title != "old" || got[1].Title != "new" {
 		t.Errorf("got %+v, %q, %v", got, missing, err)
+	}
+}
+
+func TestACaseThatCountsNowhereIsInNoSum(t *testing.T) {
+	files, err := filepath.Glob("../../results/*.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []result.Result
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var one result.Result
+		if name := filepath.Base(file); name == "index.json" || name == "best.json" {
+			continue
+		}
+		if err := json.Unmarshal(raw, &one); err != nil {
+			t.Fatal(err)
+		}
+		if one.Apart != "" {
+			continue
+		}
+		all = append(all, one)
+	}
+	sums := func() published {
+		out := published{}
+		if err := out.summarize("../..", all); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before, at := sums(), slices.IndexFunc(all, func(r result.Result) bool { return r.ID == "graphify-sessions" })
+	all[at].Apart = "it is there twice"
+	after := sums()
+	for name, text := range before {
+		if bytes.Equal(text, after[name]) {
+			t.Errorf("%s still counts it", name)
+		}
+	}
+	var index result.Index
+	if err := json.Unmarshal(after["results/index.json"], &index); err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 6 || len(index.Cases) != len(all)-1 || slices.ContainsFunc(index.Cases, func(c result.IndexCase) bool { return c.ID == all[at].ID }) {
+		t.Errorf("%d files, %d of %d cases in the index", len(before), len(index.Cases), len(all))
 	}
 }

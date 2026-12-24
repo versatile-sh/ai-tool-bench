@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/versatile-sh/ai-tool-bench/internal/choice"
 	"github.com/versatile-sh/ai-tool-bench/internal/engine"
 	"github.com/versatile-sh/ai-tool-bench/internal/manifest"
 	"github.com/versatile-sh/ai-tool-bench/internal/part"
@@ -70,9 +71,22 @@ func measure(ctx context.Context, root string, write bool, ids []string, own par
 }
 
 func choose(root string, ids []string) (all, chosen []manifest.Case, err error) {
-	all, err = cases(root)
-	if err != nil || len(ids) == 0 {
-		return all, all, err
+	if all, err = cases(root); err != nil {
+		return nil, nil, err
+	}
+	return pick(all, ids)
+}
+
+func pick(declared []manifest.Case, ids []string) (all, chosen []manifest.Case, err error) {
+	for _, c := range declared {
+		if !c.Draft {
+			all = append(all, c)
+		} else if slices.Contains(ids, c.ID) {
+			return nil, nil, fmt.Errorf("%s is a draft without a result; take draft = true out of its case.toml before its first run", c.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return all, all, nil
 	}
 	for _, id := range ids {
 		at := slices.IndexFunc(all, func(c manifest.Case) bool { return c.ID == id })
@@ -215,13 +229,23 @@ func place(id, name string) string {
 }
 
 func (p published) summarize(root string, results []result.Result) error {
+	results = slices.DeleteFunc(slices.Clone(results), func(r result.Result) bool { return r.Apart != "" })
 	index := report.Index(results)
 	raw, err := result.JSON(index)
 	if err != nil {
 		return err
 	}
 	p["results/index.json"] = raw
-	p["docs/results.svg"] = []byte(report.Chart(results))
+	best, err := choice.Make(results)
+	if err != nil {
+		return err
+	}
+	if raw, err = result.JSON(best); err != nil {
+		return err
+	}
+	p["results/best.json"] = raw
+	p["docs/results.svg"] = []byte(report.MainChart(index))
+	p["docs/results-all.svg"] = []byte(report.Chart(results))
 	for name, block := range map[string]string{"README.md": report.Summary(index), "docs/METHOD.md": report.Luck(index)} {
 		document, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
