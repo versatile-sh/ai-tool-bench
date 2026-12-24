@@ -1,0 +1,102 @@
+package audit
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func digestOf(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestPublishedText(t *testing.T) {
+	full := strings.Repeat("é", 30_010)
+	cut := strings.Repeat("é", 30_000) + "\n[ai-tool-bench: the published copy stops here; the full text has 30010 characters]\n"
+	for name, test := range map[string]struct {
+		stored                       string
+		characters                   float64
+		cut                          bool
+		checked, different, unchecks int
+	}{
+		"a long text in full":           {full, 30_010, false, 2, 0, 0},
+		"a long text cut with its note": {cut, 30_010, true, 0, 0, 2},
+		"a note with another length":    {cut, 30_011, true, 1, 1, 1},
+		"a cut without the note":        {cut[:60_000], 30_010, false, 2, 2, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			folder := filepath.Join(root, "results", "evidence", "long")
+			if err := os.MkdirAll(folder, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(folder, "one.txt"), []byte(test.stored), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			a := &auditor{root: root, report: newReport("long"), named: map[string]bool{}}
+			entry := node{seen: map[string]bool{}, value: map[string]any{
+				"file": "one.txt", "sha256": digestOf(full), "characters": test.characters,
+			}}
+			text := a.publishedText(entry)
+			if text == nil || text.cut != test.cut {
+				t.Fatalf("got %+v", text)
+			}
+			got := a.report
+			if got.Checked != test.checked || len(got.Differences) != test.different || got.Unchecked != test.unchecks {
+				t.Errorf("checked %d, not checkable %d, differences %q", got.Checked, got.Unchecked, got.Differences)
+			}
+		})
+	}
+}
+
+func TestPublishedTextStaysInItsFolder(t *testing.T) {
+	a := &auditor{root: t.TempDir(), report: newReport("one"), named: map[string]bool{}}
+	entry := node{seen: map[string]bool{}, value: map[string]any{"file": "../../other.txt"}}
+	if a.publishedText(entry) != nil || len(a.report.Differences) != 1 {
+		t.Error("a path outside the evidence folder was read")
+	}
+}
+
+func TestOnlyOneTextOfASideIsMeasured(t *testing.T) {
+	a := &auditor{}
+	texts := []published{{content: "abcd"}, {content: "a"}}
+	if got, reason := a.measureText(metricSpec{Name: "bytes"}, texts[:1]); got != 4 || reason != "" {
+		t.Errorf("one text: got %v (%s), want 4", got, reason)
+	}
+	for _, several := range [][]published{nil, texts, {{content: "a", cut: true}}} {
+		if _, reason := a.measureText(metricSpec{Name: "bytes"}, several); reason == "" {
+			t.Errorf("%d texts were measured", len(several))
+		}
+	}
+}
+
+func TestSessionsOfOneJobAddUp(t *testing.T) {
+	a := &auditor{report: newReport("sessions"), spec: caseFile{Source: sourceSpec{Arm: "side"}}}
+	sessions := []session{
+		{"side": "with", "ok": true, "cost": 3.0}, {"side": "with", "ok": "4/5", "cost": nil}, {"side": "with", "ok": nil, "cost": 5.0},
+		{"side": "without", "ok": false, "cost": 9.0}, {"side": "with", "ok": "6/5"},
+	}
+	arm, metric := armSpec{Name: "with tool", Key: "with"}, metricSpec{Name: "score", Field: "ok"}
+	if got := a.talliesOf(sessions, arm, metric); !slices.Equal(got, []tally{{1, 1}, {4, 5}}) {
+		t.Errorf("counts: got %v", got)
+	}
+	if len(a.report.Differences) != 1 {
+		t.Errorf("6 of 5 was accepted: %q", a.report.Differences)
+	}
+	if got := a.valuesOf(sessions, arm, metricSpec{Field: "cost"}); !slices.Equal(got, []float64{3, 5}) {
+		t.Errorf("values: got %v", got)
+	}
+}
+
+func TestCountLines(t *testing.T) {
+	for text, want := range map[string]int{"": 0, "a": 1, "a\n": 1, "a\nb": 2, "\n\n": 2} {
+		if got := countLines(text); got != want {
+			t.Errorf("%q: got %d, want %d", text, got, want)
+		}
+	}
+}
