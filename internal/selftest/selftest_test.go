@@ -1,8 +1,13 @@
 package selftest
 
 import (
+	"encoding/json"
+	"errors"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -103,6 +108,114 @@ func TestAProgramWithItsOwnModuleIsBrokenThere(t *testing.T) {
 	}
 	if caught, err := check(t.Context(), root, breaks, 1, &out); caught != 2 || err != nil {
 		t.Errorf("got %v and %s", err, out.String())
+	}
+}
+
+func reader(t *testing.T, also string) (root string, files []string) {
+	t.Helper()
+	root, files = demo(t, half), []string{"lib/check.sh", "lib/other.sh", also}
+	const reads = "package demo\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestReads(t *testing.T) {\n\tfor _, name := range []string{\"lib/check.sh\", \"ALSO\"} {\n\t\tif raw, err := os.ReadFile(name); string(raw) != \"right\" {\n\t\t\tt.Fatal(name, string(raw), err)\n\t\t}\n\t}\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "reads_test.go"), []byte(strings.Replace(reads, "ALSO", also, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if err := errors.Join(os.MkdirAll(filepath.Join(root, filepath.Dir(name)), 0o755), os.WriteFile(filepath.Join(root, name), []byte("right"), 0o755)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return root, files
+}
+
+func wrongIn(file string) Break {
+	return Break{What: file, File: file, Old: "right", New: "wrong", Packages: []string{"."}, Run: "Reads"}
+}
+
+func TestAMistakeThatTheCompilerDoesNotReadIsPlantedInACopy(t *testing.T) {
+	root, files := reader(t, ".cache/download")
+	var out strings.Builder
+	if _, err := check(t.Context(), root, []Break{wrongIn("lib/check.sh"), wrongIn("lib/other.sh")}, 2, &out); err != nil || out.String() != "caught  lib/check.sh\nSURVIVED  lib/other.sh\n1 of 2 breaks caught\n" {
+		t.Errorf("got %v and %s", err, out.String())
+	}
+	for _, name := range files {
+		if raw, err := os.ReadFile(filepath.Join(root, name)); string(raw) != "right" {
+			t.Errorf("%s was changed: %v", name, err)
+		}
+	}
+	if left, err := filepath.Glob(filepath.Join(root, cache, "*")); len(left) != 1 || err != nil {
+		t.Errorf("the copies are still there: %v %v", left, err)
+	}
+}
+
+func TestATestThatFailsInACleanCopyProvesNothing(t *testing.T) {
+	root, _ := reader(t, ".git")
+	var out strings.Builder
+	if _, err := check(t.Context(), root, []Break{wrongIn("lib/check.sh")}, 1, &out); err == nil || !strings.Contains(err.Error(), "already fail") {
+		t.Errorf("got %v and %s", err, out.String())
+	}
+}
+
+func readByTheCompiler(t *testing.T, folder string) map[string][]string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "list", "-deps", "-test", "-json=Dir,ImportPath,Deps,GoFiles", "./...")
+	cmd.Dir = folder
+	raw, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	type listed struct {
+		Dir, ImportPath string
+		Deps, GoFiles   []string
+	}
+	files, tests := map[string][]string{}, []listed{}
+	for in := json.NewDecoder(strings.NewReader(string(raw))); ; {
+		var one listed
+		if err := in.Decode(&one); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range one.GoFiles {
+			files[one.ImportPath] = append(files[one.ImportPath], filepath.Join(one.Dir, name))
+		}
+		if strings.HasSuffix(one.ImportPath, ".test") {
+			tests = append(tests, one)
+		}
+	}
+	reads := map[string][]string{}
+	for _, one := range tests {
+		for _, dependency := range one.Deps {
+			reads[one.Dir] = append(reads[one.Dir], files[dependency]...)
+		}
+	}
+	return reads
+}
+
+func TestEveryPublishedBreakReachesItsTests(t *testing.T) {
+	breaks, err := load(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := map[string]map[string][]string{}
+	for _, b := range breaks {
+		if !b.compiled() {
+			if slices.ContainsFunc(strings.Split(b.File, "/"), func(name string) bool { return slices.Contains(notCopied, name) }) {
+				t.Errorf("%s: a copy of the project does not have %s", b.What, b.File)
+			}
+			continue
+		}
+		folder := filepath.Join(root, module(root, b.File))
+		if reads[folder] == nil {
+			reads[folder] = readByTheCompiler(t, folder)
+		}
+		if !slices.ContainsFunc(b.Packages, func(name string) bool {
+			return slices.Contains(reads[folder][filepath.Join(folder, name)], filepath.Join(root, b.File))
+		}) {
+			t.Errorf("%s: the compiler does not read %s for the tests of %v, so they cannot see the mistake", b.What, b.File, b.Packages)
+		}
 	}
 }
 

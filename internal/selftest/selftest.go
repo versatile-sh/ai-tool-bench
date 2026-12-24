@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,8 @@ type Break struct {
 	// Run limits the tests by name, as go test -run does; empty runs all of them.
 	Run string `toml:"run"`
 }
+
+func (b Break) compiled() bool { return filepath.Ext(b.File) == ".go" }
 
 // Run prints one line per break of one part and counts the breaks that the tests noticed.
 // It returns an error when the tests already fail without any break.
@@ -76,13 +79,16 @@ func load(from embed.FS) ([]Break, error) {
 	return all, nil
 }
 
-type passing struct{ folder, name, run string }
+type passing struct {
+	module, name, run string
+	compiled          bool
+}
 
 func relied(root string, breaks []Break) []passing {
 	runs := map[passing][]string{}
 	for _, b := range breaks {
 		for _, name := range b.Packages {
-			at := passing{folder: module(root, b.File), name: name}
+			at := passing{module: module(root, b.File), name: name, compiled: b.compiled()}
 			runs[at] = append(runs[at], b.Run)
 		}
 	}
@@ -95,7 +101,7 @@ func relied(root string, breaks []Break) []passing {
 		all = append(all, at)
 	}
 	slices.SortFunc(all, func(a, b passing) int {
-		return cmp.Or(strings.Compare(a.folder, b.folder), strings.Compare(a.name, b.name))
+		return cmp.Or(strings.Compare(a.module, b.module), strings.Compare(a.name, b.name))
 	})
 	return all
 }
@@ -105,10 +111,7 @@ func check(ctx context.Context, root string, breaks []Break, jobs int, out io.Wr
 	group.SetLimit(max(1, jobs))
 	for _, first := range relied(root, breaks) {
 		group.Go(func() error {
-			if text, passed := test(inner, first.folder, []string{first.name}, first.run, ""); !passed {
-				return fmt.Errorf("the tests already fail without any break, so nothing can be learned:\n%s", text)
-			}
-			return nil
+			return first.check(inner, root)
 		})
 	}
 	if err := group.Wait(); err != nil {
@@ -148,13 +151,70 @@ func check(ctx context.Context, root string, breaks []Break, jobs int, out io.Wr
 	return caught, nil
 }
 
+func (p passing) check(ctx context.Context, root string) error {
+	if !p.compiled {
+		copied, err := copyWith(root, "", nil)
+		defer func() { _ = os.RemoveAll(copied) }()
+		if err != nil {
+			return err
+		}
+		root = copied
+	}
+	if text, passed := test(ctx, filepath.Join(root, p.module), []string{p.name}, p.run, ""); !passed {
+		return fmt.Errorf("the tests already fail without any break, so nothing can be learned:\n%s", text)
+	}
+	return nil
+}
+
 func module(root, file string) string {
 	for dir := filepath.Dir(file); dir != "."; dir = filepath.Dir(dir) {
 		if _, err := os.Stat(filepath.Join(root, dir, "go.mod")); err == nil {
-			return filepath.Join(root, dir)
+			return dir
 		}
 	}
-	return root
+	return "."
+}
+
+const cache = ".cache"
+
+var notCopied = []string{cache, ".git", "node_modules"}
+
+func copyWith(root, file string, text []byte) (folder string, err error) {
+	project, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = project.Close() }()
+	if err := project.MkdirAll(cache, 0o755); err != nil {
+		return "", err
+	}
+	folder, err = os.MkdirTemp(filepath.Join(root, cache), "broken-")
+	if err != nil {
+		return "", err
+	}
+	into := filepath.Join(cache, filepath.Base(folder))
+	err = fs.WalkDir(project.FS(), ".", func(name string, d fs.DirEntry, err error) error {
+		to := filepath.Join(into, name)
+		switch {
+		case err != nil || name == ".":
+			return err
+		case slices.Contains(notCopied, d.Name()):
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		case d.IsDir():
+			return project.Mkdir(to, 0o755)
+		case name != file:
+			return project.Link(name, to)
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		return errors.Join(project.WriteFile(to, text, 0o600), project.Chmod(to, info.Mode().Perm()))
+	})
+	return folder, errors.Join(err, project.Symlink(filepath.Join(root, cache), filepath.Join(into, cache)))
 }
 
 func survives(ctx context.Context, root string, b Break) error {
@@ -166,13 +226,22 @@ func survives(ctx context.Context, root string, b Break) error {
 	if n := strings.Count(string(text), b.Old); n != 1 {
 		return fmt.Errorf("REFUSED (the text to break appears %d times)", n)
 	}
+	wrong := []byte(strings.Replace(string(text), b.Old, b.New, 1))
+	if !b.compiled() {
+		copied, err := copyWith(root, b.File, wrong)
+		defer func() { _ = os.RemoveAll(copied) }()
+		if err != nil {
+			return err
+		}
+		return judge(test(ctx, filepath.Join(copied, module(root, b.File)), b.Packages, b.Run, ""))
+	}
 	folder, err := os.MkdirTemp("", "aibench-break-")
 	if err != nil {
 		return err
 	}
 	defer func() { _ = os.RemoveAll(folder) }()
 	broken, overlay := filepath.Join(folder, "broken.go"), filepath.Join(folder, "overlay.json")
-	if err := os.WriteFile(broken, []byte(strings.Replace(string(text), b.Old, b.New, 1)), 0o600); err != nil {
+	if err := os.WriteFile(broken, wrong, 0o600); err != nil {
 		return err
 	}
 	replace, err := json.Marshal(map[string]map[string]string{"Replace": {source: broken}})
@@ -182,7 +251,7 @@ func survives(ctx context.Context, root string, b Break) error {
 	if err := os.WriteFile(overlay, replace, 0o600); err != nil {
 		return err
 	}
-	return judge(test(ctx, module(root, b.File), b.Packages, b.Run, overlay))
+	return judge(test(ctx, filepath.Join(root, module(root, b.File)), b.Packages, b.Run, overlay))
 }
 
 func judge(output string, passed bool) error {
