@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   changes:
     name: which files changed
@@ -173,7 +177,7 @@ jobs:
   site:
     name: site (types, lint, format, tests, build, links)
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Take the version of Bun from the image that the site runs in
@@ -185,12 +189,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ steps.bun.outputs.version }}
-      - name: Types, lint, format, tests, build and every link, with the results of this repository
+      - name: Types, lint, format, tests and build, with the results of this repository
         working-directory: docs/site
         run: |
           bun install --frozen-lockfile
           bun run check
-      - name: Every link again in the image that the site runs in
+      - name: Every link of every page, in the image that the site runs in
         working-directory: docs/site
         run: bun run check:image
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -199,9 +203,39 @@ jobs:
       - name: The tests that read every file, because nothing else of the instrument runs when only the site changes
         run: go test ./docs ./internal/repo
 
+  lint:
+    name: linters and README lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.10.0
+      - run: mise run lint
+      - run: mise run lint-readme
+
+  semgrep:
+    name: Semgrep on the changed files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Scan in the image of Semgrep
+        run: |
+          docker run --rm --volume "$PWD:/src" --workdir /src \
+            --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=safe.directory --env GIT_CONFIG_VALUE_0=/src \
+            semgrep/semgrep:1.183.0@sha256:2e45517a85e13a9cca14a2a00df6bb48affd66b8ebfae1b0991cd57578362fb0 \
+            bash lint/semgrep.sh
+
   ci-ok:
     if: always()
-    needs: [changes, build, test, verify, selftest, recount, site]
+    needs: [changes, build, test, verify, selftest, recount, site, lint, semgrep]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -216,6 +250,8 @@ jobs:
           SITE_ONLY: ${{ needs.changes.outputs.site_only }}
           CHANGES: ${{ needs.changes.result }}
           SITE: ${{ needs.site.result }}
+          LINT: ${{ needs.lint.result }}
+          SEMGREP: ${{ needs.semgrep.result }}
           BUILD: ${{ needs.build.result }}
           TESTS: ${{ needs.test.result }}
           VERIFY: ${{ needs.verify.result }}
@@ -225,4 +261,4 @@ jobs:
           skips=false
           if [ "$EVENT" = pull_request ] && [ "$SITE_ONLY" = true ]; then skips=true; fi
           fine() { [ "$1" = success ] || { [ "$1" = skipped ] && [ "$skips" = true ]; }; }
-          [ "$CHANGES" = success ] && [ "$SITE" = success ] && fine "$BUILD" && fine "$TESTS" && fine "$VERIFY" && fine "$SELFTEST" && fine "$RECOUNT"
+          [ "$CHANGES" = success ] && [ "$SITE" = success ] && [ "$LINT" = success ] && [ "$SEMGREP" = success ] && fine "$BUILD" && fine "$TESTS" && fine "$VERIFY" && fine "$SELFTEST" && fine "$RECOUNT"
