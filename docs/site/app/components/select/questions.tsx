@@ -1,5 +1,5 @@
 import type { Words } from '../../../src/data/status.ts'
-import { Fold, Part } from '../../kit/index.tsx'
+import { Fold } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
 import { OWN_TEST_AT } from './words.ts'
 
@@ -47,28 +47,25 @@ export const ASKED: { asks: Words; answer: Words }[] = [
   },
 ]
 
-/** The first questions with their answers, what a new result does, and the way for a tool that is missing. */
+/** The first questions with their answers, one open at a time, and the way for a tool that is missing. */
 export function Questions() {
   const { t, language } = useLanguage()
   return (
-    <Part id="sel-asked" title={t('Short questions', 'Perguntas rápidas')}>
-      <div className="sel-asked">
+    <>
+      <div className="ren-asked">
         {ASKED.map(({ asks, answer }) => (
-          <Fold key={asks.en} title={asks[language]}>
+          <Fold key={asks.en} title={asks[language]} name="ren-asked">
             <p>{answer[language]}</p>
           </Fold>
         ))}
       </div>
-      <p className="sel-after">
+      <p className="ren-note">
         {t(
-          'A new result makes the list again. A tool that wins goes on, a tool that loses its proof goes off.',
-          'Um resultado novo refaz a lista. A ferramenta que ganha liga, a que perde a prova desliga.',
+          'A new result makes the list again. Is your tool missing? ',
+          'Um resultado novo refaz a lista. Falta a sua ferramenta? ',
         )}
-      </p>
-      <p className="sel-after">
-        {t('Is your tool missing? ', 'Falta a sua ferramenta? ')}
         <a href={OWN_TEST_AT}>{t('Test it with the same bench', 'Teste com a mesma bancada')}</a>.
       </p>
-    </Part>
+    </>
   )
 }

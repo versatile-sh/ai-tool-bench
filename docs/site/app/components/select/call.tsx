@@ -15,7 +15,7 @@ function Call({ sentence, children }: { sentence: string; children?: ReactNode }
         <Coded>{sentence}</Coded>
       </p>
       {children && <p className="call-more">{children}</p>}
-      <Button primary to={path(PROGRAM_PAGE)}>
+      <Button primary icon="program" to={path(PROGRAM_PAGE)}>
         {USE[language]}
       </Button>
     </aside>

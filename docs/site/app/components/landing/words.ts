@@ -64,10 +64,12 @@ export function verdictWord(language: LanguageId, answer: Answer): string {
   return isSmall(answer) ? t('Almost no change', 'Quase nada muda') : t('Not proven', 'Não comprovado')
 }
 
-/** The one small line under a headline: the verdict, what is in the way and how far the recording is. */
+/** The small line under a headline: the verdict, the number that is no proof yet and what is in the way. */
 export function noteOf(language: LanguageId, answer: Answer, kept: string): string {
   const { notes } = notesOf(language, answer, kept)
-  const all = answer.early ? [...notes, recordedWords(language, answer.early)] : notes
+  const unproven = !hasVerdict(toneOf(answer).tone) && !isSmall(answer) && !isOpen(answer)
+  const figure = unproven && figureOf(language, answer)
+  const all = [figure, ...notes, answer.early && recordedWords(language, answer.early)].filter(Boolean)
   const word = verdictWord(language, answer)
   return all.length > 0 ? `${word}: ${all.join(', ')}.` : `${word}.`
 }

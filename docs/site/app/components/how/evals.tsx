@@ -105,7 +105,7 @@ function Detail({ entry }: { entry: Opened }) {
       title={entry.name[language]}
       note={displayTool(entry.tool)}
       actions={
-        <Button primary to={path(entry.page)}>
+        <Button primary icon="list-checks" to={path(entry.page)}>
           {t('See the result', 'Ver o resultado')}
         </Button>
       }

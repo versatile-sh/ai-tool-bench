@@ -1,4 +1,4 @@
-import { PROGRAM } from '../../../src/data/program.ts'
+import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
 import { installLine } from '../../../src/data/select.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { int } from '../../../src/format.ts'
@@ -16,16 +16,25 @@ export type Counts = Record<Standing | 'all', number>
 /** The name of our own program for a page, the same in every language. */
 export const NAME: Words = { en: PROGRAM, 'pt-br': PROGRAM }
 
-/** Where the list of what it calls stands on its page. */
-export const LIST = 'today'
+/** The parts of its page, in their order; the first one stands at the address of the page itself. */
+export const PARTS = ['how', 'calls', 'install', 'questions'] as const
 
-/** Where its page says how one installs it. */
-export const INSTALL = 'install'
+export type PartId = (typeof PARTS)[number]
+
+/** Where the card with the parts stands on its page. */
+export const CARD = 'parts'
+
+/** The address of one part of its page. */
+export const partPath = (part: PartId): string =>
+  part === PARTS[0] ? PROGRAM_PAGE : `${PROGRAM_PAGE}/${part}`
+
+/** Older places on its page, which links from elsewhere may still name. */
+export const PLACES_BEFORE: Partial<Record<string, PartId>> = { today: 'calls', install: 'install' }
 
 /** What it is, for somebody who never heard of it. */
 export const WHAT: Words = {
-  en: `Many tools promise to save money with Claude. ${PROGRAM} is one program that calls each of them only where our tests prove that it helps, and leaves everything else alone.`,
-  'pt-br': `Muitas ferramentas prometem economizar com o Claude. O ${PROGRAM} é um programa só, que chama cada uma apenas onde os nossos testes provam que ela ajuda, e não mexe no resto.`,
+  en: `${PROGRAM} sits between Claude Code and your tools. Where our tests prove that a tool saves and the work stays right, Claude reads the shorter text of that tool. Everything else runs as always.`,
+  'pt-br': `O ${PROGRAM} fica entre o Claude Code e as suas ferramentas. Onde os nossos testes provam que uma ferramenta economiza e o trabalho continua certo, o Claude lê o texto mais curto dela. O resto roda como sempre.`,
 }
 
 /** What it does, in one sentence: the same on its page, on the home and for programs. */
@@ -97,12 +106,12 @@ export const REPEAT_AT = `${suite?.repository}#run-it`
 export const STANDINGS: Record<Standing, { tone: Tone; many: Words; one: Words }> = {
   on: { tone: 'good', many: { en: 'on', 'pt-br': 'ligadas' }, one: { en: 'on', 'pt-br': 'ligada' } },
   asks: {
-    tone: 'mid',
+    tone: 'even',
     many: { en: 'wait for your yes', 'pt-br': 'esperam o seu sim' },
     one: { en: 'waits for your yes', 'pt-br': 'espera o seu sim' },
   },
   waits: {
-    tone: 'unknown',
+    tone: 'even',
     many: { en: 'wait for the last proof', 'pt-br': 'esperam a última prova' },
     one: { en: 'waits for the last proof', 'pt-br': 'espera a última prova' },
   },
@@ -166,11 +175,30 @@ export const countsSaid = (language: LanguageId, counts: Counts): string =>
     .map(({ what, waits }) => (waits ? `${what}: ${waits}` : what))
     .join('; ')
 
+/** One count as a short badge. */
+export const BADGES: Record<Said, (count: string) => Words> = {
+  on: (count) => ({ en: `${count} on`, 'pt-br': `${count} ligadas` }),
+  waits: (count) => ({ en: `${count} wait for a last proof`, 'pt-br': `${count} esperam a última prova` }),
+  asks: (count) => ({ en: `${count} ask you first`, 'pt-br': `${count} perguntam antes` }),
+}
+
+/** What it decides about a call, in a badge: for a row and for the picture. */
+export const DECISIONS: Record<Standing, Words> = {
+  on: { en: 'On', 'pt-br': 'Ligada' },
+  asks: { en: 'Asks you first', 'pt-br': 'Pergunta antes' },
+  waits: { en: 'Waits for a proof', 'pt-br': 'Espera a prova' },
+  off: { en: 'Off', 'pt-br': 'Desligada' },
+}
+
+/** The colour of a decision: what is off is red where the work gets worse, and yellow where it only does not help. */
+export function toneFor(standing: Standing, result: Tone): Tone {
+  if (standing === 'on') return 'good'
+  if (standing !== 'off') return 'even'
+  return result === 'good' ? 'even' : result
+}
+
 /** The most that everything without a loss can save, so that nobody expects more. */
 export const mostWords = (language: LanguageId, most: number): string =>
   language === 'en'
     ? `All shorter ways without a loss take at most ${ofPrice(language, most)} off the price of a usual job.`
     : `Todas as formas mais curtas sem perda tiram no máximo ${ofPrice(language, most)} do preço de uma tarefa comum.`
-
-/** What the way to the list says, wherever it stands. */
-export const SEE: Words = { en: 'See what it calls today', 'pt-br': 'Ver o que ele chama hoje' }

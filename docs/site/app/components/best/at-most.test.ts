@@ -29,8 +29,12 @@ const LIMIT: Limit = {
   counted: 'https://example.com/counted',
 }
 
-const drawn = (page: string): string =>
-  renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [page] }, createElement(AtMost, LIMIT)))
+const drawn = (page: string, limit = LIMIT): string =>
+  renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [page] }, createElement(AtMost, limit)))
+
+/** The same as Markdown, with other numbers for usual jobs. */
+const written = (page: string, more: Partial<Limit['usual']>): string =>
+  toMarkdown(`<main>${drawn(page, { ...LIMIT, usual: { ...usual, ...more } })}</main>`, () => [])
 
 /** The reason in both languages when these commands print most of what has no shorter way. */
 const because = (...commands: string[]): string[] => {
@@ -43,10 +47,10 @@ describe('how much a whole job can save at most', () => {
     expect(toMarkdown(`<main>${drawn('/best')}</main>`, () => [])).toContain(
       [
         '2.0% is the most that all shorter ways without a loss, together, can take off the price of a usual job with Claude.',
+        '**Why so little · and what other kinds of jobs can save**',
         'What Claude reads is 40% of that price: up to 22% through `cat` and up to 15% through `sed`. They read files, and we know no shorter way for them that keeps everything.',
         '| Of the price of one job | Claude reads | Saved at most |\n| --- | --- | --- |\n| Usual jobs | 40.4% | 2.0% |\n| Made for one | 40.4% | 8.3% |',
-        'Whoever promises more than that for a whole job has to show it in whole jobs.',
-        '[How we counted](https://example.com/counted)',
+        'Whoever promises more than that for a whole job has to show it in whole jobs. [How we counted](https://example.com/counted)',
       ].join('\n\n'),
     )
     expect(toMarkdown(`<main>${drawn('/pt-br/best')}</main>`, () => [])).toContain(
@@ -56,14 +60,7 @@ describe('how much a whole job can save at most', () => {
 
   test('shows where the price of a usual job goes, only when it was counted', () => {
     const parts = { read: 40.4, written: 25.5, beginning: 23.1, reasoning: 11 }
-    const html = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ['/best'] },
-        createElement(AtMost, { ...LIMIT, usual: { ...usual, parts } }),
-      ),
-    )
-    const said = toMarkdown(`<main>${html}</main>`, () => [])
+    const said = written('/best', { parts })
     expect(said).toContain('Where the price of a usual job goes')
     for (const line of [
       '40.4% Claude reads',
@@ -73,6 +70,43 @@ describe('how much a whole job can save at most', () => {
     ])
       expect(said).toContain(line)
     expect(drawn('/best')).not.toContain('price-bar')
+  })
+
+  describe('when the beginning is the largest part of the price', () => {
+    const parts = { read: 26, written: 17, beginning: 49.3, reasoning: 7.7 }
+    const soonAfter = {
+      most: 2,
+      parts: { read: 39, written: 26, beginning: 23.3, reasoning: 11.7 },
+    }
+
+    test('says first what it is, in words where it is a half', () => {
+      expect(atMost('en', { ...usual, read: 26, parts }).because).toStartWith(
+        'Half of that price is what Claude Code sends before it starts: its rules, its tools and your request. What Claude reads is 26%: up to ',
+      )
+      expect(atMost('pt-br', { ...usual, read: 26, parts }).because).toStartWith(
+        'Metade desse preço é o que o Claude Code manda antes de começar: as regras e as ferramentas dele e o seu pedido. O que o Claude lê é 26%: até ',
+      )
+      expect(atMost('en', { ...usual, parts: { ...parts, beginning: 43 } }).because).toStartWith(
+        '43% of that',
+      )
+      expect(atMost('en', { ...usual, parts: { ...parts, beginning: 25 } }).because).toStartWith(
+        'What Claude',
+      )
+    })
+
+    test('says under its piece of the bar how small it is soon after another session', () => {
+      expect(written('/best', { parts, soonAfter })).toContain(
+        '23.3% within an hour of another session in the same folder',
+      )
+      expect(written('/pt-br/best', { parts, soonAfter })).toContain(
+        '23,3% até uma hora depois de outra sessão na mesma pasta',
+      )
+      expect(written('/best', { parts })).not.toContain('another session')
+      expect(atMost('en', { ...usual, parts, soonAfter }).soon).toBe(
+        'With a subscription, what Claude Code sends before it starts is 23.3% of the price within an hour of another session in the same folder.',
+      )
+      expect(atMost('en', usual).soon).toBe('')
+    })
   })
 
   test('names the commands without a shorter way, and speaks of files only where they read files', () => {

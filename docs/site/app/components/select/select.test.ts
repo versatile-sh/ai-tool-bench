@@ -13,26 +13,25 @@ import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { trial } from '../../../src/machine/trial.ts'
 import { best, choiceRows, type Row } from '../best/data.server.ts'
 import { ToolCall } from './call.tsx'
-import { ofTool, selectOf, type CallRow, type Off, type OfTool, type Select } from './data.server.ts'
-import { Example } from './example.tsx'
+import { Calls } from './calls.tsx'
+import { casesOf } from './cases.ts'
+import { Demo } from './demo.tsx'
+import { ofTool, selectOf, type OfTool, type Select } from './data.server.ts'
 import { Hero } from './hero.tsx'
-import { OneForAll, OurTools } from './home.tsx'
 import { Install } from './install.tsx'
 import { lineOf } from './line.tsx'
-import { CallList } from './list.tsx'
-import { pairOf } from './pair.ts'
+import { PartsCard } from './parts-card.tsx'
 import { ASKED, Questions } from './questions.tsx'
-import { Try } from './try.tsx'
 import {
+  CARD,
   countsSaid,
-  DOES,
-  INSTALL,
   NOT_PUBLIC,
-  OWN_TEST,
   OWN_TEST_AT,
+  PARTS,
+  partPath,
   REPEAT_AT,
   saidOf,
-  SEE,
+  toneFor,
   WHAT,
   type Counts,
   type Said,
@@ -210,25 +209,43 @@ describe('the picture', () => {
     expect(examples.map(({ id }) => id)).toEqual(found.examples.map(({ id }) => id))
   })
 
-  test('shows one command, the ways that it has, and where it goes', () => {
-    const text = read(PROGRAM_PAGE, createElement(Try, found))
-    expect(text).toContain('A command comes in `cat file.js`')
-    expect(text).toContain('Proven · The winner does it · esbuild')
-    expect(text).not.toContain('A command comes in `wc -l`')
-
-    const today = { ...found, examples: found.examples.slice(1) }
-    const waiting = read(`/pt-br${PROGRAM_PAGE}`, createElement(Try, today))
-    expect(waiting).toContain('Um comando chega `wc -l`')
-    expect(waiting).toContain('rtk · 36% menos para ler (9 de 11 perguntas) espera a última prova')
-    expect(waiting).toContain('Com prova · A que ganhou faz · nenhuma ainda para este comando')
+  test('takes commands that a tool was tried on, then what a person pastes, each once', () => {
+    const cases = casesOf(texts())
+    expect(cases.map(({ id, pasted, row }) => [pasted, id, row.standing, row.to.en])).toEqual([
+      [false, 'read a JavaScript file', 'on', 'esbuild'],
+      [false, 'count lines', 'waits', 'rtk'],
+      [false, 'search in files', 'off', 'rtk'],
+      [false, 'read a JSON file', 'waits', 'jq'],
+      [true, 'pasted JSON', 'on', 'jq'],
+      [true, 'pasted web page', 'asks', 'html-to-markdown'],
+    ])
   })
 
-  test('stands still in the page as it is sent, and holds every command for the one who picks', () => {
-    const html = drawn(PROGRAM_PAGE, createElement(Try, found))
-    expect(html).not.toContain('sel-clock')
+  test('says for each choice who gets it, what is left, what is lost and what is decided', () => {
+    const text = read(PROGRAM_PAGE, createElement(Demo, texts()))
+    expect(text).toMatch(/You paste \**Web page/)
+    for (const words of ['Claude reads its short text', 'only after your yes', 'stays out', '4 of 48 titles'])
+      expect(text).toContain(words)
+    expect(text).toContain('58%')
+  })
+
+  test('joins the leaves only where a tool is on, works without a script, and needs a result', () => {
+    const html = drawn(PROGRAM_PAGE, createElement(Demo, texts()))
     expect(html.match(/type="radio"/g)).toHaveLength(6)
-    expect(html.match(/class="sel-flow"/g)).toHaveLength(6)
-    expect(html.match(/data-shown/g)).toHaveLength(1)
+    expect(html.match(/checked=""/g)).toHaveLength(1)
+    expect(html.match(/class="ren-case"/g)).toHaveLength(6)
+    expect(html.match(/data-joined/g)).toHaveLength(
+      casesOf(texts()).filter(({ row }) => row.standing === 'on').length,
+    )
+    expect(drawn(PROGRAM_PAGE, createElement(Demo, { examples: [], pasted: [] }))).toBe('')
+  })
+
+  test('has one colour for a decision: red only where the work gets worse', () => {
+    expect(toneFor('on', 'good')).toBe('good')
+    expect(toneFor('asks', 'good')).toBe('even')
+    expect(toneFor('off', 'bad')).toBe('bad')
+    expect(toneFor('off', 'good')).toBe('even')
+    expect(toneFor('off', 'none')).toBe('none')
   })
 })
 
@@ -258,41 +275,6 @@ describe('the counts of today', () => {
   })
 })
 
-describe('what the home leads to', () => {
-  const counts: Counts = { all: 32, on: 0, asks: 2, waits: 9, off: 21 }
-  const ours = { counts, near: 0.8, tools: ['rtk', 'toon'] }
-  const homes = [
-    ['/', 'en', PROGRAM_PAGE],
-    ['/pt-br', 'pt-br', `/pt-br${PROGRAM_PAGE}`],
-  ] as const
-
-  test.each(homes)('is on %s the program first, with the tools, the counts and its page', (page, ...rest) => {
-    const [language, link] = rest
-    const text = read(page, createElement(OurTools, { ours }))
-    expect(text).toContain('- rtk\n- TOON')
-    for (const line of countsSaid(language, counts).split('; ')) expect(text).toContain(`- ${line}`)
-    expect(text).toContain(`[${SEE[language]}](${link}.md)`)
-    expect(text.indexOf(DOES[language])).toBeLessThan(text.indexOf(OWN_TEST.name[language]))
-  })
-
-  test.each(homes)(
-    'is on %s the bench beside it, for a tool of one own and to repeat ours',
-    (page, language) => {
-      const html = drawn(page, createElement(OurTools, { ours }))
-      for (const words of Object.values(OWN_TEST)) expect(html).toContain(words[language])
-      expect(html).toContain(`href="${OWN_TEST_AT}"`)
-      expect(html).toContain(`href="${REPEAT_AT}"`)
-      expect(html.match(/k-primary/g)).toHaveLength(1)
-    },
-  )
-
-  test('is the bench alone before the benchmark has chosen', () => {
-    const text = read('/', createElement(OurTools, {}))
-    expect(text).toContain(OWN_TEST.name.en)
-    expect(text).not.toContain(DOES.en)
-  })
-})
-
 describe('the way from one to the other', () => {
   test('stands at the foot of both pages, in both languages', () => {
     expect(read(PROGRAM_PAGE, createElement(Questions))).toContain(
@@ -309,23 +291,24 @@ describe('the way from one to the other', () => {
 })
 
 describe('the list', () => {
-  test('gives every call with its number and its test, in the order of the counts', () => {
-    const text = read(PROGRAM_PAGE, createElement(CallList, found))
-    expect(text.match(/^### .+$/gm)).toEqual([
-      '### 1 on',
-      '### 4 wait for the last proof',
-      '### 1 waits for your yes',
-      '### 6 off',
-    ])
-    expect(text).toMatch(/`wc -l` \S*rtk[^]*?36% less to read/)
-    expect(text).toMatch(/`wc -l` \S*`wc -l < file`[^]*?28% less to read/)
+  test('gives every call with its number, its test and its decision, what is on first', () => {
+    const text = read(PROGRAM_PAGE, createElement(Calls, found))
+    expect(text).toMatch(/`wc -l` [^]*?rtk[^]*?36% less to read[^]*?Waits for a proof/)
+    expect(text.indexOf('`cat file.js`')).toBeLessThan(text.indexOf('`wc -l`'))
     expect(text).toContain('](/ai/esbuild/tests/esbuild-minify.md)')
     expect(text).toContain('All shorter ways without a loss take at most 2.0% off the price of a usual job.')
     for (const { call } of CALLS) expect(text).not.toContain(call)
   })
+
+  test('shows eight at once and the others behind one click, and counts each decision', () => {
+    const html = drawn(PROGRAM_PAGE, createElement(Calls, found))
+    expect(html.match(/class="ren-call"/g)).toHaveLength(CALLS.length)
+    expect(html).toContain(`Show ${CALLS.length - 8} more`)
+    expect(html).toMatch(/Waits <small>4<\/small>/)
+  })
 })
 
-const texts = (): Select => {
+function texts(): Select {
   const table = best()
   if (!table) throw new Error('no table')
   return { ...selectOf(CALLS, rows, table.pasted), questions: 11 }
@@ -343,15 +326,10 @@ describe('a text that a person pastes', () => {
     ])
   })
 
-  test('stands above the commands, with where each text stands today', () => {
-    const text = read(PROGRAM_PAGE, createElement(CallList, texts()))
-    expect(text.indexOf('## Text that you paste')).toBeGreaterThanOrEqual(0)
-    expect(text.indexOf('## Text that you paste')).toBeGreaterThan(text.indexOf('## What it calls today'))
-    expect(text.indexOf('## Text that you paste')).toBeLessThan(text.indexOf('## Commands'))
-    for (const words of ['JSON data', 'Web page', 'waits for your yes']) expect(text).toContain(words)
-    expect(read(`/pt-br${PROGRAM_PAGE}`, createElement(CallList, texts()))).toContain(
-      '## Texto que você cola',
-    )
+  test('stands in the same list as the commands', () => {
+    const text = read(PROGRAM_PAGE, createElement(Calls, texts()))
+    for (const words of ['JSON data pasted', 'Web page pasted', 'Asks you first', 'something gets lost'])
+      expect(text.replaceAll('**', '')).toContain(words)
   })
 
   test('is said in the line of its tool, after what the commands do', () => {
@@ -366,15 +344,37 @@ describe('a text that a person pastes', () => {
   })
 })
 
+/** The part of the card that is open. */
+const opened = (html: string): string | undefined =>
+  /data-open="true" aria-labelledby="parts-(\w+)"/.exec(html)?.[1]
+
+const card = (part?: (typeof PARTS)[number]): ReactElement =>
+  createElement(PartsCard, { ...texts(), repository: '', part })
+
 describe('the page for somebody who never heard of it', () => {
-  test('starts with what it is, one button to the install part and three steps', () => {
+  test('starts with what it is, the counts and one button to the install part', () => {
     for (const [prefix, language] of BOTH) {
-      const html = drawn(`${prefix}${PROGRAM_PAGE}`, createElement(Hero, { repository: '' }))
+      const html = drawn(`${prefix}${PROGRAM_PAGE}`, createElement(Hero, { ...texts(), repository: '' }))
       expect(html).toContain(WHAT[language])
       expect(html.match(/k-primary/g) ?? []).toHaveLength(1)
-      expect(html).toContain(`href="#${INSTALL}"`)
-      expect(html.match(/<li>/g)).toHaveLength(3)
+      expect(html).toContain(`href="${prefix}${partPath('install')}#${CARD}"`)
     }
+  })
+
+  test('opens the part that its address names, and an old place on the page too', () => {
+    expect(opened(drawn(PROGRAM_PAGE, card()))).toBe('how')
+    for (const part of PARTS.slice(1)) {
+      const html = drawn(partPath(part), card(part))
+      expect(opened(html)).toBe(part)
+      expect(html).toContain(`aria-current="page" href="${partPath(part)}"`)
+    }
+  })
+
+  test('has every part in the page, whichever is open, so that programs read all of it', () => {
+    const text = read(PROGRAM_PAGE, card())
+    for (const words of ['Claude runs a command', 'rtk', NOT_PUBLIC.en, ASKED[0]?.asks.en ?? ''])
+      expect(text).toContain(words)
+    expect(text.match(/^## .+$/gm)).toHaveLength(PARTS.length)
   })
 
   test('answers what people ask first, in both languages', () => {
@@ -385,60 +385,6 @@ describe('the page for somebody who never heard of it', () => {
         expect(text).toContain(answer[language])
       }
     }
-  })
-})
-
-const rowFor = (id: string, tool: string | undefined, change: number, reason = 'proven'): CallRow => ({
-  id,
-  typed: same(id),
-  to: same(tool ?? `${id} -c`),
-  tool,
-  standing: reason === 'proven' ? 'on' : 'off',
-  reason,
-  no: same('no'),
-  brief: { number: same(`${-change}%`), of: same('less to read') },
-  why: same('why'),
-  tinted: [],
-  passed: 0,
-  change,
-})
-const offFor = (reason: string, calls: CallRow[]): Off => ({
-  reason,
-  no: same('no'),
-  who: same(''),
-  rows: calls,
-})
-
-describe('the example', () => {
-  test('takes a command that a tool gets, and one of the same tool that loses something', () => {
-    const { handed, alone } = pairOf({
-      on: [rowFor('typed-shorter', undefined, -30), rowFor('count', 'one', -20)],
-      off: [
-        offFor('no-saving', [rowFor('even', 'one', -1, 'no-saving')]),
-        offFor('no-quality', [
-          rowFor('other', 'two', -60, 'no-quality'),
-          rowFor('search', 'one', -40, 'no-quality'),
-        ]),
-      ],
-    })
-    expect(handed?.id).toBe('count')
-    expect(alone?.id).toBe('search')
-  })
-
-  test('shows what is left of the text with it and without it, and leaves the other command whole', () => {
-    const text = read(
-      PROGRAM_PAGE,
-      createElement(Example, {
-        on: [rowFor('count', 'one', -20)],
-        off: [offFor('no-quality', [rowFor('search', 'one', -40, 'no-quality')])],
-      }),
-    )
-    expect(text.match(/\d+%/g)?.slice(0, 5)).toEqual(['20%', '100%', '80%', '100%', '100%'])
-    expect(text).toContain('one stays out.')
-  })
-
-  test('is no part of the page while no command has a result', () => {
-    expect(drawn(PROGRAM_PAGE, createElement(Example, { on: [], off: [] }))).toBe('')
   })
 })
 
@@ -591,56 +537,5 @@ describe('the line about one tool', () => {
   test('stands under the call to our program, with its commands as code', () => {
     const line = createElement(ToolCall, { of: of('rtk', { on: ['wc -l'] }), whole: true })
     expect(drawn('/ai/rtk', line)).toContain('calls rtk for <code>wc -l</code> today.')
-  })
-})
-
-/** As many calls of each kind as a state needs, all with one of the results above. */
-const callsOf = ({ on, asks, waits }: Record<Said, number>): Call[] =>
-  (
-    [
-      [on, 'esbuild', 'esbuild-minify', 'minify'],
-      [asks, 'html-to-markdown', 'html-to-markdown', 'html2markdown'],
-      [waits, 'jq', 'toon-json', 'jq-compact'],
-      [1, 'rtk', 'rtk-grep', 'rtk'],
-    ] as const
-  ).flatMap(([many, tool, id, side]) =>
-    Array.from({ length: many }, (_, index): Call => {
-      const call = `${tool}.${index}`
-      return { call, tool, typed: `${tool} ${index}`, test: id, side }
-    }),
-  )
-
-describe('every state that the results can bring', () => {
-  test.each<[Record<Said, number>, en: string[], pt: string[]]>([
-    [{ on: 0, asks: 0, waits: 0 }, ['0 on today'], ['0 ligadas hoje']],
-    [
-      { on: 0, asks: 0, waits: 1 },
-      ['1 shorter, nothing lost: waits for the last proof', '0 on today'],
-      ['1 mais curta, nada se perde: espera a última prova', '0 ligadas hoje'],
-    ],
-    [{ on: 1, asks: 0, waits: 0 }, ['1 on today'], ['1 ligada hoje']],
-    [
-      { on: 5, asks: 2, waits: 0 },
-      ['5 on today', '2 cheaper: wait for your yes'],
-      ['5 ligadas hoje', '2 mais baratas: esperam o seu sim'],
-    ],
-    [{ on: 12, asks: 0, waits: 0 }, ['12 on today'], ['12 ligadas hoje']],
-  ])('is said the same on the home and on the page: %o', (state, en, pt) => {
-    const drawnFrom = { ...selectOf(callsOf(state), rows), questions: 11, near: undefined, most: 2 }
-    for (const [prefix, lines] of [
-      ['', en],
-      ['/pt-br', pt],
-    ] as const) {
-      const home = read(`${prefix}/`, createElement(OneForAll, drawnFrom))
-      const list = read(`${prefix}${PROGRAM_PAGE}`, createElement(CallList, drawnFrom))
-      const said = lines.map((line) => `- ${line}`).join('\n')
-      expect(home).toContain(said)
-      expect(list).toContain(said)
-      const open = state.asks + state.waits > 0
-      for (const text of [home, list]) expect(/wait|espera/.test(text)).toBe(open)
-      expect(/Every question got a yes|Toda pergunta teve sim/.test(list)).toBe(state.on > 0)
-      expect(/No call has passed|Nenhuma chamada passou/.test(list)).toBe(state.on === 0)
-      expect(list).toMatch(/take at most 2\.0% off|tiram no máximo 2,0% do/)
-    }
   })
 })

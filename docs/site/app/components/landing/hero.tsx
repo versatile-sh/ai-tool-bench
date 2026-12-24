@@ -1,9 +1,10 @@
 import { Link } from 'react-router'
-import { Bold, Marked, Underlined } from '../../kit/marks.tsx'
+import { Button } from '../../kit/index.tsx'
+import { Bold, Marked, Named, Underlined } from '../../kit/marks.tsx'
 import { toolName } from '../../kit/tools.tsx'
 import { Versatile } from '../../kit/versatile.tsx'
 import { useLanguage } from '../use-language.ts'
-import { PROGRAM_PAGE } from '../../../src/data/program.ts'
+import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
 import { Board } from './board.tsx'
 import type { Tool } from './data.server.ts'
 import { USE } from './program-words.ts'
@@ -53,7 +54,7 @@ export function Hero({
           return (
             <span key={tool} aria-hidden="true" data-on={picked === tool || undefined}>
               {first}
-              <Marked>{name}</Marked>
+              <Named>{name}</Named>
               {rest}
               <b className="k-words" data-tone={tone}>
                 {figure}
@@ -64,7 +65,7 @@ export function Hero({
         })}
         {waiting.map((tool) => (
           <span key={tool} aria-hidden="true" data-on={picked === tool || undefined}>
-            <Marked>{toolName(tool)}</Marked> {t('is still in test', 'ainda está em teste')}.
+            <Named>{toolName(tool)}</Named> {t('is still in test', 'ainda está em teste')}.
           </span>
         ))}
       </h1>
@@ -91,13 +92,21 @@ export function Hero({
         ))}
       </div>
       <div className="lp-call">
-        <Link className="lp-door lp-primary" to={path(PROGRAM_PAGE)} viewTransition>
-          {USE[language]}
-        </Link>
+        <p className="lp-doors">
+          <Button primary icon="program" to={path(PROGRAM_PAGE)}>
+            {USE[language]}
+          </Button>
+          <Button icon="flask" href={repository}>
+            {t('Test your own tool', 'Teste sua ferramenta')}
+          </Button>
+        </p>
         <small>
-          {t('one program, only the tools that win', 'um programa, só as ferramentas que ganham')}
+          <b>{PROGRAM}</b>{' '}
+          {t(
+            'is our program: it calls each tool only where it wins.',
+            'é o nosso programa: ele chama cada ferramenta só onde ela ganha.',
+          )}
         </small>
-        <a href={repository}>{t('Test your own tool', 'Teste sua ferramenta')}</a>
       </div>
       <Board tools={tools} waiting={waiting} pick={pick} />
     </section>

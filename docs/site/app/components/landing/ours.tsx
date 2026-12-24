@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Button } from '../../kit/index.tsx'
 import { Dot, styleOf } from '../../kit/figures.tsx'
 import { Phosphor } from '../../kit/phosphor.tsx'
 import type { Tone } from '../../../src/data/tone.ts'
@@ -153,9 +153,9 @@ export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: Land
         ))}
       </ul>
       <p className="lp-doors">
-        <Link className="lp-door lp-primary" to={path(PROGRAM_PAGE)} viewTransition>
+        <Button primary icon="program" to={path(PROGRAM_PAGE)}>
           {USE[language]}
-        </Link>
+        </Button>
       </p>
     </section>
   )

@@ -22,12 +22,14 @@ import type { Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { caseOf, dataVersion } from '../../../src/data/store.server.ts'
 import { TASKS } from '../../../src/i18n/asked.ts'
+import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { suiteById, suites, type Suite } from '../../../src/suites.ts'
 import { SIMPLER } from '../results/kinds.ts'
 import { waiting } from '../results/list.server.ts'
 import { answerOfSide, briefScoreOf } from '../score/data.server.ts'
-import { COLOURS, isOpen, share, toneOf } from '../score/words.ts'
+import { toneOf, type Toned } from '../../../src/data/tone.ts'
+import { isOpen, share } from '../score/words.ts'
 import {
   besides,
   COST_WORDS,
@@ -92,13 +94,22 @@ const tells = ({ reason }: Choice, answer: Answer | undefined): boolean =>
   reason === 'first-part' ? answer !== undefined && !isOpen(answer) : reason !== 'too-few'
 
 /** A few words that stand out in a sentence: a proven change or what got worse, or without a tone what one types. */
-export type Tinted = { tone?: 'good' | 'bad' | 'mid'; text: Words }
+export type Tinted = { tone?: 'good' | 'bad' | 'even'; text: Words }
 
-/** The colour that the page of the test gives the change; a saving that the table doubts has none. */
-function tintOf({ reason }: Choice, answer: Answer | undefined): Tinted['tone'] {
-  const tone = answer && toneOf(answer)
-  return tone === 'worse' || (tone && !DOUBTS.has(reason)) ? COLOURS[tone] : undefined
+/**
+ * The colour of a choice, by the one rule. A gain that is not on yet has a catch: the loss that somebody has to accept,
+ * the simpler way, or the proof that is missing. A saving that the table doubts is no gain.
+ */
+function tonedOf({ on, reason, named }: Choice, answer: Answer | undefined): Toned {
+  if (named) return { tone: 'good', catch: true }
+  const toned = toneOf(answer)
+  if (toned.tone !== 'good') return toned
+  return DOUBTS.has(reason) ? { tone: 'even', catch: false } : { tone: 'good', catch: toned.catch || !on }
 }
+
+/** The colour of the number inside a sentence: a gain has none where the work got worse. */
+const tintOf = ({ tone }: Toned, change: number): Tinted['tone'] =>
+  tone === 'good' || (tone === 'bad' && change > 0) ? tone : undefined
 
 /** One choice with its names, its numbers and the sentence about it. */
 export type Row = {
@@ -121,6 +132,10 @@ export type Row = {
   /** The change in the sentence: of all examples, or the typical one without a page; none while it is too early to tell. */
   change?: number
   facts?: { kept: number; of: number }
+  /** What is gone from the text, in a few words; nothing where nobody counted it. */
+  lost?: Words
+  /** The colour of what came out; none while it is too early to tell. */
+  toned: Toned
   word: Words
   why: Words
   tinted: Tinted[]
@@ -144,6 +159,19 @@ const wayOf = (plain: string): Words => PLAIN_WORDS[plain] ?? same(plain)
 function wayAt({ plain }: Choices, test: string, side: string): Words | undefined {
   const found = plain.find((one) => one.test === test && one.side === side)?.plain
   return found === undefined ? undefined : wayOf(found)
+}
+
+const NOTHING: Words = { en: 'nothing', 'pt-br': 'nada' }
+
+/** What the text of a choice leaves out; a way that is on lost nothing in whole jobs either. */
+function goneOf({ on, named }: Choice, facts: Told['facts']): Words | undefined {
+  if (named) return both((language) => lostParts(language, named.parts))
+  if (!facts) return on ? NOTHING : undefined
+  if (facts.lost === 0) return NOTHING
+  return {
+    en: `${int('en', facts.lost)} of ${int('en', facts.of)} ${facts.kept.en}`,
+    'pt-br': `${int('pt-br', facts.lost)} de ${int('pt-br', facts.of)} ${facts.kept['pt-br']}`,
+  }
 }
 
 function rowOf(table: Choices, choice: Choice): Row {
@@ -189,18 +217,19 @@ function rowOf(table: Choices, choice: Choice): Row {
     both((language) => tell(language, told, (en, pt) => (language === 'en' ? en : pt)))
   const side = label(choice.side)
   const why = choice.on ? say(PROVEN) : question ? say(question.why) : same(choice.why)
-  const tone = change === undefined ? undefined : tintOf(choice, answer)
+  const toned: Toned = change === undefined ? { tone: 'none', catch: false } : tonedOf(choice, answer)
+  const tone = change === undefined ? undefined : tintOf(toned, change)
   const hurts = say(HURTS[choice.reason] ?? (() => ''))
   const typed: Tinted[] = beats ? [{ text: beats }] : []
   const { named } = choice
   const tinted: (Tinted | undefined)[] = named
     ? [
         { tone: 'good', text: both((language) => share(language, named.change)) },
-        { tone: 'mid', text: both((language) => lostParts(language, named.parts)) },
+        { tone: 'even', text: both((language) => lostParts(language, named.parts)) },
       ]
     : [
         tone && { tone, text: both((language) => share(language, change ?? 0)) },
-        hurts.en ? { tone: 'bad', text: hurts } : undefined,
+        hurts.en ? { tone: toned.tone === 'good' ? 'even' : 'bad', text: hurts } : undefined,
       ]
   return {
     choice,
@@ -215,6 +244,8 @@ function rowOf(table: Choices, choice: Choice): Row {
     total,
     change,
     facts,
+    lost: goneOf(choice, told.facts),
+    toned,
     word: choice.on ? PROVEN_WORD : (question?.no ?? same(choice.reason)),
     why: both((language) => [why[language]].concat(besides(language, except, notCounted)).join(' ')),
     tinted: tinted.flatMap((words) => words ?? []).concat(typed),
@@ -257,9 +288,12 @@ export type Limit = { usual: Ceiling; rows: (Ceiling & { name: Words })[]; count
 const COUNTED = 'docs/FUNCTIONS.md'
 const COUNTED_AT = '#what-a-whole-job-can-save-at-most'
 
+/** What Claude reads is counted by its requests and by its commands; everything says the number of the bar. */
+const asInTheBar = (one: Ceiling): Ceiling => ({ ...one, read: one.parts?.read ?? one.read })
+
 /** Nothing before usual jobs were counted: a limit of special jobs alone would promise too much. */
 function limit(): Limit | undefined {
-  const all = ceilings()
+  const all = ceilings().map(asInTheBar)
   const usual = all.find((one) => one.usual && one.without.length > 0)
   const [suite] = suites
   if (!usual || !suite) return undefined
@@ -286,8 +320,8 @@ export type Today = {
   /** `metric` is what the change is of: the price of whole jobs, or only what there is to read. */
   proven: { name: string; href?: string; job: Words; change: number; metric: string }[]
   offers: { id: string; kind: Words; ways: Offer[] }[]
-  /** The shorter ways without a loss that need no tool, and how much all of them take off a usual job. */
-  free: { typed: string[]; most?: number }
+  /** The shorter ways without a loss that need no tool; `untried` while Claude did no whole jobs with one of them. */
+  free: { typed: string[]; untried: boolean }
   dearer: { name: string; href: string; change: number }[]
 }
 
@@ -325,13 +359,13 @@ const inOrder = (a: JobRow, b: JobRow): number =>
 function dearerOf(): Today['dearer'] {
   const found = evalList().flatMap((meta) => {
     const answer = briefScoreOf(meta.id, meta.tool)?.answer
-    const more = answer?.main === 'price' && answer.pays === 'no' && answer.proven && answer.change > 0
+    const more = answer?.main === 'price' && answer.change > 0 && toneOf(answer).tone === 'bad'
     return more ? [{ name: nameOf(meta.tool), href: meta.page, change: answer.change }] : []
   })
   return found.filter((one, index) => found.findIndex(({ name }) => name === one.name) === index)
 }
 
-function todayOf(tools: JobRow[], plain: JobRow[], most: number | undefined): Today {
+function todayOf(tools: JobRow[], plain: JobRow[]): Today {
   const all = tools.concat(plain)
   const offers = new Map<string, Today['offers'][number]>()
   for (const { id, rows } of all)
@@ -360,7 +394,10 @@ function todayOf(tools: JobRow[], plain: JobRow[], most: number | undefined): To
       ),
     ),
     offers: [...offers.values()],
-    free: { typed: free.map(({ typed, name }) => typed ?? small(name.en)), most },
+    free: {
+      typed: free.map(({ typed, name }) => typed ?? small(name.en)),
+      untried: free.some(({ rows }) => !rows.some(({ on }) => on)),
+    },
     dearer: dearerOf(),
   }
 }
@@ -380,9 +417,8 @@ function read(): Best | undefined {
     jobsOf(table.choices),
     jobsOf(table.plain, 'plain').filter(({ closest }) => closest),
   ]
-  const counted = limit()
   return {
-    today: todayOf(tools, plain, counted?.usual.most),
+    today: todayOf(tools, plain),
     version: table.version,
     from: table.from,
     questions: table.questions,
@@ -390,7 +426,7 @@ function read(): Best | undefined {
       .slice(0, -1)
       .filter((reason) => reason !== NAMED_LOSS)
       .map((reason) => ({ reason, asks: QUESTIONS[reason]?.asks ?? same(reason) })),
-    limit: counted,
+    limit: limit(),
     plain,
     jobs: tools,
     mixed: table.choices.filter(({ job }) => !job).map((choice) => rowOf(table, choice)),

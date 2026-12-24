@@ -3,14 +3,17 @@ import { CALLS, type Call } from '../../../src/data/select.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { dataVersion } from '../../../src/data/store.server.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { best, choiceRows, type Row, type Tinted } from '../best/data.server.ts'
+import type { Tone, Toned } from '../../../src/data/tone.ts'
+import { COST } from '../../../src/data/choices.ts'
+import { decidedBy } from '../best/badges.ts'
+import { best, choiceRows, type Row } from '../best/data.server.ts'
 import { jobWords, QUESTIONS, wayWords } from '../best/words.ts'
 import { displayTool } from '../bench.tsx'
 import { share } from '../score/words.ts'
 import { PASTED, type Counts, type Said, type Standing } from './words.ts'
 
 /** The change of a call in a few words: its number, what it is of, and the colour that the table gives it. */
-export type Brief = { number: Words; of: Words; tone?: Tinted['tone'] }
+export type Brief = { number: Words; of: Words; tone?: Tone }
 
 /** One call that our own tool knows, with what the table of the benchmark says about it today. */
 export type CallRow = {
@@ -27,7 +30,11 @@ export type CallRow = {
   no: Words
   brief?: Brief
   why: Words
-  tinted: Tinted[]
+  /** What is gone from the text; nothing where nobody counted it. */
+  lost?: Words
+  /** True when the number is of the price of whole jobs, and not of the text that Claude reads. */
+  priced?: boolean
+  toned: Toned
   test?: { name: Words; href: string }
   job?: string
   /** How many questions got a yes before the first no, and the change; both for the order. */
@@ -115,12 +122,11 @@ function standingOf(row: Row | undefined): Standing {
   return row.choice.reason === LAST_PROOF ? 'waits' : 'off'
 }
 
-function briefOf({ change, choice: { named, metric = '' }, tinted }: Row): Brief | undefined {
+function briefOf({ change, choice: { named, metric = '' }, toned }: Row): Brief | undefined {
   const by = named?.change ?? change
   if (by === undefined || isSlight(by)) return undefined
   const number = both((language) => share(language, by))
-  const tone = tinted.find(({ text }) => text.en === number.en)?.tone
-  return { number, of: named ? CHEAPER_JOBS : wayWords(metric, by), tone }
+  return { number, of: named ? CHEAPER_JOBS : wayWords(metric, by), tone: toned.tone }
 }
 
 /** One of several texts of a tool for the start of a session is named by its own name; the only one needs none. */
@@ -139,7 +145,9 @@ function judgedBy(row: Row | undefined, unsaid: Words) {
     no: row ? (QUESTIONS[reason]?.no ?? row.word) : UNTESTED.no,
     brief: row && briefOf(row),
     why: row?.why ?? unsaid,
-    tinted: row?.tinted ?? [],
+    lost: row?.lost,
+    priced: row && decidedBy(row).metric === COST,
+    toned: row?.toned ?? { tone: 'none', catch: false },
     test: row?.test && { name: row.test.name, href: row.test.href },
     job: row?.choice.job,
     passed: row?.passed ?? 0,

@@ -3,6 +3,7 @@ import { languages, pathIn } from '../../src/languages.ts'
 import { suites } from '../../src/suites.ts'
 import { switchTheme } from '../../src/theme.ts'
 import { Phosphor } from '../kit/phosphor.tsx'
+import { ProgramMark } from '../kit/program-mark.tsx'
 import { Word } from './logo.tsx'
 import { useLanguage } from './use-language.ts'
 
@@ -63,6 +64,7 @@ function Way({ to, label, short, own }: Entry) {
   const { path } = useLanguage()
   return (
     <NavLink className={own ? 'hd-control own-link' : 'nav-link'} to={path(to)} viewTransition>
+      {own && <ProgramMark />}
       {short ? (
         <>
           <span className="nav-long">{label}</span>

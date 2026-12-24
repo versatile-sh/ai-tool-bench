@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
+import { TONE_MEANINGS, TONES } from '../../../src/data/tone.ts'
 import { int, percent } from '../../../src/format.ts'
 import { Cells, Panel, State } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
@@ -118,6 +119,27 @@ function Groups({ sizes }: { sizes: number[] }) {
   )
 }
 
+/** What each colour of a result says, by the rule that gives it. */
+function Colours() {
+  const { t, language } = useLanguage()
+  return (
+    <Panel as="h2" title={t('What the colours say', 'O que as cores dizem')}>
+      <ul className="how-colours">
+        {([...TONES.slice(0, 1), 'catch', ...TONES.slice(1)] as const).map((tone) => {
+          const [name = '', ...rest] = TONE_MEANINGS[tone][language].split(': ')
+          const [first = '', ...more] = rest.join(': ')
+          return (
+            <li key={tone}>
+              <State is={tone === 'catch' ? 'even' : tone}>{name}</State>{' '}
+              <span>{first.toUpperCase() + more.join('')}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </Panel>
+  )
+}
+
 /** How a difference becomes a verdict: three real ranges on one ruler, and the four steps as drawings. */
 export function Numbers({ data }: { data: NumbersData }) {
   const { t, language, path } = useLanguage()
@@ -162,6 +184,7 @@ export function Numbers({ data }: { data: NumbersData }) {
           </div>
         </Panel>
       )}
+      <Colours />
       <Panel
         foot={
           <>

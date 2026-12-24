@@ -1,70 +1,69 @@
 import { Link } from 'react-router'
 import { PROGRAM, PROGRAM_PAGE } from '../../src/data/program.ts'
 import { suites } from '../../src/suites.ts'
-import { A, LETTERS, VERSATILE } from '../../src/word.ts'
+import { AROUND, VERSATILE } from '../../src/word.ts'
 import { Phosphor } from '../kit/phosphor.tsx'
 import { vars } from '../kit/vars.ts'
 import { useLanguage } from './use-language.ts'
 
 const [first] = suites
 
-/** Draws the name once, when it comes into view; with reduced motion it simply stands there. */
+/** Draws the name once, when it comes into view, and then lets go of it, so that its edges stay sharp; with reduced motion it simply stands there. */
 function draw(node: HTMLDivElement | null) {
-  const still = !node || matchMedia('(prefers-reduced-motion: reduce)').matches
-  const observer = still
-    ? undefined
-    : new IntersectionObserver(
-        ([entry]) => {
-          if (!entry?.isIntersecting) return
-          node.dataset.state = 'drawn'
-          observer?.disconnect()
-        },
-        { threshold: 0.35 },
-      )
-  if (node && observer) {
-    node.dataset.state = 'armed'
-    observer.observe(node)
+  if (!node || matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
+  const rest = () => {
+    const moving = node.getAnimations({ subtree: true }).some(({ playState }) => playState !== 'finished')
+    if (!moving) delete node.dataset.state
   }
-  return () => observer?.disconnect()
+  const observer = new IntersectionObserver(
+    ([entry]) => {
+      if (!entry?.isIntersecting) return
+      node.dataset.state = 'drawn'
+      observer.disconnect()
+    },
+    { threshold: 0.35 },
+  )
+  node.dataset.state = 'armed'
+  node.addEventListener('animationend', rest)
+  observer.observe(node)
+  return () => {
+    observer.disconnect()
+    node.removeEventListener('animationend', rest)
+  }
 }
 
-type Part = { name: string; box: string; letters: [number, string][]; before: number }
+type Letter = { shape: string; word: 'around' | 'versatile'; place: string }
 
-/** The three words of the name; each box has the same height and base line, so they stand side by side. */
-const PARTS: Part[] = [
-  { name: 'a', box: '0 0 10.24 15.2', letters: [[0, A]], before: 0 },
-  {
-    name: 'versatile',
-    box: '88 45.67 426 114.46',
-    letters: VERSATILE.map((shape): [number, string] => [0, shape]),
-    before: 1,
-  },
-  { name: 'bench', box: '0 0 52.4 15.2', letters: LETTERS, before: 1 + VERSATILE.length },
+const around = AROUND.map(([x, shape]): Letter => ({ shape, word: 'around', place: `translate(${x} 0)` }))
+
+/** Every letter of the name in its order, all on one base line, with the sizes and gaps of the phrase on the first page. */
+const NAME: Letter[] = [
+  ...around.slice(0, 1),
+  ...VERSATILE.map((shape): Letter => ({
+    shape,
+    word: 'versatile',
+    place: 'translate(-167.2 -1791.8) scale(11.818)',
+  })),
+  ...around.slice(1),
 ]
 
-/** "a versatile bench" as wide as the page, drawn letter by letter as vxc.versatile.sh draws its own name. */
+/** "a versatile benchmark" as wide as the page, drawn letter by letter as vxc.versatile.sh draws its own name. */
 const DrawnName = () => (
   <div ref={draw} className="foot-name" aria-hidden="true">
-    {PARTS.map(({ name, box, letters, before }) => (
-      <svg key={name} className={`foot-${name}`} viewBox={box} fillRule="evenodd">
-        {letters.map(([x, shape], index) => {
-          const id = `foot-letter-${before + index}`
-          return (
-            <g
-              key={id}
-              transform={x ? `translate(${x} 0)` : undefined}
-              style={vars({ '--letter': before + index })}
-            >
-              <defs>
-                <path id={id} d={shape} pathLength={1} />
-              </defs>
-              <use href={`#${id}`} className="foot-ink" />
-              <use href={`#${id}`} className="foot-trace" />
-            </g>
-          )
-        })}
-      </svg>
-    ))}
+    <svg viewBox="46 -1233 11502 1246">
+      {NAME.map(({ shape, word, place }, index) => {
+        const id = `foot-letter-${index}`
+        return (
+          <g key={id} className={`foot-${word}`} transform={place} style={vars({ '--letter': index })}>
+            <defs>
+              <path id={id} d={shape} pathLength={1} />
+            </defs>
+            <use href={`#${id}`} className="foot-ink" />
+            <use href={`#${id}`} className="foot-trace" />
+          </g>
+        )
+      })}
+    </svg>
   </div>
 )
 
