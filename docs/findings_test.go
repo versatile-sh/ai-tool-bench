@@ -230,11 +230,11 @@ func TestTheFindingsSayWhatTheWholeJobsShow(t *testing.T) {
 			t.Errorf("%s is %v, %v", path, is, err)
 		}
 	}
-	if is := fmt.Sprint(sorted); is != "map[cheaper:[graphify-sessions graphify work-esbuild-paste esbuild work-html-to-markdown html-to-markdown work-toon toon] dearer:[agent-rewrite-comby comby work-yek-repo yek] held:[html-to-markdown]]" {
+	if is := fmt.Sprint(sorted); is != "map[cheaper:[graphify-sessions graphify work-esbuild-paste esbuild work-html-to-markdown html-to-markdown work-toon toon] dearer:[agent-rewrite-comby comby skill-unslop unslop work-yek-repo yek] held:[html-to-markdown]]" {
 		t.Errorf("the recordings are %s", is)
 	}
 	for _, says := range []string{
-		"tools: four made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown and TOON when a person pastes the shortened text), two made it dearer (`yek`, when somebody hands over a whole folder, and `comby`, when the agent makes the same change in many places), and for the other",
+		"tools: four made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown and TOON when a person pastes the shortened text), three made it dearer (`yek`, when somebody hands over a whole folder, `comby`, when the agent makes the same change in many places, and `unslop`, a skill for rewriting texts), and for the other",
 		"Of the four, only html-to-markdown is proven to have lost fewer than 10 in 100 right answers in our jobs, and there one line of Perl did the same for less.",
 	} {
 		if !strings.Contains(text(t, findings), says) {

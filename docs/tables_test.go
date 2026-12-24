@@ -415,7 +415,7 @@ func rights(t *testing.T, name string, read blind.Readings, onPage bool) string 
 }
 
 type recorded struct {
-	name, part, model                           string
+	name, part, model, agent, client            string
 	projects, sessions, rounds, noTools, noWait int
 	longest                                     time.Duration
 	// took has the length of every session, and paused counts those whose commands together ran longer than the cache of a key lives.
@@ -424,6 +424,11 @@ type recorded struct {
 	// online counts the sessions that asked the internet, asked their commands, and loaded the rounds that are left out for it.
 	online, loaded int
 	asked          map[string]int
+	// withheld counts the sessions whose change holds the address of a person, and silent names those without an answer, a change or a reason.
+	withheld int
+	silent   []string
+	// both counts the sessions with the reported time of the model and our two parts. In same they differ by 2% at most, and in less the reported one is shorter.
+	both, same, less int
 }
 
 func everyRecording(t *testing.T) []recorded {
@@ -437,11 +442,12 @@ func everyRecording(t *testing.T) []recorded {
 		one := &out[i]
 		one.name = filepath.Base(filepath.Dir(file))
 		var is struct {
-			Model    string
-			Sessions []session.Row
+			Model, Agent string
+			Versions     map[string]string
+			Sessions     []session.Row
 		}
 		load(t, "cases/"+one.name+"/"+session.RecordingFile, &is)
-		one.model, one.sessions = is.Model, len(is.Sessions)
+		one.model, one.agent, one.client, one.sessions = is.Model, is.Agent, is.Versions["agent"], len(is.Sessions)
 		projects, loaded := map[string]bool{}, map[string]bool{}
 		one.asked = map[string]int{}
 		for _, row := range is.Sessions {
@@ -450,6 +456,12 @@ func everyRecording(t *testing.T) []recorded {
 			one.took = append(one.took, time.Duration(row.WallMS)*time.Millisecond)
 			if time.Duration(row.ToolMS)*time.Millisecond > cacheOfAKey {
 				one.paused++
+			}
+			if row.WorkWithheld != "" {
+				one.withheld++
+			}
+			if row.Reply == "" && row.Status != session.TimedOut || row.Diff == "" && row.WorkWithheld == "" && !row.Unchanged {
+				one.silent = append(one.silent, fmt.Sprint(row.Task, " ", row.Arm, " ", row.Run))
 			}
 			online := 0
 			for _, part := range append([]session.Row{row}, row.Second...) {
@@ -469,14 +481,26 @@ func everyRecording(t *testing.T) []recorded {
 		one.loaded = len(loaded)
 		one.projects = len(projects)
 		var rows []struct {
-			Task   string
-			Run    int
-			NoTool bool `json:"tool_times_left_out"`
-			NoWait bool `json:"model_times_left_out"`
+			Task     string
+			Run      int
+			NoTool   bool     `json:"tool_times_left_out"`
+			NoWait   bool     `json:"model_times_left_out"`
+			Reported *float64 `json:"model_ms"`
+			Waiting  *float64 `json:"phase_waiting_ms"`
+			Working  *float64 `json:"phase_working_ms"`
 		}
 		load(t, "cases/"+one.name+"/"+session.MeasuresFile, &rows)
 		seen := map[string]bool{}
 		for _, row := range rows {
+			if row.Reported != nil && row.Waiting != nil && row.Working != nil {
+				one.both++
+				switch more := *row.Reported - *row.Waiting - *row.Working; {
+				case math.Abs(more) <= 0.02**row.Reported:
+					one.same++
+				case more < 0:
+					one.less++
+				}
+			}
 			round := fmt.Sprint(row.Task, " ", row.Run)
 			if seen[round] {
 				continue
@@ -761,14 +785,16 @@ func filled(t *testing.T, pages []string, mark *regexp.Regexp, open, end string,
 
 func TestTheCountsOfThePagesAreThoseOfTheRepository(t *testing.T) {
 	filled(t, proved, counted, "<!-- count: %s -->", "<!-- /count -->", map[string]func(*testing.T) string{
-		"counting": sized(""), "parts": sized("first part"), "published": publishedSessions, "median": medianSession, "paused": pausedSessions,
+		"counting": sized(""), "parts": sized("first part"), "published": ofRecordings(func(r recorded) int { return r.sessions }), "withheld": ofRecordings(func(r recorded) int { return r.withheld }),
+		"bothtimes": ofRecordings(func(r recorded) int { return r.both }), "sametime": ofRecordings(func(r recorded) int { return r.same }),
+		"lesstime": ofRecordings(func(r recorded) int { return r.less }), "moretime": ofRecordings(func(r recorded) int { return r.both - r.same - r.less }), "median": medianSession, "paused": ofRecordings(func(r recorded) int { return r.paused }),
 		"breaks": breaks, "actverdict": actsVerdict, "bestact": bestAct(true), "bestwaiting": bestAct(false), "actsessions": actSessions, "actlines": actLines, "alonelines": aloneLines, "shortstatus": shortest("git status"), "shortlog": shortest("git log"), "most": most, "needed": needed, "comparisons": luck("verdicts"), "savings": luck("luck.improves"), "survivors": luck("luck.survive"), "false": luck("luck.expected_false"),
 		"named": lastRound(outside.Named, true), "unnamed": lastRound(outside.Wrong, true), "explained": lastRound(outside.Wrong, false), "tried": tried, "unproven": unproven, "easy": easy,
 		"read":   thirds(func(is blind.Thirds) int { return is.Answers }),
 		"apart":  thirds(func(is blind.Thirds) int { return is.Differed }),
 		"first":  thirds(func(is blind.Thirds) int { return is.Verdict.First + is.Remark.First }),
 		"second": thirds(func(is blind.Thirds) int { return is.Verdict.Second + is.Remark.Second }),
-		"offers": telltales("agent-sessions"), "graphify": telltales("graphify-sessions"),
+		"offers": telltales("agent-sessions"), "graphify": telltales("graphify-sessions"), "looked": mistaken(true), "unlooked": mistaken(false),
 		"known": known, "firstmissed": misjudged(blind.First), "secondmissed": misjudged(blind.Second), "misjudged": misjudged("joined"),
 	})
 }

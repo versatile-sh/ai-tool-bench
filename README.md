@@ -405,7 +405,7 @@ Over the whole benchmark, 100 comparisons were tested and 40 claim a saving, wit
   <img src="docs/assets/section-run-it-light.svg" alt="Run it" width="100%">
 </picture>
 
-You need Linux on x86-64, git, Docker and Go 1.27, and nothing else: every measured tool is downloaded and checked by its hash. Keep about 6 GB of disk free: the inputs take 3.5 GB and the container image 1.7 GB. No API key, no account, no cost: no AI model is called, because the work of the recorded sessions is published and counted again.
+You need Linux on x86-64, git, Docker and Go 1.27, and nothing else: every measured tool is downloaded and checked by its hash. Keep about 6 GB of disk free: the inputs take 3.5 GB and the container image 1.7 GB. No API key, no account, no cost: no AI model is called, because the records of the sessions are published and counted again.
 
 ```sh
 git clone https://github.com/versatile-sh/ai-tool-bench

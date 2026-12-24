@@ -46,6 +46,8 @@ func TestWhatThePageSaysOfEveryRecordingHoldsForEachOne(t *testing.T) {
 			return strings.HasPrefix(r.part, "all") || err == nil && 2*have <= whole
 		},
 		"Every published recording used Claude Sonnet 5.6.": func(r recorded) bool { return r.model == "claude-sonnet-5-6" },
+		"All whole jobs run in [Claude Code 2.1.357]":       func(r recorded) bool { return r.client == "2.1.357 (Claude Code)" },
+		"at [medium effort](":                               func(r recorded) bool { return strings.Contains(r.agent, " --effort medium ") },
 	} {
 		if !strings.Contains(page, says) {
 			t.Errorf("the page no longer says %q, so take it out of this test, too", says)
@@ -101,18 +103,21 @@ func counting(t *testing.T, each func(recorded)) {
 	}
 }
 
-func publishedSessions(t *testing.T) string {
-	t.Helper()
-	n := 0
-	counting(t, func(one recorded) { n += one.sessions })
-	return thousands(int64(n))
+func ofRecordings(of func(recorded) int) func(*testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		n := 0
+		counting(t, func(one recorded) { n += of(one) })
+		return thousands(int64(n))
+	}
 }
 
-func pausedSessions(t *testing.T) string {
-	t.Helper()
-	n := 0
-	counting(t, func(one recorded) { n += one.paused })
-	return fmt.Sprint(n)
+func TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot(t *testing.T) {
+	for _, one := range everyRecording(t) {
+		if len(one.silent) > 0 {
+			t.Errorf("%s: no answer, or no change and no reason: %v", one.name, one.silent)
+		}
+	}
 }
 
 func medianSession(t *testing.T) string {

@@ -159,8 +159,8 @@ func needed(t *testing.T) string {
 	t.Helper()
 	_, all := counts(t)
 	cost := paired(t, usualJobs, "does-nothing", "no-tool", "cost in dollars")
-	half := (cost.CI95Pct[1] - cost.CI95Pct[0]) / 2
-	return fmt.Sprint(int(math.Ceil(float64(cost.Independent) * math.Pow(half/all[usualJobs].most, 2))))
+	shown := math.Round(10*all[usualJobs].most) / 10
+	return fmt.Sprint(int(math.Ceil(float64(cost.Independent) * math.Pow(*cost.VisiblePct/shown, 2))))
 }
 
 func TestTheCountOfTheCommandsIsOfThePublishedSessions(t *testing.T) {

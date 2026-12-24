@@ -237,7 +237,7 @@ A mistake can also show up after a recording. Then the repaired check judges the
 
 ## What nobody sees
 
-- **Whether the code is good.** A check sees what the change does, not how it is written. The changes are published, so you can look: [this one](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff) is from the job above. [Two things are missing in them](LIMITS.md#nobody-judges-the-code-itself).
+- **Whether the code is good.** A check sees what the change does, not how it is written. The changes are published, so you can look: [this one](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff) is from the job above. [Three things are missing in them](LIMITS.md#nobody-judges-the-code-itself).
 - **Anything before the last message.** A right answer in the middle of the work does not count.
 - **What the author of a check did not think of.** For code there is no second look by a reader. The first check of Commander accepted the work of [all 15 sessions](../results/work-esbuild-repo.md), and also [a wrong change](#how-often-these-checks-were-wrong) that somebody had written to fool it. The repaired one refuses that change and still accepts the 15.
 

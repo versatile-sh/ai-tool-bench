@@ -16,7 +16,7 @@ Each page answers one question, begins with the answer, and puts the proof besid
 | Where do your rules come from, and who disagrees with them? | [The sources](SOURCES.md) |
 | What does a word mean? | [The words](WORDS.md) |
 
-**For more detail:** [the method for single texts](METHOD.md), step by step · [the exact rules](EXACT-RULES.md), for somebody who counts again · [how good our ranges are](INTERVALS.md), counted · [one number for each tool](WEIGHTS.md) and its weights · [an audit of our requests, answers and checks](EVALS-AUDIT.md) · [published numbers that were wrong](CORRECTIONS.md).
+**For more detail:** [the method for single texts](METHOD.md), step by step · [the exact rules](EXACT-RULES.md), for somebody who counts again · [how good our ranges are](INTERVALS.md), counted · [one number for each tool](WEIGHTS.md) and its weights · [a test for each function of a tool](FUNCTIONS.md) · [an audit of our requests, answers and checks](EVALS-AUDIT.md) · [published numbers that were wrong](CORRECTIONS.md).
 
 **What came out so far:** [one row for each test](../README.md#results), [the findings](FINDINGS.md), [every comparison in one chart](CHART.md) and [all results](../results).
 

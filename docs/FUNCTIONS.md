@@ -51,9 +51,22 @@ None of the tools that we tested makes the other files shorter without a loss: e
 
 ## What a whole job can save at most
 
-**In usual jobs, all ways without a loss together can lower the price by <!-- count: most -->2.2%<!-- /count --> at most.** A recording cannot see that little. In the same recording an add-on that does nothing moved the price by [+2.9%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.total_change_pct"), and that was not proven either. So no test with whole jobs can prove these ways one by one, and hardly all of them together. It would need about <!-- count: needed -->14<!-- /count --> projects, where this one has [16](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.independent").
+**In usual jobs, all ways without a loss together can lower the price by <!-- count: most -->2.2%<!-- /count --> at most.** Nearly all of that is `grep`. A recording of this size can hardly see so little: the smallest change of the price that one of its comparisons would prove in 80 of 100 repeats is [-5.2%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.visible_pct"). To see all these ways together it would need about <!-- count: needed -->90<!-- /count --> projects, where it has [16](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.independent"), and far more to see one of the small ones alone. The count: a change that is half as large takes four times as many projects, so the 16 are multiplied by the square of 5.2 / 2.2.
 
-The table counts the sessions without a tool in the first part of `agent-sessions`.
+**A tool first has to win back the text that it adds.** One side of the same recording is an add-on of ours that asks for nothing. It only brings [a page about the sea and four entries in the list of skills](../sessions/README.md "a page about the sea and four entries in the list of skills"). With it the price of a job typically changed by [+3.1%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.geomean_change_pct"), [14](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.worse") of the 16 projects became dearer, and that is proven. This is more than all the ways above can save. So a program that calls them by itself has to add next to nothing to what the agent reads.
+
+**What a tool is compared with matters just as much.** Against this add-on, the price with `rtk` typically changed by [-4.0%](../results/agent-sessions.json "comparisons[arm=rtk,against=does-nothing].metrics.cost in dollars.geomean_change_pct"), and that is proven. Against no tool at all it changed by [-1.0%](../results/agent-sessions.json "comparisons[arm=rtk,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and that is not proven. The first number does not show that the shorter outputs of `rtk` save money, because `rtk` also adds much less text to what the agent reads first:
+
+```sh
+for side in does-nothing rtk; do echo "$side: $(grep '^+' sessions/sides/$side.diff | grep -v '^+++' | wc -c) characters"; done
+```
+
+```text
+does-nothing: 6817 characters
+rtk: 1131 characters
+```
+
+The table counts the sessions without a tool in `agent-sessions`.
 
 <!-- table: ceiling -->
 | Command | Calls in one job | Share of the price, at most | The shorter way | Calls that it would change | Most that can be saved |
@@ -129,15 +142,15 @@ This says what Claude Code with one model does. A person or an agent that writes
 
 ## A sentence for the instructions
 
-The largest saving in whole jobs so far comes from no tool. One side of `agent-sessions` had only this in its personal instructions:
+One side of `agent-sessions` installs nothing. It has only this in its personal instructions:
 
 > [Follow YAGNI principles, and prefer one-liner solutions.](../cases/agent-sessions/case.toml "Follow YAGNI principles, and prefer one-liner solutions.")
 
-In the first part this changed the price by [-10.6%](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].metrics.cost in dollars.geomean_change_pct"). But [38](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.candidate.passed") of 41 jobs were right, against [40](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.reference.passed") without it. So nobody can say yet that the work stays as good. `results/best.json` lists it under `sentences`, and it is **off** until the whole recording proves the saving and shows that quality holds.
+With it the price of a job typically changed by [-10.7%](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and [15](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].metrics.cost in dollars.better") of 16 projects became cheaper. But only [128](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.candidate.passed") of 141 jobs were right, against [137](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.reference.passed") without the sentence. Both are proven: the work gets cheaper, and it gets worse. So `results/best.json` lists the sentence under `sentences`, and it is [off](../results/best.json "sentences[side=one-sentence].state"). [The word "worse" hangs on one round](LIMITS.md#one-request-can-make-the-difference-in-right-jobs). Without it the page would say "not proven", and the sentence would be off all the same.
 
 ## Two add-ons for the whole job
 
-Two more sides of `agent-sessions` change no command. They add a text to every session, and the text asks the agent to work in another way. Each has a line under `choices` in `results/best.json`, judged like the sentence, and there it says whether one is on. The first part of the recording switches nothing on. [The page of the recording](../results/agent-sessions.md) has the numbers.
+Two more sides of `agent-sessions` change no command. They add a text to every session, and the text asks the agent to work in another way. Each has a line under `choices` in `results/best.json`, judged like the sentence. `caveman` is [off](../results/best.json "choices[side=caveman].state"), and `ponytail` is [off](../results/best.json "choices[side=ponytail].state"), too: no saving against the work without a tool is proven for either of them. [The page of the recording](../results/agent-sessions.md) has the numbers.
 
 | What it asks the agent to do | Add-on |
 |---|---|
