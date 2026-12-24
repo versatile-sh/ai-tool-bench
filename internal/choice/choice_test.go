@@ -160,6 +160,24 @@ func TestManyFunctionsAtOnceAreCorrectedTogether(t *testing.T) {
 	}
 }
 
+func TestAProbabilityExactlyInTheMiddleGetsTheEvenDigit(t *testing.T) {
+	var many []result.Result
+	for i := range 18 {
+		many = append(many, piece(fmt.Sprintf("test-%d", i), fmt.Sprintf("function %d", i), fmt.Sprintf("f%d-", i), 7))
+	}
+	best, err := Make(many)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := *first(best).CorrectedP; best.Questions != 18 || got != 0.2812 {
+		t.Errorf("18 questions times 2/128 is 0.28125, and %d questions show %v", best.Questions, got)
+	}
+	exact := 0.28125
+	if got := rounded([]result.Kind{{CorrectedP: &exact}}); *got[0].CorrectedP != 0.2812 || exact != 0.28125 {
+		t.Errorf("a kind of work shows %v", *got[0].CorrectedP)
+	}
+}
+
 func TestOneFunctionHasOneToolAndASecondTestIsAPlus(t *testing.T) {
 	r := piece("one", "read", "a", 12)
 	r.Arms = append(r.Arms, result.Arm{Name: "stronger", Role: "candidate", Tool: tool})

@@ -6,8 +6,8 @@ import (
 	"encoding/hex"
 	"fmt"
 	"iter"
-	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/manifest"
@@ -69,10 +69,7 @@ func Make(results []result.Result) (result.Best, error) {
 		}
 		r.Kinds = rounded(r.Kinds)
 		r.AddedMs = added(results, r.Choice)
-		if r.CorrectedP != nil {
-			shown := math.Round(*r.CorrectedP*1e4) / 1e4
-			r.CorrectedP = &shown
-		}
+		r.CorrectedP = shown(r.CorrectedP)
 		if r.AddedMs == nil {
 			untimed++
 		}
@@ -362,8 +359,23 @@ func added(results []result.Result, c result.Choice) *result.Added {
 	if len(more) == 0 {
 		return nil
 	}
-	short := func(v float64) float64 { return math.Round(v*10) / 10 }
-	return &result.Added{Median: short(stats.Median(more)), P95: short(stats.Percentile(more, slowCall))}
+	return &result.Added{Median: round(stats.Median(more), 1), P95: round(stats.Percentile(more, slowCall), 1)}
+}
+
+func shown(probability *float64) *float64 {
+	if probability == nil {
+		return nil
+	}
+	short := round(*probability, 4)
+	return &short
+}
+
+func round(value float64, decimals int) float64 {
+	near, err := strconv.ParseFloat(strconv.FormatFloat(value, 'f', decimals, 64), 64)
+	if err != nil {
+		return value
+	}
+	return near
 }
 
 func baseline(r result.Result) string {

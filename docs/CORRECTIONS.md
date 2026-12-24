@@ -1,6 +1,22 @@
 # Corrections
 
-Two things that we had published were wrong: four marks in a chart, and 18 numbers that say how small a change a test could have seen. No verdict changed by either of them.
+Three things that we had published were wrong: three probabilities in the list of what to call, four marks in a chart, and 18 numbers that say how small a change a test could have seen. No verdict changed by any of them.
+
+## 2026-12-24: three probabilities in the list of what to call
+
+Three probabilities in [`results/best.json`](../results/best.json) were 0.0001 too high. The list corrects 35 questions together, the strongest proof first. 18 of them were left when the turn came to two proofs of 2/128 each:
+
+```calc
+18 * 2 / 128 = 0.28125
+```
+
+That is exactly in the middle between two numbers with four decimals. [Our rule](EXACT-RULES.md#two-kinds-of-cases) takes the even digit there, and the program behind the list had rounded up. The third probability is that of a weaker proof, and [a weaker proof never gets a smaller number](EXACT-RULES.md#which-questions-holm-corrects-together). [The second program](../recount/README.md) found the mistake, and our own tests had not. Now [`TestAProbabilityExactlyInTheMiddleGetsTheEvenDigit`](../internal/choice/choice_test.go) fails when it comes back.
+
+| Case | Side | Old | New |
+|---|---|---|---|
+| [html-to-markdown](../results/html-to-markdown.md) | html2markdown | 0.2813 | [0.2812](../results/best.json "choices[test=html-to-markdown,side=html2markdown].corrected_p") |
+| [html-to-markdown](../results/html-to-markdown.md) | strip-tags | 0.2813 | [0.2812](../results/best.json "plain[test=html-to-markdown,side=strip-tags].corrected_p") |
+| [difftastic-diff](../results/difftastic-diff.md) | difft-inline | 0.2813 | [0.2812](../results/best.json "choices[test=difftastic-diff,side=difft-inline].corrected_p") |
 
 ## 2026-12-24: four marks in the chart of the front page
 

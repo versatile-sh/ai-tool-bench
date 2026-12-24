@@ -2,7 +2,6 @@ package choice
 
 import (
 	"fmt"
-	"math"
 	"slices"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
@@ -62,10 +61,7 @@ func kindState(k result.Kind, whole string) string {
 func rounded(k []result.Kind) []result.Kind {
 	k = slices.Clone(k)
 	for i := range k {
-		if k[i].CorrectedP != nil {
-			shown := math.Round(*k[i].CorrectedP*1e4) / 1e4
-			k[i].CorrectedP = &shown
-		}
+		k[i].CorrectedP = shown(k[i].CorrectedP)
 	}
 	return k
 }
