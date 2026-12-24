@@ -1,0 +1,185 @@
+import { describe, expect, test } from 'bun:test'
+import { select } from '../select/data.server.ts'
+import { PASTED } from '../select/words.ts'
+import { homeData } from '../home/data.server.ts'
+import type { Filled } from '../../../src/data/scorecard.ts'
+import type { Toned } from '../../../src/data/tone.ts'
+import type { CallRow } from '../select/data.server.ts'
+import { endsOf, placed, targetOf } from './board.tsx'
+import { commandsOf, completeTools, landingData, onRuler, pastedOf, stillInTest } from './data.server.ts'
+import { judged, summaryOf } from './words.ts'
+
+const row = (id: Filled['id'], without: number, own: number, proven = true): Filled => ({
+  id,
+  sides: [{ value: without }, { value: own }],
+  mark: own < without ? 'better' : 'worse',
+  proven,
+})
+
+describe('one measure', () => {
+  test('is green where it is a proven gain, and has no colour where the work of that side got worse', () => {
+    expect(judged('en', row('price', 0.2, 0.1))).toMatchObject({ tone: 'good', verdict: 'better' })
+    expect(judged('en', { ...row('price', 0.2, 0.1), doubt: true })).toEqual({
+      difference: '50% cheaper',
+      verdict: 'better',
+    })
+  })
+
+  test('celebrates nothing where the difference is tiny or both numbers read alike', () => {
+    for (const tiny of [row('total', 3785, 3778), row('total', 3840, 3796), row('reasoned', 1000, 991)])
+      expect(judged('en', tiny)).toEqual({ difference: 'same', tone: 'even' })
+  })
+
+  test('calls a small difference that may be chance the same, and a proven one by its number', () => {
+    expect(judged('en', row('reasoned', 164.1, 165.9, false))).toEqual({ difference: 'same', tone: 'even' })
+    expect(judged('pt-br', row('reasoned', 100.4, 150.3))).toMatchObject({ difference: '50 a mais' })
+  })
+
+  test('never says that nothing is more or less', () => {
+    expect(judged('en', row('toolCalls', 0.01, 0.05))).toEqual({ difference: 'same', tone: 'even' })
+  })
+
+  test('is yellow while it may be chance', () => {
+    expect(judged('pt-br', row('price', 0.2, 0.1, false))).toMatchObject({
+      tone: 'even',
+      verdict: 'pode ser acaso',
+    })
+  })
+})
+
+const times = (count: number, tone: Toned): Toned[] => Array.from({ length: count }, () => tone)
+
+const of = (clean: number, caught: number, all = 12): string =>
+  summaryOf('en', [
+    ...times(clean, { tone: 'good', catch: false }),
+    ...times(caught, { tone: 'good', catch: true }),
+    ...times(all - clean - caught, { tone: 'even', catch: false }),
+  ])
+
+describe('the sentence about the whole benchmark', () => {
+  test('counts every green tool and says which of them have a catch', () => {
+    expect(of(0, 0)).toBe('So far, none saves money.')
+    expect(of(0, 1)).toBe('So far, one of 12 saves money, with a catch.')
+    expect(of(0, 3)).toBe('So far, 3 of 12 save money, each with a catch.')
+    expect(of(1, 3)).toBe('So far, 4 of 12 save money, one of them without a catch.')
+    expect(of(5, 0)).toBe('So far, 5 of 12 save money.')
+    expect(of(12, 0)).toBe('So far, all 12 save money.')
+  })
+})
+
+const evenly = (count: number) => Array.from({ length: count }, (_, index) => ({ x: index * 8, width: 125 }))
+
+describe('the ruler', () => {
+  test('always reaches half as much again on both sides of zero', () => {
+    expect(endsOf([])).toEqual([-50, 50])
+    expect(endsOf([-45, 99])).toEqual([-60, 110])
+  })
+
+  test.each([1, 5, 12])('keeps %d labels on one side apart, wherever their points are', (count) => {
+    const points = Array.from({ length: count }, () => ({ x: 50, width: 125 }))
+    const spots = placed(points, 720)
+    for (const side of ['top', 'bottom']) {
+      const centres = spots.filter((spot) => spot.side === side).map(({ label }) => (label / 100) * 720)
+      for (const [index, centre] of centres.slice(1).entries())
+        expect(centre - (centres[index] ?? 0)).toBeGreaterThanOrEqual(125)
+    }
+  })
+
+  test('fits twelve tools with their longest words on two sides, none over another', () => {
+    const widths = [164, 122, 122, 148, 148, 122, 134, 134, 142, 142, 122, 148]
+    const spots = placed(widths.map((width, index) => ({ x: 40 + index, width })))
+    for (const [index, spot] of spots.entries())
+      for (const [other, next] of spots.entries())
+        if (other > index && next.side === spot.side)
+          expect(((next.label - spot.label) / 100) * 832).toBeGreaterThanOrEqual(
+            ((widths[index] ?? 0) + (widths[other] ?? 0)) / 2,
+          )
+  })
+
+  test('uses the second side only when one is full, so that no line crosses a label', () => {
+    expect(new Set(placed(evenly(5), 720).map(({ side }) => side))).toEqual(new Set(['top']))
+    expect(placed(evenly(12), 720).map(({ side }) => side)).toEqual(
+      Array.from({ length: 12 }, (_, index) => (index % 2 === 1 ? 'bottom' : 'top')),
+    )
+  })
+
+  test('gives each tool one target from its label to its point, which stops where the next one starts', () => {
+    const spots = [
+      { label: 20, side: 'top' as const },
+      { label: 40, side: 'top' as const },
+    ]
+    const first = targetOf(0, spots, [30, 31], [100, 100])
+    const second = targetOf(1, spots, [30, 31], [100, 100])
+    expect(first).toContain('min(30%, calc(20% + 50px))')
+    expect(second).toContain('max(30%, calc(40% - 50px))')
+    expect(first).toContain('min(30.5%, calc(30% + 24px))')
+    expect(second).toContain('max(30.5%, calc(31% - 24px))')
+  })
+
+  test('holds only the price of whole jobs; a tool with another measure waits below', () => {
+    const tools = [
+      { tool: 'yek', answer: { main: 'price' as const } },
+      { tool: 'ast-grep', answer: { main: 'read' as const } },
+    ]
+    expect(onRuler(tools)).toEqual({ priced: tools.slice(0, 1), unpriced: ['ast-grep'] })
+  })
+})
+
+const call = (typed: string, standing: CallRow['standing']): CallRow => ({
+  id: `${typed} ${standing}`,
+  typed: { en: typed, 'pt-br': typed },
+  to: { en: 'x', 'pt-br': 'x' },
+  standing,
+  reason: '',
+  no: { en: '', 'pt-br': '' },
+  why: { en: '', 'pt-br': '' },
+  tinted: [],
+  passed: 0,
+  change: 0,
+})
+
+describe('the commands of our own tool', () => {
+  test('are each shown once, with the way that came furthest', () => {
+    const rows = [call('wc -l', 'on'), call('wc -l', 'waits'), call('find', 'waits'), call('find', 'off')]
+    const { counts, made } = commandsOf({
+      on: rows.slice(0, 1),
+      asks: [],
+      waits: rows.slice(1, 3),
+      off: [{ reason: '', no: { en: '', 'pt-br': '' }, who: { en: '', 'pt-br': '' }, rows: rows.slice(3) }],
+    })
+    expect(counts).toEqual({ all: 2, on: 1, asks: 0, waits: 1, off: 0 })
+    expect(made.map(({ standing }) => standing)).toEqual(['on', 'waits'])
+  })
+})
+
+describe('the tools that wait for a result', () => {
+  test('never hold one whose recording is complete and priced, and the ruler holds only prices', () => {
+    expect(stillInTest(['a', 'b'], new Set(['b']))).toEqual(['a'])
+    const complete = completeTools()
+    const { tools, waiting } = landingData()
+    const shown = new Set([...tools.map(({ tool }) => tool), ...onRuler(homeData().tools).unpriced, 'vxc'])
+    expect([...complete].filter((tool) => !shown.has(tool))).toEqual([])
+    expect(waiting.filter((tool) => complete.has(tool) && tools.some((one) => one.tool === tool))).toEqual([])
+    for (const { answer } of tools) expect(answer.main).toBe('price')
+  }, 240_000)
+})
+
+describe('the texts that a person pastes', () => {
+  test('show one line for a kind, a way that is on before one that asks', () => {
+    const [page = '', data = ''] = Object.keys(PASTED)
+    const lines = pastedOf([
+      { job: page, standing: 'asks', change: -42 },
+      { job: page, standing: 'asks', change: -45 },
+      { job: data, standing: 'asks', change: -90 },
+      { job: data, standing: 'on', change: -7 },
+    ])
+    expect(lines.map(({ id, standing, change }) => [id, standing, change])).toEqual([
+      [page, 'asks', -45],
+      [data, 'on', -7],
+    ])
+  })
+
+  test('have a name for every kind that the table holds', () => {
+    expect((select()?.pasted ?? []).filter(({ job = '' }) => !PASTED[job])).toEqual([])
+  })
+})

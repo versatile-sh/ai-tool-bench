@@ -1,0 +1,220 @@
+import type { ReactNode } from 'react'
+import { Link } from 'react-router'
+import { int, percent } from '../../../src/format.ts'
+import { Cells, Panel, State } from '../../kit/index.tsx'
+import { vars } from '../../kit/vars.ts'
+import { displayTool } from '../bench.tsx'
+import { useLanguage } from '../use-language.ts'
+import type { Change, Numbers as NumbersData } from './how.server.ts'
+import { More } from './more.tsx'
+
+type Scale = { from: number; to: number }
+
+const placeOn = ({ from, to }: Scale, value: number): number =>
+  Math.round(((value - from) / (to - from)) * 1000) / 10
+
+/** One real result: the typical change as a dot, and the range around it as a bar. */
+function Range({ change, scale }: { change: Change; scale: Scale }) {
+  const { t, language } = useLanguage()
+  const [low, high] = change.range
+  const words = {
+    improves: t('used less', 'gastou menos'),
+    worsens: t('used more', 'gastou mais'),
+  }
+  const verdict =
+    change.verdict === 'improves' || change.verdict === 'worsens' ? words[change.verdict] : undefined
+  const tone = change.verdict === 'improves' ? 'good' : change.verdict === 'worsens' ? 'bad' : 'unknown'
+  return (
+    <li className="how-range" data-tone={tone}>
+      <p>
+        <span>
+          <b>{displayTool(change.name[language])}</b>
+          <small>{t(`against ${change.against.en}`, `contra ${change.against['pt-br']}`)}</small>
+        </span>
+      </p>
+      <div
+        className="how-bar"
+        style={vars({
+          '--low': `${placeOn(scale, low)}%`,
+          '--high': `${placeOn(scale, high)}%`,
+          '--dot-at': `${placeOn(scale, change.typical)}%`,
+        })}
+        role="img"
+        aria-label={t(
+          `${percent(language, change.typical)}, range from ${percent(language, low)} to ${percent(language, high)}`,
+          `${percent(language, change.typical)}, faixa de ${percent(language, low)} a ${percent(language, high)}`,
+        )}
+      >
+        <small>{percent(language, low)}</small>
+        <i />
+        <b />
+        <small>{percent(language, high)}</small>
+      </div>
+      <p className="how-verdict">
+        <strong>{percent(language, change.typical)}</strong>
+        <State is={tone}>{verdict ?? t('may be chance', 'pode ser acaso')}</State>
+      </p>
+    </li>
+  )
+}
+
+function Step({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="how-rule">
+      <div aria-hidden="true">{children}</div>
+      <h3>{title}</h3>
+    </div>
+  )
+}
+
+/** Three jobs, each as its own pair. */
+const Pairs = () => (
+  <span className="how-pairs">
+    {[
+      [100, 58],
+      [64, 40],
+      [36, 20],
+    ].map(([without, own]) => (
+      <span key={without}>
+        <i style={vars({ '--share': `${without}%` })} />
+        <i style={vars({ '--share': `${own}%` })} />
+      </span>
+    ))}
+  </span>
+)
+
+/** Many changes and the one in their middle. */
+const Middle = () => (
+  <span className="how-spots">
+    {[4, 15, 24, 31, 38, 52, 61, 84].map((place) => (
+      <i key={place} style={vars({ '--at': `${place}%` })} />
+    ))}
+    <b style={vars({ '--at': '38%' })} />
+  </span>
+)
+
+/** The middle again and again, with other jobs drawn each time. */
+const Again = () => (
+  <span className="how-again">
+    {[38, 30, 46, 34].map((place) => (
+      <span key={place}>
+        <b style={vars({ '--at': `${place}%` })} />
+      </span>
+    ))}
+  </span>
+)
+
+function Groups({ sizes }: { sizes: number[] }) {
+  return (
+    <span className="how-groups">
+      {sizes.map((size, index) => (
+        <span key={index}>
+          {Array.from({ length: size }, (_, dot) => (
+            <i key={dot} />
+          ))}
+        </span>
+      ))}
+    </span>
+  )
+}
+
+/** How a difference becomes a verdict: three real ranges on one ruler, and the four steps as drawings. */
+export function Numbers({ data }: { data: NumbersData }) {
+  const { t, language, path } = useLanguage()
+  const { ranges, groups } = data
+  const ends = ranges.flatMap(({ range }) => range)
+  const scale = { from: Math.min(0, ...ends) - 12, to: Math.max(0, ...ends) + 12 }
+  const all = groups.reduce((sum, size) => sum + size, 0)
+  const [first] = ranges
+  return (
+    <>
+      {first && (
+        <Panel
+          as="h2"
+          title={t('When is a difference real?', 'Quando uma diferença é de verdade?')}
+          actions={
+            <Link to={path(first.page)}>
+              {t(
+                `The same ${int(language, first.items)} files`,
+                `Os mesmos ${int(language, first.items)} arquivos`,
+              )}
+            </Link>
+          }
+          foot={
+            <span>
+              {t(
+                'Bar: where the true change probably lies. If it touches the middle line, it may be chance.',
+                'Barra: onde a mudança verdadeira provavelmente está. Se toca a linha do meio, pode ser acaso.',
+              )}
+            </span>
+          }
+        >
+          <div className="how-ruler" style={vars({ '--zero': `${placeOn(scale, 0)}%` })}>
+            <div className="how-ruler-head" aria-hidden="true">
+              <span>{t('fewer tokens', 'menos tokens')}</span>
+              <span>{t('more tokens', 'mais tokens')}</span>
+            </div>
+            <ol>
+              {ranges.map((change) => (
+                <Range key={`${change.name.en} ${change.against.en}`} change={change} scale={scale} />
+              ))}
+            </ol>
+          </div>
+        </Panel>
+      )}
+      <Panel
+        foot={
+          <>
+            <a href={data.links.method}>{t('Every formula', 'Todas as fórmulas')}</a>
+            <a href={data.links.intervals}>
+              {t('Why this range and not another', 'Por que esta faixa e não outra')}
+            </a>
+          </>
+        }
+      >
+        <Cells columns={4}>
+          <Step title={t('Each job against itself', 'Cada tarefa contra ela mesma')}>
+            <Pairs />
+          </Step>
+          <Step title={t('One typical change', 'Uma mudança típica')}>
+            <Middle />
+          </Step>
+          <Step title={t('How far could it move?', 'Quanto ela poderia variar?')}>
+            <Again />
+          </Step>
+          <Step title={t('Similar jobs count once', 'Tarefas parecidas contam uma vez')}>
+            <Groups sizes={groups} />
+          </Step>
+        </Cells>
+        <More title={t('The four steps in words', 'Os quatro passos em palavras')}>
+          <ol className="how-words">
+            <li>
+              {t(
+                'With the tool divided by without it. A big job weighs no more than a small one.',
+                'Com a ferramenta dividido por sem ela. Uma tarefa grande não pesa mais que uma pequena.',
+              )}
+            </li>
+            <li>
+              {t(
+                'An average in which half and double cancel out, so one very large change weighs less.',
+                'Uma média em que metade e dobro se anulam, para uma mudança muito grande pesar menos.',
+              )}
+            </li>
+            <li>
+              {t(
+                `We draw the jobs again at random, thousands of times. How far the answer moves is the bar. We also count the jobs that got better and worse: a verdict needs both to agree. Below ${data.fewest} separate jobs there is none, and none for a number that we did not ask about.`,
+                `Sorteamos as tarefas de novo, milhares de vezes. O quanto a resposta varia é a barra. Também contamos quantas melhoraram e pioraram: um veredito exige que os dois concordem. Com menos de ${data.fewest} tarefas separadas não há veredito, nem para um número sobre o qual não perguntamos.`,
+              )}
+            </li>
+            <li>
+              {t(
+                `One test reads ${int(language, all)} web pages from only ${groups.length} sources. If a source suits the tool, all its pages do, so they count as ${groups.length}.`,
+                `Um teste lê ${int(language, all)} páginas web de só ${groups.length} fontes. Se uma fonte combina com a ferramenta, todas as páginas dela combinam, então contam como ${groups.length}.`,
+              )}
+            </li>
+          </ol>
+        </More>
+      </Panel>
+    </>
+  )
+}
