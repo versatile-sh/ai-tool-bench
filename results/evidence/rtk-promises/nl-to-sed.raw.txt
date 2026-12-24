@@ -1,0 +1,180 @@
+     1	from __future__ import annotations
+     2	
+     3	import contextvars
+     4	import sys
+     5	import typing as t
+     6	from functools import update_wrapper
+     7	from types import TracebackType
+     8	
+     9	from werkzeug.exceptions import HTTPException
+    10	
+    11	from . import typing as ft
+    12	from .globals import _cv_app
+    13	from .globals import _cv_request
+    14	from .signals import appcontext_popped
+    15	from .signals import appcontext_pushed
+    16	
+    17	if t.TYPE_CHECKING:  # pragma: no cover
+    18	    from _typeshed.wsgi import WSGIEnvironment
+    19	
+    20	    from .app import Flask
+    21	    from .sessions import SessionMixin
+    22	    from .wrappers import Request
+    23	
+    24	
+    25	# a singleton sentinel value for parameter defaults
+    26	_sentinel = object()
+    27	
+    28	
+    29	class _AppCtxGlobals:
+    30	    """A plain object. Used as a namespace for storing data during an
+    31	    application context.
+    32	
+    33	    Creating an app context automatically creates this object, which is
+    34	    made available as the :data:`g` proxy.
+    35	
+    36	    .. describe:: 'key' in g
+    37	
+    38	        Check whether an attribute is present.
+    39	
+    40	        .. versionadded:: 0.10
+    41	
+    42	    .. describe:: iter(g)
+    43	
+    44	        Return an iterator over the attribute names.
+    45	
+    46	        .. versionadded:: 0.10
+    47	    """
+    48	
+    49	    # Define attr methods to let mypy know this is a namespace object
+    50	    # that has arbitrary attributes.
+    51	
+    52	    def __getattr__(self, name: str) -> t.Any:
+    53	        try:
+    54	            return self.__dict__[name]
+    55	        except KeyError:
+    56	            raise AttributeError(name) from None
+    57	
+    58	    def __setattr__(self, name: str, value: t.Any) -> None:
+    59	        self.__dict__[name] = value
+    60	
+    61	    def __delattr__(self, name: str) -> None:
+    62	        try:
+    63	            del self.__dict__[name]
+    64	        except KeyError:
+    65	            raise AttributeError(name) from None
+    66	
+    67	    def get(self, name: str, default: t.Any | None = None) -> t.Any:
+    68	        """Get an attribute by name, or a default value. Like
+    69	        :meth:`dict.get`.
+    70	
+    71	        :param name: Name of attribute to get.
+    72	        :param default: Value to return if the attribute is not present.
+    73	
+    74	        .. versionadded:: 0.10
+    75	        """
+    76	        return self.__dict__.get(name, default)
+    77	
+    78	    def pop(self, name: str, default: t.Any = _sentinel) -> t.Any:
+    79	        """Get and remove an attribute by name. Like :meth:`dict.pop`.
+    80	
+    81	        :param name: Name of attribute to pop.
+    82	        :param default: Value to return if the attribute is not present,
+    83	            instead of raising a ``KeyError``.
+    84	
+    85	        .. versionadded:: 0.11
+    86	        """
+    87	        if default is _sentinel:
+    88	            return self.__dict__.pop(name)
+    89	        else:
+    90	            return self.__dict__.pop(name, default)
+    91	
+    92	    def setdefault(self, name: str, default: t.Any = None) -> t.Any:
+    93	        """Get the value of an attribute if it is present, otherwise
+    94	        set and return a default value. Like :meth:`dict.setdefault`.
+    95	
+    96	        :param name: Name of attribute to get.
+    97	        :param default: Value to set and return if the attribute is not
+    98	            present.
+    99	
+   100	        .. versionadded:: 0.11
+   101	        """
+   102	        return self.__dict__.setdefault(name, default)
+   103	
+   104	    def __contains__(self, item: str) -> bool:
+   105	        return item in self.__dict__
+   106	
+   107	    def __iter__(self) -> t.Iterator[str]:
+   108	        return iter(self.__dict__)
+   109	
+   110	    def __repr__(self) -> str:
+   111	        ctx = _cv_app.get(None)
+   112	        if ctx is not None:
+   113	            return f"<flask.g of '{ctx.app.name}'>"
+   114	        return object.__repr__(self)
+   115	
+   116	
+   117	def after_this_request(
+   118	    f: ft.AfterRequestCallable[t.Any],
+   119	) -> ft.AfterRequestCallable[t.Any]:
+   120	    """Executes a function after this request.  This is useful to modify
+   121	    response objects.  The function is passed the response object and has
+   122	    to return the same or a new one.
+   123	
+   124	    Example::
+   125	
+   126	        @app.route('/')
+   127	        def index():
+   128	            @after_this_request
+   129	            def add_header(response):
+   130	                response.headers['X-Foo'] = 'Parachute'
+   131	                return response
+   132	            return 'Hello World!'
+   133	
+   134	    This is more useful if a function other than the view function wants to
+   135	    modify a response.  For instance think of a decorator that wants to add
+   136	    some headers without converting the return value into a response object.
+   137	
+   138	    .. versionadded:: 0.9
+   139	    """
+   140	    ctx = _cv_request.get(None)
+   141	
+   142	    if ctx is None:
+   143	        raise RuntimeError(
+   144	            "'after_this_request' can only be used when a request"
+   145	            " context is active, such as in a view function."
+   146	        )
+   147	
+   148	    ctx._after_request_functions.append(f)
+   149	    return f
+   150	
+   151	
+   152	F = t.TypeVar("F", bound=t.Callable[..., t.Any])
+   153	
+   154	
+   155	def copy_current_request_context(f: F) -> F:
+   156	    """A helper function that decorates a function to retain the current
+   157	    request context.  This is useful when working with greenlets.  The moment
+   158	    the function is decorated a copy of the request context is created and
+   159	    then pushed when the function is called.  The current session is also
+   160	    included in the copied request context.
+   161	
+   162	    Example::
+   163	
+   164	        import gevent
+   165	        from flask import copy_current_request_context
+   166	
+   167	        @app.route('/')
+   168	        def index():
+   169	            @copy_current_request_context
+   170	            def do_some_work():
+   171	                # do some work here, it can access flask.request or
+   172	                # flask.session like you would otherwise in the view function.
+   173	                ...
+   174	            gevent.spawn(do_some_work)
+   175	            return 'Regular response'
+   176	
+   177	    .. versionadded:: 0.10
+   178	    """
+   179	    ctx = _cv_request.get(None)
+   180	
