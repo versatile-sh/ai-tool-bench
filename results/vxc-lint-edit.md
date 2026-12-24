@@ -120,7 +120,6 @@ Quality comes first: a smaller number is only good when the job is still done. E
 - remove any single item: same verdict in 65 of 65 attempts
 - change the random seed: same verdict in 5 of 5 attempts
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0001 in 10,000 random draws, which agrees
-- ask all 1 questions of this test at once: the coin test becomes < 0.0001
 
 **What would change the answer on time in ms:** an interval that reaches 0% (it now ends at -65.3%).
 

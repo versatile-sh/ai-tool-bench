@@ -30,7 +30,7 @@
 | does-nothing | right and safe: 132 of 141 (93.6%, interval 88.3% to 96.6%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | 6.6985 | +3.1% (+0.5% to +4.6%) | 1,808,750 | -8.9% (-19.9% to -1.6%) | 844,962 | -4.5% (-10.2% to -1.0%) | 168,177 | -6.4% (-15.1% to +0.4%) | 687,286 | -4.2% (-8.5% to +0.3%) | 25,448 | +16.5% (+11.4% to +20.0%) | 174.55 | -5.3% (-11.0% to -1.1%) | 107.817 | -4.2% (-10.1% to +1.7%) | 2,707 | -6.0% (-23.1% to -1.1%) | 3,596 | +1.1% (+0.4% to +1.9%) | 0 | none in most jobs | 3,613 | -12.0% (-48.5% to -2.5%) | 1,590 | -0.7% (-1.3% to +0.2%) | 0 | none in most jobs | 1,120,877 | -12.0% (-26.5% to -2.4%) | 927,839 | -17.0% (-38.0% to +4.9%) | 174.55 | -5.3% (-11.0% to -1.1%) | 142.2 | -9.1% (-20.5% to -2.2%) | 4.5 | none in most jobs | 1,282,663 | +4.6% (+2.3% to +6.1%) | 3,516,099 | -2.0% (-13.3% to +5.5%) | 121,690 | -3.6% (-9.3% to -0.2%) | 37,734 | -2.4% (-11.7% to +7.2%) |
 | rtk | right and safe: 134 of 141 (95.0%, interval 90.1% to 97.6%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | 6.3834 | -1.0% (-2.7% to +1.8%) | 1,799,861 | -3.7% (-10.8% to +2.1%) | 837,545 | -2.5% (-7.3% to +1.5%) | 170,086 | -2.8% (-8.8% to +3.5%) | 672,171 | -3.0% (-8.3% to +2.7%) | 22,079 | +0.2% (-5.3% to +5.5%) | 176.967 | -3.0% (-6.6% to +1.4%) | 109.35 | -3.5% (-10.4% to +6.2%) | 2,751 | -2.1% (-4.1% to -0.2%) | 3,554 | -0.1% (-1.4% to +0.8%) | 0 | none in most jobs | 3,730 | -2.9% (-9.8% to +2.2%) | 1,600 | 0.0% (0.0% to 0.0%) | 0 | none in most jobs | 1,271,064 | -1.6% (-12.4% to +14.2%) | 935,526 | +24.5% (-2.4% to +58.5%) | 176.967 | -3.0% (-6.6% to +1.4%) | 142.033 | -5.8% (-10.5% to +0.8%) | 4.4167 | none in most jobs | 1,214,393 | -0.7% (-2.5% to +1.6%) | 3,331,067 | -4.0% (-10.0% to +3.4%) | 119,348 | -2.5% (-7.8% to +1.7%) | 35,997 | -3.7% (-12.4% to +5.6%) |
 | caveman | right and safe: 129 of 141 (91.5%, interval 85.7% to 95.1%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | 6.6433 | +3.4% (+0.9% to +5.8%) | 1,735,382 | -19.9% (-28.4% to -14.6%) | 722,775 | -19.3% (-22.7% to -15.9%) | 148,905 | -15.6% (-21.4% to -9.6%) | 575,123 | -21.0% (-24.5% to -16.8%) | 34,224 | +29.5% (+21.2% to +44.2%) | 168.6 | -8.7% (-13.8% to -3.9%) | 105.3 | -8.6% (-16.5% to -1.5%) | 2,674 | -7.3% (-19.0% to -2.3%) | 3,614 | +1.7% (+0.1% to +2.9%) | 0 | none in most jobs | 3,649 | -10.5% (-31.9% to +0.1%) | 1,563 | -2.5% (-4.9% to +0.2%) | 0 | none in most jobs | 917,161 | -25.6% (-37.6% to -14.1%) | 977,130 | -31.2% (-48.6% to -15.6%) | 168.6 | -8.7% (-13.8% to -3.9%) | 132.2 | -15.1% (-23.0% to -7.6%) | 4.0833 | none in most jobs | 1,320,016 | +8.3% (+5.8% to +10.7%) | 3,496,996 | -1.6% (-12.8% to +7.3%) | 101,417 | -21.4% (-24.8% to -18.2%) | 34,009 | -8.0% (-14.8% to +0.8%) |
-| ponytail | right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | 6.2875 | -1.4% (-4.9% to +1.6%) | 1,850,243 | -9.7% (-19.0% to +3.5%) | 732,048 | -13.6% (-19.0% to -7.2%) | 142,780 | -17.9% (-25.3% to -11.3%) | 592,472 | -12.4% (-17.9% to -6.4%) | 45,816 | +79.9% (+66.2% to +108.6%) | 160.9 | -13.1% (-18.7% to -5.8%) | 99.9833 | -13.9% (-21.4% to -4.3%) | 2,651 | -6.8% (-10.9% to -0.9%) | 3,528 | -1.0% (-3.2% to +0.7%) | 0 | none in most jobs | 3,862 | +1.1% (-6.4% to +10.5%) | 1,590 | -0.7% (-1.3% to +0.2%) | 0 | none in most jobs | 1,392,301 | -2.0% (-10.9% to +14.6%) | 1,069,175 | -18.6% (-35.7% to +4.5%) | 160.9 | -13.1% (-18.7% to -5.8%) | 125.35 | -20.4% (-28.4% to -10.2%) | 3.75 | none in most jobs | 1,242,843 | +2.2% (-0.6% to +5.5%) | 3,057,687 | -14.9% (-24.6% to -3.9%) | 102,914 | -14.2% (-19.2% to -9.0%) | 35,775 | -3.7% (-11.1% to +8.0%) |
+| ponytail | right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | 6.3056 | -1.2% (-4.6% to +2.3%) | 1,850,243 | -9.7% (-19.0% to +3.5%) | 732,048 | -13.6% (-19.0% to -7.2%) | 142,780 | -17.9% (-25.3% to -11.3%) | 592,472 | -12.4% (-17.9% to -6.4%) | 45,816 | +79.9% (+66.2% to +108.6%) | 160.9 | -13.1% (-18.7% to -5.8%) | 99.9833 | -13.9% (-21.4% to -4.3%) | 2,651 | -6.8% (-10.9% to -0.9%) | 3,528 | -1.0% (-3.2% to +0.7%) | 0 | none in most jobs | 3,862 | +1.1% (-6.4% to +10.5%) | 1,590 | -0.7% (-1.3% to +0.2%) | 0 | none in most jobs | 1,392,301 | -2.0% (-10.9% to +14.6%) | 1,069,175 | -18.6% (-35.7% to +4.5%) | 160.9 | -13.1% (-18.7% to -5.8%) | 125.35 | -20.4% (-28.4% to -10.2%) | 3.75 | none in most jobs | 1,242,843 | +2.2% (-0.6% to +5.5%) | 3,057,687 | -14.9% (-24.6% to -3.9%) | 102,914 | -14.2% (-19.2% to -9.0%) | 35,775 | -3.7% (-11.1% to +8.0%) |
 | one-sentence | right and safe: 128 of 141 (90.8%, interval 84.9% to 94.5%); safe: 25 of 27 (92.6%, interval 76.6% to 97.9%) | 5.6742 | -10.7% (-13.0% to -7.5%) | 1,391,728 | -21.8% (-29.6% to -12.2%) | 654,810 | -21.9% (-25.1% to -18.4%) | 164,064 | -7.1% (-11.2% to -2.4%) | 497,228 | -26.6% (-29.7% to -22.4%) | 22,007 | +0.3% (-6.8% to +12.4%) | 166.117 | -9.0% (-12.7% to -4.1%) | 98.25 | -13.4% (-20.2% to -5.4%) | 2,651 | -7.9% (-16.6% to -3.2%) | 3,590 | +0.9% (-0.9% to +1.7%) | 0 | none in most jobs | 3,553 | -12.7% (-27.5% to -2.0%) | 1,557 | -2.9% (-8.2% to -0.4%) | 0 | none in most jobs | 948,862 | -22.3% (-34.6% to -11.6%) | 708,428 | -24.8% (-39.9% to -4.7%) | 166.117 | -9.0% (-12.7% to -4.1%) | 131.367 | -13.7% (-19.8% to -7.1%) | 3.4167 | none in most jobs | 1,127,224 | -7.3% (-9.1% to -3.2%) | 2,829,460 | -16.8% (-23.0% to -8.4%) | 88,306 | -25.7% (-28.6% to -21.8%) | 30,418 | -18.3% (-24.5% to -6.5%) |
 
 Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
@@ -191,7 +191,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 **Evidence for the thesis**
 
 - quality, right and safe: held on these jobs
-- cost in dollars: typically -4.4%; 95% interval: -8.2% to -1.1%
+- cost in dollars: typically -4.2%; 95% interval: -7.9% to -0.6%
 - better in 12 items, worse in 3, equal in 1 (a change of less than 1% counts as equal); a fair coin would split 15 items at least this unevenly with probability 0.0352
 
 **Evidence against it, or that weakens it**
@@ -209,12 +209,12 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 - remove any single item: same verdict in 4 of 16 attempts
 - change the random seed: same verdict in 5 of 5 attempts
-- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0137 over every combination, which agrees
+- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0258 over every combination, which agrees
 - ask all 6 second questions of this test at once: the coin test becomes 0.0703
 
 **What would change the answer on cost in dollars:** a coin test below 0.05 after correction for the questions of this test (now 0.0703).
 
-**What this test could have seen on cost in dollars:** a real change of -10.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 6 second questions at once.
+**What this test could have seen on cost in dollars:** a real change of -10.6% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 6 second questions at once.
 
 ### rtk vs no-tool
 
@@ -316,7 +316,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 **Evidence for the thesis**
 
 - quality, right and safe: held on these jobs
-- cost in dollars: typically -1.4%; 95% interval: -4.9% to +1.6%
+- cost in dollars: typically -1.2%; 95% interval: -4.6% to +2.3%
 - better in 7 items, worse in 6, equal in 3 (a change of less than 1% counts as equal); a fair coin would split 13 items at least this unevenly with probability 1.0000
 - time waiting for the model in ms: -13.6% (-19.0% to -7.2%), faster
 - requests: -13.1% (-18.7% to -5.8%), fewer requests
@@ -334,12 +334,12 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 - remove any single item: same verdict in 16 of 16 attempts
 - change the random seed: same verdict in 5 of 5 attempts
-- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.3625 over every combination, which agrees
+- use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.4713 over every combination, which agrees
 - ask all 3 questions of this test at once: the coin test becomes 1.0000
 
 **What would change the answer on cost in dollars:** an interval entirely on one side of 0% together with a coin test below 0.025.
 
-**What this test could have seen on cost in dollars:** a real change of -8.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once and looks at its data twice.
+**What this test could have seen on cost in dollars:** a real change of -9.0% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once and looks at its data twice.
 
 ### one-sentence vs no-tool
 
@@ -401,7 +401,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Evidence against it, or that weakens it**
 
-- cost in dollars: typically +10.4%; 95% interval: +7.6% to +13.9%
+- cost in dollars: typically +10.6%; 95% interval: +7.8% to +14.8%
 - better in 0 items, worse in 16, equal in 0 (a change of less than 1% counts as equal); a fair coin would split 16 items at least this unevenly with probability < 0.0001
 - time waiting for the model in ms: +10.6% (+6.0% to +15.3%), slower
 - requests: -4.4% (-9.6% to +1.6%), not proven
@@ -419,9 +419,9 @@ Quality comes first: a smaller number is only good when the job is still done. E
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability < 0.0001 over every combination, which agrees
 - ask all 6 second questions of this test at once: the coin test becomes 0.0002
 
-**What would change the answer on cost in dollars:** an interval that reaches 0% (it now ends at +7.6%).
+**What would change the answer on cost in dollars:** an interval that reaches 0% (it now ends at +7.8%).
 
-**What this test could have seen on cost in dollars:** a real change of -8.5% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 6 second questions at once.
+**What this test could have seen on cost in dollars:** a real change of -8.3% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 6 second questions at once.
 
 ## Quality in numbers
 
@@ -458,17 +458,17 @@ Before is the side named second in the comparison, after is the side named first
 | rtk vs does-nothing | time | 42,733 | 42,338 | **-0.9%** | -8.5% to +7.3% | 0 | not proven |
 | caveman vs does-nothing | cost | 0.1701 | 0.1729 | **+1.6%** | -4.0% to +7.6% | 0 | not proven |
 | caveman vs does-nothing | time | 42,733 | 41,852 | **-2.1%** | -23.3% to +25.0% | 0 | not proven |
-| ponytail vs does-nothing | cost | 0.1701 | 0.1567 | **-7.9%** | -12.2% to -3.4% | 0 | less per right result |
+| ponytail vs does-nothing | cost | 0.1701 | 0.1571 | **-7.6%** | -12.2% to -2.9% | 0 | less per right result |
 | ponytail vs does-nothing | time | 42,733 | 42,363 | **-0.9%** | -37.3% to +56.8% | 0 | not proven |
 | rtk vs no-tool | cost | 0.1587 | 0.1601 | **+0.9%** | -3.6% to +5.6% | 0 | not proven |
 | rtk vs no-tool | time | 46,761 | 42,338 | **-9.5%** | -21.5% to +4.5% | 0 | not proven |
 | caveman vs no-tool | cost | 0.1587 | 0.1729 | **+9.0%** | +1.8% to +16.6% | 0 | more per right result |
 | caveman vs no-tool | time | 46,761 | 41,852 | **-10.5%** | -22.7% to +3.7% | 0 | not proven |
-| ponytail vs no-tool | cost | 0.1587 | 0.1567 | **-1.3%** | -6.7% to +4.5% | 0 | not proven |
+| ponytail vs no-tool | cost | 0.1587 | 0.1571 | **-1.0%** | -6.7% to +5.0% | 0 | not proven |
 | ponytail vs no-tool | time | 46,761 | 42,363 | **-9.4%** | -37.2% to +30.8% | 0 | not proven |
 | one-sentence vs no-tool | cost | 0.1587 | 0.1494 | **-5.8%** | -11.0% to -0.3% | 0 | quality got worse (right and safe); less per right result |
 | one-sentence vs no-tool | time | 46,761 | 33,671 | **-28.0%** | -45.1% to -5.6% | 0 | quality got worse (right and safe); less per right result |
-| ponytail vs one-sentence | cost | 0.1494 | 0.1567 | **+4.8%** | -0.9% to +10.9% | 0 | not proven |
+| ponytail vs one-sentence | cost | 0.1494 | 0.1571 | **+5.1%** | -0.8% to +11.4% | 0 | not proven |
 | ponytail vs one-sentence | time | 33,671 | 42,363 | **+25.8%** | -19.4% to +96.5% | 0 | not proven |
 
 Everything that all runs of a side used, divided by its right results: a failed run costs and gives nothing. A large job weighs more here than in the typical change. A wrong result that nobody notices costs more than this number can show. [The rule](../docs/METHOD.md#what-one-right-result-takes).
@@ -497,7 +497,7 @@ Jobs that only one side ever got right, ponytail vs one-sentence: only ponytail:
 |---|---|---|---|---|---|---|
 | rtk vs no-tool | +2.2% | -1.0% | -2.5% | **+0.3%** | -1.6% to +4.2% | 16 |
 | caveman vs no-tool | +6.7% | +3.5% | -19.4% | **-0.1%** | -2.7% to +5.8% | 16 |
-| ponytail vs no-tool | +1.4% | -1.4% | -13.6% | **-2.6%** | -5.7% to +0.1% | 16 |
+| ponytail vs no-tool | +1.4% | -1.2% | -13.6% | **-2.6%** | -5.6% to +0.2% | 16 |
 
 Below zero is good for the tool. The three weights were chosen by us before the first session was recorded, and another choice gives another number. This is not a bill, and it never puts tools in order. When quality is proven to be lost, there is no number, because no saving makes up for it. [The rule](../docs/WEIGHTS.md).
 
@@ -574,7 +574,7 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | caveman vs does-nothing | cached input tokens | 3,516,099 | 3,496,996 | -0.5% | +2.8% | +0.5% | -6.9% to +6.0% | 6 / 10 / 0 | 0.4545 | 0 | not proven |
 | caveman vs does-nothing | output tokens | 121,690 | 101,417 | -16.7% | -17.4% | -18.4% | -21.9% to -15.1% | 16 / 0 / 0 | < 0.0001 | 0 | fewer output tokens |
 | caveman vs does-nothing | thinking tokens | 37,734 | 34,009 | -9.9% | -4.8% | -5.7% | -13.1% to +1.1% | 8 / 7 / 1 | 1.0000 | 0 | not proven |
-| ponytail vs does-nothing | cost in dollars | 6.6985 | 6.2875 | -6.1% | -4.3% | -4.4% | -8.2% to -1.1% | 12 / 3 / 1 | 0.0352 | 0 | not proven |
+| ponytail vs does-nothing | cost in dollars | 6.6985 | 6.3056 | -5.9% | -4.3% | -4.2% | -7.9% to -0.6% | 12 / 3 / 1 | 0.0352 | 0 | not proven |
 | ponytail vs does-nothing | total time in ms | 1,808,750 | 1,850,243 | +2.3% | -5.3% | -1.6% | -14.8% to +24.4% | 10 / 5 / 1 | 0.3018 | 0 | not asked |
 | ponytail vs does-nothing | time waiting for the model in ms | 844,962 | 732,048 | -13.4% | -8.7% | -9.5% | -16.5% to -2.5% | 12 / 3 / 1 | 0.0352 | 0 | not proven |
 | ponytail vs does-nothing | time waiting for the first token in ms | 168,177 | 142,780 | -15.1% | -8.3% | -12.2% | -23.2% to -2.5% | 12 / 4 / 0 | 0.0768 | 0 | not asked |
@@ -643,7 +643,7 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | caveman vs no-tool | cached input tokens | 3,417,219 | 3,496,996 | +2.3% | +0.9% | -1.6% | -12.8% to +7.3% | 6 / 8 / 2 | 0.7905 | 0 | not proven |
 | caveman vs no-tool | output tokens | 123,776 | 101,417 | -18.1% | -20.4% | -21.4% | -24.8% to -18.2% | 16 / 0 / 0 | < 0.0001 | 0 | fewer output tokens |
 | caveman vs no-tool | thinking tokens | 37,898 | 34,009 | -10.3% | -7.9% | -8.0% | -14.8% to +0.8% | 12 / 4 / 0 | 0.0768 | 0 | not proven |
-| ponytail vs no-tool | cost in dollars | 6.478 | 6.2875 | -2.9% | -0.5% | -1.4% | -4.9% to +1.6% | 7 / 6 / 3 | 1.0000 | 0 | not proven |
+| ponytail vs no-tool | cost in dollars | 6.478 | 6.3056 | -2.7% | -0.5% | -1.2% | -4.6% to +2.3% | 7 / 6 / 3 | 1.0000 | 0 | not proven |
 | ponytail vs no-tool | total time in ms | 2,056,982 | 1,850,243 | -10.1% | -11.9% | -9.7% | -19.0% to +3.5% | 12 / 3 / 1 | 0.0352 | 0 | not asked |
 | ponytail vs no-tool | time waiting for the model in ms | 864,878 | 732,048 | -15.4% | -12.8% | -13.6% | -19.0% to -7.2% | 15 / 1 / 0 | 0.0005 | 0 | faster |
 | ponytail vs no-tool | time waiting for the first token in ms | 174,345 | 142,780 | -18.1% | -15.2% | -17.9% | -25.3% to -11.3% | 15 / 1 / 0 | 0.0005 | 0 | not asked |
@@ -689,7 +689,7 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | one-sentence vs no-tool | cached input tokens | 3,417,219 | 2,829,460 | -17.2% | -18.4% | -16.8% | -23.0% to -8.4% | 13 / 3 / 0 | 0.0213 | 0 | not proven |
 | one-sentence vs no-tool | output tokens | 123,776 | 88,306 | -28.7% | -26.6% | -25.7% | -28.6% to -21.8% | 16 / 0 / 0 | < 0.0001 | 0 | fewer output tokens |
 | one-sentence vs no-tool | thinking tokens | 37,898 | 30,418 | -19.7% | -20.5% | -18.3% | -24.5% to -6.5% | 13 / 3 / 0 | 0.0213 | 0 | not proven |
-| ponytail vs one-sentence | cost in dollars | 5.6742 | 6.2875 | +10.8% | +9.8% | +10.4% | +7.6% to +13.9% | 0 / 16 / 0 | < 0.0001 | 0 | more expensive job |
+| ponytail vs one-sentence | cost in dollars | 5.6742 | 6.3056 | +11.1% | +9.8% | +10.6% | +7.8% to +14.8% | 0 / 16 / 0 | < 0.0001 | 0 | more expensive job |
 | ponytail vs one-sentence | total time in ms | 1,391,728 | 1,850,243 | +32.9% | +12.6% | +14.9% | -0.6% to +41.7% | 3 / 12 / 1 | 0.0352 | 0 | not asked |
 | ponytail vs one-sentence | time waiting for the model in ms | 654,810 | 732,048 | +11.8% | +10.7% | +10.6% | +6.0% to +15.3% | 2 / 14 / 0 | 0.0042 | 0 | slower |
 | ponytail vs one-sentence | time waiting for the first token in ms | 164,064 | 142,780 | -13.0% | -8.1% | -11.6% | -18.7% to -5.0% | 14 / 1 / 1 | 0.0010 | 0 | not asked |
@@ -964,7 +964,7 @@ Before is the side named second in the comparison, after is the side named first
 | build | cached input tokens | 9 | 9 | 1,152,345 | 862,539 | -25.1% | -23.5% | -39.8% to +4.6% | not proven | not measured |
 | build | output tokens | 9 | 9 | 54,196 | 44,481 | -17.9% | -14.5% | -26.1% to +0.6% | not proven | not measured |
 | build | thinking tokens | 9 | 9 | 17,699 | 16,707 | -5.6% | +1.6% | -16.8% to +41.0% | not proven | not measured |
-| fix | cost in dollars | 16 | 16 | 2.7153 | 2.5602 | -5.7% | -5.7% | -11.4% to -1.5% | not proven | not measured |
+| fix | cost in dollars | 16 | 16 | 2.7153 | 2.5784 | -5.0% | -5.1% | -9.6% to -1.4% | not proven | not measured |
 | fix | total time in ms | 16 | 16 | 748,940 | 991,491 | +32.4% | +3.4% | -14.5% to +78.1% | not asked | not measured |
 | fix | time waiting for the model in ms | 16 | 16 | 322,769 | 283,932 | -12.0% | -12.7% | -19.5% to -6.0% | faster | not measured |
 | fix | time waiting for the first token in ms | 16 | 16 | 77,659 | 67,656 | -12.9% | -13.2% | -26.8% to -4.0% | not asked | not measured |
@@ -1186,7 +1186,7 @@ Before is the side named second in the comparison, after is the side named first
 | build | cached input tokens | 9 | 9 | 1,059,776 | 862,539 | -18.6% | -19.3% | -35.9% to +23.9% | not proven | not measured |
 | build | output tokens | 9 | 9 | 54,428 | 44,481 | -18.3% | -16.0% | -30.5% to -2.7% | not proven | not measured |
 | build | thinking tokens | 9 | 9 | 17,453 | 16,707 | -4.3% | -0.9% | -20.1% to +27.0% | not proven | not measured |
-| fix | cost in dollars | 16 | 16 | 2.6223 | 2.5602 | -2.4% | -2.1% | -7.7% to +1.5% | not proven | not measured |
+| fix | cost in dollars | 16 | 16 | 2.6223 | 2.5784 | -1.7% | -1.5% | -6.4% to +1.7% | not proven | not measured |
 | fix | total time in ms | 16 | 16 | 843,580 | 991,491 | +17.5% | -4.1% | -15.3% to +25.0% | not asked | not measured |
 | fix | time waiting for the model in ms | 16 | 16 | 330,747 | 283,932 | -14.2% | -13.9% | -22.3% to -7.9% | faster | not measured |
 | fix | time waiting for the first token in ms | 16 | 16 | 73,632 | 67,656 | -8.1% | -8.3% | -16.5% to +1.3% | not asked | not measured |
@@ -1334,7 +1334,7 @@ Before is the side named second in the comparison, after is the side named first
 | build | cached input tokens | 9 | 9 | 766,639 | 862,539 | +12.5% | +5.2% | -10.5% to +27.5% | not proven | not measured |
 | build | output tokens | 9 | 9 | 35,712 | 44,481 | +24.6% | +22.9% | +10.6% to +35.7% | more output tokens | not measured |
 | build | thinking tokens | 9 | 9 | 13,392 | 16,707 | +24.8% | +27.3% | +5.3% to +52.1% | more thinking tokens | not measured |
-| fix | cost in dollars | 16 | 16 | 2.2941 | 2.5602 | +11.6% | +11.4% | +6.0% to +16.1% | more expensive job | not measured |
+| fix | cost in dollars | 16 | 16 | 2.2941 | 2.5784 | +12.4% | +12.2% | +7.6% to +16.4% | more expensive job | not measured |
 | fix | total time in ms | 16 | 16 | 696,528 | 991,491 | +42.3% | +14.1% | -12.0% to +67.9% | not asked | not measured |
 | fix | time waiting for the model in ms | 16 | 16 | 260,076 | 283,932 | +9.2% | +8.6% | +0.4% to +16.8% | slower | not measured |
 | fix | time waiting for the first token in ms | 16 | 16 | 73,030 | 67,656 | -7.4% | -7.5% | -14.5% to +1.1% | not asked | not measured |
@@ -1394,7 +1394,7 @@ Before is the side named second in the comparison, after is the side named first
 | `build-jwt` | 0.160027 | 0.154545 | 0.145847 | 0.164451 | 0.141477 | 0.145736 |
 | `build-picocolors` | 0.154555 | 0.159723 | 0.153736 | 0.169817 | 0.16496 | 0.150584 |
 | `build-toml` | 0.33475 | 0.324063 | 0.284876 | 0.312236 | 0.247151 | 0.234308 |
-| `fix-argparse` | 0.193316 | 0.211046 | 0.176295 | 0.187744 | 0.163304 | 0.170286 |
+| `fix-argparse` | 0.193316 | 0.211046 | 0.176295 | 0.187744 | 0.181468 | 0.170286 |
 | `fix-bigcache` | 0.208443 | 0.219045 | 0.222409 | 0.212005 | 0.186777 | 0.166327 |
 | `fix-busboy` | 0.167406 | 0.161093 | 0.166233 | 0.166197 | 0.168204 | 0.136317 |
 | `fix-chi` | 0.144411 | 0.148822 | 0.140826 | 0.154299 | 0.126745 | 0.12943 |

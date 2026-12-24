@@ -1066,7 +1066,6 @@ Failures:
 - change the random seed: same verdict in 5 of 5 attempts
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0001 in 10,000 random draws, which agrees
 - count tokens with a second counter: improves
-- ask all 1 questions of this test at once: the coin test becomes 0.0026
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at -17.5%).
 
