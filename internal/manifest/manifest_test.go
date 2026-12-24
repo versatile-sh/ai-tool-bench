@@ -140,6 +140,19 @@ func TestAnAmbiguousCaseIsRefused(t *testing.T) {
 	}
 }
 
+func TestAListOfSessionsNeedsAFieldForEachMetric(t *testing.T) {
+	list := strings.NewReplacer(`evidence = "executed"`, "evidence = \"recorded\"\nfile = \"s.json\"\nid_field = \"id\"\narm_field = \"arm\"",
+		`name = "tokens"`, "name = \"tokens\"\nfield = \"t\"", `name = "tokens_cl100k"`, "name = \"tokens_cl100k\"\nfield = \"c\"").Replace(valid)
+	list, _, _ = strings.Cut(list, "[[items]]")
+	if _, err := load(t, list); err != nil {
+		t.Fatalf("a complete list was refused: %v", err)
+	}
+	_, err := load(t, strings.Replace(list, "field = \"t\"\n", "", 1))
+	if err == nil || !strings.Contains(err.Error(), `"tokens": a list of sessions needs a field for each metric`) {
+		t.Errorf("a metric without a field: got %v", err)
+	}
+}
+
 func TestIndependenceFollowsFromWhoMeasured(t *testing.T) {
 	for kind, want := range map[string]bool{"project": false, "this-bench": true} {
 		c, err := load(t, strings.Replace(valid, `"project"`, `"`+kind+`"`, 1))
