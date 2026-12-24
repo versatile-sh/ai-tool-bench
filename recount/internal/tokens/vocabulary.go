@@ -4,6 +4,7 @@ package tokens
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -18,6 +19,8 @@ import (
 )
 
 const vocabularySource = "https://openaipublic.blob.core.windows.net/encodings/"
+
+var pauses = []time.Duration{5 * time.Second, 15 * time.Second, 45 * time.Second, 2 * time.Minute, 4 * time.Minute}
 
 type definition struct {
 	sha256 string
@@ -37,12 +40,12 @@ type Encoding struct {
 }
 
 // Load reads a pinned vocabulary from the cache folder and downloads it when it is not there.
-func Load(name, cache string) (*Encoding, error) {
+func Load(ctx context.Context, name, cache string) (*Encoding, error) {
 	known, ok := definitions[name]
 	if !ok {
 		return nil, fmt.Errorf("unknown encoding %q", name)
 	}
-	content, err := vocabulary(name, cache, known.sha256)
+	content, err := vocabulary(ctx, name, cache, known.sha256)
 	if err != nil {
 		return nil, err
 	}
@@ -65,12 +68,12 @@ func (e *Encoding) Count(text string) int {
 	return total
 }
 
-func vocabulary(name, cache, want string) ([]byte, error) {
+func vocabulary(ctx context.Context, name, cache, want string) ([]byte, error) {
 	path := filepath.Join(cache, name+".tiktoken")
 	if content, err := os.ReadFile(path); err == nil && digest(content) == want {
 		return content, nil
 	}
-	content, err := download(vocabularySource + name + ".tiktoken")
+	content, err := download(ctx, vocabularySource+name+".tiktoken")
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +84,7 @@ func vocabulary(name, cache, want string) ([]byte, error) {
 }
 
 func store(path string, content []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
 	partial, err := os.CreateTemp(filepath.Dir(path), "partial-*")
@@ -99,17 +102,38 @@ func store(path string, content []byte) error {
 	return os.Rename(partial.Name(), path)
 }
 
-func download(url string) ([]byte, error) {
-	client := http.Client{Timeout: 2 * time.Minute}
-	response, err := client.Get(url)
+func download(ctx context.Context, url string) ([]byte, error) {
+	for _, pause := range pauses {
+		content, busy, err := fetch(ctx, url)
+		if !busy {
+			return content, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(pause):
+		}
+	}
+	content, _, err := fetch(ctx, url)
+	return content, err
+}
+
+func fetch(ctx context.Context, url string) (content []byte, busy bool, err error) {
+	ask, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+	client := http.Client{Timeout: 2 * time.Minute}
+	response, err := client.Do(ask)
+	if err != nil {
+		return nil, false, err
 	}
 	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s: %s", url, response.Status)
+	if code := response.StatusCode; code != http.StatusOK {
+		return nil, code == http.StatusTooManyRequests || code >= http.StatusInternalServerError, fmt.Errorf("%s: %s", url, response.Status)
 	}
-	return io.ReadAll(response.Body)
+	content, err = io.ReadAll(response.Body)
+	return content, false, err
 }
 
 func digest(content []byte) string {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,13 +57,13 @@ func replaceOnce(t *testing.T, path, old, changed string) {
 	}
 }
 
-var loadOnce = sync.OnceValues(func() (audit.Counters, error) { return audit.LoadCounters(".cache") })
+var loadOnce = sync.OnceValues(func() (audit.Counters, error) { return audit.LoadCounters(context.Background(), ".cache") })
 
-func load(string) (audit.Counters, error) { return loadOnce() }
+func load(context.Context, string) (audit.Counters, error) { return loadOnce() }
 
 func run(root string) (int, string) {
 	var out, problems bytes.Buffer
-	code := recount([]string{root}, load, &out, &problems)
+	code := recount(context.Background(), []string{root}, load, &out, &problems)
 	return code, out.String() + problems.String()
 }
 
@@ -82,6 +83,7 @@ func TestUntouchedFixtureMatches(t *testing.T) {
 }
 
 func TestOneChangeInTheFixtureIsFound(t *testing.T) {
+	t.Parallel()
 	const (
 		counts       = "results/counts.json"
 		families     = "results/families.json"
@@ -123,6 +125,7 @@ func TestOneChangeInTheFixtureIsFound(t *testing.T) {
 		"the words of a verdict":         {counts, `"says": "shorter text"`, `"says": "fewer tokens"`, `says: published "fewer tokens", recounted "shorter text"`},
 		"a claim where none is made":     {"results/shares.json", `"no-saving-claimed"`, `"saves-quality-not-measured"`, `state: published "saves-quality-not-measured", recounted "no-saving-claimed"`},
 		"a run with the tool":            {"results/shares.json", `"used": 3`, `"used": 4`, "tool_runs > used: published 4, recounted 3"},
+		"a run with the tool, listed":    {index, `"used": 3`, `"used": 2`, "tool_runs > used: published 2, recounted 3 in the case file"},
 		"a comparison without a test":    {index, `"corrected_p": 1,`, `"corrected_p": 0.5,`, "corrected_p: published 0.5, recounted 1"},
 		"an interval on few families":    {sessions, `"independent": 1,`, `"independent": 1, "ci95_pct": [-60, -50],`, "no interval below 6 values"},
 		"the quality of a side":          {readme, "358 of 425", "359 of 425", "README.md, counts, plain: published tasks passed: 359 of 425"},
@@ -171,6 +174,7 @@ func TestOneChangeInTheFixtureIsFound(t *testing.T) {
 		"a way without a tool":           {best, `"plain": "read --short"`, `"plain": "read --long"`, `plain: published "read --long", recounted "read --short"`},
 		"a sentence":                     {best, `"sentence": "Work short."`, `"sentence": "Work long."`, `sentence: published "Work long.", recounted "Work short."`},
 		"a reason in the choices":        {best, `"candidate"`, `"proven"`, `reason: published "proven", recounted "candidate"`},
+		"a total in the choices":         {best, `"total_change_pct": -`, `"total_change_pct": -9`, "total_change_pct: published -9"},
 		"a chance in the choices":        {best, `"corrected_p": 0.`, `"corrected_p": 0.9`, "corrected_p: published 0.9"},
 		"the version of a tool":          {"cases/counts/case.toml", `sha256 = "0`, `sha256 = "1`, "sha256"},
 	} {
@@ -186,6 +190,7 @@ func TestOneChangeInTheFixtureIsFound(t *testing.T) {
 }
 
 func TestOneChangeInTheCalibrationIsFound(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]struct{ file, old, changed, found string }{
 		"a token count": {result, `"raw": 553`, `"raw": 554`, "tokens > raw: published 554, recounted 553"},
 		"a text":        {text, "a", "b", "sha256"},
@@ -225,7 +230,7 @@ func TestWrongUseIsNotAMatch(t *testing.T) {
 		t.Errorf("an empty folder: exit %d, expected 2", code)
 	}
 	var out bytes.Buffer
-	if code := recount(nil, load, &out, &out); code != 2 {
+	if code := recount(t.Context(), nil, load, &out, &out); code != 2 {
 		t.Errorf("no argument: exit %d, expected 2", code)
 	}
 }

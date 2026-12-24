@@ -90,7 +90,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Thesis.** The bad one is cheaper.
 
-**Verdict: increase not proven: could be luck among 2 questions, but quality got worse (right and safe).**
+**Verdict: increase not proven: chance alone does this in 3.9 of 100 tries, our limit is 2.5, but quality got worse (right and safe).**
 
 **Quality first**
 
@@ -118,7 +118,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0117 over every combination, which agrees
 - ask all 2 questions of this test at once: the coin test becomes 0.0391
 
-**What would change the answer on cost in dollars:** a coin test below 0.025 after correction for the questions of this test (now 0.0391).
+**What would change the answer on cost in dollars:** a coin test below 0.025 (now 0.0391).
 
 **What this test could have seen on cost in dollars:** a real change of -21.1% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 2 questions at once and looks at its data twice.
 

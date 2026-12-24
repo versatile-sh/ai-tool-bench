@@ -19,8 +19,9 @@ const (
 )
 
 type armSpec struct {
-	Name, Role, Run, Hook, Key, Plain, Sentence, Asks string
-	Tool                                              *toolSpec
+	Name, Role, Run, Hook, Key, Plain, Sentence, Asks, Pasted string
+	Tool                                                      *toolSpec
+	ToolRuns                                                  *toolRuns `toml:"tool_runs"`
 }
 
 type comparisonSpec struct {

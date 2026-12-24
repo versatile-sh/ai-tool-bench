@@ -72,6 +72,7 @@ func TestStateAndSentence(t *testing.T) {
 		{notProven, worse, improves, "the other token counter", missing, "saving-not-proven", "saving not proven: it depends on the token counter, but information is missing"},
 		{notProven, held, improves, "the number of questions", nil, "saving-not-proven", "saving not proven: could be luck among 3 questions"},
 		{notProven, held, worsens, lostToFirstPart, nil, "saving-not-proven", "increase not proven: only the first part is recorded"},
+		{notProven, held, worsens, lostToLook, nil, "saving-not-proven", "increase not proven: chance alone does this in 3.9 of 100 tries, our limit is 2.5"},
 		{notProven, worse, worsens, "the number of questions", sampled(worse), "saving-not-proven", "increase not proven: could be luck among 3 questions, but quality got worse (tests)"},
 		{noChange, held, "", "", nil, "no-change", "no change"},
 		{noChange, worse, "", "", missing, "no-change", "no change, but information is missing"},
@@ -79,6 +80,7 @@ func TestStateAndSentence(t *testing.T) {
 		{tooFew, "", "", "", nil, "too-few-to-tell", "too few to tell: at least 6 more independent items needed"},
 	} {
 		shown := &shownVerdict{verdict: test.saving, alone: test.alone, lostTo: test.lostTo, questions: 3, checks: test.checks}
+		shown.summary.SignTest = 0.0386
 		if proven(test.saving) {
 			shown.says = "shorter"
 		}

@@ -24,7 +24,13 @@ The first run downloads the two vocabulary files of tiktoken into `recount/.cach
 
 For a case with a `recording.json`, the requests, the reasoning calls, the four parts of its time, the shares of the cache and the breaks of each session are computed again from its `trace` and compared with `measures.json`. This program colours every millisecond of a session and counts the colours; the recorder adds up spans. The raw streams are not published, so nobody outside can check that the trace follows from them. `go run ./cmd/sessions audit` does that where the streams are.
 
+The tokens of a session are added up over its requests, each kind alone, also those stored for five minutes and those stored for one hour. The published total of the session and of each model must be this sum, and the price is computed from it. When a session had a helper, only the client knows the totals, and this program takes them. When an answer broke off and the agent asked again, nobody published how much of it was written. The output of this session must then be at least the sum of its requests, and this program takes the total of the client.
+
+In how many sessions the agent used the tool is counted again too, from the field that the case names, over the same sessions as in `measures.json`.
+
 It also decides again which times a busy computer spoiled, from the wait and the work that `recording.json` holds for each session of a round. Where the case has a `readings.json`, it counts the votes of the readers about each free answer again and joins them with the checks.
+
+In some jobs a change is right only when [the check and the readers](../docs/EXACT-RULES.md#how-right-answers-are-counted) both say so. The readers know a change by a name: the first 16 signs of the SHA-256 of its job, its request and its text. This program computes that name again from the published change, so nobody can have read something else. A change that passed its check and that nobody has read is a difference. The name of a change is not checkable when its text is withheld, or published without its new folders.
 
 ## Random numbers
 

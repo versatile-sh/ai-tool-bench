@@ -2,6 +2,7 @@ package audit
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -34,12 +35,12 @@ type Counters struct {
 }
 
 // LoadCounters reads both vocabularies from the cache folder or downloads them.
-func LoadCounters(cache string) (Counters, error) {
-	o200k, err := tokens.Load("o200k_base", cache)
+func LoadCounters(ctx context.Context, cache string) (Counters, error) {
+	o200k, err := tokens.Load(ctx, "o200k_base", cache)
 	if err != nil {
 		return Counters{}, err
 	}
-	cl100k, err := tokens.Load("cl100k_base", cache)
+	cl100k, err := tokens.Load(ctx, "cl100k_base", cache)
 	return Counters{o200k, cl100k}, err
 }
 

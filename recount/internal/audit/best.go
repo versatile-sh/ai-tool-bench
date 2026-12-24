@@ -16,6 +16,7 @@ type toolSpec struct {
 
 type candidate struct {
 	audited     *auditor
+	all         []*auditor
 	arm         armSpec
 	reference   string
 	probability float64
@@ -82,6 +83,10 @@ func (c *candidate) simpleWays() []string {
 		}
 		shown := c.audited.versus(arm.Name, c.reference)
 		_, clean := shown.problem()
+		if arm.Pasted != "" {
+			_, whole := c.textAlone(arm).problem()
+			clean = clean && whole
+		}
 		if arm.Name == "does-nothing" || clean && shown.state == "saves-quality-held" {
 			names = append(names, arm.Name)
 		}
@@ -95,7 +100,7 @@ func (c *candidate) decide(audited []*auditor, all []*candidate) {
 	shown := c.audited.versus(c.arm.Name, c.reference)
 	check, clean := shown.problem()
 	switch {
-	case c.audited.spec.Function == "" && !c.arm.changesTheJob():
+	case c.audited.spec.Function == "" && !c.arm.changesTheJob() && c.arm.Pasted == "":
 		c.reason = "mixed"
 	case shown.state == "too-few-to-tell" || shown.state == "no-data" || shown.state == "":
 		c.reason = "too-few"
@@ -128,6 +133,8 @@ func (c *candidate) decide(audited []*auditor, all []*candidate) {
 	c.askWholeJobs(audited)
 	if c.check != "" {
 		c.reason = "loses-in-whole-jobs"
+	} else if c.arm.Pasted != "" {
+		c.judgePasted()
 	} else if c.jobs == "" {
 		c.reason = "candidate"
 	}
@@ -152,7 +159,7 @@ func (c *candidate) askWholeJobs(audited []*auditor) {
 			c.jobs = a.report.Case
 			return false
 		}
-		if a.answersIn(shown) {
+		if a.answersIn(shown) && (c.arm.Pasted != "" || !a.pastes(c.arm)) {
 			c.jobs = a.report.Case
 		}
 		return true
@@ -251,8 +258,9 @@ func auditBest(root string, audited []*auditor) (*Report, error) {
 	report.number(file.at("questions"), float64(len(tested)))
 	report.text(file.at("kind"), "measured")
 	for list, belongs := range map[string]func(armSpec) bool{
-		"choices":   func(arm armSpec) bool { return arm.Tool != nil },
-		"plain":     func(arm armSpec) bool { return arm.Plain != "" },
+		"choices":   func(arm armSpec) bool { return arm.Tool != nil && arm.Pasted == "" },
+		"plain":     func(arm armSpec) bool { return arm.Plain != "" && arm.Pasted == "" },
+		"pasted":    func(arm armSpec) bool { return arm.Pasted != "" },
 		"sentences": func(arm armSpec) bool { return arm.Sentence != "" },
 	} {
 		mine := slices.DeleteFunc(slices.Clone(all), func(c *candidate) bool { return !belongs(c.arm) })
@@ -276,13 +284,13 @@ func candidates(audited []*auditor) []*candidate {
 			continue
 		}
 		for _, arm := range a.arms {
-			single := arm.Tool != nil && (a.spec.Function != "" || arm.Tool.Input != "") || arm.Plain != "" && a.spec.Function != ""
+			single := arm.Pasted != "" || arm.Tool != nil && (a.spec.Function != "" || arm.Tool.Input != "") || arm.Plain != "" && a.spec.Function != ""
 			if !arm.changesTheJob() && !single {
 				continue
 			}
-			c := &candidate{audited: a, arm: arm, reference: a.reference()}
+			c := &candidate{audited: a, all: audited, arm: arm, reference: a.reference()}
 			first := a.versus(arm.Name, c.reference).saving()
-			c.asked = (a.spec.Function != "" || arm.changesTheJob()) && len(first.summary.Values) >= fewestValues
+			c.asked = (a.spec.Function != "" || arm.changesTheJob() || arm.Pasted != "") && len(first.summary.Values) >= fewestValues
 			c.probability = first.probability
 			for _, simple := range c.simpleWays() {
 				if other := a.versus(arm.Name, simple).saving(); len(other.summary.Values) >= fewestValues {
@@ -332,8 +340,8 @@ func (c *candidate) compare(report *Report, entry node) {
 		report.text(entry.at(field), want)
 	}
 	for field, want := range map[string]string{
-		"function": c.audited.spec.Function, "behind": c.behind, "check": c.check, "whole_jobs": c.jobs, "not_counted": tool.NotCounted,
-		"plain": c.arm.Plain, "sentence": c.arm.Sentence, "asks": c.arm.Asks, "tool": tool.Name, "tool_version": tool.Version, "tool_hash": c.audited.hash(c.arm),
+		"function": c.functionName(), "pasted": c.arm.Pasted, "behind": c.behind, "check": c.check, "whole_jobs": c.jobs, "not_counted": tool.NotCounted,
+		"plain": c.arm.Plain, "sentence": c.arm.Sentence, "asks": c.arm.Asks, "tool": tool.Name, "tool_version": tool.Version, "tool_hash": c.downloadHash(),
 	} {
 		if want != "" || entry.has(field) {
 			report.text(entry.at(field), want)
@@ -344,6 +352,7 @@ func (c *candidate) compare(report *Report, entry node) {
 	report.text(entry.at("metric"), first.metric.Name)
 	report.number(entry.at("examples"), float64(len(first.summary.Values)))
 	report.repeats(entry.at("change_pct"), first.block.at("geomean_change_pct"))
+	report.repeats(entry.at("total_change_pct"), first.block.at("total_change_pct"))
 	if c.asked {
 		report.number(entry.at("corrected_p"), stats.Round(c.corrected, 4))
 	} else {

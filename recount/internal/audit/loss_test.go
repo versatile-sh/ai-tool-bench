@@ -11,11 +11,11 @@ const lostText = `{"arm": "short", "against": "raw", "facts_kept": 1550, "facts_
 
 const cheaperJob = `{"title": "Work with a page", "harness": {"model": "claude-x", "tasks": "questions about a page"}, "comparisons": [{"arm": "short", "against": "raw",
  "per_right_result": {"cost": {"ci95_pct": [-50, -30]}, "time": {"ci95_pct": [-5, 5]}},
- "metrics": {"cost in dollars": {"geomean_change_pct": -40, "ci95_pct": [-50, -30], "independent": 11, "verdict": "improves", "stress": {"robust": true}}}}]}`
+ "metrics": {"cost in dollars": {"geomean_change_pct": -40, "total_change_pct": -35, "ci95_pct": [-50, -30], "independent": 11, "verdict": "improves", "stress": {"robust": true}}}}]}`
 
 const acceptable = `{"loss": {"words": "12 of 568 link addresses and 8 of 1,002 paragraph starts are missing", "parts": [
  {"kind": "link addresses", "lost": 12, "of": 568}, {"kind": "paragraph starts", "lost": 8, "of": 1002}]},
- "saving": {"test": "jobs", "metric": "cost in dollars", "change_pct": -40, "ci95_pct": [-50, -30], "examples": 11, "jobs": "questions about a page",
+ "saving": {"test": "jobs", "metric": "cost in dollars", "change_pct": -40, "total_change_pct": -35, "ci95_pct": [-50, -30], "examples": 11, "jobs": "questions about a page",
  "title": "Work with a page"}}`
 
 func parsed(t *testing.T, text string) node {
@@ -51,6 +51,7 @@ func TestALossIsAcceptedOnlyWithItsNameAndCheaperJobs(t *testing.T) {
 		"other words":           {published: [2]string{`12 of 568 link`, `few of the link`}, reason: "named-loss", wrong: 1},
 		"a kind is left out":    {published: [2]string{`{"kind": "link addresses", "lost": 12, "of": 568}, `, ``}, reason: "named-loss", wrong: 1},
 		"another saving":        {published: [2]string{`"change_pct": -40`, `"change_pct": -45`}, reason: "named-loss", wrong: 1},
+		"another total":         {published: [2]string{`"total_change_pct": -35`, `"total_change_pct": -40`}, reason: "named-loss", wrong: 1},
 		"another recording":     {published: [2]string{`Work with a page`, `Work`}, reason: "named-loss", wrong: 1},
 		"other jobs":            {published: [2]string{`questions about a page`, `all jobs`}, reason: "named-loss", wrong: 1},
 	} {

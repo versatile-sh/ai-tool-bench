@@ -2,7 +2,6 @@ package stats
 
 import (
 	"math"
-	"math/rand/v2"
 	"slices"
 )
 
@@ -60,7 +59,7 @@ func signedSums(values []float64) []float64 {
 }
 
 func drawSigns(values []float64, threshold float64) float64 {
-	random := rand.New(rand.NewPCG(12, 23))
+	random := repeatable(12, 23)
 	reached := 0
 	for range ownDraws {
 		sum := 0.0

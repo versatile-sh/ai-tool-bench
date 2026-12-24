@@ -20,10 +20,10 @@ const oneRecording = `{"model": "claude-sonnet-5-6", "tasks": {"fix": {"requests
   "internet": {"commands": {"curl": 2, "npm view": 1}},
   "cache_breaks": [{"request": 3, "expected_tokens": 2000, "found_tokens": 1900, "reason": "the beginning changed"}],
   "trace": {"end_ms": 4100, "requests": [
-   {"at_ms": 0, "first_token_ms": 100, "tokens": {"input": 2, "cache_write_1h": 1000, "cache_read": 1000},
+   {"at_ms": 0, "first_token_ms": 100, "model": "claude-sonnet-5-6", "tokens": {"input": 2, "cache_write_1h": 1000, "cache_read": 1000},
     "blocks": [{"kind": "thinking", "end_ms": 1000, "thinking_ms": 700}, {"kind": "tool_use", "end_ms": 1500}]},
    {"at_ms": 2000, "helper": true, "tokens": {"cache_read": 9}, "blocks": [{"kind": "thinking", "end_ms": 2000}]},
-   {"at_ms": 3600, "first_token_ms": 200, "tokens": {"input": 2, "cache_write_1h": 98, "cache_read": 1900}, "blocks": [{"kind": "text", "end_ms": 4000}]}],
+   {"at_ms": 3600, "first_token_ms": 200, "model": "claude-sonnet-5-6", "tokens": {"input": 2, "cache_write_1h": 98, "cache_read": 1900}, "blocks": [{"kind": "text", "end_ms": 4000}]}],
    "tools": [{"start_ms": 1400, "end_ms": 3500}, {"start_ms": 1600, "end_ms": 3700}, {"start_ms": 0, "end_ms": 5000, "helper": true}]}}]}`
 
 const oneRow = `[{"task": "fix", "arm": "tool", "run": 2, "model_times_left_out": false, "tool_times_left_out": false, "total_ms": 5000, "model_ms": 1900, "first_answer_ms": 4000, "tool_ms": 4200,
@@ -36,7 +36,16 @@ const twoReadings = `{"truths": {"fix": {"file": "fix.md"}}, "answers": [{"id": 
 
 func auditRecording(t *testing.T, recording, rows, readings string, metrics ...metricSpec) *Report {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "cases", "one")
+	return auditFolder(t, filepath.Join(t.TempDir(), "cases", "one"), recording, rows, readings, metrics...)
+}
+
+func auditFolder(t *testing.T, dir, recording, rows, readings string, metrics ...metricSpec) *Report {
+	t.Helper()
+	return auditSpec(t, dir, caseFile{Metrics: metrics}, recording, rows, readings)
+}
+
+func auditSpec(t *testing.T, dir string, spec caseFile, recording, rows, readings string) *Report {
+	t.Helper()
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +57,7 @@ func auditRecording(t *testing.T, recording, rows, readings string, metrics ...m
 			t.Fatal(err)
 		}
 	}
-	a := &auditor{root: filepath.Dir(filepath.Dir(dir)), report: newReport("one"), spec: caseFile{Metrics: metrics}}
+	a := &auditor{root: filepath.Dir(filepath.Dir(dir)), report: newReport("one"), spec: spec}
 	if err := a.recording(); err != nil {
 		t.Fatal(err)
 	}
@@ -99,16 +108,61 @@ func TestTheMeasuresOfASessionAreCountedAgain(t *testing.T) {
 	differs(t, "a missing row", auditRecording(t, oneRecording, "[]", ""), "more sessions")
 }
 
-func TestTheTokensOfASessionAreThoseOfItsRequests(t *testing.T) {
-	alone := swap(t, oneRecording, `   {"at_ms": 2000, "helper": true, "tokens": {"cache_read": 9}, "blocks": [{"kind": "thinking", "end_ms": 2000}]},
+func withoutHelper(t *testing.T) (recording, row string) {
+	t.Helper()
+	recording = swap(t, oneRecording, `   {"at_ms": 2000, "helper": true, "tokens": {"cache_read": 9}, "blocks": [{"kind": "thinking", "end_ms": 2000}]},
 `, ``, `"request": 3, "expected_tokens"`, `"request": 2, "expected_tokens"`,
 		`"cache_write_1h": 1000, "cache_read": 1000}`, `"cache_write_1h": 1000, "cache_read": 1000, "output": 50, "thinking": 40}`,
-		`"cache_write_1h": 98, "cache_read": 1900}`, `"cache_write_1h": 98, "cache_read": 1900, "output": 10}`)
-	row := swap(t, oneRow, `"requests": 3, "thinking_calls": 2`, `"requests": 2, "thinking_calls": 1`, `"steps": 3`, `"steps": 2`)
+		`"cache_write_1h": 98, "cache_read": 1900}`, `"cache_write_1h": 98, "cache_read": 1900, "output": 10}`,
+		`"cache_read": 2900}, "claude-haiku-5-5"`, `"cache_read": 2900, "output": 60, "thinking": 40}, "claude-haiku-5-5"`)
+	return recording, swap(t, oneRow, `"requests": 3, "thinking_calls": 2`, `"requests": 2, "thinking_calls": 1`, `"steps": 3`, `"steps": 2`, "0.00959", "0.01019")
+}
+
+func TestTheTokensOfASessionAreThoseOfItsRequests(t *testing.T) {
+	alone, row := withoutHelper(t)
 	differs(t, "no helper", auditRecording(t, alone, row, ""))
 	differs(t, "the client had no time to report", auditRecording(t, alone, swap(t, row, `"thinking_tokens": 40`, `"thinking_tokens": 0`), ""), "thinking_tokens")
-	differs(t, "the total of the session says something else", auditRecording(t, swap(t, alone, `"output": 60, "thinking": 40`, `"output": 6, "thinking": 4`), row, ""))
+	differs(t, "the total of the session says something else", auditRecording(t, swap(t, alone, `"output": 60, "thinking": 40},
+  "models"`, `"output": 6, "thinking": 4},
+  "models"`), row, ""), "run 2: output of all requests", "run 2: thinking of all requests")
 	differs(t, "a helper, whose output nobody knows", auditRecording(t, swap(t, oneRecording, `"output": 60, "thinking": 40`, `"output": 61, "thinking": 41`), oneRow, ""), "output_tokens", "thinking_tokens")
+}
+
+func TestNobodyKnowsHowMuchOfABrokenAnswerWasWritten(t *testing.T) {
+	alone, row := withoutHelper(t)
+	const written, last, total, model = `"cache_read": 1000, "output": 50, "thinking": 40}`, `{"at_ms": 3600, "first_token_ms": 200`, `"output": 60, "thinking": 40},
+  "models"`, `"output": 60, "thinking": 40}, "claude-haiku-5-5"`
+	open := swap(t, alone, written, `"cache_read": 1000}`)
+	broken := swap(t, open, last, `{"at_ms": 3600, "retries": 1, "first_token_ms": 200`)
+	report := auditRecording(t, broken, row, "")
+	if differs(t, "the agent asked again", report); report.Unchecked != 1 {
+		t.Errorf("%d values were not checked", report.Unchecked)
+	}
+	differs(t, "nobody asked again", auditRecording(t, open, row, ""), "run 2: output of", "run 2: thinking of", "claude-sonnet-5-6: output of", "claude-sonnet-5-6: thinking of", "output_tokens", "thinking_tokens", "cost_usd")
+	differs(t, "the row has only what is known", auditRecording(t, broken, swap(t, row, `"output_tokens": 60, "thinking_tokens": 40`, `"output_tokens": 10, "thinking_tokens": 0`), ""), "output_tokens", "thinking_tokens")
+	less := swap(t, broken, total, strings.Replace(total, "60", "9", 1), model, strings.Replace(model, "60", "9", 1))
+	differs(t, "less than the other requests wrote", auditRecording(t, less, swap(t, row, `"output_tokens": 60`, `"output_tokens": 10`, "0.01019", "0.00969"), ""), "run 2: output of", "claude-sonnet-5-6: output of")
+	differs(t, "the total says more than its models", auditRecording(t, swap(t, broken, total, strings.Replace(total, "60", "61", 1)), row, ""), "run 2: output of")
+	differs(t, "what it read is known", auditRecording(t, swap(t, broken, `"cache_write_1h": 1000, "cache_read": 1000}`, `"cache_write_1h": 1000, "cache_read": 999}`), row, ""),
+		"run 2: cache_read of", "claude-sonnet-5-6: cache_read of", "cache_breaks", "cached_input_tokens", "cost_usd")
+	again := swap(t, alone, last, `{"at_ms": 3600, "retries": 1, "first_token_ms": 200`)
+	differs(t, "another try before any answer", auditRecording(t, swap(t, again, total, strings.Replace(total, "60", "61", 1), model, strings.Replace(model, "60", "61", 1)), row, ""), "run 2: output of", "claude-sonnet-5-6: output of")
+}
+
+func TestTheKindsOfStoredTokensAndThePriceAreThoseOfTheRequests(t *testing.T) {
+	alone, row := withoutHelper(t)
+	const total, model = `"tokens": {"input": 4, "cache_write_1h": 1098`, `"claude-sonnet-5-6": {"input": 4, "cache_write_1h": 1098`
+	short := strings.NewReplacer(total, `"tokens": {"input": 4, "cache_write_5m": 1098`, model, `"claude-sonnet-5-6": {"input": 4, "cache_write_5m": 1098`)
+	kinds := []string{"run 2: cache_write_5m of", "run 2: cache_write_1h of", "claude-sonnet-5-6: cache_write_5m of", "claude-sonnet-5-6: cache_write_1h of"}
+	wrong := short.Replace(alone)
+	differs(t, "both totals name the other kind", auditRecording(t, wrong, row, ""), kinds...)
+	differs(t, "and the price follows them", auditRecording(t, wrong, swap(t, row, "0.01019", "0.007043"), ""), append(kinds, "cost_usd")...)
+	differs(t, "only the total of the model is wrong", auditRecording(t, swap(t, alone, model, model+`, "cache_write_5m": 1`), row, ""), kinds[2])
+	differs(t, "the model has no total", auditRecording(t, swap(t, alone, `"models": {"claude-sonnet-5-6"`, `"models": {"claude-opus-5-6": {}, "claude-sonnet"`), swap(t, row, "0.01019", "null"), ""),
+		"claude-sonnet-5-6: input of", "claude-sonnet-5-6: cache_write_1h of", "claude-sonnet-5-6: cache_read of", "claude-sonnet-5-6: output of", "claude-sonnet-5-6: thinking of")
+	left := swap(t, wrong, `"run": 2, "same_time": true`, `"run": 2, "same_time": false`)
+	differs(t, "a session that is not compared", auditRecording(t, left, "[]", ""), kinds...)
+	differs(t, "with a helper only the client knows the total", auditRecording(t, short.Replace(oneRecording), swap(t, oneRow, "0.00959", "0.006443"), ""))
 }
 
 func TestTheCountsOfACheckAreComparedWithTheirRow(t *testing.T) {

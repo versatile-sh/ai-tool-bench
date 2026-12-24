@@ -57,7 +57,7 @@ func resample(values []float64, count int) Resamples {
 		result.total = math.Pow(float64(len(values)), float64(len(values)))
 		return result
 	}
-	random := rand.New(rand.NewPCG(20, 26))
+	random := repeatable(20, 26)
 	result.draws = make([]draw, count)
 	for i := range result.draws {
 		total, squares := 0.0, 0.0
@@ -69,6 +69,10 @@ func resample(values []float64, count int) Resamples {
 		result.draws[i] = draw{total / float64(len(values)), spreadOf(total, squares, len(values)), 1}
 	}
 	return result
+}
+
+func repeatable(first, second uint64) *rand.Rand {
+	return rand.New(rand.NewPCG(first, second)) //nolint:gosec // The numbers must repeat on every run; they protect nothing.
 }
 
 func spreadOf(total, squares float64, n int) float64 {

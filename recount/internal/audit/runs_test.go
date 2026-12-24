@@ -111,6 +111,17 @@ func TestASmallestChangeThatIsNamedLaterIsFound(t *testing.T) {
 	}
 }
 
+func TestALossNamesTheLimitThatItMissed(t *testing.T) {
+	for _, test := range []struct {
+		coin, corrected float64
+		want            string
+	}{{0.0386, 0.0386, lostToLook}, {0.0386, 0.1158, lostToLook}, {0.0129, 0.0387, lostToQuestions}, {0.0215, 0.0215, ""}} {
+		if got := lostBy(test.coin, test.corrected, halfLimit); got != test.want {
+			t.Errorf("%v and %v: got %q, want %q", test.coin, test.corrected, got, test.want)
+		}
+	}
+}
+
 func TestAChangedValueOfTheRunsIsFound(t *testing.T) {
 	for name, change := range map[string][2]string{
 		"the pairs with one right side":   {`"only_reference_right": 3`, `"only_reference_right": 2`},
