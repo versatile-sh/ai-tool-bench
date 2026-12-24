@@ -224,7 +224,6 @@ func named(function string) string {
 	return Other
 }
 
-// sharesOf gives each function the lines that have its form, and a function without a form all the lines that are left.
 func sharesOf(steps []step, output string) map[string]float64 {
 	own, all := map[string]float64{}, 0.0
 	for _, one := range steps {
