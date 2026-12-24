@@ -1,0 +1,181 @@
+diff --git a/envconfig.go b/envconfig.go
+index 9df05e2..4b76fbe 100644
+--- a/envconfig.go
++++ b/envconfig.go
+@@ -45,13 +45,14 @@ func (e *ParseError) Error() string {
+ 	return fmt.Sprintf("envconfig.Process: assigning %[1]s to %[2]s: converting '%[3]s' to type %[4]s. details: %[5]s", e.KeyName, e.FieldName, e.Value, e.TypeName, e.Err)
+ }
+ 
+-// varInfo maintains information about the configuration variable
++// varInfo maintains information about the configuration variable.
++// The format of Usagef can read its fields.
+ type varInfo struct {
+-	name  string
+-	alt   string
+-	key   string
+-	field reflect.Value
+-	tags  reflect.StructTag
++	Name  string
++	Alt   string
++	Key   string
++	Field reflect.Value
++	Tags  reflect.StructTag
+ }
+ 
+ // fieldInfo is what the type of a struct says about one of its fields.
+@@ -109,7 +110,7 @@ func splitWords(name string) string {
+ 	var words strings.Builder
+ 	for i := 0; i < len(name); i++ {
+ 		if i > 0 && isUpper(name[i]) {
+-			endOfAcronym := i+1 < len(name) && isLower(name[i+1])
++			endOfAcronym := i+1 < len(name) && !isUpper(name[i+1])
+ 			if !isUpper(name[i-1]) || endOfAcronym {
+ 				words.WriteByte('_')
+ 			}
+@@ -121,8 +122,6 @@ func splitWords(name string) string {
+ 
+ func isUpper(c byte) bool { return 'A' <= c && c <= 'Z' }
+ 
+-func isLower(c byte) bool { return 'a' <= c && c <= 'z' }
+-
+ // GatherInfo gathers information about the specified struct
+ func gatherInfo(prefix string, spec interface{}) ([]varInfo, error) {
+ 	s := reflect.ValueOf(spec)
+@@ -172,11 +171,11 @@ func gatherInfo(prefix string, spec interface{}) ([]varInfo, error) {
+ 		}
+ 
+ 		infos = append(infos, varInfo{
+-			name:  field.name,
+-			alt:   field.alt,
+-			key:   key,
+-			field: f,
+-			tags:  field.tags,
++			Name:  field.name,
++			Alt:   field.alt,
++			Key:   key,
++			Field: f,
++			Tags:  field.tags,
+ 		})
+ 	}
+ 	return infos, nil
+@@ -193,7 +192,7 @@ func CheckDisallowed(prefix string, spec interface{}) error {
+ 
+ 	vars := make(map[string]struct{})
+ 	for _, info := range infos {
+-		vars[info.key] = struct{}{}
++		vars[info.Key] = struct{}{}
+ 	}
+ 
+ 	if prefix != "" {
+@@ -214,43 +213,43 @@ func CheckDisallowed(prefix string, spec interface{}) error {
+ }
+ 
+ // Process populates the specified struct based on environment variables.
+-// It reads the environment once, when it starts.
++// It looks each variable up when it comes to its field.
+ func Process(prefix string, spec interface{}) error {
+-	lookupEnv := readEnv()
++	lookupEnv := os.LookupEnv
+ 
+ 	infos, err := gatherInfo(prefix, spec)
+ 
+ 	for _, info := range infos {
+ 
+ 		// An explicitly set empty value is not the same as an unset value.
+-		value, ok := lookupEnv(info.key)
+-		if !ok && info.alt != "" {
+-			value, ok = lookupEnv(info.alt)
++		value, ok := lookupEnv(info.Key)
++		if !ok && info.Alt != "" {
++			value, ok = lookupEnv(info.Alt)
+ 		}
+ 
+-		def := info.tags.Get("default")
++		def := info.Tags.Get("default")
+ 		if def != "" && !ok {
+ 			value = def
+ 		}
+ 
+-		req := info.tags.Get("required")
++		req := info.Tags.Get("required")
+ 		if !ok && def == "" {
+ 			if isTrue(req) {
+-				key := info.key
+-				if info.alt != "" {
+-					key = info.alt
++				key := info.Key
++				if info.Alt != "" {
++					key = info.Alt
+ 				}
+ 				return fmt.Errorf("required key %s missing value", key)
+ 			}
+ 			continue
+ 		}
+ 
+-		err = processField(value, info.field)
++		err = processField(value, info.Field)
+ 		if err != nil {
+ 			return &ParseError{
+-				KeyName:   info.key,
+-				FieldName: info.name,
+-				TypeName:  info.field.Type().String(),
++				KeyName:   info.Key,
++				FieldName: info.Name,
++				TypeName:  info.Field.Type().String(),
+ 				Value:     value,
+ 				Err:       err,
+ 			}
+@@ -267,21 +266,6 @@ func MustProcess(prefix string, spec interface{}) {
+ 	}
+ }
+ 
+-// readEnv reads all variables and returns a function that finds one of them.
+-func readEnv() func(key string) (string, bool) {
+-	entries := os.Environ()
+-	env := make(map[string]string, len(entries))
+-	for _, entry := range entries {
+-		if i := strings.IndexByte(entry, '='); i >= 0 {
+-			env[entry[:i]] = entry[i+1:]
+-		}
+-	}
+-	return func(key string) (string, bool) {
+-		value, ok := env[key]
+-		return value, ok
+-	}
+-}
+-
+ func processField(value string, field reflect.Value) error {
+ 	typ := field.Type()
+ 
+@@ -419,6 +403,9 @@ func methodOf(typ reflect.Type) method {
+ 
+ // withMethod returns what has the method that reads the value of a field, or nil.
+ func withMethod(field reflect.Value) interface{} {
++	if field.Kind() == reflect.Interface {
++		return field.Interface()
++	}
+ 	switch methodOf(field.Type()) {
+ 	case onValue:
+ 		return field.Interface()
+diff --git a/usage.go b/usage.go
+index 014a0cf..40575dc 100644
+--- a/usage.go
++++ b/usage.go
+@@ -114,12 +114,12 @@ func Usagef(prefix string, spec interface{}, out io.Writer, format string) error
+ 
+ 	// Specify the default usage template functions
+ 	functions := template.FuncMap{
+-		"usage_key":         func(v varInfo) string { return v.key },
+-		"usage_description": func(v varInfo) string { return v.tags.Get("desc") },
+-		"usage_type":        func(v varInfo) string { return toTypeDescription(v.field.Type()) },
+-		"usage_default":     func(v varInfo) string { return v.tags.Get("default") },
++		"usage_key":         func(v varInfo) string { return v.Key },
++		"usage_description": func(v varInfo) string { return v.Tags.Get("desc") },
++		"usage_type":        func(v varInfo) string { return toTypeDescription(v.Field.Type()) },
++		"usage_default":     func(v varInfo) string { return v.Tags.Get("default") },
+ 		"usage_required": func(v varInfo) (string, error) {
+-			req := v.tags.Get("required")
++			req := v.Tags.Get("required")
+ 			if req != "" {
+ 				reqB, err := strconv.ParseBool(req)
+ 				if err != nil {

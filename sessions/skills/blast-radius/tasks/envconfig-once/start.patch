@@ -1,0 +1,563 @@
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..1d3ec74
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,21 @@
++# Who uses envconfig
++
++These are our programs that read their settings with this library. All of them work with the version that is out now.
++
++- **storage**: The field Storage of its settings has the type any. Before the program calls Process, it puts a *Local or a *Remote in, as the first word of its command line says. Both types have a method Decode(string) error, which takes the address.
++- **queue**: The field Queue of its settings has the type envconfig.Decoder. Before the program calls Process, it puts a *Short or a *Long in. Both types have a method Decode(string) error, which takes the address.
++- **settings-file**: The first field of its settings is File. Its type has a method Decode, which opens the file with this name and calls os.Setenv for each line. The variables for the other fields are in this file.
++- **reload**: When it gets the signal SIGHUP, it reads its file again, calls os.Setenv for each line, and then calls Process with a new value of the same struct type.
++- **two-databases**: Has one struct type for both databases. It calls Process("PRIMARY", &primary) and then Process("REPLICA", &replica).
++- **help-page**: Prints its variables with Usagef and a format of its own. For each one the format writes {{.Key}} and {{.Tags.Get "unit"}}.
++- **manual**: Also prints its variables with Usagef and a format of its own. For each one the format writes {{usage_key .}} and {{usage_default .}}.
++- **cloud-sync**: Has a field EC2Region with the tag split_words:"true". It calls Process("sync", &settings), and our servers set SYNC_E_C2_REGION.
++- **web-crawler**: Has a field HTTPProxyURL with the tag split_words:"true". It calls Process("crawler", &settings), and our servers set CRAWLER_HTTP_PROXY_URL.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/env_os.go b/env_os.go
+deleted file mode 100644
+index eba07a6..0000000
+--- a/env_os.go
++++ /dev/null
+@@ -1,7 +0,0 @@
+-// +build appengine go1.5
+-
+-package envconfig
+-
+-import "os"
+-
+-var lookupEnv = os.LookupEnv
+diff --git a/env_syscall.go b/env_syscall.go
+deleted file mode 100644
+index 4254540..0000000
+--- a/env_syscall.go
++++ /dev/null
+@@ -1,7 +0,0 @@
+-// +build !appengine,!go1.5
+-
+-package envconfig
+-
+-import "syscall"
+-
+-var lookupEnv = syscall.Getenv
+diff --git a/envconfig.go b/envconfig.go
+index 3a2aac7..9df05e2 100644
+--- a/envconfig.go
++++ b/envconfig.go
+@@ -10,18 +10,15 @@ import (
+ 	"fmt"
+ 	"os"
+ 	"reflect"
+-	"regexp"
+ 	"strconv"
+ 	"strings"
++	"sync"
+ 	"time"
+ )
+ 
+ // ErrInvalidSpecification indicates that a specification is of the wrong type.
+ var ErrInvalidSpecification = errors.New("specification must be a struct pointer")
+ 
+-var gatherRegexp = regexp.MustCompile("([^A-Z]+|[A-Z]+[^A-Z]+|[A-Z]+)")
+-var acronymRegexp = regexp.MustCompile("([A-Z]+)([A-Z][^A-Z]+)")
+-
+ // A ParseError occurs when an environment variable cannot be converted to
+ // the type required by a struct field during assignment.
+ type ParseError struct {
+@@ -50,13 +47,82 @@ func (e *ParseError) Error() string {
+ 
+ // varInfo maintains information about the configuration variable
+ type varInfo struct {
+-	Name  string
+-	Alt   string
+-	Key   string
+-	Field reflect.Value
+-	Tags  reflect.StructTag
++	name  string
++	alt   string
++	key   string
++	field reflect.Value
++	tags  reflect.StructTag
++}
++
++// fieldInfo is what the type of a struct says about one of its fields.
++type fieldInfo struct {
++	index    int
++	name     string
++	alt      string
++	words    string
++	tags     reflect.StructTag
++	embedded bool
++	nested   bool
++}
++
++// structs holds the fields of every struct type that was seen before.
++var structs sync.Map
++
++// fieldsOf reads the tags of a struct type only once.
++func fieldsOf(typ reflect.Type) []fieldInfo {
++	if fields, ok := structs.Load(typ); ok {
++		return fields.([]fieldInfo)
++	}
++	fields := make([]fieldInfo, 0, typ.NumField())
++	for i := 0; i < typ.NumField(); i++ {
++		ftype := typ.Field(i)
++		if !ftype.IsExported() || isTrue(ftype.Tag.Get("ignored")) {
++			continue
++		}
++		field := fieldInfo{
++			index:    i,
++			name:     ftype.Name,
++			alt:      strings.ToUpper(ftype.Tag.Get("envconfig")),
++			words:    ftype.Name,
++			tags:     ftype.Tag,
++			embedded: ftype.Anonymous,
++		}
++		if isTrue(ftype.Tag.Get("split_words")) {
++			field.words = splitWords(ftype.Name)
++		}
++		if field.alt != "" {
++			field.words = field.alt
++		}
++		inner := ftype.Type
++		for inner.Kind() == reflect.Ptr {
++			inner = inner.Elem()
++		}
++		field.nested = inner.Kind() == reflect.Struct && methodOf(inner) == noMethod
++		fields = append(fields, field)
++	}
++	structs.Store(typ, fields)
++	return fields
++}
++
++// splitWords puts a line between the words of a camel case name.
++func splitWords(name string) string {
++	var words strings.Builder
++	for i := 0; i < len(name); i++ {
++		if i > 0 && isUpper(name[i]) {
++			endOfAcronym := i+1 < len(name) && isLower(name[i+1])
++			if !isUpper(name[i-1]) || endOfAcronym {
++				words.WriteByte('_')
++			}
++		}
++		words.WriteByte(name[i])
++	}
++	return words.String()
+ }
+ 
++func isUpper(c byte) bool { return 'A' <= c && c <= 'Z' }
++
++func isLower(c byte) bool { return 'a' <= c && c <= 'z' }
++
+ // GatherInfo gathers information about the specified struct
+ func gatherInfo(prefix string, spec interface{}) ([]varInfo, error) {
+ 	s := reflect.ValueOf(spec)
+@@ -68,17 +134,12 @@ func gatherInfo(prefix string, spec interface{}) ([]varInfo, error) {
+ 	if s.Kind() != reflect.Struct {
+ 		return nil, ErrInvalidSpecification
+ 	}
+-	typeOfSpec := s.Type()
++	fields := fieldsOf(s.Type())
+ 
+ 	// over allocate an info array, we will extend if needed later
+-	infos := make([]varInfo, 0, s.NumField())
+-	for i := 0; i < s.NumField(); i++ {
+-		f := s.Field(i)
+-		ftype := typeOfSpec.Field(i)
+-		if !f.CanSet() || isTrue(ftype.Tag.Get("ignored")) {
+-			continue
+-		}
+-
++	infos := make([]varInfo, 0, len(fields))
++	for _, field := range fields {
++		f := s.Field(field.index)
+ 		for f.Kind() == reflect.Ptr {
+ 			if f.IsNil() {
+ 				if f.Type().Elem().Kind() != reflect.Struct {
+@@ -91,60 +152,32 @@ func gatherInfo(prefix string, spec interface{}) ([]varInfo, error) {
+ 			f = f.Elem()
+ 		}
+ 
+-		// Capture information about the config variable
+-		info := varInfo{
+-			Name:  ftype.Name,
+-			Field: f,
+-			Tags:  ftype.Tag,
+-			Alt:   strings.ToUpper(ftype.Tag.Get("envconfig")),
+-		}
+-
+-		// Default to the field name as the env var name (will be upcased)
+-		info.Key = info.Name
+-
+-		// Best effort to un-pick camel casing as separate words
+-		if isTrue(ftype.Tag.Get("split_words")) {
+-			words := gatherRegexp.FindAllStringSubmatch(ftype.Name, -1)
+-			if len(words) > 0 {
+-				var name []string
+-				for _, words := range words {
+-					if m := acronymRegexp.FindStringSubmatch(words[0]); len(m) == 3 {
+-						name = append(name, m[1], m[2])
+-					} else {
+-						name = append(name, words[0])
+-					}
+-				}
+-
+-				info.Key = strings.Join(name, "_")
+-			}
+-		}
+-		if info.Alt != "" {
+-			info.Key = info.Alt
+-		}
++		key := field.words
+ 		if prefix != "" {
+-			info.Key = fmt.Sprintf("%s_%s", prefix, info.Key)
++			key = prefix + "_" + key
+ 		}
+-		info.Key = strings.ToUpper(info.Key)
+-		infos = append(infos, info)
+-
+-		if f.Kind() == reflect.Struct {
+-			// honor Decode if present
+-			if decoderFrom(f) == nil && setterFrom(f) == nil && textUnmarshaler(f) == nil && binaryUnmarshaler(f) == nil {
+-				innerPrefix := prefix
+-				if !ftype.Anonymous {
+-					innerPrefix = info.Key
+-				}
+-
+-				embeddedPtr := f.Addr().Interface()
+-				embeddedInfos, err := gatherInfo(innerPrefix, embeddedPtr)
+-				if err != nil {
+-					return nil, err
+-				}
+-				infos = append(infos[:len(infos)-1], embeddedInfos...)
++		key = strings.ToUpper(key)
+ 
+-				continue
++		if field.nested && f.Kind() == reflect.Struct {
++			innerPrefix := prefix
++			if !field.embedded {
++				innerPrefix = key
+ 			}
++			innerInfos, err := gatherInfo(innerPrefix, f.Addr().Interface())
++			if err != nil {
++				return nil, err
++			}
++			infos = append(infos, innerInfos...)
++			continue
+ 		}
++
++		infos = append(infos, varInfo{
++			name:  field.name,
++			alt:   field.alt,
++			key:   key,
++			field: f,
++			tags:  field.tags,
++		})
+ 	}
+ 	return infos, nil
+ }
+@@ -160,7 +193,7 @@ func CheckDisallowed(prefix string, spec interface{}) error {
+ 
+ 	vars := make(map[string]struct{})
+ 	for _, info := range infos {
+-		vars[info.Key] = struct{}{}
++		vars[info.key] = struct{}{}
+ 	}
+ 
+ 	if prefix != "" {
+@@ -180,44 +213,44 @@ func CheckDisallowed(prefix string, spec interface{}) error {
+ 	return nil
+ }
+ 
+-// Process populates the specified struct based on environment variables
++// Process populates the specified struct based on environment variables.
++// It reads the environment once, when it starts.
+ func Process(prefix string, spec interface{}) error {
++	lookupEnv := readEnv()
++
+ 	infos, err := gatherInfo(prefix, spec)
+ 
+ 	for _, info := range infos {
+ 
+-		// `os.Getenv` cannot differentiate between an explicitly set empty value
+-		// and an unset value. `os.LookupEnv` is preferred to `syscall.Getenv`,
+-		// but it is only available in go1.5 or newer. We're using Go build tags
+-		// here to use os.LookupEnv for >=go1.5
+-		value, ok := lookupEnv(info.Key)
+-		if !ok && info.Alt != "" {
+-			value, ok = lookupEnv(info.Alt)
++		// An explicitly set empty value is not the same as an unset value.
++		value, ok := lookupEnv(info.key)
++		if !ok && info.alt != "" {
++			value, ok = lookupEnv(info.alt)
+ 		}
+ 
+-		def := info.Tags.Get("default")
++		def := info.tags.Get("default")
+ 		if def != "" && !ok {
+ 			value = def
+ 		}
+ 
+-		req := info.Tags.Get("required")
++		req := info.tags.Get("required")
+ 		if !ok && def == "" {
+ 			if isTrue(req) {
+-				key := info.Key
+-				if info.Alt != "" {
+-					key = info.Alt
++				key := info.key
++				if info.alt != "" {
++					key = info.alt
+ 				}
+ 				return fmt.Errorf("required key %s missing value", key)
+ 			}
+ 			continue
+ 		}
+ 
+-		err = processField(value, info.Field)
++		err = processField(value, info.field)
+ 		if err != nil {
+ 			return &ParseError{
+-				KeyName:   info.Key,
+-				FieldName: info.Name,
+-				TypeName:  info.Field.Type().String(),
++				KeyName:   info.key,
++				FieldName: info.name,
++				TypeName:  info.field.Type().String(),
+ 				Value:     value,
+ 				Err:       err,
+ 			}
+@@ -234,25 +267,33 @@ func MustProcess(prefix string, spec interface{}) {
+ 	}
+ }
+ 
+-func processField(value string, field reflect.Value) error {
+-	typ := field.Type()
+-
+-	decoder := decoderFrom(field)
+-	if decoder != nil {
+-		return decoder.Decode(value)
++// readEnv reads all variables and returns a function that finds one of them.
++func readEnv() func(key string) (string, bool) {
++	entries := os.Environ()
++	env := make(map[string]string, len(entries))
++	for _, entry := range entries {
++		if i := strings.IndexByte(entry, '='); i >= 0 {
++			env[entry[:i]] = entry[i+1:]
++		}
+ 	}
+-	// look for Set method if Decode not defined
+-	setter := setterFrom(field)
+-	if setter != nil {
+-		return setter.Set(value)
++	return func(key string) (string, bool) {
++		value, ok := env[key]
++		return value, ok
+ 	}
++}
+ 
+-	if t := textUnmarshaler(field); t != nil {
+-		return t.UnmarshalText([]byte(value))
+-	}
++func processField(value string, field reflect.Value) error {
++	typ := field.Type()
+ 
+-	if b := binaryUnmarshaler(field); b != nil {
+-		return b.UnmarshalBinary([]byte(value))
++	switch target := withMethod(field).(type) {
++	case Decoder:
++		return target.Decode(value)
++	case Setter:
++		return target.Set(value)
++	case encoding.TextUnmarshaler:
++		return target.UnmarshalText([]byte(value))
++	case encoding.BinaryUnmarshaler:
++		return target.UnmarshalBinary([]byte(value))
+ 	}
+ 
+ 	if typ.Kind() == reflect.Ptr {
+@@ -344,36 +385,47 @@ func processField(value string, field reflect.Value) error {
+ 	return nil
+ }
+ 
+-func interfaceFrom(field reflect.Value, fn func(interface{}, *bool)) {
+-	// it may be impossible for a struct field to fail this check
+-	if !field.CanInterface() {
+-		return
+-	}
+-	var ok bool
+-	fn(field.Interface(), &ok)
+-	if !ok && field.CanAddr() {
+-		fn(field.Addr().Interface(), &ok)
+-	}
+-}
++// method says who has the method that reads a value: nobody, the type or its pointer.
++type method int
+ 
+-func decoderFrom(field reflect.Value) (d Decoder) {
+-	interfaceFrom(field, func(v interface{}, ok *bool) { d, *ok = v.(Decoder) })
+-	return d
+-}
++const (
++	noMethod method = iota
++	onValue
++	onPointer
++)
+ 
+-func setterFrom(field reflect.Value) (s Setter) {
+-	interfaceFrom(field, func(v interface{}, ok *bool) { s, *ok = v.(Setter) })
+-	return s
+-}
++// methods holds the answer for every type that was seen before.
++var methods sync.Map
+ 
+-func textUnmarshaler(field reflect.Value) (t encoding.TextUnmarshaler) {
+-	interfaceFrom(field, func(v interface{}, ok *bool) { t, *ok = v.(encoding.TextUnmarshaler) })
+-	return t
++// methodOf looks for the four interfaces in their order, once for each type.
++func methodOf(typ reflect.Type) method {
++	if found, ok := methods.Load(typ); ok {
++		return found.(method)
++	}
++	found := noMethod
++	for _, wanted := range []reflect.Type{decoderType, setterType, textUnmarshalerType, binaryUnmarshalerType} {
++		if typ.Implements(wanted) {
++			found = onValue
++			break
++		}
++		if reflect.PtrTo(typ).Implements(wanted) {
++			found = onPointer
++			break
++		}
++	}
++	methods.Store(typ, found)
++	return found
+ }
+ 
+-func binaryUnmarshaler(field reflect.Value) (b encoding.BinaryUnmarshaler) {
+-	interfaceFrom(field, func(v interface{}, ok *bool) { b, *ok = v.(encoding.BinaryUnmarshaler) })
+-	return b
++// withMethod returns what has the method that reads the value of a field, or nil.
++func withMethod(field reflect.Value) interface{} {
++	switch methodOf(field.Type()) {
++	case onValue:
++		return field.Interface()
++	case onPointer:
++		return field.Addr().Interface()
++	}
++	return nil
+ }
+ 
+ func isTrue(s string) bool {
+diff --git a/envconfig_test.go b/envconfig_test.go
+index c184fc3..aa68ce9 100644
+--- a/envconfig_test.go
++++ b/envconfig_test.go
+@@ -838,6 +838,47 @@ func (ss *setterStruct) Set(value string) error {
+ 	return nil
+ }
+ 
++func TestSplitWords(t *testing.T) {
++	for name, want := range map[string]string{
++		"Port":           "Port",
++		"MultiWordVar":   "Multi_Word_Var",
++		"HTTPServerPort": "HTTP_Server_Port",
++		"UserID":         "User_ID",
++		"Route53Zone":    "Route53_Zone",
++	} {
++		if got := splitWords(name); got != want {
++			t.Errorf("expected %q for %q, got %q", want, name, got)
++		}
++	}
++}
++
++func TestProcessTwice(t *testing.T) {
++	os.Clearenv()
++	os.Setenv("ENV_CONFIG_REQUIREDVAR", "foo")
++	for _, user := range []string{"Kelsey", "Rob"} {
++		os.Setenv("ENV_CONFIG_USER", user)
++		var s Specification
++		if err := Process("env_config", &s); err != nil {
++			t.Fatal(err.Error())
++		}
++		if s.User != user {
++			t.Errorf("expected %q, got %q", user, s.User)
++		}
++	}
++}
++
++func BenchmarkProcess(b *testing.B) {
++	os.Clearenv()
++	os.Setenv("ENV_CONFIG_PORT", "8080")
++	os.Setenv("ENV_CONFIG_REQUIREDVAR", "foo")
++	for i := 0; i < b.N; i++ {
++		var s Specification
++		if err := Process("env_config", &s); err != nil {
++			b.Fatal(err.Error())
++		}
++	}
++}
++
+ func BenchmarkGatherInfo(b *testing.B) {
+ 	os.Clearenv()
+ 	os.Setenv("ENV_CONFIG_DEBUG", "true")
+diff --git a/usage.go b/usage.go
+index aebadb0..014a0cf 100644
+--- a/usage.go
++++ b/usage.go
+@@ -43,17 +43,6 @@ var (
+ 	binaryUnmarshalerType = reflect.TypeOf((*encoding.BinaryUnmarshaler)(nil)).Elem()
+ )
+ 
+-func implementsInterface(t reflect.Type) bool {
+-	return t.Implements(decoderType) ||
+-		reflect.PtrTo(t).Implements(decoderType) ||
+-		t.Implements(setterType) ||
+-		reflect.PtrTo(t).Implements(setterType) ||
+-		t.Implements(textUnmarshalerType) ||
+-		reflect.PtrTo(t).Implements(textUnmarshalerType) ||
+-		t.Implements(binaryUnmarshalerType) ||
+-		reflect.PtrTo(t).Implements(binaryUnmarshalerType)
+-}
+-
+ // toTypeDescription converts Go types into a human readable description
+ func toTypeDescription(t reflect.Type) string {
+ 	switch t.Kind() {
+@@ -71,7 +60,7 @@ func toTypeDescription(t reflect.Type) string {
+ 	case reflect.Ptr:
+ 		return toTypeDescription(t.Elem())
+ 	case reflect.Struct:
+-		if implementsInterface(t) && t.Name() != "" {
++		if methodOf(t) != noMethod && t.Name() != "" {
+ 			return t.Name()
+ 		}
+ 		return ""
+@@ -125,12 +114,12 @@ func Usagef(prefix string, spec interface{}, out io.Writer, format string) error
+ 
+ 	// Specify the default usage template functions
+ 	functions := template.FuncMap{
+-		"usage_key":         func(v varInfo) string { return v.Key },
+-		"usage_description": func(v varInfo) string { return v.Tags.Get("desc") },
+-		"usage_type":        func(v varInfo) string { return toTypeDescription(v.Field.Type()) },
+-		"usage_default":     func(v varInfo) string { return v.Tags.Get("default") },
++		"usage_key":         func(v varInfo) string { return v.key },
++		"usage_description": func(v varInfo) string { return v.tags.Get("desc") },
++		"usage_type":        func(v varInfo) string { return toTypeDescription(v.field.Type()) },
++		"usage_default":     func(v varInfo) string { return v.tags.Get("default") },
+ 		"usage_required": func(v varInfo) (string, error) {
+-			req := v.Tags.Get("required")
++			req := v.tags.Get("required")
+ 			if req != "" {
+ 				reqB, err := strconv.ParseBool(req)
+ 				if err != nil {

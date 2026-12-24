@@ -1,0 +1,97 @@
+diff --git a/decimal.go b/decimal.go
+index 2ec17e2..6fca7c7 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -1053,10 +1053,10 @@ func (d Decimal) IntPart() int64 {
+ 	return scaledD.getValue().Int64()
+ }
+ 
+-// BigInt returns integer component of the decimal as a BigInt.
++// BigInt returns integer component of the decimal as a BigInt. The caller may
++// change it.
+ func (d Decimal) BigInt() *big.Int {
+-	scaledD := d.rescale(0)
+-	return scaledD.getValue()
++	return new(big.Int).Set(d.rescale(0).getValue())
+ }
+ 
+ // BigFloat returns decimal as BigFloat.
+@@ -1280,7 +1280,7 @@ func (d Decimal) goSyntax() string {
+ 
+ // Round rounds the decimal to places decimal places.
+ // If places < 0, it will round the integer part to the nearest 10^(-places).
+-// A decimal without digits to drop is returned as it is.
++// The result always has the exponent -places.
+ //
+ // Example:
+ //
+@@ -1288,7 +1288,7 @@ func (d Decimal) goSyntax() string {
+ //	NewFromFloat(545).Round(-1).String() // output: "550" (with UseScientificNotation false, "5.5E2" if true)
+ func (d Decimal) Round(places int32) Decimal {
+ 	if d.exp >= -places {
+-		return d
++		return d.rescale(-places)
+ 	}
+ 	// truncate to places + 1
+ 	truncated := d.rescale(-places - 1).getValue()
+diff --git a/decimal_test.go b/decimal_test.go
+index e28f911..bc0f1f6 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -1860,7 +1860,7 @@ func TestDecimal_BankRoundAndStringFixed(t *testing.T) {
+ 
+ func TestDecimal_RoundWithoutDigitsToDrop(t *testing.T) {
+ 	d := New(5, 0)
+-	if got := d.Round(2); !got.Equal(d) || got.Exponent() != 0 {
++	if got := d.Round(2); !got.Equal(d) || got.Exponent() != -2 {
+ 		t.Errorf("(5).Round(2): got %#v", got)
+ 	}
+ 	if got := d.StringFixed(2); got != "5.00" {
+@@ -4560,8 +4560,8 @@ func TestBinary_ShortAndLongForm(t *testing.T) {
+ 		}
+ 	}
+ 
+-	if b, err := d.MarshalBinary(); err != nil || hex.EncodeToString(b) != short {
+-		t.Errorf("MarshalBinary(%s): got %x, %v, want %s", d, b, err, short)
++	if b, err := d.MarshalBinary(); err != nil || hex.EncodeToString(b) != long {
++		t.Errorf("MarshalBinary(%s): got %x, %v, want %s", d, b, err, long)
+ 	}
+ }
+ 
+diff --git a/encoding.go b/encoding.go
+index bf2a156..044e579 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -24,9 +24,9 @@ func (d *Decimal) UnmarshalJSON(decimalBytes []byte) error {
+ 	return nil
+ }
+ 
+-// MarshalJSON implements the json.Marshaler interface. It takes a pointer, so
+-// that a long list of decimals is written without a copy of each.
+-func (d *Decimal) MarshalJSON() ([]byte, error) {
++// MarshalJSON implements the json.Marshaler interface. It takes a value, because
++// the values of a map have no address.
++func (d Decimal) MarshalJSON() ([]byte, error) {
+ 	str := d.String()
+ 	if MarshalJSONWithoutQuotes {
+ 		return []byte(str), nil
+@@ -87,17 +87,9 @@ func (d *Decimal) unmarshalShort(data []byte) error {
+ 	return nil
+ }
+ 
+-// MarshalBinary implements the encoding.BinaryMarshaler interface. A coefficient that fits in an
+-// int64 is written in the short form, which takes about half the bytes.
++// MarshalBinary implements the encoding.BinaryMarshaler interface. It writes the long form, which
++// the versions before can read too.
+ func (d Decimal) MarshalBinary() (data []byte, err error) {
+-	if v := d.getValue(); v.IsInt64() {
+-		data = make([]byte, 1+binary.MaxVarintLen32+binary.MaxVarintLen64)
+-		data[0] = shortForm
+-		n := 1 + binary.PutVarint(data[1:], int64(d.exp))
+-		n += binary.PutVarint(data[n:], v.Int64())
+-		return data[:n], nil
+-	}
+-
+ 	// exp is written first, but encode value first to know output size
+ 	var valueData []byte
+ 	if valueData, err = d.getValue().GobEncode(); err != nil {

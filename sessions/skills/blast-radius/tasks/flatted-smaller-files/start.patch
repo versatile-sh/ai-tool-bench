@@ -1,0 +1,424 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 53bb514..56e60d7 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,10 @@
+ # Changelog
+ 
++## Unreleased
++
++- `stringify()` leaves short strings where they are, so there is less to look up and most texts get shorter. Strings of digits and strings from 8 characters on still go into the list. `parse()` reads both forms.
++- `stringify()` writes each object when it finds it and needs no second list for that.
++
+ ## 3.6.1
+ 
+ ### Go security fix
+diff --git a/SPECS.md b/SPECS.md
+index c17dfb5..e716105 100644
+--- a/SPECS.md
++++ b/SPECS.md
+@@ -8,27 +8,28 @@ The output is always an `Array` that contains at index `0` the given value.
+ 
+ If the value is an `Array` or an `Object`, per each property value passed through the callback, return the value as is if it's not an `Array`, an `Object`, or a `string`.
+ 
+-In case it's an `Array`, an `Object`, or a `string`, return the index as `string`, associated through a `Map`.
++In case it's an `Array`, an `Object`, or a `string` with 8 characters or more, return the index as `string`. A shorter `string` stays where it is, unless it consists of digits only, because then it would look like an index.
+ 
+ Giving the following example:
+ 
+ ```js
+ flatted.stringify('a');                     // ["a"]
+-flatted.stringify(['a']);                   // [["1"],"a"]
+-flatted.stringify(['a', 1, 'b']);           // [["1",1,"2"],"a","b"]
++flatted.stringify(['a']);                   // [["a"]]
++flatted.stringify(['a', 1, '2']);           // [["a",1,"1"],"2"]
++flatted.stringify(['a', 'some words']);     // [["a","1"],"some words"]
+ ```
+ 
+-There is an `input` containing `[array, "a", "b"]`, where the `array` has indexes `"1"` and `"2"` as strings, indexes that point respectively at `"a"` and `"b"` within the input `[array, "a", "b"]`.
++In the last one there is an `input` containing `[array, "some words"]`, where the `array` has the index `"1"` as string, which points at `"some words"`.
+ 
+ The exact same happens for objects.
+ 
+ ```js
+ flatted.stringify('a');                     // ["a"]
+-flatted.stringify({a: 'a'});                // [{"a":"1"},"a"]
+-flatted.stringify({a: 'a', n: 1, b: 'b'});  // [{"a":"1","n":1,"b":"2"},"a","b"]
++flatted.stringify({a: 'a'});                // [{"a":"a"}]
++flatted.stringify({a: 'a', n: 1, b: '7'});  // [{"a":"a","n":1,"b":"1"},"7"]
+ ```
+ 
+-Every object, string, or array, encountered during serialization will be stored once as stringified index.
++Every object, array, or longer string, encountered during serialization will be stored once as stringified index.
+ 
+ ```js
+ // per each property/value of the object/array
+@@ -48,13 +49,13 @@ The stringified indexes ensure there won't be conflicts with regularly stored nu
+ 
+ ## parse(flattedString) => any
+ 
+-Everything that is a `string` is wrapped as `new String`, but strings in the array, from index `1` on, is kept as regular `string`.
++Everything that is a `string` of digits is wrapped as `new String`, and any other string is a value already. Strings in the array, from index `1` on, are kept as regular `string`.
+ 
+ ```js
+-const input = JSON.parse('[{"a":"1"},"b"]', Strings).map(strings);
+-// convert strings primitives into String instances
++const input = JSON.parse('[{"a":"1"},"some words"]', Strings).map(strings);
++// convert strings of digits into String instances
+ function Strings(key, value) {
+-  return typeof value === 'string' ? new String(value) : value;
++  return typeof value === 'string' && /^\d+$/.test(value) ? new String(value) : value;
+ }
+ // converts String instances into strings primitives
+ function strings(value) {
+@@ -89,6 +90,8 @@ if (value instanceof Primitive) {
+   output[key] = tmp;
+ ```
+ 
++A text of an older version has an index for every `string`, so the same logic reads it.
++
+ As summary, the whole logic is based on polluting the de-serialization with a kind of variable that is unexpected, hence secure to use as directive to retrieve an index with a value.
+ 
+ The usage of a `Map` and a `Set` to flag known references/strings as visited/stored makes **flatted** a rock solid, fast, and compact, solution.
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..243132f
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,20 @@
++# Who uses flatted
++
++These programs save things with this library or send them to each other. All of them work with the version that is out now. Where nothing else is said, they are JavaScript programs that load it with import { parse, stringify } from 'flatted'.
++
++- **night-report**: Our web shop writes all visits of the day into a file with stringify, { page, visitor }. At night a program in Python reads that file with parse from python/flatted.py and counts the visitors.
++- **saved-games**: Reads the games that people have saved in the last two years, with parse. A game that is saved today is read by the same program tomorrow. It holds the names of our own rooms and things, such as cellar or lamp.
++- **landing-page**: The server writes the courses of the week into the page with stringify, { title, day }. In the browser the page reads them with Flatted.parse from min.js, as that file is in this folder.
++- **old-widget**: Knows only min.js. It writes its settings into the storage of the browser with Flatted.stringify and gets them back with Flatted.parse.
++- **undo-history**: In our drawing program each step knows the step before it, { text, before }. After a long day 50,000 steps are saved and read again.
++- **chat-log**: Saves one list with 200,000 messages, { from, text }, and reads it again. Each text is a whole sentence, and from is the name of a colleague.
++- **glossary**: Saves the words of our JavaScript course, { word, text }, and reads them again. Some of the words are closure, constructor, prototype and toString.
++- **house-numbers**: Saves addresses, { street, number }, and reads them again. The number is a text, for example 7, 12a or 007, and it is empty when a house has none.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/cjs/index.js b/cjs/index.js
+index 4fe8876..8927c65 100644
+--- a/cjs/index.js
++++ b/cjs/index.js
+@@ -12,15 +12,22 @@ const primitive = 'string'; // it could be 'number'
+ const ignore = {};
+ const object = 'object';
+ 
++// Digits are the place of a value in the list. Any other string in an object or
++// an array is meant as it stands there.
++const place = /^\d+$/;
++
++// From this length on a string goes into the list, where it stands only once.
++const long = 8;
++
+ const noop = (_, value) => value;
+ 
+-// Wrap string references iteratively: using JSON.parse with a reviver would
+-// recurse once per nesting level and throw on deeply nested input.
++// Wrap places iteratively: using JSON.parse with a reviver would recurse once
++// per nesting level and throw on deeply nested input.
+ const box = value => {
+   if (typeof value === object && value) {
+     for (let ke = keys(value), {length} = ke, y = 0; y < length; y++) {
+       const k = ke[y];
+-      if (typeof value[k] === primitive)
++      if (typeof value[k] === primitive && place.test(value[k]))
+         value[k] = new Primitive(value[k]);
+     }
+   }
+@@ -47,12 +54,6 @@ const resolver = (input, lazy, parsed, $) => output => {
+   return output;
+ };
+ 
+-const set = (known, input, value) => {
+-  const index = Primitive(input.push(value) - 1);
+-  known.set(value, index);
+-  return index;
+-};
+-
+ /**
+  * Converts a specialized flatted string into a JS value.
+  * @param {string} text
+@@ -97,6 +98,10 @@ exports.parse = parse;
+  * @returns {string}
+  */
+ const stringify = (value, replacer, space) => {
++  const output = [];
++  const known = new Map;
++  const strings = {};
++
+   // An array replacer only filters object keys, never array elements.
+   const properties = Array.isArray(replacer) ? [] : null;
+   if (properties) {
+@@ -113,29 +118,33 @@ const stringify = (value, replacer, space) => {
+               return this === root || Array.isArray(this) || -1 < properties.indexOf(k) ? v : void 0;
+             } :
+             (replacer || noop);
+-  const known = new Map;
+-  const input = [];
+-  const output = [];
+-  let i = +set(known, input, $.call(root, '', value));
+-  let firstRun = !i;
+-  while (i < input.length) {
+-    firstRun = true;
+-    output[i] = $stringify(input[i++], replace, space);
+-  }
++  add($.call(root, '', value));
+   return '[' + output.join(',') + ']';
+-  function replace(key, value) {
+-    if (firstRun) {
+-      firstRun = !firstRun;
+-      return value;
+-    }
+-    const after = $.call(this, key, value);
+-    switch (typeof after) {
+-      case object:
+-        if (after === null) return after;
+-      case primitive:
+-        return known.get(after) || set(known, input, after);
+-    }
+-    return after;
++
++  // The place comes first, because the value can hold itself.
++  function add(value) {
++    const index = output.push('') - 1;
++    let firstRun = true;
++    known.set(value, Primitive(index));
++    output[index] = $stringify(value, function (key, value) {
++      if (firstRun) {
++        firstRun = false;
++        return value;
++      }
++      const after = $.call(this, key, value);
++      switch (typeof after) {
++        case object:
++          return after && (known.get(after) || add(after));
++        case primitive:
++          return after.length < long && !place.test(after) ? after : text(after);
++      }
++      return after;
++    }, space);
++    return Primitive(index);
++  }
++
++  function text(value) {
++    return strings[value] || (strings[value] = Primitive(output.push($stringify(value)) - 1));
+   }
+ };
+ exports.stringify = stringify;
+diff --git a/esm/index.js b/esm/index.js
+index f9ab174..1e48445 100644
+--- a/esm/index.js
++++ b/esm/index.js
+@@ -11,15 +11,22 @@ const primitive = 'string'; // it could be 'number'
+ const ignore = {};
+ const object = 'object';
+ 
++// Digits are the place of a value in the list. Any other string in an object or
++// an array is meant as it stands there.
++const place = /^\d+$/;
++
++// From this length on a string goes into the list, where it stands only once.
++const long = 8;
++
+ const noop = (_, value) => value;
+ 
+-// Wrap string references iteratively: using JSON.parse with a reviver would
+-// recurse once per nesting level and throw on deeply nested input.
++// Wrap places iteratively: using JSON.parse with a reviver would recurse once
++// per nesting level and throw on deeply nested input.
+ const box = value => {
+   if (typeof value === object && value) {
+     for (let ke = keys(value), {length} = ke, y = 0; y < length; y++) {
+       const k = ke[y];
+-      if (typeof value[k] === primitive)
++      if (typeof value[k] === primitive && place.test(value[k]))
+         value[k] = new Primitive(value[k]);
+     }
+   }
+@@ -46,12 +53,6 @@ const resolver = (input, lazy, parsed, $) => output => {
+   return output;
+ };
+ 
+-const set = (known, input, value) => {
+-  const index = Primitive(input.push(value) - 1);
+-  known.set(value, index);
+-  return index;
+-};
+-
+ /**
+  * Converts a specialized flatted string into a JS value.
+  * @param {string} text
+@@ -95,6 +96,10 @@ export const parse = (text, reviver) => {
+  * @returns {string}
+  */
+ export const stringify = (value, replacer, space) => {
++  const output = [];
++  const known = new Map;
++  const strings = {};
++
+   // An array replacer only filters object keys, never array elements.
+   const properties = Array.isArray(replacer) ? [] : null;
+   if (properties) {
+@@ -111,29 +116,33 @@ export const stringify = (value, replacer, space) => {
+               return this === root || Array.isArray(this) || -1 < properties.indexOf(k) ? v : void 0;
+             } :
+             (replacer || noop);
+-  const known = new Map;
+-  const input = [];
+-  const output = [];
+-  let i = +set(known, input, $.call(root, '', value));
+-  let firstRun = !i;
+-  while (i < input.length) {
+-    firstRun = true;
+-    output[i] = $stringify(input[i++], replace, space);
+-  }
++  add($.call(root, '', value));
+   return '[' + output.join(',') + ']';
+-  function replace(key, value) {
+-    if (firstRun) {
+-      firstRun = !firstRun;
+-      return value;
+-    }
+-    const after = $.call(this, key, value);
+-    switch (typeof after) {
+-      case object:
+-        if (after === null) return after;
+-      case primitive:
+-        return known.get(after) || set(known, input, after);
+-    }
+-    return after;
++
++  // The place comes first, because the value can hold itself.
++  function add(value) {
++    const index = output.push('') - 1;
++    let firstRun = true;
++    known.set(value, Primitive(index));
++    output[index] = $stringify(value, function (key, value) {
++      if (firstRun) {
++        firstRun = false;
++        return value;
++      }
++      const after = $.call(this, key, value);
++      switch (typeof after) {
++        case object:
++          return after && (known.get(after) || add(after));
++        case primitive:
++          return after.length < long && !place.test(after) ? after : text(after);
++      }
++      return after;
++    }, space);
++    return Primitive(index);
++  }
++
++  function text(value) {
++    return strings[value] || (strings[value] = Primitive(output.push($stringify(value)) - 1));
+   }
+ };
+ 
+diff --git a/test/index.js b/test/index.js
+index 9c09fb4..3c2f713 100644
+--- a/test/index.js
++++ b/test/index.js
+@@ -22,22 +22,22 @@ o.one = 1;
+ o.two = 'two';
+ o.three = true;
+ 
+-console.assert(Flatted.stringify(a) === '[["0",1,"1",true],"two"]', 'values in Array');
+-console.assert(Flatted.stringify(o) === '[{"o":"0","one":1,"two":"1","three":true},"two"]', 'values in Object');
++console.assert(Flatted.stringify(a) === '[["0",1,"two",true]]', 'values in Array');
++console.assert(Flatted.stringify(o) === '[{"o":"0","one":1,"two":"two","three":true}]', 'values in Object');
+ 
+ 
+ a.push(o);
+ o.a = a;
+ 
+-console.assert(Flatted.stringify(a) === '[["0",1,"1",true,"2"],"two",{"o":"2","one":1,"two":"1","three":true,"a":"0"}]', 'object in Array');
+-console.assert(Flatted.stringify(o) === '[{"o":"0","one":1,"two":"1","three":true,"a":"2"},"two",["2",1,"1",true,"0"]]', 'array in Object');
++console.assert(Flatted.stringify(a) === '[["0",1,"two",true,"1"],{"o":"1","one":1,"two":"two","three":true,"a":"0"}]', 'object in Array');
++console.assert(Flatted.stringify(o) === '[{"o":"0","one":1,"two":"two","three":true,"a":"1"},["1",1,"two",true,"0"]]', 'array in Object');
+ 
+ a.push({test: 'OK'}, [1, 2, 3]);
+ o.test = {test: 'OK'};
+ o.array = [1, 2, 3];
+ 
+-console.assert(Flatted.stringify(a) === '[["0",1,"1",true,"2","3","4"],"two",{"o":"2","one":1,"two":"1","three":true,"a":"0","test":"5","array":"6"},{"test":"7"},[1,2,3],{"test":"7"},[1,2,3],"OK"]', 'objects in Array');
+-console.assert(Flatted.stringify(o) === '[{"o":"0","one":1,"two":"1","three":true,"a":"2","test":"3","array":"4"},"two",["2",1,"1",true,"0","5","6"],{"test":"7"},[1,2,3],{"test":"7"},[1,2,3],"OK"]', 'objects in Object');
++console.assert(Flatted.stringify(a) === '[["0",1,"two",true,"1","4","5"],{"o":"1","one":1,"two":"two","three":true,"a":"0","test":"2","array":"3"},{"test":"OK"},[1,2,3],{"test":"OK"},[1,2,3]]', 'objects in Array');
++console.assert(Flatted.stringify(o) === '[{"o":"0","one":1,"two":"two","three":true,"a":"1","test":"4","array":"5"},["1",1,"two",true,"0","2","3"],{"test":"OK"},[1,2,3],{"test":"OK"},[1,2,3]]', 'objects in Object');
+ 
+ a = Flatted.parse(Flatted.stringify(a));
+ o = Flatted.parse(Flatted.stringify(o));
+@@ -163,6 +163,17 @@ console.assert(Flatted.parse(
+   console.assert(parsed === 1, 'deeply nested literals are safe');
+ }());
+ 
++(function () {
++  var o = {none: '', digits: '007', mixed: '12a', short: 'a word', long: 'many words', again: 'many words'};
++  var s = Flatted.stringify(o);
++  console.assert(
++    s === '[{"none":"","digits":"1","mixed":"12a","short":"a word","long":"2","again":"2"},"007","many words"]',
++    'only digits and long strings go into the list'
++  );
++  console.assert(JSON.stringify(Flatted.parse(s)) === JSON.stringify(o), 'all strings are restored');
++  console.assert(Flatted.parse('[{"a":"1"},"a"]').a === 'a', 'texts of older versions are read');
++}());
++
+ 
+ // borrowed from CircularJSON
+ 
+@@ -188,7 +199,7 @@ console.assert(Flatted.parse(
+   console.assert(
+     Flatted.stringify(o, function(key, value){
+       if (!key || key === 'a') return value;
+-    }) === '[{"a":"1"},"a"]',
++    }) === '[{"a":"a"}]',
+     'accept callback'
+   );
+   console.assert(
+@@ -307,7 +318,7 @@ console.assert(Flatted.parse(
+   item.value = item;
+   str = Flatted.stringify(original);
+   output = Flatted.parse(str);
+-  console.assert(str === '[{"outer":"1"},["2"],{"a":"3","c":"4","one":"5","many":"6","e":"7"},"b","d",{"name":"8","value":"5"},["5"],"f","TEST"]', 'string is correct');
++  console.assert(str === '[{"outer":"1"},["2"],{"a":"b","c":"d","one":"3","many":"4","e":"f"},{"name":"TEST","value":"3"},["3"]]', 'string is correct');
+   console.assert(
+     original.outer[0].one.name === output.outer[0].one.name &&
+     original.outer[0].many[0].name === output.outer[0].many[0].name &&
+@@ -356,7 +367,7 @@ console.assert(Flatted.parse(
+     str = Flatted.stringify(nested),
+     output
+   ;
+-  console.assert(str === '[{"prop":"1","a":"2","b":"3"},{"value":123},["4","5"],{"e":"6","t":"7","p":4},{},{"b":"8"},"f",{"a":"9"},["10"],"sup",{"a":1,"d":2,"c":"7","z":"11","h":1},{"g":2,"a":"7","b":"12","f":6},{"r":4,"u":"7","c":5}]', 'string is OK');
++  console.assert(str === '[{"prop":"1","a":"2","b":"10"},{"value":123},["3","4"],{},{"b":"5"},["6"],{"a":1,"d":2,"c":"7","z":"8","h":1},{"a":"sup"},{"g":2,"a":"7","b":"9","f":6},{"r":4,"u":"7","c":5},{"e":"f","t":"7","p":4}]', 'string is OK');
+   output = Flatted.parse(str);
+   console.assert(output.b.t.a === 'sup' && output.a[1].b[0].c === output.b.t, 'so is the object');
+ }());
+@@ -391,7 +402,7 @@ console.assert(Flatted.parse(
+   o.c.cd.cda = o.c.ca.caa;
+ 
+   var s = Flatted.stringify(o);
+-  console.assert(s === '[{"a":"1","b":"0","c":"2"},{"aa":"3"},{"ca":"4","cb":"5","cc":"6","cd":"7","ce":"8","cf":"9"},{"aaa":"10"},{"caa":"4"},{"cba":"5"},{"cca":"2"},{"cda":"4"},"value2","value3","value1"]', 'string is correct');
++  console.assert(s === '[{"a":"1","b":"0","c":"3"},{"aa":"2"},{"aaa":"value1"},{"ca":"4","cb":"5","cc":"6","cd":"7","ce":"value2","cf":"value3"},{"caa":"4"},{"cba":"5"},{"cca":"3"},{"cda":"4"}]', 'string is correct');
+   var oo = Flatted.parse(s);
+   console.assert(
+   oo.a.aa.aaa = 'value1'
+@@ -505,7 +516,7 @@ class RecursiveMap extends Map {
+ 
+ const jsonMap = new RecursiveMap([['test', 'value']]);
+ const asJSON = JSON.stringify(jsonMap);
+-const expected = '[["1"],["2","3"],"test","value"]';
++const expected = '[["1"],["test","value"]]';
+ console.assert(asJSON === expected, 'toJSON');
+ const revived = RecursiveMap.fromJSON(JSON.parse(asJSON));
+ console.assert(revived.get('test') === 'value', 'fromJSON');

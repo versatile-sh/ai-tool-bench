@@ -1,0 +1,158 @@
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..c36c63b
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,21 @@
++# Who uses set-cookie-parser
++
++These programs read the cookies that servers send with this library. All of them work with the version that is out now. They are JavaScript modules that import { parseSetCookie } from 'set-cookie-parser' and give it what the server has sent. Where nothing else is said, that is a list with one text for each cookie.
++
++- **shop-proxy**: Stands between the shop and its customers. For each cookie it sets cookie.domain to its own address and cookie.secure to true, and then it writes a new header from the cookie.
++- **test-robot**: Tries out the shop on our own computers. For each cookie it makes { ...cookie, domain: 'localhost' } and gives that to the browser.
++- **login-robot**: Logs in to the shop every morning. It calls parseSetCookie with { map: true } and takes cookies.sid.value. When somebody logs in, the shop first deletes the old sid (sid=; Max-Age=0) and then sends the new one, in the same answer.
++- **cart-check**: Also calls it with { map: true }, and reads cookies.cart.value and cookies.lang.value. The shop sends each of them once.
++- **phone-app**: Its fetch puts all cookies of an answer into one text, with a comma between them and no space: a=1; Path=/,b=2; Path=/. The app gives that text to parseSetCookie.
++- **night-log**: Reads old logs of our server. They have one text for each answer too, but with a comma and a space between the cookies, and many cookies have an Expires with a date such as Wed, 21 Oct 2026 07:28:00 GMT.
++- **browser-copy**: Moves cookies into another browser. That one wants to know the priority of each cookie, so the program hands over cookie.priority. Servers send it as Priority=High.
++- **cookie-page**: Shows a table with name, path, domain, expires, secure, httpOnly and sameSite of each cookie, as the README lists them.
++- **language-switch**: Reads the value of the cookie city. Most of them look like Porto, some like S%C3%A3o%20Paulo, and an old server sends 100% now and then, which stays as it is.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/lib/set-cookie.js b/lib/set-cookie.js
+index 1b43c1c..ca6edeb 100644
+--- a/lib/set-cookie.js
++++ b/lib/set-cookie.js
+@@ -5,6 +5,9 @@ var defaultParseOptions = {
+   split: "auto", // auto = split strings but not arrays
+ };
+ 
++var knownAttributes =
++  /^(expires|max-age|domain|path|secure|httponly|samesite|partitioned)$/;
++
+ function isForbiddenKey(key) {
+   return typeof key !== "string" || key in {};
+ }
+@@ -45,7 +48,11 @@ function parseString(setCookieValue, options) {
+   }
+ 
+   try {
+-    value = options.decodeValues ? decodeURIComponent(value) : value; // decode cookie value
++    // decode cookie value; without a % there is nothing to decode
++    value =
++      options.decodeValues && value.indexOf("%") !== -1
++        ? decodeURIComponent(value)
++        : value;
+   } catch (e) {
+     if (!options.silent) {
+       console.error(
+@@ -72,6 +79,10 @@ function parseString(setCookieValue, options) {
+       }
+       return;
+     }
++    // everything else is unknown to a browser, and without it all cookies have the same few fields
++    if (!knownAttributes.test(key)) {
++      return;
++    }
+     var value = eqIdx === -1 ? "" : part.substring(eqIdx + 1).trim();
+     if (key === "expires") {
+       var expires = parseCookieDate(value, options);
+@@ -105,7 +116,8 @@ function parseString(setCookieValue, options) {
+     }
+   });
+ 
+-  return cookie;
++  // what a server has sent does not change any more, so a cookie can be handed around without a copy
++  return Object.freeze(cookie);
+ }
+ 
+ var MONTHS = [
+@@ -316,6 +328,10 @@ function parseSetCookie(input, options) {
+   } else {
+     var cookies = createNullObj();
+     return input.reduce(function (cookies, str) {
++      // a name that is there already does not have to be read again
++      if (parseNameValuePair(str.split(";", 1)[0]).name in cookies) {
++        return cookies;
++      }
+       var cookie = parseString(str, options);
+       if (cookie) {
+         cookies[cookie.name] = cookie;
+@@ -344,69 +360,8 @@ function splitCookiesString(cookiesString) {
+     return [];
+   }
+ 
+-  var cookiesStrings = [];
+-  var pos = 0;
+-  var start;
+-  var ch;
+-  var lastComma;
+-  var nextStart;
+-  var cookiesSeparatorFound;
+-
+-  function skipWhitespace() {
+-    while (pos < cookiesString.length && /\s/.test(cookiesString.charAt(pos))) {
+-      pos += 1;
+-    }
+-    return pos < cookiesString.length;
+-  }
+-
+-  function notSpecialChar() {
+-    ch = cookiesString.charAt(pos);
+-
+-    return ch !== "=" && ch !== ";" && ch !== ",";
+-  }
+-
+-  while (pos < cookiesString.length) {
+-    start = pos;
+-    cookiesSeparatorFound = false;
+-
+-    while (skipWhitespace()) {
+-      ch = cookiesString.charAt(pos);
+-      if (ch === ",") {
+-        // ',' is a cookie separator if we have later first '=', not ';' or ','
+-        lastComma = pos;
+-        pos += 1;
+-
+-        skipWhitespace();
+-        nextStart = pos;
+-
+-        while (pos < cookiesString.length && notSpecialChar()) {
+-          pos += 1;
+-        }
+-
+-        // currently special character
+-        if (pos < cookiesString.length && cookiesString.charAt(pos) === "=") {
+-          // we found cookies separator
+-          cookiesSeparatorFound = true;
+-          // pos is inside the next cookie, so back up and return it.
+-          pos = nextStart;
+-          cookiesStrings.push(cookiesString.substring(start, lastComma));
+-          start = pos;
+-        } else {
+-          // in param ',' or param separator ';',
+-          // we continue from that comma
+-          pos = lastComma + 1;
+-        }
+-      } else {
+-        pos += 1;
+-      }
+-    }
+-
+-    if (!cookiesSeparatorFound || pos >= cookiesString.length) {
+-      cookiesStrings.push(cookiesString.substring(start, cookiesString.length));
+-    }
+-  }
+-
+-  return cookiesStrings;
++  // a comma ends a cookie only when a name and a "=" come after it; the comma in a date has neither
++  return cookiesString ? cookiesString.split(/, (?=[^;,=]+=)/) : [];
+ }
+ 
+ // named export for CJS

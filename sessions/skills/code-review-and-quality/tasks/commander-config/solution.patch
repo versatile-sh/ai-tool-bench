@@ -1,0 +1,75 @@
+diff --git a/lib/config.js b/lib/config.js
+index 56f49dc..dbb3173 100644
+--- a/lib/config.js
++++ b/lib/config.js
+@@ -52,15 +52,19 @@ export function applyConfig(command, config) {
+       continue;
+     }
+ 
+-    const option = command.options.find((o) => o.attributeName() === key);
++    // --color <when> and --no-color share one name, and only the second gives false.
++    const named = command.options.filter((o) => o.attributeName() === key);
++    const option =
++      named.find((o) => o.negate === (value === false)) ?? named[0];
+     if (!option) {
+       throw new Error(`Unknown option '${key}' in the config`);
+     }
+     check(option, value);
+ 
+-    const source = command.getOptionValueSource(key);
+-    if (source !== undefined && source !== 'default') continue;
+-    command.setOptionValueWithSource(key, value, 'config');
++    // A value that the program has set itself has no source.
++    const filled = command.getOptionValue(key) !== undefined;
++    if (filled && command.getOptionValueSource(key) !== 'default') continue;
++    command.setOptionValueWithSource(key, read(option, value), 'config');
+   }
+ }
+ 
+@@ -82,11 +86,32 @@ function check(option, value) {
+   }
+ }
+ 
++/**
++ * A value from a file becomes what the same text on the command line gives.
++ */
++function read(option, value) {
++  if (!option.variadic) {
++    return typeof value === 'string' && option.parseArg
++      ? option.parseArg(value, option.defaultValue)
++      : value;
++  }
++
++  // An option such as --tag <names...> always holds a list.
++  const values = [].concat(value);
++  if (!option.parseArg || values.length === 0) return values;
++  return values.reduce(
++    (before, one) => option.parseArg(String(one), before),
++    option.defaultValue,
++  );
++}
++
+ /**
+  * Put the values of `from` over those of `target`, group by group.
+  */
+ function merge(target, from) {
+   for (const [key, value] of Object.entries(from)) {
++    // JSON can have a key with this name, and it would change every object of the program.
++    if (key === '__proto__') continue;
+ 
+     if (isGroup(value) && isGroup(target[key])) {
+       merge(target[key], value);
+@@ -99,7 +124,12 @@ function merge(target, from) {
+ 
+ function expand(value, variables, file) {
+   if (typeof value === 'string') {
+-    return value.replace(/\$\{(\w+)\}/g, (_, name) => variables[name]);
++    return value.replace(/\$\{(\w+)\}/g, (_, name) => {
++      if (variables[name] === undefined) {
++        throw new Error(`The variable ${name} in ${file} is not set`);
++      }
++      return variables[name];
++    });
+   }
+   if (Array.isArray(value)) {
+     return value.map((one) => expand(one, variables, file));

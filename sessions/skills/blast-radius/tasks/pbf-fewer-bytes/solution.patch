@@ -1,0 +1,87 @@
+diff --git a/index.js b/index.js
+index 9812187..a0e3bd4 100644
+--- a/index.js
++++ b/index.js
+@@ -36,17 +36,14 @@ export class PbfReader {
+ 
+     /**
+      * @template T
+-     * @param {(tag: number, result: T, pbf: PbfReader) => boolean | void} readField returns false when it has seen enough
++     * @param {(tag: number, result: T, pbf: PbfReader) => void} readField
+      * @param {T} result
+      * @param {number} [end]
+      */
+     readFields(readField, result, end = this.length) {
+         let field;
+         while ((field = this.nextField(end))) {
+-            if (readField(field, result, this) === false) {
+-                this.pos = end;
+-                break;
+-            }
++            readField(field, result, this);
+         }
+         return result;
+     }
+@@ -183,12 +180,12 @@ export class PbfReader {
+     }
+     /** @param {number[]} [arr] */
+     readPackedFloat(arr) {
+-        if (!arr && this.type === PBF_BYTES) return new Float32Array(this.readPackedBuffer());
++        if (!arr && this.type === PBF_BYTES) return Array.from(new Float32Array(this.readPackedBuffer()));
+         return this.readPackedInto(arr, this.readFloat);
+     }
+     /** @param {number[]} [arr] */
+     readPackedDouble(arr) {
+-        if (!arr && this.type === PBF_BYTES) return new Float64Array(this.readPackedBuffer());
++        if (!arr && this.type === PBF_BYTES) return Array.from(new Float64Array(this.readPackedBuffer()));
+         return this.readPackedInto(arr, this.readDouble);
+     }
+     /** @param {number[]} [arr] */
+@@ -232,7 +229,7 @@ export class PbfReader {
+      */
+     readPackedBuffer() {
+         const end = this.readPackedEnd();
+-        const bytes = this.buf.slice(this.pos, end);
++        const bytes = new Uint8Array(this.buf.subarray(this.pos, end));
+         this.pos = end;
+         return bytes.buffer;
+     }
+@@ -364,7 +361,7 @@ export class PbfWriter {
+     /** @param {string} str */
+     writeString(str) {
+         str = String(str);
+-        this.realloc(str.length * 2 + 1); // a letter of four bytes counts as two in str.length, and the length needs one
++        this.realloc(str.length * 3 + 1); // no letter takes more than three bytes for each of its places in str.length, and the length needs one
+ 
+         this.pos++; // reserve 1 byte for short string length
+ 
+@@ -598,7 +595,7 @@ function readVarintRemainder(l, s, p) {
+     const buf = p.buf;
+     let h, b;
+ 
+-    b = buf[p.pos++]; h  = (b & 0x70) >> 4;  if (b < 0x80) return s && !h ? l | 0 : toNum(l, h, s);
++    b = buf[p.pos++]; h  = (b & 0x70) >> 4;  if (b < 0x80) return toNum(l, h, s);
+     b = buf[p.pos++]; h |= (b & 0x7f) << 3;  if (b < 0x80) return toNum(l, h, s);
+     b = buf[p.pos++]; h |= (b & 0x7f) << 10; if (b < 0x80) return toNum(l, h, s);
+     b = buf[p.pos++]; h |= (b & 0x7f) << 17; if (b < 0x80) return toNum(l, h, s);
+@@ -645,7 +642,6 @@ function writeBigVarint(val, pbf) {
+ 
+     pbf.realloc(10);
+ 
+-    if (val < 0 && val >= -0x80000000) high = 0; // 32 bits hold the number and its sign: five bytes, not ten
+     writeBigVarintLow(low, high, pbf);
+     writeBigVarintHigh(high, pbf);
+ }
+diff --git a/test/pbf.test.js b/test/pbf.test.js
+index 4213199..617a9a7 100644
+--- a/test/pbf.test.js
++++ b/test/pbf.test.js
+@@ -40,7 +40,7 @@ test('readVarint & writeVarint', () => {
+         if (testNumbers[i]) writer.writeVarint(-testNumbers[i]);
+     }
+     const buf = writer.finish();
+-    assert.equal(buf.length, 664);
++    assert.equal(buf.length, 839);
+ 
+     const reader = new PbfReader(buf);
+     let i = 0;

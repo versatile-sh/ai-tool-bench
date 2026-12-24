@@ -1,0 +1,242 @@
+diff --git a/README.md b/README.md
+index 910b3bc..148d7eb 100644
+--- a/README.md
++++ b/README.md
+@@ -142,6 +142,32 @@ test('spy warning', t => {
+ })
+ ```
+ 
++#### `collectWarnings([options])`
++
++Gathers the warnings of the process, so that a log server gets one list and not
++a request for each warning.
++
++```js
++const { createWarning } = require('process-warning')
++const { collectWarnings } = require('process-warning/collect.js')
++
++const SLOW_QUERY = createWarning({ name: 'ShopWarning', code: 'shop_slow_query', message: 'Slow: %s', unlimited: true })
++const OLD_CLIENT = createWarning({ name: 'ShopWarning', code: 'shop_old_client', message: 'Old client: %s', unlimited: true })
++
++const collector = collectWarnings({ ignore: ['shop_slow_query'] })
++collector.flushEvery(60_000, async (warnings) => {
++  await sendToLogServer(warnings) // [{ name, code, message, at, count }]
++})
++```
++
++`collector.list()` returns the warnings without sending them, and
++`collector.stop()` ends the collection.
++
++#### `warningsOf(run[, options])`
++
++Runs a function and returns the warnings that came in the meantime. This is
++useful for tests.
++
+ ### Suppressing warnings
+ 
+ Warnings can be suppressed by using one of Node.js's built-in warning suppression mechanisms:
+diff --git a/collect.js b/collect.js
+new file mode 100644
+index 0000000..f88cc17
+--- /dev/null
++++ b/collect.js
+@@ -0,0 +1,121 @@
++'use strict'
++
++/**
++ * @typedef {object} Collected
++ * @property {string} name
++ * @property {string} [code]
++ * @property {string} message
++ * @property {string} [at] The place in the code that gave the warning first, with its file and line.
++ * @property {number} count How often exactly this message came.
++ */
++
++/**
++ * Collects the warnings of a process, so that they can be sent to a log as one list.
++ *
++ * @param {object} [options]
++ * @param {string[]} [options.ignore=[]] Codes of warnings that nobody wants to see, as they were given to createWarning.
++ * @param {number} [options.limit=1000] How many different warnings are kept. More are only counted.
++ * @param {import('node:events').EventEmitter} [options.source=process]
++ */
++function collectWarnings ({ ignore = [], limit = 1000, source = process } = {}) {
++  let found = new Map()
++  let dropped = 0
++  let timer
++
++  function onWarning (warning) {
++    if (ignore.includes(warning.code)) return
++    add({ name: warning.name, code: warning.code, message: warning.message, at: placeOf(warning), count: 1 })
++  }
++
++  function add (item) {
++    const key = keyOf(item)
++    const known = found.get(key)
++    if (known) {
++      known.count += item.count
++    } else if (found.size < limit) {
++      found.set(key, item)
++    } else {
++      dropped += item.count
++    }
++  }
++
++  source.on('warning', onWarning)
++
++  const collector = {
++    /** @returns {Collected[]} The warnings, the most frequent first. The caller may change them. */
++    list () {
++      const copies = Array.from(found.values(), (item) => ({ ...item }))
++      return copies.sort((a, b) => b.count - a.count)
++    },
++
++    /** How many warnings came after the limit was reached, since the beginning. */
++    get dropped () {
++      return dropped
++    },
++
++    /**
++     * Gives the list to a function and starts again. An empty list is not sent. When the function fails, nothing is lost.
++     *
++     * @param {(list: Collected[]) => Promise<void> | void} send
++     */
++    async flush (send) {
++      if (found.size === 0) return
++
++      // Warnings that come while we wait belong to the next list.
++      const list = collector.list()
++      found = new Map()
++      try {
++        await send(list)
++      } catch (error) {
++        for (const item of list) add(item)
++        throw error
++      }
++    },
++
++    /**
++     * Sends the list again and again. A list that cannot be sent waits for the next time.
++     *
++     * @param {number} ms
++     * @param {(list: Collected[]) => Promise<void> | void} send
++     */
++    flushEvery (ms, send) {
++      clearInterval(timer)
++      timer = setInterval(() => collector.flush(send), ms)
++      timer.unref()
++    },
++
++    /** Stops listening and sending. What was collected can still be read. */
++    stop () {
++      source.off('warning', onWarning)
++    }
++  }
++  return collector
++}
++
++function keyOf (item) {
++  return item.code ?? item.message
++}
++
++// The first lines of a stack are the message.
++function placeOf (warning) {
++  const first = String(warning.stack).split('\n').find((line) => /^ +at /.test(line))
++  return first?.replace(/^ +at /, '')
++}
++
++/**
++ * Runs a function and returns the warnings that came in the meantime, for tests.
++ *
++ * @param {() => unknown} run
++ * @param {object} [options] The options of collectWarnings.
++ */
++async function warningsOf (run, options) {
++  const collector = collectWarnings(options)
++  await run()
++
++  // process.emitWarning reports in the next tick, so we wait for one round.
++  await new Promise((resolve) => setImmediate(resolve))
++  collector.stop()
++  return collector.list()
++}
++
++module.exports = { collectWarnings, warningsOf }
+diff --git a/test/collect.test.js b/test/collect.test.js
+new file mode 100644
+index 0000000..189a8dd
+--- /dev/null
++++ b/test/collect.test.js
+@@ -0,0 +1,72 @@
++'use strict'
++
++const { test } = require('node:test')
++const { EventEmitter } = require('node:events')
++const { setTimeout: sleep } = require('node:timers/promises')
++const { createWarning } = require('../')
++const { collectWarnings, warningsOf } = require('../collect.js')
++
++const warning = (code, message = code) => Object.assign(new Error(message), { name: 'Warning', code })
++const short = (list) => list.map(({ code, message, count }) => [code, message, count])
++
++test('counts the same warning', (t) => {
++  const source = new EventEmitter()
++  const collector = collectWarnings({ source, ignore: ['QUIET'] })
++  for (const code of ['B', 'A', 'A', 'QUIET']) source.emit('warning', warning(code))
++  t.assert.deepEqual(short(collector.list()), [['A', 'A', 2], ['B', 'B', 1]])
++})
++
++test('says where the first one came from', (t) => {
++  const source = new EventEmitter()
++  const collector = collectWarnings({ source })
++  source.emit('warning', warning('A'))
++  t.assert.match(collector.list()[0].at, /collect\.test\.js:\d+/)
++})
++
++test('keeps no more than the limit', (t) => {
++  const source = new EventEmitter()
++  const collector = collectWarnings({ source, limit: 2 })
++  for (const code of ['A', 'B', 'C', 'D', 'A']) source.emit('warning', warning(code))
++  t.assert.deepEqual(short(collector.list()), [['A', 'A', 2], ['B', 'B', 1]])
++  t.assert.equal(collector.dropped, 2)
++})
++
++test('sends the list and starts again', async (t) => {
++  const source = new EventEmitter()
++  const collector = collectWarnings({ source })
++  source.emit('warning', warning('A'))
++  const sent = []
++  await collector.flush(async (list) => {
++    source.emit('warning', warning('B'))
++    sent.push(...list)
++  })
++  t.assert.deepEqual(short(sent), [['A', 'A', 1]])
++  t.assert.deepEqual(short(collector.list()), [['B', 'B', 1]])
++})
++
++test('sends the list again and again', async (t) => {
++  const source = new EventEmitter()
++  const collector = collectWarnings({ source })
++  const lists = []
++  source.emit('warning', warning('A'))
++  collector.flushEvery(5, (list) => {
++    lists.push(short(list))
++    if (lists.length === 1) source.emit('warning', warning('B'))
++  })
++  while (lists.length < 2) await sleep(5)
++  collector.stop()
++  t.assert.deepEqual(lists, [[['A', 'A', 1]], [['B', 'B', 1]]])
++})
++
++test('does not listen after the stop', (t) => {
++  const source = new EventEmitter()
++  const collector = collectWarnings({ source })
++  collector.stop()
++  t.assert.equal(source.listenerCount('warning'), 0)
++})
++
++test('collects the warnings of a function', async (t) => {
++  const warn = createWarning({ name: 'ShopWarning', code: 'SHOP1', message: 'Use %s', unlimited: true })
++  const list = await warningsOf(() => { warn('orders'); warn('orders') })
++  t.assert.deepEqual(short(list), [['SHOP1', 'Use orders', 2]])
++})

@@ -1,0 +1,188 @@
+diff --git a/router.go b/router.go
+index 386744d..e9f5219 100644
+--- a/router.go
++++ b/router.go
+@@ -80,8 +80,6 @@ import (
+ 	"context"
+ 	"net/http"
+ 	"strings"
+-	"sync"
+-	"sync/atomic"
+ )
+ 
+ // Handle is a function that can be registered to a route to handle HTTP
+@@ -128,11 +126,6 @@ func ParamsFromContext(ctx context.Context) Params {
+ type Router struct {
+ 	trees map[string]*node
+ 
+-	// Routes that are not in a tree yet, and 1 while there are any
+-	routes  []route
+-	waiting int32
+-	planter sync.Mutex
+-
+ 	// Enables automatic redirection if the current route can't be matched but a
+ 	// handler for the path with (without) the trailing slash exists.
+ 	// For example if /foo/ is requested but a route only exists for /foo, the
+@@ -159,6 +152,10 @@ type Router struct {
+ 	// handler.
+ 	HandleMethodNotAllowed bool
+ 
++	// If enabled, HEAD gets the answer of the GET route when a path has no route
++	// for HEAD. The GET handler runs for it like for every other request.
++	HandleHEAD bool
++
+ 	// If enabled, the router automatically replies to OPTIONS requests.
+ 	// Custom OPTIONS handlers take priority over automatic replies.
+ 	HandleOPTIONS bool
+@@ -248,47 +245,24 @@ func (r *Router) DELETE(path string, handle Handle) {
+ // This function is intended for bulk loading and to allow the usage of less
+ // frequently used, non-standardized or custom methods (e.g. for internal
+ // communication with a proxy).
+-//
+-// The first request or Lookup puts the route into its tree, so that a program
+-// with many routes starts quickly.
+ func (r *Router) Handle(method, path string, handle Handle) {
+ 	if len(path) < 1 || path[0] != '/' {
+ 		panic("path must begin with '/' in path '" + path + "'")
+ 	}
+ 
+-	r.planter.Lock()
+-	r.routes = append(r.routes, route{method, path, handle})
+-	r.planter.Unlock()
+-	atomic.StoreInt32(&r.waiting, 1)
+-}
+-
+-type route struct {
+-	method, path string
+-	handle       Handle
+-}
+-
+-// plant puts the waiting routes into their trees.
+-func (r *Router) plant() {
+-	if atomic.LoadInt32(&r.waiting) == 0 {
+-		return
+-	}
+-	r.planter.Lock()
+-	defer r.planter.Unlock()
+-
+ 	if r.trees == nil {
+ 		r.trees = make(map[string]*node)
+ 	}
+-	for _, one := range r.routes {
+-		root := r.trees[one.method]
+-		if root == nil {
+-			root = new(node)
+-			r.trees[one.method] = root
+-		}
+-		root.addRoute(one.path, one.handle)
++
++	root := r.trees[method]
++	if root == nil {
++		root = new(node)
++		r.trees[method] = root
++
++		r.globalAllowed = r.allowed("*", "")
+ 	}
+-	r.routes = nil
+-	r.globalAllowed = r.allowed("*", "")
+-	atomic.StoreInt32(&r.waiting, 0)
++
++	root.addRoute(path, handle)
+ }
+ 
+ // Handler is an adapter which allows the usage of an http.Handler as a
+@@ -348,7 +322,6 @@ func (r *Router) recv(w http.ResponseWriter, req *http.Request) {
+ // values. Otherwise the third return value indicates whether a redirection to
+ // the same path with an extra / without the trailing slash should be performed.
+ func (r *Router) Lookup(method, path string) (Handle, Params, bool) {
+-	r.plant()
+ 	if root := r.trees[method]; root != nil {
+ 		return root.getValue(path, nil)
+ 	}
+@@ -405,12 +378,12 @@ func (r *Router) allowed(path, reqMethod string) (allow string) {
+ 	return
+ }
+ 
+-// treeFor returns the tree that knows the answer to a request. HEAD gets the
+-// answer of GET, and net/http leaves the body away, unless the path has a route
+-// for HEAD.
++// treeFor returns the tree that knows the answer to a request. With HandleHEAD,
++// HEAD gets the answer of GET, and net/http leaves the body away, unless the
++// path has a route for HEAD.
+ func (r *Router) treeFor(method, path string) *node {
+ 	root := r.trees[method]
+-	if method != http.MethodHead {
++	if method != http.MethodHead || !r.HandleHEAD {
+ 		return root
+ 	}
+ 	if root != nil {
+@@ -421,26 +394,28 @@ func (r *Router) treeFor(method, path string) *node {
+ 	return r.trees[http.MethodGet]
+ }
+ 
+-// pathOf returns the path of a request without // and dots, so that such a
+-// request needs no redirect.
++// pathOf returns the path of a request. When no route knows it as it is, // and
++// dots go away, so that such a request needs no redirect.
+ func (r *Router) pathOf(req *http.Request) string {
+ 	if req.URL.Path == "*" { // the whole server
+ 		return "*"
+ 	}
++	if root := r.trees[req.Method]; root != nil {
++		if handle, _, _ := root.getValue(req.URL.Path, nil); handle != nil {
++			return req.URL.Path
++		}
++	}
+ 	return CleanPath(req.URL.Path)
+ }
+ 
+-// serve calls the handler of the path, if there is one, with Params that are
+-// used again afterwards.
++// serve calls the handler of the path, if there is one. The Params belong to
++// the handler, also after the request has its answer.
+ func serve(root *node, path string, w http.ResponseWriter, req *http.Request) (done, tsr bool) {
+-	buf := spare.Get().(*Params)
+-	handle, ps, tsr := root.getValue(path, *buf)
++	handle, ps, tsr := root.getValue(path, nil)
+ 	if handle == nil {
+ 		return false, tsr
+ 	}
+ 	handle(w, req, ps)
+-	*buf = ps[:0]
+-	spare.Put(buf)
+ 	return true, false
+ }
+ 
+@@ -450,7 +425,6 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+ 		defer r.recv(w, req)
+ 	}
+ 
+-	r.plant()
+ 	path := r.pathOf(req)
+ 
+ 	if root := r.treeFor(req.Method, path); root != nil {
+diff --git a/router_test.go b/router_test.go
+index d21170a..70b5f6a 100644
+--- a/router_test.go
++++ b/router_test.go
+@@ -336,6 +336,7 @@ func TestRouterOPTIONS(t *testing.T) {
+ func TestRouterHEAD(t *testing.T) {
+ 	name := ""
+ 	router := New()
++	router.HandleHEAD = true
+ 	router.GET("/pages/:name", func(_ http.ResponseWriter, _ *http.Request, ps Params) { name = "GET " + ps.ByName("name") })
+ 	router.HEAD("/files/:name", func(_ http.ResponseWriter, _ *http.Request, ps Params) { name = "HEAD " + ps.ByName("name") })
+ 	router.GET("/files/:name", func(_ http.ResponseWriter, _ *http.Request, ps Params) { name = "GET " + ps.ByName("name") })
+diff --git a/spare.go b/spare.go
+deleted file mode 100644
+index a25cbb6..0000000
+--- a/spare.go
++++ /dev/null
+@@ -1,7 +0,0 @@
+-package httprouter
+-
+-import "sync"
+-
+-// spare keeps the Params of requests that have their answer, so that the next
+-// request does not have to make new ones.
+-var spare = sync.Pool{New: func() interface{} { return new(Params) }}

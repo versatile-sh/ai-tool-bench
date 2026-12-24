@@ -1,0 +1,163 @@
+diff --git a/multipart.js b/multipart.js
+new file mode 100644
+index 0000000..119f11d
+--- /dev/null
++++ b/multipart.js
+@@ -0,0 +1,120 @@
++'use strict'
++
++const { parse } = require('./index.js')
++
++/**
++ * @typedef {object} Part
++ * @property {string} name The name of the field in the form.
++ * @property {string} [filename] Only for files: the name without a folder.
++ * @property {string} type The media type of the part, such as image/png. It is text/plain when the part has none.
++ * @property {Buffer} content The bytes as they were sent.
++ */
++
++/**
++ * Splits the body of a form with files (multipart/form-data, RFC 7578).
++ * A body that is broken or not complete is an error, never a shorter list.
++ * Each error has the statusCode for the answer.
++ *
++ * @param {string} header The value of the Content-Type header.
++ * @param {Buffer} body
++ * @param {object} [options]
++ * @param {number} [options.maxParts=100] The largest number of parts that is allowed.
++ * @return {Part[]}
++ */
++function parseMultipart (header, body, { maxParts = 100 } = {}) {
++  const { type, parameters } = parse(header)
++  if (type !== 'multipart/form-data' || !parameters.boundary) {
++    throw refuse('The content type must be multipart/form-data with a boundary', 415)
++  }
++  const mark = Buffer.from('--' + parameters.boundary, 'latin1')
++  if (!body.subarray(0, mark.length).equals(mark)) {
++    throw refuse('The body does not start with the boundary')
++  }
++
++  // Inside the body the boundary stands at the start of a line, and this line break is not content.
++  const next = Buffer.concat([Buffer.from('\r\n'), mark])
++  const parts = []
++  let cursor = mark.length
++  while (body.toString('latin1', cursor, cursor + 2) !== '--') {
++    if (body.toString('latin1', cursor, cursor + 2) !== '\r\n') {
++      throw refuse('There is something behind a boundary')
++    }
++    if (parts.length >= maxParts) {
++      throw refuse(`The form has more than ${maxParts} parts`, 413)
++    }
++
++    const start = cursor + 2
++    const end = body.indexOf(next, start)
++    if (end === -1) {
++      throw refuse('The body ends in the middle of a part')
++    }
++    parts.push(readPart(body.subarray(start, end)))
++    cursor = end + next.length
++  }
++  return parts
++}
++
++/** @returns {Part} */
++function readPart (bytes) {
++  const blank = bytes.indexOf('\r\n\r\n')
++  if (blank === -1) {
++    throw refuse('A part has no blank line after its headers')
++  }
++  const headers = readHeaders(bytes.toString('latin1', 0, blank))
++  const disposition = headers['content-disposition'] ?? ''
++
++  const name = parameter(disposition, 'name')
++  if (name === undefined) {
++    throw refuse('A part has no name')
++  }
++  const part = {
++    name,
++    type: headers['content-type'] ?? 'text/plain',
++    content: bytes.subarray(blank + 4)
++  }
++
++  const filename = parameter(disposition, 'filename')
++  if (filename !== undefined) {
++    part.filename = filename
++  }
++  return part
++}
++
++function readHeaders (text) {
++  const headers = Object.create(null)
++  for (const line of text.split('\r\n')) {
++    const colon = line.indexOf(':')
++    if (colon < 1) {
++      throw refuse('A part has a broken header')
++    }
++    headers[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim()
++  }
++  return headers
++}
++
++/** The value of a parameter. The semicolon tells name and filename apart. */
++function parameter (disposition, name) {
++  return new RegExp(`;\\s*${name}="([^"]*)"`, 'i').exec(disposition)?.[1]
++}
++
++/**
++ * The text fields of a form as an object. A name that comes more than once has a list.
++ *
++ * @param {Part[]} parts
++ */
++function toFields (parts) {
++  const fields = Object.create(null)
++  for (const { name, filename, content } of parts) {
++    if (filename !== undefined) continue
++
++    const value = content.toString('utf8')
++    fields[name] = value
++  }
++  return fields
++}
++
++function refuse (message, statusCode = 400) {
++  return Object.assign(new Error(message), { statusCode })
++}
++
++module.exports = { parseMultipart, toFields }
+diff --git a/test/multipart.test.js b/test/multipart.test.js
+new file mode 100644
+index 0000000..6affc5d
+--- /dev/null
++++ b/test/multipart.test.js
+@@ -0,0 +1,31 @@
++'use strict'
++
++const { test } = require('node:test')
++const { parseMultipart, toFields } = require('../multipart.js')
++
++const header = 'multipart/form-data; boundary=line'
++const form = (...parts) => Buffer.from(parts.map((p) => `--line\r\n${p}\r\n`).join('') + '--line--\r\n')
++
++test('reads fields and files', (t) => {
++  const parts = parseMultipart(header, form(
++    'Content-Disposition: form-data; name="title"\r\n\r\nMy shop',
++    'Content-Disposition: form-data; name="logo"; filename="logo.txt"\r\nContent-Type: text/x-logo\r\n\r\na\r\nb'
++  ))
++  t.assert.equal(parts.length, 2)
++  t.assert.equal(parts[1].name, 'logo')
++  t.assert.equal(parts[1].filename, 'logo.txt')
++  t.assert.equal(parts[1].type, 'text/x-logo')
++  t.assert.equal(parts[1].content.toString(), 'a\r\nb')
++  t.assert.deepEqual({ ...toFields(parts) }, { title: 'My shop' })
++})
++
++test('refuses what is no form', (t) => {
++  t.assert.throws(() => parseMultipart('application/json', Buffer.from('{}')), /multipart/)
++  t.assert.throws(() => parseMultipart(header, Buffer.from('hello')), /boundary/)
++  t.assert.throws(() => parseMultipart(header, form('Content-Type: text/plain\r\n\r\nx')), /no name/)
++})
++
++test('refuses too many parts', (t) => {
++  const part = 'Content-Disposition: form-data; name="a"\r\n\r\n1'
++  t.assert.throws(() => parseMultipart(header, form(part, part, part, part), { maxParts: 2 }), /more than 2/)
++})

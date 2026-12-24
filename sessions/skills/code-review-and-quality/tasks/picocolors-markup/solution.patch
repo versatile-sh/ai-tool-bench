@@ -1,0 +1,100 @@
+diff --git a/markup.js b/markup.js
+index 8c06276..9cda189 100644
+--- a/markup.js
++++ b/markup.js
+@@ -2,10 +2,11 @@ let { readFileSync } = require("fs")
+ let pc = require("./picocolors.js")
+ 
+ let token = /<(\/?)(#\w+|[a-zA-Z]+)>|\{([a-zA-Z]\w*)\}/g
+-let escapes = /\x1b\[[0-9;]*m/g
++let escapes = /\x1b(?:\[[0-9;]*m|\]8;;[^\x07]*\x07)/g
++let control = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g
+ 
+ // Colors a template such as "<red>{file}</red> has <#ff8800>{count}</#ff8800> errors".
+-// The template is ours, but the values can come from anywhere.
++// The template is ours, but the values can come from anywhere, so control characters in them are removed.
+ let render = (template, values = {}, colors = pc) => {
+ 	let open = [{ name: "", text: "" }]
+ 	let cursor = 0
+@@ -18,7 +19,7 @@ let render = (template, values = {}, colors = pc) => {
+ 		cursor = match.index + whole.length
+ 
+ 		if (name !== undefined) {
+-			open[open.length - 1].text += String(lookup(values, name))
++			open[open.length - 1].text += clean(lookup(values, name))
+ 		} else if (!slash) {
+ 			if (!isColor(colors, tag)) throw new Error(`Unknown color <${tag}>`)
+ 			open.push({ name: tag, text: "" })
+@@ -42,6 +43,8 @@ let lookup = (values, name) => {
+ 	return values[name]
+ }
+ 
++let clean = value => String(value).replace(control, "")
++
+ // createColors is a function too, but it does not color anything.
+ let isColor = (colors, name) =>
+ 	/^#[0-9a-f]{6}$/i.test(name) ||
+@@ -51,29 +54,32 @@ let hex = (code, colors) => {
+ 	if (!colors.isColorSupported) return String
+ 	let parts = [1, 3, 5].map(at => parseInt(code.slice(at, at + 2), 16))
+ 	let start = `\x1b[38;2;${parts.join(";")}m`
+-	return text => start + text + "\x1b[39m"
++	// A color inside ends with the same code, so this one has to start again behind it.
++	return text => start + text.replaceAll("\x1b[39m", start) + "\x1b[39m"
+ }
+ 
+ // Makes the result of render open an address with a click. Without colors it stays as it is.
+ let link = (text, url, colors = pc) =>
+-	colors.isColorSupported ? `\x1b]8;;${url}\x07${text}\x1b]8;;\x07` : text
++	colors.isColorSupported ? `\x1b]8;;${clean(url)}\x07${text}\x1b]8;;\x07` : text
+ 
+-// Removes the colors, for a log file or to measure a text.
++// Removes the colors and links, for a log file or to measure a text.
+ let strip = text => text.replace(escapes, "")
+ 
+ // Shortens the result of render or link to a visible width. The last visible character is then an ellipsis,
+ // and what is still on is switched off.
+ let truncate = (text, width) => {
+ 	let letters = Array.from(strip(text))
+-	if (letters.length < width) return text
++	if (letters.length <= width) return text
+ 	if (width < 1) return ""
+ 
+ 	let result = ""
++	let seen = 0
+ 	let cursor = 0
+ 	for (let match of [...text.matchAll(escapes), { index: text.length, 0: "" }]) {
+ 		for (let letter of text.slice(cursor, match.index)) {
+-			if (Array.from(strip(result)).length === width - 1) return result + "…" + (result.includes("\x1b") ? "\x1b[0m" : "")
++			if (seen === width - 1) return result + "…" + off(result)
+ 			result += letter
++			seen++
+ 		}
+ 		result += match[0]
+ 		cursor = match.index + match[0].length
+@@ -81,8 +87,10 @@ let truncate = (text, width) => {
+ 	return result
+ }
+ 
++let off = text => (text.includes("\x1b[") ? "\x1b[0m" : "") + (text.includes("\x1b]") ? "\x1b]8;;\x07" : "")
++
+ // The width of the terminal, or 80 when the output goes to a file or a pipe.
+-let columns = (stream = process.stdout) => stream.columns || 80
++let columns = (stream = globalThis.process?.stdout) => stream?.columns || 80
+ 
+ // Reads templates from a JSON file. A project without the file has no templates.
+ let load = path => {
+diff --git a/package.json b/package.json
+index 24157df..eabe50a 100644
+--- a/package.json
++++ b/package.json
+@@ -4,7 +4,8 @@
+   "main": "./picocolors.js",
+   "types": "./picocolors.d.ts",
+   "browser": {
+-    "./picocolors.js": "./picocolors.browser.js"
++    "./picocolors.js": "./picocolors.browser.js",
++    "fs": false
+   },
+   "sideEffects": false,
+   "description": "The tiniest and the fastest library for terminal output formatting with ANSI colors",

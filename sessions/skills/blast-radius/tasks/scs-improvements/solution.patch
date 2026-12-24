@@ -1,0 +1,131 @@
+diff --git a/data.go b/data.go
+index f29c978..13ba354 100644
+--- a/data.go
++++ b/data.go
+@@ -685,7 +685,7 @@ func (s *SessionManager) getSessionDataFromContext(ctx context.Context) *session
+ }
+ 
+ // tokenBytes is the number of random bytes in a session token.
+-const tokenBytes = 48
++const tokenBytes = 32
+ 
+ func generateToken() (string, error) {
+ 	b := make([]byte, tokenBytes)
+@@ -724,21 +724,27 @@ func (s *SessionManager) storeKey(token string) string {
+ }
+ 
+ func (s *SessionManager) doStoreDelete(ctx context.Context, token string) (err error) {
+-	if c, ok := s.Store.(CtxStore); ok {
++	if c, ok := s.Store.(interface {
++		DeleteCtx(context.Context, string) error
++	}); ok {
+ 		return c.DeleteCtx(ctx, s.storeKey(token))
+ 	}
+ 	return s.Store.Delete(s.storeKey(token))
+ }
+ 
+ func (s *SessionManager) doStoreFind(ctx context.Context, token string) (b []byte, found bool, err error) {
+-	if c, ok := s.Store.(CtxStore); ok {
++	if c, ok := s.Store.(interface {
++		FindCtx(context.Context, string) ([]byte, bool, error)
++	}); ok {
+ 		return c.FindCtx(ctx, s.storeKey(token))
+ 	}
+ 	return s.Store.Find(s.storeKey(token))
+ }
+ 
+ func (s *SessionManager) doStoreCommit(ctx context.Context, token string, b []byte, expiry time.Time) (err error) {
+-	if c, ok := s.Store.(CtxStore); ok {
++	if c, ok := s.Store.(interface {
++		CommitCtx(context.Context, string, []byte, time.Time) error
++	}); ok {
+ 		return c.CommitCtx(ctx, s.storeKey(token), b, expiry)
+ 	}
+ 	return s.Store.Commit(s.storeKey(token), b, expiry)
+diff --git a/data_test.go b/data_test.go
+index 0e2ad5f..faa6ea7 100644
+--- a/data_test.go
++++ b/data_test.go
+@@ -838,8 +838,8 @@ func TestGenerateToken(t *testing.T) {
+ 		t.Fatal(err)
+ 	}
+ 
+-	if len(one) != 64 || len(two) != 64 || one == two {
+-		t.Errorf("want two tokens of 64 characters; got %q and %q", one, two)
++	if len(one) != 43 || len(two) != 43 || one == two {
++		t.Errorf("want two tokens of 43 characters; got %q and %q", one, two)
+ 	}
+ }
+ 
+diff --git a/session.go b/session.go
+index 6629fe1..d0ff390 100644
+--- a/session.go
++++ b/session.go
+@@ -141,7 +141,7 @@ func NewSession() *SessionManager {
+ // the client in a cookie.
+ func (s *SessionManager) LoadAndSave(next http.Handler) http.Handler {
+ 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		w.Header().Set("Vary", "Cookie")
++		w.Header().Add("Vary", "Cookie")
+ 
+ 		var token string
+ 		cookie, err := r.Cookie(s.Cookie.Name)
+@@ -202,11 +202,11 @@ func (s *SessionManager) commitAndAddSessionCookie(w http.ResponseWriter, r *htt
+ }
+ 
+ // browserHasCookie reports whether the request came with the cookie that the
+-// response would set. After a call of RememberMe the cookie is always sent,
+-// because it can have another lifetime now.
++// response would set. A cookie with an end is always sent again, because the
++// browser drops it at the time that it was told last.
+ func (s *SessionManager) browserHasCookie(r *http.Request, token string) bool {
+ 	cookie, err := r.Cookie(s.Cookie.Name)
+-	return err == nil && cookie.Value == token && !s.Exists(r.Context(), "__rememberMe")
++	return err == nil && cookie.Value == token && !s.Cookie.Persist && !s.Exists(r.Context(), "__rememberMe")
+ }
+ 
+ // Deprecated: WriteSessionCookie is a backwards-compatible alias for
+@@ -292,6 +292,16 @@ func (sw *sessionResponseWriter) WriteHeader(code int) {
+ // ReadFrom hands a file to the server, which can send it without copying it
+ // through a buffer first.
+ func (sw *sessionResponseWriter) ReadFrom(src io.Reader) (int64, error) {
++	if !sw.responseWritten {
++		sw.responseWritten = true
++
++		err := sw.sessionManager.commitAndAddSessionCookie(sw.ResponseWriter, sw.request)
++		if err != nil {
++			sw.sessionManager.ErrorFunc(sw.ResponseWriter, sw.request, err)
++			return 0, err
++		}
++	}
++
+ 	if rf, ok := sw.ResponseWriter.(io.ReaderFrom); ok {
+ 		return rf.ReadFrom(src)
+ 	}
+diff --git a/session_test.go b/session_test.go
+index dc1d2c2..3404666 100644
+--- a/session_test.go
++++ b/session_test.go
+@@ -74,9 +74,7 @@ func TestEnable(t *testing.T) {
+ 	defer ts.Close()
+ 
+ 	header, _ := ts.execute(t, "/put")
+-	if header.Get("Set-Cookie") == "" {
+-		t.Error("want a cookie")
+-	}
++	token1 := extractTokenFromCookie(header.Get("Set-Cookie"))
+ 
+ 	header, body := ts.execute(t, "/get")
+ 	if body != "bar" {
+@@ -87,8 +85,9 @@ func TestEnable(t *testing.T) {
+ 	}
+ 
+ 	header, _ = ts.execute(t, "/put")
+-	if header.Get("Set-Cookie") != "" {
+-		t.Errorf("want no second cookie; got %q", header.Get("Set-Cookie"))
++	token2 := extractTokenFromCookie(header.Get("Set-Cookie"))
++	if token1 != token2 {
++		t.Error("want tokens to be the same")
+ 	}
+ }
+ 

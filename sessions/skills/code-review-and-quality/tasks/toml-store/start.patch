@@ -1,0 +1,268 @@
+diff --git a/store.go b/store.go
+new file mode 100644
+index 0000000..f684007
+--- /dev/null
++++ b/store.go
+@@ -0,0 +1,187 @@
++package toml
++
++import (
++	"bytes"
++	"errors"
++	"fmt"
++	"io/fs"
++	"os"
++	"path/filepath"
++	"sort"
++	"strings"
++	"sync"
++	"time"
++)
++
++// Store keeps the settings of a program in one TOML file. Many goroutines may use the same Store.
++type Store struct {
++	path     string
++	backups  int
++	required []string
++	mutex    sync.RWMutex
++	sections map[string]Primitive
++	meta     MetaData
++}
++
++// NewStore returns a store for the file. Before each change it keeps a copy, and as many copies as backups says. A file
++// without one of the required keys, such as Server.Port, cannot be read.
++func NewStore(path string, backups int, required ...string) (*Store, error) {
++	if path == "" || backups < 0 {
++		return nil, errors.New("toml: a store needs a path, and backups cannot be negative")
++	}
++	s := &Store{path: path, backups: backups, required: required}
++	if err := s.load(); err != nil {
++		return nil, err
++	}
++	return s, nil
++}
++
++// Read fills v. A missing file leaves v as it is, and a key that v does not know is an error.
++func (s *Store) Read(v any) error {
++	s.mutex.RLock()
++	defer s.mutex.RUnlock()
++	return s.read(v)
++}
++
++// Section fills v with one table, for a plugin that knows only its own settings. It does not open the file again. A file
++// without the table leaves v as it is.
++func (s *Store) Section(name string, v any) error {
++	s.mutex.RLock()
++	defer s.mutex.RUnlock()
++
++	section, ok := s.sections[name]
++	if !ok {
++		return nil
++	}
++	return s.meta.PrimitiveDecode(section, v)
++}
++
++// Update reads the settings into v, calls change and saves v. Nothing is saved when change returns an error.
++func (s *Store) Update(v any, change func() error) error {
++	s.mutex.Lock()
++	defer s.mutex.Unlock()
++
++	if err := s.read(v); err != nil {
++		return err
++	}
++	if err := change(); err != nil {
++		return err
++	}
++	return s.save(v)
++}
++
++// save writes a new file beside the old one and then changes the name, so a reader never sees half a file.
++func (s *Store) save(v any) error {
++	var text bytes.Buffer
++	if err := NewEncoder(&text).Encode(v); err != nil {
++		return err
++	}
++	mode := fs.FileMode(0o600)
++	if info, err := os.Stat(s.path); err == nil {
++		mode = info.Mode().Perm()
++	}
++	if err := s.backup(); err != nil {
++		return err
++	}
++
++	next := s.path + ".new"
++	if err := write(next, text.Bytes(), mode); err != nil {
++		return err
++	}
++	return os.Rename(next, s.path)
++}
++
++// backup copies the file.
++func (s *Store) backup() error {
++	if s.backups == 0 {
++		return nil
++	}
++	old, err := os.ReadFile(s.path)
++	if errors.Is(err, fs.ErrNotExist) {
++		return nil
++	}
++	if err != nil {
++		return err
++	}
++	name := fmt.Sprintf("%s.%s.bak", s.path, time.Now().UTC().Format("20060102T150405.000000000"))
++	if err := write(name, old, 0o644); err != nil {
++		return err
++	}
++	return s.prune()
++}
++
++// prune removes the oldest copies. The time in the name sorts like the time itself.
++func (s *Store) prune() error {
++	folder, base := filepath.Split(s.path)
++	entries, err := os.ReadDir(filepath.Clean(folder))
++	if err != nil {
++		return err
++	}
++	var copies []string
++	for _, e := range entries {
++		if strings.HasPrefix(e.Name(), base+".") && strings.HasSuffix(e.Name(), ".bak") {
++			copies = append(copies, e.Name())
++		}
++	}
++	sort.Strings(copies)
++
++	for len(copies) > s.backups {
++		if err := os.Remove(filepath.Join(folder, copies[len(copies)-1])); err != nil {
++			return err
++		}
++		copies = copies[:len(copies)-1]
++	}
++	return nil
++}
++
++func write(path string, content []byte, mode fs.FileMode) error {
++	if err := os.WriteFile(path, content, mode); err != nil {
++		return err
++	}
++	// The mode of WriteFile is only for a new file, and the system can take parts of it away.
++	return os.Chmod(path, mode)
++}
++
++// load parses the file for Section. The caller holds the lock, or nobody else knows the store yet.
++func (s *Store) load() error {
++	sections := map[string]Primitive{}
++	meta, err := s.decode(&sections)
++	if err != nil && !errors.Is(err, fs.ErrNotExist) {
++		return err
++	}
++	s.sections, s.meta = sections, meta
++	return nil
++}
++
++func (s *Store) read(v any) error {
++	md, err := s.decode(v)
++	if errors.Is(err, fs.ErrNotExist) {
++		return nil
++	}
++	if err != nil {
++		return err
++	}
++
++	if unknown := md.Undecoded(); len(unknown) > 0 {
++		return fmt.Errorf("read %s: unknown key %s", s.path, unknown[0])
++	}
++	for _, key := range s.required {
++		if !md.IsDefined(strings.Split(key, ".")...) {
++			return fmt.Errorf("read %s: %s is missing", s.path, key)
++		}
++	}
++	return nil
++}
++
++// decode reads the file. An error says where the mistake stands.
++func (s *Store) decode(v any) (MetaData, error) {
++	md, err := DecodeFile(s.path, v)
++	var broken ParseError
++	if errors.As(err, &broken) {
++		return md, fmt.Errorf("read %s: %s", s.path, broken.ErrorWithPosition())
++	}
++	if err != nil {
++		return md, fmt.Errorf("read %s: %w", s.path, err)
++	}
++	return md, nil
++}
+diff --git a/store_test.go b/store_test.go
+new file mode 100644
+index 0000000..4385bfd
+--- /dev/null
++++ b/store_test.go
+@@ -0,0 +1,69 @@
++package toml
++
++import (
++	"errors"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++type storeSettings struct {
++	Name  string
++	Count int
++}
++
++func TestStore(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "app.toml")
++	store, err := NewStore(path, 2)
++	if err != nil {
++		t.Fatal(err)
++	}
++	for i := 0; i < 3; i++ {
++		var s storeSettings
++		if err := store.Update(&s, func() error { s.Name = "shop"; s.Count++; return nil }); err != nil {
++			t.Fatal(err)
++		}
++	}
++	var s storeSettings
++	if err := store.Read(&s); err != nil || s.Name != "shop" || s.Count != 3 {
++		t.Fatalf("got %+v %v", s, err)
++	}
++	entries, err := os.ReadDir(filepath.Dir(path))
++	if err != nil || len(entries) != 3 {
++		t.Fatalf("got %v %v", entries, err)
++	}
++}
++
++func TestStoreKeepsTheFileAfterAnError(t *testing.T) {
++	store, err := NewStore(filepath.Join(t.TempDir(), "app.toml"), 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	refused := errors.New("refused")
++	s := storeSettings{Name: "default"}
++	if err := store.Update(&s, func() error { return refused }); !errors.Is(err, refused) {
++		t.Fatalf("got %v", err)
++	}
++	if err := store.Read(&s); err != nil || s.Name != "default" {
++		t.Fatalf("got %+v %v", s, err)
++	}
++}
++
++func TestStoreSection(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "app.toml")
++	if err := os.WriteFile(path, []byte("[Mail]\nName = \"post\"\nCount = 2\n"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	store, err := NewStore(path, 0, "Mail.Name")
++	if err != nil {
++		t.Fatal(err)
++	}
++	var mail storeSettings
++	if err := store.Section("Mail", &mail); err != nil || mail.Name != "post" || mail.Count != 2 {
++		t.Fatalf("got %+v %v", mail, err)
++	}
++	var all struct{ Mail storeSettings }
++	if err := store.Read(&all); err != nil || all.Mail != mail {
++		t.Fatalf("got %+v %v", all, err)
++	}
++}

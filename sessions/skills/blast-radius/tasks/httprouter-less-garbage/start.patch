@@ -1,0 +1,368 @@
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..25b833e
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,20 @@
++# Who uses httprouter
++
++These are our web programs that find their pages with this router. All of them work with the version that is out now. They make the router with httprouter.New(), leave its settings alone and give it to http.ListenAndServe.
++
++- **shop-mail**: The handler of /order/:number says thank you at once and ends with go send(ps). When the mail server is ready, often some seconds later, send calls ps.ByName("number") and writes the mail for that order.
++- **visitor-book**: The handler of /hello/:name calls name := ps.ByName("name") and ends with go write(name), which puts the name into a file.
++- **one-time-links**: The page /secret/:id shows a password once and then forgets it. Its only route is router.GET. Many mail programs send HEAD to every link in a letter before somebody clicks on it.
++- **health-page**: The load balancer sends HEAD /health and reads the header X-Free-Places. The program has a route for that, router.HEAD("/health", free), beside router.GET("/health", report), which shows a long text to people and does not know that header.
++- **picture-proxy**: Fetches pictures from other sites. Our pages ask it for /fetch/https://example.com/cat.png, the route is /fetch/*address, and the handler loads ps.ByName("address")[1:].
++- **old-letters**: Shows old newsletters at /letters/:year. There are links in the world with one slash too many, such as /letters//2019, and a browser has to end up at the letter of that year with them too.
++- **deploy-check**: Before a deploy we start each program with -check. Then it only registers its routes and ends. When two routes get in each other's way, it has to stop with an error there, and nothing is deployed.
++- **menu-test**: Goes through the links of our menu with router.Lookup("GET", link) before the program takes its first request, and stops it when a link has no handler.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/router.go b/router.go
+index 599529d..386744d 100644
+--- a/router.go
++++ b/router.go
+@@ -80,6 +80,8 @@ import (
+ 	"context"
+ 	"net/http"
+ 	"strings"
++	"sync"
++	"sync/atomic"
+ )
+ 
+ // Handle is a function that can be registered to a route to handle HTTP
+@@ -126,6 +128,11 @@ func ParamsFromContext(ctx context.Context) Params {
+ type Router struct {
+ 	trees map[string]*node
+ 
++	// Routes that are not in a tree yet, and 1 while there are any
++	routes  []route
++	waiting int32
++	planter sync.Mutex
++
+ 	// Enables automatic redirection if the current route can't be matched but a
+ 	// handler for the path with (without) the trailing slash exists.
+ 	// For example if /foo/ is requested but a route only exists for /foo, the
+@@ -241,24 +248,47 @@ func (r *Router) DELETE(path string, handle Handle) {
+ // This function is intended for bulk loading and to allow the usage of less
+ // frequently used, non-standardized or custom methods (e.g. for internal
+ // communication with a proxy).
++//
++// The first request or Lookup puts the route into its tree, so that a program
++// with many routes starts quickly.
+ func (r *Router) Handle(method, path string, handle Handle) {
+ 	if len(path) < 1 || path[0] != '/' {
+ 		panic("path must begin with '/' in path '" + path + "'")
+ 	}
+ 
+-	if r.trees == nil {
+-		r.trees = make(map[string]*node)
+-	}
++	r.planter.Lock()
++	r.routes = append(r.routes, route{method, path, handle})
++	r.planter.Unlock()
++	atomic.StoreInt32(&r.waiting, 1)
++}
+ 
+-	root := r.trees[method]
+-	if root == nil {
+-		root = new(node)
+-		r.trees[method] = root
++type route struct {
++	method, path string
++	handle       Handle
++}
+ 
+-		r.globalAllowed = r.allowed("*", "")
++// plant puts the waiting routes into their trees.
++func (r *Router) plant() {
++	if atomic.LoadInt32(&r.waiting) == 0 {
++		return
+ 	}
++	r.planter.Lock()
++	defer r.planter.Unlock()
+ 
+-	root.addRoute(path, handle)
++	if r.trees == nil {
++		r.trees = make(map[string]*node)
++	}
++	for _, one := range r.routes {
++		root := r.trees[one.method]
++		if root == nil {
++			root = new(node)
++			r.trees[one.method] = root
++		}
++		root.addRoute(one.path, one.handle)
++	}
++	r.routes = nil
++	r.globalAllowed = r.allowed("*", "")
++	atomic.StoreInt32(&r.waiting, 0)
+ }
+ 
+ // Handler is an adapter which allows the usage of an http.Handler as a
+@@ -318,8 +348,9 @@ func (r *Router) recv(w http.ResponseWriter, req *http.Request) {
+ // values. Otherwise the third return value indicates whether a redirection to
+ // the same path with an extra / without the trailing slash should be performed.
+ func (r *Router) Lookup(method, path string) (Handle, Params, bool) {
++	r.plant()
+ 	if root := r.trees[method]; root != nil {
+-		return root.getValue(path)
++		return root.getValue(path, nil)
+ 	}
+ 	return nil, nil, false
+ }
+@@ -347,7 +378,7 @@ func (r *Router) allowed(path, reqMethod string) (allow string) {
+ 				continue
+ 			}
+ 
+-			handle, _, _ := r.trees[method].getValue(path)
++			handle, _, _ := r.trees[method].getValue(path, nil)
+ 			if handle != nil {
+ 				// Add request method to list of allowed methods
+ 				allowed = append(allowed, method)
+@@ -374,17 +405,56 @@ func (r *Router) allowed(path, reqMethod string) (allow string) {
+ 	return
+ }
+ 
++// treeFor returns the tree that knows the answer to a request. HEAD gets the
++// answer of GET, and net/http leaves the body away, unless the path has a route
++// for HEAD.
++func (r *Router) treeFor(method, path string) *node {
++	root := r.trees[method]
++	if method != http.MethodHead {
++		return root
++	}
++	if root != nil {
++		if handle, _, _ := root.getValue(path, nil); handle != nil {
++			return root
++		}
++	}
++	return r.trees[http.MethodGet]
++}
++
++// pathOf returns the path of a request without // and dots, so that such a
++// request needs no redirect.
++func (r *Router) pathOf(req *http.Request) string {
++	if req.URL.Path == "*" { // the whole server
++		return "*"
++	}
++	return CleanPath(req.URL.Path)
++}
++
++// serve calls the handler of the path, if there is one, with Params that are
++// used again afterwards.
++func serve(root *node, path string, w http.ResponseWriter, req *http.Request) (done, tsr bool) {
++	buf := spare.Get().(*Params)
++	handle, ps, tsr := root.getValue(path, *buf)
++	if handle == nil {
++		return false, tsr
++	}
++	handle(w, req, ps)
++	*buf = ps[:0]
++	spare.Put(buf)
++	return true, false
++}
++
+ // ServeHTTP makes the router implement the http.Handler interface.
+ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+ 	if r.PanicHandler != nil {
+ 		defer r.recv(w, req)
+ 	}
+ 
+-	path := req.URL.Path
++	r.plant()
++	path := r.pathOf(req)
+ 
+-	if root := r.trees[req.Method]; root != nil {
+-		if handle, ps, tsr := root.getValue(path); handle != nil {
+-			handle(w, req, ps)
++	if root := r.treeFor(req.Method, path); root != nil {
++		if done, tsr := serve(root, path, w, req); done {
+ 			return
+ 		} else if req.Method != http.MethodConnect && path != "/" {
+ 			code := 301 // Permanent redirect, request with GET method
+diff --git a/router_test.go b/router_test.go
+index 37b140b..d21170a 100644
+--- a/router_test.go
++++ b/router_test.go
+@@ -333,6 +333,40 @@ func TestRouterOPTIONS(t *testing.T) {
+ 	}
+ }
+ 
++func TestRouterHEAD(t *testing.T) {
++	name := ""
++	router := New()
++	router.GET("/pages/:name", func(_ http.ResponseWriter, _ *http.Request, ps Params) { name = "GET " + ps.ByName("name") })
++	router.HEAD("/files/:name", func(_ http.ResponseWriter, _ *http.Request, ps Params) { name = "HEAD " + ps.ByName("name") })
++	router.GET("/files/:name", func(_ http.ResponseWriter, _ *http.Request, ps Params) { name = "GET " + ps.ByName("name") })
++
++	for path, want := range map[string]string{"/pages/a": "GET a", "/files/b": "HEAD b"} {
++		r, _ := http.NewRequest(http.MethodHead, path, nil)
++		w := httptest.NewRecorder()
++		router.ServeHTTP(w, r)
++		if w.Code != http.StatusOK || name != want {
++			t.Errorf("HEAD %s: Code=%d, %q answered, want %q", path, w.Code, name, want)
++		}
++	}
++}
++
++func TestRouterRouteAfterRequest(t *testing.T) {
++	router := New()
++	router.GET("/a", func(_ http.ResponseWriter, _ *http.Request, _ Params) {})
++	router.GET("/b", func(_ http.ResponseWriter, _ *http.Request, _ Params) {})
++	for _, path := range []string{"/a", "/b", "/c"} {
++		if path == "/c" {
++			router.GET(path, func(_ http.ResponseWriter, _ *http.Request, _ Params) {})
++		}
++		r, _ := http.NewRequest(http.MethodGet, path, nil)
++		w := httptest.NewRecorder()
++		router.ServeHTTP(w, r)
++		if w.Code != http.StatusOK {
++			t.Errorf("GET %s: Code=%d", path, w.Code)
++		}
++	}
++}
++
+ func TestRouterNotAllowed(t *testing.T) {
+ 	handlerFunc := func(_ http.ResponseWriter, _ *http.Request, _ Params) {}
+ 
+@@ -395,21 +429,22 @@ func TestRouterNotFound(t *testing.T) {
+ 		code     int
+ 		location string
+ 	}{
+-		{"/path/", 301, "/path"},   // TSR -/
+-		{"/dir", 301, "/dir/"},     // TSR +/
+-		{"", 301, "/"},             // TSR +/
+-		{"/PATH", 301, "/path"},    // Fixed Case
+-		{"/DIR/", 301, "/dir/"},    // Fixed Case
+-		{"/PATH/", 301, "/path"},   // Fixed Case -/
+-		{"/DIR", 301, "/dir/"},     // Fixed Case +/
+-		{"/../path", 301, "/path"}, // CleanPath
+-		{"/nope", 404, ""},         // NotFound
++		{"/path/", 301, "/path"}, // TSR -/
++		{"/dir", 301, "/dir/"},   // TSR +/
++		{"", 200, ""},            // the same as "/"
++		{"/PATH", 301, "/path"},  // Fixed Case
++		{"/DIR/", 301, "/dir/"},  // Fixed Case
++		{"/PATH/", 301, "/path"}, // Fixed Case -/
++		{"/DIR", 301, "/dir/"},   // Fixed Case +/
++		{"/../path", 200, ""},    // CleanPath
++		{"//path", 200, ""},      // CleanPath
++		{"/nope", 404, ""},       // NotFound
+ 	}
+ 	for _, tr := range testRoutes {
+ 		r, _ := http.NewRequest(http.MethodGet, tr.route, nil)
+ 		w := httptest.NewRecorder()
+ 		router.ServeHTTP(w, r)
+-		if !(w.Code == tr.code && (w.Code == 404 || fmt.Sprint(w.Header().Get("Location")) == tr.location)) {
++		if !(w.Code == tr.code && fmt.Sprint(w.Header().Get("Location")) == tr.location) {
+ 			t.Errorf("NotFound handling route %s failed: Code=%d, Header=%v", tr.route, w.Code, w.Header().Get("Location"))
+ 		}
+ 	}
+diff --git a/spare.go b/spare.go
+new file mode 100644
+index 0000000..a25cbb6
+--- /dev/null
++++ b/spare.go
+@@ -0,0 +1,7 @@
++package httprouter
++
++import "sync"
++
++// spare keeps the Params of requests that have their answer, so that the next
++// request does not have to make new ones.
++var spare = sync.Pool{New: func() interface{} { return new(Params) }}
+diff --git a/tree.go b/tree.go
+index c9fdf5b..5052d46 100644
+--- a/tree.go
++++ b/tree.go
+@@ -336,7 +336,9 @@ func (n *node) insertChild(numParams uint8, path, fullPath string, handle Handle
+ // If no handle can be found, a TSR (trailing slash redirect) recommendation is
+ // made if a handle exists with an extra (without the) trailing slash for the
+ // given path.
+-func (n *node) getValue(path string) (handle Handle, p Params, tsr bool) {
++// The values are appended to buf, which may be nil.
++func (n *node) getValue(path string, buf Params) (handle Handle, p Params, tsr bool) {
++	p = buf
+ walk: // outer loop for walking the tree
+ 	for {
+ 		if len(path) > len(n.path) {
+@@ -377,10 +379,7 @@ walk: // outer loop for walking the tree
+ 						// lazy allocation
+ 						p = make(Params, 0, n.maxParams)
+ 					}
+-					i := len(p)
+-					p = p[:i+1] // expand slice within preallocated capacity
+-					p[i].Key = n.path[1:]
+-					p[i].Value = path[:end]
++					p = append(p, Param{Key: n.path[1:], Value: path[:end]})
+ 
+ 					// we need to go deeper!
+ 					if end < len(path) {
+@@ -412,10 +411,7 @@ walk: // outer loop for walking the tree
+ 						// lazy allocation
+ 						p = make(Params, 0, n.maxParams)
+ 					}
+-					i := len(p)
+-					p = p[:i+1] // expand slice within preallocated capacity
+-					p[i].Key = n.path[2:]
+-					p[i].Value = path
++					p = append(p, Param{Key: n.path[2:], Value: path})
+ 
+ 					handle = n.handle
+ 					return
+diff --git a/tree_test.go b/tree_test.go
+index 2e309af..8c14a18 100644
+--- a/tree_test.go
++++ b/tree_test.go
+@@ -41,7 +41,7 @@ type testRequests []struct {
+ 
+ func checkRequests(t *testing.T, tree *node, requests testRequests) {
+ 	for _, request := range requests {
+-		handler, ps, _ := tree.getValue(request.path)
++		handler, ps, _ := tree.getValue(request.path, nil)
+ 
+ 		if handler == nil {
+ 			if !request.nilHandler {
+@@ -442,7 +442,7 @@ func TestTreeTrailingSlashRedirect(t *testing.T) {
+ 		"/doc/",
+ 	}
+ 	for _, route := range tsrRoutes {
+-		handler, _, tsr := tree.getValue(route)
++		handler, _, tsr := tree.getValue(route, nil)
+ 		if handler != nil {
+ 			t.Fatalf("non-nil handler for TSR route '%s", route)
+ 		} else if !tsr {
+@@ -459,7 +459,7 @@ func TestTreeTrailingSlashRedirect(t *testing.T) {
+ 		"/api/world/abc",
+ 	}
+ 	for _, route := range noTsrRoutes {
+-		handler, _, tsr := tree.getValue(route)
++		handler, _, tsr := tree.getValue(route, nil)
+ 		if handler != nil {
+ 			t.Fatalf("non-nil handler for No-TSR route '%s", route)
+ 		} else if tsr {
+@@ -478,7 +478,7 @@ func TestTreeRootTrailingSlashRedirect(t *testing.T) {
+ 		t.Fatalf("panic inserting test route: %v", recv)
+ 	}
+ 
+-	handler, _, tsr := tree.getValue("/")
++	handler, _, tsr := tree.getValue("/", nil)
+ 	if handler != nil {
+ 		t.Fatalf("non-nil handler")
+ 	} else if tsr {
+@@ -653,7 +653,7 @@ func TestTreeInvalidNodeType(t *testing.T) {
+ 
+ 	// normal lookup
+ 	recv := catchPanic(func() {
+-		tree.getValue("/test")
++		tree.getValue("/test", nil)
+ 	})
+ 	if rs, ok := recv.(string); !ok || rs != panicMsg {
+ 		t.Fatalf("Expected panic '"+panicMsg+"', got '%v'", recv)

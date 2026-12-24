@@ -1,0 +1,104 @@
+diff --git a/store.go b/store.go
+index f684007..076bfa2 100644
+--- a/store.go
++++ b/store.go
+@@ -46,8 +46,9 @@ func (s *Store) Read(v any) error {
+ // Section fills v with one table, for a plugin that knows only its own settings. It does not open the file again. A file
+ // without the table leaves v as it is.
+ func (s *Store) Section(name string, v any) error {
+-	s.mutex.RLock()
+-	defer s.mutex.RUnlock()
++	// PrimitiveDecode writes into the metadata, and all sections have the same.
++	s.mutex.Lock()
++	defer s.mutex.Unlock()
+ 
+ 	section, ok := s.sections[name]
+ 	if !ok {
+@@ -67,7 +68,11 @@ func (s *Store) Update(v any, change func() error) error {
+ 	if err := change(); err != nil {
+ 		return err
+ 	}
+-	return s.save(v)
++	if err := s.save(v); err != nil {
++		return err
++	}
++	// Section answers from what load has parsed.
++	return s.load()
+ }
+ 
+ // save writes a new file beside the old one and then changes the name, so a reader never sees half a file.
+@@ -80,7 +85,7 @@ func (s *Store) save(v any) error {
+ 	if info, err := os.Stat(s.path); err == nil {
+ 		mode = info.Mode().Perm()
+ 	}
+-	if err := s.backup(); err != nil {
++	if err := s.backup(mode); err != nil {
+ 		return err
+ 	}
+ 
+@@ -91,8 +96,8 @@ func (s *Store) save(v any) error {
+ 	return os.Rename(next, s.path)
+ }
+ 
+-// backup copies the file.
+-func (s *Store) backup() error {
++// backup copies the file. Settings can hold passwords, so the copy is as private as the file.
++func (s *Store) backup(mode fs.FileMode) error {
+ 	if s.backups == 0 {
+ 		return nil
+ 	}
+@@ -104,7 +109,7 @@ func (s *Store) backup() error {
+ 		return err
+ 	}
+ 	name := fmt.Sprintf("%s.%s.bak", s.path, time.Now().UTC().Format("20060102T150405.000000000"))
+-	if err := write(name, old, 0o644); err != nil {
++	if err := write(name, old, mode); err != nil {
+ 		return err
+ 	}
+ 	return s.prune()
+@@ -126,10 +131,10 @@ func (s *Store) prune() error {
+ 	sort.Strings(copies)
+ 
+ 	for len(copies) > s.backups {
+-		if err := os.Remove(filepath.Join(folder, copies[len(copies)-1])); err != nil {
++		if err := os.Remove(filepath.Join(folder, copies[0])); err != nil {
+ 			return err
+ 		}
+-		copies = copies[:len(copies)-1]
++		copies = copies[1:]
+ 	}
+ 	return nil
+ }
+@@ -166,20 +171,26 @@ func (s *Store) read(v any) error {
+ 		return fmt.Errorf("read %s: unknown key %s", s.path, unknown[0])
+ 	}
+ 	for _, key := range s.required {
+-		if !md.IsDefined(strings.Split(key, ".")...) {
++		if !has(md, key) {
+ 			return fmt.Errorf("read %s: %s is missing", s.path, key)
+ 		}
+ 	}
+ 	return nil
+ }
+ 
+-// decode reads the file. An error says where the mistake stands.
++// has finds a key in any letters. IsDefined does not, but the decoder takes port for Port too.
++func has(md MetaData, key string) bool {
++	for _, k := range md.Keys() {
++		if strings.EqualFold(k.String(), key) {
++			return true
++		}
++	}
++	return false
++}
++
++// decode reads the file. ErrorWithPosition would show its lines, and settings can hold passwords.
+ func (s *Store) decode(v any) (MetaData, error) {
+ 	md, err := DecodeFile(s.path, v)
+-	var broken ParseError
+-	if errors.As(err, &broken) {
+-		return md, fmt.Errorf("read %s: %s", s.path, broken.ErrorWithPosition())
+-	}
+ 	if err != nil {
+ 		return md, fmt.Errorf("read %s: %w", s.path, err)
+ 	}

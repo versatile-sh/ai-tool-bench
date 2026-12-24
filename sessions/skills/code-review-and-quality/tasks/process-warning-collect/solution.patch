@@ -1,0 +1,83 @@
+diff --git a/collect.js b/collect.js
+index f88cc17..8af0f2f 100644
+--- a/collect.js
++++ b/collect.js
+@@ -1,5 +1,7 @@
+ 'use strict'
+ 
++const path = require('node:path')
++
+ /**
+  * @typedef {object} Collected
+  * @property {string} name
+@@ -18,12 +20,14 @@
+  * @param {import('node:events').EventEmitter} [options.source=process]
+  */
+ function collectWarnings ({ ignore = [], limit = 1000, source = process } = {}) {
++  // createWarning writes every code in capital letters.
++  const ignored = new Set(ignore.map((code) => code.toUpperCase()))
+   let found = new Map()
+   let dropped = 0
+   let timer
+ 
+   function onWarning (warning) {
+-    if (ignore.includes(warning.code)) return
++    if (ignored.has(String(warning.code).toUpperCase())) return
+     add({ name: warning.name, code: warning.code, message: warning.message, at: placeOf(warning), count: 1 })
+   }
+ 
+@@ -80,25 +84,29 @@ function collectWarnings ({ ignore = [], limit = 1000, source = process } = {})
+      */
+     flushEvery (ms, send) {
+       clearInterval(timer)
+-      timer = setInterval(() => collector.flush(send), ms)
++      // An error that nobody catches would end the process, and flush keeps the list anyway.
++      timer = setInterval(() => collector.flush(send).catch(() => {}), ms)
+       timer.unref()
+     },
+ 
+     /** Stops listening and sending. What was collected can still be read. */
+     stop () {
++      clearInterval(timer)
+       source.off('warning', onWarning)
+     }
+   }
+   return collector
+ }
+ 
++// One code can stand for many messages, because a message has places for values.
+ function keyOf (item) {
+-  return item.code ?? item.message
++  return JSON.stringify([item.name, item.code, item.message])
+ }
+ 
+-// The first lines of a stack are the message.
++// The stack starts in index.js of this package, because createWarning calls process.emitWarning there.
+ function placeOf (warning) {
+-  const first = String(warning.stack).split('\n').find((line) => /^ +at /.test(line))
++  const lines = String(warning.stack).split('\n').filter((line) => /^ +at /.test(line))
++  const first = lines.find((line) => !line.includes(path.join(__dirname, 'index.js')))
+   return first?.replace(/^ +at /, '')
+ }
+ 
+@@ -110,12 +118,15 @@ function placeOf (warning) {
+  */
+ async function warningsOf (run, options) {
+   const collector = collectWarnings(options)
+-  await run()
++  try {
++    await run()
+ 
+-  // process.emitWarning reports in the next tick, so we wait for one round.
+-  await new Promise((resolve) => setImmediate(resolve))
+-  collector.stop()
+-  return collector.list()
++    // process.emitWarning reports in the next tick, so we wait for one round.
++    await new Promise((resolve) => setImmediate(resolve))
++    return collector.list()
++  } finally {
++    collector.stop()
++  }
+ }
+ 
+ module.exports = { collectWarnings, warningsOf }

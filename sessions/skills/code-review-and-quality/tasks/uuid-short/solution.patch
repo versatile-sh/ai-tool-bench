@@ -1,0 +1,69 @@
+diff --git a/short.go b/short.go
+index 90929f9..41bf039 100644
+--- a/short.go
++++ b/short.go
+@@ -50,6 +50,9 @@ func ParseShort(s string) (UUID, error) {
+ 			uuid[j] = byte(rest)
+ 			rest >>= 8
+ 		}
++		if rest != 0 {
++			return Nil, errors.New("a short UUID is too large")
++		}
+ 	}
+ 	return uuid, nil
+ }
+@@ -60,7 +63,15 @@ func ParseLink(s string) (UUID, error) {
+ 	if len(s) == shortLength {
+ 		return ParseShort(s)
+ 	}
+-	return Parse(s)
++	uuid, err := Parse(s)
++	if err != nil {
++		return Nil, err
++	}
++	// Parse also takes capital letters, no dashes, and any two letters around a UUID.
++	if uuid.String() != s {
++		return Nil, ErrInvalidUUIDFormat
++	}
++	return uuid, nil
+ }
+ 
+ // Rows is the part of sql.Rows that Column needs.
+@@ -75,8 +86,9 @@ type Rows interface {
+ func Column(rows Rows) ([]UUID, error) {
+ 	defer rows.Close()
+ 	var ids []UUID
+-	var id UUID
+ 	for rows.Next() {
++		// Scan does not touch the UUID when the row has none.
++		var id UUID
+ 		if err := rows.Scan(&id); err != nil {
+ 			return nil, err
+ 		}
+@@ -89,6 +101,8 @@ func Column(rows Rows) ([]UUID, error) {
+ func Pointers(ids []UUID) []*UUID {
+ 	pointers := make([]*UUID, 0, len(ids))
+ 	for _, id := range ids {
++		// The module names no Go version, so all rounds of a loop have one variable.
++		id := id
+ 		pointers = append(pointers, &id)
+ 	}
+ 	return pointers
+@@ -98,7 +112,16 @@ func Pointers(ids []UUID) []*UUID {
+ func Since(ids []UUID, t time.Time) []UUID {
+ 	var since []UUID
+ 	for _, id := range ids {
+-		if made := time.Unix(id.Time().UnixTime()); !made.Before(t) {
++		from := t
++		switch id.Version() {
++		case 1, 2, 6:
++		case 7:
++			// The time in version 7 has only milliseconds.
++			from = t.Truncate(time.Millisecond)
++		default:
++			continue
++		}
++		if made := time.Unix(id.Time().UnixTime()); !made.Before(from) {
+ 			since = append(since, id)
+ 		}
+ 	}

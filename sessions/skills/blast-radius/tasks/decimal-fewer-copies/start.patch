@@ -1,0 +1,294 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2d3bad9..81327d6 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,3 +1,9 @@
++## Unreleased
++
++#### ENHANCEMENTS
++- Fewer copies: `Round` returns a decimal without digits to drop as it is, `Scan` reads the bytes of the driver where they are, and `MarshalJSON` takes a pointer
++- `MarshalBinary` writes coefficients that fit in an int64 in about half the bytes. `UnmarshalBinary` reads both forms
++
+ ## Decimal v1.6.0
+ 
+ #### BEHAVIOR CHANGES
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..1a70ea4
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,21 @@
++# Who uses decimal
++
++These are our programs that calculate with this library. All of them work with the version that is out now, and they get their amounts from NewFromString, just as somebody typed them: 5, 12.5 or 19.99.
++
++- **card-payment**: Tells the bank how many cents it has to collect. It sends total.Round(2).CoefficientInt64().
++- **receipt-printer**: Prints the same totals with total.StringFixed(2) and the discount with fmt.Sprintf("%.2f", discount).
++- **price-api**: The app of a partner asks it for prices and wants to see numbers there, so the program sets decimal.MarshalJSONWithoutQuotes to true when it starts. It answers with json.Marshal(prices), and prices is a map[string]decimal.Decimal.
++- **basket-api**: Answers our own app, which wants to see strings. It leaves that setting alone and writes a map[string]decimal.Decimal too.
++- **loyalty-points**: Gives three points for each euro. It calls points := total.BigInt() and points.Mul(points, big.NewInt(3)), and then prints points and total on the card. Many totals are whole euros, such as 120.
++- **tax-office**: Calls cents := total.Coefficient() and cents.Mul(cents, big.NewInt(19)), and then prints cents and total in one line.
++- **stock-cache**: The warehouse puts prices into a cache with MarshalBinary, and the tills in the shops take them out with UnmarshalBinary. The warehouse gets the new version tomorrow, the tills in four weeks.
++- **old-files**: Reads our price files of the last ten years with UnmarshalBinary. The program that writes them gets the new version at the same time.
++- **bank-import**: Reads each line of the bank into the same []byte, calls amount.Scan(line) and keeps all amounts until the end of the file.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/decimal.go b/decimal.go
+index 90a17e3..2ec17e2 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -588,6 +588,8 @@ func (d Decimal) Copy() Decimal {
+ // decimal may be less precise if the given exponent is bigger
+ // than the initial exponent of the Decimal.
+ // NOTE: this will truncate, NOT round
++// NOTE: a decimal that has this exponent already comes back as it is, so its
++// value must not be changed in place
+ //
+ // Example:
+ //
+@@ -605,10 +607,7 @@ func (d Decimal) Copy() Decimal {
+ //	1.2
+ func (d Decimal) rescale(exp int32) Decimal {
+ 	if d.exp == exp {
+-		return Decimal{
+-			new(big.Int).Set(d.getValue()),
+-			d.exp,
+-		}
++		return d
+ 	}
+ 
+ 	// NOTE(vadim): must convert exps to float64 before - to prevent overflow
+@@ -1147,7 +1146,7 @@ func (d Decimal) String() string {
+ //
+ // Regardless of the UseScientificNotation option, the returned string will never be in scientific notation.
+ func (d Decimal) StringFixed(places int32) string {
+-	rounded := d.Round(places)
++	rounded := d.Round(places).rescale(-places)
+ 	return rounded.string(false, false)
+ }
+ 
+@@ -1166,7 +1165,7 @@ func (d Decimal) StringFixed(places int32) string {
+ //
+ // Regardless of the UseScientificNotation option, the returned string will never be in scientific notation.
+ func (d Decimal) StringFixedBank(places int32) string {
+-	rounded := d.RoundBank(places)
++	rounded := d.RoundBank(places).rescale(-places)
+ 	return rounded.string(false, false)
+ }
+ 
+@@ -1281,30 +1280,29 @@ func (d Decimal) goSyntax() string {
+ 
+ // Round rounds the decimal to places decimal places.
+ // If places < 0, it will round the integer part to the nearest 10^(-places).
++// A decimal without digits to drop is returned as it is.
+ //
+ // Example:
+ //
+ //	NewFromFloat(5.45).Round(1).String() // output: "5.5"
+ //	NewFromFloat(545).Round(-1).String() // output: "550" (with UseScientificNotation false, "5.5E2" if true)
+ func (d Decimal) Round(places int32) Decimal {
+-	if d.exp == -places {
++	if d.exp >= -places {
+ 		return d
+ 	}
+ 	// truncate to places + 1
+-	ret := d.rescale(-places - 1)
++	truncated := d.rescale(-places - 1).getValue()
+ 
+ 	// add sign(d) * 0.5
+-	if ret.value.Sign() < 0 {
+-		ret.value.Sub(ret.value, fiveInt)
++	value := new(big.Int)
++	if truncated.Sign() < 0 {
++		value.Sub(truncated, fiveInt)
+ 	} else {
+-		ret.value.Add(ret.value, fiveInt)
++		value.Add(truncated, fiveInt)
+ 	}
+ 
+ 	// truncate towards zero
+-	ret.value.Quo(ret.value, tenInt)
+-	ret.exp++
+-
+-	return ret
++	return Decimal{value: value.Quo(value, tenInt), exp: -places}
+ }
+ 
+ // RoundCeil rounds the decimal towards +infinity.
+diff --git a/decimal_test.go b/decimal_test.go
+index 73d43c8..e28f911 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -1858,6 +1858,19 @@ func TestDecimal_BankRoundAndStringFixed(t *testing.T) {
+ 	}
+ }
+ 
++func TestDecimal_RoundWithoutDigitsToDrop(t *testing.T) {
++	d := New(5, 0)
++	if got := d.Round(2); !got.Equal(d) || got.Exponent() != 0 {
++		t.Errorf("(5).Round(2): got %#v", got)
++	}
++	if got := d.StringFixed(2); got != "5.00" {
++		t.Errorf("(5).StringFixed(2): got %s", got)
++	}
++	if got := d.StringFixedBank(2); got != "5.00" {
++		t.Errorf("(5).StringFixedBank(2): got %s", got)
++	}
++}
++
+ func TestDecimal_Uninitialized(t *testing.T) {
+ 	a := Decimal{}
+ 	b := Decimal{}
+@@ -4532,6 +4545,26 @@ func TestBinary_Zero(t *testing.T) {
+ 	}
+ }
+ 
++func TestBinary_ShortAndLongForm(t *testing.T) {
++	d := New(1250, -2)
++	long, short := "fffffffe0204e2", "8003c413"
++
++	for _, form := range []string{long, short} {
++		b, err := hex.DecodeString(form)
++		if err != nil {
++			t.Fatal(err)
++		}
++		var got Decimal
++		if err := got.UnmarshalBinary(b); err != nil || !got.Equal(d) || got.Exponent() != -2 {
++			t.Errorf("UnmarshalBinary(%s): got %#v, %v", form, got, err)
++		}
++	}
++
++	if b, err := d.MarshalBinary(); err != nil || hex.EncodeToString(b) != short {
++		t.Errorf("MarshalBinary(%s): got %x, %v, want %s", d, b, err, short)
++	}
++}
++
+ func TestBinary_DataTooShort(t *testing.T) {
+ 	var d Decimal
+ 
+@@ -4544,9 +4577,17 @@ func TestBinary_DataTooShort(t *testing.T) {
+ func TestBinary_InvalidValue(t *testing.T) {
+ 	var d Decimal
+ 
+-	err := d.UnmarshalBinary([]byte{0, 0, 0, 0, 'x'}) // valid exponent, invalid value
+-	if err == nil {
+-		t.Fatalf("expected error, got %v", d)
++	for _, data := range [][]byte{
++		{0, 0, 0, 0, 'x'}, // valid exponent, invalid value
++		{shortForm},
++		{shortForm, 3},
++		{shortForm, 3, 0xc4},
++		{shortForm, 3, 0xc4, 0x13, 0},
++		{shortForm, 0xff, 0xff, 0xff, 0x7f, 1},
++	} {
++		if err := d.UnmarshalBinary(data); err == nil {
++			t.Errorf("%v: expected error, got %v", data, d)
++		}
+ 	}
+ }
+ 
+diff --git a/encoding.go b/encoding.go
+index 6801f99..bf2a156 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -7,6 +7,7 @@ import (
+ 	"math"
+ 	"math/big"
+ 	"reflect"
++	"unsafe"
+ )
+ 
+ // UnmarshalJSON implements the json.Unmarshaler interface.
+@@ -23,8 +24,9 @@ func (d *Decimal) UnmarshalJSON(decimalBytes []byte) error {
+ 	return nil
+ }
+ 
+-// MarshalJSON implements the json.Marshaler interface.
+-func (d Decimal) MarshalJSON() ([]byte, error) {
++// MarshalJSON implements the json.Marshaler interface. It takes a pointer, so
++// that a long list of decimals is written without a copy of each.
++func (d *Decimal) MarshalJSON() ([]byte, error) {
+ 	str := d.String()
+ 	if MarshalJSONWithoutQuotes {
+ 		return []byte(str), nil
+@@ -35,9 +37,18 @@ func (d Decimal) MarshalJSON() ([]byte, error) {
+ 	return append(b, '"'), nil
+ }
+ 
+-// UnmarshalBinary implements the encoding.BinaryUnmarshaler interface. As a string representation
+-// is already used when encoding to text, this method stores that string as []byte
++// shortForm is the first byte of the short binary form: exponent and
++// coefficient follow as varints. The long form begins with the exponent in 4
++// bytes, and no exponent that UnmarshalBinary accepts begins with this one.
++const shortForm = 0x80
++
++// UnmarshalBinary implements the encoding.BinaryUnmarshaler interface. It reads the short form and
++// the long one, which was the only one until now.
+ func (d *Decimal) UnmarshalBinary(data []byte) error {
++	if len(data) > 0 && data[0] == shortForm {
++		return d.unmarshalShort(data)
++	}
++
+ 	// Verify we have at least 4 bytes for the exponent. The GOB encoded value
+ 	// may be empty.
+ 	if len(data) < 4 {
+@@ -60,8 +71,33 @@ func (d *Decimal) UnmarshalBinary(data []byte) error {
+ 	return nil
+ }
+ 
+-// MarshalBinary implements the encoding.BinaryMarshaler interface.
++func (d *Decimal) unmarshalShort(data []byte) error {
++	exp, n := binary.Varint(data[1:])
++	if n <= 0 {
++		return fmt.Errorf("error decoding binary %v: no exponent", data)
++	}
++	value, m := binary.Varint(data[1+n:])
++	if m <= 0 || 1+n+m != len(data) {
++		return fmt.Errorf("error decoding binary %v: no coefficient", data)
++	}
++	if exp > int64(MaxDecodeExponent) || exp < -int64(MaxDecodeExponent) {
++		return fmt.Errorf("error decoding binary: exponent %d exceeds MaxDecodeExponent (%d)", exp, MaxDecodeExponent)
++	}
++	*d = New(value, int32(exp))
++	return nil
++}
++
++// MarshalBinary implements the encoding.BinaryMarshaler interface. A coefficient that fits in an
++// int64 is written in the short form, which takes about half the bytes.
+ func (d Decimal) MarshalBinary() (data []byte, err error) {
++	if v := d.getValue(); v.IsInt64() {
++		data = make([]byte, 1+binary.MaxVarintLen32+binary.MaxVarintLen64)
++		data[0] = shortForm
++		n := 1 + binary.PutVarint(data[1:], int64(d.exp))
++		n += binary.PutVarint(data[n:], v.Int64())
++		return data[:n], nil
++	}
++
+ 	// exp is written first, but encode value first to know output size
+ 	var valueData []byte
+ 	if valueData, err = d.getValue().GobEncode(); err != nil {
+@@ -142,12 +178,17 @@ func (d *Decimal) Scan(value interface{}) error {
+ 
+ 	case []byte:
+ 		var err error
+-		*d, err = NewFromString(unquoteIfQuoted(string(v)))
++		*d, err = NewFromString(unquoteIfQuoted(asString(v)))
+ 		return err
+ 	}
+ 	return fmt.Errorf("could not convert value '%+v' to any known type", value)
+ }
+ 
++// asString returns the bytes of b as a string without a copy.
++func asString(b []byte) string {
++	return *(*string)(unsafe.Pointer(&b))
++}
++
+ // Value implements the driver.Valuer interface for database serialization.
+ func (d Decimal) Value() (driver.Value, error) {
+ 	return d.String(), nil

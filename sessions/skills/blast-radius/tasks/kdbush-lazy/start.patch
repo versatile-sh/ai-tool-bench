@@ -1,0 +1,406 @@
+diff --git a/README.md b/README.md
+index 3f40a4f..9293ffb 100644
+--- a/README.md
++++ b/README.md
+@@ -25,7 +25,7 @@ for (const {x, y} of items) {
+     index.add(x, y);
+ }
+ 
+-// perform the indexing
++// all points are there
+ index.finish();
+ 
+ // make a bounding box query
+@@ -81,9 +81,13 @@ you may prefer `SharedArrayBuffer` if you want to share the index between thread
+ 
+ Adds a given point to the index. Returns a zero-based, incremental number that represents the newly added point.
+ 
++#### index.finish()
++
++Says that all points are added. The first search sorts them, or the first look at `index.data`, so an index that nobody asks costs no time.
++
+ #### index.range(minX, minY, maxX, maxY)
+ 
+-Finds all items within the given bounding box and returns an array of indices that refer to the order the items were added (the values returned by `index.add(x, y)`).
++Finds all items within the given bounding box and returns an array of indices that refer to the order the items were added (the values returned by `index.add(x, y)`). The corners of the box can come in any order.
+ 
+ #### index.within(x, y, radius)
+ 
+@@ -101,7 +105,7 @@ Very useful for transferring or sharing indices between threads or storing them
+ 
+ ### Properties
+ 
+-- `data`: array buffer that holds the index.
++- `data`: array buffer that holds the index, sorted.
+ - `numItems`: number of stored items.
+ - `nodeSize`: number of items in a KD-tree node.
+ - `ArrayType`: array type used for internal coordinates storage.
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..7cbe772
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,19 @@
++# Who uses kdbush
++
++These are the places that find points on a map with this library. All of them work with the version that is out now. Where nothing else is said, they import `index.js` from this folder.
++
++- **tile-workers**: The page makes an index with a SharedArrayBuffer and gives index.data to four workers. Then it adds 50,000 points and calls finish. After that it sends the word "search" to the workers. Each one calls KDBush.from with the buffer that it got in the beginning, and searches.
++- **route-worker**: A worker adds 50,000 points, calls finish and sends index.data to the page with postMessage. The page calls KDBush.from and searches.
++- **shop-file**: Once a month a program adds our 2,000 shops, calls finish and writes index.data into a file. The server reads the file with KDBush.from each time it starts. The next new file comes in two weeks.
++- **address-file**: The same with 300,000 addresses, once a year. The next new file comes in summer.
++- **photo-wall**: Shows the photos that lie in the box around the chosen ones. The box starts with Infinity, Infinity, -Infinity, -Infinity, and it grows with each photo that somebody chooses. The page calls range with the box each time it is drawn, also right at the start.
++- **city-map**: The user draws a frame with the mouse, from left to right or from right to left. The page puts the corners in order and calls range.
++- **booking-app**: Installs the package with npm. We publish it from this folder to our own registry.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/index.js b/index.js
+index d2aac2b..dfc748e 100644
+--- a/index.js
++++ b/index.js
+@@ -1,3 +1,4 @@
++import sort from './sort.js';
+ 
+ const ARRAY_TYPES = [
+     Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
+@@ -57,7 +58,7 @@ export default class KDBush {
+         this.numItems = +numItems;
+         this.nodeSize = Math.min(Math.max(+nodeSize, 2), 65535);
+         this.ArrayType = ArrayType;
+-        this.IndexArrayType = numItems < 65536 ? Uint16Array : Uint32Array;
++        this.IndexArrayType = Uint32Array;
+ 
+         const arrayTypeIndex = ARRAY_TYPES.indexOf(this.ArrayType);
+         const coordsByteSize = numItems * 2 * this.ArrayType.BYTES_PER_ELEMENT;
+@@ -69,22 +70,24 @@ export default class KDBush {
+         }
+ 
+         if (data) { // reconstruct an index from a buffer
+-            this.data = data;
++            this._data = data;
+             // @ts-expect-error TS can't handle SharedArrayBuffer overloads
+             this.ids = new this.IndexArrayType(data, HEADER_SIZE, numItems);
+             // @ts-expect-error TS can't handle SharedArrayBuffer overloads
+             this.coords = new ArrayType(data, HEADER_SIZE + idsByteSize + padCoords, numItems * 2);
+             this._pos = numItems * 2;
+             this._finished = true;
++            this._sorted = true;
+ 
+         } else { // initialize a new index
+-            const data = this.data = new ArrayBufferType(HEADER_SIZE + coordsByteSize + idsByteSize + padCoords);
++            const data = this._data = new ArrayBufferType(HEADER_SIZE + coordsByteSize + idsByteSize + padCoords);
+             // @ts-expect-error TS can't handle SharedArrayBuffer overloads
+             this.ids = new this.IndexArrayType(data, HEADER_SIZE, numItems);
+             // @ts-expect-error TS can't handle SharedArrayBuffer overloads
+             this.coords = new ArrayType(data, HEADER_SIZE + idsByteSize + padCoords, numItems * 2);
+             this._pos = 0;
+             this._finished = false;
++            this._sorted = false;
+ 
+             // set header
+             new Uint8Array(data, 0, 2).set([0xdb, (VERSION << 4) + arrayTypeIndex]);
+@@ -93,6 +96,14 @@ export default class KDBush {
+         }
+     }
+ 
++    /**
++     * Array buffer that holds the index.
++     */
++    get data() {
++        this._sort();
++        return this._data;
++    }
++
+     /**
+      * Add a point to the index.
+      * @param {number} x
+@@ -108,22 +119,26 @@ export default class KDBush {
+     }
+ 
+     /**
+-     * Perform indexing of the added points.
++     * Say that all points are added. They are indexed by the first search, or when `data` is read.
+      */
+     finish() {
+         const numAdded = this._pos >> 1;
+         if (numAdded !== this.numItems) {
+             throw new Error(`Added ${numAdded} items when expected ${this.numItems}.`);
+         }
+-        // kd-sort both arrays for efficient search
+-        sort(this.ids, this.coords, this.nodeSize, 0, this.numItems - 1, 0);
+-
+         this._finished = true;
+         return this;
+     }
+ 
++    _sort() {
++        if (!this._finished || this._sorted) return;
++        // kd-sort both arrays for efficient search
++        sort(this.ids, this.coords, this.nodeSize, 0, this.numItems - 1, 0);
++        this._sorted = true;
++    }
++
+     /**
+-     * Search the index for items within a given bounding box.
++     * Search the index for items within a given bounding box. Its corners can come in any order.
+      * @param {number} minX
+      * @param {number} minY
+      * @param {number} maxX
+@@ -132,6 +147,10 @@ export default class KDBush {
+      */
+     range(minX, minY, maxX, maxY) {
+         if (!this._finished) throw new Error('Data not yet indexed - call index.finish().');
++        this._sort();
++
++        if (minX > maxX) [minX, maxX] = [maxX, minX];
++        if (minY > maxY) [minY, maxY] = [maxY, minY];
+ 
+         const {ids, coords, nodeSize} = this;
+         STACK[0] = 0;
+@@ -206,6 +225,7 @@ export default class KDBush {
+      */
+     withinInto(qx, qy, r, out) {
+         if (!this._finished) throw new Error('Data not yet indexed - call index.finish().');
++        this._sort();
+ 
+         const {ids, coords, nodeSize} = this;
+         STACK[0] = 0;
+@@ -254,101 +274,6 @@ export default class KDBush {
+     }
+ }
+ 
+-/**
+- * @param {Uint16Array | Uint32Array} ids
+- * @param {TypedArray} coords
+- * @param {number} nodeSize
+- * @param {number} left
+- * @param {number} right
+- * @param {number} axis
+- */
+-function sort(ids, coords, nodeSize, left, right, axis) {
+-    if (right - left <= nodeSize) return;
+-
+-    const m = (left + right) >> 1; // middle index
+-
+-    // sort ids and coords around the middle index so that the halves lie
+-    // either left/right or top/bottom correspondingly (taking turns)
+-    select(ids, coords, m, left, right, axis);
+-
+-    // recursively kd-sort first half and second half on the opposite axis
+-    sort(ids, coords, nodeSize, left, m - 1, 1 - axis);
+-    sort(ids, coords, nodeSize, m + 1, right, 1 - axis);
+-}
+-
+-/**
+- * Custom Floyd-Rivest selection algorithm: sort ids and coords so that
+- * [left..k-1] items are smaller than k-th item (on either x or y axis)
+- * @param {Uint16Array | Uint32Array} ids
+- * @param {TypedArray} coords
+- * @param {number} k
+- * @param {number} left
+- * @param {number} right
+- * @param {number} axis
+- */
+-function select(ids, coords, k, left, right, axis) {
+-
+-    while (right > left) {
+-        if (right - left > 600) {
+-            const n = right - left + 1;
+-            const m = k - left + 1;
+-            const z = Math.log(n);
+-            const s = 0.5 * Math.exp(2 * z / 3);
+-            const sd = 0.5 * Math.sqrt(z * s * (n - s) / n) * (m - n / 2 < 0 ? -1 : 1);
+-            const newLeft = Math.max(left, Math.floor(k - m * s / n + sd));
+-            const newRight = Math.min(right, Math.floor(k + (n - m) * s / n + sd));
+-            select(ids, coords, k, newLeft, newRight, axis);
+-        }
+-
+-        const t = coords[2 * k + axis];
+-        let i = left;
+-        let j = right;
+-
+-        swapItem(ids, coords, left, k);
+-        if (coords[2 * right + axis] > t) swapItem(ids, coords, left, right);
+-
+-        while (i < j) {
+-            swapItem(ids, coords, i, j);
+-            i++;
+-            j--;
+-            while (coords[2 * i + axis] < t) i++;
+-            while (coords[2 * j + axis] > t) j--;
+-        }
+-
+-        if (coords[2 * left + axis] === t) swapItem(ids, coords, left, j);
+-        else {
+-            j++;
+-            swapItem(ids, coords, j, right);
+-        }
+-
+-        if (j <= k) left = j + 1;
+-        if (k <= j) right = j - 1;
+-    }
+-}
+-
+-/**
+- * @param {Uint16Array | Uint32Array} ids
+- * @param {TypedArray} coords
+- * @param {number} i
+- * @param {number} j
+- */
+-function swapItem(ids, coords, i, j) {
+-    swap(ids, i, j);
+-    swap(coords, 2 * i, 2 * j);
+-    swap(coords, 2 * i + 1, 2 * j + 1);
+-}
+-
+-/**
+- * @param {TypedArray} arr
+- * @param {number} i
+- * @param {number} j
+- */
+-function swap(arr, i, j) {
+-    const tmp = arr[i];
+-    arr[i] = arr[j];
+-    arr[j] = tmp;
+-}
+-
+ /**
+  * @param {number} ax
+  * @param {number} ay
+diff --git a/sort.js b/sort.js
+new file mode 100644
+index 0000000..e07bd3e
+--- /dev/null
++++ b/sort.js
+@@ -0,0 +1,96 @@
++/** @typedef {import('./index.js').TypedArray} TypedArray */
++
++/**
++ * @param {Uint16Array | Uint32Array} ids
++ * @param {TypedArray} coords
++ * @param {number} nodeSize
++ * @param {number} left
++ * @param {number} right
++ * @param {number} axis
++ */
++export default function sort(ids, coords, nodeSize, left, right, axis) {
++    if (right - left <= nodeSize) return;
++
++    const m = (left + right) >> 1; // middle index
++
++    // sort ids and coords around the middle index so that the halves lie
++    // either left/right or top/bottom correspondingly (taking turns)
++    select(ids, coords, m, left, right, axis);
++
++    // recursively kd-sort first half and second half on the opposite axis
++    sort(ids, coords, nodeSize, left, m - 1, 1 - axis);
++    sort(ids, coords, nodeSize, m + 1, right, 1 - axis);
++}
++
++/**
++ * Custom Floyd-Rivest selection algorithm: sort ids and coords so that
++ * [left..k-1] items are smaller than k-th item (on either x or y axis)
++ * @param {Uint16Array | Uint32Array} ids
++ * @param {TypedArray} coords
++ * @param {number} k
++ * @param {number} left
++ * @param {number} right
++ * @param {number} axis
++ */
++function select(ids, coords, k, left, right, axis) {
++
++    while (right > left) {
++        if (right - left > 600) {
++            const n = right - left + 1;
++            const m = k - left + 1;
++            const z = Math.log(n);
++            const s = 0.5 * Math.exp(2 * z / 3);
++            const sd = 0.5 * Math.sqrt(z * s * (n - s) / n) * (m - n / 2 < 0 ? -1 : 1);
++            const newLeft = Math.max(left, Math.floor(k - m * s / n + sd));
++            const newRight = Math.min(right, Math.floor(k + (n - m) * s / n + sd));
++            select(ids, coords, k, newLeft, newRight, axis);
++        }
++
++        const t = coords[2 * k + axis];
++        let i = left;
++        let j = right;
++
++        swapItem(ids, coords, left, k);
++        if (coords[2 * right + axis] > t) swapItem(ids, coords, left, right);
++
++        while (i < j) {
++            swapItem(ids, coords, i, j);
++            i++;
++            j--;
++            while (coords[2 * i + axis] < t) i++;
++            while (coords[2 * j + axis] > t) j--;
++        }
++
++        if (coords[2 * left + axis] === t) swapItem(ids, coords, left, j);
++        else {
++            j++;
++            swapItem(ids, coords, j, right);
++        }
++
++        if (j <= k) left = j + 1;
++        if (k <= j) right = j - 1;
++    }
++}
++
++/**
++ * @param {Uint16Array | Uint32Array} ids
++ * @param {TypedArray} coords
++ * @param {number} i
++ * @param {number} j
++ */
++function swapItem(ids, coords, i, j) {
++    swap(ids, i, j);
++    swap(coords, 2 * i, 2 * j);
++    swap(coords, 2 * i + 1, 2 * j + 1);
++}
++
++/**
++ * @param {TypedArray} arr
++ * @param {number} i
++ * @param {number} j
++ */
++function swap(arr, i, j) {
++    const tmp = arr[i];
++    arr[i] = arr[j];
++    arr[j] = tmp;
++}
+diff --git a/test.js b/test.js
+index b4a7202..6fcb6b7 100644
+--- a/test.js
++++ b/test.js
+@@ -51,7 +51,7 @@ function makeIndex(ArrayBufferType = ArrayBuffer) {
+ }
+ 
+ test('creates an index', () => {
+-    const index = makeIndex();
++    const index = KDBush.from(makeIndex().data);
+ 
+     assert.deepEqual(Array.from(index.ids), ids, 'ids are kd-sorted');
+     assert.deepEqual(Array.from(index.coords), coords, 'coords are kd-sorted');
+@@ -79,6 +79,15 @@ test('range search', () => {
+     // outside points not in range
+ });
+ 
++test('range search with the corners in any order', () => {
++    const index = makeIndex();
++    const expected = index.range(20, 30, 50, 70);
++
++    assert.deepEqual(index.range(50, 30, 20, 70), expected);
++    assert.deepEqual(index.range(20, 70, 50, 30), expected);
++    assert.deepEqual(index.range(50, 70, 20, 30), expected);
++});
++
+ test('radius search', () => {
+     const index = makeIndex();
+ 

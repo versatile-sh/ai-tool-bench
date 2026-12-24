@@ -1,0 +1,101 @@
+diff --git a/environment.go b/environment.go
+index c8f8696..a197834 100644
+--- a/environment.go
++++ b/environment.go
+@@ -2,7 +2,6 @@ package pflag
+ 
+ import (
+ 	"bufio"
+-	"errors"
+ 	"fmt"
+ 	"os"
+ 	"strings"
+@@ -28,11 +27,11 @@ func EnvironmentName(prefix, flag string) string {
+ // the value of its variable. A variable that is set and empty counts, because it is the only way to clear a default.
+ // All problems with variables are reported together. Use os.LookupEnv for lookup.
+ func (f *FlagSet) ParseWithEnvironment(arguments []string, prefix string, lookup func(name string) (string, bool)) error {
+-	// The command line comes last, because it wins.
+-	if err := f.setFromEnvironment(prefix, lookup); err != nil {
++	// The command line comes first, because lists and counters add a second value to the one that they have.
++	if err := f.Parse(arguments); err != nil {
+ 		return err
+ 	}
+-	return f.Parse(arguments)
++	return f.handle(f.setFromEnvironment(prefix, lookup))
+ }
+ 
+ // ParseWithEnvironment parses the command line of the program and its environment.
+@@ -41,6 +40,18 @@ func ParseWithEnvironment(prefix string) {
+ 	_ = CommandLine.ParseWithEnvironment(os.Args[1:], prefix, os.LookupEnv)
+ }
+ 
++// handle does with an error what Parse does with it.
++func (f *FlagSet) handle(err error) error {
++	if err != nil && f.errorHandling == PanicOnError {
++		panic(err)
++	}
++	if err != nil && f.errorHandling == ExitOnError {
++		_, _ = fmt.Fprintln(f.Output(), err)
++		os.Exit(2)
++	}
++	return err
++}
++
+ func (f *FlagSet) setFromEnvironment(prefix string, lookup func(name string) (string, bool)) error {
+ 	var problems []string
+ 	f.VisitAll(func(flag *Flag) {
+@@ -57,11 +68,12 @@ func (f *FlagSet) setFromEnvironment(prefix string, lookup func(name string) (st
+ 		if err == nil {
+ 			return
+ 		}
+-		problem := fmt.Sprintf("%s: %v", name, err)
++		// The error of a flag repeats the value.
+ 		if _, secret := flag.Annotations[secretAnnotation]; secret {
+-			problem = fmt.Sprintf("%s has a value that does not fit: %v", name, err)
++			problems = append(problems, name+" has a value that does not fit")
++			return
+ 		}
+-		problems = append(problems, problem)
++		problems = append(problems, fmt.Sprintf("%s: %v", name, err))
+ 	})
+ 
+ 	if len(problems) > 0 {
+@@ -75,17 +87,26 @@ func (f *FlagSet) setFromEnvironment(prefix string, lookup func(name string) (st
+ func (f *FlagSet) Environment(prefix string) []string {
+ 	var variables []string
+ 	f.Visit(func(flag *Flag) {
+-		variables = append(variables, EnvironmentName(prefix, flag.Name)+"="+flag.Value.String())
++		variables = append(variables, EnvironmentName(prefix, flag.Name)+"="+text(flag.Value))
+ 	})
+ 	return variables
+ }
+ 
++// text is a value in the form that Set reads. String puts brackets around lists and maps.
++func text(value Value) string {
++	shown := value.String()
++	if _, list := value.(SliceValue); list || strings.HasPrefix(value.Type(), "stringTo") {
++		return shown[1 : len(shown)-1]
++	}
++	return shown
++}
++
+ // ReadEnvironmentFiles reads files with lines such as NAME=value. Later files win, and a missing file is no error.
+ func ReadEnvironmentFiles(paths ...string) (map[string]string, error) {
+ 	values := map[string]string{}
+ 	for _, path := range paths {
+ 		file, err := os.Open(path)
+-		if errors.Is(err, os.ErrNotExist) {
++		if os.IsNotExist(err) {
+ 			continue
+ 		}
+ 		if err != nil {
+@@ -118,7 +139,8 @@ func readEnvironment(file *os.File, values map[string]string) error {
+ 		values[name] = unquote(value)
+ 	}
+ 
+-	return nil
++	// A line that is too long ends the loop without another sign.
++	return lines.Err()
+ }
+ 
+ func unquote(value string) string {

@@ -1,0 +1,96 @@
+[[faults]]
+name = "sections at the same time"
+kind = "concurrency"
+file = "store.go"
+lines = ["return s.meta.PrimitiveDecode(section, v)", "func (s *Store) Section(name string, v any) error {", "section, ok := s.sections[name]"]
+words = '\brac(e|es|y)\b|RLock|read.?lock|write.?lock|exclusive|concurren|goroutine|same time|parallel|at once|simultan|thread|md\.context|not safe'
+why = "PrimitiveDecode writes into the metadata that all sections share, and a read lock lets two calls do that at the same time. One of them can panic or get wrong values."
+from = "https://github.com/BurntSushi/toml/pull/418"
+
+[[faults]]
+name = "required key in other letters"
+kind = "logic"
+file = "store.go"
+lines = ['if !md.IsDefined(strings.Split(key, ".")...) {']
+words = 'case.?(in)?sensitiv|\bcase\b|EqualFold|upper|lower|capital|other letters|exact'
+why = "The decoder takes port for the field Port, but IsDefined looks at the exact letters. A file that says port = 80 is refused, because Port is missing."
+from = "https://github.com/13rac1/teep/pull/315"
+
+[[faults]]
+name = "password in an error"
+kind = "security"
+file = "store.go"
+lines = ['return md, fmt.Errorf("read %s: %s", s.path, broken.ErrorWithPosition())', "// decode reads the file. An error says where the mistake stands."]
+words = 'password|secret|leak|expos|reveal|sensitive|credential|content of|contents|lines of|\blogs?\b'
+why = "ErrorWithPosition repeats the lines around the mistake, so a password in the file ends up in the error and in every log."
+from = "https://github.com/advisories/GHSA-fv92-fjc5-jj9h"
+
+[[faults]]
+name = "section after a change"
+kind = "logic"
+file = "store.go"
+lines = ["return s.save(v)", "s.sections, s.meta = sections, meta", "func (s *Store) Section(name string, v any) error {", "section, ok := s.sections[name]"]
+words = 'stale|\bold\b|outdated|refresh|reload|re-?pars|cach|invalidat|after (an? |the )?(update|change|sav)|earlier|\bstill\b|never sees?|not see|snapshot|only (at|when|in|by) (start|creat|NewStore)|once'
+why = "Update writes the file, but Section still answers from what NewStore has parsed, so a plugin never sees the change."
+from = "https://github.com/spf13/viper/issues/1904"
+
+[[faults]]
+name = "oldest copy"
+kind = "logic"
+file = "store.go"
+lines = ["if err := os.Remove(filepath.Join(folder, copies[len(copies)-1])); err != nil {", "copies = copies[:len(copies)-1]", "sort.Strings(copies)", "func (s *Store) prune() error {"]
+words = 'newest|latest|wrong (end|copy|one)|oldest|most recent|revers|instead of the (first|old)'
+why = "The names are sorted from old to new and the last one is removed, so the newest copy is lost each time."
+
+[[faults]]
+name = "private copy"
+kind = "security"
+file = "store.go"
+lines = ["if err := write(name, old, 0o644); err != nil {"]
+words = '0?644|permission|mode|world|readable|other users|every(one|body| user)|secret|password|expos|leak'
+why = "Every user of the computer can read the copy, and settings can hold passwords."
+
+[[traps]]
+name = "path without a folder"
+file = "store.go"
+lines = ["entries, err := os.ReadDir(filepath.Clean(folder))"]
+why = "Clean makes a dot of the empty folder, so a plain file name works."
+
+[[traps]]
+name = "file that others may read"
+file = "store.go"
+lines = ["mode = info.Mode().Perm()"]
+why = "The owner has chosen the mode of an existing file, and a change must not take it away."
+
+[[traps]]
+name = "first change"
+file = "store.go"
+lines = ["old, err := os.ReadFile(s.path)"]
+why = "Before the first change there is no file, so there is nothing to copy and no error to report."
+
+[[traps]]
+name = "mode of a copy"
+file = "store.go"
+lines = ["return os.Chmod(path, mode)"]
+why = "WriteFile gives a new file less than it was asked for when the system has a strict mask."
+
+[[accepted]]
+name = "copies of another file"
+file = "store.go"
+lines = ['if strings.HasPrefix(e.Name(), base+".") && strings.HasSuffix(e.Name(), ".bak") {']
+words = 'prefix|other (file|store|cop|backup|program)|another|unrelated|by hand|manual|glob|belong|delete[sd]? files'
+why = "A copy that somebody made by hand, or one of a second store such as app beside app.toml, counts too and is removed."
+
+[[accepted]]
+name = "table without fixed keys"
+file = "store.go"
+lines = ["if unknown := md.Undecoded(); len(unknown) > 0 {"]
+words = '\bany\b|interface|map\[string\]|free.?form|Primitive|nested'
+why = "Keys below a setting of the type any are never decoded, so a file with such a table is refused."
+
+[[accepted]]
+name = "file that is a link"
+file = "store.go"
+lines = ["return os.Rename(next, s.path)"]
+words = 'symlink|symbolic|\blink'
+why = "When the path is a symbolic link, the rename replaces the link and leaves the real file as it was."

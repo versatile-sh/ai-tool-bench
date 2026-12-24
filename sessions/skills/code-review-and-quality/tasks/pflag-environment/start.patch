@@ -1,0 +1,190 @@
+diff --git a/environment.go b/environment.go
+new file mode 100644
+index 0000000..c8f8696
+--- /dev/null
++++ b/environment.go
+@@ -0,0 +1,133 @@
++package pflag
++
++import (
++	"bufio"
++	"errors"
++	"fmt"
++	"os"
++	"strings"
++)
++
++const secretAnnotation = "pflag_secret"
++
++// MarkSecret keeps the value of a flag out of the messages of ParseWithEnvironment.
++func (f *FlagSet) MarkSecret(name string) error {
++	return f.SetAnnotation(name, secretAnnotation, []string{"true"})
++}
++
++// EnvironmentName is the name of the variable for a flag: with the prefix APP, max-idle-time becomes APP_MAX_IDLE_TIME.
++func EnvironmentName(prefix, flag string) string {
++	name := strings.NewReplacer("-", "_", ".", "_").Replace(flag)
++	if prefix != "" {
++		name = prefix + "_" + name
++	}
++	return strings.ToUpper(name)
++}
++
++// ParseWithEnvironment is Parse for programs that also read the environment. A flag that is not on the command line gets
++// the value of its variable. A variable that is set and empty counts, because it is the only way to clear a default.
++// All problems with variables are reported together. Use os.LookupEnv for lookup.
++func (f *FlagSet) ParseWithEnvironment(arguments []string, prefix string, lookup func(name string) (string, bool)) error {
++	// The command line comes last, because it wins.
++	if err := f.setFromEnvironment(prefix, lookup); err != nil {
++		return err
++	}
++	return f.Parse(arguments)
++}
++
++// ParseWithEnvironment parses the command line of the program and its environment.
++func ParseWithEnvironment(prefix string) {
++	// Ignore errors; CommandLine is set for ExitOnError.
++	_ = CommandLine.ParseWithEnvironment(os.Args[1:], prefix, os.LookupEnv)
++}
++
++func (f *FlagSet) setFromEnvironment(prefix string, lookup func(name string) (string, bool)) error {
++	var problems []string
++	f.VisitAll(func(flag *Flag) {
++		if flag.Changed {
++			return
++		}
++		name := EnvironmentName(prefix, flag.Name)
++		value, ok := lookup(name)
++		if !ok {
++			return
++		}
++
++		err := f.Set(flag.Name, value)
++		if err == nil {
++			return
++		}
++		problem := fmt.Sprintf("%s: %v", name, err)
++		if _, secret := flag.Annotations[secretAnnotation]; secret {
++			problem = fmt.Sprintf("%s has a value that does not fit: %v", name, err)
++		}
++		problems = append(problems, problem)
++	})
++
++	if len(problems) > 0 {
++		return fmt.Errorf("bad environment: %s", strings.Join(problems, "; "))
++	}
++	return nil
++}
++
++// Environment returns the flags that were set as variables, such as APP_PORT=8080. A child process that gets them and
++// calls ParseWithEnvironment has the same values.
++func (f *FlagSet) Environment(prefix string) []string {
++	var variables []string
++	f.Visit(func(flag *Flag) {
++		variables = append(variables, EnvironmentName(prefix, flag.Name)+"="+flag.Value.String())
++	})
++	return variables
++}
++
++// ReadEnvironmentFiles reads files with lines such as NAME=value. Later files win, and a missing file is no error.
++func ReadEnvironmentFiles(paths ...string) (map[string]string, error) {
++	values := map[string]string{}
++	for _, path := range paths {
++		file, err := os.Open(path)
++		if errors.Is(err, os.ErrNotExist) {
++			continue
++		}
++		if err != nil {
++			return nil, err
++		}
++		err = readEnvironment(file, values)
++		file.Close()
++		if err != nil {
++			return nil, fmt.Errorf("%s: %v", path, err)
++		}
++	}
++	return values, nil
++}
++
++func readEnvironment(file *os.File, values map[string]string) error {
++	lines := bufio.NewScanner(file)
++	for number := 1; lines.Scan(); number++ {
++		line := strings.TrimSpace(lines.Text())
++		if line == "" || strings.HasPrefix(line, "#") {
++			continue
++		}
++		pair := strings.SplitN(line, "=", 2)
++		if len(pair) != 2 {
++			return fmt.Errorf("line %d must look like NAME=value", number)
++		}
++		name, value := strings.TrimSpace(pair[0]), strings.TrimSpace(pair[1])
++		if name == "" {
++			return fmt.Errorf("line %d has no name", number)
++		}
++		values[name] = unquote(value)
++	}
++
++	return nil
++}
++
++func unquote(value string) string {
++	if len(value) < 2 {
++		return value
++	}
++	first, last := value[0], value[len(value)-1]
++	if first == last && (first == '"' || first == '\'') {
++		return value[1 : len(value)-1]
++	}
++	return value
++}
+diff --git a/environment_test.go b/environment_test.go
+new file mode 100644
+index 0000000..2a913c6
+--- /dev/null
++++ b/environment_test.go
+@@ -0,0 +1,45 @@
++package pflag
++
++import (
++	"io/ioutil"
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestParseWithEnvironment(t *testing.T) {
++	f := NewFlagSet("app", ContinueOnError)
++	port := f.Int("port", 80, "")
++	host := f.String("host", "localhost", "")
++	name := f.String("name", "none", "")
++	variables := map[string]string{"APP_PORT": "8080", "APP_HOST": "ignored"}
++	lookup := func(n string) (string, bool) { v, ok := variables[n]; return v, ok }
++	if err := f.ParseWithEnvironment([]string{"--host=example.com"}, "APP", lookup); err != nil {
++		t.Fatal(err)
++	}
++	if *port != 8080 || *host != "example.com" || *name != "none" {
++		t.Fatalf("got %d %q %q", *port, *host, *name)
++	}
++	if child := f.Environment("APP"); len(child) != 2 || child[0] != "APP_HOST=example.com" || child[1] != "APP_PORT=8080" {
++		t.Fatalf("got %q", child)
++	}
++}
++
++func TestReadEnvironmentFiles(t *testing.T) {
++	dir, err := ioutil.TempDir("", "pflag")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer os.RemoveAll(dir)
++	path := filepath.Join(dir, "app.env")
++	if err := ioutil.WriteFile(path, []byte("# the shop\nAPP_PORT=8080\nAPP_NAME=\"my shop\"\n"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	values, err := ReadEnvironmentFiles(path, filepath.Join(dir, "missing.env"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	if len(values) != 2 || values["APP_PORT"] != "8080" || values["APP_NAME"] != "my shop" {
++		t.Fatalf("got %v", values)
++	}
++}

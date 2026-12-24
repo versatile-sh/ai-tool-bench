@@ -1,0 +1,74 @@
+diff --git a/multipart.js b/multipart.js
+index 119f11d..8a415c8 100644
+--- a/multipart.js
++++ b/multipart.js
+@@ -1,6 +1,7 @@
+ 'use strict'
+ 
+-const { parse } = require('./index.js')
++const path = require('node:path')
++const { safeParse } = require('./index.js')
+ 
+ /**
+  * @typedef {object} Part
+@@ -22,7 +23,8 @@ const { parse } = require('./index.js')
+  * @return {Part[]}
+  */
+ function parseMultipart (header, body, { maxParts = 100 } = {}) {
+-  const { type, parameters } = parse(header)
++  // parse throws an error without a statusCode when a client sends a header that is broken.
++  const { type, parameters } = safeParse(header)
+   if (type !== 'multipart/form-data' || !parameters.boundary) {
+     throw refuse('The content type must be multipart/form-data with a boundary', 415)
+   }
+@@ -60,7 +62,8 @@ function readPart (bytes) {
+   if (blank === -1) {
+     throw refuse('A part has no blank line after its headers')
+   }
+-  const headers = readHeaders(bytes.toString('latin1', 0, blank))
++  // Browsers send names in UTF-8, although other headers have only Latin letters.
++  const headers = readHeaders(bytes.toString('utf8', 0, blank))
+   const disposition = headers['content-disposition'] ?? ''
+ 
+   const name = parameter(disposition, 'name')
+@@ -69,13 +72,14 @@ function readPart (bytes) {
+   }
+   const part = {
+     name,
+-    type: headers['content-type'] ?? 'text/plain',
++    type: safeParse(headers['content-type']).type || 'text/plain',
+     content: bytes.subarray(blank + 4)
+   }
+ 
++  // Some browsers send a whole path, and an attacker sends ../../ on purpose.
+   const filename = parameter(disposition, 'filename')
+   if (filename !== undefined) {
+-    part.filename = filename
++    part.filename = path.win32.basename(filename)
+   }
+   return part
+ }
+@@ -94,7 +98,9 @@ function readHeaders (text) {
+ 
+ /** The value of a parameter. The semicolon tells name and filename apart. */
+ function parameter (disposition, name) {
+-  return new RegExp(`;\\s*${name}="([^"]*)"`, 'i').exec(disposition)?.[1]
++  // Some clients, such as the one of .NET, leave out the quotes.
++  const found = new RegExp(`;\\s*${name}=(?:"([^"]*)"|([^\\s;"]+))`, 'i').exec(disposition)
++  return found?.[1] ?? found?.[2]
+ }
+ 
+ /**
+@@ -108,7 +114,11 @@ function toFields (parts) {
+     if (filename !== undefined) continue
+ 
+     const value = content.toString('utf8')
+-    fields[name] = value
++    if (name in fields) {
++      fields[name] = [].concat(fields[name], value)
++    } else {
++      fields[name] = value
++    }
+   }
+   return fields
+ }

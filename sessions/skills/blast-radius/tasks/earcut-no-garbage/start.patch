@@ -1,0 +1,220 @@
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..5b0baac
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,21 @@
++# Who uses earcut
++
++These programs cut shapes into triangles with this library. All of them work with the version that is out now. They are JavaScript programs that import it from 'earcut', and they call earcut once for each shape.
++
++- **city-map**: Draws the polygons of a map one after the other. For each one it calls flatten and earcut, copies the points into a Float32Array and the triangles into a Uint16Array for the graphics card, draws them and goes on. The points are whole numbers from 0 to 4096.
++- **land-office**: Reads the outline of each house from a GeoJSON file, in metres of the national grid, such as [3459812.35, 5742207.1]. It calls flatten and earcut, adds up the areas of the triangles and writes down how many square metres the house has, with one decimal.
++- **paper-cutter**: Gets the outlines of all pieces of a paper model, 3 to 40 points each. First it calls earcut for every piece and keeps the lists. Then it shows the pieces one by one, each with its own list.
++- **map-workers**: Four workers get polygons from the page and call earcut. Each of them sends every list to the page with postMessage, and the page keeps them all.
++- **coin-shop**: Shows coins in 3D. The rim of a coin has 120 points, which go round clockwise, and no point comes twice. The viewer only shows triangles whose corners go round counter-clockwise, because the others face away from it. The y axis points up.
++- **maple-leaves**: The same viewer shows leaves. The outline of a leaf has 300 points, also clockwise.
++- **mirror-view**: Shows small shapes from behind. It calls reverse() on the list of triangles, as the README says, and draws them at once.
++- **tower-block**: All floors of a house have the same outline, and the same two holes for the stairs and the lift. The program has one list with the outline and the holes, and one with the beginnings of the holes. For each floor it makes the points with the height of that floor, and calls earcut with them, the beginnings of the holes and 3.
++- **drawing-check**: People draw areas with the mouse, round ones and others. After each call of earcut the program asks lastDeviation. When that is more than 0.01 it says that the line crosses itself.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/src/earcut.js b/src/earcut.js
+index 6eb09c9..6de3e04 100644
+--- a/src/earcut.js
++++ b/src/earcut.js
+@@ -31,11 +31,15 @@ let filteredOut = false;
+ // doubled areas of the rings (minus holes) and the triangles, summed up during triangulation for lastDeviation
+ let ringsArea = 0, earsArea = 0;
+ 
++// the triangles of the current call; one list for all calls, so that a map with thousands of polygons makes no garbage
++/** @type {number[]} */
++const triangles = [];
++
+ /**
+  * Triangulate a polygon given as a flat array of vertex coordinates.
+  *
+  * @param {ArrayLike<number>} data flat array of vertex coordinates
+- * @param {ArrayLike<number> | null} [holeIndices] indices (in vertices, not coordinates) where each hole ring starts
++ * @param {number[] | null} [holeIndices] indices (in vertices, not coordinates) where each hole ring starts
+  * @param {number} [dim=2] number of coordinates per vertex in `data`
+  * @returns {number[]} triangles as triplets of vertex indices into `data`
+  * @example earcut([10,0, 0,50, 60,60, 70,10]); // [1,0,3, 3,2,1]
+@@ -46,10 +50,15 @@ export default function earcut(data, holeIndices, dim = 2) {
+     const outerLen = hasHoles ? holeIndices[0] * dim : data.length;
+     if (steiners.size) steiners.clear();
+     ringsArea = earsArea = 0;
++    triangles.length = 0;
++
++    // a big convex ring needs no list of nodes and no search for ears
++    if (!hasHoles && outerLen > 80 * dim && isConvexRing(data, dim)) {
++        fan(data, dim);
++        return triangles;
++    }
+ 
+     let outerNode = linkedList(data, 0, outerLen, dim, true);
+-    /** @type {number[]} */
+-    const triangles = [];
+ 
+     if (!outerNode || outerNode.next === outerNode.prev) return triangles;
+ 
+@@ -78,12 +87,33 @@ export default function earcut(data, holeIndices, dim = 2) {
+         invSize = invSize !== 0 ? 32767 / invSize : 0;
+     }
+ 
+-    earcutLinked(outerNode, triangles, minX, minY, invSize);
+-    while (splitStack.length) earcutLinked(/** @type {Node} */ (splitStack.pop()), triangles, minX, minY, invSize);
++    earcutLinked(outerNode, minX, minY, invSize);
++    while (splitStack.length) earcutLinked(/** @type {Node} */ (splitStack.pop()), minX, minY, invSize);
+ 
+     return triangles;
+ }
+ 
++// whether a ring turns the same way at each of its points and goes round only once
++/** @param {ArrayLike<number>} data @param {number} dim @returns {boolean} */
++function isConvexRing(data, dim) {
++    const len = data.length;
++    let way = 0, ends = 0;
++    for (let a = len - 2 * dim, b = len - dim, c = 0; c < len; a = b, b = c, c += dim) {
++        const turn = Math.sign(orient(data[a], data[a + 1], data[b], data[b + 1], data[c], data[c + 1]));
++        if (!turn || turn === -way) return false;
++        way = turn;
++        if (data[b] > data[a] !== data[c] > data[b]) ends++; // the leftmost or the rightmost point
++    }
++    return ends === 2;
++}
++
++// cut a ring into the triangles between its first point and each of its sides
++/** @param {ArrayLike<number>} data @param {number} dim */
++function fan(data, dim) {
++    const last = data.length / dim - 1;
++    for (let i = 1; i < last; i++) triangles.push(0, i, i + 1);
++}
++
+ // create a circular doubly linked list from polygon points in the specified winding order
+ /** @param {ArrayLike<number>} data @param {number} start @param {number} end @param {number} dim @param {boolean} clockwise @returns {Node | null} */
+ function linkedList(data, start, end, dim, clockwise) {
+@@ -136,8 +166,8 @@ function filterPoints(start, end = start) {
+ }
+ 
+ // main ear slicing loop which triangulates a polygon (given as a linked list)
+-/** @param {Node} ear @param {number[]} triangles @param {number} minX @param {number} minY @param {number} invSize */
+-function earcutLinked(ear, triangles, minX, minY, invSize) {
++/** @param {Node} ear @param {number} minX @param {number} minY @param {number} invSize */
++function earcutLinked(ear, minX, minY, invSize) {
+     // interlink polygon nodes in z-order
+     if (invSize) indexCurve(ear, minX, minY, invSize);
+ 
+@@ -176,7 +206,7 @@ function earcutLinked(ear, triangles, minX, minY, invSize) {
+ 
+             // filtering is exhausted: cure small local self-intersections once, then retry
+             if (!cured) {
+-                ear = cureLocalIntersections(ear, triangles);
++                ear = cureLocalIntersections(ear);
+                 stop = ear;
+                 cured = true;
+                 continue;
+@@ -250,8 +280,8 @@ function isEarHashed(ear, minX, minY, invSize) {
+ }
+ 
+ // go through all polygon nodes and cure small local self-intersections
+-/** @param {Node} start @param {number[]} triangles @returns {Node} */
+-function cureLocalIntersections(start, triangles) {
++/** @param {Node} start @returns {Node} */
++function cureLocalIntersections(start) {
+     let p = start;
+     let cured = false;
+     do {
+@@ -306,13 +336,15 @@ function splitEarcut(start) {
+ let indexActive = false;
+ 
+ // link every hole into the outer loop, producing a single-ring polygon without holes
+-/** @param {ArrayLike<number>} data @param {ArrayLike<number>} holeIndices @param {Node} outerNode @param {number} dim @returns {Node} */
++/** @param {ArrayLike<number>} data @param {number[]} holeIndices @param {Node} outerNode @param {number} dim @returns {Node} */
+ function eliminateHoles(data, holeIndices, outerNode, dim) {
+     const queue = [];
++    const len = holeIndices.length;
++    holeIndices.push(data.length / dim); // now every hole ends where the next entry begins
+ 
+-    for (let i = 0, len = holeIndices.length; i < len; i++) {
++    for (let i = 0; i < len; i++) {
+         const start = holeIndices[i] * dim;
+-        const end = i < len - 1 ? holeIndices[i + 1] * dim : data.length;
++        const end = holeIndices[i + 1] * dim;
+         const list = /** @type {Node} */ (linkedList(data, start, end, dim, false));
+         if (list === list.next) steiners.add(list);
+         queue.push(getLeftmost(list));
+@@ -322,7 +354,7 @@ function eliminateHoles(data, holeIndices, outerNode, dim) {
+ 
+     // block-bbox index for findHoleBridge, grown append-only as holes merge (see notes
+     // above buildBlockIndex). Seed it with the outer ring, then append each merged hole.
+-    buildBlockIndex(data.length / dim, holeIndices.length);
++    buildBlockIndex(data.length / dim, len);
+     indexSegment(outerNode, outerNode);
+ 
+     // process holes from left to right; indexActive lets removeNode keep block bboxes live as
+@@ -910,18 +942,22 @@ function signedArea(data, start, end, dim) {
+  * Turn a polygon in multi-dimensional array form (e.g. as in GeoJSON) into the flat form Earcut accepts.
+  *
+  * @param {ReadonlyArray<ReadonlyArray<ArrayLike<number>>>} data array of rings; the first ring is the outer contour, the rest are holes
+- * @returns {{vertices: number[], holes: number[], dimensions: number}}
++ * @returns {{vertices: Float32Array, holes: number[], dimensions: number}}
+  * @example const {vertices, holes, dimensions} = flatten(geojson.coordinates);
+  */
+ export function flatten(data) {
+-    const vertices = [];
+-    const holes = [];
+     const dimensions = data[0][0].length;
+-    let holeIndex = 0;
++    let size = 0;
++    for (const ring of data) size += ring.length * dimensions;
++
++    // the size is known, so the list never has to grow, and the graphics card takes it as it is
++    const vertices = new Float32Array(size);
++    const holes = [];
++    let k = 0, holeIndex = 0;
+ 
+     for (const ring of data) {
+         for (const p of ring) {
+-            for (let d = 0; d < dimensions; d++) vertices.push(p[d]);
++            for (let d = 0; d < dimensions; d++) vertices[k++] = p[d];
+         }
+         if (holeIndex && ring.length) holes.push(holeIndex);
+         holeIndex += ring.length;
+diff --git a/test/expected.json b/test/expected.json
+index 8b4a331..3adefee 100644
+--- a/test/expected.json
++++ b/test/expected.json
+@@ -2,7 +2,7 @@
+     "triangles": {
+         "earcut": 548,
+         "building": 13,
+-        "dude": 106,
++        "dude": 105,
+         "water": 2482,
+         "water2": 1211,
+         "water3": 197,
+@@ -56,7 +56,7 @@
+         "infinite-loop-jhl": 0,
+         "filtered-bridge-jhl": 25,
+         "issue149": 2,
+-        "issue142": 4,
++        "issue142": 5,
+         "issue186": 41,
+         "issue219": 11,
+         "issue221": 12,
+@@ -69,7 +69,7 @@
+         "water-huge2": 0.003,
+         "bad-hole": 0.019,
+         "issue16": 4e-16,
+-        "issue17": 2e-16,
++        "issue17": 4e-16,
+         "issue29": 1e-15,
+         "self-touching": 1e-13,
+         "eberly-6": 2e-15,

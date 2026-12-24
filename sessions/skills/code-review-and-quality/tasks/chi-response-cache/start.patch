@@ -1,0 +1,385 @@
+diff --git a/README.md b/README.md
+index eef6e80..cc4f712 100644
+--- a/README.md
++++ b/README.md
+@@ -361,6 +361,7 @@ with `net/http` can be used with chi's mux.
+ | [Recoverer]            | Gracefully absorb panics and prints the stack trace                     |
+ | [RequestID]            | Injects a request ID into the context of each request                   |
+ | [RedirectSlashes]      | Redirect slashes on routing paths                                       |
++| [ResponseCache]        | Keep successful answers in memory and serve them again                  |
+ | [RouteHeaders]         | Route handling for request headers                                      |
+ | [SetHeader]            | Short-hand middleware to set a response header key/value                |
+ | [StripSlashes]         | Strip slashes on routing paths                                          |
+@@ -395,6 +396,7 @@ with `net/http` can be used with chi's mux.
+ [RedirectSlashes]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#RedirectSlashes
+ [RequestLogger]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#RequestLogger
+ [RequestID]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#RequestID
++[ResponseCache]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#ResponseCache
+ [RouteHeaders]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#RouteHeaders
+ [SetHeader]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#SetHeader
+ [StripSlashes]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#StripSlashes
+diff --git a/middleware/response_cache.go b/middleware/response_cache.go
+new file mode 100644
+index 0000000..73b184f
+--- /dev/null
++++ b/middleware/response_cache.go
+@@ -0,0 +1,259 @@
++package middleware
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"fmt"
++	"net/http"
++	"net/url"
++	"regexp"
++	"slices"
++	"strings"
++	"sync"
++	"time"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// ResponseCacheOptions configures a ResponseCache.
++type ResponseCacheOptions struct {
++	// TTL is how long an answer is served from memory.
++	TTL time.Duration
++	// Grace is how long an answer is still served after its TTL, while a new one is fetched in the background.
++	Grace time.Duration
++	// MaxEntries is the most answers that are kept at the same time.
++	MaxEntries int
++	// MaxBody is the largest body, in bytes, that is kept.
++	MaxBody int
++	// IgnoreQuery holds patterns of query parameters that do not change the answer, such as "^utm_".
++	IgnoreQuery []string
++	// Skip holds the patterns of routes whose answers are never kept, such as "/orders/{id}".
++	Skip []string
++	// Now replaces time.Now in tests.
++	Now func() time.Time
++}
++
++// ResponseCache keeps successful answers in memory and serves them again.
++//
++// Only answers that are the same for everybody are kept. Requests that carry
++// credentials always reach the handler. Two requests that arrive together for
++// an answer that is not kept yet both reach the handler, and the later answer
++// stays.
++type ResponseCache struct {
++	opts     ResponseCacheOptions
++	ignore   []*regexp.Regexp
++	mu       sync.Mutex
++	entries  map[string]cachedResponse
++	fetching map[string]bool
++}
++
++type cachedResponse struct {
++	header  http.Header
++	body    []byte
++	expires time.Time
++}
++
++// NewResponseCache returns an empty cache, or an error when an option makes no sense.
++func NewResponseCache(opts ResponseCacheOptions) (*ResponseCache, error) {
++	if opts.TTL <= 0 || opts.Grace < 0 || opts.MaxEntries <= 0 || opts.MaxBody <= 0 {
++		return nil, errors.New("middleware: TTL, MaxEntries and MaxBody must be positive")
++	}
++	if opts.Now == nil {
++		opts.Now = time.Now
++	}
++	c := &ResponseCache{opts: opts, entries: make(map[string]cachedResponse), fetching: make(map[string]bool)}
++	for _, pattern := range opts.IgnoreQuery {
++		compiled, err := regexp.Compile(pattern)
++		if err != nil {
++			return nil, fmt.Errorf("middleware: query pattern %q: %w", pattern, err)
++		}
++		c.ignore = append(c.ignore, compiled)
++	}
++	return c, nil
++}
++
++// Handler is the middleware.
++func (c *ResponseCache) Handler(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.Method != http.MethodGet && r.Method != http.MethodHead {
++			next.ServeHTTP(w, r)
++			return
++		}
++		if r.Header.Get("Cookie") != "" || r.Header.Get("Authorization") != "" || c.skipped(r) {
++			next.ServeHTTP(w, r)
++			return
++		}
++
++		key, err := c.key(r)
++		if err != nil {
++			next.ServeHTTP(w, r)
++			return
++		}
++		if entry, ok := c.lookup(key); ok {
++			if !c.opts.Now().Before(entry.expires) {
++				c.refresh(next, r, key)
++			}
++			for name, values := range entry.header {
++				w.Header()[name] = append([]string(nil), values...)
++			}
++			w.Header().Set("X-Cache", "HIT")
++			_, _ = w.Write(entry.body)
++			return
++		}
++		c.fetch(next, w, r, key)
++	})
++}
++
++// skipped tells whether the route of the request is one of those that are never kept.
++func (c *ResponseCache) skipped(r *http.Request) bool {
++	route := chi.RouteContext(r.Context())
++	if len(c.opts.Skip) == 0 || route == nil {
++		return false
++	}
++	return slices.Contains(c.opts.Skip, route.Routes.Find(route, r.Method, r.URL.Path))
++}
++
++// fetch runs the handler, and keeps its answer when it is good for everybody.
++func (c *ResponseCache) fetch(next http.Handler, w http.ResponseWriter, r *http.Request, key string) {
++	kept := &limitedBuffer{max: c.opts.MaxBody}
++	ww := NewWrapResponseWriter(w, r.ProtoMajor)
++	ww.Tee(kept)
++	next.ServeHTTP(ww, r)
++
++	// Of an answer to a client that has left, only a part may be here.
++	if r.Context().Err() == nil && !kept.full && storable(ww) {
++		c.store(key, cachedResponse{
++			header:  ww.Header().Clone(),
++			body:    kept.Bytes(),
++			expires: c.opts.Now().Add(c.opts.TTL),
++		})
++	}
++}
++
++// refresh fetches a new answer in the background, once at a time for each key. When this goes wrong, the old answer
++// is served until its grace is over.
++func (c *ResponseCache) refresh(next http.Handler, r *http.Request, key string) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if c.fetching[key] {
++		return
++	}
++	c.fetching[key] = true
++
++	r = r.Clone(context.WithoutCancel(r.Context()))
++	go func() {
++		defer func() {
++			c.mu.Lock()
++			defer c.mu.Unlock()
++			delete(c.fetching, key)
++		}()
++		c.fetch(next, nowhere{}, r, key)
++	}()
++}
++
++// Len returns how many answers are kept, including those that are too old.
++func (c *ResponseCache) Len() int {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	return len(c.entries)
++}
++
++// key names the answer: the host, the path and the query without the ignored parameters.
++func (c *ResponseCache) key(r *http.Request) (string, error) {
++	query, err := url.ParseQuery(r.URL.RawQuery)
++	if err != nil {
++		return "", err
++	}
++	for name := range query {
++		if c.ignored(name) {
++			delete(query, name)
++		}
++	}
++	return strings.ToLower(r.Host) + r.URL.EscapedPath() + "?" + query.Encode(), nil
++}
++
++func (c *ResponseCache) ignored(name string) bool {
++	for _, pattern := range c.ignore {
++		if pattern.MatchString(name) {
++			return true
++		}
++	}
++	return false
++}
++
++func (c *ResponseCache) lookup(key string) (cachedResponse, bool) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	entry, ok := c.entries[key]
++	if !ok || c.tooOld(entry) {
++		return cachedResponse{}, false
++	}
++	return entry, true
++}
++
++func (c *ResponseCache) tooOld(entry cachedResponse) bool {
++	return !c.opts.Now().Before(entry.expires.Add(c.opts.Grace))
++}
++
++func (c *ResponseCache) store(key string, entry cachedResponse) {
++	c.mu.Lock()
++	defer c.mu.Unlock()
++	if _, known := c.entries[key]; !known && len(c.entries) >= c.opts.MaxEntries {
++		c.makeRoom()
++	}
++	c.entries[key] = entry
++}
++
++// makeRoom drops everything that is too old, or the oldest answer when nothing is. The caller holds the lock.
++func (c *ResponseCache) makeRoom() {
++	before := len(c.entries)
++	oldest := ""
++	for key, entry := range c.entries {
++		if c.tooOld(entry) {
++			delete(c.entries, key)
++			continue
++		}
++		if oldest == "" || entry.expires.Before(c.entries[oldest].expires) {
++			oldest = key
++		}
++	}
++	if len(c.entries) == before {
++		delete(c.entries, oldest)
++	}
++}
++
++// storable reports whether an answer is a success that is the same for everybody.
++func storable(ww WrapResponseWriter) bool {
++	if status := ww.Status(); status > http.StatusOK && status < http.StatusInternalServerError {
++		return false
++	}
++
++	header := ww.Header()
++	if header.Get("Set-Cookie") != "" || header.Get("Vary") != "" {
++		return false
++	}
++	control := strings.ToLower(strings.Join(header.Values("Cache-Control"), ","))
++	return !strings.Contains(control, "no-store") && !strings.Contains(control, "private") && !strings.Contains(control, "no-cache")
++}
++
++type limitedBuffer struct {
++	bytes.Buffer
++	max  int
++	full bool
++}
++
++func (b *limitedBuffer) Write(p []byte) (int, error) {
++	if b.full || b.Len()+len(p) > b.max {
++		b.full = true
++		return len(p), nil
++	}
++	return b.Buffer.Write(p)
++}
++
++// nowhere is the client of a request in the background. It only has headers.
++type nowhere http.Header
++
++func (n nowhere) Header() http.Header         { return http.Header(n) }
++func (n nowhere) Write(p []byte) (int, error) { return len(p), nil }
++func (n nowhere) WriteHeader(int)             {}
+diff --git a/middleware/response_cache_test.go b/middleware/response_cache_test.go
+new file mode 100644
+index 0000000..8cf9b19
+--- /dev/null
++++ b/middleware/response_cache_test.go
+@@ -0,0 +1,94 @@
++package middleware
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func newTestCache(t *testing.T, opts ResponseCacheOptions) *ResponseCache {
++	t.Helper()
++	if opts.TTL == 0 {
++		opts.TTL = time.Minute
++	}
++	if opts.MaxEntries == 0 {
++		opts.MaxEntries = 100
++	}
++	if opts.MaxBody == 0 {
++		opts.MaxBody = 1 << 10
++	}
++	c, err := NewResponseCache(opts)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return c
++}
++
++func TestResponseCacheServesTheSecondRequestFromMemory(t *testing.T) {
++	calls := 0
++	h := newTestCache(t, ResponseCacheOptions{IgnoreQuery: []string{"^utm_"}}).Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		calls++
++		w.Header().Set("Content-Type", "text/plain")
++		fmt.Fprintf(w, "answer %d", calls)
++	}))
++	for _, target := range []string{"/a?x=1", "/a?x=1", "/a?utm_source=mail&x=1"} {
++		w := httptest.NewRecorder()
++		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
++		if w.Body.String() != "answer 1" || w.Header().Get("Content-Type") != "text/plain" {
++			t.Errorf("%s: got %q", target, w.Body.String())
++		}
++	}
++	w := httptest.NewRecorder()
++	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/a?x=2", nil))
++	if w.Body.String() != "answer 2" {
++		t.Errorf("another query got %q", w.Body.String())
++	}
++}
++
++func TestResponseCacheForgetsAfterTheTTL(t *testing.T) {
++	now, calls := time.Unix(1000, 0), 0
++	h := newTestCache(t, ResponseCacheOptions{TTL: time.Second, Now: func() time.Time { return now }}).Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		calls++
++	}))
++	for range 2 {
++		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
++		now = now.Add(time.Second)
++	}
++	if calls != 2 {
++		t.Errorf("the handler ran %d times", calls)
++	}
++}
++
++func TestResponseCacheServesTheOldAnswerInTheGrace(t *testing.T) {
++	now, calls := time.Unix(1000, 0), make(chan bool, 10)
++	h := newTestCache(t, ResponseCacheOptions{TTL: time.Second, Grace: time.Minute, Now: func() time.Time { return now }}).Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		calls <- true
++		fmt.Fprintf(w, "answer")
++	}))
++	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
++	<-calls
++	now = now.Add(2 * time.Second)
++	w := httptest.NewRecorder()
++	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
++	if w.Body.String() != "answer" || w.Header().Get("X-Cache") != "HIT" {
++		t.Errorf("got %q", w.Body.String())
++	}
++	<-calls
++}
++
++func TestResponseCacheSkipsARoute(t *testing.T) {
++	calls := 0
++	r := chi.NewRouter()
++	r.Use(newTestCache(t, ResponseCacheOptions{Skip: []string{"/orders/{id}"}}).Handler)
++	r.Get("/orders/{id}", func(w http.ResponseWriter, r *http.Request) { calls++ })
++	for range 2 {
++		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/orders/1", nil))
++	}
++	if calls != 2 {
++		t.Errorf("the handler ran %d times", calls)
++	}
++}

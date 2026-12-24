@@ -1,0 +1,53 @@
+diff --git a/middleware/response_cache.go b/middleware/response_cache.go
+index 73b184f..59fc3c5 100644
+--- a/middleware/response_cache.go
++++ b/middleware/response_cache.go
+@@ -76,7 +76,8 @@ func NewResponseCache(opts ResponseCacheOptions) (*ResponseCache, error) {
+ // Handler is the middleware.
+ func (c *ResponseCache) Handler(next http.Handler) http.Handler {
+ 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
++		// A handler that takes over the connection never says which status it sent.
++		if r.Method != http.MethodGet || r.Header.Get("Upgrade") != "" {
+ 			next.ServeHTTP(w, r)
+ 			return
+ 		}
+@@ -111,7 +112,8 @@ func (c *ResponseCache) skipped(r *http.Request) bool {
+ 	if len(c.opts.Skip) == 0 || route == nil {
+ 		return false
+ 	}
+-	return slices.Contains(c.opts.Skip, route.Routes.Find(route, r.Method, r.URL.Path))
++	// The search changes the context that it gets, and the router still needs the one of the request.
++	return slices.Contains(c.opts.Skip, route.Routes.Find(chi.NewRouteContext(), r.Method, r.URL.Path))
+ }
+ 
+ // fetch runs the handler, and keeps its answer when it is good for everybody.
+@@ -141,9 +143,18 @@ func (c *ResponseCache) refresh(next http.Handler, r *http.Request, key string)
+ 	}
+ 	c.fetching[key] = true
+ 
+-	r = r.Clone(context.WithoutCancel(r.Context()))
++	ctx := context.WithoutCancel(r.Context())
++	// The router gives the route context of a finished request to the next one.
++	if route := chi.RouteContext(ctx); route != nil {
++		ctx = context.WithValue(ctx, chi.RouteCtxKey, route.Clone())
++	}
++	r = r.Clone(ctx)
+ 	go func() {
+ 		defer func() {
++			// Nobody else catches a panic here, and it would end the whole program.
++			if p := recover(); p != nil {
++				PrintPrettyStack(p)
++			}
+ 			c.mu.Lock()
+ 			defer c.mu.Unlock()
+ 			delete(c.fetching, key)
+@@ -225,7 +236,7 @@ func (c *ResponseCache) makeRoom() {
+ 
+ // storable reports whether an answer is a success that is the same for everybody.
+ func storable(ww WrapResponseWriter) bool {
+-	if status := ww.Status(); status > http.StatusOK && status < http.StatusInternalServerError {
++	if status := ww.Status(); status != 0 && status != http.StatusOK {
+ 		return false
+ 	}
+ 

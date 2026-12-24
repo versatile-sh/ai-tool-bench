@@ -1,0 +1,304 @@
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..e6fb3f6
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,18 @@
++# Who uses lumberjack
++
++These are our programs that write their log files with this library. All of them work with the version that is out now. In each of them, file is a *lumberjack.Logger, and the next line of main is defer file.Close().
++
++- **price-import**: Runs every night. It logs with log.New(file, "", log.LstdFlags) and writes a line for each of four thousand articles, in less than a second. When an article has no price, it ends with the method Fatalf of that logger. In the morning we read in the log file which article it was.
++- **stock-worker**: Does the same with the stock, in one loop in main. When a number makes no sense, it ends with the method Panicf of its logger. We read in the log file which number it was.
++- **mail-gateway**: Runs for months, with MaxSize 10. It starts with slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil))) and writes all its lines with slog.Info.
++- **web-shop**: Runs for months, with MaxSize 10. It makes slog.New(slog.NewJSONHandler(file, nil)) and hands this logger to every handler. When it has to stop, it finishes the open requests and returns from main.
++- **till**: The program at the cash desk. We build it with GOOS=windows GOARCH=amd64.
++- **door-box**: A small computer at the door, which writes a line when somebody comes in. We build it with GOOS=linux GOARCH=arm64.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/chown_linux.go b/chown_linux.go
+index 465f569..906ba02 100644
+--- a/chown_linux.go
++++ b/chown_linux.go
+@@ -8,12 +8,8 @@ import (
+ // osChown is a var so we can mock it out during tests.
+ var osChown = os.Chown
+ 
+-func chown(name string, info os.FileInfo) error {
+-	f, err := os.OpenFile(name, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
+-	if err != nil {
+-		return err
+-	}
+-	f.Close()
++// chown gives an open file to the owner of the old one.
++func chown(f *os.File, info os.FileInfo) error {
+ 	stat := info.Sys().(*syscall.Stat_t)
+-	return osChown(name, int(stat.Uid), int(stat.Gid))
++	return osChown(f.Name(), int(stat.Uid), int(stat.Gid))
+ }
+diff --git a/lumberjack.go b/lumberjack.go
+index 3447cdc..690cd1d 100644
+--- a/lumberjack.go
++++ b/lumberjack.go
+@@ -22,11 +22,13 @@
+ package lumberjack
+ 
+ import (
++	"bufio"
+ 	"compress/gzip"
+ 	"errors"
+ 	"fmt"
+ 	"io"
+ 	"io/ioutil"
++	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"sort"
+@@ -39,6 +41,10 @@ const (
+ 	backupTimeFormat = "2006-01-02T15-04-05.000"
+ 	compressSuffix   = ".gz"
+ 	defaultMaxSize   = 100
++
++	// flushEvery is how long a busy Logger collects lines before it writes them.
++	flushEvery = time.Second
++	bufferSize = 64 * 1024
+ )
+ 
+ // ensure we always implement io.WriteCloser
+@@ -58,6 +64,10 @@ var _ io.WriteCloser = (*Logger)(nil)
+ // original name. Thus, the filename you give Logger is always the "current" log
+ // file.
+ //
++// A line is written at once when the last write is more than a second ago.
++// Lines that follow faster are collected, and written together after a second,
++// when 64 KB are full, or when the file is closed or rotated.
++//
+ // Backups use the log file name given to Logger, in the form
+ // `name-timestamp.ext` where name is the filename without the extension,
+ // timestamp is the time at which the log was rotated formatted with the
+@@ -107,9 +117,12 @@ type Logger struct {
+ 	// using gzip. The default is not to perform compression.
+ 	Compress bool `json:"compress" yaml:"compress"`
+ 
+-	size int64
+-	file *os.File
+-	mu   sync.Mutex
++	size    int64
++	file    *os.File
++	buf     *bufio.Writer
++	flushed time.Time
++	timer   *time.Timer
++	mu      sync.Mutex
+ 
+ 	millCh    chan bool
+ 	startMill sync.Once
+@@ -155,10 +168,55 @@ func (l *Logger) Write(p []byte) (n int, err error) {
+ 		}
+ 	}
+ 
+-	n, err = l.file.Write(p)
++	n, err = l.buf.Write(p)
+ 	l.size += int64(n)
++	if err != nil {
++		l.buf.Reset(l.file)
++		return n, err
++	}
++
++	return n, l.flushOrWait()
++}
++
++// flushOrWait writes the buffer when the last write is some time ago, and
++// leaves it to the timer when lines come quickly.
++func (l *Logger) flushOrWait() error {
++	if time.Since(l.flushed) >= flushEvery {
++		return l.flush()
++	}
++	if l.timer == nil {
++		l.timer = time.AfterFunc(flushEvery, func() {
++			l.mu.Lock()
++			defer l.mu.Unlock()
++			_ = l.flush()
++		})
++	}
++	return nil
++}
+ 
+-	return n, err
++// flush writes the collected lines to the file. When that fails they are lost,
++// and the next lines get another chance.
++func (l *Logger) flush() error {
++	if l.timer != nil {
++		l.timer.Stop()
++		l.timer = nil
++	}
++	if l.file == nil {
++		return nil
++	}
++	l.flushed = time.Now()
++	err := l.buf.Flush()
++	if err != nil {
++		l.buf.Reset(l.file)
++	}
++	return err
++}
++
++// use makes f the current file, which has size bytes already.
++func (l *Logger) use(f *os.File, size int64) {
++	l.file, l.size = f, size
++	l.buf = bufio.NewWriterSize(f, bufferSize)
++	l.flushed = time.Time{}
+ }
+ 
+ // Close implements io.Closer, and closes the current logfile.
+@@ -168,12 +226,15 @@ func (l *Logger) Close() error {
+ 	return l.close()
+ }
+ 
+-// close closes the file if it is open.
++// close writes the collected lines and closes the file if it is open.
+ func (l *Logger) close() error {
+ 	if l.file == nil {
+ 		return nil
+ 	}
+-	err := l.file.Close()
++	err := l.flush()
++	if errClose := l.file.Close(); err == nil {
++		err = errClose
++	}
+ 	l.file = nil
+ 	return err
+ }
+@@ -204,7 +265,8 @@ func (l *Logger) rotate() error {
+ }
+ 
+ // openNew opens a new log file for writing, moving any old log file out of the
+-// way.  This methods assumes the file has already been closed.
++// way.  The log package says so.  This methods assumes the file has already
++// been closed.
+ func (l *Logger) openNew() error {
+ 	err := os.MkdirAll(l.dir(), 0755)
+ 	if err != nil {
+@@ -214,7 +276,8 @@ func (l *Logger) openNew() error {
+ 	name := l.filename()
+ 	mode := os.FileMode(0600)
+ 	info, err := osStat(name)
+-	if err == nil {
++	moved := err == nil
++	if moved {
+ 		// Copy the mode off the old logfile.
+ 		mode = info.Mode()
+ 		// move the existing file
+@@ -222,11 +285,7 @@ func (l *Logger) openNew() error {
+ 		if err := os.Rename(name, newname); err != nil {
+ 			return fmt.Errorf("can't rename log file: %s", err)
+ 		}
+-
+-		// this is a no-op anywhere but linux
+-		if err := chown(name, info); err != nil {
+-			return err
+-		}
++		log.Printf("lumberjack: %s was moved to %s", name, newname)
+ 	}
+ 
+ 	// we use truncate here because this should only get called when we've moved
+@@ -236,8 +295,14 @@ func (l *Logger) openNew() error {
+ 	if err != nil {
+ 		return fmt.Errorf("can't open new logfile: %s", err)
+ 	}
+-	l.file = f
+-	l.size = 0
++	if moved {
++		// this is a no-op anywhere but linux
++		if err := chown(f, info); err != nil {
++			f.Close()
++			return err
++		}
++	}
++	l.use(f, 0)
+ 	return nil
+ }
+ 
+@@ -283,8 +348,7 @@ func (l *Logger) openExistingOrNew(writeLen int) error {
+ 		// it and open a new log file.
+ 		return l.openNew()
+ 	}
+-	l.file = file
+-	l.size = info.Size()
++	l.use(file, info.Size())
+ 	return nil
+ }
+ 
+@@ -477,10 +541,6 @@ func compressLogFile(src, dst string) (err error) {
+ 		return fmt.Errorf("failed to stat log file: %v", err)
+ 	}
+ 
+-	if err := chown(dst, fi); err != nil {
+-		return fmt.Errorf("failed to chown compressed log file: %v", err)
+-	}
+-
+ 	// If this file already exists, we presume it was created by
+ 	// a previous attempt to compress the log file.
+ 	gzf, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, fi.Mode())
+@@ -489,6 +549,10 @@ func compressLogFile(src, dst string) (err error) {
+ 	}
+ 	defer gzf.Close()
+ 
++	if err := chown(gzf, fi); err != nil {
++		return fmt.Errorf("failed to chown compressed log file: %v", err)
++	}
++
+ 	gz := gzip.NewWriter(gzf)
+ 
+ 	defer func() {
+diff --git a/lumberjack_test.go b/lumberjack_test.go
+index f89756c..a13c277 100644
+--- a/lumberjack_test.go
++++ b/lumberjack_test.go
+@@ -685,6 +685,41 @@ func TestCompressOnResume(t *testing.T) {
+ 	fileCount(dir, 2, t)
+ }
+ 
++func TestQuickLinesAreWrittenTogether(t *testing.T) {
++	currentTime = fakeTime
++	megabyte = 1
++	dir := makeTempDir("TestQuickLinesAreWrittenTogether", t)
++	defer os.RemoveAll(dir)
++
++	l := &Logger{Filename: logFile(dir), MaxSize: 100}
++	defer l.Close()
++	for _, line := range []string{"one\n", "two\n", "three\n"} {
++		n, err := l.Write([]byte(line))
++		isNil(err, t)
++		equals(len(line), n, t)
++	}
++
++	existsWithContent(logFile(dir), []byte("one\n"), t)
++	<-time.After(flushEvery + 300*time.Millisecond)
++	existsWithContent(logFile(dir), []byte("one\ntwo\nthree\n"), t)
++}
++
++func TestCloseWritesTheLastLines(t *testing.T) {
++	currentTime = fakeTime
++	megabyte = 1
++	dir := makeTempDir("TestCloseWritesTheLastLines", t)
++	defer os.RemoveAll(dir)
++
++	l := &Logger{Filename: logFile(dir), MaxSize: 100}
++	for _, line := range []string{"one\n", "two\n"} {
++		_, err := l.Write([]byte(line))
++		isNil(err, t)
++	}
++	isNil(l.Close(), t)
++
++	existsWithContent(logFile(dir), []byte("one\ntwo\n"), t)
++}
++
+ func TestJson(t *testing.T) {
+ 	data := []byte(`
+ {
