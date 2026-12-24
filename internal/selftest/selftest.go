@@ -2,6 +2,7 @@
 package selftest
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/BurntSushi/toml"
 	"golang.org/x/sync/errgroup"
@@ -25,10 +27,11 @@ var files embed.FS
 
 // Break is one deliberate mistake: Old in File becomes New, and the tests of Packages must fail.
 type Break struct {
-	What     string   `toml:"what"`
-	File     string   `toml:"file"`
-	Old      string   `toml:"old"`
-	New      string   `toml:"new"`
+	What string `toml:"what"`
+	File string `toml:"file"`
+	Old  string `toml:"old"`
+	New  string `toml:"new"`
+	// Packages are relative to the module of File.
 	Packages []string `toml:"packages"`
 	// Run limits the tests by name, as go test -run does; empty runs all of them.
 	Run string `toml:"run"`
@@ -73,37 +76,85 @@ func load(from embed.FS) ([]Break, error) {
 	return all, nil
 }
 
-func check(ctx context.Context, root string, breaks []Break, jobs int, out io.Writer) (caught int, err error) {
-	var packages []string
+type passing struct{ folder, name, run string }
+
+func relied(root string, breaks []Break) []passing {
+	runs := map[passing][]string{}
 	for _, b := range breaks {
-		packages = append(packages, b.Packages...)
+		for _, name := range b.Packages {
+			at := passing{folder: module(root, b.File), name: name}
+			runs[at] = append(runs[at], b.Run)
+		}
 	}
-	slices.Sort(packages)
-	if text, passed := test(ctx, root, slices.Compact(packages), "", ""); !passed {
-		return 0, fmt.Errorf("the tests already fail without any break, so nothing can be learned:\n%s", text)
+	var all []passing
+	for at, names := range runs {
+		if !slices.Contains(names, "") {
+			slices.Sort(names)
+			at.run = strings.Join(slices.Compact(names), "|")
+		}
+		all = append(all, at)
 	}
-	problems := make([]error, len(breaks))
+	slices.SortFunc(all, func(a, b passing) int {
+		return cmp.Or(strings.Compare(a.folder, b.folder), strings.Compare(a.name, b.name))
+	})
+	return all
+}
+
+func check(ctx context.Context, root string, breaks []Break, jobs int, out io.Writer) (caught int, err error) {
 	group, inner := errgroup.WithContext(ctx)
 	group.SetLimit(max(1, jobs))
-	for i, b := range breaks {
+	for _, first := range relied(root, breaks) {
 		group.Go(func() error {
-			problems[i] = survives(inner, root, b)
-			return inner.Err()
+			if text, passed := test(inner, first.folder, []string{first.name}, first.run, ""); !passed {
+				return fmt.Errorf("the tests already fail without any break, so nothing can be learned:\n%s", text)
+			}
+			return nil
 		})
 	}
 	if err := group.Wait(); err != nil {
 		return 0, err
 	}
-	for i, b := range breaks {
-		if problems[i] != nil {
-			fmt.Fprintf(out, "%s  %s\n", problems[i], b.What)
-			continue
+	var lock sync.Mutex
+	done, said := make([]string, len(breaks)), 0
+	tell := func(i int, problem error) {
+		lock.Lock()
+		defer lock.Unlock()
+		if problem == nil {
+			caught++
+			done[i] = "caught"
+		} else {
+			done[i] = problem.Error()
 		}
-		caught++
-		fmt.Fprintf(out, "caught  %s\n", b.What)
+		for ; said < len(breaks) && done[said] != ""; said++ {
+			fmt.Fprintf(out, "%s  %s\n", done[said], breaks[said].What)
+		}
+	}
+	group, inner = errgroup.WithContext(ctx)
+	group.SetLimit(max(1, jobs))
+	for i, b := range breaks {
+		group.Go(func() error {
+			problem := survives(inner, root, b)
+			if err := inner.Err(); err != nil {
+				return err
+			}
+			tell(i, problem)
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return 0, err
 	}
 	fmt.Fprintf(out, "%d of %d breaks caught\n", caught, len(breaks))
 	return caught, nil
+}
+
+func module(root, file string) string {
+	for dir := filepath.Dir(file); dir != "."; dir = filepath.Dir(dir) {
+		if _, err := os.Stat(filepath.Join(root, dir, "go.mod")); err == nil {
+			return filepath.Join(root, dir)
+		}
+	}
+	return root
 }
 
 func survives(ctx context.Context, root string, b Break) error {
@@ -131,7 +182,7 @@ func survives(ctx context.Context, root string, b Break) error {
 	if err := os.WriteFile(overlay, replace, 0o600); err != nil {
 		return err
 	}
-	return judge(test(ctx, root, b.Packages, b.Run, overlay))
+	return judge(test(ctx, module(root, b.File), b.Packages, b.Run, overlay))
 }
 
 func judge(output string, passed bool) error {

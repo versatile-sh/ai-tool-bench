@@ -7,9 +7,15 @@ import (
 	"testing"
 )
 
-func module(t *testing.T, code string) string {
+func demo(t *testing.T, code string) string {
 	t.Helper()
 	root := t.TempDir()
+	fill(t, root, code)
+	return root
+}
+
+func fill(t *testing.T, root, code string) {
+	t.Helper()
 	for name, text := range map[string]string{
 		"go.mod":       "module example.com/demo\n\ngo 1.27\n",
 		"half.go":      code,
@@ -19,7 +25,6 @@ func module(t *testing.T, code string) string {
 			t.Fatal(err)
 		}
 	}
-	return root
 }
 
 const half = "package demo\n\n// Unused is not tested.\nfunc Unused() int { return 1 }\n\nfunc Half(n int) int { return n / 2 }\n"
@@ -33,7 +38,7 @@ func TestABreakIsCaughtSurvivesOrIsRefused(t *testing.T) {
 		"does not compile":  {"n / 2", "n / ", "REFUSED (the broken program does not build"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			root := module(t, half)
+			root := demo(t, half)
 			var out strings.Builder
 			caught, err := check(t.Context(), root, []Break{{What: "x", File: "half.go", Old: c.old, New: c.new, Packages: []string{"."}}}, 1, &out)
 			if !strings.Contains(out.String(), c.want) || err != nil || (caught == 1) != (name == "caught") {
@@ -47,10 +52,57 @@ func TestABreakIsCaughtSurvivesOrIsRefused(t *testing.T) {
 }
 
 func TestNothingIsLearnedFromTestsThatAlreadyFail(t *testing.T) {
-	root := module(t, strings.Replace(half, "n / 2", "n / 3", 1))
+	root := demo(t, strings.Replace(half, "n / 2", "n / 3", 1))
 	_, err := check(t.Context(), root, []Break{{What: "x", File: "half.go", Old: "n / 3", New: "n", Packages: []string{"."}}}, 1, &strings.Builder{})
 	if err == nil || !strings.Contains(err.Error(), "already fail") {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestOnlyTheTestsThatABreakNamesHaveToPassBefore(t *testing.T) {
+	const fails = "package demo\n\nimport \"testing\"\n\nfunc TestOther(t *testing.T) {\n\tt.Fatal(\"always\")\n}\n"
+	asks := func(run string) Break {
+		return Break{What: "asks " + run, File: "half.go", Old: "n / 2", New: "n / 3", Packages: []string{"."}, Run: run}
+	}
+	for name, c := range map[string]struct {
+		breaks []Break
+		want   string
+	}{
+		"nobody asks the test that fails": {[]Break{asks("TestHalf"), asks("Half")}, "caught  asks TestHalf\ncaught  asks Half\n2 of 2 breaks caught\n"},
+		"one break asks it":               {[]Break{asks("TestHalf"), asks("Other")}, ""},
+		"one break asks every test":       {[]Break{asks("TestHalf"), asks("")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := demo(t, half)
+			if err := os.WriteFile(filepath.Join(root, "other_test.go"), []byte(fails), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var out strings.Builder
+			_, err := check(t.Context(), root, c.breaks, 2, &out)
+			if out.String() != c.want || (err != nil && strings.Contains(err.Error(), "already fail")) != (c.want == "") {
+				t.Errorf("got %v and %s", err, out.String())
+			}
+		})
+	}
+}
+
+func TestAProgramWithItsOwnModuleIsBrokenThere(t *testing.T) {
+	root := demo(t, half)
+	below := filepath.Join(root, "second", "deep")
+	if err := os.MkdirAll(below, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fill(t, below, half)
+	if err := os.Rename(filepath.Join(below, "go.mod"), filepath.Join(root, "second", "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	breaks := []Break{
+		{What: "x", File: "half.go", Old: "n / 2", New: "n / 3", Packages: []string{"."}},
+		{What: "y", File: "second/deep/half.go", Old: "n / 2", New: "n / 4", Packages: []string{"./deep"}},
+	}
+	if caught, err := check(t.Context(), root, breaks, 1, &out); caught != 2 || err != nil {
+		t.Errorf("got %v and %s", err, out.String())
 	}
 }
 
