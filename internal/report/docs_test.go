@@ -1,0 +1,204 @@
+package report
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+var quoted = regexp.MustCompile(`\b(\d+(?:,\d{3})*) of (?:the )?(\d+(?:,\d{3})*)|\b(\d+(?:,\d{3})*(?:\.\d+)?)(%?)`)
+
+var notResults = map[string]string{
+	"95%":    "the name of the interval",
+	"98%":    "rounded in docs/INTERVALS.md",
+	"30,000": "the longest text that an agent host shows",
+	"10,000": "the random draws of the interval",
+	"2,000":  "the characters that a preview shows",
+	"1,024":  "bytes in one KB of the preview notice",
+	"1,500":  "the shortest file of the calibration",
+	"60,000": "the longest file of the calibration",
+	"0.0005": "the sign test of 12 of 12 items",
+	"100":    "comparisons after which nothing could be proven",
+	"400":    "the characters that the calibration keeps",
+	"0.05":   "the limit of the coin test",
+	"6%":     "the chance that five of five coins agree",
+	"-20%":   "an example",
+	"20%":    "an example",
+	"40%":    "an example",
+	"50%":    "an example",
+	"5%":     "an example",
+	"2%":     "an example",
+	"1.27":   "the version of Go",
+	"2.5":    "the false finds in 100 tests on one side of the sign test",
+	"97.5%":  "the point of the Student t distribution for the interval",
+	"8.2":    "the example of 270 and 247 of 279 links",
+
+	"5 of 100":  "the false finds that one family of questions may have",
+	"10 of 100": "the false finds that two families may have",
+}
+
+type known struct {
+	percentages, numbers []float64
+	counts               map[string]bool
+}
+
+func (k *known) collect(name string, value any) {
+	switch v := value.(type) {
+	case float64:
+		k.numbers = append(k.numbers, math.Abs(v))
+		if name == "pct" || strings.HasSuffix(name, "change_pct") || name == "published" || name == "recomputed" {
+			k.percentages = append(k.percentages, math.Abs(v))
+		}
+	case []any:
+		for _, one := range v {
+			k.collect(name, one)
+		}
+	case map[string]any:
+		for _, pair := range [][2]string{{"passed", "total"}, {"facts_kept", "facts_wanted"}, {"better", "n"}, {"worse", "n"}, {"equal", "n"}} {
+			part, some := v[pair[0]].(float64)
+			whole, all := v[pair[1]].(float64)
+			if some && all {
+				k.counts[fmt.Sprintf("%.0f of %.0f", part, whole)] = true
+			}
+		}
+		for key, one := range v {
+			if wanted, item := v["wanted"].(float64); item {
+				k.counts[fmt.Sprintf("%v of %.0f", one, wanted)] = true
+			}
+			k.collect(key, one)
+		}
+	}
+}
+
+func matches(text string, values []float64) bool {
+	_, digits, _ := strings.Cut(text, ".")
+	want, err := strconv.ParseFloat(strings.ReplaceAll(text, ",", ""), 64)
+	if err != nil {
+		return false
+	}
+	scale := math.Pow10(len(digits))
+	for _, v := range values {
+		if math.Abs(v-want) <= 0.5/scale+1e-9 {
+			return true
+		}
+	}
+	return false
+}
+
+func missing(sources []*known, text string) []string {
+	k := known{counts: map[string]bool{}}
+	for _, one := range sources {
+		k.percentages, k.numbers = append(k.percentages, one.percentages...), append(k.numbers, one.numbers...)
+		maps.Copy(k.counts, one.counts)
+	}
+	var absent []string
+	for _, m := range quoted.FindAllStringSubmatch(text, -1) {
+		plain := m[1] + " of " + m[2]
+		plain = strings.ReplaceAll(plain, ",", "")
+		switch {
+		case notResults[m[0]] != "":
+			continue
+		case m[1] != "" && k.counts[plain]:
+			continue
+		case m[4] == "%" && matches(m[3], k.percentages):
+			continue
+		case m[1] == "" && m[4] == "" && (len(m[3]) < 3 || matches(m[3], k.numbers)):
+			continue
+		}
+		absent = append(absent, m[0])
+	}
+	return absent
+}
+
+func read(t *testing.T) map[string]*known {
+	t.Helper()
+	files, err := filepath.Glob("../../results/*.json")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no published results: %v", err)
+	}
+	all := map[string]*known{}
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var value any
+		if err := json.Unmarshal(raw, &value); err != nil {
+			t.Fatal(err)
+		}
+		tool, _, _ := strings.Cut(strings.TrimSuffix(filepath.Base(file), ".json"), "-")
+		for _, name := range []string{tool, ""} {
+			if all[name] == nil {
+				all[name] = &known{counts: map[string]bool{}}
+			}
+			all[name].collect("", value)
+		}
+	}
+	return all
+}
+
+func about(all map[string]*known, text string) []*known {
+	var found []*known
+	for tool, k := range all {
+		if tool != "" && strings.Contains(strings.ToLower(text), tool) {
+			found = append(found, k)
+		}
+	}
+	return found
+}
+
+func TestEveryNumberOfTheDocumentsIsInTheResults(t *testing.T) {
+	all := read(t)
+	hidden := regexp.MustCompile("(?s)" + regexp.QuoteMeta(startMark) + ".*?" + regexp.QuoteMeta(endMark) +
+		"|```.*?```|`[^`\n]*`|\\]\\([^)]*\\)|<[^>]*>|https?://\\S+|SHA-256|\\d{4}-\\d{2}-\\d{2}|\\d+\\.\\d+\\.\\d+")
+	for _, file := range []string{"README.md", "docs/FINDINGS.md", "docs/METHOD.md", "docs/ADD-A-CASE.md"} {
+		raw, err := os.ReadFile("../../" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := hidden.ReplaceAllStringFunc(string(raw), func(s string) string {
+			return " " + strings.Repeat("\n", strings.Count(s, "\n"))
+		})
+		heading := ""
+		for i, line := range strings.Split(text, "\n") {
+			if strings.HasPrefix(line, "#") {
+				heading = line
+			}
+			sources := about(all, strings.Split(string(raw), "\n")[i])
+			if len(sources) == 0 {
+				sources = about(all, heading)
+			}
+			if len(sources) == 0 {
+				sources = []*known{all[""]}
+			}
+			for _, number := range missing(sources, line) {
+				t.Errorf("%s:%d: %q is not in the results of the tools named there: %.150s", file, i+1, number, line)
+			}
+		}
+	}
+}
+
+func TestAStaleNumberIsNoticed(t *testing.T) {
+	k := &known{counts: map[string]bool{}}
+	k.collect("", map[string]any{"facts_kept": 1832.0, "facts_wanted": 2188.0, "geomean_change_pct": -24.0, "ci95_pct": []any{-36.3, -11.2}, "tokens": 1233.0})
+	for text, want := range map[string]int{
+		"rtk saves 24.0%, about 24%, and shows 1,832 of 2,188 facts for 1,233 tokens": 0,
+		"rtk saves 23.4%":         1,
+		"it saves 36.3%":          1,
+		"1,833 of 2,188 facts":    1,
+		"it adds 1,226 tokens":    1,
+		"it adds 738 tokens":      1,
+		"a 95% interval, 3 times": 0,
+	} {
+		if got := missing([]*known{k}, text); len(got) != want {
+			t.Errorf("%q: got %v want %d", text, got, want)
+		}
+	}
+}
