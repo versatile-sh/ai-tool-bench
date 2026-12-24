@@ -20,7 +20,7 @@ Two kinds of test stand behind our pages, and they answer different questions.
 
 **Why an agent never repeats itself:** "Even with temperature set to 0, the results will not be fully deterministic, and identical inputs might produce different outputs across API calls" ([the maker of Claude](https://platform.claude.com/docs/en/about-claude/glossary "read 2026-12-24")).
 
-**The two can disagree.** esbuild typically changes the length of a file by [-49.5%](../results/esbuild-minify.json "comparisons[arm=minify,against=raw].metrics.tokens.geomean_change_pct"). When an agent uses it in a repository, the price of a job typically changes by [+0.5%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and no saving is proven. [The limits](LIMITS.md#a-shorter-text-is-no-cheaper-job) say more about this.
+**The two can disagree.** esbuild typically changes the length of a file by [-49.5%](../results/esbuild-minify.json "comparisons[arm=minify,against=raw].metrics.tokens.geomean_change_pct"). When an agent uses it in a repository, the price of a job typically changes by [+0.3%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and no saving is proven. [The limits](LIMITS.md#a-shorter-text-is-no-cheaper-job) say more about this.
 
 ## Two kinds of evidence
 
@@ -45,7 +45,7 @@ A shorter text is worth nothing when the work then fails. So the scoreboard of e
 | **Files, changes, web pages, packed folders** | The names, changed lines, links or lines of the original are still there | It looks for each one | Whether a reader could work with the shorter form |
 | **Data format** | The values are still there | It looks for each value | Whether a model reads the format as well |
 | **Reply style** | The reply has the facts that it needs | It looks for patterns that were written before the replies were recorded | Tone, clarity, and a right answer in words that the patterns do not expect |
-| **Whole jobs** | The work passes hidden checks, or readers call the answer right | [A page of its own](RIGHT-ANSWERS.md) | [What nobody sees](RIGHT-ANSWERS.md#what-nobody-sees) |
+| **Whole jobs** | The work passes hidden checks, readers call the answer right, or both | [A page of its own](RIGHT-ANSWERS.md) | [What nobody sees](RIGHT-ANSWERS.md#what-nobody-sees) |
 | **Go linting** | Both linters report the same problems, with the same exit code | It compares the two lists: file, line, column, linter and text. A repository counts only when the lists are equal in every run. One where nothing could be compared is named and not counted | Whether a problem is worth fixing, and what both miss. The older linter is the reference, so it always counts as right |
 
 **When may a loss still count as "held"?** Among facts, never: none may be missing. Among right and wrong answers, a loss of less than 10 points may. This limit is the same for every test. We chose it, with [one sentence as the reason](STATISTICS.md#right-or-wrong-in-pairs) and no study behind it.
@@ -139,7 +139,7 @@ Tests: [`TestAnUntrustworthySampleIsRefused`](../internal/engine/engine_test.go)
 **Over the whole benchmark** we also ask how many of our findings may be luck, and change no verdict because of the answer:
 
 <!-- results:start -->
-Over the whole benchmark, 100 comparisons were tested and 40 claim a saving, with or without quality. 19 of these also survive when all 100 questions are corrected together (Holm). At most about 2.2 of the 40 are expected to be false (Benjamini and Hochberg).
+Over the whole benchmark, 100 comparisons were tested and 44 claim a saving, with or without quality. 23 of these also survive when all 100 questions are corrected together (Holm). At most about 2.2 of the 44 are expected to be false (Benjamini and Hochberg).
 <!-- results:end -->
 
 **When did these rules come?** Most of them after the first results. [The list of changes](CHANGES.md) says for each one what we knew then.
@@ -194,7 +194,7 @@ When a page of the site has room for one test of a tool, it shows the first one 
 
 **Where it could mislead:**
 
-- **The agent used the tool in only some runs.** The test keeps all its runs, because they show what a buyer gets. Picking out the runs with the tool would compare easy jobs with hard ones. The count stands beside the result.
+- **The agent used the tool in only some runs.** The test keeps all its runs, because they show what a buyer gets. Picking out the runs with the tool would compare easy jobs with hard ones. [The count](FINDINGS.md#whole-jobs-of-an-agent) stands beside the result, and [the limits](LIMITS.md#the-agent-may-leave-the-tool-unused) say what it means.
 - **The agent never used the tool.** The test stays on the page with the words "installed, never used", and it is no win and no loss. When all tests of a tool are like this, none stands in front.
 - **A test of whole jobs stands before a test of what the tool promises.** It says whether the tool pays off, and not whether the promise is kept. So that answer stands apart.
 

@@ -16,12 +16,14 @@ import (
 )
 
 var casesOfPlan = map[string][]string{
-	"sessions/README.md":                     {"sessions/case.toml"},
-	"sessions/graphify.md":                   {"sessions/graphify-case.toml"},
-	"sessions/reading/README.md":             {"sessions/reading/cases/*.toml"},
-	"sessions/rewrite/README.md":             {"sessions/rewrite-*-case.toml", "sessions/rewrite/cases/*/case.toml"},
-	"sessions/skills/blast-radius/README.md": {"sessions/skills/blast-radius/case.toml"},
-	"sessions/skills/unslop/README.md":       {"sessions/skills/unslop/case.toml"},
+	"sessions/README.md":                                {"sessions/case.toml"},
+	"sessions/graphify.md":                              {"sessions/graphify-case.toml"},
+	"sessions/reading/README.md":                        {"sessions/reading/cases/*.toml"},
+	"sessions/rewrite/README.md":                        {"sessions/rewrite-*-case.toml", "sessions/rewrite/cases/*/case.toml"},
+	"sessions/skills/blast-radius/README.md":            {"sessions/skills/blast-radius/case.toml"},
+	"sessions/skills/code-review-and-quality/README.md": {"sessions/skills/code-review-and-quality/cases/*.toml"},
+	"sessions/skills/security-and-hardening/README.md":  {"sessions/skills/security-and-hardening/case.toml"},
+	"sessions/skills/unslop/README.md":                  {"sessions/skills/unslop/case.toml"},
 }
 
 var listed = regexp.MustCompile(`(?s)<!-- table: (published) -->\n(.*?)\n?<!-- /table -->`)
@@ -129,6 +131,15 @@ func TestEveryRequestIsTheOneThatWasRecorded(t *testing.T) {
 func TestNobodyAnsweredWithoutALookIntoTheFolder(t *testing.T) {
 	const page = "sessions/reading/README.md"
 	all := rawRecordings(t)
+	reviews := all["work-difftastic-repo"].Sessions
+	for _, one := range reviews {
+		if one.ToolCalls == 0 {
+			t.Errorf("a session of the side %s answered without a call of a tool", one.Arm)
+		}
+	}
+	if said := fmt.Sprintf("none of the %d sessions ended without a call of a tool", len(reviews)); !strings.Contains(text(t, page), said) {
+		t.Errorf("%s has to say %q", page, said)
+	}
 	for _, name := range []string{"work-ast-grep-repo", "work-yek-repo"} {
 		called, sessions := 0, 0
 		for _, one := range all[name].Sessions {

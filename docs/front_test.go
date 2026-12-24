@@ -2,6 +2,9 @@ package docs
 
 import (
 	"fmt"
+	"math"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -9,8 +12,69 @@ import (
 	"testing"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/blind"
+	"github.com/versatile-sh/ai-tool-bench/internal/engine"
+	"github.com/versatile-sh/ai-tool-bench/internal/inputs"
+	"github.com/versatile-sh/ai-tool-bench/internal/manifest"
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
+
+// A reader copies this case. It has to run with nothing beside it but the two logs and the script.
+func TestTheCaseOnTheFrontPageRuns(t *testing.T) {
+	page := text(t, "README.md")
+	_, rest, _ := strings.Cut(page, "```toml\n")
+	file, after, found := strings.Cut(rest, "```\n")
+	if !found {
+		t.Fatal("the front page has no case")
+	}
+	folder := filepath.Join(t.TempDir(), "my-filter")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"case.toml": file, "my-filter.sh": "grep -o 'error E[0-9]*'\n",
+		"build.log": "start\nerror E101 in a file\nerror E204 in another\n", "deploy.log": "copy\nerror E777 at the end\n",
+	} {
+		if err := os.WriteFile(filepath.Join(folder, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, err := manifest.Load(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	is, _, err := engine.Run(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(is.Comparisons) != 1 || is.Comparisons[0].State != result.TooFew || !strings.Contains(after, `the answer is "too few to tell"`) {
+		t.Errorf("the page says that two logs are too few to tell, and the case says %+v", is.Comparisons)
+	}
+}
+
+// The image was measured with docker image ls, and the first build of the program in two empty folders, both on 2026-12-24.
+func TestTheFrontPageSaysHowMuchDiskAllTestsTake(t *testing.T) {
+	const image, build, gigabyte = 1_640_000_000, 200_000_000, 1_000_000_000
+	cases, _ := casesAndRecordings(t)
+	lists := []result.Ordered[result.Input]{}
+	for _, c := range cases {
+		if !c.Draft {
+			lists = append(lists, c.Inputs)
+		}
+	}
+	inputs.UseCache(t.TempDir())
+	t.Cleanup(func() { inputs.UseCache("") })
+	once, err := inputs.Needed(1, lists...)
+	if err != nil || len(once.Unmeasured) > 0 {
+		t.Fatal(err, once.Unmeasured)
+	}
+	want := fmt.Sprintf(
+		"Keep %.0f GB of disk free for all tests: the downloads take %.1f GB, [a second copy of each](internal/inputs/twin.go) as much again, and the container image %.1f GB.",
+		math.Ceil(float64(2*once.Together+image+build)/gigabyte), math.Ceil(float64(once.Together)*10/gigabyte)/10, math.Ceil(image*10.0/gigabyte)/10,
+	)
+	if !strings.Contains(text(t, "README.md"), want) {
+		t.Errorf("the front page has to say: %s", want)
+	}
+}
 
 func TestTheFrontPageSaysHowManyRoundsAreLeftOut(t *testing.T) {
 	var index result.Index
@@ -91,13 +155,15 @@ func TestTheAgentReadsForLessThanHalfOfThePrice(t *testing.T) {
 	}
 	_, table, _ := strings.Cut(text(t, "docs/TOKENS-AND-PRICE.md"), "<!-- table: parts -->")
 	table, _, _ = strings.Cut(table, "<!-- /table -->")
-	rows := regexp.MustCompile("(?m)^\\| `([\\w-]+)` \\| [^|]+ \\| \\d+ \\| (\\d+)% \\|").FindAllStringSubmatch(table, -1)
+	rows := regexp.MustCompile("(?m)^\\| `([\\w-]+)` \\| [^|]+ \\| \\d+ \\| (\\d+)% \\((\\d+)%\\) \\|").FindAllStringSubmatch(table, -1)
 	if len(rows) < 5 {
 		t.Fatalf("the table about the parts of a price has %d rows", len(rows))
 	}
 	for _, row := range rows {
-		if share, err := strconv.Atoi(row[2]); err != nil || share >= 50 {
-			t.Errorf("%s: what the agent reads is %s%% of the price", row[1], row[2])
+		for _, pct := range row[2:] {
+			if share, err := strconv.Atoi(pct); err != nil || share >= 50 {
+				t.Errorf("%s: what the agent reads is %s%% of the price", row[1], pct)
+			}
 		}
 	}
 }

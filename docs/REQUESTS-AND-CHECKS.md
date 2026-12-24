@@ -17,16 +17,16 @@ AI models wrote the requests, the checks and the answers from outside that are i
 
 ## The check
 
-7. **Run it when you can.** The behaviour of the code beats any pattern over text. A job that changes code is judged by its check alone. Only a change that the check calls `UNCLEAR` goes to readers, because it builds, passes the tests and still differs from every text that the check knows.
+7. **Run it when you can.** The behaviour of the code beats any pattern over text. But a check can let a wrong change pass: ours missed [10 of 21](EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code "| 1 | 0 of 0 | 10 of 21") that somebody had written to fool them. So write down what a right change does, in `sessions/readings/passed/<job>.md`. Then readers judge every change that passed, and it is right only when both say so. A change that the check refuses stays wrong. Without that text the check decides alone, and only a change that it calls `UNCLEAR` goes to readers.
 8. **The check of a free answer is only a first look.** It looks for the planted fact and for nothing else. It accepts a number in words, code instead of prose, missing articles, another order, typing errors. The page shows its word as "names the planted fact". Whether the answer is right, the readers decide.
 9. **No patterns against false remarks.** We tried them for esbuild: 19 of 45 wrong answers that name the fact still passed, and 7 of 196 right ones were refused. Without them it is 3 of 196. A pattern cannot see that a sentence says the opposite of the source. Readers can.
 
 ## The test of the check
 
-10. **Your own examples prove nothing about your check.** You wrote both with the same words in mind.
+10. **Your own examples only show that the check can pass and can fail.** You wrote both with the same words in mind, so they do not show what it makes of the work of somebody else.
 11. **Somebody who has not seen the check writes at least 12 answers for each job**: right and wrong ones, half of them clipped. A second person labels them again without seeing the first label. Where the two differ, the answer leaves the set. A wrong answer that names the fact all the same gets `names_fact = true`. The file goes to `sessions/held-out/<tool>/<round>/<job>.toml`.
 12. **No limit accepts the check of a free answer.** The set shows where it refuses a right answer, and where it lets one through that lacks the fact. Repair what is plainly wrong and stop there, because the readers decide.
-13. **A job that changes code has no readers, except for unclear changes**, so its check meets at least three right and three wrong changes from outside, and it has to judge every one of them rightly. A second person decides about each change, too.
+13. **The check of a job that changes code meets changes from outside**, at least three right and three wrong ones, and it has to judge every one of them rightly or call it `UNCLEAR`. A mistake that it cannot see stays in the set, under `known`, with the reason. A second person decides about each change, too, without seeing the first label.
 14. **Publish the counts as they are.** Say "N of M test answers were judged wrongly", never "our checks are wrong in 2% of cases".
 
 **Not every job has such a set.** The jobs of ast-grep, yek, difftastic, TOON and Graphify have none, and the set for html-to-markdown belongs to pages that we no longer ask about. For these jobs, [a table](EVALS-AUDIT.md#do-the-patterns-judge-right) counts how often the check and the readers differ about the recorded answers. The jobs that change code for `rtk`, `caveman` and `ponytail` [have none either](EVALS-AUDIT.md "For rtk, caveman and ponytail nobody has tried to fool the tests yet.").
@@ -35,7 +35,7 @@ AI models wrote the requests, the checks and the answers from outside that are i
 
 - `TestEveryFreeAnswerHasATruthForItsReaders` refuses a job with a free answer when no text tells the readers what is true.
 - `TestASetSaysWhatTheChecksMakeOfItsAnswers` runs every set in containers. It fails when the checks judge other answers wrongly than the last round in `set.toml` says.
-- `TestTheCheckDecidesAboutAChangeAsTwoReadersDid` does the same for finished changes. A mistake that has to stay needs its reason in the set, under `known`.
+- `TestTheCheckDecidesAboutAChangeAsTwoReadersDid` does the same for finished changes.
 
 This prints the counts:
 

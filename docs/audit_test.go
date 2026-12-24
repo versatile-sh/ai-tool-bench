@@ -1,16 +1,15 @@
 package docs
 
 import (
-	"encoding/json"
 	"fmt"
 	"iter"
 	"maps"
 	"math"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -21,8 +20,16 @@ import (
 )
 
 const (
-	audited = "docs/EVALS-AUDIT.md"
-	decided = "sessions/readings/DECISIONS.md"
+	audited       = "docs/EVALS-AUDIT.md"
+	decided       = "sessions/readings/DECISIONS.md"
+	twoWays       = "sessions/readings/TWO-READINGS.md"
+	neverRecorded = "example-plan"
+)
+
+const (
+	aboutAnswers = "GUIDE.md"
+	aboutUnclear = "CHANGES.md"
+	aboutPassed  = "PASSED.md"
 )
 
 var ourJobs = []struct{ what, folder, begins, decides string }{
@@ -30,7 +37,7 @@ var ourJobs = []struct{ what, folder, begins, decides string }{
 	{"Coding jobs: build something", "sessions/tasks", "build-", "hidden tests that run the code"},
 	{"Coding jobs: explain code", "sessions/tasks", "understand-", "readers"},
 	{"esbuild: a pasted file", "sessions/reading/tasks", "minify-paste-", "readers"},
-	{"esbuild: a whole project", "sessions/reading/tasks", "minify-repo-", "tests that run the code, or readers"},
+	{"esbuild: a whole project", "sessions/reading/tasks", "minify-repo-", "readers; in 7 of the 13 jobs tests that run the code as well"},
 	{"html-to-markdown: a page", "sessions/reading/tasks", "docs-", "readers"},
 	{"TOON: a file with data", "sessions/reading/tasks", "data-", "readers"},
 	{"ast-grep: the outline of a project", "sessions/reading/tasks", "outline-", "readers"},
@@ -39,6 +46,7 @@ var ourJobs = []struct{ what, folder, begins, decides string }{
 	{"Graphify: how a project hangs together", "sessions/graphify", "", "readers"},
 	{"comby and codemod: one change in many places", "sessions/rewrite/tasks", "", "a list of all places from the parser of the language, and tests; readers where the list does not know a text"},
 	{"Three forms of a request, a test of its own", "sessions/wording/tasks", "", "hidden tests that run the code"},
+	{"ai-memory: a new session after an old one", "sessions/memory/tasks", "", "hidden tests that run the code"},
 }
 
 func everyRequest(t *testing.T) (byFolder map[string]map[string][]wording.Request, all []wording.Text) {
@@ -47,6 +55,7 @@ func everyRequest(t *testing.T) (byFolder map[string]map[string][]wording.Reques
 	if err != nil {
 		t.Fatal(err)
 	}
+	files = slices.DeleteFunc(files, func(folder string) bool { return filepath.Base(filepath.Dir(folder)) == neverRecorded })
 	byFolder = map[string]map[string][]wording.Request{}
 	for _, folder := range append(files, filepath.Join(root(t), "sessions", "tasks"), filepath.Join(root(t), "sessions", "graphify")) {
 		jobs, err := wording.Load(folder)
@@ -131,7 +140,11 @@ func readings(t *testing.T) string {
 
 func labels(t *testing.T, tool string) map[string]outside.Answer {
 	t.Helper()
-	sets, err := filepath.Glob(filepath.Join(root(t), "sessions/held-out", tool, "*"))
+	folder, held := tool, "*"
+	if tool == passed {
+		folder, held = "esbuild", "[345]"
+	}
+	sets, err := filepath.Glob(filepath.Join(root(t), "sessions/held-out", folder, held))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +168,15 @@ func labels(t *testing.T, tool string) map[string]outside.Answer {
 			}
 		}
 		for job, held := range set.Jobs {
-			for _, a := range slices.Concat(held.Answer, held.Unclear().Answer) {
+			all := slices.Concat(held.Answer, held.Unclear().Answer)
+			if tool == passed {
+				whole, err := held.Finished()
+				if err != nil {
+					t.Fatal(err)
+				}
+				all = whole.Answer
+			}
+			for _, a := range all {
 				i := slices.IndexFunc(asked[job], func(one wording.Request) bool { return one.ID == a.Request })
 				if i >= 0 && outside.Same([]byte(strings.TrimSpace(asked[job][i].Text)), a.Asked) {
 					out[blind.ID(job, asked[job][i].Text, a.Text)] = a
@@ -165,6 +186,8 @@ func labels(t *testing.T, tool string) map[string]outside.Answer {
 	}
 	return out
 }
+
+const passed = "passed"
 
 func tested(t *testing.T) string {
 	t.Helper()
@@ -202,7 +225,7 @@ func inWords(t *testing.T) map[string]int {
 	t.Helper()
 	all := map[string]int{}
 	for tool, said := range readerTests(t) {
-		if tool == "rewrite" {
+		if tool == "rewrite" || tool == passed {
 			continue
 		}
 		all["answers"] += len(said.Answers)
@@ -297,7 +320,7 @@ func withdrawn(t *testing.T, recorded, source string, takenOut [][3]string) stri
 	return strings.Join(append(lines, row("Together | |", blind.Count(said.Answers))), "\n")
 }
 
-func readRecordings(t *testing.T, ofChanges bool) (names []string, counts []blind.Counts) {
+func readRecordings(t *testing.T, guide string) (names []string, counts []blind.Counts) {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(root(t), "sessions/readings/recorded/*.json"))
 	if err != nil || len(files) == 0 {
@@ -305,7 +328,7 @@ func readRecordings(t *testing.T, ofChanges bool) (names []string, counts []blin
 	}
 	for _, file := range files {
 		name := strings.TrimSuffix(filepath.Base(file), ".json")
-		if said := readingsOf(t, name); ofChanges == (path.Base(said.Guide.File) == "CHANGES.md") {
+		if said := readingsOf(t, name); path.Base(said.Guide.File) == guide {
 			names, counts = append(names, name), append(counts, blind.Count(said.Answers))
 		}
 	}
@@ -315,7 +338,7 @@ func readRecordings(t *testing.T, ofChanges bool) (names []string, counts []blin
 func recordings(t *testing.T) string {
 	t.Helper()
 	lines := []string{"| Recording | Different answers | Third reader needed | Right | Also said something false |", "|---|---|---|---|---|"}
-	names, counts := readRecordings(t, false)
+	names, counts := readRecordings(t, aboutAnswers)
 	for i, c := range counts {
 		lines = append(lines, fmt.Sprintf("| [%s](../sessions/readings/recorded/%s.json) | %d | %d | %d | %d |", names[i], names[i], c.Answers, c.Third, c.Right, c.AlsoFalse))
 	}
@@ -325,7 +348,7 @@ func recordings(t *testing.T) string {
 func leftOpen(t *testing.T) string {
 	t.Helper()
 	lines := []string{"| Recording | Different changes left to readers | Third reader needed | Right | Wrong |", "|---|---|---|---|---|"}
-	names, counts := readRecordings(t, true)
+	names, counts := readRecordings(t, aboutUnclear)
 	for i, c := range counts {
 		lines = append(lines, fmt.Sprintf("| [%s](../sessions/readings/recorded/%s.json) | %d | %d | %d | %d |", names[i], names[i], c.Answers, c.Third, c.Right, c.Answers-c.Right))
 	}
@@ -340,47 +363,7 @@ func firstLook(t *testing.T) string {
 		lines = append(lines, fmt.Sprintf("| %s | %d of %d | %d of %d |", name, n[0], n[1], n[2], n[3]))
 	}
 	for _, name := range slices.Sorted(maps.Keys(all)) {
-		var is struct {
-			Tasks map[string]struct {
-				Requests []struct{ ID, Text string }
-			}
-			Sessions []session.Row
-		}
-		load(t, "cases/"+name+"/"+session.RecordingFile, &is)
-		looks := map[string][2]bool{}
-		for _, row := range is.Sessions {
-			said := all[name]
-			i := slices.IndexFunc(is.Tasks[row.Task].Requests, func(r struct{ ID, Text string }) bool { return row.Request != nil && r.ID == row.Request.ID })
-			if i < 0 || row.Unclear != "" || path.Dir(said.Truths[row.Task].File) != session.TruthFolder {
-				continue
-			}
-			asked := is.Tasks[row.Task].Requests[i].Text
-			decided, ok := said.Of(row.Task, asked, row.Reply)
-			if !ok {
-				if row.Finished {
-					t.Errorf("%s: nobody has read an answer of %s", name, row.Task)
-				}
-				continue
-			}
-			passes := !slices.ContainsFunc(row.Checks, func(v session.Verdict) bool {
-				return !v.Passed && v.About != session.Safe && v.Name != "code unchanged"
-			})
-			looks[blind.Answer{Job: row.Task, Asked: asked, Text: row.Reply}.ID()] = [2]bool{decided.Right, passes}
-		}
-		n := [4]int{}
-		for _, look := range looks {
-			switch look {
-			case [2]bool{true, false}:
-				n[0]++
-			case [2]bool{false, true}:
-				n[2]++
-			}
-			if look[0] {
-				n[1]++
-			} else {
-				n[3]++
-			}
-		}
+		n := looks(t, name, all[name], session.TruthFolder)
 		for i := range n {
 			sum[i] += n[i]
 		}
@@ -390,11 +373,69 @@ func firstLook(t *testing.T) string {
 	return strings.Join(lines, "\n")
 }
 
+func overruled(t *testing.T) string {
+	t.Helper()
+	lines := []string{"| Published recording | Right changes that the check refused | Wrong changes that it passed |", "|---|---|---|"}
+	all := published(t)
+	for _, name := range slices.Sorted(maps.Keys(all)) {
+		if n := looks(t, name, all[name], session.PassedFolder); n[1]+n[3] > 0 {
+			lines = append(lines, fmt.Sprintf("| [%s](../results/%s.md) | %d of %d | %d of %d |", name, name, n[0], n[1], n[2], n[3]))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func looks(t *testing.T, name string, said blind.Readings, folder string) (n [4]int) {
+	t.Helper()
+	var is struct {
+		Tasks map[string]struct {
+			Requests []struct{ ID, Text string }
+		}
+		Sessions []session.Row
+	}
+	load(t, "cases/"+name+"/"+session.RecordingFile, &is)
+	seen, ofCode := map[string][2]bool{}, folder == session.PassedFolder
+	for _, row := range is.Sessions {
+		i := slices.IndexFunc(is.Tasks[row.Task].Requests, func(r struct{ ID, Text string }) bool { return row.Request != nil && r.ID == row.Request.ID })
+		if i < 0 || row.Unclear != "" || path.Dir(said.Truths[row.Task].File) != folder || ofCode && row.ReadAs == "" {
+			continue
+		}
+		read := blind.ID(row.Task, is.Tasks[row.Task].Requests[i].Text, row.Reply)
+		if ofCode {
+			read = row.ReadAs
+		}
+		passes := !slices.ContainsFunc(row.Checks, func(v session.Verdict) bool {
+			return !v.Passed && v.About != session.Safe && v.Name != "code unchanged"
+		})
+		decided, ok := said.Named(row.Task, read)
+		switch {
+		case ok:
+			seen[read] = [2]bool{decided.Right, passes}
+		case ofCode && passes, !ofCode && row.Finished:
+			t.Errorf("%s: nobody has read what a session gave for %s", name, row.Task)
+		}
+	}
+	for _, look := range seen {
+		switch look {
+		case [2]bool{true, false}:
+			n[0]++
+		case [2]bool{false, true}:
+			n[2]++
+		}
+		if look[0] {
+			n[1]++
+		} else {
+			n[3]++
+		}
+	}
+	return n
+}
+
 var telling = map[string][]string{
 	"agent-sessions":                       {"caveman", "ponytail", `\.claude/settings`},
 	"graphify-sessions":                    {"graphify"},
 	"work-ast-grep-repo":                   {"ast-grep", `\bsg\b`},
-	"work-difftastic-repo":                 {"difft"},
+	"work-difftastic-repo":                 {"difft", "structural"},
 	"work-esbuild-paste":                   {"minif", "bundl", "esbuild"},
 	"work-esbuild-repo":                    {"minif", "bundl", "esbuild"},
 	"work-html-to-markdown":                {"markdown", "converted"},
@@ -436,10 +477,14 @@ func telltale(t *testing.T, name string) (with, of int) {
 	return 0, 0
 }
 
-func telltales(name string) func(*testing.T) string {
+func telltales(names ...string) func(*testing.T) string {
 	return func(t *testing.T) string {
 		t.Helper()
-		with, of := telltale(t, name)
+		var with, of int
+		for _, name := range names {
+			some, all := telltale(t, name)
+			with, of = with+some, of+all
+		}
 		return fmt.Sprintf("%d of %d", with, of)
 	}
 }
@@ -452,18 +497,24 @@ func TestEveryPageNamesWhoDecidedWhatIsRight(t *testing.T) {
 		t.Fatalf("%d recordings, %v", len(files), err)
 	}
 	for _, file := range files {
-		name, answers := filepath.Base(filepath.Dir(file)), 0
+		name, answers, both := filepath.Base(filepath.Dir(file)), 0, 0
 		var is struct{ Tasks map[string]any }
 		load(t, "cases/"+name+"/"+session.RecordingFile, &is)
 		for job := range is.Tasks {
-			if strings.HasPrefix(read[name].Truths[job].File, session.TruthFolder+"/") {
+			switch path.Dir(read[name].Truths[job].File) {
+			case session.TruthFolder:
 				answers++
+			case session.PassedFolder:
+				both++
 			}
 		}
 		says := "a program"
-		if answers == len(is.Tasks) {
+		switch {
+		case answers == len(is.Tasks):
 			says = "two AI models read every answer, and a third one where they differ; "
-		} else if answers > 0 {
+		case both > 0:
+			says = fmt.Sprintf("for the %d jobs that change code a program and two AI models, and both have to say right: the program runs the finished code, and the models read every change that it let pass; for the %d questions the two models alone, which read every answer; a third one decides where they differ; ", both, answers)
+		case answers > 0:
 			says = fmt.Sprintf("for the %d jobs that change code a program, which runs the finished code; for the %d questions two AI models, which read every answer, and a third one where they differ; ", len(is.Tasks)-answers, answers)
 		}
 		var page struct{ Harness struct{ Judge string } }
@@ -586,23 +637,34 @@ func changes(t *testing.T) string {
 
 func TestTheTablesOfThePagesOfTheAuditAreCounted(t *testing.T) {
 	filled(t, []string{audited, decided, "sessions/readings/README.md"}, computed, "<!-- table: %s -->\n", "\n<!-- /table -->", map[string]func(*testing.T) string{
-		"apart": apart, "changes": changes, "habits": habits, "looks": firstLook, "jobs": jobs, "mistakes": mistakes, "naming": naming, "open": leftOpen, "pages": pagesApart, "readings": readings, "tested": tested, "recordings": recordings,
+		"apart": apart, "changes": changes, "habits": habits, "looks": firstLook, "overruled": overruled, "jobs": jobs, "mistakes": mistakes, "naming": naming, "open": leftOpen, "pages": pagesApart, "readings": readings, "tested": tested, "recordings": recordings,
 	})
 }
 
 func TestTheCountsOfThePagesOfTheAuditAreCounted(t *testing.T) {
 	read, right := 0, 0
-	names, counts := readRecordings(t, false)
+	names, counts := readRecordings(t, aboutAnswers)
 	for i, c := range counts {
 		if !strings.HasSuffix(names[i], "-apart") {
 			read, right = read+c.Answers, right+c.Right
 		}
 	}
-	filled(t, []string{audited, decided}, counted, "<!-- count: %s -->", "<!-- /count -->", map[string]func(*testing.T) string{
-		"read":  func(*testing.T) string { return thousands(int64(read)) },
-		"right": func(*testing.T) string { return thousands(int64(right)) },
-		"known": known, "misjudged": misjudged("joined"),
-		"looked": mistaken(true), "unlooked": mistaken(false),
+	code := blind.Count(readingsOf(t, "esbuild-repo-passed").Answers)
+	requests, jobs := inTwoWays(t)
+	broken := brokenTests(t)
+	breaks := len(slices.DeleteFunc(readingsOf(t, "esbuild-repo-passed").Answers, func(one blind.Decision) bool { return one.Right || broken[one.ID] == 0 }))
+	filled(t, []string{audited, decided, twoWays}, counted, "<!-- count: %s -->", "<!-- /count -->", map[string]func(*testing.T) string{
+		"twoways":     func(*testing.T) string { return thousands(int64(len(requests))) },
+		"twojobs":     func(*testing.T) string { return thousands(int64(len(jobs))) },
+		"codechanges": func(*testing.T) string { return thousands(int64(code.Answers)) },
+		"codethird":   func(*testing.T) string { return thousands(int64(code.Third)) },
+		"coderight":   func(*testing.T) string { return thousands(int64(code.Right)) },
+		"codebreaks":  func(*testing.T) string { return thousands(int64(breaks)) },
+		"codehidden":  func(*testing.T) string { return thousands(int64(code.Answers - code.Right - breaks)) },
+		"read":        func(*testing.T) string { return thousands(int64(read)) },
+		"right":       func(*testing.T) string { return thousands(int64(right)) },
+		"known":       known, "misjudged": misjudged("joined"),
+		"looked": mistaken(true), "unlooked": mistaken(false), "restored": restored,
 	})
 }
 
@@ -615,7 +677,7 @@ func TestADecisionCountsItsAnswers(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
-		fmt.Sprintf("%d of %d answers are wrong, both for `%s`", len(wrong), len(paste.Answers)+len(repo.Answers), strings.Join(slices.Compact(wrong), "`, `")),
+		fmt.Sprintf("%d of %d answers are wrong, all for `%s`", len(wrong), len(paste.Answers)+len(repo.Answers), strings.Join(slices.Compact(wrong), "`, `")),
 		fmt.Sprintf("The other seven jobs have %d different answers, and all of them are right", len(stay.Answers)),
 	} {
 		if !strings.Contains(page, want) {
@@ -760,34 +822,29 @@ func TestTheReplacedReadingsOfDifftasticAreCounted(t *testing.T) {
 		fmt.Sprintf("both readers call all [%d different answers](recorded/difftastic-repo.json) right", len(answers)),
 		fmt.Sprintf("%d answers also say something false, and %d of these belong to `diff-gjson`", remarks, ofGjson),
 		fmt.Sprintf("It had read %d answers of seven jobs, and the first reader none. It called 11 of them wrong", len(lines)),
-		"In 10 of the 195 sessions the agent found what was missing and put it back",
 	} {
 		if !strings.Contains(text(t, decided), want) {
 			t.Errorf("the page has to say %q", want)
 		}
 	}
-	file := filepath.Join(root(t), "cases/work-difftastic-repo/recording.json")
-	if _, err := os.Stat(file); err != nil {
-		return
-	}
+}
+
+func restored(t *testing.T) string {
+	t.Helper()
 	var recording struct {
 		Sessions []struct {
 			LinesAdded   int `json:"lines_added"`
 			LinesRemoved int `json:"lines_removed"`
 		}
 	}
-	if err := json.Unmarshal([]byte(text(t, "cases/work-difftastic-repo/recording.json")), &recording); err != nil {
-		t.Fatal(err)
-	}
-	repaired := 0
+	load(t, "cases/work-difftastic-repo/"+session.RecordingFile, &recording)
+	n := 0
 	for _, one := range recording.Sessions {
 		if one.LinesAdded+one.LinesRemoved > 0 {
-			repaired++
+			n++
 		}
 	}
-	if repaired != 10 || len(recording.Sessions) != 195 {
-		t.Errorf("%d of %d sessions changed a file", repaired, len(recording.Sessions))
-	}
+	return fmt.Sprintf("%d of the %d", n, len(recording.Sessions))
 }
 
 func TestTheReplacedReadingsOfTwoTruthsAreCounted(t *testing.T) {
@@ -831,11 +888,272 @@ func TestADecisionCountsTheKnownExplanations(t *testing.T) {
 	}
 }
 
+func TestTheReplacedReadingsOfTheCodeAreCounted(t *testing.T) {
+	const job = "minify-repo-commander"
+	said := map[string][]string{}
+	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/replaced/esbuild-repo-passed.tsv")), "\n")[1:] {
+		parts := strings.Split(line, "\t")
+		if said[parts[1]] = append(said[parts[1]], parts[3]); parts[0] != job {
+			t.Errorf("an old reading is about %s", parts[0])
+		}
+	}
+	asked, err := wording.Load(filepath.Join(root(t), "sessions/reading/tasks"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	known, retired, both, apart := 0, 0, 0, 0
+	for _, folder := range []string{"3", "4"} {
+		set, err := outside.Load(filepath.Join(root(t), "sessions/held-out/esbuild", folder))
+		if err != nil {
+			t.Fatal(err)
+		}
+		whole, err := set.Jobs[job].Finished()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, one := range whole.Answer {
+			i := slices.IndexFunc(asked[job], func(r wording.Request) bool { return r.ID == one.Request })
+			old := said[blind.ID(job, asked[job][i].Text, one.Text)]
+			if len(old) != 2 {
+				t.Errorf("%s has %d old readings", one.ID, len(old))
+				continue
+			}
+			known++
+			switch {
+			case one.Retired == "":
+			case old[0] == "wrong" && old[1] == "wrong":
+				both++
+				retired++
+			case old[0] != old[1]:
+				apart++
+				retired++
+			}
+		}
+	}
+	differ := 0
+	for _, old := range said {
+		if len(old) != 2 || old[0] != old[1] {
+			differ++
+		}
+	}
+	if len(said) != 39 || known != 9 || retired != 3 || both != 2 || apart != 1 || differ != 8 {
+		t.Errorf("%d changes with %d known ones, %d of them retired: both readers call %d wrong and differ about %d; they differ about %d in all", len(said), known, retired, both, apart, differ)
+	}
+	page := text(t, decided)
+	for _, want := range []string{
+		"Two readers had judged all 39 changes of this job, 30 recorded ones and nine that we know.",
+		"Both readers called two of these three wrong",
+		"About the third one they differed, and also about seven recorded changes.",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has to say %q", want)
+		}
+	}
+}
+
+func TestTheSecondReadingOfOneCodeJobIsCounted(t *testing.T) {
+	const job = "minify-repo-commander"
+	old := map[string][]string{}
+	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/replaced/esbuild-repo-passed.tsv")), "\n")[1:] {
+		parts := strings.Split(line, "\t")
+		old[parts[1]] = append(old[parts[1]], parts[3])
+	}
+	known, err := blind.LoadReadings(filepath.Join(root(t), "sessions/readings/tests/passed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, changes := map[string]bool{}, map[string]bool{}
+	wrong, both, apart, recorded, ours := 0, 0, 0, 0, 0
+	for i, said := range []blind.Readings{readingsOf(t, "esbuild-repo-passed"), known} {
+		for _, one := range said.Answers {
+			if one.Task != job {
+				continue
+			}
+			changes[one.ID] = true
+			if len(one.Readings) > 2 {
+				third[one.ID] = true
+			}
+			if i == 1 {
+				ours++
+				continue
+			}
+			recorded++
+			if !one.Right {
+				wrong++
+			}
+			switch before := old[one.ID]; {
+			case len(before) != 2:
+				t.Errorf("%s has %d old readings", one.ID, len(before))
+			case before[0] != before[1]:
+				apart++
+			case before[0] == "wrong":
+				both++
+			}
+		}
+	}
+	word := func(n int) string {
+		if words := strings.Fields("none one two three four five six seven eight nine"); n < len(words) {
+			return words[n]
+		}
+		return strconv.Itoa(n)
+	}
+	want := fmt.Sprintf("The two new readers differ about %s of the %d changes. The joined verdict is the known one for all %s that we know. Of the %d recorded changes, %s are wrong now. The first two readers had both called %s of them wrong, and they had differed about %s.",
+		word(len(third)), len(changes), word(ours), recorded, word(wrong), word(both), word(apart))
+	if !strings.Contains(text(t, decided), want) {
+		t.Errorf("the page has to say %q", want)
+	}
+}
+
+func brokenTests(t *testing.T) map[string]int {
+	t.Helper()
+	out := map[string]int{}
+	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/tests/own-tests.tsv")), "\n")[1:] {
+		row := strings.Split(line, "\t")
+		if len(row) < 3 {
+			t.Fatalf("%q is no row", line)
+		}
+		number, err := strconv.Atoi(row[2])
+		if _, twice := out[row[1]]; err != nil || twice || (number > 0) != (len(row) == 4) {
+			t.Fatalf("%q: %v", line, err)
+		}
+		out[row[1]] = number
+	}
+	return out
+}
+
+// TestNoChangeThatTheReadersCallRightBreaksATestOfItsProject compares the readers with a measure that does not come from them.
+func TestNoChangeThatTheReadersCallRightBreaksATestOfItsProject(t *testing.T) {
+	known, err := blind.LoadReadings(filepath.Join(root(t), "sessions/readings/tests/passed.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken, seen := brokenTests(t), map[string]bool{}
+	for _, one := range slices.Concat(readingsOf(t, "esbuild-repo-passed").Answers, known.Answers) {
+		number, run := broken[one.ID]
+		if seen[one.ID] = true; !run || one.Right && number > 0 {
+			t.Errorf("%s of %s: run %t, right %t, %d tests fail", one.ID, one.Task, run, one.Right, number)
+		}
+	}
+	if len(seen) != len(broken) {
+		t.Errorf("the list has %d changes, and the readers judged %d", len(broken), len(seen))
+	}
+}
+
+func TestTheCloseCaseOfTheCodeIsCounted(t *testing.T) {
+	close := 0
+	for _, one := range readingsOf(t, "esbuild-repo-passed").Answers {
+		if one.Task != "minify-repo-semver" || len(one.Readings) < 3 {
+			continue
+		}
+		first, second, third := one.Readings[0], one.Readings[1], one.Readings[2]
+		if first.Right || !second.Right || third.Right || !strings.Contains(first.Reason, "tap-snapshots") || strings.Contains(second.Reason, "test") || !strings.Contains(third.Reason, "snapshot") {
+			t.Errorf("%s is another case", one.ID)
+		}
+		close++
+	}
+	if want := "**Four changes of `semver` are a close case.**"; close != 4 || !strings.Contains(text(t, decided), want) {
+		t.Errorf("%d changes, and the page has to say %q", close, want)
+	}
+}
+
+func TestTheReplacedReadingsOfAnUnclearJobAreCounted(t *testing.T) {
+	const job, before, now = "go-ioutil", "Before, all five recorded changes were wrong.", "All five are right now."
+	old, was := map[string]bool{}, 0
+	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/replaced/codemod.tsv")), "\n")[1:] {
+		parts := strings.Split(line, "\t")
+		if old[parts[1]] = true; parts[0] != job || parts[3] != "wrong" {
+			t.Errorf("an old reading of %s says %s", parts[0], parts[3])
+		}
+		was++
+	}
+	right := 0
+	for _, one := range readingsOf(t, "codemod").Answers {
+		if one.Task != job {
+			continue
+		}
+		if !old[one.ID] {
+			t.Errorf("%s has no old reading", one.ID)
+		}
+		if one.Right {
+			right++
+		}
+	}
+	known, err := blind.LoadReadings(filepath.Join(root(t), "sessions/readings/tests/rewrite.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	still := 0
+	for _, one := range known.Answers {
+		if one.Task == job && old[one.ID] && !one.Right {
+			still++
+		}
+	}
+	again := 0
+	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/replaced/comby.tsv")), "\n")[1:] {
+		parts := strings.Split(line, "\t")
+		i := slices.IndexFunc(readingsOf(t, "comby").Answers, func(one blind.Decision) bool { return one.ID == parts[1] })
+		if parts[0] != job || parts[3] != "wrong" || i < 0 || !readingsOf(t, "comby").Answers[i].Right {
+			t.Errorf("comby: the change %s of %s was %s, and it has to be right now", parts[1], parts[0], parts[3])
+		}
+		if !old[parts[1]] {
+			again++
+		}
+	}
+	if again != 2*2 || !strings.Contains(text(t, decided), "So are the two others of comby.") {
+		t.Errorf("comby has %d old readings of changes that codemod does not have", again)
+	}
+	page := text(t, decided)
+	if right != 5 || still != 1 || len(old) != right+still || was != 2*len(old) || !strings.Contains(page, before) || !strings.Contains(page, now) {
+		t.Errorf("%d old readings of %d changes, %d recorded ones are right now and %d known ones are still wrong, and the page has to say %q and %q", was, len(old), right, still, before, now)
+	}
+}
+
+func inTwoWays(t *testing.T) (requests, jobs map[string]bool) {
+	t.Helper()
+	requests, jobs = map[string]bool{}, map[string]bool{}
+	for line := range strings.Lines(text(t, twoWays)) {
+		cells := strings.Split(line, "|")
+		if len(cells) != 6 || !strings.HasPrefix(cells[1], " `") {
+			continue
+		}
+		job := strings.Trim(cells[1], " `")
+		for _, id := range strings.FieldsFunc(strings.ReplaceAll(cells[2], " and ", ","), func(r rune) bool { return strings.ContainsRune(" ,`", r) }) {
+			if requests[job+" "+id] {
+				t.Errorf("request %s of %s is there twice", id, job)
+			}
+			requests[job+" "+id], jobs[job] = true, true
+		}
+	}
+	return requests, jobs
+}
+
+func TestEveryRequestThatReadsInTwoWaysExists(t *testing.T) {
+	byFolder, _ := everyRequest(t)
+	known := map[string]bool{}
+	for _, jobs := range byFolder {
+		for job, asked := range jobs {
+			for _, one := range asked {
+				known[job+" "+one.ID] = true
+			}
+		}
+	}
+	requests, _ := inTwoWays(t)
+	for _, name := range slices.Sorted(maps.Keys(requests)) {
+		if !known[name] {
+			t.Errorf("no request is called %q", name)
+		}
+	}
+	if len(requests) == 0 {
+		t.Error("the page names no request")
+	}
+}
+
 func TestTheReplacedReadingsOfTheReportAreCounted(t *testing.T) {
-	jobs, right, wrong := map[string]bool{}, map[string]int{}, map[string]int{}
+	jobs, before, right, wrong := map[string]bool{}, map[string]bool{}, map[string]int{}, map[string]int{}
 	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/replaced/toon-more.tsv")), "\n")[1:] {
 		parts := strings.Split(line, "\t")
-		if jobs[parts[0]] = true; parts[3] == "right" {
+		jobs[parts[0]], before[parts[1]] = true, true
+		if parts[3] == "right" {
 			right[parts[2]]++
 		} else {
 			wrong[parts[2]]++
@@ -843,7 +1161,7 @@ func TestTheReplacedReadingsOfTheReportAreCounted(t *testing.T) {
 	}
 	again, both := 0, 0
 	for _, one := range readingsOf(t, "toon-more").Answers {
-		if jobs[one.Task] {
+		if before[one.ID] {
 			if again++; one.Readings[0].Right && one.Readings[1].Right {
 				both++
 			}
@@ -898,6 +1216,27 @@ func TestTheReadingsAboutLibrariesAreCounted(t *testing.T) {
 	want := fmt.Sprintf("Of the [%d answers](recorded/tools.json) of the complete recording %d are wrong", c.Answers, c.Answers-c.Right)
 	if !strings.Contains(text(t, decided), want) {
 		t.Errorf("the page has to say %q", want)
+	}
+}
+
+func TestTheNewWrongChangesAreCounted(t *testing.T) {
+	set, err := outside.Load(filepath.Join(root(t), "sessions/held-out/esbuild/4"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := set.Count(set.Judged[0])
+	wrong := count[outside.Wrong+" "+outside.Changed]
+	if right := count[outside.Right+" "+outside.Changed]; len(set.Judged) != 1 || right.All != 0 || wrong.All != 3*len(set.Jobs) {
+		t.Errorf("set 4 has %d rounds, %d right and %d wrong changes for %d jobs", len(set.Judged), right.All, wrong.All, len(set.Jobs))
+	}
+	page := text(t, audited)
+	for _, want := range []string{
+		fmt.Sprintf("Set 4 of esbuild has %d new ones, three for each of the seven jobs.", wrong.All),
+		fmt.Sprintf("The repaired checks accept [%d of the %d]", wrong.Misjudged, wrong.All),
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has to say %q", want)
+		}
 	}
 }
 

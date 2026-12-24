@@ -41,7 +41,7 @@ func TestALossInOneProjectCanStillBeHeld(t *testing.T) {
 func TestWhatThePageSaysOfEveryRecordingHoldsForEachOne(t *testing.T) {
 	page, all := text(t, "docs/LIMITS.md"), everyRecording(t)
 	for says, holds := range map[string]func(recorded) bool{
-		"are only [a first part](#some-recordings-are-only-a-first-part), half of what we planned or less.": func(r recorded) bool {
+		"after a first part, which has half of the planned rounds or less, and when it is complete.": func(r recorded) bool {
 			var have, whole int
 			_, err := fmt.Sscanf(r.part, "first part, %d of %d pairs", &have, &whole)
 			return strings.HasPrefix(r.part, "all") || err == nil && 2*have <= whole
@@ -58,6 +58,37 @@ func TestWhatThePageSaysOfEveryRecordingHoldsForEachOne(t *testing.T) {
 				t.Errorf("%s: the page says %q, and that is not true here: %+v", one.name, says, one)
 			}
 		}
+	}
+}
+
+// The history has a row for each recording whose first part was published before the whole. The page counts what became of the proofs.
+func TestThePageCountsTheProofsThatDidNotLast(t *testing.T) {
+	proven := map[string]bool{}
+	for _, q := range mainQuestions(t) {
+		proven[q.recording] = proven[q.recording] || q.Metrics["cost in dollars"].Says != ""
+	}
+	row := regexp.MustCompile(`the page shows \[the complete recording\]\(\.\./results/([a-z-]+)\.md\)`)
+	complete, stayed, gone := 0, 0, 0
+	for line := range strings.Lines(text(t, "docs/CHANGES.md")) {
+		one := row.FindStringSubmatch(line)
+		if one == nil {
+			continue
+		}
+		complete++
+		stays, went := strings.Contains(line, "was proven before, and it is proven now"), strings.Contains(line, "the complete recording does not prove it")
+		if stays {
+			stayed++
+		}
+		if went {
+			gone++
+		}
+		if (stays || went) && stays != proven[one[1]] {
+			t.Errorf("the history says that the proof of %s stayed: %t, and its page says that the change is proven: %t", one[1], stays, proven[one[1]])
+		}
+	}
+	const says = "ten recordings were published as a first part and are complete now ([the history](CHANGES.md#after-the-first-results) has a row for each). Four of these first parts had proven a change of the price, and one of the four proofs is gone"
+	if is := fmt.Sprint(complete, stayed+gone, gone); is != "10 4 1" || !strings.Contains(text(t, "docs/LIMITS.md"), says) {
+		t.Errorf("the history has %s rows, proofs of a first part and proofs that are gone, and the page has to say %q", is, says)
 	}
 }
 

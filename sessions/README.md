@@ -1,6 +1,6 @@
 # Real agent sessions
 
-**When an agent does a whole job, what does a tool change in tokens, time and quality?** This folder has the jobs and the plans for that question. This page explains the recorder, and the plan for `rtk`, `caveman` and `ponytail`. It is for somebody who wants to record, or to write a job.
+**When an agent does a whole job, what does a tool change in tokens, time and quality?** This folder has the jobs and the plans for that question. This page explains the recorder, and the plan for `rtk`, `caveman` and `ponytail`. To write a job of your own, begin with [a small example](../docs/ADD-A-JOB.md) and come back here when you want to record.
 
 **Why the method is as it is** stands in the documents: [from a request to a verdict](../docs/FROM-REQUEST-TO-VERDICT.md) · [right answers](../docs/RIGHT-ANSWERS.md) · [statistics](../docs/STATISTICS.md) · [time](../docs/TIME.md) · [tokens and price](../docs/TOKENS-AND-PRICE.md) · [what the results do not say](../docs/LIMITS.md).
 
@@ -57,7 +57,7 @@ Sixteen small repositories. Nine have all three jobs, and seven have the first t
 - **Added on 2026-12-24**, seven libraries with two jobs each: [goldmark](https://github.com/yuin/goldmark) (MIT, Markdown), [semver](https://github.com/Masterminds/semver) (MIT, version numbers) and [cron](https://github.com/robfig/cron) (MIT, jobs at a fixed time) in Go; [suncalc](https://github.com/mourner/suncalc) (BSD 2-Clause, times of the sun), [source-map-js](https://github.com/7rulnik/source-map-js) (BSD 3-Clause, source maps), [humanize-duration](https://github.com/EvanHahn/HumanizeDuration.js) (Unlicense, spans of time in words) and [nodemailer](https://github.com/nodemailer/nodemailer) (MIT-0, e-mail) in JavaScript.
 - **Left out**: ttlcache and gomarkdown need other modules, and go-cache has had no change since 2019.
 - **Fixes**: a recent repair of behaviour that touches the source and has a test. The agent starts from the commit before it. **Questions and features** were written by us.
-- **The shell**: rtk only works on the output of commands. Until 2026-12-24 every job that changes code named the command for the project's own tests. People rarely ask like that, so most requests of today leave it to the agent. For every session we record which part of all tool output came from the shell, and which part a hook had changed.
+- **The shell**: rtk only works on the output of commands. Until 2026-12-24 every job that changes code named the command for the project's own tests. The requests of today leave it to the agent. For every session we record which part of all tool output came from the shell, and which part a hook had changed.
 
 **The limit of this list.** The jobs in one library resemble each other, so they count as one piece of evidence. That gives sixteen pieces, and more runs do not add another one.
 
@@ -97,7 +97,7 @@ Added on 2026-12-24. Two recorders with different plans can run at the same time
 
 How an answer becomes "right", who decides it, and how often our checks were wrong stands in [Right answers](../docs/RIGHT-ANSWERS.md). This part is for somebody who writes or reads a check.
 
-After the session, a new container without network runs checks that the agent never saw. They call the finished code, run the tests of the project, or look for a fact in the answer. For an answer in words the check is only a first look, and readers decide whether it is right.
+After the session, a new container without network runs checks that the agent never saw. They call the finished code, run the tests of the project, or look for a fact in the answer. For an answer in words the check is only a first look, and readers decide whether it is right. For the seven jobs of esbuild that change code, both have to agree: a change is right when the check lets it pass and [the readers call it right](readings/README.md).
 
 Every check has one of three subjects, and they are reported apart:
 
@@ -146,7 +146,7 @@ wrong = ["A wrong method gives 405."]
 - Patterns ignore upper and lower case. A dot does not cross a line; write `\s+` between words, because an answer can break a line there. The agent sees numbers in front of the lines of a file, so a pattern for `read` should fit inside one line.
 - A place that begins with `task:` is a file of the job, for a job without a library.
 - `facts.sha256`, the counts, the missing facts and the mistakes stand in each row of `recording.json`. `measures.json` has `facts_read_pct`, `facts_answer_pct` and `answer_mistakes`. A missing value means "does not apply".
-- **What the agent never asked for is missing too.** The first part cannot tell a fact that a tool cut away from one that the agent did not look for.
+- **What the agent never asked for is missing too.** The first of the two counts cannot tell a fact that a tool cut away from one that the agent did not look for.
 - **It can be written after the recording.** Both parts come from the saved stream and the saved answer, so `facts.toml` is no part of the settings of a job. The hash shows which list was used. The lists should still be written before anybody reads a result.
 
 ## Nothing of the machine gets in
@@ -166,9 +166,9 @@ The test found one real leak: Docker hands the proxy of its own settings file to
 
 ## Signing in
 
-The default is a **Claude licence**. Its owner creates a token with `claude setup-token` and puts it in the variable `CLAUDE_CODE_OAUTH_TOKEN` ([documentation](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token)).
+The default is a **Claude licence**. Its owner creates a token with `claude setup-token` and puts it in the variable `CLAUDE_CODE_OAUTH_TOKEN` ([documentation](https://code.claude.com/docs/en/authentication#generate-a-long-lived-token "read 2026-12-24")).
 
-People without a licence can use an API key with `--api-key`. Claude Code [prefers a key over a licence](https://code.claude.com/docs/en/authentication#authentication-precedence) when it finds both, which would charge the key by accident. So the recorder hands over one variable only, never `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` without that flag, and refuses to start when both ways are asked for.
+People without a licence can use an API key with `--api-key`. Claude Code [prefers a key over a licence](https://code.claude.com/docs/en/authentication#authentication-precedence "read 2026-12-24") when it finds both, which would charge the key by accident. So the recorder hands over one variable only, never `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` without that flag, and refuses to start when both ways are asked for.
 
 The value travels by the name of its variable and is never part of a command. Every file is searched for it before it is written, also in encoded forms and cut into pieces. A session that shows it is not saved. With an API key, the commands of the agent could read the key, because Claude Code hands it on to them; use a key with a low limit.
 
@@ -188,9 +188,17 @@ go run ./cmd/sessions sizes --model claude-opus-5-6      # Claude Opus 5.6
 
 The sizes `first` and `second` are parts of `normal`: the same folder goes on, so the whole recording has 864 sessions and not 1,740. `second` is only a stop on the way, for the time in which the other wordings were written. Nobody compares the sides there. The hours count one round after the other and no wait for a quiet computer.
 
-**The dollars are what these tokens cost at [list price](https://platform.claude.com/docs/en/about-claude/pricing).** With a licence there is no invoice; the scarce thing is the limit of the plan. **Which share of that limit a size takes is unknown until the pilot measures it.** Claude Code does not report the share in this kind of run, so read `/usage` before and after the pilot, with nothing else running on the account.
+**The dollars are what these tokens cost at [list price](https://platform.claude.com/docs/en/about-claude/pricing "read 2026-12-24").** With a licence there is no invoice; the scarce thing is the limit of the plan. Claude Code does not report in this kind of run which share of that limit it takes. So read `/usage` before and after the pilot, with nothing else running on the account.
 
-These are estimates. They use the mean of 119 sessions of a recording that was stopped on 2026-12-24 and is not published, over all sides together: 132,000 tokens for each session, about 80% of them read again from the cache. Those sessions come from 18 of the 41 jobs, and other jobs can be heavier. So the recorder stops well above the estimate.
+These are estimates. They use the mean of 119 sessions of a recording that was stopped on 2026-12-24 and is not published, over all sides together: 132,000 tokens for each session, about 80% of them read again from the cache. Those sessions come from 18 of the 41 jobs, and other jobs can be heavier. So the recorder stops well above the estimate. The sessions that were published then used less than `normal` in the table:
+
+```sh
+jq -r '[.sessions[] | {all: (.tokens.input + .tokens.cache_write_5m + .tokens.cache_write_1h + .tokens.cache_read + .tokens.output), usd: .list_price_usd}] | "\(length) sessions, \(map(.all) | add / 1000000 | round) million tokens, $\(map(.usd) | add | round)"' cases/agent-sessions/recording.json
+```
+
+```text
+864 sessions, 95 million tokens, $85
+```
 
 ### How the dollars are counted
 
@@ -268,7 +276,7 @@ The folder of a recording holds `sessions.json` and one folder for each session.
 
 ## What the model did, request by request
 
-Added on 2026-12-24, after the recording had started and before anybody saw a side. Everything here comes from the saved streams, so nothing has to be recorded again.
+Added on 2026-12-24, after the recording had started. Everything here comes from the saved streams, so nothing had to be recorded again.
 
 **A request** is one question of the agent to the model. **A reasoning call** is a request whose answer has at least one block of reasoning. In code and files, reasoning is called `thinking`.
 
@@ -296,7 +304,7 @@ Each row of `recording.json` gets `trace`, which holds no text of anybody:
 | Field in `trace` | Type | Meaning |
 |---|---|---|
 | `end_ms` | integer | the last moment, counted from the first line of the stream |
-| `requests[]` | list | one entry for each request, in order |
+| `requests[]` | list | one entry for each request, in order. A try whose answer had begun and then broke off is an entry of its own, because what it read and stored counts too. Its `output` is 0: nobody says how much of it was written, and only the total of the session holds it |
 | `requests[].at_ms` | integer | when the agent asked |
 | `requests[].first_token_ms` | integer | the wait for the first sign of the answer, reported by Claude Code |
 | `requests[].blocks[]` | list | `kind` (`thinking`, `note`, `text` or `tool_use`), `end_ms`, and `thinking_ms` as reported by Claude Code. A `note` is a progress note for the person, which the stream shows as a block of reasoning (`narration_block_indexes`) |
@@ -323,29 +331,20 @@ Beside `trace`, a row has `cache_breaks`: the number of the request, the tokens 
 - Asking again after an error is waiting.
 - When a session is stopped at its time limit, the part of that moment goes on to the end.
 
-**Checked on 2026-12-24** with `go run ./cmd/sessions audit --out <folder>`, over the 119 stored sessions of all sides together, without a look at any side:
-
-| Check | Result |
-|---|---|
-| The parts add up to the total time, and none is below zero | 119 of 119 sessions |
-| Requests, tool calls and tokens are those that Claude Code and the recorder report | 119 of 119 sessions |
-| Waiting and the model at work together, against the time with the model that Claude Code reports | 4,075.3 s and 4,077.1 s |
-| Reasoning, against the clock of the recorder | 2,102.9 s and 2,103.6 s |
-| `recount`, a second program, gets the same values from `trace` | 1,824 values of 114 comparable sessions, no difference |
-
-These were 527 requests, 341 of them with reasoning. The rest was 1.3% of the time.
+**How this is checked.** `go run ./cmd/sessions audit --out <folder>` reads the saved streams of a recording. It says in how many sessions the parts add up to the total time, and in how many the requests, the tool calls and the tokens are those that Claude Code and the recorder report. It names no side. The streams are not published. But `trace` is, and [the second program](../docs/CHECK-A-NUMBER.md) computes the parts of every published session from it again. How often our parts agree with the time that Claude Code reports stands [on the page about time](../docs/TIME.md#words-that-are-often-mixed-up).
 
 ### Does the cache do what it should?
 
-The stream does not hold the requests, but Claude Code only ever adds to the end of a talk. So each request should find in the cache all that the request before it had read or stored. The exceptions can be seen before the answer: the agent shortened the talk, another model answered, the request before had fewer than 512 tokens, or more than the lifetime passed between the starts of the two requests (one hour, or five minutes for text stored that way). The limits are from the [official page](https://platform.claude.com/docs/en/build-with-claude/prompt-caching), read on 2026-12-24.
+The stream does not hold the requests, but Claude Code only ever adds to the end of a talk. So each request should find in the cache all that the request before it had read or stored. The exceptions can be seen before the answer: the agent shortened the talk, another model answered, the request before had fewer than 512 tokens, or more than the lifetime passed between the starts of the two requests (one hour, or five minutes for text stored that way). The limits are from the [official page](https://platform.claude.com/docs/en/build-with-claude/prompt-caching "read 2026-12-24"). It names one more exception that our program does not foresee: the API looks back over 20 blocks at most. When one step of the agent adds more than that, the program would say "the beginning changed", and that would be wrong.
 
-- **The expectation held for 408 of 408 requests** in the 119 sessions, to the exact token. All of them were expected to find the whole beginning, so this says nothing yet about how well a break is foreseen.
+- **In the published recordings no later request lost anything**, to the exact token ([how many there were](../docs/TOKENS-AND-PRICE.md#one-session-by-hand)). So no break has come up yet, and nobody knows how well one is foreseen.
 - The size of the expected beginning comes from the usage of the request before, not from our own count of tokens. The independent part is the statement that nothing is lost.
-- That Claude Code only adds is tested with the real client and the fake model: in all six sides, each request begins with the whole one before it.
-- What a request stored was never less than the answer before it. The remainder follows the length of the tool results (R² 0.98).
-- **The rule for a gift from another session holds.** In all 119 sessions, `borrowed_cache_tokens` is what the first request read from the cache. No later request found more than its own session had stored. `list_price_alone_usd`, counted again from the single requests, was the same in every session.
+- That Claude Code only adds is tested with the real client and the fake model: in all six sides, each request begins with the whole one before it ([`TestTheRealClientDoesAWholeTaskInEveryArm`](../internal/session/client_test.go)).
 
-**A small plan that breaks the cache on purpose.** It is a proposal and has not been recorded. Each session has two parts: a question about chi, and then "go on" with `--continue`. Between them, four sides differ:
+<details>
+<summary>A small plan that would break the cache on purpose, not recorded</summary>
+
+Each session has two parts: a question about chi, and then "go on" with `--continue`. Between them, four sides differ:
 
 | Side | Between the parts | Expected |
 |---|---|---|
@@ -355,6 +354,8 @@ The stream does not hold the requests, but Claude Code only ever adds to the end
 | pause | 62 minutes | the talk is lost; the start that all sessions share stays when another session used it |
 
 Five runs of four sides are 20 sessions: about 3 million tokens and $5 at list price, 10 minutes for the first three sides, and 65 minutes for the pause when its five sessions wait at the same time. The recorder needs one change first: the bill of a session with two parts must be added up from its requests. A test with the real client and the fake model proves that the second and the third side really change the beginning and that the first one does not. It also shows that `--append-system-prompt` together with `--continue` changes nothing: Claude Code goes on with the first instructions. So we have no way yet to provoke a changed system prompt. With it, a tool that breaks the cache is one whose sessions have `cache_breaks` with the reason "the beginning changed", while the agent alone has none.
+
+</details>
 
 ## From a recording to a published case
 
@@ -366,16 +367,16 @@ go run ./cmd/aibench run agent-sessions        # computes the statistics and the
 go run ./cmd/sessions judge                    # after record --judge later, or after a check was repaired
 ```
 
-- **`look`** ends with an error when something speaks against going on: a side without a usable session, an answer of another model, a check that did not finish, a price that differs from the one of Claude Code by more than 1%, an rtk that never changed any output, a command that named the address under which the hidden checks are public, or a mean cost at which the next size would hit its limit. It also says how many sessions [asked the internet](../docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) and which rounds are left out for it. It does not say which side is better.
-- **`judge`** lets the hidden checks judge the saved work: for the first time after `record --judge later`, or again when a check was repaired. For each session it starts a new container with the start of the job, applies `changes.diff`, adds the last message and runs the check. It starts no session of an agent, and it needs the folder for itself, so the recorder must have stopped. It uses all processors of `--processors`; without it, all of the computer. The changes of the work that was built again must be equal to the saved ones. Otherwise nobody knows whether the session was right: `check_broken` says why, and the command names the session and ends with an error.
+- **`look`** ends with an error when something speaks against going on ([`Look`](../internal/session/look.go)): a side without a usable session, a session that did not end by itself, an answer of another model, a check that did not finish, a price that is missing or that differs from the one of Claude Code by more than 1%, stored or read tokens that differ from those of the requests, an rtk that never changed any output, a hook that changed one on another side, a skill that was never loaded, a `program` that no session used, a command that named the address under which the hidden checks are public, a side without a tool that does fewer than two of three jobs right, or a mean cost at which the next size would hit its limit. It also says how many sessions [asked the internet](../docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) and which rounds are left out for it. It does not say which side is better.
+- **`judge`** lets the hidden checks judge the saved work: for the first time after `record --judge later`, or again when a check was repaired. For each session it starts a new container with the start of the job, applies `changes.diff`, adds the last message and runs the check. It starts no session of an agent, and it needs the folder for itself, so the recorder must have stopped. It uses all processors of `--processors`; without it, all of the computer. The changes of the work that was built again must be equal to the saved ones: the same files with the same modes and contents. Otherwise nobody knows whether the session was right: `check_broken` says why, and the command names the session and ends with an error. The next `judge` tries every session without a verdict again.
   - **Only checks may change:** the folder `check`, `lib`, the names of the checks and the command that runs them. When the request, the start, a side, a limit or an input is another one than at the recording, it refuses. Each row has two fingerprints for that: `work_settings` covers what the session saw and `check_settings` the checks that gave the verdict. Rows of an older recorder have only `settings` for everything; then `--recorded <commit>` names the commit of the recording, and its fingerprint must be the one in the row.
-  - **What it keeps:** `judged` in the row has the date, the commit, and in `before` the answers of the checks at the recording. The file as it was recorded stays as `sessions.recorded.json`. `look` and `publish` refuse a recording as long as a session has no verdict yet, or one of other checks than those of the plan.
-  - **`--compare`** judges every session with the checks as they are, says how many verdicts differ over all sides together, and saves nothing. On 2026-12-24 it gave the same verdict for all 119 sessions of a recording that was stopped and for all 12 sessions of two trials.
+  - **What it keeps:** `judged` in the row has the date, the commit, and in `before` the answers of the checks at the recording. The file as it was recorded stays as `sessions.recorded.json`. `look` and `publish` refuse a recording as long as a session has no verdict yet, or one of other checks than those of the plan. They also refuse one in which a session ended and its check could not finish, and name it.
+  - **`--compare`** judges every session with the checks as they are, says how many verdicts differ over all sides together, and saves nothing.
   - **What is missing:** new files that `.gitignore` hides are not in `changes.diff`, so they are not there again. `ignored_files` names them.
 - **`join`** makes [one recording from several](#one-recording-from-several).
-- **`publish`** writes the measures, all rows of the recorder and the case file. Until every planned session is there, it writes only `results/progress/agent-sessions.json`: how many sessions exist, and no side.
+- **`publish`** writes the measures, all rows of the recorder and the case file. It refuses a session whose stored or read tokens differ from those of its requests, because each kind has a price of its own. Until every planned session is there, it writes only `results/progress/agent-sessions.json`: how many sessions exist, and no side.
 - **The time with the model** is what Claude Code reports at the end of each session (`duration_api_ms`). It is read from the saved stream. [How often it agrees with our own two parts](../docs/TIME.md#words-that-are-often-mixed-up) is counted.
-- **No time comes from a busy computer.** The owner set this rule on 2026-12-24, before the first new recording. It looks only at the load, never at a result.
+- **No time comes from a busy computer.** We set this rule on 2026-12-24, before the first recording that counts. It looks only at the load, never at a result.
   - **Right before a round.** A round is one run of one job on all sides. With `--processors`, the recorder looks at the processors that this round will use, while no session of ours is on them: the busiest of them must have worked less than 25% of the last two seconds. What the other processors do does not matter then. Without `--processors` it looks at the whole computer: programs must have waited for a processor in less than 25% of the last minute (`some avg60` in `/proc/pressure/cpu`). Each row keeps the value as `busy_before_pct`. The 25% are a choice of 2026-12-24 and not a measurement: a program that works all the time fills one processor, so 25% still shows it, and a smaller one that stays shows in the wait during the session. The first recording of that day waited below 10%; its rows keep the same value.
   - **It does not wait for ever.** A round waits for `--longest-wait`, five minutes if you say nothing. Then it starts anyway, its rows say `started_busy`, and the times of its local programs are left out. After that the recorder does not wait again until the computer was quiet once. So a computer that is busy all night still gives a recording, without the times of its commands. The log says each of these changes once.
   - **During a session.** Each row keeps in `processor_wait` how long programs of its container were ready and had no processor. `others_us` counts a processor that worked for somebody else. `any_us` also counts programs of the container that waited for each other. The first one decides: an agent that starts four programs on two processors makes them wait, but that is its own work and no sign of a busy computer. Both come from the kernel (`full` and `some` in the `cpu.pressure` of the container).
@@ -393,6 +394,7 @@ go run ./cmd/sessions judge                    # after record --judge later, or 
   - Without `--processors`, each session gets a core of its own as long as there are enough, because the two halves of a core slow each other down and no figure of the load shows it. In your own list, name the two halves side by side: `0,8,1,9` when 0 and 8 are one core (`lscpu -e` shows it).
   - A list that is too short for all sides is refused, because two sessions on one processor slow each other down.
 - **What a session asked the internet for** stands in `internet` of its row. `commands` has the kind of each command with its number, such as `curl` or `npm view`; one that failed counts too. A folder or an archive that lies beside the work is not the internet, so `npm install lib-1.2.3.tgz` does not count. When the plan sets `GOPROXY = "off"`, a `go` command can load nothing. Then it only counts when its line names another proxy, or when it says that it is downloading. `library` is true when one of them named the repository or the package of the job, and then the round counts on no side. The program reads it from the stream when it publishes. `sessions audit` shows the count for any folder, over all sides together. It knows no plan, so it counts these `go` commands too.
+- **How often the agent ran the tool** stands in `program_calls` of its row, when the side names a command with `program = "comby"`. `all` has every call and `used` those that ask for more than the help or the version ([`Calls`](../internal/usage/calls.go)). `publish` writes both into `tool_runs` of the case, as numbers of sessions. A call in a loop or in a function counts once, and one in a file that the agent wrote and then ran is not seen. With `external_diff = true`, git starts the program by itself (`diff.external`), and a `git diff` that shows the changed lines counts too.
 - **What went wrong is named for each side** in the limits of the case: checks that did not finish, sessions without an end, groups that were interrupted.
 - What Claude Code said about the limits of the account is not published. A test computes the measures again from the published rows.
 
@@ -416,14 +418,14 @@ go run ./cmd/sessions join --plan sessions/reading.toml --part toon --recorded <
 
 ## Short replies
 
-[`replies.toml`](replies.toml) is a second, much smaller recording. The caveman project publishes 30 questions with fixed patterns that a reply must keep, but had published no result of them when this plan was written. We ask them without an instruction, with "Answer concisely.", and with its styles caveman, ultracave and megacave. The project's patterns are used as published, with a scorer of ours in JavaScript, and a test checks every pattern against the project's own good and bad examples.
+[`replies.toml`](replies.toml) is a second, much smaller recording. The caveman project publishes 30 questions with fixed patterns that a reply must keep. We ask them without an instruction, with "Answer concisely.", and with its styles caveman, ultracave and megacave. The project's patterns are used as published, with a scorer of ours in JavaScript, and a test checks every pattern against the project's own good and bad examples.
 
 | Size | Replies | For each arm | Tokens | Hours | List price, Sonnet 5.6 | Stops at | List price, Opus 5.6 | Stops at |
 |---|---|---|---|---|---|---|---|---|
 | pilot | 15 | 3 | 0.2 million | 0.1 | $0.25 | $2 | $0.49 | $4 |
 | normal | 1,800 | 360 | 24 million | 1.5 | $29.70 | $45 | $59.40 | $90 |
 
-The normal size can exclude a loss of 10 points when about 80 percent are right, corrected for four comparisons.
+Nobody has counted yet how small a loss the normal size can exclude.
 
 ## A skill, a person and a second session
 
@@ -469,10 +471,10 @@ says = "Euro only."
 
 | Subject | Questions | Exact | Missed a fact | Told something nobody asked for |
 |---|---|---|---|---|
-| a day out for a team | 40 | 35 | 3 | 2 |
-| a school that moves | 34 | 29 | 0 | 5 |
+| [a day out for a team](person/team-event.toml "First result, on 40 unseen questions: 35 exact, 3 missed a fact, 2 told something that nobody asked for.") | 40 | 35 | 3 | 2 |
+| [a school that moves](person/school-move.toml "First result, on 34 unseen questions: 29 exact, none missed a fact, 5 told something that nobody asked for.") | 34 | 29 | 0 | 5 |
 
-The second row was measured after the program and the neutral answer had been improved. Only 5 of the 74 questions were whole messages with several parts. After each measurement the lists were repaired, so these questions cannot test them again. `dialogue.json` names the fact behind every answer, so each mistake in a real session can be seen.
+The second row was measured after the program and the neutral answer had been improved. After each measurement the lists were repaired, so these questions cannot test them again. The questions are not published, so these two rows are our word. `dialogue.json` names the fact behind every answer, so each mistake in a real session can be seen.
 
 **A talk that was saved before.** Claude Code accepts `--resume` with the path of a saved talk, a `.jsonl` file. A test with the real client shows that the model then gets the earlier messages and results.
 

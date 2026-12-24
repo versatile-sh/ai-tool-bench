@@ -45,13 +45,13 @@ For JSON, `jq -c` saves [-19.3%](../results/toon-json.json "comparisons[arm=jq-c
 
 None of the tools that we tested makes the other files shorter without a loss: esbuild drops comments, ast-grep drops bodies, html-to-markdown and yek drop text, and difftastic prints more than `git diff`.
 
-`results/best.json` lists these ways under `plain`, judged by [the rule for tools](EXACT-RULES.md#when-a-tool-should-be-called). For `cat` and `diff` there is no shorter way, so there is no line. **None is on today**, because Claude did no complete test of whole jobs with one of them. For `git diff -U0` the first part of such a test exists, `work-difftastic-repo`. But when all questions are corrected together, its saving in single outputs could be luck.
+`results/best.json` lists these ways under `plain`, judged by [the rule for tools](EXACT-RULES.md#when-a-tool-should-be-called). For `cat` and `diff` there is no shorter way, so there is no line. **None is on today.** With only one of them, `git diff -U0`, Claude did a complete test of whole jobs, `work-difftastic-repo`. There the price typically changed by [-0.9%](../results/work-difftastic-repo.json "comparisons[arm=git-diff-no-context,against=git-diff].metrics.cost in dollars.geomean_change_pct"), and that is not proven. And when all questions are corrected together, its saving in single outputs could be luck.
 
 **What we would test next:** rtk with higher limits. Its settings `grep_max_per_file` and `grep_max_results` decide how many matches it shows. For `find` and `ls` we found no such setting.
 
 ## What a whole job can save at most
 
-**In usual jobs, all ways without a loss together can lower the price by <!-- count: most -->2.2%<!-- /count --> at most.** Nearly all of that is `grep`. A recording of this size can hardly see so little: the smallest change of the price that one of its comparisons would prove in 80 of 100 repeats is [-5.2%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.visible_pct"). To see all these ways together it would need about <!-- count: needed -->90<!-- /count --> projects, where it has [16](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.independent"), and far more to see one of the small ones alone. The count: a change that is half as large takes four times as many projects, so the 16 are multiplied by the square of 5.2 / 2.2.
+**In usual jobs, all ways without a loss together can lower the price by <!-- count: most -->1.4%<!-- /count --> at most.** When another session of the last hour had stored [the same beginning](TOKENS-AND-PRICE.md#where-the-price-of-a-job-goes), a job costs less, and they can save <!-- count: mostgift -->2.2%<!-- /count --> of it. Nearly all of that is `grep`. A recording of this size can hardly see so little: the smallest change of the price that one of its comparisons would prove in 80 of 100 repeats is [-5.2%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.visible_pct"). To see all these ways together it would need about <!-- count: needed -->221<!-- /count --> projects, where it has [16](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.independent"), and far more to see one of the small ones alone. The count: a change that is half as large takes four times as many projects, so the 16 are multiplied by the square of 5.2% / <!-- count: most -->1.4%<!-- /count -->.
 
 **A tool first has to win back the text that it adds.** One side of the same recording is an add-on of ours that asks for nothing. It only brings [a page about the sea and four entries in the list of skills](../sessions/README.md "a page about the sea and four entries in the list of skills"). With it the price of a job typically changed by [+3.1%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.geomean_change_pct"), [14](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.worse") of the 16 projects became dearer, and that is proven. This is more than all the ways above can save. So a program that calls them by itself has to add next to nothing to what the agent reads.
 
@@ -66,17 +66,17 @@ does-nothing: 6817 characters
 rtk: 1131 characters
 ```
 
-The table counts the sessions without a tool in `agent-sessions`.
+The table counts the sessions without a tool in `agent-sessions`. Its shares are those of the published price. When the beginning is a gift of another session, each of them is <!-- count: larger -->1.5<!-- /count --> times as large.
 
 <!-- table: ceiling -->
 | Command | Calls in one job | Share of the price, at most | The shorter way | Calls that it would change | Most that can be saved |
 |---|---|---|---|---|---|
-| `cat` | 1.73 | 21.7% | none without a loss |  | 0% |
-| `sed`, `head`, `tail` | 1.01 | 14.4% | none without a loss |  | 0% |
-| `grep` | 1.78 | 6.3% | `git grep -n --heading` | 1.14 | 2.06% |
-| `ls` | 0.40 | 5.3% | `ls -R` | 0.00 | 0.00% |
-| `git diff` | 0.47 | 0.5% | `git diff -U0` | 0.47 | 0.09% |
-| `wc` | 0.06 | 0.1% | `wc -l < file` | 0.06 | 0.04% |
+| `cat` | 1.73 | 14.3% | none without a loss |  | 0% |
+| `sed`, `head`, `tail` | 1.01 | 9.5% | none without a loss |  | 0% |
+| `grep` | 1.78 | 4.1% | `git grep -n --heading` | 1.14 | 1.36% |
+| `ls` | 0.40 | 3.5% | `ls -R` | 0.00 | 0.00% |
+| `git diff` | 0.47 | 0.3% | `git diff -U0` | 0.47 | 0.06% |
+| `wc` | 0.06 | 0.0% | `wc -l < file` | 0.06 | 0.03% |
 | `diff` | 0.01 | 0.0% | none without a loss |  | 0% |
 | `git status` | 0.36 | 0.0% | `git status -sb` | 0.00 | 0.00% |
 | `find` | 0.00 | 0.0% | `find -printf` | 0.00 | 0.00% |
@@ -84,21 +84,21 @@ The table counts the sessions without a tool in `agent-sessions`.
 | `git log` | 0.05 | 0.0% | `git log --format` | 0.00 | 0.00% |
 | `git show` | 0.01 | 0.0% | `git show -U0 --format` | 0.00 | 0.00% |
 | `jq` | 0.00 | 0.0% | `jq -c` | 0.00 | 0.00% |
-| **All together** | | | | | **2.2%** |
+| **All together** | | | | | **1.4%** |
 <!-- /table -->
 
 Most of what an agent reads are files, through `cat` and `sed`. For them we know no shorter way that keeps every fact. Only reading fewer lines would help, and that is a choice of the agent, not of a command.
 
-In jobs that are made for one command, its share is larger. There a test has a better chance to see it:
+In jobs that are made for one command, its share is larger. There a test has a better chance to see it. The numbers in brackets are those with the beginning as a gift:
 
 <!-- table: ceilings -->
 | Recording | Jobs | Sessions | Everything the agent read | Most that all ways can save |
 |---|---|---|---|---|
-| `agent-sessions` | repairs, features and questions, for no command in particular | 141 | 39% of the price | 2.2% |
-| `work-difftastic-repo` | made for `git diff` | 65 | 34% of the price | 5.3% |
-| `work-esbuild-repo` | made for reading JavaScript | 65 | 40% of the price | 4.5% |
-| `work-ast-grep-repo` | made for finding definitions | 130 | 41% of the price | 6.6% |
-| `work-yek-repo` | made for questions about a folder | 130 | 37% of the price | 5.6% |
+| `agent-sessions` | repairs, features and questions, for no command in particular | 141 | 26% (39%) of the price | 1.4% (2.2%) |
+| `work-difftastic-repo` | made for `git diff` | 130 | 15% (34%) of the price | 2.4% (5.4%) |
+| `work-esbuild-repo` | made for reading JavaScript | 130 | 23% (40%) of the price | 2.6% (4.5%) |
+| `work-ast-grep-repo` | made for finding definitions | 130 | 17% (41%) of the price | 2.7% (6.6%) |
+| `work-yek-repo` | made for questions about a folder | 130 | 15% (37%) of the price | 2.2% (5.6%) |
 <!-- /table -->
 
 How we count, with the choices that make the number too large rather than too small:
@@ -113,30 +113,46 @@ The counts of each session are in [commands.json](commands.json), made by `go ru
 
 ## How often a wrapper would act
 
-A program can call these ways by itself, after a command ran, and give Claude the shorter text. It must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
+A program can call these ways by itself, after a command ran, and give Claude the shorter text. Ours is called Renketsu, and it is not published yet. Such a program must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
 
-We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->993<!-- /count --> sessions with <!-- count: actlines -->2,108<!-- /count --> lines of shell. Only <!-- count: alonelines -->107<!-- /count --> of the lines are one simple command.
+We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->1,474<!-- /count --> sessions with <!-- count: actlines -->3,369<!-- /count --> lines of shell. Only <!-- count: alonelines -->168<!-- /count --> of the lines are one simple command.
 
 <!-- table: acts -->
-| Command | Sessions where the wrapper acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |
+| Command | Sessions where it acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |
 |---|---|---|---|---|---|
-| `wc -l FILE` | 0 | 0 | 20 | 4,084 | 3 |
-| `git status` | 0 | 0 | 0 | 0 | 147 |
-| `git show` | 0 | 0 | 18 | 19,229 | 2 |
-| `git log` | 0 | 0 | 27 | 10,570 | 75 |
-| `grep -rn WORD FOLDER` | 1 | 302 | 598 | 926,134 | 0 |
-| `find FOLDER -name NAME` | 0 | 0 | 26 | 24,186 | 0 |
-| `ls -R FOLDER` | 0 | 0 | 2 | 828 | 0 |
-| `cat FILE.json` | 0 | 0 | 73 | 84,084 | 0 |
-| `git diff` (could be luck) | 17 | 16,010 | 280 | 148,830 | 34 |
+| `wc -l FILE` | 0 | 0 | 38 | 5,573 | 10 |
+| `git status` | 0 | 0 | 0 | 0 | 284 |
+| `git show` | 0 | 0 | 39 | 36,601 | 7 |
+| `git log` | 0 | 0 | 32 | 13,517 | 103 |
+| `grep -rn WORD FOLDER` | 2 | 409 | 881 | 1,556,984 | 0 |
+| `find FOLDER -name NAME` | 0 | 0 | 37 | 38,007 | 0 |
+| `ls -R FOLDER` | 0 | 0 | 6 | 3,982 | 0 |
+| `cat FILE.json` | 0 | 0 | 132 | 149,942 | 0 |
+| `git diff` (could be luck) | 35 | 32,382 | 514 | 321,525 | 81 |
 | `cat FILE.html` (leaves something out) | 0 | 0 | 0 | 0 | 0 |
 <!-- /table -->
 
-- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->234 of 234<!-- /count --> calls, `git log` in <!-- count: shortlog -->82 of 109<!-- /count -->.
-- **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`grep -rn WORD FOLDER` in 1 of 67 sessions of `graphify-sessions`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
-- A way that is not proven on its command got further: <!-- count: bestwaiting -->`git diff` in 17 of 65 sessions of `work-difftastic-repo`<!-- /count -->, in jobs that are made for this command.
+- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->499 of 499<!-- /count --> calls, `git log` in <!-- count: shortlog -->118 of 150<!-- /count -->.
+- **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`grep -rn WORD FOLDER` in 2 of 134 sessions of `graphify-sessions`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
+- A way that is not proven on its command got further: <!-- count: bestwaiting -->`git diff` in 35 of 130 sessions of `work-difftastic-repo`<!-- /count -->, in jobs that are made for this command.
 
 The first part of a recording counts too. A command in front of a pipe counts as one beside others. The characters are those that the command printed, times the change of [the table above](#shorter-with-the-same-facts), and they are too many rather than too few where commands share a line. The counts are in [wrapper-acts.json](wrapper-acts.json), made by `go run ./cmd/acts`.
+
+**And a small program in front of the real one?** A folder first in `PATH` could hold small programs named `git` or `wc`. The line of Claude would stay as it is, and such a program could shorten only what goes straight to Claude. We tried it with Claude Code 2.1.357 in a container. It is no way out:
+
+- **`grep` and `find` never get there.** Claude Code gives its shell two functions with these names, and they call search programs inside Claude Code itself. A function goes before every folder.
+- **The rest is too seldom.** This table counts the sessions in which a command had the form that we measured and its output went to Claude, and not into a pipe or a file:
+
+<!-- table: direct -->
+| Command | In usual jobs | In the recording with the most |
+|---|---|---|
+| `wc -l FILE` | 4 of 141 | 14 of 130, `agent-rewrite-codemod` |
+| `git show` | 0 of 141 | 24 of 130, `work-esbuild-repo` |
+| `grep -rn WORD FOLDER` | 1 of 141 | 15 of 128, `agent-rewrite-comby` |
+| `find FOLDER -name NAME` | 0 of 141 | 5 of 130, `work-yek-repo` |
+| `ls -R FOLDER` | 0 of 141 | 2 of 134, `graphify-sessions` |
+| `git diff` (could be luck) | 9 of 141 | 103 of 130, `work-difftastic-repo` |
+<!-- /table -->
 
 This says what Claude Code with one model does. A person or an agent that writes the plain commands alone gets the whole saving of the table above.
 
@@ -185,8 +201,10 @@ These tests have enough examples for a verdict, but from few projects.
 | read a JavaScript file | esbuild | `esbuild-minify`: 63 files of Express | files of 8 more projects |
 | see what a Python file holds | ast-grep | `ast-grep-outline`: Flask and Django | 7 more projects, and a test for Go and TypeScript |
 | see what changed in a file | difftastic | `difftastic-diff`: 40 commits of 4 projects | 5 more projects |
-| ask how a code base hangs together | Graphify | `graphify-sessions`: 15 code bases, jobs with Claude | the second half of the recording, and the time to build the map |
+| ask how a code base hangs together | Graphify | `graphify-sessions`: 15 code bases, jobs with Claude | the time to build the map |
 | read a web page | html-to-markdown | `html-to-markdown`: 7 sites | 2 more sites |
 | read a whole folder | yek | `yek-packer`: 27 folders of Django | 8 more projects |
 
-Esbuild, ast-grep, html-to-markdown and yek lose information in the tests that exist, and difftastic prints more. More projects cannot turn that into a "yes", so the tests of rtk and of JSON come first. Only html-to-markdown has a complete recording of whole jobs that cost less, so a user can accept [what it loses](EXACT-RULES.md#won-with-a-named-loss).
+Esbuild, ast-grep, html-to-markdown and yek lose information in the tests that exist, and difftastic prints more. More projects cannot turn that into a "yes", so the tests of rtk and of JSON come first. Graphify is [on](../results/best.json "choices[test=graphify-sessions].state"), but only for two of its [three kinds of question](../sessions/graphify.md#the-questions): what breaks when a function changes, and how one function reaches another. For "who calls it" it is [off](../results/best.json "choices[test=graphify-sessions].kinds[name=who calls it].state"), because no saving is proven for these questions alone.
+
+**A text that a person pastes has a list of its own,** because there [the whole job decides](EXACT-RULES.md#text-that-a-person-pastes). Today JSON without spaces is [on](../results/best.json "pasted[test=work-toon,side=compact-json].state") in it, and TOON is [off](../results/best.json "pasted[test=work-toon,side=toon].state") with the reason [simpler-way](../results/best.json "pasted[test=work-toon,side=toon].reason"): it is not proven to be better than JSON without spaces. Code from esbuild and a web page as Markdown made the jobs cheaper, and quality held on these jobs. But the shorter text leaves something out, so their state is [named_loss](../results/best.json "pasted[test=work-esbuild-paste,side=esbuild].state"). A user can [accept what is missing](EXACT-RULES.md#won-with-a-named-loss).

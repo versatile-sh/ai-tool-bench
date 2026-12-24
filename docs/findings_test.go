@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BurntSushi/toml"
+
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
 
@@ -108,6 +110,9 @@ func TestTheFindingsCountTheToolsForSingleTexts(t *testing.T) {
 
 type question struct {
 	recording, title, tool, size string
+	// runs counts the sessions in which the agent used the tool, and loaded says that every session had it from its start.
+	runs   *result.ToolRuns
+	loaded bool
 
 	Arm, Against, State string
 	Main                bool
@@ -125,25 +130,25 @@ func mainQuestions(t *testing.T) []question {
 	for _, one := range everyRecording(t) {
 		var is struct {
 			Title, Apart string
-			Arms         []struct {
-				Name string
-				Tool struct{ Name string }
-			}
-			Comparisons []question
+			Arms         []result.Arm
+			Comparisons  []question
 		}
 		load(t, "results/"+one.name+".json", &is)
 		if is.Apart != "" {
 			continue
 		}
-		tools := map[string]string{}
-		for _, arm := range is.Arms {
-			tools[arm.Name] = arm.Tool.Name
-		}
 		for _, q := range is.Comparisons {
-			if q.Main {
-				q.recording, q.title, q.tool, q.size = one.name, is.Title, tools[q.Arm], one.part
-				out = append(out, q)
+			if !q.Main {
+				continue
 			}
+			q.recording, q.title, q.size = one.name, is.Title, one.part
+			for _, arm := range is.Arms {
+				if arm.Name == q.Arm && arm.Tool != nil {
+					q.tool, q.runs = arm.Tool.Name, arm.ToolRuns
+					q.loaded = one.addOns[arm.Name+" with "+arm.Tool.Name+" "+arm.Tool.Version] == one.ofSide[arm.Name]
+				}
+			}
+			out = append(out, q)
 		}
 	}
 	return out
@@ -156,9 +161,40 @@ func signed(percent float64) string {
 	return fmt.Sprintf("%+.1f%%", percent)
 }
 
+func pasted(t *testing.T) map[string]bool {
+	t.Helper()
+	var plan struct {
+		Arms []struct {
+			Name string
+			Env  map[string]string
+		}
+	}
+	if _, err := toml.Decode(text(t, "sessions/reading.toml"), &plan); err != nil {
+		t.Fatal(err)
+	}
+	sides := map[string]bool{}
+	for _, arm := range plan.Arms {
+		sides[arm.Name] = arm.Env["GIVEN"] != ""
+	}
+	return sides
+}
+
+func (q question) used(pasted map[string]bool) string {
+	switch {
+	case q.runs != nil:
+		return fmt.Sprintf("%d of %d", q.runs.Used, q.runs.Of)
+	case pasted[q.Arm]:
+		return "all, pasted"
+	case q.loaded:
+		return "all, loaded at the start"
+	}
+	return "not counted yet"
+}
+
 func wholeJobs(t *testing.T) string {
 	t.Helper()
-	lines := []string{"| Test | Tool | Price | Time | Right jobs, with the tool and without | Size so far |", "|---|---|---|---|---|---|"}
+	handed := pasted(t)
+	lines := []string{"| Test | Tool | Price | Time | Right jobs, with the tool and without | Sessions that used the tool | Size so far |", "|---|---|---|---|---|---|---|"}
 	for _, q := range mainQuestions(t) {
 		row := fmt.Sprintf("| [%s](../results/%s.md) | `%s` |", q.title, q.recording, q.tool)
 		for _, name := range []string{"cost in dollars", "total time in ms"} {
@@ -175,7 +211,7 @@ func wholeJobs(t *testing.T) string {
 				break
 			}
 		}
-		lines = append(lines, row+fmt.Sprintf(" %d and %d of %d | %s |", right.Candidate.Passed, right.Reference.Passed, right.Candidate.Total, q.size))
+		lines = append(lines, row+fmt.Sprintf(" %d and %d of %d | %s | %s |", right.Candidate.Passed, right.Reference.Passed, right.Candidate.Total, q.used(handed), q.size))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -223,19 +259,26 @@ func TestTheFindingsSayWhatTheWholeJobsShow(t *testing.T) {
 		if is := q.Metrics["cost in dollars"].Range; q.recording == "work-ast-grep-repo" && (is[0] <= -2 || q.size != "all") {
 			t.Errorf("the pages say that a saving of 2%% does not fit to the complete recording of %s, and its range is %v", q.tool, is)
 		}
+		if q.runs != nil {
+			sorted["used"] = append(sorted["used"], fmt.Sprintf("%s %d", q.tool, 100*q.runs.Used/q.runs.Of))
+		}
 	}
+	if is, want := fmt.Sprint(sorted["used"]), "[codemod 78 comby 92 rtk 92 graphify 100 unslop 100 ast-grep 16 difftastic 100 esbuild 60]"; is != want {
+		t.Errorf("the pages say that the agent hardly used ast-grep and left four other tools unused now and then, and the shares are %s", is)
+	}
+	delete(sorted, "used")
 	perl := "comparisons[arm=markdown,against=no-tags]."
 	for path, want := range map[string]string{perl + "metrics.cost in dollars.verdict": "worsens", perl + "outcomes.right answer.verdict": "held"} {
 		if is, err := find(stored(t, "results/work-html-to-markdown.json"), path); err != nil || is != want {
 			t.Errorf("%s is %v, %v", path, is, err)
 		}
 	}
-	if is := fmt.Sprint(sorted); is != "map[cheaper:[graphify-sessions graphify work-esbuild-paste esbuild work-html-to-markdown html-to-markdown work-toon toon] dearer:[agent-rewrite-comby comby skill-unslop unslop work-yek-repo yek] held:[html-to-markdown]]" {
+	if is := fmt.Sprint(sorted); is != "map[cheaper:[graphify-sessions graphify work-esbuild-paste esbuild work-html-to-markdown html-to-markdown work-toon toon] dearer:[skill-unslop unslop work-yek-repo yek] held:[graphify esbuild html-to-markdown toon]]" {
 		t.Errorf("the recordings are %s", is)
 	}
 	for _, says := range []string{
-		"tools: four made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown and TOON when a person pastes the shortened text), three made it dearer (`yek`, when somebody hands over a whole folder, `comby`, when the agent makes the same change in many places, and `unslop`, a skill for rewriting texts), and for the other",
-		"Of the four, only html-to-markdown is proven to have lost fewer than 10 in 100 right answers in our jobs, and there one line of Perl did the same for less.",
+		"tools: four made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown and TOON when a person pastes the shortened text), two made it dearer (`yek`, when somebody hands over a whole folder, and `unslop`, a skill for rewriting texts), and for the other",
+		"All four are proven to have lost fewer than 10 in 100 right answers in our jobs, and for html-to-markdown one line of Perl did the same for less.",
 	} {
 		if !strings.Contains(text(t, findings), says) {
 			t.Errorf("the page no longer says %q", says)

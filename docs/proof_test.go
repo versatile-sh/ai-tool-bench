@@ -13,6 +13,7 @@ import (
 )
 
 var proved = []string{
+	"docs/ADD-A-JOB.md",
 	"docs/CHANGES.md",
 	"docs/CHART.md",
 	"docs/CHECK-A-NUMBER.md",

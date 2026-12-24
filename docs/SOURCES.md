@@ -2,7 +2,7 @@
 
 We opened every source on this page and read the passage that we use, all of them on 2026-12-24. A source shows that somebody else gives the same reason for a rule; whether our program follows the rule, only [its tests](STATISTICS.md#which-function-computes-what) can show. For each one stands here what we take from it and what speaks against our use of it.
 
-**On this page:** [statistics](#statistics) · [judging answers](#judging-answers) · [Claude: tokens, cache, price, time](#claude-tokens-cache-price-and-time) · [the computer](#the-computer) · [code of the tools](#code-of-the-tools) · [data of other people](#data-of-other-people) · [what we could not open](#what-we-could-not-open)
+**On this page:** [statistics](#statistics) · [judging answers](#judging-answers) · [Claude: tokens, cache, price, time](#claude-tokens-cache-price-and-time) · [the computer](#the-computer) · [code and guides of the tools](#code-and-guides-of-the-tools) · [data of other people](#data-of-other-people) · [what we could not open](#what-we-could-not-open)
 
 We use methods of others, and no result of another test of AI tools. The projects, tools and texts that our tests download are not listed here: each stands with its exact version and its checksum [in the file of its test](../cases). Every source that another page names [stands here too](sources_test.go).
 
@@ -53,7 +53,7 @@ We use methods of others, and no result of another test of AI tools. The project
 - **Against us:** it corrects only the questions that we give it. We chose to correct inside one test, and not over all tests together.
 
 **[Benjamini and Hochberg, 1995: Controlling the False Discovery Rate](https://www.math.tau.ac.il/~ybenja/MyPapers/benjamini_hochberg1995.pdf "read 2026-12-24")**
-- **We take:** the question how many of our findings may be false: "the expected proportion of falsely rejected hypotheses". It gives the number of savings that we expect to be false: at most about <!-- count: false -->2.1<!-- /count --> of <!-- count: savings -->40<!-- /count -->.
+- **We take:** the question how many of our findings may be false: "the expected proportion of falsely rejected hypotheses". It gives the number of savings that we expect to be false: at most about <!-- count: false -->2.1<!-- /count --> of <!-- count: savings -->44<!-- /count -->.
 - **Against us:** the proof is "for independent test statistics". Several of our comparisons share the same texts.
 
 **Two offices for medicines about conditions that must all hold: [Europe, 2002](https://www.ema.europa.eu/en/documents/scientific-guideline/points-consider-multiplicity-issues-clinical-trials_en.pdf "read 2026-12-24") and [United States, 2022](https://www.fda.gov/media/162416/download "read 2026-12-24")**
@@ -172,7 +172,11 @@ These pages describe a product, and its maker writes them. Nobody outside can ch
 - **We take:** `jq` prints one number of a stored result, and Node.js runs the checks of the jobs in JavaScript.
 - **Against us:** another version can print in another form. Then compare the number, and not the spaces.
 
-## Code of the tools
+## Code and guides of the tools
+
+**[The guide of ast-grep, "Prompt AI Agents"](https://ast-grep.github.io/guide/outline-code.html#prompt-ai-agents "read 2026-12-24")**
+- **We take:** the words of the instruction that the agent gets in [our test in a repository](../results/work-ast-grep-repo.md).
+- **Against us:** its last sentence says "If your agent supports skills, use the `ast-grep-outline` skill for more detailed guidance." We left this sentence out and did not test the skill. [The agent hardly used the outline](LIMITS.md#the-agent-may-leave-the-tool-unused), and with the skill it might have used it more.
 
 **Two tools, in the versions that we installed: [caveman](https://github.com/JuliusBrussee/caveman/blob/35c0b3066f039a5e49f07faec2585270da15e37f/src/hooks/caveman-activate.js "read 2026-12-24") and [ponytail](https://github.com/DietrichGebert/ponytail/blob/4b36f09c2754e7663f93afe1ee8b79b684e59356/hooks/ponytail-activate.js "read 2026-12-24")**
 - **We take:** both offer their badge only once. The one says "a marker file gates it to the first session only", the other "Nudge at most once".

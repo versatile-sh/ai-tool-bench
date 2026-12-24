@@ -73,13 +73,15 @@ Look at the column "Read again". Each request finds exactly what the request bef
 26354 + 1403 = 27757
 ```
 
+**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->11,607<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
+
 The price, with 2, 4, 0.10 and 10 dollars for a million:
 
 ```calc
 (12 * 2 + 13689 * 4 + 132557 * 0.10 + 3455 * 10) / 1000000 = 0.10259
 ```
 
-Claude Code adds up the same tokens in its own way and says [0.10259](../cases/work-esbuild-repo/recording.json "sessions[task=minify-repo-commander,arm=no-tool,run=2].client_list_price_usd") too. Its amount is one of the "client-side estimates, not authoritative billing data" ([documentation](https://code.claude.com/docs/en/agent-sdk/cost-tracking "read 2026-12-24")). We use it only for a comparison: when the two differ by more than [1%](../internal/session/look.go "mostPriceGap = 0.01"), the recording may not go on ([`wrong`](../internal/session/look.go)).
+Claude Code adds up the same tokens in its own way and says [0.10259](../cases/work-esbuild-repo/recording.json "sessions[task=minify-repo-commander,arm=no-tool,run=2].client_list_price_usd") too. Its amount is one of the "client-side estimates, not authoritative billing data" ([documentation](https://code.claude.com/docs/en/agent-sdk/cost-tracking "read 2026-12-24")). We use it only for a comparison: when the two differ by more than [1%](../internal/session/look.go "mostPriceGap = 0.01"), the recording may not go on ([`wrong`](../internal/session/look.go)). A session that was stopped has no such amount. There was one, and [its price was wrong at first](CORRECTIONS.md#2026-12-24-the-price-of-one-session-that-was-stopped).
 
 ## No gift from another session
 
@@ -108,48 +110,48 @@ We record with a subscription. So the published price has the store of one hour,
 <!-- table: signin -->
 | Test | Tool | With a subscription, as published | With an API key |
 |---|---|---|---|
-| [The same change in many places, with and without codemod](../results/agent-rewrite-codemod.md) | `codemod` | +3.8% | +4.5% |
-| [The same change in many places, with and without comby](../results/agent-rewrite-comby.md) | `comby` | +15.5% | +17.7% |
+| [The same change in many places, with and without codemod](../results/agent-rewrite-codemod.md) | `codemod` | +4.0% | +4.8% |
+| [The same change in many places, with and without comby](../results/agent-rewrite-comby.md) | `comby` | +14.5% | +16.8% |
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `rtk` | -1.0% | -1.1% |
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +3.4% | +1.5% |
-| [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.4% | -2.6% |
-| [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | -13.7% | -14.5% |
+| [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.2% | -2.6% |
+| [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | -14.7% | -15.4% |
 | [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | +5.7% | +5.9% |
 | [Working with the ast-grep outline in a repository](../results/work-ast-grep-repo.md) | `ast-grep` | +0.3% | +0.4% |
-| [Reviewing a change that difftastic shows by structure](../results/work-difftastic-repo.md) | `difftastic` | +1.9% | +2.4% |
-| [Working from code that esbuild made shorter: the file is pasted](../results/work-esbuild-paste.md) | `esbuild` | -24.7% | -23.6% |
-| [Working with esbuild in a repository](../results/work-esbuild-repo.md) | `esbuild` | +0.5% | +1.0% |
+| [Reviewing a change that difftastic shows by structure](../results/work-difftastic-repo.md) | `difftastic` | +1.8% | +2.3% |
+| [Working from code that esbuild made shorter: the file is pasted](../results/work-esbuild-paste.md) | `esbuild` | -24.6% | -23.5% |
+| [Working with esbuild in a repository](../results/work-esbuild-repo.md) | `esbuild` | +0.3% | +0.9% |
 | [Working from a page that html-to-markdown made shorter: the page is pasted](../results/work-html-to-markdown.md) | `html-to-markdown` | -42.0% | -41.4% |
-| [Working from data that TOON made shorter: the data is pasted](../results/work-toon.md) | `toon` | -11.1% | -11.0% |
+| [Working from data that TOON made shorter: the data is pasted](../results/work-toon.md) | `toon` | -11.2% | -11.1% |
 | [Asking about a folder that yek packed into one text](../results/work-yek-repo.md) | `yek` | +82.1% | +75.2% |
 <!-- /table -->
 
-The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->11<!-- /count --> of the <!-- count: published -->3,447<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
+The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->26<!-- /count --> of the <!-- count: published -->4,896<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
 
 **Nobody got a bill for these amounts.** With a subscription a person uses up a limit. We found no page of the maker that says how this limit weighs the kinds of tokens.
 
 ## Where the price of a job goes
 
-Most tools of this benchmark make shorter what an agent reads. This table shows how much of the price that is. It counts the sessions without a tool:
+Most tools of this benchmark make shorter what an agent reads. This table shows how much of the price that is. It counts the sessions without a tool. The first number is the share of the published price, as if each session had stored its beginning itself. In brackets stands the share when the beginning is [a gift](#no-gift-from-another-session), because another session of the last hour had stored the same one. All these sessions got such a gift:
 
 <!-- table: parts -->
 | Recording | Jobs | Sessions | The agent read | The model wrote | The beginning | Reasoning |
 |---|---|---|---|---|---|---|
-| `agent-sessions` | repairs, features and questions, for no command in particular | 141 | 39% | 25% | 23% | 12% |
-| `work-difftastic-repo` | made for `git diff` | 65 | 34% | 16% | 43% | 7% |
-| `work-esbuild-repo` | made for reading JavaScript | 65 | 40% | 21% | 31% | 7% |
-| `work-ast-grep-repo` | made for finding definitions | 130 | 41% | 19% | 33% | 6% |
-| `work-yek-repo` | made for questions about a folder | 130 | 37% | 17% | 40% | 6% |
+| `agent-sessions` | repairs, features and questions, for no command in particular | 141 | 26% (39%) | 17% (25%) | 49% (23%) | 8% (12%) |
+| `work-difftastic-repo` | made for `git diff` | 130 | 15% (34%) | 7% (16%) | 75% (43%) | 3% (7%) |
+| `work-esbuild-repo` | made for reading JavaScript | 130 | 23% (40%) | 13% (22%) | 60% (31%) | 4% (7%) |
+| `work-ast-grep-repo` | made for finding definitions | 130 | 17% (41%) | 8% (19%) | 73% (33%) | 3% (6%) |
+| `work-yek-repo` | made for questions about a folder | 130 | 15% (37%) | 7% (17%) | 76% (40%) | 2% (6%) |
 <!-- /table -->
 
 - **The agent read:** the output of its commands. It is stored once and read again by each later request.
 - **The model wrote:** its commands, its code and its answer. These words are paid when they are written, again when they are stored for the next request, and again when later requests read them.
-- **The beginning:** the rules and tools of Claude Code and the request of the person. Every later request reads it again.
+- **The beginning:** the rules and tools of Claude Code and the request of the person. Every later request reads it again. In the published price it is the largest part of all these jobs.
 - **Reasoning:** what the model thinks before it writes, paid and stored like the words that it writes.
 
 **A tool that shortens outputs reaches only the first column.** Most of that column are files, and [we know no shorter way for them that keeps every fact](FUNCTIONS.md#what-a-whole-job-can-save-at-most). An instruction to write less code reaches the second and the fourth one.
 
-The test [`TestThePartsOfAPriceAddUpToIt`](price_parts_test.go) compares the four parts with the price of the sessions, and the first column with a second count from the commands.
+The test [`TestThePartsOfAPriceAddUpToIt`](price_parts_test.go) compares the four parts with both prices of the sessions, and the first column with a second count from the commands. This table once had only the numbers in brackets, and [they are not those of our price](CORRECTIONS.md#2026-12-24-the-shares-of-the-price-of-a-job).
 
 ## What is a saved token worth?
 
@@ -168,7 +170,7 @@ That is 2.6% of the session above, although 1,000 tokens are only 0.7% of its 14
 1000 / 149713 = 0.7%
 ```
 
-So "saves 80% of the tokens of a command" and "saves 80% of the money" are very different sentences. Only a recording of whole sessions answers the second one. With `rtk` we have both. The output of a command typically changed by [-62.1%](../results/rtk-scale.json "comparisons[arm=rtk,against=raw].metrics.tokens.geomean_change_pct") from small to large projects, and the price of a job in small ones by [-1.0%](../results/agent-sessions.json "comparisons[arm=rtk,against=no-tool].metrics.cost in dollars.geomean_change_pct"), which is proven in neither direction. Our two recordings of esbuild show how much the way of using a tool can change: the shortened file, pasted into the request, made the job cheaper, typically by [-24.7%](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.geomean_change_pct"). When the agent used the same program by itself, the price typically changed by [+0.5%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.geomean_change_pct"). It also asked the model more often, typically by [+11.4%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.requests.geomean_change_pct"). That is one of [20](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.requests.settled.questions") side questions, and with so many at once [it counts as not proven](STATISTICS.md#several-questions-the-correction-of-holm).
+So "saves 80% of the tokens of a command" and "saves 80% of the money" are very different sentences. Only a recording of whole sessions answers the second one. With `rtk` we have both. The output of a command typically changed by [-62.1%](../results/rtk-scale.json "comparisons[arm=rtk,against=raw].metrics.tokens.geomean_change_pct") from small to large projects, and the price of a job in small ones by [-1.0%](../results/agent-sessions.json "comparisons[arm=rtk,against=no-tool].metrics.cost in dollars.geomean_change_pct"), which is proven in neither direction. Our two recordings of esbuild show how much the way of using a tool can change: the shortened file, pasted into the request, made the job cheaper, typically by [-24.6%](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.geomean_change_pct"). When the agent used the same program by itself, the price typically changed by [+0.3%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.geomean_change_pct"). It also asked the model more often, typically by [+10.9%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.requests.geomean_change_pct"). That is one of [20](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.requests.settled.questions") side questions, and with so many at once [it counts as not proven](STATISTICS.md#several-questions-the-correction-of-holm).
 
 ## The tokens of a single text
 

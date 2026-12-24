@@ -241,6 +241,21 @@ All numbers are errors in 100 recordings, with 90% right answers. In the first t
 
 **Stopping early makes no false claim, but it bends what is shown.** Suppose that a tool without any effect on the price is stopped because its first part looked more than 5% dearer. In the first recording of the table, the change that stays on the page is then +11.4% on average, and its range misses the truth in 8 of 100 cases instead of about 5. Quality bends too. When every job loses 10 points, "held" is said for 1.2 of 100 tools that started, and for 6.9 of 100 that went on because their first part showed no loss. So a stopped tool stays on the page as a first part.
 
+### When the first part and the end disagree
+
+[The last look decides](EXACT-RULES.md#when-the-two-looks-disagree). This table counts what that does. Each recording has 13 projects with one job each, 52 pairs in the first part and 130 at the end. The price is its only main question, and the whole rule judges it, in both directions. The numbers say how many of 100 recordings prove a change. We made this table on 2026-12-24, after the two looks at `comby` had disagreed, and 15% is close to the change that we had seen there.
+
+| What really changes | Proven by the first part | Proven at the end | Proven by one of the two or by both | Proven by the first part and not at the end |
+|---|---|---|---|---|
+| nothing, alike and steady | 0.9 | 0.9 | 1.7 | 0.8 |
+| nothing, different and unsteady | 1.1 | 1.1 | 2.0 | 0.9 |
+| every job costs 15% more, alike and steady | 68.5 | 90.5 | 93.1 | 2.5 |
+| every job costs 15% more, different and unsteady | 10.2 | 15.5 | 20.0 | 4.5 |
+
+**A proof that goes away says neither yes nor no.** Over all sizes in use, the end takes back 81 of 100 false proofs of a first part. It takes back real ones too: 3 of 100 when projects are alike and runs are steady, and 42 of 100 when they are not. In that second world even the end proves a rise of 15% in at most 23 of 100 recordings.
+
+**A proof of either look could stand as well.** Such a rule would keep the promise of 5 in 100: over all sizes it proves a change that is not there in up to 2.0 of 100 recordings, and the end alone does so in up to 1.1. It would also find up to 4.8 more real rises of 15% in 100 recordings. We chose the end alone, and [the rule](EXACT-RULES.md#when-the-two-looks-disagree) says why.
+
 ### Which test holds for amounts with many zeros and ties
 
 Here nothing changes on average. Each cell says in how many of 100 recordings a test still finds a change, in either direction, at a limit of 5%. A test that holds stays at or below 5. All recordings have the first size of the table above.

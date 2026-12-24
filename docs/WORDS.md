@@ -25,7 +25,7 @@ The examples about a session are all from one, [the second session of the job Co
 | **[Session](FROM-REQUEST-TO-VERDICT.md)** | Everything from one request of a person until the agent stops | the one of our examples took [60,070](../cases/work-esbuild-repo/recording.json "sessions[task=minify-repo-commander,arm=no-tool,run=2].wall_ms") milliseconds, one minute |
 | **[Pair](STATISTICS.md#the-values-that-we-compare)** | The same item on two sides, or two sessions with the same job and the same wording | one session without the tool and its partner with it |
 | **[Round](TIME.md#why-a-busy-computer-spoils-a-time)** | One job in one wording on every side, all started together | three sides make three sessions at the same time |
-| **[Recording](FROM-REQUEST-TO-VERDICT.md)** | All saved sessions of one test | [195 sessions of esbuild in a repository](../cases/work-esbuild-repo/recording.json) |
+| **[Recording](FROM-REQUEST-TO-VERDICT.md)** | All saved sessions of one test | [390 sessions of esbuild in a repository](../cases/work-esbuild-repo/recording.json) |
 | **[Trial](CHANGES.md#the-rules-for-whole-jobs)** | A small recording that looks for mistakes of ours and counts in no result | [18 sessions](CHANGES.md "The mean cost of 18 trial sessions, over all sides together") that told us what one session costs |
 
 ## Is the answer right?
@@ -54,10 +54,10 @@ The examples about a session are all from one, [the second session of the job Co
 | **[Main question](STATISTICS.md#several-questions-the-correction-of-holm)** | A question that a test names before it runs; the main ones are corrected apart from the others | does the price of a job change when the agent reads code [through esbuild](../results/work-esbuild-repo.md)? |
 | **[Proven](STATISTICS.md#what-each-word-of-a-verdict-means)** | p is below 0.05 after the correction, and the range does not reach zero | [-37.5%](../results/toon-json.json "comparisons[arm=toon,against=raw].metrics.tokens.geomean_change_pct") for TOON in place of JSON |
 | **[Not proven](LIMITS.md#not-proven-is-mostly-a-lack-of-size)** | These data cannot show a change; it does not mean that there is none | `rtk` on everyday commands, 0.0938 |
-| **[First part](STATISTICS.md#the-size-and-when-we-may-look)** | A recording that has not reached its planned size yet; it may prove its main saving and a loss of quality, and nothing else | [65 of 130 pairs](../cases/work-esbuild-repo/case.toml "first part, 65 of 130 pairs") for esbuild |
+| **[First part](STATISTICS.md#the-size-and-when-we-may-look)** | A recording that has not reached its planned size yet; it may prove its main saving and a loss of quality, and nothing else | the first [65](../sessions/reading/README.md "five runs of every job, one for each wording: 65 pairs") of 130 pairs with esbuild; the page now shows all of them |
 | **[Point](STATISTICS.md#right-or-wrong-in-pairs)** | The difference between two shares | from 90% right to 80% right are 10 points |
 | **[Held](STATISTICS.md#right-or-wrong-in-pairs)** | Where answers are right or wrong: a loss of 10 points or more is excluded, and with fewer than 35 projects the word is "held on these jobs". Where every fact was counted: none is missing | [2,912](../results/toon-json.json "comparisons[arm=toon,against=raw].outcomes.information still visible.candidate.passed") of [2,912](../results/toon-json.json "comparisons[arm=toon,against=raw].outcomes.information still visible.candidate.total") values are still there in TOON |
-| **[Smallest visible change](EXACT-RULES.md#the-smallest-change-that-a-test-could-have-seen)** | The smallest real change that a test of this size would have found in 80 of 100 tries | [-15.2%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.visible_pct") for the price of esbuild in a repository; a saving of 5% there would mostly stay "not proven" |
+| **[Smallest visible change](EXACT-RULES.md#the-smallest-change-that-a-test-could-have-seen)** | The smallest real change that a test of this size would have found in 80 of 100 tries | [-11.4%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.visible_pct") for the price of esbuild in a repository; a saving of 5% there would mostly stay "not proven" |
 | **[Solid, fragile](STATISTICS.md#what-each-word-of-a-verdict-means)** | Whether the verdict stays the same when any one family is left out, when other random numbers are drawn, and with a second test | with 8 against 1, one family can decide |
 
 ## Tokens and price
@@ -87,6 +87,6 @@ The examples about a session are all from one, [the second session of the job Co
 |---|---|---|
 | **[Raw record](CHECK-A-NUMBER.md)** | The text or the row from which a number is counted | [the output of `find`](../results/evidence/rtk-commands/find-python.raw.txt) |
 | **[Checksum](CHECK-A-NUMBER.md)** | A short number computed from a file; another file has another one | `sha256` in every result |
-| **[Container](METHOD.md)** | A closed box of software in which a command or an agent runs, with no file and no setting of our computer in it | a new one for each run |
+| **[Container](METHOD.md)** | A closed box of software in which a command or an agent runs; it holds only what the test puts into it | a new one for each run |
 | **[Recount](CHECK-A-NUMBER.md)** | A second program, which shares no code with the first one. It computes the published numbers again and names those that it cannot check | when the two differ about one number, our tests fail |
 | **[Withheld](CHANGES.md#the-rules-for-single-texts)** | Not published, because it holds the address or a secret of somebody; its size and checksum are | an output with an e-mail address in it |

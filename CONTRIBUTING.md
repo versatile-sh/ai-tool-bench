@@ -13,7 +13,7 @@ lefthook install
 
 ## Three checks before a pull request
 
-1. `mise run check` passes. It runs gofmt, `go vet`, the lint configuration drift check, `vlint`, golangci-lint, the race tests, the recount, `verify`, the README lint and Semgrep on new findings. lefthook runs it before every push.
+1. `mise run check` passes. It runs gofmt, `go vet`, the lint configuration drift check, `vlint`, golangci-lint, the race tests, the recount, `verify`, the README lint and Semgrep on new findings. [Its tests](internal/suite/times.tsv) alone take hours, so lefthook runs only `mise run lint` before a push, and GitHub runs all of it for each pull request.
 2. `go run ./cmd/aibench run` was run last, and `go run ./cmd/aibench verify` reports every file identical.
 3. The `limits` field of a case says who made the data, if it was not you.
 
@@ -23,7 +23,7 @@ GitHub runs the same tests in parts that take about the same time, for example `
 
 Each part starts on a computer that has never seen this repository. So a test gets what it needs by itself: `sandbox.Box` gets the container image, and `inputs.Fetch` gets the downloads. A test that cannot run is skipped with its reason. The subtests of a slow test can have lines of their own in the list of times, and then they run on several computers. So no test may add up what its subtests found. Each subtest judges alone.
 
-When you change the website, run `bun install` and `bun run check` in `docs/site`. That is what the job `site` does on GitHub: types, lint, format, tests, build, and every link of every page with the results of this repository. It runs on every pull request, because a new result can break a page. A pull request that changes nothing outside `docs/site` skips the tests of the instrument. The first job on GitHub compares the changed files with the base and says so.
+When you change the website, run `bun install` and `bun run check` in `docs/site`. That checks types, lint, format and tests, and builds the site. The job `site` does the same on GitHub, and then it asks for every link of every page in the image that the site runs in. You can do that with `bun run check:image` when you have Docker. The job runs on every pull request, because a new result can break a page. A pull request that changes nothing outside `docs/site` skips the tests of the instrument, but not the linters and not [Semgrep](lint/semgrep.sh). The first job on GitHub compares the changed files with the base and says so.
 
 To write a case, see [Add a case](docs/ADD-A-CASE.md).
 

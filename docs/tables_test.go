@@ -146,8 +146,16 @@ func remark(t *testing.T) string {
 func round(t *testing.T) string {
 	t.Helper()
 	var sides []session.Row
+	right := map[string]bool{}
+	for _, change := range readingsOf(t, "esbuild-repo-passed").Answers {
+		right[change.ID] = change.Right && len(change.Readings) == 2
+	}
 	for _, arm := range []string{"no-tool", "esbuild-command", "no-indent-command"} {
-		sides = append(sides, sessionOf(t, arm, 2))
+		row := sessionOf(t, arm, 2)
+		if !row.Correct || !right[row.ReadAs] {
+			t.Errorf("the page says that the check and both readers call the work of %s right in round 2", arm)
+		}
+		sides = append(sides, row)
 	}
 	lines := []string{"| | Without a tool | With esbuild | Without indentation |", "|---|---|---|---|"}
 	for _, line := range []struct {
@@ -179,10 +187,16 @@ func rounds(t *testing.T) string {
 	t.Helper()
 	lines := []string{"| Round | Without a tool | With esbuild | Change |", "|---|---|---|---|"}
 	var without, with float64
-	for run := 1; run <= 5; run++ {
+	cheaper := 0
+	for run := 1; run <= 10; run++ {
 		a, b := *sessionOf(t, "no-tool", run).AloneUSD, *sessionOf(t, "esbuild-command", run).AloneUSD
-		without, with = without+a, with+b
+		if without, with = without+a, with+b; b < a {
+			cheaper++
+		}
 		lines = append(lines, fmt.Sprintf("| %d | $%.4f | $%.4f | %s |", run, a, b, change(a, b)))
+	}
+	if cheaper != 6 {
+		t.Errorf("the page says that esbuild was cheaper in six rounds and dearer in four, and it was cheaper in %d", cheaper)
 	}
 	return strings.Join(append(lines, fmt.Sprintf("| **Together** | **$%.4f** | **$%.4f** | **%s** |", without, with, change(without, with))), "\n")
 }
@@ -198,7 +212,7 @@ func balances(t *testing.T) string {
 		}
 	}
 	load(t, "results/work-esbuild-paste.json", &stored)
-	lines := []string{"| Project | Five sessions with the original | Five with the shortened text | Balance | As a percentage |", "|---|---|---|---|---|"}
+	lines := []string{"| Project | Its sessions with the original | Its sessions with the shortened text | Balance | As a percentage |", "|---|---|---|---|---|"}
 	var all float64
 	for _, item := range stored.Items {
 		sum := map[string]float64{}
@@ -429,6 +443,12 @@ type recorded struct {
 	silent   []string
 	// both counts the sessions with the reported time of the model and our two parts. In same they differ by 2% at most, and in less the reported one is shorter.
 	both, same, less int
+	// later counts the requests that came after another one of their session, and lost those that did not find in the cache all that was stored before.
+	later, lost int
+	// uneven names the sessions that did not read and store what their requests did, or did not store for one hour.
+	uneven []string
+	// ofSide counts the sessions of each side, and addOns those of a side that loaded an add-on, by the names of both.
+	ofSide, addOns map[string]int
 }
 
 var keptRecordings []recorded
@@ -459,9 +479,13 @@ func loadRecordings(t *testing.T) []recorded {
 		load(t, "cases/"+one.name+"/"+session.RecordingFile, &is)
 		one.model, one.agent, one.client, one.sessions = is.Model, is.Agent, is.Versions["agent"], len(is.Sessions)
 		projects, loaded := map[string]bool{}, map[string]bool{}
-		one.asked = map[string]int{}
+		one.asked, one.ofSide, one.addOns = map[string]int{}, map[string]int{}, map[string]int{}
 		for _, row := range is.Sessions {
 			projects[row.Library] = true
+			one.ofSide[row.Arm]++
+			for _, plugin := range row.Loaded.Plugins {
+				one.addOns[row.Arm+" with "+plugin]++
+			}
 			one.longest = max(one.longest, time.Duration(row.WallMS)*time.Millisecond)
 			one.took = append(one.took, time.Duration(row.WallMS)*time.Millisecond)
 			if time.Duration(row.ToolMS)*time.Millisecond > cacheOfAKey {
@@ -475,6 +499,19 @@ func loadRecordings(t *testing.T) []recorded {
 			}
 			online := 0
 			for _, part := range append([]session.Row{row}, row.Second...) {
+				if part.Trace != nil {
+					ahead := part.Trace.Forecast()
+					one.later += ahead.Kept + ahead.Broken
+					one.lost += len(ahead.Breaks)
+					var asked session.Tokens
+					for _, ask := range part.Trace.Requests {
+						asked.Input, asked.CacheRead, asked.CacheWrite1h = asked.Input+ask.Tokens.Input, asked.CacheRead+ask.Tokens.CacheRead, asked.CacheWrite1h+ask.Tokens.CacheWrite1h
+					}
+					asked.Output, asked.Thinking = part.Tokens.Output, part.Tokens.Thinking
+					if asked != part.Tokens {
+						one.uneven = append(one.uneven, fmt.Sprint(row.Task, " ", row.Arm, " ", row.Run))
+					}
+				}
 				if part.Internet == nil {
 					continue
 				}
@@ -536,6 +573,24 @@ func loadRecordings(t *testing.T) []recorded {
 		}
 	}
 	return out
+}
+
+// The page about the price says that no later request lost a text that was stored. That has to stay true for each published recording.
+func TestNoLaterRequestLostItsTextFromTheCache(t *testing.T) {
+	for _, one := range everyRecording(t) {
+		if one.lost > 0 || one.later == 0 {
+			t.Errorf("%s: %d of %d later requests did not find all that was stored before", one.name, one.lost, one.later)
+		}
+	}
+}
+
+// Each kind of token has a price of its own. One session that was stopped had 22,311 tokens in the wrong kind.
+func TestEverySessionReadAndStoredWhatItsRequestsDidForOneHour(t *testing.T) {
+	for _, one := range everyRecording(t) {
+		if len(one.uneven) > 0 {
+			t.Errorf("%s: %v read and stored something else than their requests, or not for one hour", one.name, one.uneven)
+		}
+	}
 }
 
 func sizes(t *testing.T) string {
@@ -797,21 +852,34 @@ func TestTheCountsOfThePagesAreThoseOfTheRepository(t *testing.T) {
 	filled(t, proved, counted, "<!-- count: %s -->", "<!-- /count -->", map[string]func(*testing.T) string{
 		"counting": sized(""), "parts": sized("first part"), "published": ofRecordings(func(r recorded) int { return r.sessions }), "withheld": ofRecordings(func(r recorded) int { return r.withheld }),
 		"bothtimes": ofRecordings(func(r recorded) int { return r.both }), "sametime": ofRecordings(func(r recorded) int { return r.same }),
-		"lesstime": ofRecordings(func(r recorded) int { return r.less }), "moretime": ofRecordings(func(r recorded) int { return r.both - r.same - r.less }), "median": medianSession, "paused": ofRecordings(func(r recorded) int { return r.paused }),
-		"breaks": breaks, "actverdict": actsVerdict, "bestact": bestAct(true), "bestwaiting": bestAct(false), "actsessions": actSessions, "actlines": actLines, "alonelines": aloneLines, "shortstatus": shortest("git status"), "shortlog": shortest("git log"), "most": most, "needed": needed, "comparisons": luck("verdicts"), "savings": luck("luck.improves"), "survivors": luck("luck.survive"), "false": luck("luck.expected_false"),
-		"named": lastRound(outside.Named, true), "unnamed": lastRound(outside.Wrong, true), "explained": lastRound(outside.Wrong, false), "tried": tried, "unproven": unproven, "easy": easy,
+		"lesstime": ofRecordings(func(r recorded) int { return r.less }), "moretime": ofRecordings(func(r recorded) int { return r.both - r.same - r.less }), "median": medianSession, "paused": ofRecordings(func(r recorded) int { return r.paused }), "later": ofRecordings(func(r recorded) int { return r.later }),
+		"breaks": breaks, "actverdict": actsVerdict, "bestact": bestAct(true), "bestwaiting": bestAct(false), "actsessions": actSessions, "actlines": actLines, "alonelines": aloneLines, "shortstatus": shortest("git status"), "shortlog": shortest("git log"), "needed": needed, "comparisons": luck("verdicts"), "savings": luck("luck.improves"), "survivors": luck("luck.survive"), "false": luck("luck.expected_false"),
+		"most":     ofUsualJobs(func(is found) string { return fmt.Sprintf("%.1f%%", is.most) }),
+		"mostgift": ofUsualJobs(func(is found) string { return fmt.Sprintf("%.1f%%", is.mostWithGift) }),
+		"larger":   ofUsualJobs(func(is found) string { return fmt.Sprintf("%.1f", is.price/is.gift) }),
+		"named":    lastRound(outside.Named, true), "unnamed": lastRound(outside.Wrong, true), "explained": lastRound(outside.Wrong, false), "tried": tried, "unproven": unproven, "easy": easy,
 		"read":   thirds(func(is blind.Thirds) int { return is.Answers }),
 		"apart":  thirds(func(is blind.Thirds) int { return is.Differed }),
 		"first":  thirds(func(is blind.Thirds) int { return is.Verdict.First + is.Remark.First }),
 		"second": thirds(func(is blind.Thirds) int { return is.Verdict.Second + is.Remark.Second }),
-		"offers": telltales("agent-sessions"), "graphify": telltales("graphify-sessions"), "looked": mistaken(true), "unlooked": mistaken(false),
+		"offers": telltales("agent-sessions"), "graphify": telltales("graphify-sessions"), "minified": telltales("work-esbuild-paste", "work-esbuild-repo"), "looked": mistaken(true), "unlooked": mistaken(false),
+		"twoways": func(t *testing.T) string {
+			t.Helper()
+			requests, _ := inTwoWays(t)
+			return thousands(int64(len(requests)))
+		},
+		"twojobs": func(t *testing.T) string {
+			t.Helper()
+			_, jobs := inTwoWays(t)
+			return thousands(int64(len(jobs)))
+		},
 		"known": known, "firstmissed": misjudged(blind.First), "secondmissed": misjudged(blind.Second), "misjudged": misjudged("joined"),
 	})
 }
 
 func TestTheTablesOfThePagesAreThoseOfTheProgram(t *testing.T) {
 	filled(t, proved, computed, "<!-- table: %s -->\n", "\n<!-- /table -->", map[string]func(*testing.T) string{
-		"acts": actsTable, "agents": agents, "balances": balances, "ceiling": ceilingTable, "ceilings": ceilingsTable, "families": families, "follows": follows, "whole": wholeJobs, "outsiders": outsiders, "parts": priceTable, "prices": prices,
+		"acts": actsTable, "direct": directTable, "agents": agents, "balances": balances, "ceiling": ceilingTable, "ceilings": ceilingsTable, "families": families, "follows": follows, "whole": wholeJobs, "outsiders": outsiders, "parts": priceTable, "prices": prices,
 		"readers": readers, "sizes": sizes, "internet": internet, "remark": remark, "requests": requests, "round": round, "rounds": rounds, "times": times,
 		"signin": signin, "wordings": wordings,
 	})

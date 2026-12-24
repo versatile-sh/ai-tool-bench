@@ -18,7 +18,7 @@
 | Coding jobs: build something | [`tasks/build-`](../sessions/tasks) | 9 | 45 | hidden tests that run the code |
 | Coding jobs: explain code | [`tasks/understand-`](../sessions/tasks) | 16 | 80 | readers |
 | esbuild: a pasted file | [`reading/tasks/minify-paste-`](../sessions/reading/tasks) | 13 | 65 | readers |
-| esbuild: a whole project | [`reading/tasks/minify-repo-`](../sessions/reading/tasks) | 13 | 65 | tests that run the code, or readers |
+| esbuild: a whole project | [`reading/tasks/minify-repo-`](../sessions/reading/tasks) | 13 | 65 | readers; in 7 of the 13 jobs tests that run the code as well |
 | html-to-markdown: a page | [`reading/tasks/docs-`](../sessions/reading/tasks) | 11 | 55 | readers |
 | TOON: a file with data | [`reading/tasks/data-`](../sessions/reading/tasks) | 13 | 65 | readers |
 | ast-grep: the outline of a project | [`reading/tasks/outline-`](../sessions/reading/tasks) | 13 | 65 | readers |
@@ -27,7 +27,8 @@
 | Graphify: how a project hangs together | [`graphify/`](../sessions/graphify) | 67 | 134 | readers |
 | comby and codemod: one change in many places | [`rewrite/tasks/`](../sessions/rewrite/tasks) | 13 | 65 | a list of all places from the parser of the language, and tests; readers where the list does not know a text |
 | Three forms of a request, a test of its own | [`wording/tasks/`](../sessions/wording/tasks) | 3 | 15 | hidden tests that run the code |
-| Together | | 213 | 860 | |
+| ai-memory: a new session after an old one | [`memory/tasks/`](../sessions/memory/tasks) | 13 | 65 | hidden tests that run the code |
+| Together | | 226 | 925 | |
 <!-- /table -->
 
 "Readers" means two AI models that read blind, and a third one where they differ ([how](../sessions/readings/README.md)). Patterns give a first look at these answers, and their word is published beside the one of the readers.
@@ -59,18 +60,18 @@ What was wrong, and is repaired:
 Every request that is in this repository today, beside the [real ones](HUMAN-REQUESTS.md):
 
 <!-- table: habits -->
-| | 10,253 real requests | Our 860 |
+| | 10,253 real requests | Our 925 |
 |---|---|---|
 | Words in the middle request | 20 | 19 |
-| Up to 20 words | 51% | 53% |
+| Up to 20 words | 51% | 52% |
 | On one line | 70% | 81% |
 | Ends without a mark | 58% | 55% |
-| Starts with a small letter | 31% | 39% |
+| Starts with a small letter | 31% | 38% |
 | Has a typing error | 7% | 3% |
 | Says please or thanks | 10% | 11% |
 | States a rule | 21% | 27% |
 | Asks for tests | 7% | 3% |
-| Asks a question | 18% | 42% |
+| Asks a question | 18% | 40% |
 | Names a function or another piece of code | 26% | 51% |
 <!-- /table -->
 
@@ -103,43 +104,63 @@ Nothing is planted in the jobs that explain code, so their patterns look for the
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 0 of 0 | 0 of 0 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 0 of 0 | 0 of 0 |
 | [agent-sessions](../results/agent-sessions.md) | 13 of 354 | 10 of 18 |
-| [graphify-sessions](../results/graphify-sessions.md) | 31 of 197 | 3 of 4 |
+| [graphify-sessions](../results/graphify-sessions.md) | 65 of 394 | 4 of 8 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 5 of 388 | 2 of 2 |
-| [work-difftastic-repo](../results/work-difftastic-repo.md) | 16 of 195 | 0 of 0 |
-| [work-esbuild-paste](../results/work-esbuild-paste.md) | 5 of 195 | 0 of 0 |
-| [work-esbuild-repo](../results/work-esbuild-repo.md) | 0 of 88 | 0 of 2 |
+| [work-difftastic-repo](../results/work-difftastic-repo.md) | 31 of 390 | 0 of 0 |
+| [work-esbuild-paste](../results/work-esbuild-paste.md) | 10 of 390 | 0 of 0 |
+| [work-esbuild-repo](../results/work-esbuild-repo.md) | 0 of 176 | 0 of 4 |
 | [work-html-to-markdown](../results/work-html-to-markdown.md) | 0 of 317 | 2 of 2 |
 | [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | 0 of 371 | 8 of 8 |
-| [work-toon](../results/work-toon.md) | 0 of 191 | 0 of 0 |
+| [work-toon](../results/work-toon.md) | 0 of 370 | 1 of 1 |
 | [work-toon-with-withdrawn](../results/work-toon-with-withdrawn.md) | 0 of 151 | 29 of 40 |
 | [work-yek-repo](../results/work-yek-repo.md) | 0 of 390 | 0 of 0 |
-| Together | 70 of 2837 | 54 of 76 |
+| Together | 124 of 3691 | 56 of 83 |
 <!-- /table -->
 
 Most recorded answers are right, so here a pattern does more harm by refusing a right one. Without readers, each refused one would have counted as wrong.
 
 ## Do the tests judge right where an agent changes code?
 
-The tests decide alone here. Only the check of comby and codemod can say that it does not know, and then [readers decide](../sessions/readings/README.md#changes-that-a-check-cannot-judge). We tried to fool the tests: an AI model that had not seen them wrote finished changes, right and wrong ones on purpose. A second model looked at each change and confirmed its label. An example: a request asks that `limits.files` is 10 when the caller sets nothing. One wrong change writes `limits?.files || 10`, and then a caller who sets 0 gets 10 as well.
+The tests decide alone in most of these jobs. The check of comby and codemod can say that it does not know, and then [readers decide](../sessions/readings/README.md#changes-that-a-check-cannot-judge). In the seven jobs of esbuild that change a library, [readers judge every change](../sessions/readings/README.md#changes-that-a-check-lets-pass) besides the tests. This is why: we tried to fool the tests. An AI model that had not seen them wrote finished changes, right and wrong ones on purpose. A second model looked at each change and confirmed its label. An example: a request asks that `limits.files` is 10 when the caller sets nothing. One wrong change writes `limits?.files || 10`, and then a caller who sets 0 gets 10 as well.
 
 <!-- table: changes -->
 | Changes for the jobs of | Round | Right ones that were refused | Wrong ones that passed | Left to readers |
 |---|---|---|---|---|
 | [esbuild, set 3](../sessions/held-out/esbuild/3/set.toml) | 1 | 0 of 21 | 10 of 21 | 0 |
 | [esbuild, set 3](../sessions/held-out/esbuild/3/set.toml) | 2 | 0 of 21 | 2 of 21 | 0 |
+| [esbuild, set 4](../sessions/held-out/esbuild/4/set.toml) | 1 | 0 of 0 | 10 of 21 | 0 |
+| [esbuild, set 5](../sessions/held-out/esbuild/5/set.toml) | 1 | 0 of 3 | 0 of 0 | 0 |
 | [rewrite, set 1](../sessions/held-out/rewrite/1/set.toml) | 1 | 11 of 37 | 4 of 39 | 0 |
 | [rewrite, set 1](../sessions/held-out/rewrite/1/set.toml) | 2 | 0 of 37 | 0 of 39 | 29 |
 <!-- /table -->
 
-A test keeps every change ([`TestTheCheckDecidesAboutAChangeAsTwoReadersDid`](../internal/session/outside_test.go)). A mistake that a check cannot see has the word `known` in its set, with the reason. **The second rounds do not show how good these checks are:** whoever repaired them had seen the changes. New changes from somebody else would show that.
+A test keeps every change ([`TestTheCheckDecidesAboutAChangeAsTwoReadersDid`](../internal/session/outside_test.go)). A mistake that a check cannot see has the word `known` in its set, with the reason. **The second rounds do not show how good these checks are:** whoever repaired them had seen the changes. New changes from somebody else show it.
+
+Three changes of set 3 count as right in this table, and they are not. They search the name of a command in small letters and throw when the word is a number. [Readers found that later](../sessions/readings/DECISIONS.md "what the truth of commander did not say"). The check accepts all three. Set 5 has them again, with the number repaired.
+
+**So somebody else tried again, and half of the wrong changes got through.** Set 4 of esbuild has 21 new ones, three for each of the seven jobs. Each has one mistake that a quick look does not see, and its writer showed the mistake with a call before writing it down. The repaired checks accept [10 of the 21](../sessions/held-out/esbuild/4/set.toml "It called all 21 wrong."). For `ws`, for example, a server that was started without counting its clients [stops at the first health check](../sessions/held-out/esbuild/4/minify-repo-ws.toml "With clientTracking: false the first health check throws"), and no test starts one like that.
+
+This says how our checks do against changes that are made to fool them. It does not say how many recorded changes are wrong. So [since 24 December, 15:17](../sessions/readings/DECISIONS.md "readers also judge the code of seven jobs") the check does not decide alone in these seven jobs. A change is right when the check passes and the readers call it right, too. A change that the check refuses stays wrong. The recorded changes, all sides together, equal ones once for each request:
+
+<!-- table: overruled -->
+| Published recording | Right changes that the check refused | Wrong changes that it passed |
+|---|---|---|
+| [work-esbuild-repo](../results/work-esbuild-repo.md) | 0 of 143 | 13 of 14 |
+<!-- /table -->
+
+The readers got <!-- count: codechanges -->157<!-- /count --> different changes of this recording. They called <!-- count: coderight -->143<!-- /count --> right. About <!-- count: codethird -->4<!-- /count --> the two readers differed, and a third one decided. [Every reading](../sessions/readings/recorded/esbuild-repo-passed.json) has its reason.
+
+One measure does not come from the readers: the tests that each project has of its own. We ran them on every one of these changes, and [a list](../sessions/readings/tests/own-tests.tsv) has what came out. No change that the readers call right breaks one of these tests. Of the ones that they call wrong, <!-- count: codebreaks -->6<!-- /count --> do. In the other <!-- count: codehidden -->8<!-- /count -->, every test of the project still passes.
+
+62 changes from outside lay among the recorded ones, and the readers did not know which ones these were. Four more had left the test, because their labels were not agreed: [one of semver](../sessions/readings/DECISIONS.md "one known change leaves the test, before a reader started") and [three of commander](../sessions/readings/DECISIONS.md "what the truth of commander did not say"). The row `passed` of [the test of the readers](../sessions/readings/README.md#the-test-of-the-readers) has their verdicts.
 
 In the recordings, the checks left these changes to the readers, all sides together. Equal changes count once:
 
 <!-- table: open -->
 | Recording | Different changes left to readers | Third reader needed | Right | Wrong |
 |---|---|---|---|---|
-| [codemod](../sessions/readings/recorded/codemod.json) | 22 | 0 | 15 | 7 |
-| [comby](../sessions/readings/recorded/comby.json) | 22 | 0 | 16 | 6 |
+| [codemod](../sessions/readings/recorded/codemod.json) | 44 | 5 | 37 | 7 |
+| [comby](../sessions/readings/recorded/comby.json) | 37 | 2 | 33 | 4 |
 <!-- /table -->
 
 ## Do the readers judge right?
@@ -151,6 +172,7 @@ On the same answers from outside:
 |---|---|---|---|---|
 | esbuild | 397 | 0 | 0 | 3 |
 | html-to-markdown | 310 | 0 | 0 | 0 |
+| passed | 62 | 0 | 1 | 1 |
 | rewrite | 29 | 0 | 0 | 0 |
 | understand | 305 | 0 | 2 | 5 |
 <!-- /table -->
@@ -163,16 +185,16 @@ The answers in words of the recordings, all sides together:
 | Recording | Different answers | Third reader needed | Right | Also said something false |
 |---|---|---|---|---|
 | [ast-grep-repo](../sessions/readings/recorded/ast-grep-repo.json) | 390 | 12 | 388 | 8 |
-| [difftastic-repo](../sessions/readings/recorded/difftastic-repo.json) | 195 | 7 | 195 | 15 |
-| [esbuild-paste](../sessions/readings/recorded/esbuild-paste.json) | 195 | 6 | 195 | 1 |
-| [esbuild-repo](../sessions/readings/recorded/esbuild-repo.json) | 90 | 1 | 88 | 4 |
+| [difftastic-repo](../sessions/readings/recorded/difftastic-repo.json) | 390 | 15 | 390 | 32 |
+| [esbuild-paste](../sessions/readings/recorded/esbuild-paste.json) | 390 | 12 | 390 | 7 |
+| [esbuild-repo](../sessions/readings/recorded/esbuild-repo.json) | 180 | 3 | 176 | 7 |
 | [graphify](../sessions/readings/recorded/graphify.json) | 402 | 30 | 394 | 13 |
 | [html-to-markdown-two-apart](../sessions/readings/recorded/html-to-markdown-two-apart.json) | 60 | 2 | 54 | 1 |
 | [html-to-markdown](../sessions/readings/recorded/html-to-markdown.json) | 319 | 2 | 317 | 0 |
 | [tools](../sessions/readings/recorded/tools.json) | 372 | 36 | 354 | 21 |
-| [toon-more](../sessions/readings/recorded/toon-more.json) | 90 | 1 | 90 | 1 |
+| [toon-more](../sessions/readings/recorded/toon-more.json) | 177 | 3 | 176 | 2 |
 | [toon-six-apart](../sessions/readings/recorded/toon-six-apart.json) | 90 | 8 | 50 | 0 |
-| [toon](../sessions/readings/recorded/toon.json) | 101 | 1 | 101 | 2 |
+| [toon](../sessions/readings/recorded/toon.json) | 194 | 1 | 194 | 2 |
 | [yek-repo](../sessions/readings/recorded/yek-repo.json) | 390 | 17 | 390 | 7 |
 <!-- /table -->
 
@@ -181,6 +203,7 @@ Each file has the reasons of every reader. Equal answers count once. The six job
 ## What is still open
 
 - **No person has judged an answer.** A page with 40 answers for about 15 minutes of reading is ready ([how](../sessions/readings/README.md#a-person-can-check-the-readers)). It names no side, and a program compares the marks with the readers.
-- **Jobs that change code have no readers**, except for the unclear changes of comby and codemod. For rtk, caveman and ponytail nobody has tried to fool the tests yet.
+- **Some requests can be understood in two ways.** The readers named [<!-- count: twoways -->71<!-- /count --> of them](../sessions/readings/TWO-READINGS.md). The truth of the job accepts both ways or says which one counts. The next version of these jobs has to ask more clearly.
+- **In the coding jobs of rtk, caveman and ponytail the tests decide alone.** For rtk, caveman and ponytail nobody has tried to fool the tests yet.
 - **For 7 of the 16 jobs that explain code there is no set of test answers yet.** The readers decide there, too, so this changes only the first look.
-- **The jobs are easy for this model.** Without the two files whose name ends in `-apart`, <!-- count: right -->2,512<!-- /count --> of the <!-- count: read -->2,544<!-- /count --> answers in the last table are right. Such a recording can show a difference in price and hardly one in quality.
+- **The jobs are easy for this model.** Without the two files whose name ends in `-apart`, <!-- count: right -->3,169<!-- /count --> of the <!-- count: read -->3,204<!-- /count --> answers in the last table are right. Such a recording can show a difference in price and hardly one in quality.

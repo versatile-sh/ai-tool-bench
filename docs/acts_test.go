@@ -52,7 +52,7 @@ func actsTable(t *testing.T) string {
 	t.Helper()
 	sum := overAll(t)
 	out := []string{
-		"| Command | Sessions where the wrapper acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |",
+		"| Command | Sessions where it acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |",
 		"|---|---|---|---|---|---|",
 	}
 	for i, way := range ceiling.Ways {
@@ -63,6 +63,30 @@ func actsTable(t *testing.T) string {
 			name += " (" + way.Waits + ")"
 		}
 		out = append(out, fmt.Sprintf("| %s | %d | %s | %d | %s | %d |", name, is.AloneSessions, off(is.AloneChars), is.JoinedSessions, off(is.JoinedChars), is.ShortSessions))
+	}
+	return strings.Join(out, "\n")
+}
+
+func directTable(t *testing.T) string {
+	t.Helper()
+	out := []string{"| Command | In usual jobs | In the recording with the most |", "|---|---|---|"}
+	for i, way := range ceiling.Ways {
+		all, usual := []share{}, ""
+		for _, one := range acting(t) {
+			is := share{way.Command, one.Case, one.Ways[i].DirectSessions, one.Sessions}
+			all = append(all, is)
+			if one.Case == "agent-sessions" {
+				usual = fmt.Sprintf("%d of %d", is.acts, is.sessions)
+			}
+		}
+		most := slices.MaxFunc(all, func(a, b share) int { return cmp.Compare(a.acts*b.sessions, b.acts*a.sessions) })
+		name := "`" + way.Command + "`"
+		if way.Waits != "" {
+			name += " (" + way.Waits + ")"
+		}
+		if most.acts > 0 {
+			out = append(out, fmt.Sprintf("| %s | %s | %d of %d, `%s` |", name, usual, most.acts, most.sessions, most.recording))
+		}
 	}
 	return strings.Join(out, "\n")
 }
