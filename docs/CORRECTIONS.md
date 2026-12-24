@@ -1,6 +1,16 @@
 # Corrections
 
-Three things that we had published were wrong: three probabilities in the list of what to call, four marks in a chart, and 18 numbers that say how small a change a test could have seen. No verdict changed by any of them.
+Four things that we had published were wrong: a number in the wrong column of the front page, three probabilities in the list of what to call, four marks in a chart, and 18 numbers that say how small a change a test could have seen. No verdict changed by any of them.
+
+## 2026-12-24: a number in the wrong column of the front page
+
+The first table of the front page has a column "Cost". In the row of [`unslop`](../results/skill-unslop.md) it showed -5.4%, and that is not a price. It is the change in the share of [overused words](../sessions/skills/unslop/README.md#how-a-text-is-judged). The price of a job rose by [+5.7%](../results/skill-unslop.json "comparisons[arm=unslop,against=no-skill].metrics.cost in dollars.geomean_change_pct"), and that is proven. So a reader saw a saving where we had proven a loss. [The page about the results](FINDINGS.md) and the page of the test had the right numbers.
+
+The program put the answer to the main question of a test into this column. The main question of this one test is about words. In all others it is the price, so no other row was wrong. Now the column takes the price in every row, and the last column says what the test asked about. [`TestTheColumnCostHoldsThePriceWhateverTheTestAskedAbout`](../internal/report/minute_test.go) fails when the column shows another measure.
+
+| Row | Column | Old | New |
+|---|---|---|---|
+| unslop vs no-skill | Cost | -5.4% (-54.2% to +27.6%) | +5.7% (+3.8% to +7.8%) |
 
 ## 2026-12-24: three probabilities in the list of what to call
 

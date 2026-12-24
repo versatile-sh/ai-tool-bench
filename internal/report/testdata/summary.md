@@ -10,8 +10,8 @@
 
 | Test | Comparison | Right answers, with and without | Cost | Reasoning | Time | In plain words |
 |---|---|---|---|---|---|---|
-| **tool**: [An example](results/example.md) | tool vs plain | 87 of 90 and 86 of 90 | **-24.3%** (-30.1% to -18.2%) | not measured | not measured | shorter output in most of the examples that changed (5 did not), and quality held |
-| **cut**: [Warnings](results/warnings.md) | cut vs raw | 94 of 614 and 614 of 614 | **-90.0%** (-95.0% to -80.0%) | not measured | not measured | saves in most examples, but information is missing |
+| **tool**: [An example](results/example.md) | tool vs plain | 87 of 90 and 86 of 90 | not measured | not measured | not measured | asked about cost, **-24.3%** (-30.1% to -18.2%): shorter output in most of the examples that changed (5 did not), and quality held |
+| **cut**: [Warnings](results/warnings.md) | cut vs raw | 94 of 614 and 614 of 614 | not measured | not measured | not measured | asked about tokens, **-90.0%** (-95.0% to -80.0%): saves in most examples, but information is missing |
 
 **One step at a time, judged by a program**
 

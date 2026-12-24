@@ -2,8 +2,10 @@ package report
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -45,6 +47,11 @@ func everyKind() result.Index {
 	spoiled.Quality = &result.Quality{Verdict: result.QualityWorse}
 	other := mainOf("editor", result.NoSavingClaimed, -20.7)
 	other.Metric, other.Label = "words left in percent", "not proven"
+	words, more := recordedCase("words", "words", "", other), 5.7
+	words.Standings = append(words.Standings, result.Standing{
+		Arm: "editor-side", Role: "candidate",
+		Scores: result.Ordered[result.Score]{{Key: price, Value: result.Score{ChangePct: &more, CI95Pct: &[2]float64{3.8, 7.8}}}},
+	})
 	single := recordedCase("text", "", "", mainOf("filter", result.SavesQualityHeld, -80))
 	single.Harness.Model = noModel
 	return result.Index{Cases: []result.IndexCase{
@@ -54,7 +61,7 @@ func everyKind() result.Index {
 		recordedCase("paste", "a pasted file", "first part, 65 of 130 pairs", mainOf("press", result.SavesQualityNotProven, -24.7)),
 		recordedCase("wood", "wood", "", spoiled),
 		recordedCase("folder", "a folder", "", mainOf("packer", result.CostsMore, 82.1)),
-		recordedCase("words", "words", "", other),
+		words,
 	}}
 }
 
@@ -64,7 +71,7 @@ func TestTheMinuteNamesEveryWholeJobOnce(t *testing.T) {
 - **Cheaper, but quality is not proven or got worse:** [axe](results/wood.md) **-30.0%** (90 pairs, quality got worse), [press, a pasted file](results/paste.md) **-24.7%** (65 of 130 pairs).
 - **Dearer:** [packer](results/folder.md) **+82.1%** (90 pairs).
 - **No change in price proven in 2 tests:** [idler](results/repo.md) **0.0%** (65 of 130 pairs), [press, in a repository](results/repo.md) **+0.5%** (65 of 130 pairs).
-- **Asked about something else than the price:** [editor](results/words.md), words left, **-20.7%** (90 pairs, not proven).
+- **Asked about something else than the price:** [editor](results/words.md), words left, **-20.7%** (90 pairs, not proven), and the price of a job +5.7% (+3.8% to +7.8%).
 - **To compare, a tool of ours that does nothing:** [does-nothing](results/repo.md) **+2.6%** (65 of 130 pairs). The data leave open -2.4% to +7.6%.
 
 `
@@ -100,15 +107,54 @@ func TestAWayWithoutTheToolIsNamedOnlyWhenItDidAsWell(t *testing.T) {
 	}
 }
 
-func TestTheFrontPageHasAShortNameForEveryWholeJobAndSixLinesAtMost(t *testing.T) {
+func published(t *testing.T) (index result.Index) {
+	t.Helper()
 	raw, err := os.ReadFile("../../results/index.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var index result.Index
 	if err := json.Unmarshal(raw, &index); err != nil {
 		t.Fatal(err)
 	}
+	return index
+}
+
+// Until 24 December, 17:40, the skill unslop stood there with -5.4%, the change of its overused words, and its price had risen by 5.7%.
+func TestTheColumnCostHoldsThePriceWhateverTheTestAskedAbout(t *testing.T) {
+	index := published(t)
+	rows, others := strings.Split(answers(index), "\n"), 0
+	for _, c := range index.Cases {
+		for _, v := range mainOnes(c) {
+			want := beside(c, v, price)
+			if !byModel(c) || want == noData {
+				continue
+			}
+			start := fmt.Sprintf("| **%s**: [%s](results/%s.md)", plain(tool(v)), plain(jobsOf(c)), c.ID)
+			at := slices.IndexFunc(rows, func(row string) bool {
+				return strings.HasPrefix(row, start) && strings.Contains(row, "| "+v.Arm+" vs ")
+			})
+			if at < 0 {
+				t.Errorf("no row for %s in %s", v.Arm, c.ID)
+				continue
+			}
+			cells := strings.Split(rows[at], " | ")
+			if got := strings.ReplaceAll(cells[3], "**", ""); got != want {
+				t.Errorf("%s of %s: the column Cost shows %q, and the price changed by %q", v.Arm, c.ID, got, want)
+			}
+			if v.Metric != price {
+				if others++; !strings.HasPrefix(cells[6], "asked about ") {
+					t.Errorf("%s of %s: the row does not say what the test asked about: %s", v.Arm, c.ID, cells[6])
+				}
+			}
+		}
+	}
+	if others == 0 {
+		t.Error("no test asks about something else than the price, so this test proves nothing about them")
+	}
+}
+
+func TestTheFrontPageHasAShortNameForEveryWholeJobAndSixLinesAtMost(t *testing.T) {
+	index := published(t)
 	for _, c := range index.Cases {
 		if byModel(c) && c.Short == "" {
 			t.Errorf("%s has no short name, so its row would repeat a long title", c.ID)
