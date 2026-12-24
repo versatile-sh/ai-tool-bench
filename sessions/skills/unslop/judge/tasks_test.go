@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -131,19 +132,14 @@ func grouped(n int) string {
 	return fmt.Sprintf("%d,%03d", n/1000, n%1000)
 }
 
-func TestTheReadersDecideHowOftenTheProgramWasWrong(t *testing.T) {
-	readme, err := os.ReadFile("../README.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	declared, err := os.ReadFile("../case.toml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile("../readings/first.tsv")
-	if err != nil {
-		t.Fatal(err)
-	}
+type reading struct {
+	texts, facts, read, agreed, added, differ int
+	said, wrong                               map[string]int
+	checks                                    map[string]bool
+}
+
+func factsOfTheJobs(t *testing.T) map[string]int {
+	t.Helper()
 	facts := map[string]int{}
 	for _, k := range tasks(t) {
 		for _, one := range k.texts {
@@ -158,45 +154,82 @@ func TestTheReadersDecideHowOftenTheProgramWasWrong(t *testing.T) {
 			}
 		}
 	}
-	jobs, count := map[string]string{}, map[string]int{}
+	return facts
+}
+
+func readingsIn(t *testing.T, file string, facts map[string]int) reading {
+	t.Helper()
+	raw, err := os.ReadFile("../readings/" + file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobs, out := map[string]string{}, reading{said: map[string]int{}, wrong: map[string]int{}, checks: map[string]bool{}}
 	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n")[1:] {
 		cell := strings.Split(line, "\t")
-		job, text, number, program, readers := cell[0], cell[1], cell[2], cell[4], cell[5]
-		jobs[text] = job
+		job, text, number, statement, program, readers, by := cell[0], cell[1], cell[2], cell[3], cell[4], cell[5], cell[6]
+		jobs[job+" "+text] = job
 		if number == "new" {
-			count[readers]++
+			out.added += strings.Count(readers, "yes")
+			out.differ += strings.Count(readers, "differ")
 			continue
 		}
-		count[program]++
+		out.read++
+		out.agreed += strings.Count(by, "both")
+		out.said[program]++
 		if (program == "kept") != (readers == "still") {
-			count[program+" and wrong"]++
+			out.wrong[program]++
+			out.checks[job+" "+statement] = true
 		}
 	}
-	all := 0
+	out.texts = len(jobs)
 	for _, job := range jobs {
-		all += facts[job]
+		out.facts += facts[job]
 	}
-	lost, kept := count["lost"], count["kept"]
-	for _, want := range []string{
-		fmt.Sprintf("| the fact is lost | %d | %d | %d |", lost, lost, count["lost and wrong"]),
-		fmt.Sprintf("| the fact is kept | %s | %d | %d |", grouped(all-lost), kept, count["kept and wrong"]),
-		fmt.Sprintf("is in %d of the %d texts", count["yes"], len(jobs)),
-		fmt.Sprintf("About %d more they did not agree", count["differ"]),
-	} {
-		if !strings.Contains(string(readme), want) {
-			t.Errorf("the page does not say %q", want)
+	return out
+}
+
+func says(t *testing.T, file string, sentences ...string) {
+	t.Helper()
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range sentences {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("%s does not say %q", file, want)
 		}
 	}
-	for _, want := range []string{
-		fmt.Sprintf("read %d of the %s facts in the %d texts of the first part", lost+kept, grouped(all), len(jobs)),
-		fmt.Sprintf("wrong about %d of the %d that it had called lost", count["lost and wrong"], lost),
-		fmt.Sprintf("none of the %d others that they read, of %s;", kept, grouped(all-lost)),
-		fmt.Sprintf("In %d of the %d texts both found something new", count["yes"], len(jobs)),
-	} {
-		if !strings.Contains(string(declared), want) {
-			t.Errorf("the case does not say %q", want)
-		}
+}
+
+func TestTheReadersDecideHowOftenTheProgramWasWrong(t *testing.T) {
+	facts := factsOfTheJobs(t)
+	first, second, later := readingsIn(t, "first.tsv", facts), readingsIn(t, "final.tsv", facts), readingsIn(t, "later.tsv", facts)
+	texts, all, read := first.texts+second.texts, first.facts+second.facts, first.read+second.read+later.read
+	inSecond, wrongInSecond := second.said["lost"]+later.said["lost"], second.wrong["lost"]+later.wrong["lost"]
+	lost, wrong, drawn := first.said["lost"]+inSecond, first.wrong["lost"]+wrongInSecond, first.said["kept"]+second.said["kept"]
+	if agreed, gone := first.agreed+second.agreed+later.agreed, first.wrong["kept"]+second.wrong["kept"]+later.wrong["kept"]; agreed != read || gone != 0 {
+		t.Errorf("the readers agreed about %d of %d, and %d facts that were called kept are gone; the page says something else", agreed, read, gone)
 	}
+	added, differ := first.added+second.added, first.differ+second.differ
+	says(t, "../README.md",
+		fmt.Sprintf("| first part, %d texts | the fact is lost | %d | %[2]d | %d |", first.texts, first.said["lost"], first.wrong["lost"]),
+		fmt.Sprintf("| first part, %d texts | the fact is kept | %s | %d | 0 |", first.texts, grouped(first.facts-first.said["lost"]), first.said["kept"]),
+		fmt.Sprintf("| second part, %d texts | the fact is lost | %d | %[2]d | %d |", second.texts, inSecond, wrongInSecond),
+		fmt.Sprintf("| second part, %d texts | the fact is kept | %s | %d | 0 |", second.texts, grouped(second.facts-inSecond), second.said["kept"]),
+		fmt.Sprintf("| second part, after the first repair | the fact is lost | %d | %[1]d | %d |", second.said["lost"], second.wrong["lost"]),
+		fmt.Sprintf("**The readers agreed about all %d.**", read),
+		fmt.Sprintf("**%d checks were repaired,** %d after the first part and %d after the second", len(first.checks)+len(second.checks), len(first.checks), len(second.checks)),
+		fmt.Sprintf("**Now the program calls %d facts lost,**", lost-wrong),
+		fmt.Sprintf("**%d of the %d were on no list at first.**", later.said["lost"], inSecond),
+		fmt.Sprintf("hidden among %d others, and all %d facts are still there", later.said["kept"], later.read),
+		fmt.Sprintf("**Nobody read the other %s facts,**", grouped(all-read)),
+		fmt.Sprintf("None of the %d that were drawn is gone, so at most about %.0f in 1,000 are, with a certainty of 95 in 100", drawn, 1000*(1-math.Pow(0.05, 1/float64(drawn)))),
+		fmt.Sprintf("**Something new** is in %d of the %d texts", added, texts),
+		fmt.Sprintf("About %d more they did not agree", differ))
+	says(t, "../case.toml",
+		fmt.Sprintf("read %d of the %s facts in the %d texts", read, grouped(all), texts),
+		fmt.Sprintf("wrong about %d of the %d that it had called lost and about none of the %d others that they read, of %s", wrong, lost, read-lost, grouped(all-lost)),
+		fmt.Sprintf("In %d of the %d texts both found something new", added, texts))
 }
 
 func TestEveryNumberAndNameOfATextBelongsToAFact(t *testing.T) {

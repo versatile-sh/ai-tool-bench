@@ -65,19 +65,23 @@ A program does all of it, and no model decides about a text. Two AI models only 
 
 ## How often the program was wrong
 
-We wrote down the ways in which each fact can be said, and a model finds others. So two readers looked at the 36 texts of the first part, Claude Opus 5.6 and Claude Haiku 5.5. They did not know the side of a text, nor what the program had said. They got every fact that the program had called lost, and for each text two or three that it had called kept, drawn by a checksum.
+We wrote down the ways in which each fact can be said, and a model finds others. So two readers looked at all 180 texts, Claude Opus 5.6 and Claude Haiku 5.5. They did not know the side of a text, nor what the program had said. They got every fact that the program had called lost, and for each text one to three that it had called kept, drawn by a checksum. The first four rows hold for the checks that the recording began with.
 
-| The program said | Facts | Read | Wrong |
-|---|---:|---:|---:|
-| the fact is lost | 5 | 5 | 4 |
-| the fact is kept | 1,681 | 77 | 0 |
+| Texts | The program said | Facts | Read | Wrong |
+|---|---|---:|---:|---:|
+| first part, 36 texts | the fact is lost | 5 | 5 | 4 |
+| first part, 36 texts | the fact is kept | 1,681 | 77 | 0 |
+| second part, 144 texts | the fact is lost | 18 | 18 | 13 |
+| second part, 144 texts | the fact is kept | 6,726 | 418 | 0 |
+| second part, after the first repair | the fact is lost | 15 | 15 | 10 |
 
-- **The readers agreed about all 82.** Their words and reasons are in [`first.tsv`](readings/first.tsv).
-- **Four checks were repaired,** for every side alike. Each of them did not know one way to say its fact, such as "without it there is no money" after the word receipt. Then the 36 texts were judged again. No other fact changed its verdict.
-- **Somebody who had not seen a side decided that.** [The writer of the checks had seen the result too early](../../../docs/CHANGES.md#what-somebody-saw-too-early) and only copied the new lines.
-- **Something new** is in 2 of the 36 texts, as both readers say, such as a van that the old report does not have. About 4 more they did not agree. The program sees only new names and numbers, so this changes no number.
-
-The 144 texts of the second part will be read in the same way before the last result counts.
+- **The readers agreed about all 531.** Their words and reasons are in [`first.tsv`](readings/first.tsv), [`final.tsv`](readings/final.tsv) and [`later.tsv`](readings/later.tsv).
+- **13 checks were repaired,** 4 after the first part and 9 after the second, for every side alike. Each of them lacked a way to say its fact, such as "without it there is no money" after the word receipt, or a table with "Euros" in its head. Then all 180 texts were judged again. No fact became lost by it.
+- **Now the program calls 6 facts lost,** and both readers say the same about each of them.
+- **3 of the 18 were on no list at first.** The first repair had turned them from lost to kept before the list of the second part was drawn, and [our rule had not seen that](../../../docs/CHANGES.md#after-the-first-results). We found the gap before the result counted. Two new readers got the three, hidden among 13 others, and all 16 facts are still there.
+- **Nobody read the other 7,899 facts,** which the program calls kept. None of the 495 that were drawn is gone, so at most about 6 in 1,000 are, with a certainty of 95 in 100.
+- **Somebody who had not seen a side decided about the checks.** [Their writer had seen a result too early](../../../docs/CHANGES.md#what-somebody-saw-too-early) and only copied the new lines.
+- **Something new** is in 5 of the 180 texts, as both readers say, such as a van that the old report does not have. About 13 more they did not agree. The program sees only new names and numbers, so this changes no number.
 
 ## What we changed after the question was written
 
