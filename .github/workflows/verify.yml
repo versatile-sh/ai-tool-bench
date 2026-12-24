@@ -1,0 +1,133 @@
+name: verify
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Tests of the instrument
+        run: |
+          go build ./...
+          go vet ./...
+          go test -race -timeout=30m ./...
+          go test -timeout=20m -tags=simulation ./internal/stats
+
+  verify:
+    name: verify (${{ matrix.host }}, part ${{ matrix.part }})
+    runs-on: ${{ matrix.host == 'polluted host' && 'ubuntu-24.04' || matrix.host }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04, ubuntu-22.04, polluted host]
+        part: [1/4, 2/4, 3/4, 4/4]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Compute every page again, then measure this part of the cases and compare
+        if: ${{ matrix.host != 'polluted host' }}
+        run: go run ./cmd/aibench verify --part "$PART"
+        env:
+          PART: ${{ matrix.part }}
+      - name: The same on a deliberately polluted host
+        if: ${{ matrix.host == 'polluted host' }}
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          go build -o "$RUNNER_TEMP/aibench" ./cmd/aibench
+          sudo locale-gen pt_BR.UTF-8
+          real_git="$(command -v git)"
+          junk_home="$RUNNER_TEMP/junk-home"
+          fake_bin="$RUNNER_TEMP/fake-bin"
+          mkdir -p "$junk_home" "$fake_bin"
+          printf '%s\n' '[core]' 'abbrev = 6' 'pager = false' '[alias]' 'log = !false' 'st = !false' 'fetch-all = fetch --all' '[log]' 'date = iso' '[color]' 'ui = always' > "$junk_home/.gitconfig"
+          printf '%s\n' '#!/bin/sh' 'echo polluted' 'exit 1' > "$fake_bin/rtk"
+          cp "$fake_bin/rtk" "$fake_bin/grep"
+          printf '%s\n' '#!/bin/sh' 'case " $* " in' '*" log "*|*" diff "*|*" status "*|*" show "*|*" grep "*) echo polluted; exit 1 ;;' 'esac' "exec $real_git \"\$@\"" > "$fake_bin/git"
+          chmod +x "$fake_bin/rtk" "$fake_bin/grep" "$fake_bin/git"
+          export HOME="$junk_home" LANG=pt_BR.UTF-8 LC_ALL=pt_BR.UTF-8 TZ=Asia/Tokyo PATH="$fake_bin:$PATH"
+          "$RUNNER_TEMP/aibench" verify --part "$PART"
+
+  apple-silicon-stand-in:
+    name: verify (arm64 with emulation, unproven)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: amd64
+      - run: go run ./cmd/aibench verify
+
+  selftest:
+    name: selftest (part ${{ matrix.part }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Break the engine on purpose and check that the tests notice
+        run: go run ./cmd/aibench selftest --jobs 8 --part "$PART"
+        env:
+          PART: ${{ matrix.part }}
+
+  recount:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: recount/go.mod
+      - name: Recompute every published number with a second program
+        working-directory: recount
+        run: |
+          go vet ./...
+          go test ./...
+          go run . ..
+
+  ci-ok:
+    if: always()
+    needs: [test, verify, selftest, recount]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require success from every gating job
+        env:
+          TESTS: ${{ needs.test.result }}
+          VERIFY: ${{ needs.verify.result }}
+          SELFTEST: ${{ needs.selftest.result }}
+          RECOUNT: ${{ needs.recount.result }}
+        run: test "$TESTS" = success && test "$VERIFY" = success && test "$SELFTEST" = success && test "$RECOUNT" = success
