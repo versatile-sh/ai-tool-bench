@@ -3,6 +3,8 @@ package report
 import (
 	"fmt"
 	"math"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,9 +15,9 @@ import (
 const (
 	startMark = "<!-- results:start -->"
 	endMark   = "<!-- results:end -->"
-
-	significant = 0.05
 )
+
+var loaded = regexp.MustCompile(`because a side loaded the library of its job from the internet: (\d+)\.`)
 
 // Index lists the deciding metric of every comparison and checks how many survive Holm over the whole benchmark.
 // That check informs and never changes a verdict: otherwise adding a tool could take a proof away from another one.
@@ -25,11 +27,11 @@ func Index(results []result.Result) result.Index {
 	var asked []*result.IndexVerdict
 	for _, r := range results {
 		short := result.IndexCase{
-			ID: r.ID, Title: r.Title, Question: r.Question, NoSaving: r.NoSaving, Evidence: r.Evidence, Order: r.Order, Items: len(r.Items),
-			Harness: r.Harness, Standings: r.Standings, Verdicts: make([]result.IndexVerdict, 0, len(r.Comparisons)),
+			ID: r.ID, Title: r.Title, Short: r.Short, Question: r.Question, NoSaving: r.NoSaving, Evidence: r.Evidence, Order: r.Order, Items: len(r.Items),
+			LeftOut: leftOut(r.Limits), Harness: r.Harness, Standings: r.Standings, Verdicts: make([]result.IndexVerdict, 0, len(r.Comparisons)),
 		}
 		for _, c := range r.Comparisons {
-			short.Verdicts = append(short.Verdicts, indexed(c))
+			short.Verdicts = append(short.Verdicts, indexed(r.Arms, c))
 			if p, tested := stats.Chance(c); tested {
 				chances = append(chances, p)
 				asked = append(asked, &short.Verdicts[len(short.Verdicts)-1])
@@ -42,16 +44,30 @@ func Index(results []result.Result) result.Index {
 	return index
 }
 
-func indexed(c result.Comparison) result.IndexVerdict {
+func leftOut(limits string) int {
+	if found := loaded.FindStringSubmatch(limits); found != nil {
+		if rounds, err := strconv.Atoi(found[1]); err == nil {
+			return rounds
+		}
+	}
+	return 0
+}
+
+func indexed(arms []result.Arm, c result.Comparison) result.IndexVerdict {
 	metric, s := deciding(c)
 	v := result.IndexVerdict{
-		Arm: c.Arm, Against: c.Against, Thesis: c.Thesis, Metric: metric, Paired: s, State: c.State,
+		Arm: c.Arm, Against: c.Against, Thesis: c.Thesis, Main: c.Main, Metric: metric, Paired: s, State: c.State,
 		Label: label(c), Strength: strength(c), CorrectedP: 1, HoldsAfterCorrection: true, Facts: c.Facts,
 	}
 	if checked, unchecked, split := stats.Parts(c); split {
 		v.Checked, v.Unchecked = &checked, &unchecked
 	}
 	v.Quality = stats.FirstCheck(c.Outcomes)
+	if i := slices.IndexFunc(arms, func(a result.Arm) bool { return a.Name == c.Arm }); i >= 0 {
+		if v.Plain = arms[i].Plain; arms[i].Tool != nil {
+			v.Tool = arms[i].Tool.Name
+		}
+	}
 	return v
 }
 
@@ -61,7 +77,7 @@ func correct(asked []*result.IndexVerdict, chances []float64) result.Luck {
 	for i, corrected := range stats.Holm(chances) {
 		v := asked[i]
 		v.CorrectedP = rounded(corrected, 4)
-		v.HoldsAfterCorrection = !claims(v.State) || corrected < significant
+		v.HoldsAfterCorrection = !claims(v.State) || stats.Survives(corrected)
 		if !claims(v.State) || v.State == result.CostsMore {
 			continue
 		}
@@ -98,11 +114,14 @@ func expected(v float64) string {
 	return fmt.Sprintf("%.1f", math.Ceil(10*v)/10)
 }
 
-// Summary is the generated block of the README: every side with its quality first, then every verdict.
+// Summary is the generated block of the README: the answer in one minute, each test and, folded below it, every side and every verdict.
 func Summary(index result.Index) string {
-	return "**Every side of every test, quality first**\n\n" + sides(index) +
-		"\n**Every verdict, and how well it survives**\n\n" + verdicts(index) + "\n" + glossary +
-		fmt.Sprintf("- **Survives all %d questions** says whether the answer still counts after asking that many questions at once, because with many questions one can look proven by luck. It never changes a verdict, which depends on its own test only.\n\n", index.Verdicts) + Luck(index)
+	survival := fmt.Sprintf("- **Survives all %d questions** says whether the answer still counts after asking that many questions at once, because with many questions one can look proven by luck. It never changes a verdict, which depends on its own test only.\n", index.Verdicts)
+	return minute(index) + answers(index) +
+		folded("Every side of every test, quality first", sides(index)) +
+		folded("Every verdict, and how well it survives", verdicts(index)) +
+		folded("What each word in these tables means", glossary(typicalOfBoth)+survival) +
+		Luck(index)
 }
 
 func sides(index result.Index) string {
@@ -160,7 +179,7 @@ func verdicts(index result.Index) string {
 		for _, v := range c.Verdicts {
 			quality, change, ends, counts := notMeasured, noData, noData, noData
 			if v.Quality != nil {
-				quality = v.Quality.Verdict
+				quality = worded(*v.Quality)
 			}
 			if v.Effect != nil {
 				change, ends, counts = "**"+pct(v.GeomeanChangePct)+"**", sure(v.Paired), split(v.Effect)
@@ -229,7 +248,7 @@ func Terminal(r result.Result) string {
 			fmt.Fprintf(&out, "    quality: %s\n", notMeasured)
 		}
 		for _, o := range c.Outcomes {
-			fmt.Fprintf(&out, "    %s: %s against %s, %s\n", o.Key, score(o.Value.Candidate.Count), score(o.Value.Reference.Count), o.Value.Verdict)
+			fmt.Fprintf(&out, "    %s: %s against %s, %s\n", o.Key, score(o.Value.Candidate.Count), score(o.Value.Reference.Count), worded(o.Value))
 		}
 		if s.Effect != nil {
 			fmt.Fprintf(&out, "    %s: %s, interval %s, %s, %s\n", metric, pct(s.GeomeanChangePct), sure(s), said(s), strength(c))

@@ -11,18 +11,37 @@ import (
 const (
 	improves = "improves"
 	worsens  = "worsens"
-	inMost   = " in most examples"
 )
 
-var glossary = fmt.Sprintf(`- **Quality** is how often the job was still done right, or how much of the original information is still there. A saving is good only when quality held.
+const (
+	typicalOfTexts = "the geometric mean of the changes, in which every item weighs the same and halving and doubling cancel out: -20% means that a typical item became one fifth smaller."
+
+	typicalOfRuns = "an average in which every project weighs the same. A job has one number on each side, the average of its runs. We divide the difference of the two numbers by their sum. " +
+		"This value lies between -1 and 1, so halving and doubling cancel out, and a job that needed none still counts. " +
+		"The mean of these values is written as a percentage: -20% means that a typical job needed one fifth less."
+
+	typicalOfBoth = "an average in which every item weighs the same, and halving and doubling cancel out: -20% means that a typical item became one fifth smaller. " +
+		"For texts it is the geometric mean of the changes. For a recording with pairs of runs it is the mean of (with - without) / (with + without), written as a percentage."
+)
+
+func words(r result.Result) string {
+	if inPairs(r) {
+		return glossary(typicalOfRuns)
+	}
+	return glossary(typicalOfTexts)
+}
+
+func glossary(typical string) string {
+	return fmt.Sprintf(`- **Quality** is how often the job was still done right, or how much of the original information is still there. A saving is good only when quality held.
 - **Held** means that a loss of quality of %d points or more is excluded, or that nothing is missing where everything was counted. **Not proven** means that the runs are too few to exclude that loss, even when none of them failed.
-- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
-- **Typical change** is the geometric mean of the changes, in which every item weighs the same and halving and doubling cancel out: -20%% means that a typical item became one fifth smaller.
-- **95%% interval** is the range in which the typical change stays in 95 of 100 new random draws of the same items: a wide range means an unsure answer.
+- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. When some examples stayed the same, the verdict speaks only about the others and says how many did not change. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
+- **Typical change** is %s
+- **95%% interval** is the range that the data leave open for the typical change. If the whole test were repeated many times with other examples of the same kind, about 95 of 100 such ranges should hold the true change. Where a few examples change far more than the others, it is fewer. A wide range means an unsure answer.
 - **Too few to tell** means fewer than %d independent items: even if all of them got better, luck alone does that too often. Items that resemble each other, such as three searches in the same project, count as one.
 - **Solid** means that the answer about the saving stayed the same when any single item was removed, when the random draws changed, when a second test was used, when a second token counter was used and when all questions of the test were asked at once, and that the items with a quality check give the same answer as the others. A solid "not proven" only means that these data never give a clear answer.
 - **Fragile** means that at least one of these attempts changed the answer, so do not rely on it alone.
-`, stats.MarginPoints, stats.FewestItems)
+`, stats.MarginPoints, typical, stats.FewestItems)
+}
 
 func deciding(c result.Comparison) (string, result.Paired) {
 	if len(c.Metrics) == 0 {
@@ -41,10 +60,28 @@ func proven(verdict string) bool {
 }
 
 func said(s result.Paired) string {
-	if s.Says != "" {
+	switch {
+	case s.OnlyTotals != "":
+		return fmt.Sprintf("%s: %s (%s of %s jobs have any)", s.Verdict, s.OnlyTotals, count(*s.JobsWithAny), count(s.N))
+	case s.Says != "":
 		return s.Says
+	default:
+		return s.Verdict
 	}
-	return s.Verdict
+}
+
+func worded(q result.Quality) string {
+	if q.Verdict == result.QualityHeld {
+		return q.Verdict + reach(&q)
+	}
+	return q.Verdict
+}
+
+func reach(q *result.Quality) string {
+	if q == nil || q.Pairs == nil || q.Pairs.General {
+		return ""
+	}
+	return " on these jobs"
 }
 
 func kept(q result.Quality) bool {
@@ -88,13 +125,13 @@ func saving(c result.Comparison) string {
 	if s.Says != "" {
 		saves, costs = s.Says, s.Says
 	}
-	saves, costs = saves+inMost, costs+inMost
+	saves, costs = saves+inMost(s), costs+inMost(s)
 	switch c.State {
 	case result.SavesQualityHeld:
 		if doubt := doubts(c); doubt != "" {
 			return saves + ", but quality is not proven" + doubt + also(lost)
 		} else if lost == "" {
-			return saves + ", and quality held"
+			return saves + ", and quality held" + reach(stats.FirstCheck(c.Outcomes))
 		}
 		return saves + lost
 	case result.SavesQualityLost:
@@ -107,6 +144,9 @@ func saving(c result.Comparison) string {
 	case result.SavesQualityNotMeasured:
 		return saves + ", but quality was not measured" + also(lost)
 	case result.SavingNotProven:
+		if reason := unproven(s); strings.Contains(reason, ", but ") {
+			return reason + also(lost)
+		}
 		return unproven(s) + lost
 	case result.NoChange:
 		return "no change" + lost
@@ -120,10 +160,17 @@ func saving(c result.Comparison) string {
 		}
 		return said(s) + lost
 	case result.NoData:
-		return noData + lost
+		return s.Verdict + lost
 	default:
 		return "not judged" + lost
 	}
+}
+
+func inMost(s result.Paired) string {
+	if s.Effect == nil || s.Equal == 0 {
+		return " in most examples"
+	}
+	return " in most of the examples that changed (" + count(s.Equal) + " did not)"
 }
 
 func also(lost string) string {
@@ -147,9 +194,25 @@ func unproven(s result.Paired) string {
 		return what + " not proven: it depends on the token counter"
 	case result.LostToQuestions:
 		return fmt.Sprintf("%s not proven: could be luck among %s", what, family(s.Settled))
-	default:
-		return "saving not proven"
+	case result.LostToFirstPart:
+		return what + " not proven: only the first part is recorded"
 	}
+	went, doubt := "better", ""
+	if s.Effect != nil && s.Worse > s.Better {
+		went = "worse"
+	}
+	switch {
+	case s.MostOnly:
+		doubt = "but the average may not have moved"
+	case s.Checks != nil && s.Checks.TookAway != "":
+		doubt = "but not when the size of each change counts as well"
+	default:
+		return what + " not proven"
+	}
+	if went == "worse" {
+		what = "increase"
+	}
+	return fmt.Sprintf("%s not proven: %s%s, %s", what, went, inMost(s), doubt)
 }
 
 func family(s *result.Settled) string {
@@ -178,10 +241,13 @@ func losses(c result.Comparison) string {
 		if o.Value.Verdict != result.QualityWorse {
 			continue
 		}
-		if complete {
-			missing = true
-		} else {
+		switch {
+		case !complete:
 			lost += ", but quality got worse (" + o.Key + ")"
+		case c.Facts != nil:
+			missing = true
+		default:
+			lost += misses(o)
 		}
 	}
 	if missing || hides(c.Facts) && !informed {
@@ -221,6 +287,14 @@ func broken(c result.Comparison, more bool) string {
 		return ""
 	}
 	return join + score(all) + " promises " + verb + " broken"
+}
+
+func misses(right result.Entry[result.Quality]) string {
+	text := ", but it misses " + count(right.Value.Worse) + " " + right.Key + " that the other side shows"
+	if right.Value.Better > 0 {
+		text += " and shows " + count(right.Value.Better) + " others"
+	}
+	return text
 }
 
 func doubts(c result.Comparison) string {
@@ -269,4 +343,15 @@ func difference(q result.Quality) string {
 		return points(q.DifferencePoints) + " points, everything counted"
 	}
 	return fmt.Sprintf("%s points, 95%% interval %s to %s", points(q.DifferencePoints), points(q.CI95Points[0]), points(q.CI95Points[1]))
+}
+
+func hardest(c result.Comparison, q result.Quality) string {
+	if q.Pairs == nil || q.Pairs.Pairs == 0 || q.Verdict == result.NotAsked {
+		return ""
+	}
+	worst := q.Pairs.LargestLoss
+	if worst == nil {
+		return "; no project has fewer right answers than before"
+	}
+	return fmt.Sprintf("; the largest loss in one project: %s, %s right with %s and %s with %s", worst.Name, score(worst.Reference), c.Against, score(worst.Candidate), c.Arm)
 }

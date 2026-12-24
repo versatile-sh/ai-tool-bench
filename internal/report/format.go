@@ -7,11 +7,14 @@ import (
 	"strings"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
+	"github.com/versatile-sh/ai-tool-bench/internal/stats"
 )
 
 const (
 	notMeasured = "not measured"
 	noData      = "no data"
+	mostlyNone  = "none in most jobs"
+	blank       = "-"
 )
 
 func grouped(v float64) string {
@@ -51,7 +54,11 @@ func pct(v float64) string {
 }
 
 func span(ends [2]float64) string {
-	return pct(ends[0]) + " to " + pct(ends[1])
+	high := pct(ends[1])
+	if ends[1] >= stats.MostPct {
+		high = "no upper limit"
+	}
+	return pct(ends[0]) + " to " + high
 }
 
 func points(v float64) string {
