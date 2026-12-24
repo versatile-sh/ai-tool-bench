@@ -1,5 +1,6 @@
 import type { FirstPart } from '../../../src/data/first-part.ts'
 import type { Words } from '../../../src/data/status.ts'
+import type { Tone } from '../../../src/data/tone.ts'
 
 /** What one test says about one use of a tool. */
 export type Fact = {
@@ -37,6 +38,10 @@ export type Leave =
   | { kind: 'dearer' | 'longer' | 'loses'; jobs: string[]; change: number }
   | { kind: 'simpler'; name: Words; better: boolean }
   | { kind: 'nothing'; pairs: number; when?: Words }
+/** Red only for a proven harm; no clear saving, or a simpler way that is enough, is yellow. */
+export const toneOfLeave = ({ kind }: Leave): Tone =>
+  kind === 'nothing' || kind === 'simpler' ? 'even' : 'bad'
+
 /** A saving in a complete recording that says nothing certain about the quality. */
 export type Open = { jobs: string[]; change: number }
 

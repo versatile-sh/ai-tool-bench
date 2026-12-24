@@ -8,7 +8,8 @@ import { skillSuite } from '../../../src/suites.ts'
 import type { Opened } from './address.ts'
 import type { Amount, SideId } from './result.ts'
 import { caseOfSkill, sessionsOf } from './tested.server.ts'
-import { notesOf, pagesOf, type Note, type Notes, type Page, type Wanted } from './texts.ts'
+import { pagesOf, type Page, type Wanted } from '../before-after-pages.ts'
+import { notesOf, type Note, type Notes } from './texts.ts'
 
 const TESTS = 'sessions/skills'
 const SAFE_NAME = /^[\w][\w-]*$/
@@ -133,6 +134,6 @@ export function textOf(skill: string, job: string, side: SideId, way?: string): 
   }
 }
 
-/** The texts that the address opens. */
-export const openedTexts = (skill: string, { jobs, side, ways }: Opened): Text[] =>
-  jobs.flatMap((job) => textOf(skill, job, side, ways[job]) ?? [])
+/** The text that the address shows; a name that is not a text shows the example. */
+export const openedText = (skill: string, { job, side, way }: Opened, example?: string): Text | undefined =>
+  (job && textOf(skill, job, side, way)) || (example ? textOf(skill, example, side) : undefined)

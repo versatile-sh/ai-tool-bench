@@ -5,8 +5,8 @@ import { Icon } from '../bench.tsx'
 import { kindOf, type Kind } from '../outcome.ts'
 import { vars } from '../../kit/vars.ts'
 import type { LanguageId } from '../../../src/languages.ts'
+import type { Answer } from '../../../src/data/scorecard.ts'
 import { toneOf, type Tone } from '../../../src/data/tone.ts'
-import { answerWords } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Section, TestRow, ToolHead } from './data.server.ts'
 import { CommandLine } from '../../kit/code.tsx'
@@ -17,6 +17,14 @@ const SHORT: Record<Kind, [string, string]> = {
   catch: ['With a catch', 'Com ressalva'],
   unproven: ['Not proven', 'Não comprovado'],
   more: ['Uses more', 'Gasta mais'],
+}
+
+/** Why a row has the colour it has, in two or three words. */
+export function reasonOf(answer: Answer): [string, string] {
+  const { tone, catch: caught } = toneOf(answer)
+  if (tone === 'good') return caught ? SHORT.catch : SHORT.saved
+  if (tone !== 'bad') return SHORT.unproven
+  return answer.spoiled || answer.fewer ? ['Loses something', 'Perde algo'] : SHORT.more
 }
 
 const PANE = 'test'
@@ -75,9 +83,7 @@ function Row({ row, to, opened }: { row: TestRow; to: string; opened: boolean })
             ? row.word[language]
             : row.unused
               ? t('Never used', 'Nunca usado')
-              : row.answer
-                ? answerWords(row.answer)[language]
-                : t(...SHORT[kindOf(row.line, row.deciding)])}
+              : t(...(row.answer ? reasonOf(row.answer) : SHORT[kindOf(row.line, row.deciding)]))}
         </small>
       </Link>
     </li>

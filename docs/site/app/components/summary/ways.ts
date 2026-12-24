@@ -22,6 +22,10 @@ export type Way = {
   missing?: Words
 }
 
+/** A way that costs less and got fewer right is no gain: its price is yellow, beside the loss in red. */
+export const shadeOf = ({ tone, change, fewer }: Way): Tone | undefined =>
+  fewer !== undefined && change < 0 ? 'even' : tone
+
 export type Ways = {
   list: Way[]
   /** The first way, only where it is proven to beat all others that somebody would choose. */

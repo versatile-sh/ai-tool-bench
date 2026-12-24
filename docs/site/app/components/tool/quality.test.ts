@@ -71,6 +71,7 @@ function recorded(first: boolean): Record<string, string> {
       board: SENTENCE,
       model: 'claude-sonnet-5-6',
       quality: SENTENCE,
+      runs: '9 to 10 per job and side, 384 sessions',
       measured_by_kind: 'this-bench',
     },
     arms: SIDES.map(({ arm, role }) => ({ name: arm, role })),
@@ -122,6 +123,11 @@ describe('a test in which a change is right only when a program and two readers 
     expect(check?.apart).toMatchObject([
       { name: FIRST_CHECK, before: { passed: 69, total: 70 }, after: { passed: 67, total: 70 } },
     ])
+  })
+
+  test('knows how often each job ran, where that was not the same for all', () => {
+    const { sides } = groupOf(suite, caseOf(suite, TEST)!, 'jobs')
+    expect(sides.map(({ runs }) => runs)).toEqual(SIDES.map(() => [9, 10]))
   })
 
   test('says that the readers read the changes too', () => {

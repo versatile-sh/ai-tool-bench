@@ -47,7 +47,10 @@ function factsOf(test: OpenedTest, words: Language): [string, string][] {
     [t('What it shows', 'O que mostra'), displayTool(brief.shows[language])],
     [t('What stays open', 'O que fica em aberto'), open.join(' ')],
     [t('The two sides', 'Os dois lados'), against.filter(Boolean).join(' ')],
-    [t('Use of the tool', 'Uso da ferramenta'), test.use?.unused ? undefined : test.use?.words[language]],
+    [
+      t('Use of the tool', 'Uso da ferramenta'),
+      test.use?.unused || test.use?.hardly ? undefined : test.use?.words[language],
+    ],
     [t('Not judged', 'Sem avaliação'), [...left].join(' ')],
     [t('Date', 'Data'), meta.date && dayOf(meta.date, language)],
   ]

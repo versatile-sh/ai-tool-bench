@@ -24,7 +24,15 @@ const two = (en: string, pt: string): Two => ({ en, 'pt-br': pt })
 
 const TIME = { name: two('Wait', 'Espera'), icon: 'clock' as Drawing }
 
-const MEASURES: Record<JobColumn, { name: Two; icon: Drawing; lower: Two; higher: Two }> = {
+type Sizes = { lower: Two; higher: Two }
+
+const sizes = (lower: Two, higher: Two): Sizes => ({ lower, higher })
+
+/** A count of one takes the singular; Portuguese says it of every count under two. */
+export const isOne = (language: LanguageId, size: string): boolean =>
+  language === 'en' ? size === '1' : /^[01](,\d+)?$/.test(size)
+
+const MEASURES: Record<JobColumn, Sizes & { name: Two; icon: Drawing; one?: Sizes }> = {
   price: {
     name: two('Price', 'Preço'),
     icon: 'currency-circle-dollar',
@@ -36,6 +44,7 @@ const MEASURES: Record<JobColumn, { name: Two; icon: Drawing; lower: Two; higher
     icon: 'check-circle',
     lower: two('fewer right', 'certas a menos'),
     higher: two('more right', 'certas a mais'),
+    one: sizes(two('fewer right', 'certa a menos'), two('more right', 'certa a mais')),
   },
   wait: { ...TIME, lower: two('faster', 'mais rápido'), higher: two('slower', 'mais lento') },
   total: {
@@ -55,6 +64,7 @@ const MEASURES: Record<JobColumn, { name: Two; icon: Drawing; lower: Two; higher
     icon: 'arrows-clockwise',
     lower: two('fewer requests', 'pedidos a menos'),
     higher: two('more requests', 'pedidos a mais'),
+    one: sizes(two('fewer request', 'pedido a menos'), two('more request', 'pedido a mais')),
   },
 }
 
@@ -62,6 +72,7 @@ const FACTS = {
   name: two('Facts', 'Fatos'),
   lower: two('fewer facts', 'fatos a menos'),
   higher: two('more facts', 'fatos a mais'),
+  one: sizes(two('fewer fact', 'fato a menos'), two('more fact', 'fato a mais')),
 }
 
 const measureOf = (column: JobColumn, facts: boolean) =>
@@ -77,7 +88,8 @@ export function changeSaid(
   const [, sign, size = ''] = /^([+-])(.+)$/.exec(difference) ?? []
   if (!sign || (size.endsWith('%') && Number.parseFloat(size.replace(',', '.')) < 1))
     return language === 'en' ? 'same' : 'igual'
-  const { lower, higher } = measureOf(column, facts)
+  const measure = measureOf(column, facts)
+  const { lower, higher } = (isOne(language, size) && measure.one) || measure
   return `${size} ${(sign === '-' ? lower : higher)[language]}`
 }
 
@@ -157,7 +169,7 @@ function Measured({ proof, told, name }: { proof: Proof; told: Told; name: strin
       </thead>
       <tbody>
         {told.columns.map((column) => {
-          const said = jobOf(language, column, proof, told.doubt)
+          const said = jobOf(language, column, proof)
           const values = valuesOf(proof, column)
           if (!said || !values) return null
           const [without, own] =
@@ -203,7 +215,7 @@ function Job({ proof, column, told, most, name, kept }: Shown & { proof: Example
   const { t, language } = useLanguage()
   const { pathname } = useLocation()
   const { pair, load, listen } = usePair(proof)
-  const said = jobOf(language, column, proof, told.doubt)
+  const said = jobOf(language, column, proof)
   const tone = toneFor(told, said?.tone)
   const fewer = fewerIn(proof)
   const titled = proof.asks === undefined ? undefined : TITLES[proof.asks]?.(proof.job)[language]
@@ -227,7 +239,7 @@ function Job({ proof, column, told, most, name, kept }: Shown & { proof: Example
               {said && <State is={tone}>{changeSaid(language, column, said.difference, told.facts)}</State>}
               {fewer > 0 && column !== 'right' && (
                 <State is="bad">
-                  {int(language, fewer)} {measureOf('right', told.facts).lower[language]}
+                  {changeSaid(language, 'right', `-${int(language, fewer)}`, told.facts)}
                 </State>
               )}
               {!said && <span>{t('not measured', 'não medido')}</span>}
@@ -240,7 +252,7 @@ function Job({ proof, column, told, most, name, kept }: Shown & { proof: Example
           pair={pair}
           name={name}
           kept={kept}
-          tone={toneFor(told, jobOf(language, 'price', proof, told.doubt)?.tone)}
+          tone={toneFor(told, jobOf(language, 'price', proof)?.tone)}
           measured={<Measured proof={proof} told={told} name={name} />}
         />
       </Fold>
@@ -347,7 +359,7 @@ export function Jobs({
   proofs: Example[]
   rows: Row[]
   told: Told
-  sorting: Sorting
+  sorting: Pick<Sorting, 'sort' | 'first'>
   name: string
   kept: string
   heading: string
@@ -413,6 +425,14 @@ export function Jobs({
         </Link>
       </div>
       {chance}
+      {!told.quiet && (
+        <p className="jb-legend">
+          {t(
+            'The colour is about this one job; the tiles say what holds for all.',
+            'A cor fala só desta tarefa; os quadros acima dizem o que vale para todas.',
+          )}
+        </p>
+      )}
       {each && (
         <p className="s-each">
           {t('The same command in every row:', 'O mesmo comando em cada linha:')} {each}

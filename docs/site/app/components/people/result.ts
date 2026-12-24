@@ -124,6 +124,18 @@ export function toneIn(job: Job, side: SideId, better: Measure['better']): 'good
   return missedIn(job, side) > 0 ? undefined : 'good'
 }
 
+/** What one side made of a job against Claude alone; `slight` is less than one thing of an average try. */
+export type Outcome = { is: 'better' | 'worse' | 'same'; slight: boolean }
+
+export function outcomeOf(job: Job, better: Measure['better'], side: SideId = 'skill'): Outcome {
+  const { alone, [side]: own } = job.counts
+  const tone = toneIn(job, side, better)
+  if (missedIn(job, side) > 0) return { is: 'worse', slight: false }
+  if (!tone || (alone && own && alone.right === own.right)) return { is: 'same', slight: false }
+  const slight = alone !== undefined && own !== undefined && Math.abs(alone.right - own.right) < 1
+  return { is: tone === 'good' ? 'better' : 'worse', slight }
+}
+
 /** The example that the plan named before the recording first, then the jobs in which the skill changed the most. */
 export function ordered(jobs: Job[], example?: string): Job[] {
   const weight = (job: Job): number =>

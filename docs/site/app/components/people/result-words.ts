@@ -1,7 +1,9 @@
 import type { Words } from '../../../src/data/status.ts'
 import { amount, decimal, int, percent } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import type { Amount, Failure, Finding, MeasureKind, SideId } from './result.ts'
+import type { Tone } from '../../../src/data/tone.ts'
+import type { Amount, Failure, Finding, Job, Measure, MeasureKind, SideId } from './result.ts'
+import { outcomeOf } from './result.ts'
 
 export const SIDE_NAMES: Record<SideId, Words> = {
   alone: { en: 'Claude alone', 'pt-br': 'Só o Claude' },
@@ -33,6 +35,13 @@ export const NAMES: Record<string, Words> = {
   'total time in ms': { en: 'Time', 'pt-br': 'Tempo' },
   'thinking tokens': { en: 'Reasoning, in tokens', 'pt-br': 'Raciocínio, em tokens' },
   requests: { en: 'Requests to the AI', 'pt-br': 'Pedidos à IA' },
+}
+
+/** The measures on a slider, where a long name has no room. */
+export const SHORT_NAMES: Record<string, Words> = {
+  'overused words left in percent': { en: 'Overused words', 'pt-br': 'Palavras batidas' },
+  'thinking tokens': { en: 'Reasoning', 'pt-br': 'Raciocínio' },
+  requests: { en: 'Requests', 'pt-br': 'Pedidos' },
 }
 
 export const verdictOf = (finding: Finding, first: boolean): Words =>
@@ -138,6 +147,27 @@ export function shortOf(language: LanguageId, { check, skill, of }: Failure): st
   return language === 'en' ? `${short} in ${skill} of ${of} tries.` : `${short} em ${skill} de ${of} vezes.`
 }
 
+const OUTCOMES: Record<'better' | 'worse', Record<'plain' | 'slight', Words>> = {
+  better: {
+    plain: { en: 'Better', 'pt-br': 'Melhor' },
+    slight: { en: 'A bit better', 'pt-br': 'Pouco melhor' },
+  },
+  worse: {
+    plain: { en: 'Worse', 'pt-br': 'Pior' },
+    slight: { en: 'A bit worse', 'pt-br': 'Pouco pior' },
+  },
+}
+
+/** What the skill made of one job, as one badge: a mistake first, and yellow for what is less than one thing. */
+export function badgeOf(job: Job, better: Measure['better']): { tone: Tone; words: Words } {
+  const [failure] = job.failures
+  if (failure) return { tone: 'bad', words: lostOf(failure.check).short }
+  const { is, slight } = outcomeOf(job, better)
+  if (is === 'same') return { tone: 'even', words: { en: 'The same', 'pt-br': 'Igual' } }
+  if (slight) return { tone: 'even', words: OUTCOMES[is].slight }
+  return { tone: is === 'better' ? 'good' : 'bad', words: OUTCOMES[is].plain }
+}
+
 export const jobName = (skill: string, job: string): Words => {
   const name = job.replaceAll('-', ' ')
   return TESTED[skill]?.names[job] ?? { en: name, 'pt-br': name }
@@ -158,12 +188,16 @@ export function valueOf(language: LanguageId, kind: MeasureKind, value: number):
   return kind === 'count' ? decimal(language, value, 1) : int(language, value)
 }
 
-/** A difference: in points for a share, in percent for everything else, and in words when there is none. */
+/** A difference as a sentence says it: in points for a share, in percent for everything else, or none. */
 export function changeWords(language: LanguageId, kind: MeasureKind, change: number): string {
-  if (Math.abs(change) < 0.05) return language === 'en' ? 'same' : 'igual'
-  if (kind !== 'share') return percent(language, change)
-  const points = `${change > 0 ? '+' : '-'}${decimal(language, Math.abs(change), 1)}`
-  return language === 'en' ? `${points} points` : `${points} pontos`
+  const english = language === 'en'
+  if (Math.abs(change) < 0.05) return english ? 'the same' : 'igual'
+  const size = Math.abs(change)
+  const points = english ? 'points' : 'pontos'
+  const much =
+    kind === 'share' ? `${decimal(language, size, 1)} ${points}` : percent(language, size).replace('+', '')
+  if (change > 0) return `${much} ${english ? 'more' : 'a mais'}`
+  return `${much} ${english ? 'less' : 'a menos'}`
 }
 
 /** So many of so many; an average of several texts keeps one digit. */

@@ -119,9 +119,9 @@ export function Verdict({ entry }: EntryOf) {
   )
 }
 
-/** The name of a tool, what it does, and the way to its page. */
-function Head({ tool, what, tests }: { tool: string; what: string; tests?: number }) {
-  const { t, language, path } = useLanguage()
+/** The name of a tool and what it does. */
+function Head({ tool, what }: { tool: string; what: string }) {
+  const { path } = useLanguage()
   return (
     <header>
       <h2>
@@ -131,16 +131,21 @@ function Head({ tool, what, tests }: { tool: string; what: string; tests?: numbe
         </Link>
       </h2>
       <p>{what}</p>
-      {tests !== undefined && (
-        <div className="list-tests">
-          <Button to={path(`/ai/${tool}/tests`)} primary>
-            {tests === 1
-              ? t('See the test', 'Ver o teste')
-              : t(`See ${int(language, tests)} tests`, `Ver ${int(language, tests)} testes`)}
-          </Button>
-        </div>
-      )}
     </header>
+  )
+}
+
+/** The way to the tests of a tool, at the right end of its card. */
+function SeeTests({ tool, tests }: { tool: string; tests: number }) {
+  const { t, language, path } = useLanguage()
+  return (
+    <div className="list-tests">
+      <Button to={path(`/ai/${tool}/tests`)} primary icon="list-checks">
+        {tests === 1
+          ? t('See the test', 'Ver o teste')
+          : t(`See ${int(language, tests)} tests`, `Ver ${int(language, tests)} testes`)}
+      </Button>
+    </div>
   )
 }
 
@@ -228,7 +233,7 @@ export function ToolPanel({ entry, score }: EntryOf & { score?: Brief }) {
   const { tool, tests, what } = entry
   return (
     <article className="list-tool" id={tool}>
-      <Head tool={tool} what={what[language]} tests={tests} />
+      <Head tool={tool} what={what[language]} />
       {score ? (
         <Answer entry={entry} score={score} />
       ) : (
@@ -237,6 +242,7 @@ export function ToolPanel({ entry, score }: EntryOf & { score?: Brief }) {
         </div>
       )}
       {score ? <Scores score={score} name={displayTool(tool)} /> : <Measures entry={entry} />}
+      <SeeTests tool={tool} tests={tests} />
     </article>
   )
 }

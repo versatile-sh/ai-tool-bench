@@ -1,21 +1,22 @@
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
 import { isSmallLoss } from '../../../src/data/loss.ts'
 import type { Tone } from '../../../src/data/tone.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { Badge, CommandLine, Mark, State, Words as Coloured, whenSeen } from '../../kit/index.tsx'
+import { Badge, Button, CommandLine, Mark, State, Words as Coloured, whenSeen } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
 import { Gauge } from '../gauge.tsx'
 import { Finding, lower } from '../score/answer.tsx'
 import { isOpen, lossWords, sentenceOf } from '../score/words.ts'
 import { Stated } from '../score/stated.tsx'
 import { useLanguage } from '../use-language.ts'
-import type { Advice } from './advice.ts'
+import { toneOfLeave, type Advice } from './advice.ts'
 import type { Digest, Jobs, NamedWay, Said, Side, Text } from './data.server.ts'
 import { endsOf, FEW } from './ends.ts'
 import type { Point } from './strip.ts'
+import { shadeOf } from './ways.ts'
 import { Tile } from './tile.tsx'
 import {
   eachWords,
@@ -55,7 +56,7 @@ function Answer({ said, name }: { said: Said; name?: string }) {
     <p>
       {label}
       <Stated answer={answer} />
-      <span className="y-colon">:</span>{' '}
+      <span className="y-read">:</span>{' '}
       <Finding answer={answer} said={{ ...words, before: lower(words.before) }} />
       {first && <Badge>{(isOpen(answer) ? decisionWords : firstPartWords)(language, first)}</Badge>}
       {answer.because && <small>{answer.because[language]}</small>}
@@ -117,6 +118,14 @@ function Row({
   )
 }
 
+/** How far a price or a length went, with the word for it, on the colour of the result. */
+function Moved({ change, whole, tone }: { change: number; whole: boolean; tone?: Tone }) {
+  const { language } = useLanguage()
+  const words = movedWords(language, whole, change)
+  const size = signed(language, change).slice(1)
+  return <State is={tone ?? 'even'}>{Math.abs(change) < 0.05 ? words : `${size} ${words}`}</State>
+}
+
 /** A bar whose end can be read against the line of nothing installed. `most` is the widest bar beside it. */
 function Length({
   of,
@@ -147,7 +156,8 @@ function Length({
 
 function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: number; tool: string }) {
   const { t, language } = useLanguage()
-  const { role, tone, change } = way
+  const { role, change, fewer } = way
+  const tone = shadeOf(way)
   return (
     <Row
       sign={<Tile role={role} tool={tool} />}
@@ -173,14 +183,11 @@ function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: nu
       facts={
         <p className="y-facts">
           {factsOf(language, way, side).map((fact, index) =>
-            way.fewer !== undefined && index === 0 ? (
-              <Fragment key={fact}>
-                <span data-tone="bad">
-                  <Mark is="bad" />
-                  {fact}
-                </span>
-                <span data-tone="bad">{fewerWords(language, way.fewer, side.whole)}</span>
-              </Fragment>
+            fewer !== undefined && index === 0 ? (
+              <span key={fact} data-tone="bad">
+                <Mark is="bad" />
+                {fact}
+              </span>
             ) : (
               <span key={fact}>{fact}</span>
             ),
@@ -195,13 +202,13 @@ function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: nu
           <small>{t('we compare with this', 'comparamos com isto')}</small>
         ) : (
           <>
-            <b>{signed(language, change)}</b>
-            <small>{movedWords(language, side.whole, change)}</small>
+            <Moved change={change} whole={side.whole} tone={tone} />
+            {fewer !== undefined && <State is="bad">{fewerWords(language, fewer, side.whole)}</State>}
           </>
         )
       }
     >
-      <Length of={way.share} most={most} tone={tone} rest={role === 'nothing'} line />
+      <Length of={way.share} most={most} tone={tone ?? 'even'} rest={role === 'nothing'} line />
     </Row>
   )
 }
@@ -262,8 +269,6 @@ function End({ point, label }: { point: Point; label: string }) {
 function StripRow({ jobs }: { jobs: Jobs }) {
   const { t, language, path } = useLanguage()
   const { strip, tone, typical, count, ends } = jobs
-  const proven = (change: number) =>
-    (tone === 'good' && change < 0) || (tone === 'bad' && change > 0) ? tone : undefined
   const typicalSaid =
     typical === undefined
       ? undefined
@@ -291,8 +296,8 @@ function StripRow({ jobs }: { jobs: Jobs }) {
         style={vars({ '--tallest': strip.tallest })}
         ref={whenSeen}
       >
-        {strip.dots.map(({ x, row, change }) => (
-          <i key={`${x} ${row}`} data-tone={proven(change)} style={vars({ '--x': `${x}%`, '--row': row })} />
+        {strip.dots.map(({ x, row, tone: own }) => (
+          <i key={`${x} ${row}`} data-tone={own ?? 'even'} style={vars({ '--x': `${x}%`, '--row': row })} />
         ))}
         {strip.typical !== undefined && (
           <span className="y-typical" data-tone={tone} style={vars({ '--x': `${strip.typical}%` })}>
@@ -340,7 +345,7 @@ function TextRow({ text, place }: { text: Text; place?: string }) {
         </p>
       }
       tone={tone}
-      figure={<b>{signed(language, change)}</b>}
+      figure={<Moved change={change} whole={false} tone={tone} />}
     >
       <Length of={100 + change} most={most} tone={tone} line={most > 100} />
     </Row>
@@ -366,11 +371,8 @@ function Tests({ digest }: { digest: Digest }) {
   const places = commands.length > FEW ? [t('the best', 'o melhor'), t('the worst', 'o pior')] : []
   if (jobs.length + texts.length + commands.length === 0) return null
   return (
-    <section className="y-block" aria-labelledby="y-tests">
-      <header>
-        <h2 id="y-tests">{t('The tests in short', 'Os testes em resumo')}</h2>
-        <Link to={all}>{t('See all tests', 'Ver todos os testes')}</Link>
-      </header>
+    <section className="y-block k-card" aria-labelledby="y-tests">
+      <h2 id="y-tests">{t('The tests in short', 'Os testes em resumo')}</h2>
       {jobs.length > 0 && (
         <ul className="y-list">
           {jobs.map((one) => (
@@ -421,7 +423,7 @@ function When({ advice, name }: { advice: Advice; name: string }) {
   const { use, open, leave, early } = advice
   if (!use && !open && !leave && !early) return null
   return (
-    <section className="y-block" aria-labelledby="y-when">
+    <section className="y-block k-card" aria-labelledby="y-when">
       <h2 id="y-when">{t('When to use it', 'Quando usar')}</h2>
       <ul className="y-when">
         {use && (
@@ -445,8 +447,8 @@ function When({ advice, name }: { advice: Advice; name: string }) {
           </li>
         )}
         {leave && (
-          <li data-tone="bad">
-            <Mark is="bad" />
+          <li data-tone={toneOfLeave(leave)}>
+            <Mark is={toneOfLeave(leave)} />
             <p>
               <Sentence parts={leaveParts(language, leave, name)} />
             </p>
@@ -464,7 +466,16 @@ function When({ advice, name }: { advice: Advice; name: string }) {
 }
 
 /** A tool in one look: what it answers, what pays most, its tests in short and when to use it. The tests prove it. */
-export function Summary({ digest, children }: { digest: Digest; children?: ReactNode }) {
+export function Summary({
+  digest,
+  children,
+  example,
+}: {
+  digest: Digest
+  children?: ReactNode
+  /** One recorded text without and with the tool, after what pays most. */
+  example?: ReactNode
+}) {
   const { t, language, path } = useLanguage()
   const { answers, sides } = digest
   const [lead, ...others] = answers
@@ -478,7 +489,7 @@ export function Summary({ digest, children }: { digest: Digest; children?: React
       </div>
       {children}
       {sides.length > 0 && (
-        <section className="y-block" aria-labelledby="y-ways">
+        <section className="y-block k-card" aria-labelledby="y-ways">
           <h2 id="y-ways">{t('What pays most', 'O que compensa mais')}</h2>
           {sides.map((side, index) => (
             <Ways
@@ -491,12 +502,13 @@ export function Summary({ digest, children }: { digest: Digest; children?: React
           ))}
         </section>
       )}
+      {example}
       <Tests digest={digest} />
       <div className="y-last">
         <When advice={digest.advice} name={digest.name} />
-        <Link className="y-all" to={path(`/${digest.suite}/${digest.tool}/tests`)}>
+        <Button icon="list-checks" to={path(`/${digest.suite}/${digest.tool}/tests`)}>
           {t('See all tests', 'Ver todos os testes')}
-        </Link>
+        </Button>
       </div>
     </div>
   )

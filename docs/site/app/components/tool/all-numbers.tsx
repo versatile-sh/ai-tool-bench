@@ -2,9 +2,11 @@ import { Link } from 'react-router'
 import { amounts, duel, statOf, type Stat } from '../../../src/data/duel.ts'
 import { percent } from '../../../src/format.ts'
 import { METRICS } from '../../../src/data/scorecard.ts'
+import type { LanguageId } from '../../../src/languages.ts'
 import type { MetricColumn } from '../../../src/data/ledger.ts'
-import { Facts, Panel, Segmented } from '../../kit/index.tsx'
+import { Facts, Panel, Segmented, State } from '../../kit/index.tsx'
 import { measureName } from '../comparison.tsx'
+import { changeSaid, isOne } from '../score/jobs.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { TestRow, ToolHead, ToolNumbers } from './data.server.ts'
 
@@ -34,21 +36,64 @@ const STATS: [Stat | 'half', [string, string]][] = [
   ['worst', ['Worst', 'Pior']],
 ]
 
+/** What a measure has more or less of, for the measures that a job of the list has no word for. */
+type Sizes = Record<'lower' | 'higher', [string, string]>
+
+const MORE: Record<'tokens' | 'lines' | 'steps', Sizes & { one?: Sizes }> = {
+  tokens: {
+    lower: ['fewer tokens', 'tokens a menos'],
+    higher: ['more tokens', 'tokens a mais'],
+    one: { lower: ['fewer token', 'token a menos'], higher: ['more token', 'token a mais'] },
+  },
+  lines: { lower: ['less code', 'menos código'], higher: ['more code', 'mais código'] },
+  steps: {
+    lower: ['fewer steps', 'passos a menos'],
+    higher: ['more steps', 'passos a mais'],
+    one: { lower: ['fewer step', 'passo a menos'], higher: ['more step', 'passo a mais'] },
+  },
+}
+
+function saidOf(language: LanguageId, column: MetricColumn, change: string): string {
+  if (column === 'cost') return changeSaid(language, 'price', change)
+  if (column === 'time') return changeSaid(language, 'wait', change)
+  const [, sign, size = ''] = /^([+-])(.+)$/.exec(change) ?? []
+  if (!sign || (size.endsWith('%') && Number.parseFloat(size.replace(',', '.')) < 1))
+    return language === 'en' ? 'same' : 'igual'
+  const sized = (isOne(language, size) && MORE[column].one) || MORE[column]
+  const words = sized[sign === '-' ? 'lower' : 'higher']
+  return `${size} ${words[language === 'en' ? 0 : 1]}`
+}
+
 /** The unit already stands beside it in the same row. */
 const bare = (text = ''): string => text.replace(/^\D+/, '').replace(/ m?s$/, '')
 
 function Half({ row }: { row: NumberRow }) {
   const { t, language } = useLanguage()
   const texts = amounts(language, row.metric, [row.before.p25, row.before.p75, row.after.p25, row.after.p75])
-  return [0, 2].map((at) => (
-    <dd key={at} data-side={at === 0 ? 'without' : 'with'}>
-      {bare(texts[at])} {t('to', 'a')} {bare(texts[at + 1])}
-    </dd>
-  ))
+  return (
+    <>
+      {[0, 2].map((at) => (
+        <td key={at}>
+          {bare(texts[at])} {t('to', 'a')} {bare(texts[at + 1])}
+        </td>
+      ))}
+      <td />
+    </>
+  )
 }
 
-/** Both values, and on the side with the tool what changed. A change that may be chance has no colour, nor has a gain in doubt: the work of that side got worse. */
-function Both({ row, stat, doubt }: { row: NumberRow; stat: Stat; doubt?: boolean }) {
+/** Both values and, on the colour of the result, what changed. A change that may be chance is yellow, and so is a gain in doubt: the work of that side got worse. */
+function Both({
+  row,
+  stat,
+  column,
+  doubt,
+}: {
+  row: NumberRow
+  stat: Stat
+  column: MetricColumn
+  doubt?: boolean
+}) {
   const { language } = useLanguage()
   const [before, after] = [statOf(row.before, stat, row.better), statOf(row.after, stat, row.better)]
   const { texts, marks } = duel(language, row, [before, after], row.verdict)
@@ -58,46 +103,73 @@ function Both({ row, stat, doubt }: { row: NumberRow; stat: Stat; doubt?: boolea
       : percent(language, (after / before - 1) * 100)
   const decided = row.verdict === 'improves' || row.verdict === 'worsens'
   const state = decided && !(doubt && marks[1] === 'better') ? marks[1] : undefined
-  return texts.map((text, index) => (
-    <dd key={index} data-side={index === 0 ? 'without' : 'with'}>
-      {text}
-      {index === 1 && marks[1] !== 'equal' && /[1-9]/.test(change) && (
-        <small data-state={state}>{change}</small>
-      )}
-    </dd>
-  ))
+  const tone = state === 'better' ? 'good' : state === 'worse' ? 'bad' : 'even'
+  return (
+    <>
+      {texts.map((text, index) => (
+        <td key={index}>{text}</td>
+      ))}
+      <td>
+        {marks[1] !== 'equal' && /[1-9]/.test(change) && (
+          <State is={tone}>{saidOf(language, column, change)}</State>
+        )}
+      </td>
+    </>
+  )
 }
 
-function Row({ row, test, head, named }: { row: NumberRow; test: TestRow; head: ToolHead; named: boolean }) {
+function Row({
+  row,
+  column,
+  test,
+  head,
+  named,
+}: {
+  row: NumberRow
+  column: MetricColumn
+  test: TestRow
+  head: ToolHead
+  named: boolean
+}) {
   const { t, language, path } = useLanguage()
   const chance = row.verdict !== 'improves' && row.verdict !== 'worsens'
   const said =
     row.verdict === 'no data' ? t('no verdict', 'sem veredito') : t('may be chance', 'pode ser acaso')
   return (
-    <section className="t-num" data-chance={chance || undefined}>
+    <section className="t-num k-card" data-chance={chance || undefined}>
       <h3>
         <Link to={path(`/${head.suite}/${head.tool}/tests/${test.id}`)}>{test.name[language]}</Link>
         <small>
           {[named && measureName(row.metric, language), chance && said].filter(Boolean).join(', ')}
         </small>
       </h3>
-      <dl>
-        <div aria-hidden="true">
-          <dt />
-          <dd data-side="without">{t('Without', 'Sem')}</dd>
-          <dd data-side="with">{t('With', 'Com')}</dd>
-        </div>
-        {STATS.map(([stat, name]) => (
-          <div key={stat}>
-            <dt>{t(...name)}</dt>
-            {stat === 'half' ? (
-              <Half row={row} />
-            ) : (
-              <Both row={row} stat={stat} doubt={test.answer?.spoiled ?? test.answer?.fewer} />
-            )}
-          </div>
-        ))}
-      </dl>
+      <table>
+        <thead>
+          <tr>
+            <td />
+            <th scope="col">{t('Without', 'Sem')}</th>
+            <th scope="col">{t('With', 'Com')}</th>
+            <th scope="col">{t('Change', 'Diferença')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {STATS.map(([stat, name]) => (
+            <tr key={stat}>
+              <th scope="row">{t(...name)}</th>
+              {stat === 'half' ? (
+                <Half row={row} />
+              ) : (
+                <Both
+                  row={row}
+                  stat={stat}
+                  column={column}
+                  doubt={test.answer?.spoiled ?? test.answer?.fewer}
+                />
+              )}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </section>
   )
 }
@@ -126,13 +198,6 @@ export function AllNumbers({ head, measures }: { head: ToolHead; measures: ToolN
           )
         }
       >
-        <div className="t-num-head" aria-hidden="true">
-          <span>{t('Test', 'Teste')}</span>
-          <span />
-          {STATS.map(([stat, name]) => (
-            <span key={stat}>{t(...name)}</span>
-          ))}
-        </div>
         {shown.map((measure) => {
           const { column, rows } = measure
           const without = head.tests.length - rows.length
@@ -146,6 +211,7 @@ export function AllNumbers({ head, measures }: { head: ToolHead; measures: ToolN
                     <Row
                       key={row.id}
                       row={row}
+                      column={column}
                       test={test}
                       head={head}
                       named={column === 'tokens' && !only}

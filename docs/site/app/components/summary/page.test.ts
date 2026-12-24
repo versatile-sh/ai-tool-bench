@@ -7,7 +7,7 @@ import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { suites } from '../../../src/suites.ts'
 import { entries } from '../results/list.server.ts'
 import { toolHead } from '../tool/data.server.ts'
-import type { Advice } from './advice.ts'
+import type { Advice, Leave } from './advice.ts'
 import {
   digestOf,
   type Digest,
@@ -113,6 +113,10 @@ const count = (of: string, part: string): number => of.split(part).length - 1
 const withSide = (more: Partial<Side>): string =>
   read(digest({ answers: [said('one')], sides: [side('one', more)] }))
 
+/** The colour of the dot before the advice to leave the tool. */
+const dotOf = (leave: Leave): string | undefined =>
+  /y-when"><li data-tone="(\w+)"/.exec(html(digest({ advice: { leave } })))?.[1]
+
 describe('the summary of a tool', () => {
   describe('with one recording', () => {
     const one = digest({
@@ -209,6 +213,12 @@ describe('the summary of a tool', () => {
     const page = html(digest({ texts: [text('one', { tone: 'bad', lost: 0.25 })] }))
     expect(page).toContain('loses 1 in 4 names')
     expect(page).not.toContain('data-tone="good"')
+  })
+
+  test('is red about leaving the tool only where a harm is proven', () => {
+    expect(dotOf({ kind: 'dearer', jobs: ['read a whole folder'], change: 99 })).toBe('bad')
+    expect(dotOf({ kind: 'nothing', pairs: 128 })).toBe('even')
+    expect(dotOf({ kind: 'simpler', name: same('One line of Perl'), better: true })).toBe('even')
   })
 
   test('speaks Portuguese under its address', () => {

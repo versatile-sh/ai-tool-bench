@@ -74,14 +74,8 @@ function Side({ check, index }: { check: Check; index: 0 | 1 }) {
   return (
     <span className="t-side" data-side={index === 0 ? 'without' : 'with'}>
       <small>{index === 0 ? t('Without', 'Sem') : t('With', 'Com')}</small>
-      <b>
-        {pair.texts[index]}
-        {mark === 'worse' && (
-          <i data-state="worse" data-chance={pair.chance || pair.small || undefined}>
-            {pair.note}
-          </i>
-        )}
-      </b>
+      <b>{pair.texts[index]}</b>
+      {mark === 'worse' && <State is={pair.chance || pair.small ? 'even' : 'bad'}>{pair.note}</State>}
       <small>{triesOf(index === 0 ? before : after, words)}</small>
     </span>
   )
@@ -94,7 +88,7 @@ function Item({ fallen }: { fallen: Fallen }) {
       {fallen.href ? <Link to={path(fallen.href)}>{fallen.item}</Link> : <span>{fallen.item}</span>}
       <small>
         {t(`${fallen.before} without, `, `${fallen.before} sem, `)}
-        <b>{t(`${fallen.after} with`, `${fallen.after} com`)}</b>
+        <State is="bad">{t(`${fallen.after} with`, `${fallen.after} com`)}</State>
       </small>
     </li>
   )

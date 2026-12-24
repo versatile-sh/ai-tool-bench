@@ -456,7 +456,9 @@ function briefOf(meta: Eval, entry: Case): Brief {
   if (unused) card.rows = card.rows.map((row) => ('mark' in row ? { ...row, proven: false } : row))
   const findings = findingsAnswer(entry.id)
   const answer = findings ? undefined : answerOf(card, simpler, first)
-  if (answer?.proven && answer.change > 0 && DEARER_BECAUSE[meta.id]) answer.because = DEARER_BECAUSE[meta.id]
+  const dearer = answer?.proven && answer.change > 0 ? DEARER_BECAUSE[meta.id] : undefined
+  const because = dearer ?? sides.use?.hardly
+  if (answer && because) answer.because = because
   if (answer && leftOutOf(meta.id, entry, card)) answer.leftOut = LEFT_OUT[meta.id]?.said
   const drift = model && answer ? idleOf(entry, sides) : undefined
   const idle = drift?.proven || (answer && isOpen(answer)) ? drift : undefined
@@ -530,6 +532,14 @@ export function answerOfSide(meta: Eval, arm: string): Answer | undefined {
   const first = firstPartOf(entry.harness.provisional ?? entry.declared?.provisional)
   const card = scorecard(measuredOf(entry, Object.assign({}, sides, { main }), model))
   return answerOf(card, undefined, first)
+}
+
+/** The examples of a test without a model as its list of proofs shows them, with the two sides they compare. */
+export function textProofsOf(meta: Eval): { proofs: Example[]; without: string; own: string } | undefined {
+  const entry = caseFor(meta)
+  if (!entry) return undefined
+  const sides = report(meta)
+  return { proofs: proofsOf(meta, entry, sides, false).proofs, without: sides.base.arm, own: sides.main.arm }
 }
 
 export function scoreOf(meta: Eval): Score | undefined {

@@ -13,29 +13,27 @@ import type { Lead, ToolHead, ToolSummary } from './data.server.ts'
 
 type Language = ReturnType<typeof useLanguage>
 
+type Speech = Pick<Language, 'language' | 't'>
+
 /** True for a test that compares texts: no model did a job in it. */
 export const isDirect = (model?: string): boolean => !model || model === 'none'
 
+/** How often each job ran on one side, as one number or as a span. */
+const often = ([from, to]: [number, number], { t }: Speech): string =>
+  from === to
+    ? t(`${to} ${to === 1 ? 'run' : 'runs'} per side`, `${to} ${to === 1 ? 'vez' : 'vezes'} de cada lado`)
+    : t(`${from} to ${to} runs per side`, `de ${from} a ${to} vezes de cada lado`)
+
 /** On what a test ran and how often, as short facts in one line. */
 export function runOf(
-  { model, count, main }: Pick<Lead, 'model' | 'count' | 'main'>,
-  { t, language }: Language,
+  { model, count, main }: Pick<Lead, 'model' | 'count'> & { main: Pick<Lead['main'], 'runs'> },
+  words: Speech,
 ): string[] {
+  const { t, language } = words
   const n = int(language, count)
   if (isDirect(model)) return [t(`${n} examples, no AI model`, `${n} exemplos, sem modelo de IA`)]
   const { runs } = main
-  return [
-    t(`${n} jobs`, `${n} tarefas`),
-    ...(runs
-      ? [
-          t(
-            `${runs} ${runs === 1 ? 'run' : 'runs'} per side`,
-            `${runs} ${runs === 1 ? 'vez' : 'vezes'} de cada lado`,
-          ),
-        ]
-      : []),
-    modelName(model ?? '', t),
-  ]
+  return [t(`${n} jobs`, `${n} tarefas`), ...(runs ? [often(runs, words)] : []), modelName(model ?? '', t)]
 }
 
 /** The side that was tested, when its name or its version says more than the head of the page. */

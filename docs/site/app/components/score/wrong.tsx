@@ -27,7 +27,7 @@ export function WentWrong({ wrong, worst, name }: { wrong?: Wrong; worst?: Proje
     <p className="s-wrong">
       <b>
         {jobs === 1
-          ? t(`One job went wrong: ${job}.`, `Uma tarefa deu errado: ${job}.`)
+          ? t(`One job did worse: ${job}.`, `Uma tarefa saiu pior: ${job}.`)
           : t(
               `${int(language, jobs)} jobs did worse. The worst: ${job}.`,
               `${int(language, jobs)} tarefas saíram piores. A pior: ${job}.`,

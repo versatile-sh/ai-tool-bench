@@ -6,6 +6,7 @@ import { toMarkdown } from '../../../src/machine/markdown.ts'
 import type { Person, Skill } from './data.server.ts'
 import type { Finding, Job, Measure, Result } from './result.ts'
 import { TestedSkill } from './result.tsx'
+import type { Text } from './texts.server.ts'
 
 const skill: Skill = {
   id: 'poteto/unslop',
@@ -24,6 +25,29 @@ const person: Person = {
   collection: 'plugins',
   url: 'https://example.com',
   skills: [skill],
+}
+
+const text: Text = {
+  job: 'tower-clock',
+  side: 'skill',
+  way: '1',
+  ways: [{ id: '1', wrong: false }],
+  asked: 'Make it human',
+  pages: [
+    {
+      file: 'label.md',
+      stretches: [
+        {
+          kind: 'changed',
+          before: [{ runs: [{ text: 'A ' }, { text: 'crucial', over: true }, { text: ' clock' }] }],
+          after: [{ runs: [{ text: 'An old clock' }] }],
+        },
+      ],
+    },
+  ],
+  notes: { left: [], lost: [], added: [] },
+  counts: { kept: { right: 4, of: 4 }, removed: { right: 20, of: 20 } },
+  failed: [],
 }
 
 const main = (own: number): Measure => ({
@@ -61,7 +85,7 @@ function read(result: Result, page = '/skills'): string {
   const Page = createRoutesStub([
     {
       path: '*',
-      Component: () => createElement(TestedSkill, { person, skill, result, texts: [] }),
+      Component: () => createElement(TestedSkill, { person, skill, result, text }),
     },
   ])
   return toMarkdown(
@@ -104,5 +128,32 @@ describe('the page of a skill with a complete test', () => {
     expect(read(complete('open', 28, { failures }))).toMatch(
       /With the skill, one text \W*lost a fact\W*: .+\. Without it, none\./,
     )
+  })
+
+  test('keeps every measure of every side, also those behind the slider', () => {
+    const price: Measure = {
+      metric: 'cost in dollars',
+      kind: 'price',
+      better: 'lower',
+      values: { alone: 0.1, sentence: 0.11, skill: 0.15 },
+      tones: { skill: 'bad' },
+    }
+    const said = read(complete('better', 10, { measures: [main(10), price] }))
+    for (const words of ['30.0%', '27.0%', '10.0%', '$0.100', '$0.110', '$0.150', '50.0% more'])
+      expect(said).toContain(words)
+  })
+
+  test('shows one text before and after right behind the verdict, with what the judge found', () => {
+    const said = read(complete('better', 10))
+    const places = ['It helps', '4 of 4 facts kept', 'A crucial clock', 'An old clock', '27.0%']
+    const found = places.map((words) => said.indexOf(words))
+    expect(found).not.toContain(-1)
+    expect(found).toEqual(found.toSorted((a, b) => a - b))
+  })
+
+  test('says one word for each text and keeps its numbers', () => {
+    const said = read(complete('better', 10))
+    expect(said).toContain('The label of an old tower clock')
+    for (const words of ['Better', '6 of 20', '5.4 of 20', '2 of 20']) expect(said).toContain(words)
   })
 })

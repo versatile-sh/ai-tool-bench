@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { unchangedWords, unnumberedWords } from '../../../src/data/counted.ts'
-import { isSlight } from '../../../src/data/duel.ts'
+import { toneOfProof } from '../../../src/data/tone.ts'
 import {
   firstSort,
   sorted,
@@ -14,14 +14,14 @@ import {
 import { int, percent } from '../../../src/format.ts'
 import { isFilled, type Row } from '../../../src/data/scorecard.ts'
 import { JOBS, KINDS } from '../../../src/i18n/asked.ts'
-import { CommandLine, Fold, glide, State, type Tone } from '../../kit/index.tsx'
+import { CommandLine, Fold, glide, State } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
 import { displayTool } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Example, Score } from './data.server.ts'
 import { Average } from './average.tsx'
 import { ColumnHead, SortChoice, useAsked, type Sorting } from './heads.tsx'
-import { averageOf, JobCells, nameOf, widthOf, type JobColumn, type Told } from './job-cells.tsx'
+import { averageOf, type JobColumn, type Told } from './job-cells.tsx'
 import { Jobs } from './jobs.tsx'
 import { Outputs, usePair } from './opened.tsx'
 import { valueOf } from './words.ts'
@@ -31,10 +31,6 @@ const FIRST = { wide: 8, narrow: 5 }
 
 /** The heads under which examples that came out the same are folded away; under another one they would hide. */
 const FOLDING = new Set<Column>(['price', 'change', 'lost'])
-
-/** Less is good and more is bad; a difference under one per cent is neither, and less with a loss is a catch. */
-export const toneOfChange = ({ change, lost = [] }: Pick<Proof, 'change' | 'lost'>): Tone | undefined =>
-  isSlight(change) ? undefined : change > 0 ? 'bad' : lost.length > 0 ? 'mid' : 'good'
 
 type Columns = {
   main: 'read' | 'price'
@@ -101,7 +97,7 @@ function Line({
   const { pair, load, listen } = usePair(proof)
   const [without, own] = proof.value.map((value) => valueOf(language, columns.main, { value }))
   const title = titleOf(proof, language)
-  const tone = toneOfChange(proof)
+  const tone = toneOfProof(proof)
   const named = proof.code ? <CommandLine of={proof.code} /> : title
   return (
     <li
@@ -124,27 +120,23 @@ function Line({
           )
         }
         side={
-          columns.job ? (
-            <JobCells proof={proof} told={columns.job} />
-          ) : (
-            <>
-              <span data-cell="without">
-                <i>{t('without ', 'sem ')}</i>
-                {without}
-              </span>
-              <span data-cell="with">
-                <i>{t('with ', 'com ')}</i>
-                {own}
-              </span>
-              <b data-cell="change" data-tone={tone}>
-                {percent(language, proof.change)}
-              </b>
-              <Lost proof={proof} columns={columns} />
-            </>
-          )
+          <>
+            <span data-cell="without">
+              <i>{t('without ', 'sem ')}</i>
+              {without}
+            </span>
+            <span data-cell="with">
+              <i>{t('with ', 'com ')}</i>
+              {own}
+            </span>
+            <b data-cell="change" data-tone={tone}>
+              {percent(language, proof.change)}
+            </b>
+            <Lost proof={proof} columns={columns} />
+          </>
         }
       >
-        <Outputs proof={proof} pair={pair} name={name} kept={columns.noun} tone={toneOfChange(proof)} />
+        <Outputs proof={proof} pair={pair} name={name} kept={columns.noun} tone={toneOfProof(proof)} />
       </Fold>
     </li>
   )
@@ -206,33 +198,27 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 /** What the parts of a row say, where a narrow page has no names above the columns. */
 function Key({ columns }: { columns: Columns }) {
   const { t } = useLanguage()
-  const price = columns.main === 'price'
   return (
     <p className="s-proof-key">
-      {price
+      {!columns.lost
         ? t(
-            'Each job: every measure without and with, and the difference.',
-            'Cada tarefa: cada medida sem e com, e a diferença.',
+            'Each row: tokens without and with, and the difference.',
+            'Cada linha: tokens sem e com, e a diferença.',
           )
-        : !columns.lost
+        : columns.kinds
           ? t(
-              'Each row: tokens without and with, and the difference.',
-              'Cada linha: tokens sem e com, e a diferença.',
+              'Each row: tokens without and with, the difference, and what was lost.',
+              'Cada linha: tokens sem e com, a diferença e o que se perdeu.',
             )
-          : columns.kinds
-            ? t(
-                'Each row: tokens without and with, the difference, and what was lost.',
-                'Cada linha: tokens sem e com, a diferença e o que se perdeu.',
-              )
-            : t(
-                `Each row: tokens without and with, the difference, and the lost ${columns.noun}.`,
-                `Cada linha: tokens sem e com, a diferença e a perda de ${columns.noun}.`,
-              )}
+          : t(
+              `Each row: tokens without and with, the difference, and the lost ${columns.noun}.`,
+              `Cada linha: tokens sem e com, a diferença e a perda de ${columns.noun}.`,
+            )}
     </p>
   )
 }
 
-function Head({ columns, sorting }: { columns: Columns; sorting: Sorting }) {
+function Head({ sorting }: { sorting: Sorting }) {
   const { t } = useLanguage()
   return (
     <div
@@ -242,11 +228,9 @@ function Head({ columns, sorting }: { columns: Columns; sorting: Sorting }) {
       aria-label={t('Sort the rows', 'Ordenar as linhas')}
     >
       <div role="row">
-        <ColumnHead head="name" sorting={sorting} after>
-          {columns.job && <small>{t('without → with', 'sem → com')}</small>}
-        </ColumnHead>
+        <ColumnHead head="name" sorting={sorting} after />
         <span className="s-numbers">
-          {!columns.job && <b aria-hidden="true">{t('Tokens to read', 'Tokens para ler')}</b>}
+          <b aria-hidden="true">{t('Tokens to read', 'Tokens para ler')}</b>
           {sorting.heads.slice(1).map((head) => (
             <ColumnHead key={head} head={head} sorting={sorting} after={head === 'lost'} />
           ))}
@@ -321,31 +305,17 @@ export function ProofList({
       ),
       facts: columns.check === 'facts',
       quiet: Boolean(score.unused) && !other,
-      doubt: rows.some((row) => isFilled(row) && row.doubt),
     }
   }
-  const widths = columns.job
-    ? columns.job.columns.map(widthOf)
-    : ['5rem 5rem 5.5rem', columns.lost && (columns.kinds ? '17.5rem' : '14rem')]
   const heads: Column[] = [
     'name',
     ...(columns.job?.columns ?? (['without', 'with', 'change'] as const)),
     ...(columns.lost && !columns.job ? (['lost'] as const) : []),
   ]
-  const label = (head: Column): string => {
-    if (head === 'name')
-      return columns.folders ?? (card.model ? t('Job', 'Tarefa') : t('Command or file', 'Comando ou arquivo'))
-    if (head === 'without') return t('Without', 'Sem')
-    if (head === 'with') return t('With', 'Com')
-    if (head === 'change') return t('Difference', 'Diferença')
-    if (head === 'lost')
-      return columns.kinds ? t('Lost', 'Perdido') : t(`Lost ${columns.noun}`, `Perda de ${columns.noun}`)
-    return t(...nameOf(head, columns.job?.facts ?? false))
-  }
   const first = firstSort(proofs, heads)
-  const sorting = { heads, sort: sortOf(params.get(key), heads, first), first, label, key, table }
-  const all = sorted(proofs, sorting.sort, (proof) => titleOf(proof, language))
-  const folded = FOLDING.has(sorting.sort.by) ? all.filter(unchanged) : []
+  const sort = sortOf(params.get(key), heads, first)
+  const all = sorted(proofs, sort, (proof) => titleOf(proof, language))
+  const folded = FOLDING.has(sort.by) ? all.filter(unchanged) : []
   const changed = all.filter((proof) => !folded.includes(proof))
   const count = int(language, proofs.length)
   const kind = task?.items[language] ?? t('examples', 'exemplos')
@@ -362,7 +332,7 @@ export function ProofList({
         proofs={all}
         rows={rows}
         told={columns.job}
-        sorting={sorting}
+        sorting={{ sort, first }}
         name={shownName}
         kept={columns.noun}
         heading={
@@ -375,6 +345,15 @@ export function ProofList({
         unnumbered={items > proofs.length ? unnumberedWords(language, items - proofs.length) : undefined}
       />
     )
+  const widths = ['5rem 5rem 5.5rem', columns.lost && (columns.kinds ? '17.5rem' : '14rem')]
+  const label = (head: Column): string => {
+    if (head === 'name') return columns.folders ?? t('Command or file', 'Comando ou arquivo')
+    if (head === 'without') return t('Without', 'Sem')
+    if (head === 'with') return t('With', 'Com')
+    if (head === 'change') return t('Difference', 'Diferença')
+    return columns.kinds ? t('Lost', 'Perdido') : t(`Lost ${columns.noun}`, `Perda de ${columns.noun}`)
+  }
+  const sorting = { heads, sort, first, label, key, table }
   return (
     <section id={table} className="s-proofs" style={vars({ '--cols': widths.filter(Boolean).join(' ') })}>
       <header>
@@ -403,22 +382,20 @@ export function ProofList({
           <SortChoice sorting={sorting} />
         </div>
       </header>
-      {!card.model && (
-        <p className="s-unmeasured">
-          <State is="none">
-            {t('Time and reasoning: no result yet', 'Tempo e raciocínio: sem resultado ainda')}
-          </State>
-          <span>{t('No AI ran in this test.', 'Nenhuma IA rodou neste teste.')}</span>
-        </p>
-      )}
+      <p className="s-unmeasured">
+        <State is="none">
+          {t('Time and reasoning: no result yet', 'Tempo e raciocínio: sem resultado ainda')}
+        </State>
+        <span>{t('No AI ran in this test.', 'Nenhuma IA rodou neste teste.')}</span>
+      </p>
       {each && (
         <p className="s-each">
           {t('The same command in every row:', 'O mesmo comando em cada linha:')} <CommandLine of={each} />
         </p>
       )}
       {chance}
-      <Head columns={columns} sorting={sorting} />
-      <Average rows={rows} proofs={proofs} kind={kind} job={columns.job} lost={columns.lost} />
+      <Head sorting={sorting} />
+      <Average rows={rows} proofs={proofs} kind={kind} lost={columns.lost} />
       <Key columns={columns} />
       <Rows proofs={changed.slice(0, FIRST.wide)} columns={columns} name={shownName} only="wide" />
       <More

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Comparison, Pass, Verdict } from '../../../src/data/model.ts'
-import { shortOf, valueOf } from './result-words.ts'
-import { failuresIn, findingOf, ordered, OTHER, toneIn, type Job } from './result.ts'
+import { badgeOf, changeWords, shortOf, valueOf } from './result-words.ts'
+import { failuresIn, findingOf, ordered, OTHER, outcomeOf, toneIn, type Job } from './result.ts'
 
 const MAIN = 'words left'
 const PROMISE = { wins: 11, of: 12 }
@@ -108,5 +108,44 @@ describe('the list of the texts', () => {
       '0%',
     ])
     expect(valueOf('pt-br', 'price', 0.1126)).toBe('US$ 0,113')
+  })
+})
+
+const counted = (alone: number, skill: number, failures: Job['failures'] = []): Job => ({
+  ...job('a', alone * 5, skill * 5, failures),
+  counts: { alone: { right: alone, of: 20 }, skill: { right: skill, of: 20 } },
+})
+
+describe('the word for one text', () => {
+  test('is green or red from one whole thing on, and yellow for less', () => {
+    expect(badgeOf(counted(6, 2), 'lower')).toMatchObject({ tone: 'good', words: { en: 'Better' } })
+    expect(badgeOf(counted(2, 6), 'lower')).toMatchObject({ tone: 'bad', words: { en: 'Worse' } })
+    expect(badgeOf(counted(2, 1.4), 'lower')).toMatchObject({
+      tone: 'even',
+      words: { en: 'A bit better' },
+    })
+    expect(badgeOf(counted(2, 2), 'lower')).toMatchObject({ tone: 'even', words: { en: 'The same' } })
+  })
+
+  test('names what went wrong before any gain', () => {
+    const failure = { check: 'every fact is kept', skill: 1, alone: 0, of: 5, worst: 'a' }
+    expect(badgeOf(counted(6, 0, [failure]), 'lower')).toMatchObject({
+      tone: 'bad',
+      words: { en: 'A fact got lost', 'pt-br': 'Um fato se perdeu' },
+    })
+  })
+
+  test('never calls fewer right tries the same', () => {
+    const [alone, skill] = [{ ...PASS }, { ...PASS, passed: 40 }]
+    expect(outcomeOf({ ...counted(6, 2), passed: { alone, skill } }, 'lower').is).toBe('worse')
+  })
+})
+
+describe('a difference in words', () => {
+  test('says more or less, in points for a share', () => {
+    expect(changeWords('en', 'share', -1.84)).toBe('1.8 points less')
+    expect(changeWords('pt-br', 'share', 0.2)).toBe('0,2 pontos a mais')
+    expect(changeWords('en', 'price', 12)).toBe('12.0% more')
+    expect(changeWords('pt-br', 'time', 0.01)).toBe('igual')
   })
 })

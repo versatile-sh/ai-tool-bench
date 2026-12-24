@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Comparison, Quality, Verdict } from '../../../src/data/model.ts'
 import type { Tone } from '../../../src/data/tone.ts'
-import { waysOf } from './ways.ts'
+import { shadeOf, waysOf, type Way } from './ways.ts'
 
 const quality = (passed: number, verdict: Quality['verdict'] = 'held'): Quality => ({
   name: 'right answer',
@@ -139,5 +139,25 @@ describe('what pays most', () => {
     const idle = pair('same-length', 'no-tool', [20, 20.4], 'not proven')
     expect(winner(own, idle)).toBeUndefined()
     expect(winner(own, idle, pair('own', 'same-length', [20.4, 15], 'improves'))).toBe('own')
+  })
+})
+
+const way = (change: number, fewer?: number): Way => ({
+  arm: 'one-sentence',
+  role: 'simpler',
+  share: 100 + change,
+  change,
+  tone: 'bad',
+  each: 0.1,
+  fewer,
+})
+
+describe('shadeOf', () => {
+  test('is yellow for a way that costs less and got fewer right', () => {
+    expect(shadeOf(way(-12, 9))).toBe('even')
+  })
+
+  test('keeps the colour of a way that costs more, or that lost nothing', () => {
+    expect([shadeOf(way(3, 9)), shadeOf(way(-12))]).toEqual(['bad', 'bad'])
   })
 })

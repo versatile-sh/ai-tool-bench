@@ -353,16 +353,6 @@ export function sentenceOf(language: LanguageId, answer: Answer, kept: string): 
   return { before: '', figure, after: ` ${way}${rest}${simplerOf(language, answer)}`, ...(bad && { bad }) }
 }
 
-/** Older names, until /best has moved to `toneOf` of src/data/tone.ts. */
-export const COLOURS = { better: 'good', mid: 'mid', worse: 'bad' } as const
-
-const movedOf = (answer: Answer): keyof typeof COLOURS | undefined => {
-  if (!answer.proven || isSmall(answer)) return undefined
-  return answer.change > 0 ? 'worse' : answer.doubt ? 'mid' : 'better'
-}
-
-export { movedOf as toneOf }
-
 /** What has to be said beside the number of an answer: the doubt, the loss and the simpler way. */
 export function notesOf(
   language: LanguageId,
