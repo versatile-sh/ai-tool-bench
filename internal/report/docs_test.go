@@ -164,7 +164,7 @@ func about(all map[string]*known, text string) []*known {
 func TestEveryNumberOfTheDocumentsIsInTheResults(t *testing.T) {
 	all := read(t)
 	hidden := regexp.MustCompile("(?s)" + regexp.QuoteMeta(startMark) + ".*?" + regexp.QuoteMeta(endMark) +
-		"|<!-- table: [a-z]+ -->.*?<!-- /table -->|```.*?```|`[^`\n]*`|\\]\\([^)]*\\)|<[^>]*>|https?://\\S+|SHA-256|\\d{4}-\\d{2}-\\d{2}|\\d+\\.\\d+\\.\\d+")
+		"|<!-- table: [a-z]+ -->.*?<!-- /table -->|```.*?```|`[^`\n]*`|\\]\\([^)]*\\)|<[^>]*>|https?://\\S+|SHA-256|\\d{4}-\\d{2}-\\d{2}|\\d+\\.\\d+\\.\\d+|\\d+(?:\\.\\d+)? GB")
 	for _, file := range []string{"README.md", "docs/FINDINGS.md", "docs/METHOD.md", "docs/ADD-A-CASE.md"} {
 		raw, err := os.ReadFile("../../" + file)
 		if err != nil {

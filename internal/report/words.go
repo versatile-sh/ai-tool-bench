@@ -192,6 +192,8 @@ func unproven(s result.Paired) string {
 	switch lostTo(s) {
 	case result.LostToCounter:
 		return what + " not proven: it depends on the token counter"
+	case result.LostToLook:
+		return fmt.Sprintf("%s not proven: chance alone does this in %.1f of 100 tries, our limit is %.1f", what, 100*s.SignTestP, 100*stats.EachLook)
 	case result.LostToQuestions:
 		return fmt.Sprintf("%s not proven: could be luck among %s", what, family(s.Settled))
 	case result.LostToFirstPart:
