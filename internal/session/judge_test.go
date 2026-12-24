@@ -328,6 +328,7 @@ func TestTheCallsOfAProgramStayWhenASessionIsJudgedAgain(t *testing.T) {
 		counts("judged with version "+version, right)
 	}
 	rec = counts("before", 1)
+	rec.Sessions[0].DiffCut, rec.Sessions[0].CheckBroken = false, ""
 	for i := range rec.Sessions {
 		rec.Sessions[i].Counts = slices.DeleteFunc(rec.Sessions[i].Counts, func(c Count) bool { return c.Name == "tool" })
 	}
@@ -339,8 +340,8 @@ func TestTheCallsOfAProgramStayWhenASessionIsJudgedAgain(t *testing.T) {
 	if last := read.Sessions[len(read.Sessions)-1].Counts; len(last) != 2 || last[1] != (Count{"tool", 5, 5}) {
 		t.Errorf("look and publish read %v", last)
 	}
-	if out := judged(t, judging(r, before)); out.Judged != 0 {
-		t.Errorf("%d sessions were judged without a reason", out.Judged)
+	if out := judged(t, judging(r, before)); out.Judged != 0 || len(out.Problems) > 0 {
+		t.Errorf("sessions were judged without a reason: %+v", out)
 	}
 	counts("lost by an older judge", 1)
 }

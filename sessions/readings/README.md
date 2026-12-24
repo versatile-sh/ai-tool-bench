@@ -110,6 +110,6 @@ go run ./cmd/evals agree -key <folder>/key.json <file>
 ```
 
 - **Do not open `key.json` before.** It has the verdicts.
-- 28 of the 40 answers come from recordings, and the readers decided about them. The other 12 were written on purpose, so their verdict is known. The program compares the two groups apart.
+- 29 of the 40 answers come from recordings, and the readers decided about them. The other 11 were written on purpose, so their verdict is known. The program compares the two groups apart.
 - The page shows no side, no tool and no name of a job. It does say that some answers are wrong on purpose.
 - Only short answers are on it: a request and its answer have at most 120 words together. How a person would judge the long ones stays open. The explanations of code are missing, too, because one has to know that code to judge them.
