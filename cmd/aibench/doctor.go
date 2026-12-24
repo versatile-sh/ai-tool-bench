@@ -15,7 +15,10 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/session"
 )
 
-const planFile = "sessions/plan.toml"
+const (
+	planFile      = "sessions/plan.toml"
+	copiesOfATest = 2
+)
 
 func looked(ctx context.Context, root string, ids []string, sessions bool) error {
 	_, chosen, err := choose(root, ids)
@@ -27,9 +30,12 @@ func looked(ctx context.Context, root string, ids []string, sessions bool) error
 	if host.Cache, err = inputs.Folder(); err != nil {
 		return err
 	}
-	needed := result.Ordered[result.Input]{}
+	lists := []result.Ordered[result.Input]{}
 	for _, c := range chosen {
-		needed = append(needed, c.Inputs...)
+		lists = append(lists, c.Inputs)
+	}
+	if host.Needs, err = inputs.Needed(copiesOfATest, lists...); err != nil {
+		return err
 	}
 	if sessions {
 		plan, err := session.Load(ctx, filepath.Join(root, planFile), inputs.Fetch)
@@ -37,11 +43,18 @@ func looked(ctx context.Context, root string, ids []string, sessions bool) error
 			return err
 		}
 		host.Licence, host.Key = plan.SignIn.Licence, plan.SignIn.Key
+		list := result.Ordered[result.Input]{}
 		for name, in := range plan.Inputs {
-			needed = append(needed, result.Entry[result.Input]{Key: name, Value: in.Pin()})
+			list.Set(name, in.Pin())
 		}
+		recording, err := inputs.Needed(1, list)
+		if err != nil {
+			return err
+		}
+		lists = append(lists, list)
+		host.Needs = host.Needs.And(recording)
 	}
-	host.Missing = missing(needed)
+	host.Missing = missing(slices.Concat(lists...))
 
 	tests, recordings := host.Look(ctx, sessions)
 	doctor.Print(os.Stdout, "Repeat a result, or test a tool without a model:", tests)
