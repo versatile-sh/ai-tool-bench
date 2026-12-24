@@ -7,10 +7,10 @@ import (
 	"strings"
 )
 
-// ActsFile holds how often the wrapper would act in published sessions, seen from the root of the repository.
+// ActsFile holds how often our wrapper would act in published sessions, seen from the root of the repository.
 const ActsFile = "docs/wrapper-acts.json"
 
-// Way is a shorter way that the wrapper knows, the command that it takes over, and the test that measured it.
+// Way is a shorter way that our wrapper knows, the command that it takes over, and the test that measured it.
 // Waits says which question of its own test it did not pass; it is empty for a way that is proven on its command.
 type Way struct {
 	Name, Command, Test, Arm, Waits string
@@ -30,8 +30,9 @@ const (
 )
 
 var (
-	nothing = regexp.MustCompile(`^$`)
-	// Ways are those of the wrapper that shorten the output of a command.
+	nothing    = regexp.MustCompile(`^$`)
+	errorsOnly = regexp.MustCompile(`^2>\S+$`)
+	// Ways are those of our wrapper that shorten the output of a command.
 	Ways = []Way{
 		{Name: "wc", Command: "wc -l FILE", Test: "rtk-wc", Arm: "rtk", function: "wc", words: []string{"wc", "-l"}, least: 1, most: mostFiles, short: regexp.MustCompile(`^<`)},
 		{Name: "git status", Command: "git status", Test: "rtk-git-status", Arm: "expert-flags", function: "git status", words: []string{"git", "status"}, short: unchanged["git status"]},
@@ -57,18 +58,23 @@ type Acting struct {
 }
 
 // Acted sorts the calls of one command by their form. Chars are what they printed, before any shortening.
-// Alone is what the wrapper takes over. Joined has the plain form too, beside other commands or in front of a pipe.
 type Acted struct {
-	Way            string `json:"way"`
-	AloneSessions  int    `json:"alone_sessions"`
-	Alone          int    `json:"alone"`
-	AloneChars     int    `json:"alone_chars"`
-	JoinedSessions int    `json:"joined_sessions"`
-	Joined         int    `json:"joined"`
-	JoinedChars    int    `json:"joined_chars"`
-	ShortSessions  int    `json:"short_sessions"`
-	Short          int    `json:"short"`
-	Other          int    `json:"other"`
+	Way           string `json:"way"`
+	AloneSessions int    `json:"alone_sessions"`
+	// Alone is what our wrapper takes over.
+	Alone          int `json:"alone"`
+	AloneChars     int `json:"alone_chars"`
+	JoinedSessions int `json:"joined_sessions"`
+	// Joined has the plain form too, beside other commands or in front of a pipe.
+	Joined         int `json:"joined"`
+	JoinedChars    int `json:"joined_chars"`
+	ShortSessions  int `json:"short_sessions"`
+	Short          int `json:"short"`
+	DirectSessions int `json:"direct_sessions"`
+	// Direct is what a small program in front of the real one could take over: exactly the form that was measured, on its
+	// own or beside others, and what it prints goes to the agent and not into a pipe or a file.
+	Direct int `json:"direct"`
+	Other  int `json:"other"`
 }
 
 // NewActing is the empty count of a recording.
@@ -98,6 +104,7 @@ func (a *Acting) Add(folder, name, want string) error {
 		now.AloneSessions += min(1, now.Alone-was.Alone)
 		now.JoinedSessions += min(1, now.Joined-was.Joined)
 		now.ShortSessions += min(1, now.Short-was.Short)
+		now.DirectSessions += min(1, now.Direct-was.Direct)
 	}
 	return nil
 }
@@ -109,8 +116,14 @@ func (a *Acting) line(is *call) {
 		a.Alone++
 	}
 	shares := sharesOf(all, is.output)
+	straight := direct(is.shell)
 	for i, way := range Ways {
 		count, seen := &a.Ways[i], false
+		for _, own := range straight {
+			if way.ending == "" && way.takes(own, "") {
+				count.Direct++
+			}
+		}
 		if way.takes(words, is.output) && (way.ending != "" || reached(all[0].name, all[0].function, all[0].rest)) {
 			count.Alone, count.AloneChars = count.Alone+1, count.AloneChars+len(is.output)
 			continue
@@ -131,6 +144,21 @@ func (a *Acting) line(is *call) {
 			}
 		}
 	}
+}
+
+func direct(shell string) [][]string {
+	var out [][]string
+	lines := parse(shell)
+	for i, words := range lines.out {
+		for len(words) > 0 && (assignment.MatchString(words[0]) || slices.Contains(leading, words[0])) {
+			words = words[1:]
+		}
+		words = slices.DeleteFunc(slices.Clone(words), errorsOnly.MatchString)
+		if !lines.onward[i] && len(words) > 0 && !slices.ContainsFunc(words, func(word string) bool { return strings.ContainsAny(word, ">`()") }) {
+			out = append(out, words)
+		}
+	}
+	return out
 }
 
 func (w Way) named(rest []string) bool {

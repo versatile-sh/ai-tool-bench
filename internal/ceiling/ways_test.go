@@ -83,6 +83,34 @@ func TestTheWrapperActsOnlyOnACommandThatStandsAlone(t *testing.T) {
 	}
 }
 
+func TestACallIsDirectWhenItsOutputGoesToTheAgent(t *testing.T) {
+	for command, want := range map[string]string{
+		"wc -l a.go":                       "wc",
+		"cd src && wc -l a.go; pwd":        "wc",
+		"wc -l a.go 2>/dev/null":           "wc",
+		"wc -l a.go | head -1":             "",
+		"wc -l a.go > sizes":               "",
+		"n=$(wc -l a.go)":                  "",
+		"cat a.go | wc -l":                 "",
+		"cd src; git show; git show | cat": "git show",
+		"cd src && grep -rn word .":        "grep",
+		"cd src && grep -rnE word .":       "",
+		"cat a.json":                       "",
+	} {
+		got := ""
+		for _, way := range countOf(t, command, "").Ways {
+			if way.Direct == 1 && way.DirectSessions == 1 {
+				got += way.Way
+			} else if way.Direct != way.DirectSessions {
+				t.Errorf("%q: %+v", command, way)
+			}
+		}
+		if got != want {
+			t.Errorf("%q: got %q and not %q", command, got, want)
+		}
+	}
+}
+
 func TestOneSimpleCommandIsReadAsTheWrapperReadsIt(t *testing.T) {
 	for shell, want := range map[string][]string{
 		`git log -n 5 -- 'a b' "c d"e`: {"git", "log", "-n", "5", "--", "a b", "c de"},
