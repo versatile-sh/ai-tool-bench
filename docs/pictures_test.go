@@ -86,7 +86,7 @@ func TestThePictureOfTheReadmeTellsARealJob(t *testing.T) {
 		{"right", fmt.Sprintf("%.0f → %.0f of %.0f", a.right, b.right, b.runs)},
 		{"price", fmt.Sprintf("$%.3f → $%.3f", a.cost/a.runs, b.cost/b.runs)},
 		{"wait", fmt.Sprintf("%.1f → %.1f s", a.wait/a.runs/1000, b.wait/b.runs/1000)},
-		{"reasoning", fmt.Sprintf("%.0f → %.0f", a.think/a.runs, b.think/b.runs)},
+		{"reasoning", fmt.Sprintf("%.0f → %.0f tokens", a.think/a.runs, b.think/b.runs)},
 		{"requests", fmt.Sprintf("%.0f → %.0f", a.requests/a.runs, b.requests/b.runs)},
 	}
 	if _, _, got := how.box(t, "read"); !slices.EqualFunc(got, want, slices.Equal[[]string]) {
@@ -95,7 +95,7 @@ func TestThePictureOfTheReadmeTellsARealJob(t *testing.T) {
 	if title, _, _ := how.box(t, "all"); title != fmt.Sprintf("%d projects, %.0f times each", len(projects), a.runs) {
 		t.Errorf("the picture says %q for %d projects with %.0f runs", title, len(projects), a.runs)
 	}
-	says := fmt.Sprintf("one project %.1f%% cheaper, typically %.1f%% dearer", 100*(1-b.cost/a.cost), typicalChange(t, with, without))
+	says := fmt.Sprintf("%.1f%% cheaper in this project, %.1f%% more expensive in a typical one", 100*(1-b.cost/a.cost), typicalChange(t, with, without))
 	if _, sub, _ := how.box(t, "verdict"); sub != says {
 		t.Errorf("the picture says %q, and the recording %q", sub, says)
 	}

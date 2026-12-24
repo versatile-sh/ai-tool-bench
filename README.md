@@ -386,7 +386,7 @@ Over the whole benchmark, 100 comparisons were tested and 40 claim a saving, wit
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/diagram-how-phone-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/diagram-how-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-how-dark.svg">
-  <img src="docs/assets/diagram-how-light.svg" alt="How a test works, with a real job. A person asks: what does @keys return for an array like [7,8,9] in this repo? Claude answers it twice, in two rooms of its own, each new and empty, with the same project. In one room it has ast-grep, in the other it does not. We read five things from both: right answers, price, wait, reasoning and requests. The same happens for 13 projects, ten times each. In this project the price fell by 3.4%, over all projects a typical job costs 0.3% more, so the tool changes almost nothing." width="100%">
+  <img src="docs/assets/diagram-how-light.svg" alt="How a test works, with a real job. A person asks: what does @keys return for an array like [7,8,9] in this repo? Claude answers it twice, in two rooms of its own, each new and empty, with the same project. In one room it has ast-grep, in the other it does not. We read five things from both: right answers, price, wait, reasoning and requests. The same happens for 13 projects, ten times each. In this project a job got 3.4% cheaper, in a typical one 0.3% more expensive, so the tool changes almost nothing." width="100%">
 </picture>
 
 1. **Pin.** Every input has a full commit or a SHA-256, so it cannot change after publication.
@@ -515,7 +515,7 @@ go run ./cmd/aibench selftest
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/diagram-structure-phone-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/diagram-structure-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-structure-dark.svg">
-  <img src="docs/assets/diagram-structure-light.svg" alt="What is in the repository. You write the jobs for Claude in sessions, and the texts to measure in cases. Two commands run them. The command sessions records Claude at work, with the tool and without it. The command aibench measures the texts and counts the recorded sessions: internal/sandbox opens the closed rooms, and internal/stats decides what is proven. It writes one file for each test in results. The README, the documents and the site take their numbers from there. The command aibench verify measures the texts and counts the sessions again, and one different byte makes it fail." width="100%">
+  <img src="docs/assets/diagram-structure-light.svg" alt="What is in the repository. You write the jobs for Claude in sessions, and the texts to measure in cases. Two commands run them. The command sessions records Claude at work, with the tool and without it. The command aibench measures the texts and counts the recorded sessions: internal/sandbox gives each run a closed container, and internal/stats tells a real change from chance. It writes one file for each test in results. The README, the documents and the site take their numbers from there. The command aibench verify measures the texts and counts the sessions again, and one different byte makes it fail." width="100%">
 </picture>
 
 | Path | Content |
