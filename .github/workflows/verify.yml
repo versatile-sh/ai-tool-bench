@@ -12,25 +12,39 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    name: build, vet and simulations
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Build and vet everything, then invent recordings again for docs/INTERVALS.md
+        run: |
+          go build ./...
+          go vet ./...
+          go test -timeout=20m -tags=simulation ./internal/stats
+
   test:
-    name: test (${{ matrix.runner }})
+    name: test (${{ matrix.runner }}, part ${{ matrix.part }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04, ubuntu-22.04]
+        part: [1/24, 2/24, 3/24, 4/24, 5/24, 6/24, 7/24, 8/24, 9/24, 10/24, 11/24, 12/24, 13/24, 14/24, 15/24, 16/24, 17/24, 18/24, 19/24, 20/24, 21/24, 22/24, 23/24, 24/24]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: Tests of the instrument
-        run: |
-          go build ./...
-          go vet ./...
-          go test -race -timeout=30m ./...
-          go test -timeout=20m -tags=simulation ./internal/stats
+      - name: This part of the tests of the instrument, with the race detector
+        run: go run ./cmd/aibench test --part "$PART"
+        env:
+          PART: ${{ matrix.part }}
 
   verify:
     name: verify (${{ matrix.host }}, part ${{ matrix.part }})
@@ -42,7 +56,7 @@ jobs:
         host: [ubuntu-24.04, ubuntu-22.04, polluted host]
         part: [1/4, 2/4, 3/4, 4/4]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -76,7 +90,7 @@ jobs:
     timeout-minutes: 60
     continue-on-error: true
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -94,7 +108,7 @@ jobs:
       matrix:
         part: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
@@ -107,7 +121,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: recount/go.mod
@@ -120,14 +134,20 @@ jobs:
 
   ci-ok:
     if: always()
-    needs: [test, verify, selftest, recount]
+    needs: [build, test, verify, selftest, recount]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - name: Name the base that the tested merge commit was made on
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "::notice title=base::$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')"
       - name: Require success from every gating job
         env:
+          BUILD: ${{ needs.build.result }}
           TESTS: ${{ needs.test.result }}
           VERIFY: ${{ needs.verify.result }}
           SELFTEST: ${{ needs.selftest.result }}
           RECOUNT: ${{ needs.recount.result }}
-        run: test "$TESTS" = success && test "$VERIFY" = success && test "$SELFTEST" = success && test "$RECOUNT" = success
+        run: test "$BUILD" = success && test "$TESTS" = success && test "$VERIFY" = success && test "$SELFTEST" = success && test "$RECOUNT" = success
