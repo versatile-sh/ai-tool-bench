@@ -92,7 +92,7 @@ The 21 questions of the third kind come from `go run ./cmd/graphify paths`: one 
 
 **Our program gives a second opinion.** It looks for the functions of the language server in the answer. The page shows its verdict apart, as "answer names the fact". For each question it has to take one right answer and refuse two wrong ones: [`TestEveryQuestionHasAnAnswerThatPassesAndTwoThatFail`](../cmd/graphify/sessions_test.go).
 
-**We know three mistakes of our program.** We found them during the recording and left them in, because all sessions of a recording must be checked by the same program.
+**We know three mistakes of our program.** We found them during the recording and left them in, because all sessions of a recording must be checked by the same program. [`TestEveryListIsReadInAllItsForms`](graphify-lib/forms_test.go) counts them, and it fails when a mistake is added or gone.
 
 - `tailwindcss-path`: it refuses a right answer that uses the name under which a file imports the function.
 - `frp-callers-1`: it takes the word `init` for the function `Init`, and accepts an answer with a wrong function.
@@ -108,6 +108,7 @@ The recording started on 24 December 2026 at 06:05, by our own clock. Nobody who
 | 24 Dec 07:18 | The case file names the pairs of runs | Our rule compares pairs, and the file had missed it |
 | 24 Dec 07:18 | "Right" is the verdict of the readers. The verdict of our program and "nothing false beside the answer" are shown apart | The case file still had the older rule, in which our program decided |
 | 24 Dec 07:27 | One more limit: the code bases are well known | It was missing |
+| 24 Dec 13:40 | Our program lost two patterns that it never used, and its test names the three mistakes above | The test was red, and a time limit had hidden it |
 
 One side changed between the trial and the recording, at 05:31: the side `same-length` now keeps the settings that a project already has, as Graphify does.
 

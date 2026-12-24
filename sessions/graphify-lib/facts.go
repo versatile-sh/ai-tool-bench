@@ -41,6 +41,7 @@ func (f Function) full() string {
 	return f.Owner + "." + f.Name
 }
 
+// String names a function and the file that defines it.
 func (f Function) String() string {
 	if f.Name == "" {
 		return "code outside of functions in " + f.File

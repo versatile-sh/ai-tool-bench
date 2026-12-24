@@ -35,8 +35,6 @@ var (
 	rule       = regexp.MustCompile(`^\s*\|?[\s:|-]*-[\s:|-]*$`)
 	itemBefore = regexp.MustCompile(`(?i)(?:^|[,;|:/+&>←→⟶⟵(-]|\b(?:and|plus|then|or|by|in|from|via|through|callers?|are|is|direct|indirect|both|functions?|methods?|also|calls?)\s)[\s*` + quote + `]*(?:\d+[.)]\s*)?$`)
 	itemAfter  = regexp.MustCompile(`(?i)^[\s*` + quote + `]*(?:$|[.,;|:/+&<>←→⟶⟵()=–-]|(?:and|plus|then|or|calls?|too|also|function|method|in|which|uses?)\b)`)
-	listBefore = regexp.MustCompile(`(?i)(?:^|[,;|:/+&]|\b(?:and|plus|or)\s)[\s*` + quote + `]*$`)
-	listAfter  = regexp.MustCompile(`(?i)^(?:\(\))?[\s*` + quote + `]*(?:` + remark + `)?\s*(?:$|[,;|/+&.]|(?:and|plus|or)\b)`)
 	qualified  = regexp.MustCompile(`[A-Za-z_]\w*(?:(?:\.|::|#)[A-Za-z_]\w*)*`)
 	ofType     = regexp.MustCompile(`(?i)^(?:\(\))?[\s*` + quote + `]*\(?(?:of|in|from|on)?\s*(?:the )?(?:class |type |struct )?[\s*` + quote + `]*$`)
 	withType   = regexp.MustCompile(`^[\s*` + quote + `]*(?:\||:|['’]s)?[\s*` + quote + `]*$`)
