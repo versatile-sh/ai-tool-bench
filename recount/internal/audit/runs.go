@@ -164,7 +164,7 @@ func (a *auditor) compareInRuns(shown node, arm, against string, member filter, 
 			continue
 		}
 		a.expectNone(block, "most jobs have any", "only_totals", "jobs_with_any")
-		a.sizesOf(block, summary.Summary, higher)
+		a.sizesOf(block, &summary.Summary, higher)
 		result := &shownVerdict{summary: summary.Summary, verdict: tooFew}
 		if len(summary.Values) >= fewestValues {
 			a.verdictOfRuns(block, summary, result, higher, metric.asked())
@@ -204,8 +204,8 @@ func (a *auditor) compareInRuns(shown node, arm, against string, member filter, 
 }
 
 func (a *auditor) onlyTotals(block node, summary stats.RunSummary) {
-	a.report.number(block.at("reference_total"), stats.Round(summary.ReferenceTotal, 4))
-	a.report.number(block.at("candidate_total"), stats.Round(summary.CandidateTotal, 4))
+	a.report.rounded(block.at("reference_total"), summary.ReferenceTotal, 4)
+	a.report.rounded(block.at("candidate_total"), summary.CandidateTotal, 4)
 	a.report.number(block.at("jobs_with_any"), float64(summary.WithAny))
 	a.report.text(block.at("only_totals"), mostlyNone)
 	a.report.text(block.at("verdict"), noVerdict)
@@ -215,15 +215,16 @@ func (a *auditor) onlyTotals(block node, summary stats.RunSummary) {
 	a.expectNone(block.at("checks"), why, "signed_rank_p", "took_away")
 }
 
-func (a *auditor) sizesOf(block node, summary stats.Summary, higherIsBetter bool) {
+func (a *auditor) sizesOf(block node, summary *stats.Summary, higherIsBetter bool) {
 	better, worse := direction(summary.Counts, higherIsBetter)
-	for field, value := range map[string]float64{
-		"reference_total": stats.Round(summary.ReferenceTotal, 4), "candidate_total": stats.Round(summary.CandidateTotal, 4),
-		"total_change_pct": stats.Round(summary.Total, 1), "median_change_pct": stats.Round(summary.Median, 1),
-		"geomean_change_pct": stats.Round(summary.Typical, 1), "better": float64(better), "worse": float64(worse),
-		"equal": float64(summary.Equal), "sign_test_p": stats.Round(summary.SignTest, 4),
-	} {
-		a.report.number(block.at(field), value)
+	a.report.rounded(block.at("reference_total"), summary.ReferenceTotal, 4)
+	a.report.rounded(block.at("candidate_total"), summary.CandidateTotal, 4)
+	a.report.rounded(block.at("total_change_pct"), summary.Total, 1)
+	a.report.rounded(block.at("median_change_pct"), summary.Median, 1)
+	summary.Typical = a.report.rounded(block.at("geomean_change_pct"), summary.Typical, 1)
+	a.report.number(block.at("sign_test_p"), stats.Round(summary.SignTest, 4))
+	for field, value := range map[string]int{"better": better, "worse": worse, "equal": summary.Equal} {
+		a.report.number(block.at(field), float64(value))
 	}
 }
 

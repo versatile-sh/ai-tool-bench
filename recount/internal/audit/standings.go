@@ -80,15 +80,20 @@ func (a *auditor) complete(metric string) filter {
 	}
 }
 
-func (a *auditor) standingScore(shown node, metric, arm, baseline string) {
-	complete, total := a.complete(metric), 0.0
-	var values []float64
+func (a *auditor) measured(metric, arm string) (values []float64, total float64) {
+	complete := a.complete(metric)
 	for _, item := range a.items {
 		if complete(item) {
 			values = append(values, *item.values[metric][arm])
 			total += *item.values[metric][arm]
 		}
 	}
+	return values, total
+}
+
+func (a *auditor) standingScore(shown node, metric, arm, baseline string) {
+	complete := a.complete(metric)
+	values, total := a.measured(metric, arm)
 	if len(values) == 0 {
 		a.report.number(shown.at("n"), 0)
 		a.expectNone(shown, "no item is measured on every side", "change_pct", "ci95_pct")
@@ -96,11 +101,11 @@ func (a *auditor) standingScore(shown node, metric, arm, baseline string) {
 		return
 	}
 	a.report.number(shown.at("n"), float64(len(values)))
-	a.report.number(shown.at("total"), stats.Round(total, 4))
-	a.report.number(shown.at("mean"), stats.Round(total/float64(len(values)), 4))
-	a.report.number(shown.at("median"), stats.Round(stats.Median(values), 4))
+	a.report.rounded(shown.at("total"), total, 4)
+	a.report.rounded(shown.at("mean"), total/float64(len(values)), 4)
+	a.report.rounded(shown.at("median"), stats.Median(values), 4)
 	for name, share := range map[string]float64{"min": 0, "p25": 0.25, "p75": 0.75, "p90": 0.9, "max": 1} {
-		a.report.number(shown.at(name), stats.Round(stats.Percentile(values, share), 4))
+		a.report.rounded(shown.at(name), stats.Percentile(values, share), 4)
 	}
 	if arm == baseline {
 		a.expectNone(shown, "the baseline has no change", "change_pct", "ci95_pct")
@@ -113,7 +118,7 @@ func (a *auditor) standingScore(shown node, metric, arm, baseline string) {
 		return
 	}
 	a.expectNone(shown, "most jobs have any", "only_totals")
-	a.report.number(shown.at("change_pct"), stats.Round(changed.Typical, 1))
+	a.report.rounded(shown.at("change_pct"), changed.Typical, 1)
 	switch {
 	case !a.inRuns():
 		a.interval(shown, changed.Values)

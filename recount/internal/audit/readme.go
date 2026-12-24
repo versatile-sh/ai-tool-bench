@@ -79,12 +79,12 @@ func (a *auditor) cells(row []string, name string, from int, expected []string) 
 
 func (a *auditor) sideRow(tables readmeTables, arm string) {
 	first, baseline := a.sizes[0].Name, a.baseline()
-	pairs := a.pairs(first, arm, baseline, a.complete(first))
-	if len(pairs) == 0 {
+	values, used := a.measured(first, arm)
+	if len(values) == 0 {
 		a.report.unchecked("no item is measured on every side")
 		return
 	}
-	summary := stats.Summarise(pairs, a.smallest())
+	score := a.standing(arm)
 	change, words := theReference, theReference
 	if arm != baseline {
 		typical, none := a.change(first, arm, baseline, a.complete(first))
@@ -92,10 +92,10 @@ func (a *auditor) sideRow(tables readmeTables, arm string) {
 		if none {
 			change = "none in most jobs"
 		} else if typical.N > 0 {
-			change = percent(typical.Typical)
+			change = percent(asPublished(score.at("change_pct").value, typical.Typical, 1))
 		}
 		if len(typical.Values) >= fewestValues && !none {
-			low, high := a.publishedRange(arm)
+			low, high := publishedRange(score)
 			change += " (" + percent(low) + " to " + upperEnd(high) + ")"
 		}
 		for _, shown := range a.verdicts {
@@ -105,8 +105,8 @@ func (a *auditor) sideRow(tables readmeTables, arm string) {
 			}
 		}
 	}
-	row, total := tables.row(a.spec.ID, 6, arm), first+": "+grouped(stats.Round(summary.CandidateTotal, 4))
-	if row != nil && roundsTo(strings.TrimPrefix(row[3], first+": "), summary.CandidateTotal) {
+	row, total := tables.row(a.spec.ID, 6, arm), first+": "+grouped(stats.Round(used, 4))
+	if row != nil && roundsTo(strings.TrimPrefix(row[3], first+": "), used) {
 		total = row[3]
 	}
 	a.cells(row, arm, 2, []string{a.qualityCell(arm), total, change, words})
@@ -119,15 +119,19 @@ func roundsTo(shown string, value float64) bool {
 	return err == nil && apart <= 0.5*math.Pow10(-len(decimals))+1e-9 && apart <= 1e-5*math.Abs(value)
 }
 
-func (a *auditor) publishedRange(arm string) (float64, float64) {
+func (a *auditor) standing(arm string) node {
 	for _, entry := range a.result.at("standings").list() {
-		if entry.at("arm").text() != arm {
-			continue
+		if entry.at("arm").text() == arm {
+			return entry.at("scores", a.sizes[0].Name)
 		}
-		ends := entry.at("scores", a.sizes[0].Name, "ci95_pct").list()
-		if len(ends) == 2 && ends[0].number() != nil && ends[1].number() != nil {
-			return *ends[0].number(), *ends[1].number()
-		}
+	}
+	return node{}
+}
+
+func publishedRange(score node) (float64, float64) {
+	ends := score.at("ci95_pct").list()
+	if len(ends) == 2 && ends[0].number() != nil && ends[1].number() != nil {
+		return *ends[0].number(), *ends[1].number()
 	}
 	return 0, 0
 }

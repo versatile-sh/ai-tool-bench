@@ -67,9 +67,9 @@ func (a *auditor) perRightResult(shown node, arm, against string) {
 		a.report.number(block.at("n"), float64(len(jobs)))
 		a.report.number(block.at("dropped"), float64(len(a.items)-len(jobs)))
 		a.report.number(block.at("independent"), float64(result.Families))
-		a.report.optional(block.at("reference"), rounded(result.Reference, 4))
-		a.report.optional(block.at("candidate"), rounded(result.Candidate, 4))
-		a.report.optional(block.at("change_pct"), rounded(result.Change, 1))
+		a.report.roundedOrNone(block.at("reference"), result.Reference, 4)
+		a.report.roundedOrNone(block.at("candidate"), result.Candidate, 4)
+		a.report.roundedOrNone(block.at("change_pct"), result.Change, 1)
 		if result.Low != nil {
 			a.ends(block.at("ci95_pct"), *result.Low, *result.High)
 		} else if block.at("ci95_pct").value != nil {
@@ -77,14 +77,6 @@ func (a *auditor) perRightResult(shown node, arm, against string) {
 		}
 		a.report.text(block.at("verdict"), result.Words)
 	}
-}
-
-func rounded(value *float64, digits int) *float64 {
-	if value == nil {
-		return nil
-	}
-	short := stats.Round(*value, digits)
-	return &short
 }
 
 func (i item) spent(names []string, check, arm string) (stats.Spent, bool) {

@@ -4,7 +4,11 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+
+	"github.com/versatile-sh/ai-tool-bench/recount/internal/stats"
 )
+
+const besideTheMiddle = 1e-9
 
 // Report counts what was compared in one case and lists what did not match.
 type Report struct {
@@ -37,6 +41,22 @@ func (r *Report) number(n node, recounted float64) {
 	r.verify(sameValue(n.value, recounted), n.path, show(n.value), plain(recounted))
 }
 
+func (r *Report) rounded(n node, recounted float64, digits int) float64 {
+	agreed := asPublished(n.value, recounted, digits)
+	r.number(n, agreed)
+	return agreed
+}
+
+func asPublished(published any, recounted float64, digits int) float64 {
+	near := besideTheMiddle * max(1, math.Abs(recounted))
+	for _, value := range []float64{recounted - near, recounted + near} {
+		if either := stats.Round(value, digits); sameValue(published, either) {
+			return either
+		}
+	}
+	return stats.Round(recounted, digits)
+}
+
 func (r *Report) optional(n node, recounted *float64) {
 	if recounted != nil {
 		r.number(n, *recounted)
@@ -44,6 +64,14 @@ func (r *Report) optional(n node, recounted *float64) {
 	}
 	n.seen[n.path] = true
 	r.verify(n.value == nil, n.path, fmt.Sprint(n.value), "none")
+}
+
+func (r *Report) roundedOrNone(n node, recounted *float64, digits int) {
+	if recounted == nil {
+		r.optional(n, nil)
+		return
+	}
+	r.rounded(n, *recounted, digits)
 }
 
 func (r *Report) flag(n node, recounted bool) {

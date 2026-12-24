@@ -53,7 +53,7 @@ Five standard errors means a correct result is refused about once in two million
 | Index | Every repeated field must equal the case file. A split comparison is tested when its group with a quality check has 6 values |
 | Pairs left out | A pair needs two numbers above zero. The documents mention only cells that are not numbers, but one 0 is left out too |
 | Median change | The median of the percentages, one per family; the mean of the two middle ones when the count is even |
-| Rounding | Percentages and tokens: 1 decimal. Totals and probabilities: 4. An exact tie goes to the even digit |
+| Rounding | Percentages and tokens: 1 decimal. Totals and probabilities: 4. An exact tie goes to the even digit. A computer adds fractions in some order, and each order can end a hair beside the true sum. So an average, a total or a change that lies less than a billionth beside the middle may be published with either neighbour. A probability and a share of right answers may not |
 | Sign test | Exact, two-sided, without the equal items |
 | Random signs | "Up to 20 values" counts the values that did not change too |
 | "no change" | No value changed |

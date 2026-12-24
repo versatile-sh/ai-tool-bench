@@ -43,7 +43,7 @@ func (a *auditor) weighted(shown node, one *shownVerdict) {
 	for field, logs := range map[string][]float64{
 		"attempts_pct": all.Attempts, "price_pct": all.Price, "time_pct": all.Time, "change_pct": all.Together,
 	} {
-		a.report.number(shown.at(field), stats.Round(stats.Typical(logs), 1))
+		a.report.rounded(shown.at(field), stats.Typical(logs), 1)
 	}
 	a.interval(shown, all.Together)
 }
