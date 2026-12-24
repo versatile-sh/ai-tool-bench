@@ -1,0 +1,57 @@
+diff --git c/file.go i/file.go
+new file mode 100644
+index 0000000000..7028141a6e
+--- /dev/null
++++ i/file.go
+@@ -0,0 +1,51 @@
++package bigcache
++
++import (
++	"encoding/gob"
++	"os"
++	"time"
++)
++
++type fileEntry struct {
++	Key   string
++	Value []byte
++	Time  uint64
++}
++
++// SaveFile writes the entries of the cache to a file.
++func (c *BigCache) SaveFile(path string) error {
++	entries := []fileEntry{}
++	for it := c.Iterator(); it.SetNext(); {
++		if e, err := it.Value(); err == nil {
++			entries = append(entries, fileEntry{e.Key(), e.Value(), e.Timestamp()})
++		}
++	}
++	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	return gob.NewEncoder(f).Encode(entries)
++}
++
++// LoadFile adds the entries of a file that are not over.
++func (c *BigCache) LoadFile(path string) error {
++	f, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	entries := []fileEntry{}
++	if err := gob.NewDecoder(f).Decode(&entries); err != nil {
++		return err
++	}
++	for _, e := range entries {
++		if time.Now().Unix()-int64(e.Time) > int64(c.lifeWindow) {
++			continue
++		}
++		if err := c.Set(e.Key, e.Value); err != nil {
++			return err
++		}
++	}
++	return nil
++}

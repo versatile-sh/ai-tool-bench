@@ -1,0 +1,79 @@
+diff --git c/middleware/compress.go i/middleware/compress.go
+index 8df95e57b5..d0d7ba6041 100644
+--- c/middleware/compress.go
++++ i/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -234,40 +235,39 @@ func (c *Compressor) Handler(next http.Handler) http.Handler {
+ 
+ // selectEncoder returns the encoder, the name of the encoder, and a closer function.
+ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, string, func()) {
+-	header := h.Get("Accept-Encoding")
+-
+-	// Parse the names of all accepted algorithms from the header.
+-	accepted := strings.Split(strings.ToLower(header), ",")
+-
+-	// Find supported encoder by accepted list by precedence
+-	for _, name := range c.encodingPrecedence {
+-		if matchAcceptEncoding(accepted, name) {
+-			if pool, ok := c.pooledEncoders[name]; ok {
+-				encoder := pool.Get().(ioResetterWriter)
+-				cleanup := func() {
+-					pool.Put(encoder)
++	weights := map[string]float64{}
++	for _, one := range strings.Split(strings.ToLower(strings.Join(h.Values("Accept-Encoding"), ",")), ",") {
++		parts := strings.Split(one, ";")
++		weight := 1.0
++		for _, p := range parts[1:] {
++			if value, ok := strings.CutPrefix(strings.ReplaceAll(p, " ", ""), "q="); ok {
++				q, err := strconv.ParseFloat(value, 64)
++				if err != nil {
++					q = 0
+ 				}
+-				encoder.Reset(w)
+-				return encoder, name, cleanup
+-
+-			}
+-			if fn, ok := c.encoders[name]; ok {
+-				return fn(w, c.level), name, func() {}
++				weight = q
+ 			}
+ 		}
+-
++		weights[strings.TrimSpace(parts[0])] = weight
+ 	}
+-
+-	// No encoder found to match the accepted encoding
+-	return nil, "", func() {}
++	best, most := "", 0.0
++	for _, name := range c.encodingPrecedence {
++		if weights[name] > most {
++			best, most = name, weights[name]
++		}
++	}
++	if best == "" {
++		return nil, "", func() {}
++	}
++	if pool, ok := c.pooledEncoders[best]; ok {
++		encoder := pool.Get().(ioResetterWriter)
++		encoder.Reset(w)
++		return encoder, best, func() { pool.Put(encoder) }
++	}
++	return c.encoders[best](w, c.level), best, func() {}
+ }
+ 
+ func matchAcceptEncoding(accepted []string, encoding string) bool {
+-	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
+-			return true
+-		}
+-	}
+ 	return false
+ }
+ 

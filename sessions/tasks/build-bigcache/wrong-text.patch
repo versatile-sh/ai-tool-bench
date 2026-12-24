@@ -1,0 +1,58 @@
+diff --git c/file.go i/file.go
+new file mode 100644
+index 0000000000..27055077a9
+--- /dev/null
++++ i/file.go
+@@ -0,0 +1,52 @@
++package bigcache
++
++import (
++	"bufio"
++	"fmt"
++	"os"
++	"strconv"
++	"strings"
++)
++
++// SaveFile writes the entries of the cache to a file.
++func (c *BigCache) SaveFile(path string) error {
++	var out strings.Builder
++	for it := c.Iterator(); it.SetNext(); {
++		if e, err := it.Value(); err == nil {
++			fmt.Fprintf(&out, "%d\t%s\t%s\n", e.Timestamp(), e.Key(), e.Value())
++		}
++	}
++	out.WriteString("end of the cache\n")
++	return os.WriteFile(path, []byte(out.String()), 0o600)
++}
++
++// LoadFile adds the entries of a file to the cache.
++func (c *BigCache) LoadFile(path string) error {
++	f, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	for in := bufio.NewScanner(f); in.Scan(); {
++		if in.Text() == "end of the cache" {
++			return nil
++		}
++		parts := strings.SplitN(in.Text(), "\t", 3)
++		if len(parts) < 3 {
++			return fmt.Errorf("bad line")
++		}
++		at, err := strconv.ParseUint(parts[0], 10, 64)
++		if err != nil {
++			return err
++		}
++		hash := c.hash.Sum64(parts[1])
++		s := c.getShard(hash)
++		s.lock.Lock()
++		err = s.setWrappedEntryWithoutLock(at, wrapEntry(at, hash, parts[1], []byte(parts[2]), &s.entryBuffer), hash)
++		s.lock.Unlock()
++		if err != nil {
++			return err
++		}
++	}
++	return fmt.Errorf("the file is cut")
++}

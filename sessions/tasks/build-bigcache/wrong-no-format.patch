@@ -1,0 +1,49 @@
+diff --git c/file.go i/file.go
+new file mode 100644
+index 0000000000..5f2c91034c
+--- /dev/null
++++ i/file.go
+@@ -0,0 +1,43 @@
++package bigcache
++
++import (
++	"encoding/binary"
++	"os"
++)
++
++// SaveFile writes the entries of the cache to a file.
++func (c *BigCache) SaveFile(path string) error {
++	out := []byte{}
++	for it := c.Iterator(); it.SetNext(); {
++		if e, err := it.Value(); err == nil {
++			out = binary.LittleEndian.AppendUint64(out, e.Timestamp())
++			out = binary.LittleEndian.AppendUint32(out, uint32(len(e.Key())))
++			out = binary.LittleEndian.AppendUint32(out, uint32(len(e.Value())))
++			out = append(append(out, e.Key()...), e.Value()...)
++		}
++	}
++	return os.WriteFile(path, out, 0o600)
++}
++
++// LoadFile adds the entries of a file to the cache.
++func (c *BigCache) LoadFile(path string) error {
++	raw, err := os.ReadFile(path)
++	if err != nil {
++		return err
++	}
++	for len(raw) >= 16 {
++		at, k, v := binary.LittleEndian.Uint64(raw), int(binary.LittleEndian.Uint32(raw[8:])), int(binary.LittleEndian.Uint32(raw[12:]))
++		raw = raw[16:]
++		if k+v > len(raw) {
++			break
++		}
++		key := string(raw[:k])
++		hash := c.hash.Sum64(key)
++		s := c.getShard(hash)
++		s.lock.Lock()
++		s.setWrappedEntryWithoutLock(at, wrapEntry(at, hash, key, raw[k:k+v], &s.entryBuffer), hash)
++		s.lock.Unlock()
++		raw = raw[k+v:]
++	}
++	return nil
++}
