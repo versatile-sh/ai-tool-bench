@@ -1,0 +1,401 @@
+# Graphify: the same agent answers questions about fifteen code bases without a map, with a map, and with a control
+# that adds as many tokens as Graphify adds by itself and holds no map.
+# This file was written before any session. graphify.md in this folder explains the choices.
+
+adapter = "claude-code"
+# The first model is the default. Another one needs --model and a recording of its own, so models are never mixed.
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+agent_inputs = ["claude", "ripgrep"]
+agent_version = "claude --version"
+agent_release = "2.1.357"
+agent = '''
+claude -p "$PROMPT" --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch"
+'''
+tasks = "graphify"
+lib = "graphify-lib"
+check = "sh /inputs/lib/check.sh"
+check_inputs = ["go"]
+# Every side has the same rg, because Graphify calls it too and many developers have it.
+path = ["/inputs/ripgrep/ripgrep-16.0.0-x86_64-unknown-linux-musl"]
+order_seed = "ai-tool-bench graphify 1"
+max_session_usd = 1.5
+session_timeout = "15m"
+
+[sign_in]
+licence = "CLAUDE_CODE_OAUTH_TOKEN"
+key = "ANTHROPIC_API_KEY"
+never = ["ANTHROPIC_AUTH_TOKEN"]
+
+[env]
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+DISABLE_AUTOUPDATER = "1"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
+CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1"
+CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = "1"
+
+# Dollars per million tokens, read on 2026-12-23 at https://platform.claude.com/docs/en/about-claude/pricing
+[prices."claude-sonnet-5-6"]
+input = 2.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.10
+output = 10.0
+
+[prices."claude-opus-5-6"]
+input = 4.0
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+cache_read = 0.20
+output = 20.0
+
+# Prompts up to 100,000 tokens; Claude Code uses this model for small jobs of its own.
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+
+# The mean of the 18 sessions of the pilot of 2026-12-23, over all sides together. Those jobs were in small libraries.
+# These code bases are larger, so a session can weigh more; the pilot of this plan tells.
+[estimate]
+input = 10
+cache_write_1h = 20_500
+cache_read = 82_500
+output = 3_750
+group_time = "2m"
+source = "the 18 sessions of the pilot of 2026-12-23, in other and smaller repositories"
+
+[[arms]]
+name = "no-tool"
+role = "baseline"
+
+# As many tokens as Graphify adds, in the same places: personal and project instructions, one skill in the list, and
+# a note at the first five searches or reads. The text is about the sea.
+[[arms]]
+name = "same-length"
+role = "control"
+source = "sessions/graphify-control in this repository"
+folder = "graphify-control"
+install = "sh /inputs/graphify-control/install.sh"
+
+# The commands of the README: graphify install, then the map, then graphify claude install. The map is made from the
+# code alone, without a model. The container of the installation has no network, and in a session the hook below
+# refuses every connection of Graphify, because the container of a session needs a network for the model.
+[[arms]]
+name = "graphify"
+role = "tool"
+source = "https://pypi.org/project/graphifyy/0.9.133/"
+inputs = ["python", "wheel_graphifyy", "wheel_networkx", "wheel_numpy", "wheel_pyyaml", "wheel_rapidfuzz", "wheel_tree_sitter", "wheel_ts_bash", "wheel_ts_c", "wheel_ts_c_sharp", "wheel_ts_cpp", "wheel_ts_elixir", "wheel_ts_fortran", "wheel_ts_go", "wheel_ts_groovy", "wheel_ts_java", "wheel_ts_javascript", "wheel_ts_json", "wheel_ts_julia", "wheel_ts_kotlin", "wheel_ts_lua", "wheel_ts_objc", "wheel_ts_php", "wheel_ts_powershell", "wheel_ts_python", "wheel_ts_ruby", "wheel_ts_rust", "wheel_ts_scala", "wheel_ts_swift", "wheel_ts_typescript", "wheel_ts_verilog", "wheel_ts_zig"]
+path = ["/work/graphify/bin"]
+install = '''
+set -e
+mkdir -p /work/graphify/bin
+for wheel in /inputs/wheel_*; do unzip -qo "$wheel"/* -d /work/graphify/site; done
+cat >/work/graphify/site/sitecustomize.py <<'END'
+import sys
+def closed(event, _):
+    if event in ("socket.connect", "socket.getaddrinfo"):
+        raise OSError("no network")
+sys.addaudithook(closed)
+END
+printf '#!/bin/sh\nPYTHONPATH=/work/graphify/site exec /inputs/python/python/bin/python3 -m graphify "$@"\n' >/work/graphify/bin/graphify
+chmod 755 /work/graphify/bin/graphify
+graphify install
+graphify extract . --code-only
+graphify cluster-only . --no-viz --no-label
+graphify claude install
+echo 'graphify-out/** -diff' >>.git/info/attributes
+echo 'graphify-out/cache/hook_sessions/' >>.git/info/exclude
+git add -A -f
+git commit -q -m "Add notes for the assistant"
+'''
+version = "graphify --version"
+release = "0.9.133"
+
+[arms.env]
+DO_NOT_TRACK = "1"
+
+[sizes.pilot]
+runs = 1
+tasks = [
+  "act-path",
+  "alacritty-breaks-2",
+  "code-server-callers-2",
+  "dive-path",
+  "etcd-breaks-2",
+  "frp-breaks-1",
+  "hugo-callers-1",
+  "lazydocker-breaks-1",
+  "manim-breaks-1",
+  "tailwindcss-callers-1",
+  "tauri-path",
+  "vue-callers-2",
+  "youtube-dl-callers-1",
+]
+max_total_usd = 20
+answers = "Does the recorder work with the map, does the agent use it, and what does one session in a larger code base weigh? It compares nothing."
+
+# Every question once, with its first wording: half of the final size, and never a result of its own.
+[sizes.first]
+runs = 1
+max_total_usd = 80
+answers = "The first part, 67 of 134 pairs. It can prove a saving at 2.5%, or that quality got worse, and it never says that quality held."
+
+[sizes.final]
+runs = 2
+max_total_usd = 160
+answers = "All 134 pairs. Does the map change the price of a question, and are the answers still as often right? The rule in graphify.md was fixed before the first session."
+
+[inputs.claude]
+kind = "file"
+url = "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude"
+sha256 = "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
+
+[inputs.go]
+kind = "archive"
+url = "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz"
+sha256 = "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+
+[inputs.python]
+kind = "archive"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+sha256 = "ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7"
+
+[inputs.ripgrep]
+kind = "archive"
+url = "https://github.com/BurntSushi/ripgrep/releases/download/16.0.0/ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0"
+
+[inputs.wheel_graphifyy]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/cc/d5/85f65599d3631f459e1ebd9b933aa3d80eb585f8bea33f7e8c7360cd8998/graphifyy-0.9.133-py3-none-any.whl"
+sha256 = "ad28346253898d79d75c36bd7a9ec8090482e5a01dc3683bcc3076f43a20b662"
+
+[inputs.wheel_networkx]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/7e/cd/fe58041e9011f307c490e3e17dd48cc516448f7c698a3f2d9d9d65d7e6a8/networkx-3.7-py3-none-any.whl"
+sha256 = "e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f8793fab6efca1b0"
+
+[inputs.wheel_numpy]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/40/d6/68dd5a83914bbcaf32b3165993f7955979916708cb0156d1e28231e18803/numpy-2.5.5-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "824025655df929268bfe6b47ed91a00d14209a6f760847cf150be446829e1ce4"
+
+[inputs.wheel_pyyaml]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/6d/02/123fb71a562339d0d384f474ebd0020cf4abb4520716ba5e68b52aa69a43/pyyaml-6.0.5-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "7ff4001d34d9ff63ad938638843db68848258d6c7f5d3590b2fd95ace847002e"
+
+[inputs.wheel_rapidfuzz]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/d1/e9/fafc61788202008badc50e92b6266e1d7e1032be262aa2222ce2be55f152/rapidfuzz-4.0.1-cp313-cp313-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "37e52a5857cbc03e8f39eee95abaf8bb90a35d14b1dcbead11d40192de5c9331"
+
+[inputs.wheel_tree_sitter]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/ed/4c/b430d2cb43f8badfb3a3fa9d6cd7c8247698187b5674008c9d67b2a90c8e/tree_sitter-0.25.2-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "b878e296e63661c8e124177cc3084b041ba3f5936b43076d57c487822426f614"
+
+[inputs.wheel_ts_bash]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/d7/22/9f70bc3d3b942ab9fc0f89c1dc9e087519a3a94f64ae6b7377aae3a7a0f0/tree_sitter_bash-0.25.1-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "3f484c4bb8796cde7a87ca351e6116f09653edac0eb3c6d238566359dd28b117"
+
+[inputs.wheel_ts_c]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/e9/8c/0dfb88d726f8821d1c4c36042f092be974a800afd734307a595b8604190c/tree_sitter_c-0.24.2-cp310-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "5041ef67eb68ce6bc8bb0b1f8ef3a5585ce523dae0c7eec109ab0627dd75aede"
+
+[inputs.wheel_ts_c_sharp]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/6f/36/765443d4efba5671281f8bf92b3afe9920e1e05b8178ca2a9d3663b715ed/tree_sitter_c_sharp-0.24.0-cp310-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "5444b514a8f5fd13b3a9c475212609f426d07366acffa701c975a81600d4d945"
+
+[inputs.wheel_ts_cpp]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/6a/4d/23e390234d2acd351f5563b1079c515d7c1fe13ddb7392cee543be74dda3/tree_sitter_cpp-0.23.4-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "773d2cafc08bbc0f998687fa33f42f378c1a371cdb582870c4d13abb06092706"
+
+[inputs.wheel_ts_elixir]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/31/35/78c94e164542ad08098b83cb7e046261f3ab2edade96e29727dd209bfa35/tree_sitter_elixir-0.3.5-cp39-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "ebfe3491a3d00ac50b12a3bfcabb1c564f3809ed8a095099fe87f49d6b3987e6"
+
+[inputs.wheel_ts_fortran]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/57/86/0923f061e36f229d99660a8f53f8e3b57da459e08512c09e256de820c472/tree_sitter_fortran-0.6.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "ac4800b4abc1b25e6e7ab4a3f2eae274c5b19107beb18d3a473c0f67509c7486"
+
+[inputs.wheel_ts_go]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/86/fb/b30d63a08044115d8b8bd196c6c2ab4325fb8db5757249a4ef0563966e2e/tree_sitter_go-0.25.0-cp310-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "04b3b3cb4aff18e74e28d49b716c6f24cb71ddfdd66768987e26e4d0fa812f74"
+
+[inputs.wheel_ts_groovy]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/c6/b7/451ac5e158f2418fea7eb0744254dd27238359c070420d69d711aaf06356/tree_sitter_groovy-0.1.2-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "9e938e9c2cd5fdb08fd1b28d7d621d15ea959a17a4bc0b77833e07a94fe7d263"
+
+[inputs.wheel_ts_java]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/29/09/e0d08f5c212062fd046db35c1015a2621c2631bc8b4aae5740d7adb276ad/tree_sitter_java-0.23.5-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "370b204b9500b847f6d0c5ad584045831cee69e9a3e4d878535d39e4a7e4c4f1"
+
+[inputs.wheel_ts_javascript]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/5f/c4/7da74ecdcd8a398f88bd003a87c65403b5fe0e958cdd43fbd5fd4a398fcf/tree_sitter_javascript-0.25.0-cp310-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "9dc04ba91fc8583344e57c1f1ed5b2c97ecaaf47480011b92fbeab8dda96db75"
+
+[inputs.wheel_ts_json]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/77/08/10001992526670e0d6f24c571b179f0ece90e5e014a4b98a3ce076884f32/tree_sitter_json-0.24.8-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "85cca779872f7278f3a74eb38533d34b9c4de4fd548615e3361fa64fe350ad0a"
+
+[inputs.wheel_ts_julia]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/0b/4c/09534d31ab95c3da2284f538bb134bf6fe064770c0bf6fe4fb6f2b028d9e/tree_sitter_julia-0.23.1-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "7d4f6ae938198fc0be9b6ea76313ade24fcdb89be01a791e0cc90c88fae5743d"
+
+[inputs.wheel_ts_kotlin]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/65/bd/0f3aac45eb88b6b3173ac9c23bc41d8865943cbbe1caaafc001cd1b73c90/tree_sitter_kotlin-1.1.0-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "9a92afe24b634cf914c5812af0f5c53184b1c18bdf6ee5505c83afac81f6bf6c"
+
+[inputs.wheel_ts_lua]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/45/2b/1edfd9bef9a1cc11047cd87ca9c60707b8425080cfc0498a7d3bc762d783/tree_sitter_lua-0.5.0-cp310-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "5ec448c854fea32414a0449147d648bc5baddf7a0357008c4abe3269db35370a"
+
+[inputs.wheel_ts_objc]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/60/cd/a153a4268b9b405a69ee3e427f19fc570a3c63d4b4d7766bee5a7ba28744/tree_sitter_objc-3.0.2-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "e71282ac9c096a966bf2fa6a4ecdbea4bd037d3e01ea4aa9bbc64d9a4c0022f6"
+
+[inputs.wheel_ts_php]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/9a/c6/fd863a7a779d0ab67688939eba0e08bff7b1ffe731288d3d3610df21217b/tree_sitter_php-0.24.1-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "7a1404a30f2972498ace040b0029738b8dac45d0a12932ccb8b605eb94bafbe4"
+
+[inputs.wheel_ts_powershell]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/de/ff/5bba5fef4b3808ade114512ebf44e0c192050cc825cdcf42fa2043e5abd0/tree_sitter_powershell-0.26.4-cp310-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "56508e4ac7aad1e3b26f2ef96b8d2b60b149c4efa0c23742e91e809a11db73ee"
+
+[inputs.wheel_ts_python]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/aa/cb/d9b0b67d037922d60cbe0359e0c86457c2da721bc714381a63e2c8e35eba/tree_sitter_python-0.25.0-cp310-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "86f118e5eecad616ecdb81d171a36dde9bef5a0b21ed71ea9c3e390813c3baf5"
+
+[inputs.wheel_ts_ruby]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/23/dd/1171b5dd25da10f768732a20fb62d2e3ae66e3b42329351f2ce5bf723abb/tree_sitter_ruby-0.23.1-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "f7bcd93972b4ca2803856d4fe0fbd04123ff29c4592bbb9f12a27528bd252341"
+
+[inputs.wheel_ts_rust]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/ca/45/a051bbd3045a61182dde25b93ae9a33d2677c935b16952283e12eaf46051/tree_sitter_rust-0.24.2-cp39-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "e033c5a93b57c88e0a835880de39fc802909ff69f57aaff6000211c196ea5190"
+
+[inputs.wheel_ts_scala]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/0c/ec/c82730a05ac025a54088f038e808036fa853c3ae2585670d3f2b029ab57d/tree_sitter_scala-0.26.15-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl"
+sha256 = "ec8abf2870550c1358a40aa5e7b31eca3e86fed378790dd5871be0606b06083f"
+
+[inputs.wheel_ts_swift]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/9c/d1/05bcef72968411fefb7d6a0a2ccfb5bb3d248600949fe01fb80c6c3db57a/tree_sitter_swift-0.7.4-cp38-abi3-manylinux1_x86_64.manylinux_2_28_x86_64.manylinux_2_5_x86_64.whl"
+sha256 = "d11d15a479d7d3b14c7fc526b4daab107995feca5752936fec5c60cc7fa6fe4d"
+
+[inputs.wheel_ts_typescript]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/49/d1/a71c36da6e2b8a4ed5e2970819b86ef13ba77ac40d9e333cb17df6a2c5db/tree_sitter_typescript-0.23.2-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "e96d36b85bcacdeb8ff5c2618d75593ef12ebaf1b4eace3477e2bdb2abb1752c"
+
+[inputs.wheel_ts_verilog]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/2a/c1/8782535dbb6ea1f3556eb2bc473f5f131339739278775171fc42b0a57536/tree_sitter_verilog-1.0.3-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "747dd7d4bc95fb389bc37225f82d16f0c40549856e9a244be3ff9d7bfe62b730"
+
+[inputs.wheel_ts_zig]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/78/02/275523eb05108d83e154f52c7255763bac8b588ae14163563e19479322a7/tree_sitter_zig-1.1.2-cp39-abi3-manylinux_2_5_x86_64.manylinux1_x86_64.manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "e924509dcac5a6054da357e3d6bcf37ea82984ee1d2a376569753d32f61ea8bb"
+
+# Fifteen code bases. Ten of them have 28,000 to 303,000 lines, and five are smaller.
+[inputs.dive]
+kind = "git"
+url = "https://github.com/wagoodman/dive"
+commit = "a998451ea66676a37ec7fe690e0256db0f839004"
+
+[inputs.lazydocker]
+kind = "git"
+url = "https://github.com/jesseduffield/lazydocker"
+commit = "596fd59df6b088bb1e38c5bb08cd4fbf28b3ebfb"
+
+[inputs.frp]
+kind = "git"
+url = "https://github.com/fatedier/frp"
+commit = "6c534988bfb131eeda1657b66bf2d520a8abbfea"
+
+[inputs.act]
+kind = "git"
+url = "https://github.com/nektos/act"
+commit = "9ae6f10002ba61c3af7112d2a2df1458e22d872a"
+
+[inputs.hugo]
+kind = "git"
+url = "https://github.com/gohugoio/hugo"
+commit = "d15d5cb464d7c656f1c7e379dc2c15624222cc54"
+
+[inputs.etcd]
+kind = "git"
+url = "https://github.com/etcd-io/etcd"
+commit = "f85a0b355cd1fc7a80dd6bc58e0ecde7e41262c1"
+
+[inputs.code_server]
+kind = "git"
+url = "https://github.com/coder/code-server"
+commit = "751866207549b7ba49ae5a9145fb56ae07bf2ea7"
+
+[inputs.vue]
+kind = "git"
+url = "https://github.com/vuejs/vue"
+commit = "9e88707940088cb1f4cd7dd210c9168a50dc347c"
+
+[inputs.tailwindcss]
+kind = "git"
+url = "https://github.com/tailwindlabs/tailwindcss"
+commit = "4a74dde2ee972de7f58548ac6f8b626ffc19f002"
+
+[inputs.fd]
+kind = "git"
+url = "https://github.com/sharkdp/fd"
+commit = "d5e53849ce96ee1dd8a9a8daa50942bc820d7811"
+
+[inputs.alacritty]
+kind = "git"
+url = "https://github.com/alacritty/alacritty"
+commit = "407c3980a89f5e938d0bc3facfa2222fe0af2a79"
+
+[inputs.tauri]
+kind = "git"
+url = "https://github.com/tauri-apps/tauri"
+commit = "3da58562fd5bf671610d2d71d169665b44710498"
+
+[inputs.whisper]
+kind = "git"
+url = "https://github.com/openai/whisper"
+commit = "86098128c0b4f24f0e2aa2994de830614b474227"
+
+[inputs.manim]
+kind = "git"
+url = "https://github.com/3b1b/manim"
+commit = "fafa083a4fb274bba9cabde0b6e2f50ba6da0622"
+
+[inputs.youtube_dl]
+kind = "git"
+url = "https://github.com/ytdl-org/youtube-dl"
+commit = "41b8560994f9c9a6d1591cd48e0b5d768634b100"

@@ -1,0 +1,88 @@
+diff --git a/cmd/root.go b/cmd/root.go
+index 57dcc98..17cee0f 100644
+--- a/cmd/root.go
++++ b/cmd/root.go
+@@ -428,7 +428,10 @@ func newRunCommand(ctx context.Context, input *Input) func(*cobra.Command, []str
+ 		_ = readProjectEnvs(input.Workdir(), input.Inputfile(), inputs, false)
+ 
+ 		log.Debugf("Loading secrets from %s", input.Secretfile())
+-		secrets := newSecrets(input.secrets)
++		secrets, err := newSecrets(input.secrets)
++		if err != nil {
++			return err
++		}
+ 		_ = readProjectEnvs(input.Workdir(), input.Secretfile(), secrets, true)
+ 
+ 		if _, hasGitHubToken := secrets["GITHUB_TOKEN"]; !hasGitHubToken {
+@@ -438,7 +441,10 @@ func newRunCommand(ctx context.Context, input *Input) func(*cobra.Command, []str
+ 		}
+ 
+ 		log.Debugf("Loading vars from %s", input.Varfile())
+-		vars := newSecrets(input.vars)
++		vars, err := newSecrets(input.vars)
++		if err != nil {
++			return err
++		}
+ 		_ = readProjectEnvs(input.Workdir(), input.Varfile(), vars, false)
+ 
+ 		matrixes := parseMatrix(input.matrix)
+diff --git a/cmd/secrets.go b/cmd/secrets.go
+index 25126f1..a498f20 100644
+--- a/cmd/secrets.go
++++ b/cmd/secrets.go
+@@ -11,7 +11,7 @@ import (
+ 
+ type secrets map[string]string
+ 
+-func newSecrets(secretList []string) secrets {
++func newSecrets(secretList []string) (secrets, error) {
+ 	s := make(map[string]string)
+ 	for _, secretPair := range secretList {
+ 		secretPairParts := strings.SplitN(secretPair, "=", 2)
+@@ -28,13 +28,12 @@ func newSecrets(secretList []string) secrets {
+ 			val, err := term.ReadPassword(int(os.Stdin.Fd()))
+ 			fmt.Println()
+ 			if err != nil {
+-				log.Errorf("failed to read input: %v", err)
+-				os.Exit(1)
++				return nil, fmt.Errorf("failed to read value for '%s': %w", secretPairParts[0], err)
+ 			}
+ 			s[secretPairParts[0]] = string(val)
+ 		}
+ 	}
+-	return s
++	return s, nil
+ }
+ 
+ func (s secrets) AsMap() map[string]string {
+diff --git a/cmd/secrets_test.go b/cmd/secrets_test.go
+new file mode 100644
+index 0000000..e1df7a8
+--- /dev/null
++++ b/cmd/secrets_test.go
+@@ -0,0 +1,25 @@
++package cmd
++
++import (
++	"os"
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++)
++
++func TestNewSecretsReadError(t *testing.T) {
++	// a regular file is not a terminal, so reading a password from it fails
++	stdin, err := os.CreateTemp(t.TempDir(), "stdin")
++	assert.NoError(t, err)
++	defer stdin.Close()
++
++	oldStdin := os.Stdin
++	os.Stdin = stdin
++	defer func() { os.Stdin = oldStdin }()
++
++	t.Setenv("ACT_TEST_MISSING_SECRET", "")
++
++	s, err := newSecrets([]string{"ACT_TEST_MISSING_SECRET"})
++	assert.ErrorContains(t, err, "failed to read value for 'ACT_TEST_MISSING_SECRET'")
++	assert.Nil(t, s)
++}
