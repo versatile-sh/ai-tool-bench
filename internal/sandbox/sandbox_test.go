@@ -335,18 +335,22 @@ func TestACancelledRunLeavesNothingBehind(t *testing.T) {
 func TestLinesAreTimedFromTheStartOfTheCommand(t *testing.T) {
 	t.Parallel()
 	type seen struct {
-		at   time.Duration
-		text string
+		at, before time.Duration
+		text       string
 	}
 	var got []seen
-	code, err := Box{}.Stream(t.Context(), "echo one; echo hidden >&2; sleep 0.5; printf two; exit 4", func(at time.Duration, raw []byte) {
-		got = append(got, seen{at, string(raw)})
+	began := time.Now()
+	code, err := Box{}.Stream(t.Context(), "echo one; echo hidden >&2; sleep 2; printf two; exit 4", func(at time.Duration, raw []byte) {
+		got = append(got, seen{at, time.Since(began) - at, string(raw)})
 	})
 	if err != nil || code != 4 || len(got) != 2 || got[0].text != "one" || got[1].text != "two" {
 		t.Fatalf("got %v, %d, %v", got, code, err)
 	}
-	if got[0].at > 400*time.Millisecond || got[1].at < 400*time.Millisecond {
+	if got[0].at > time.Second || got[1].at < time.Second {
 		t.Errorf("wrong times: %v", got)
+	}
+	if got[0].before < 50*time.Millisecond {
+		t.Errorf("the start of the container counts as time of the command: %v", got)
 	}
 }
 

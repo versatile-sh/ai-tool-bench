@@ -22,12 +22,12 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
 
-const (
-	patience = 10 * time.Minute
-	tries    = 6
-)
+const patience = 10 * time.Minute
 
-var firstPause = 5 * time.Second
+var pauses = []time.Duration{
+	5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second,
+	80 * time.Second, 90 * time.Second, 90 * time.Second, 90 * time.Second,
+}
 
 type busy struct {
 	answer string
@@ -36,24 +36,27 @@ type busy struct {
 
 func (b busy) Error() string { return b.answer }
 
-func get(ctx context.Context, name string, spec result.Input, into string) error {
-	ctx, cancel := context.WithTimeout(ctx, patience)
-	defer cancel()
-	raw := filepath.Join(into, name)
-	for try, pause := 1, firstPause; ; try, pause = try+1, 2*pause {
-		err := ask(ctx, spec, raw)
-		if err == nil {
-			break
-		}
+func patiently(ctx context.Context, attempt func() error) error {
+	for try := 0; ; try++ {
+		err := attempt()
 		var later busy
-		if !errors.As(err, &later) || try == tries {
+		if !errors.As(err, &later) || try == len(pauses) {
 			return err
 		}
 		select {
 		case <-ctx.Done():
 			return errors.Join(err, ctx.Err())
-		case <-time.After(max(pause, later.wait)):
+		case <-time.After(max(pauses[try], later.wait)):
 		}
+	}
+}
+
+func get(ctx context.Context, name string, spec result.Input, into string) error {
+	ctx, cancel := context.WithTimeout(ctx, patience)
+	defer cancel()
+	raw := filepath.Join(into, name)
+	if err := patiently(ctx, func() error { return either(ctx, spec, raw) }); err != nil {
+		return err
 	}
 	if spec.Kind == "file" {
 		return os.Chmod(raw, 0o755)

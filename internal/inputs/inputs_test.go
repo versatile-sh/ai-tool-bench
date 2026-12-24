@@ -6,12 +6,15 @@ import (
 	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -138,10 +141,82 @@ func TestADifferentDownloadIsRefusedAndNotKept(t *testing.T) {
 	}
 }
 
+func inAHurry(t *testing.T) {
+	t.Helper()
+	usual := pauses
+	pauses = slices.Repeat([]time.Duration{time.Millisecond}, len(usual))
+	t.Cleanup(func() { pauses = usual })
+}
+
+func TestAServerMayBeBusyForSevenMinutes(t *testing.T) {
+	var all time.Duration
+	for _, pause := range pauses {
+		all += pause
+	}
+	if all < 7*time.Minute || all > patience-time.Minute {
+		t.Errorf("we wait for %s, and stop after %s", all, patience)
+	}
+}
+
+func TestABusyServerOfARepositoryIsAskedAgainAndAClearNoIsNot(t *testing.T) {
+	inAHurry(t)
+	cacheIn(t, t.TempDir())
+	for code, want := range map[int]int32{http.StatusServiceUnavailable: int32(len(pauses)) + 1, http.StatusTooManyRequests: int32(len(pauses)) + 1, http.StatusNotFound: 1} {
+		var asked atomic.Int32
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			asked.Add(1)
+			w.WriteHeader(code)
+		}))
+		t.Cleanup(server.Close)
+		_, err := Fetch(t.Context(), fmt.Sprint("code-", code), result.Input{Kind: "git", URL: server.URL + "/code.git", Commit: strings.Repeat("a", 40)})
+		if err == nil || asked.Load() != want {
+			t.Errorf("a server that answers %d was asked %d times, not %d: %v", code, asked.Load(), want, err)
+		}
+	}
+}
+
+func TestAFileThatGitHubRefusesComesFromItsRepository(t *testing.T) {
+	inAHurry(t)
+	cacheIn(t, t.TempDir())
+	spec := repository(t)
+	dir, home := strings.TrimPrefix(spec.URL, "file://"), t.TempDir()
+	if err := errors.Join(git(t.Context(), dir, "config", "uploadpack.allowFilter", "true"), os.Mkdir(filepath.Join(home, "somebody"), 0o755), os.Symlink(dir, filepath.Join(home, "somebody", "code"))); err != nil {
+		t.Fatal(err)
+	}
+	code, asked := http.StatusServiceUnavailable, 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked++
+		w.WriteHeader(code)
+	}))
+	t.Cleanup(server.Close)
+	files, repositories := filesOfGitHub, repositoriesOfGitHub
+	filesOfGitHub, repositoriesOfGitHub = server.URL+"/", "file://"+home+"/"
+	defer func() { filesOfGitHub, repositoriesOfGitHub = files, repositories }()
+	right, all := sha256.Sum256([]byte("one\ntwo\n")), len(pauses)+1
+	for name, c := range map[string]struct {
+		code, asked  int
+		path, sha256 string
+		fine         bool
+	}{
+		"a busy server":       {503, 1, "plain%2Etxt", hex.EncodeToString(right[:]), true},
+		"another file":        {503, all, "plain.txt", strings.Repeat("0", 64), false},
+		"a file nobody has":   {429, all, "missing.txt", hex.EncodeToString(right[:]), false},
+		"a server says no":    {404, 1, "plain.txt", hex.EncodeToString(right[:]), false},
+		"no file, but a repo": {503, all, "", hex.EncodeToString(right[:]), false},
+	} {
+		code, asked = c.code, 0
+		into, err := Fetch(t.Context(), strings.ReplaceAll(name, " ", "-"), result.Input{Kind: "file", URL: server.URL + "/somebody/code/" + spec.Commit + "/" + c.path, SHA256: c.sha256})
+		if asked != c.asked || (err == nil) != c.fine {
+			t.Errorf("%s: asked %d times, %v", name, asked, err)
+		}
+		if text, _ := os.ReadFile(filepath.Join(into, strings.ReplaceAll(name, " ", "-"))); c.fine && string(text) != "one\ntwo\n" {
+			t.Errorf("%s: got %q", name, text)
+		}
+	}
+}
+
 func TestABusyServerIsAskedAgainAndAClearNoIsNot(t *testing.T) {
-	first := firstPause
-	firstPause = time.Millisecond
-	defer func() { firstPause = first }()
+	inAHurry(t)
 	cacheIn(t, t.TempDir())
 	sum := sha256.Sum256([]byte("text"))
 	for name, c := range map[string]struct {
@@ -152,7 +227,7 @@ func TestABusyServerIsAskedAgainAndAClearNoIsNot(t *testing.T) {
 	}{
 		"busy twice":     {[]int{429, 503, 200}, "", 3, ""},
 		"names its wait": {[]int{429, 200}, "1", 2, ""},
-		"always busy":    {[]int{429}, "", tries, "429 Too Many Requests"},
+		"always busy":    {[]int{429}, "", int32(len(pauses)) + 1, "429 Too Many Requests"},
 		"a clear no":     {[]int{404}, "", 1, "404 Not Found"},
 	} {
 		t.Run(name, func(t *testing.T) {

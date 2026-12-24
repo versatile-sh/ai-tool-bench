@@ -62,6 +62,11 @@ func place(name string, spec result.Input) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	folder, err := pinned(name, spec)
+	return filepath.Join(cache, folder), err
+}
+
+func pinned(name string, spec result.Input) (folder string, err error) {
 	key := spec.Commit
 	if spec.Kind != "git" {
 		key = spec.SHA256
@@ -69,7 +74,7 @@ func place(name string, spec result.Input) (string, error) {
 	if len(key) < 12 {
 		return "", fmt.Errorf("%s: no pinned commit or sha256", name)
 	}
-	return filepath.Join(cache, fmt.Sprintf("%s-%s-%d", name, key, deep(spec))), nil
+	return fmt.Sprintf("%s-%s-%d", name, key, deep(spec)), nil
 }
 
 func once(name, dest string, fill func(into string) error) (string, error) {

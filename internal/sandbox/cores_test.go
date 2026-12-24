@@ -37,8 +37,8 @@ func TestContainersGetCoresOfTheirOwn(t *testing.T) {
 		t.Skip("only Linux says which processors this program may use")
 	}
 	for each := 1; each <= 2; each++ {
-		names := strings.Split(WholeCores(each), ",")
-		if len(names) != len(allowed()) || len(slices.Compact(slices.Sorted(slices.Values(names)))) != len(names) {
+		names, all := strings.Fields(strings.ReplaceAll(WholeCores(each), ",", " ")), len(allowed())
+		if len(names) != all-all%each || len(slices.Compact(slices.Sorted(slices.Values(names)))) != len(names) {
 			t.Errorf("%d each: this program may use %v and gets %v", each, allowed(), names)
 		}
 	}
