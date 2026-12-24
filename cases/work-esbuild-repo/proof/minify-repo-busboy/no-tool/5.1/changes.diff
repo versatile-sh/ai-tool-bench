@@ -1,0 +1,97 @@
+diff --git a/README.md b/README.md
+index 58ef778..b888747 100644
+--- a/README.md
++++ b/README.md
+@@ -245,7 +245,7 @@ Busboy methods
+ 
+       * **fileSize** - _integer_ - For multipart forms, the max file size (in bytes) (Default: Infinity).
+ 
+-      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: Infinity).
++      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: 10).
+ 
+       * **parts** - _integer_ - For multipart forms, the max number of parts (fields + files) (Default: Infinity).
+ 
+diff --git a/lib/types/multipart.js b/lib/types/multipart.js
+index f4397c8..fb33fdd 100644
+--- a/lib/types/multipart.js
++++ b/lib/types/multipart.js
+@@ -55,7 +55,7 @@ function Multipart (boy, cfg) {
+ 
+   const fieldSizeLimit = getLimit(limits, 'fieldSize', 1 * 1024 * 1024)
+   const fileSizeLimit = getLimit(limits, 'fileSize', Infinity)
+-  const filesLimit = getLimit(limits, 'files', Infinity)
++  const filesLimit = getLimit(limits, 'files', 10)
+   const fieldsLimit = getLimit(limits, 'fields', Infinity)
+   const partsLimit = getLimit(limits, 'parts', Infinity)
+   const headerPairsLimit = getLimit(limits, 'headerPairs', 2000)
+diff --git a/test/types-multipart-files-default.test.js b/test/types-multipart-files-default.test.js
+new file mode 100644
+index 0000000..b13340f
+--- /dev/null
++++ b/test/types-multipart-files-default.test.js
+@@ -0,0 +1,52 @@
++'use strict'
++
++const { test } = require('node:test')
++const Busboy = require('..')
++
++function parse (count, limits, listen = true) {
++  const parts = []
++  for (let i = 0; i < count; ++i) {
++    parts.push(`--b\r\nContent-Disposition: form-data; name="f${i}"; filename="${i}.txt"\r\n\r\nx\r\n`)
++  }
++  parts.push('--b\r\nContent-Disposition: form-data; name="after"\r\n\r\ny\r\n--b--\r\n')
++
++  return new Promise((resolve, reject) => {
++    const busboy = new Busboy({
++      headers: { 'content-type': 'multipart/form-data; boundary=b' },
++      limits
++    })
++    const result = { files: 0, filesLimit: 0, fields: 0 }
++    if (listen) {
++      busboy.on('file', (name, stream) => {
++        result.files++
++        stream.resume()
++      })
++    }
++    busboy.on('filesLimit', () => result.filesLimit++)
++    busboy.on('field', () => result.fields++)
++    busboy.on('error', reject)
++    busboy.on('finish', () => resolve(result))
++    busboy.end(parts.join(''))
++  })
++}
++
++const cases = [
++  ['allows 10 files by default', 10, undefined, 10, 0],
++  ['stops after 10 files by default', 25, undefined, 10, 1],
++  ['applies the default when other limits are set', 25, { fileSize: 100 }, 10, 1],
++  ['applies the default when files is undefined', 25, { files: undefined }, 10, 1],
++  ['applies the default when files is null', 25, { files: null }, 10, 1],
++  ['lets a higher number win', 25, { files: 20 }, 20, 1],
++  ['lets Infinity win', 25, { files: Infinity }, 25, 0],
++  ['lets a lower number win', 25, { files: 2 }, 2, 1]
++]
++
++for (const [what, count, limits, files, filesLimit] of cases) {
++  test(what, async t => {
++    t.assert.deepStrictEqual(await parse(count, limits), { files, filesLimit, fields: 1 })
++  })
++}
++
++test('applies the default without a file listener', async t => {
++  t.assert.deepStrictEqual(await parse(25, undefined, false), { files: 0, filesLimit: 1, fields: 1 })
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..d51d575 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -84,7 +84,7 @@ export interface BusboyConfig {
+       fileSize?: number | undefined;
+       /**
+          * For multipart forms, the max number of file fields
+-         * @default Infinity
++         * @default 10
+          */
+       files?: number | undefined;
+       /**

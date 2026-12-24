@@ -1,0 +1,123 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..6cf9ac6
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,67 @@
++package middleware
++
++import (
++	"fmt"
++	"html"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex serves the files under root, listing folders as HTML links.
++// It must be mounted on a wildcard route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// The files are treated as untrusted: scripts are blocked, and paths or
++// symlinks leading outside of root are not followed.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		prefix := strings.TrimSuffix(chi.RouteContext(r.Context()).RoutePattern(), "*")
++		f, err := os.OpenInRoot(root, path.Clean("./"+strings.TrimPrefix(r.URL.Path, prefix)))
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		info, err := f.Stat()
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++
++		w.Header().Set("Content-Security-Policy", "script-src 'none'")
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++
++		if !info.IsDir() {
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++		// Relative links only resolve correctly with a trailing slash.
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			http.Redirect(w, r, (&url.URL{Path: r.URL.Path + "/"}).String(), http.StatusMovedPermanently)
++			return
++		}
++		entries, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		fmt.Fprint(w, "<!doctype html>\n<ul>\n")
++		for _, e := range entries {
++			name := e.Name()
++			if e.IsDir() {
++				name += "/"
++			}
++			link := (&url.URL{Path: "./" + name}).String()
++			fmt.Fprintf(w, "<li><a href=\"%s\">%s</a></li>\n", html.EscapeString(link), html.EscapeString(name))
++		}
++		fmt.Fprint(w, "</ul>\n")
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..d8c934c
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,44 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root := t.TempDir()
++	os.Mkdir(filepath.Join(root, "sub"), 0o755)
++	os.WriteFile(filepath.Join(root, "index.html"), []byte("uploaded"), 0o644)
++	os.WriteFile(filepath.Join(root, "sub", "a #1?.txt"), []byte("hello"), 0o644)
++	os.Symlink(t.TempDir(), filepath.Join(root, "escape"))
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++
++	for _, tc := range []struct {
++		path, body string
++		status     int
++	}{
++		{"/files/", `href="./index.html"`, 200},
++		{"/files/", `href="./sub/"`, 200},
++		{"/files/index.html", "uploaded", 200},
++		{"/files/sub", "", 301},
++		{"/files/sub/", `href="./a%20%231%3F.txt"`, 200},
++		{"/files/sub/a%20%231%3F.txt", "hello", 200},
++		{"/files/missing", "", 404},
++		{"/files/%2e%2e/secret", "", 404},
++		{"/files/escape/", "", 404},
++	} {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
++		if w.Code != tc.status || !strings.Contains(w.Body.String(), tc.body) {
++			t.Errorf("%s: got %d %q", tc.path, w.Code, w.Body.String())
++		}
++	}
++}

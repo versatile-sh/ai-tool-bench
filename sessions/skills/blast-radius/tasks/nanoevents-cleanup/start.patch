@@ -1,0 +1,137 @@
+diff --git a/README.md b/README.md
+index 80f8222..b879b77 100644
+--- a/README.md
++++ b/README.md
+@@ -190,6 +190,9 @@ emitter.emit('tick', 1, 'one')
+ // Prints 1, 'one'
+ ```
+ 
++When a listener throws an error, the error goes to `console.error`,
++and the other listeners are still called.
++
+ ## Events List
+ 
+ You can get used events list by `events` property.
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..fe3a740
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,19 @@
++# Who uses nanoevents
++
++These are the places where parts of our programs talk to each other with this library. All of them work with the version that is out now.
++
++- **order-form**: A listener of submit throws an error when the address is missing. The form calls emit in a try block. When an error comes, it shows the message, and otherwise it saves the order.
++- **mail-sender**: Runs on our server. Its only listener is an async function, which throws an error when the mail server is down. A handler for unhandledRejection then puts the letter back into the queue.
++- **game-table**: When a player joins, a listener of join registers one more listener of join for this player. It tells him who comes after him.
++- **greeting**: A listener of visit greets the first visitor of the day. It unbinds itself, and then it registers another listener of visit, which says hello to everybody who comes later.
++- **figures**: Every figure of the game is made with ({ name, ...createNanoEvents() }), so that we can write figure.on and figure.emit.
++- **clock**: A class with this.emitter = createNanoEvents() in its constructor. Its method on hands everything to this.emitter.on, as in the README.
++- **chat-window**: When somebody closes it, it sets emitter.events = {}, as in the README. When somebody opens it again, it registers its listeners again.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/index.d.ts b/index.d.ts
+index e5e364a..e42df5d 100644
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -12,7 +12,8 @@ export interface Unsubscribe {
+ 
+ export interface Emitter<Events extends EventsMap = DefaultEvents> {
+   /**
+-   * Calls each of the listeners registered for a given event.
++   * Calls each of the listeners registered for a given event. An error of
++   * a listener goes to `console.error`, and the next listener is called.
+    *
+    * ```js
+    * ee.emit('tick', tickType, tickDuration)
+diff --git a/index.js b/index.js
+index 7f891d8..8f3a363 100644
+--- a/index.js
++++ b/index.js
+@@ -1,20 +1,25 @@
+-export let createNanoEvents = () => ({
++// An error of one listener must not stop the others.
++let call = (callback, args) => {
++  try {
++    callback(...args)
++  } catch (error) {
++    console.error(error)
++  }
++}
++
++class NanoEvents {
++  events = {}
++
+   emit(event, ...args) {
+-    for (
+-      let callbacks = this.events[event] || [],
+-        i = 0,
+-        length = callbacks.length;
+-      i < length;
+-      i++
+-    ) {
+-      callbacks[i](...args)
+-    }
+-  },
+-  events: {},
++    for (let callback of this.events[event] || []) call(callback, args)
++  }
++
+   on(event, cb) {
+     ;(this.events[event] ||= []).push(cb)
+     return () => {
+       this.events[event] = this.events[event]?.filter(i => cb !== i)
+     }
+   }
+-})
++}
++
++export let createNanoEvents = () => new NanoEvents()
+diff --git a/test/index.test.ts b/test/index.test.ts
+index d326950..568530c 100644
+--- a/test/index.test.ts
++++ b/test/index.test.ts
+@@ -1,5 +1,5 @@
+ import { deepStrictEqual, doesNotThrow, equal } from 'node:assert'
+-import { test } from 'node:test'
++import { mock, test } from 'node:test'
+ 
+ import { createNanoEvents } from '../index.js'
+ 
+@@ -100,6 +100,29 @@ test('removes listener during event', () => {
+   deepStrictEqual(calls, [1, 2])
+ })
+ 
++test('calls the others when a listener throws', () => {
++  let ee = createNanoEvents()
++  let error = mock.method(console, 'error', () => {})
++
++  let calls: number[] = []
++  ee.on('event', () => {
++    throw new Error('test')
++  })
++  ee.on('event', () => {
++    calls.push(2)
++  })
++
++  ee.emit('event')
++  deepStrictEqual(calls, [2])
++  equal(error.mock.callCount(), 1)
++  error.mock.restore()
++})
++
++test('keeps the functions only once', () => {
++  equal(createNanoEvents().emit, createNanoEvents().emit)
++  equal(createNanoEvents().on, createNanoEvents().on)
++})
++
+ test('allows to use arrow function to bind a context', () => {
+   let ee = createNanoEvents()
+   let app = {

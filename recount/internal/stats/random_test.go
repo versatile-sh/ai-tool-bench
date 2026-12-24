@@ -114,7 +114,7 @@ func TestUpToTenValuesNothingIsLeftToLuck(t *testing.T) {
 		if !interval.Exact || interval.LowSpan != [2]float64{interval.Low, interval.Low} || interval.HighSpan != [2]float64{interval.High, interval.High} {
 			t.Errorf("%d values: a range of ends is left in %+v", size, interval)
 		}
-		if got := resamples.Sides(); len(got) != 1 {
+		if got := resamples.Sides([2]float64{}); len(got) != 1 {
 			t.Errorf("%d values: got the sides %v", size, got)
 		}
 	}
@@ -181,6 +181,29 @@ func TestIntervalSpansHoldASeededRun(t *testing.T) {
 	}
 }
 
+func TestAnEndThatIsShownAsZeroTouchesZero(t *testing.T) {
+	one := 1.0
+	for name, on := range map[string]struct {
+		edge  [2]float64
+		place func(percent float64) float64
+	}{
+		"logarithms":       {Summarise([]Pair{{Reference: 1, Candidate: 1}}, 0).Edge, func(percent float64) float64 { return math.Log1p(percent / 100) }},
+		"between -1 and 1": {SummariseRuns([]Run{{Reference: &one, Candidate: &one}}, 0).Edge, Place},
+	} {
+		values := []float64{-0.12, -0.118, -0.116, -0.114, -0.112, -0.11, -0.108, -0.106, -0.01}
+		end := math.Log1p(Resample(values).BootstrapT().High / 100)
+		for shown, want := range map[float64]Side{-0.06: -1, -0.04: 0, 0.04: 0} {
+			moved := make([]float64, len(values))
+			for i := range values {
+				moved[i] = values[i] + on.place(shown) - end
+			}
+			if got := Sides(moved, on.edge); !slices.Equal(got, []Side{want}) {
+				t.Errorf("%s, an end at %.2f%%: got %v, want only %v", name, shown, got, want)
+			}
+		}
+	}
+}
+
 func TestSides(t *testing.T) {
 	random := rand.New(rand.NewPCG(8, 9))
 	for shift := -4; shift <= 4; shift++ {
@@ -196,7 +219,7 @@ func TestSides(t *testing.T) {
 		} else if interval.Low > 0 {
 			want[0] = 1
 		}
-		if got := resamples.Sides(); !slices.Contains(got, want[0]) {
+		if got := resamples.Sides([2]float64{}); !slices.Contains(got, want[0]) {
 			t.Errorf("shift %d: got %v, the interval %+v says %v", shift, got, interval, want)
 		}
 	}
@@ -208,7 +231,7 @@ func TestSides(t *testing.T) {
 		{[]float64{1, 1.1, 0.9, 1, 1.05, 0.95}, []Side{1}},
 		{[]float64{0, 0, 0}, []Side{0}},
 	} {
-		if got := Resample(test.logs).Sides(); !slices.Equal(got, test.want) {
+		if got := Resample(test.logs).Sides([2]float64{}); !slices.Equal(got, test.want) {
 			t.Errorf("%v: got %v, want %v", test.logs, got, test.want)
 		}
 	}

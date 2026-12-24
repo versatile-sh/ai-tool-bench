@@ -1,0 +1,69 @@
+diff --git a/doc/ws.md b/doc/ws.md
+index 56f8091..3c7add0 100644
+--- a/doc/ws.md
++++ b/doc/ws.md
+@@ -123,6 +123,10 @@ started manually. The "noServer" mode allows the WebSocket server to be
+ completely detached from the HTTP/S server. This makes it possible, for example,
+ to share a single HTTP/S server between multiple WebSocket servers.
+ 
++When the HTTP server is created internally, a plain `GET /health` request is
++answered with a 200 status code, which can be used as a health check. With the
++`server` or `noServer` options, handle this route in your own HTTP server.
++
+ > **NOTE:** Use of `verifyClient` is discouraged. Rather handle client
+ > authentication in the `'upgrade'` event of the HTTP server. See examples for
+ > more details.
+diff --git a/lib/websocket-server.js b/lib/websocket-server.js
+index 0112ed8..0e43b6b 100644
+--- a/lib/websocket-server.js
++++ b/lib/websocket-server.js
+@@ -104,6 +104,17 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
+       this._server = http.createServer((req, res) => {
++        if (req.method === 'GET' && req.url.split('?')[0] === '/health') {
++          const body = http.STATUS_CODES[200];
++
++          res.writeHead(200, {
++            'Content-Length': body.length,
++            'Content-Type': 'text/plain'
++          });
++          res.end(body);
++          return;
++        }
++
+         const body = http.STATUS_CODES[426];
+ 
+         res.writeHead(426, {
+diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
+index b29509e..c652b10 100644
+--- a/test/websocket-server.test.js
++++ b/test/websocket-server.test.js
+@@ -259,6 +259,27 @@ describe('WebSocketServer', () => {
+       });
+     });
+ 
++    it('responds with 200 to GET /health', (done) => {
++      const wss = new WebSocketServer({ port: 0 }, () => {
++        const { port } = wss.address();
++
++        http.get(`http://localhost:${port}/health?probe=1`, (res) => {
++          const chunks = [];
++
++          assert.strictEqual(res.statusCode, 200);
++
++          res.on('data', (chunk) => {
++            chunks.push(chunk);
++          });
++
++          res.on('end', () => {
++            assert.strictEqual(Buffer.concat(chunks).toString(), 'OK');
++            wss.close(done);
++          });
++        });
++      });
++    });
++
+     it('426s for non-Upgrade requests', (done) => {
+       const wss = new WebSocket.Server({ port: 0 }, () => {
+         http.get(`http://localhost:${wss.address().port}`, (res) => {

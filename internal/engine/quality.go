@@ -13,7 +13,7 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/stats"
 )
 
-const visible = "information still visible"
+const visible = result.Visible
 
 var afterCut = map[string]string{
 	measure.AfterHostCut: "information in the first 30,000 characters",
@@ -65,12 +65,19 @@ func (r *Bench) outcomes(items []result.Item, p manifest.Pair) result.Ordered[re
 	if arm, against := countFacts(items, p.Arm), countFacts(items, p.Against); arm != nil {
 		out.Set(visible, stats.Shown(against.Count(), arm.Count(), shared(items, everything, p)))
 	}
+	for _, e := range r.answered(items, p) {
+		out.Set(e.Key, e.Value)
+	}
 	r.addPromises(&out, items, p)
 	for _, spec := range r.Metrics {
 		if arm, against := seen(items, spec.Name, p.Arm), seen(items, spec.Name, p.Against); arm.Total > 0 {
 			out.Set(afterCut[spec.Name], stats.Shown(against, arm, shared(items, spec.Name, p)))
 		}
 		if !spec.YesNo {
+			continue
+		}
+		if r.Source.RunField != "" {
+			out.Set(spec.Name, checked(items, spec, p))
 			continue
 		}
 		pairs := make([]stats.CountPair, len(items))
@@ -113,6 +120,10 @@ func (r *Bench) standings(items []result.Item) []result.Standing {
 		if facts := countFacts(items, arm.Name); facts != nil {
 			out[i].Quality.Set(visible, stats.Complete(facts.Count()))
 		}
+		for _, check := range r.Answers {
+			out[i].Quality.Set(check.Name, stats.Complete(answersOf(items, check.Name, arm.Name)))
+		}
+		out[i].Named = r.named(items, arm.Name)
 		for _, one := range r.promised(items) {
 			if one.Arm == arm.Name && one.Total > 0 {
 				kept := stats.Complete(one.Count)
@@ -154,10 +165,10 @@ func (r *Bench) score(items []result.Item, spec result.Metric, arm string) resul
 	var shared []result.Item
 	for _, item := range items {
 		all, _ := item.Metrics.Get(spec.Name)
-		if slices.ContainsFunc(all, func(e result.Entry[*float64]) bool { return e.Value == nil || *e.Value <= 0 }) {
+		own, measured := all.Get(arm)
+		if !measured || slices.ContainsFunc(all, func(e result.Entry[*float64]) bool { return !r.counts(e.Value) }) {
 			continue
 		}
-		own, _ := all.Get(arm)
 		values, shared = append(values, *own), append(shared, item)
 	}
 	if len(values) == 0 {
@@ -173,8 +184,11 @@ func (r *Bench) score(items []result.Item, spec result.Metric, arm string) resul
 		Min: at(0), P25: at(0.25), Median: round(stats.Median(values), 4), P75: at(0.75), P90: at(0.9), Max: at(1),
 	}
 	if base := r.Baseline(); arm != base {
-		change := stats.Compare(pairsOf(shared, spec.Name, manifest.Pair{Arm: arm, Against: base}), spec.Better, false)
-		out.ChangePct, out.CI95Pct = &change.GeomeanChangePct, change.CI95Pct
+		change := r.paired(shared, spec, manifest.Pair{Arm: arm, Against: base}, false)
+		out.OnlyTotals = change.OnlyTotals
+		if change.Effect != nil {
+			out.ChangePct, out.CI95Pct = &change.GeomeanChangePct, change.CI95Pct
+		}
 	}
 	return out
 }

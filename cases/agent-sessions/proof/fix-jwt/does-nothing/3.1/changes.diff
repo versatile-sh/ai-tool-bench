@@ -1,0 +1,81 @@
+diff --git a/linebreak_test.go b/linebreak_test.go
+new file mode 100644
+index 0000000..6cd0680
+--- /dev/null
++++ b/linebreak_test.go
+@@ -0,0 +1,50 @@
++package jwt_test
++
++import (
++	"errors"
++	"testing"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestParser_RejectsLineBreaks(t *testing.T) {
++	key := []byte("secret")
++	keyFunc := func(*jwt.Token) (any, error) { return key, nil }
++
++	valid, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"foo": "bar"}).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	n := len(valid)
++
++	tests := []struct {
++		name        string
++		tokenString string
++	}{
++		{"newline in signature", valid[:n-5] + "\n" + valid[n-5:]},
++		{"carriage return in signature", valid[:n-5] + "\r" + valid[n-5:]},
++		{"trailing newline", valid + "\n"},
++		{"trailing CRLF", valid + "\r\n"},
++		{"newline in header", valid[:5] + "\n" + valid[5:]},
++	}
++
++	options := map[string][]jwt.ParserOption{
++		"default": nil,
++		"strict":  {jwt.WithStrictDecoding()},
++		"padding": {jwt.WithPaddingAllowed()},
++	}
++
++	for _, tt := range tests {
++		for optName, opts := range options {
++			t.Run(tt.name+"/"+optName, func(t *testing.T) {
++				token, err := jwt.Parse(tt.tokenString, keyFunc, opts...)
++				if !errors.Is(err, jwt.ErrTokenMalformed) {
++					t.Errorf("expected ErrTokenMalformed, got %v", err)
++				}
++				if token != nil && token.Valid {
++					t.Error("token must not be valid")
++				}
++			})
++		}
++	}
++}
+diff --git a/parser.go b/parser.go
+index 5a912a6..0f38374 100644
+--- a/parser.go
++++ b/parser.go
+@@ -4,6 +4,7 @@ import (
+ 	"bytes"
+ 	"encoding/base64"
+ 	"encoding/json"
++	"errors"
+ 	"fmt"
+ 	"strings"
+ )
+@@ -232,6 +233,12 @@ func splitToken(token string) ([]string, bool) {
+ // take into account whether the [Parser] is configured with additional options,
+ // such as [WithStrictDecoding] or [WithPaddingAllowed].
+ func (p *Parser) DecodeSegment(seg string) ([]byte, error) {
++	// encoding/base64 silently skips CR and LF, even in strict mode, which would
++	// let many different strings be accepted as the same token.
++	if strings.ContainsAny(seg, "\r\n") {
++		return nil, errors.New("illegal line break in token segment")
++	}
++
+ 	encoding := base64.RawURLEncoding
+ 
+ 	if p.decodePaddingAllowed {

@@ -1,0 +1,109 @@
+diff --git a/README.md b/README.md
+index 9293ffb..7cbe4e1 100644
+--- a/README.md
++++ b/README.md
+@@ -25,7 +25,7 @@ for (const {x, y} of items) {
+     index.add(x, y);
+ }
+ 
+-// all points are there
++// perform the indexing
+ index.finish();
+ 
+ // make a bounding box query
+@@ -83,11 +83,11 @@ Adds a given point to the index. Returns a zero-based, incremental number that r
+ 
+ #### index.finish()
+ 
+-Says that all points are added. The first search sorts them, or the first look at `index.data`, so an index that nobody asks costs no time.
++Says that all points are added, and sorts them.
+ 
+ #### index.range(minX, minY, maxX, maxY)
+ 
+-Finds all items within the given bounding box and returns an array of indices that refer to the order the items were added (the values returned by `index.add(x, y)`). The corners of the box can come in any order.
++Finds all items within the given bounding box and returns an array of indices that refer to the order the items were added (the values returned by `index.add(x, y)`).
+ 
+ #### index.within(x, y, radius)
+ 
+diff --git a/index.js b/index.js
+index dfc748e..2beebed 100644
+--- a/index.js
++++ b/index.js
+@@ -58,7 +58,7 @@ export default class KDBush {
+         this.numItems = +numItems;
+         this.nodeSize = Math.min(Math.max(+nodeSize, 2), 65535);
+         this.ArrayType = ArrayType;
+-        this.IndexArrayType = Uint32Array;
++        this.IndexArrayType = numItems < 65536 ? Uint16Array : Uint32Array;
+ 
+         const arrayTypeIndex = ARRAY_TYPES.indexOf(this.ArrayType);
+         const coordsByteSize = numItems * 2 * this.ArrayType.BYTES_PER_ELEMENT;
+@@ -119,7 +119,7 @@ export default class KDBush {
+     }
+ 
+     /**
+-     * Say that all points are added. They are indexed by the first search, or when `data` is read.
++     * Perform indexing of the added points.
+      */
+     finish() {
+         const numAdded = this._pos >> 1;
+@@ -127,6 +127,7 @@ export default class KDBush {
+             throw new Error(`Added ${numAdded} items when expected ${this.numItems}.`);
+         }
+         this._finished = true;
++        this._sort();
+         return this;
+     }
+ 
+@@ -138,7 +139,7 @@ export default class KDBush {
+     }
+ 
+     /**
+-     * Search the index for items within a given bounding box. Its corners can come in any order.
++     * Search the index for items within a given bounding box.
+      * @param {number} minX
+      * @param {number} minY
+      * @param {number} maxX
+@@ -149,9 +150,6 @@ export default class KDBush {
+         if (!this._finished) throw new Error('Data not yet indexed - call index.finish().');
+         this._sort();
+ 
+-        if (minX > maxX) [minX, maxX] = [maxX, minX];
+-        if (minY > maxY) [minY, maxY] = [maxY, minY];
+-
+         const {ids, coords, nodeSize} = this;
+         STACK[0] = 0;
+         STACK[1] = ids.length - 1;
+diff --git a/package.json b/package.json
+index a340cdc..aee8eee 100644
+--- a/package.json
++++ b/package.json
+@@ -39,6 +39,7 @@
+     "kdbush.js",
+     "kdbush.min.js",
+     "index.js",
++    "sort.js",
+     "index.d.ts"
+   ],
+   "author": "Vladimir Agafonkin",
+diff --git a/test.js b/test.js
+index 6fcb6b7..bb5d453 100644
+--- a/test.js
++++ b/test.js
+@@ -79,13 +79,11 @@ test('range search', () => {
+     // outside points not in range
+ });
+ 
+-test('range search with the corners in any order', () => {
++test('range search with an empty box', () => {
+     const index = makeIndex();
+-    const expected = index.range(20, 30, 50, 70);
+ 
+-    assert.deepEqual(index.range(50, 30, 20, 70), expected);
+-    assert.deepEqual(index.range(20, 70, 50, 30), expected);
+-    assert.deepEqual(index.range(50, 70, 20, 30), expected);
++    assert.deepEqual(index.range(50, 30, 20, 70), []);
++    assert.deepEqual(index.range(Infinity, Infinity, -Infinity, -Infinity), []);
+ });
+ 
+ test('radius search', () => {

@@ -1,0 +1,185 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..e005de3
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,110 @@
++package middleware
++
++import (
++	"bytes"
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTmpl = template.Must(template.New("index").Parse(`<!doctype html>
++<meta charset="utf-8">
++<title>Index</title>
++<ul>
++{{if .Parent}}<li><a href="../">../</a></li>
++{{end}}{{range .Entries}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++type directoryIndexEntry struct{ Name, Href string }
++
++// DirectoryIndex is a middleware that responds with an HTML page of links when
++// the wildcard of a route such as "/files/*" names a directory under root.
++// All other requests are passed to the next handler, which serves the files.
++//
++// The listing omits dot files and symlinks. These rules apply to the listing
++// only, the next handler decides which files can be downloaded.
++//
++//	files := http.StripPrefix("/files/", http.FileServer(http.Dir("uploads")))
++//	r.With(middleware.DirectoryIndex("uploads")).Get("/files/*", files.ServeHTTP)
++func DirectoryIndex(root string) func(http.Handler) http.Handler {
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			name := chi.URLParam(r, "*")
++			// chi matches against RawPath when it is set, so the param is escaped.
++			if r.URL.RawPath != "" {
++				var err error
++				if name, err = url.PathUnescape(name); err != nil {
++					http.NotFound(w, r)
++					return
++				}
++			}
++			name = strings.TrimSuffix(name, "/")
++			if name == "" {
++				name = "."
++			}
++
++			// os.Root refuses paths and symlinks that lead outside of root.
++			dir, err := os.OpenRoot(root)
++			if err != nil {
++				next.ServeHTTP(w, r)
++				return
++			}
++			defer dir.Close()
++
++			info, err := dir.Stat(name)
++			if err != nil || !info.IsDir() {
++				next.ServeHTTP(w, r)
++				return
++			}
++			if name != "." && (strings.HasPrefix(name, ".") || strings.Contains(name, "/.")) {
++				http.NotFound(w, r)
++				return
++			}
++
++			// Relative links only resolve correctly below a trailing slash.
++			if !strings.HasSuffix(r.URL.Path, "/") {
++				target := (&url.URL{Path: "./" + path.Base(r.URL.Path) + "/", RawQuery: r.URL.RawQuery}).String()
++				w.Header().Set("Location", target)
++				w.WriteHeader(http.StatusMovedPermanently)
++				return
++			}
++
++			files, err := fs.ReadDir(dir.FS(), name)
++			if err != nil {
++				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++				return
++			}
++
++			data := struct {
++				Parent  bool
++				Entries []directoryIndexEntry
++			}{Parent: name != "."}
++			for _, f := range files {
++				n := f.Name()
++				if strings.HasPrefix(n, ".") || f.Type()&fs.ModeSymlink != 0 {
++					continue
++				}
++				if f.IsDir() {
++					n += "/"
++				}
++				href := (&url.URL{Path: "./" + n}).String()
++				data.Entries = append(data.Entries, directoryIndexEntry{Name: n, Href: href})
++			}
++
++			var buf bytes.Buffer
++			if err := directoryIndexTmpl.Execute(&buf, data); err != nil {
++				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++				return
++			}
++			w.Header().Set("Content-Type", "text/html; charset=utf-8")
++			w.Write(buf.Bytes())
++		})
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..235a474
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,63 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root := t.TempDir()
++	if err := os.MkdirAll(filepath.Join(root, "a b", ".git"), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	for _, name := range []string{"a b/<x>#?.txt", ".env"} {
++		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := os.Symlink(t.TempDir(), filepath.Join(root, "out")); err != nil {
++		t.Fatal(err)
++	}
++
++	r := chi.NewRouter()
++	files := http.StripPrefix("/files/", http.FileServer(http.Dir(root)))
++	r.With(DirectoryIndex(root)).Get("/files/*", files.ServeHTTP)
++
++	get := func(target string) *httptest.ResponseRecorder {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
++		return w
++	}
++
++	tests := []struct {
++		target string
++		status int
++		want   string
++	}{
++		{"/files/", 200, `href="./a%20b/"`},
++		{"/files/a%20b/", 200, `href="./%3Cx%3E%23%3F.txt">&lt;x&gt;#?.txt<`},
++		{"/files/a%20b/%3Cx%3E%23%3F.txt", 200, "data"},
++		{"/files/a%20b", 301, ""},
++		{"/files/a%20b/.git/", 404, ""},
++		{"/files/missing/", 404, ""},
++	}
++	for _, tt := range tests {
++		w := get(tt.target)
++		if w.Code != tt.status || !strings.Contains(w.Body.String(), tt.want) {
++			t.Errorf("%s: got %d %q", tt.target, w.Code, w.Body.String())
++		}
++	}
++
++	if body := get("/files/").Body.String(); strings.Contains(body, ".env") || strings.Contains(body, "out") {
++		t.Errorf("listing shows hidden entries: %q", body)
++	}
++	if loc := get("/files/a%20b").Header().Get("Location"); loc != "./a%20b/" {
++		t.Errorf("Location = %q", loc)
++	}
++}

@@ -31,7 +31,7 @@ func TestPossibleVerdicts(t *testing.T) {
 		"nothing changed, but in few": {pairsOf(0, 3), false, tooFew},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if got := possibleVerdicts(stats.Summarise(test.pairs), test.higher); !slices.Equal(got, []string{test.want}) {
+			if got := possibleVerdicts(stats.Summarise(test.pairs, 0), test.higher); !slices.Equal(got, []string{test.want}) {
 				t.Errorf("got %q, want %q", got, test.want)
 			}
 		})
@@ -43,7 +43,7 @@ func TestOneFamilyIsTooFew(t *testing.T) {
 	for i := range pairs {
 		pairs[i].Family = "search"
 	}
-	if got := possibleVerdicts(stats.Summarise(pairs), false); !slices.Equal(got, []string{tooFew}) {
+	if got := possibleVerdicts(stats.Summarise(pairs, 0), false); !slices.Equal(got, []string{tooFew}) {
 		t.Errorf("got %q", got)
 	}
 }
@@ -51,10 +51,10 @@ func TestOneFamilyIsTooFew(t *testing.T) {
 func TestWithoutOneFamily(t *testing.T) {
 	pairs := pairsOf(-0.3, 8)
 	pairs[0].Family, pairs[1].Family = "search", "search"
-	if got := withoutOneFamily(pairs, improves, false); got != (survival{7, 7}) {
+	if got := withoutOneFamily(stats.Summarise(pairs, 0), improves, false); got != (survival{7, 7}) {
 		t.Errorf("seven families stay proven: got %+v", got)
 	}
-	if got := withoutOneFamily(pairsOf(-0.3, 6), improves, false); got != (survival{0, 0}) {
+	if got := withoutOneFamily(stats.Summarise(pairsOf(-0.3, 6), 0), improves, false); got != (survival{0, 0}) {
 		t.Errorf("six values never survive a removal: got %+v", got)
 	}
 }
@@ -102,7 +102,10 @@ func TestQualityWords(t *testing.T) {
 }
 
 func TestQualityWordOrder(t *testing.T) {
-	for want, ends := range map[string][2]float64{better: {1, 5}, worse: {-6, -1}, held: {-9.9, 0}, notProven: {-10, 3}} {
+	for ends, want := range map[[2]float64]string{
+		{1, 5}: better, {-6, -1}: worse, {-9.9, 0}: held, {-10, 3}: notProven,
+		{0.04, 5}: held, {-6, -0.04}: held, {-9.96, 3}: notProven,
+	} {
 		if got := qualityWord(ends[0], ends[1]); got != want {
 			t.Errorf("%v: got %q, want %q", ends, got, want)
 		}
@@ -160,16 +163,18 @@ func TestWhatWasLostTo(t *testing.T) {
 	}
 }
 
-func TestAnEndThatRoundsToZeroIsNearTheEdge(t *testing.T) {
+func TestARangeThatIsShownToEndAtZeroProvesNothing(t *testing.T) {
 	var pairs []stats.Pair
 	for _, change := range []float64{4.5, -13.31, 1.41, 1.92, 2.29, 3.22, 9.1, 10.14, 18.69, 24.78, 36.04} {
 		pairs = append(pairs, stats.Pair{Reference: 100, Candidate: 100 + change})
 	}
-	for _, word := range []string{worsens, notProven, improves} {
-		a := &auditor{report: newReport("edge")}
-		block := node{seen: map[string]bool{}, value: map[string]any{"ci95_pct": []any{0.0, 19.9}, "verdict": word}}
-		if got := a.compareBlock(block, pairs, false).verdict; (got == word) != (word != improves) {
-			t.Errorf("published %q: got %q", word, got)
+	for low, want := range map[float64]string{0: notProven, 0.1: worsens} {
+		for _, word := range []string{worsens, notProven, improves} {
+			a := &auditor{report: newReport("edge")}
+			block := node{seen: map[string]bool{}, value: map[string]any{"ci95_pct": []any{low, 19.9}, "verdict": word}}
+			if got := a.compareBlock(block, pairs, false).verdict; got != want {
+				t.Errorf("published from %.1f%% and %q: got %q, want %q", low, word, got, want)
+			}
 		}
 	}
 }

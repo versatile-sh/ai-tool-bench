@@ -4,14 +4,14 @@
 
 **Question.** Does rtk keep what its project promises about every command: the exit code, the length, a note at every cut, the way back to the full output, and complete errors, diffs and stack traces?
 
-**This test claims no saving.** It asks whether promises are kept. 70 of its 131 commands are already counted in two other tests, rtk-commands and rtk-test-output, and a command that fails has little to save. So its change in size is shown and not counted again.
+**This test claims no saving.** It asks whether promises are kept. 70 of its 133 commands are already counted in two other tests, rtk-commands and rtk-test-output, and a command that fails has little to save. So its change in size is shown and not counted again.
 
 ## How this test is built
 
 |  |  |
 |---|---|
 | **Test** | Command output |
-| **Jobs** | 131 commands, in the Flask repository unless they print a test report. Four rules chose them, from what 8,880 public agent sessions ran (set multilingual_2026_07 of https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard-trajectories). 1. The 31 commands of the test rtk-commands. 2. Every pair of such a command and the program that reads its output that at least 1 in 100 sessions shows, once each: 40 pipes, from grep into head (7,649 sessions) to grep into cat (90); in 8 of them the reader is grep; one of the 40, git log into head, was taken out again, as the limits say. 3. Every way in which such a command, run alone, ends without its normal result and that at least 5 sessions show, once each: 22 endings, from a grep that finds nothing (2,181 sessions) to a git diff of a file that does not exist (6). 4. All 39 failing pytest reports of the test rtk-test-output. Left out of rule 3, with fewer than 5 sessions each: errors of wc, awk, tail and git status, and git show of an unknown commit. ls -la of a folder that exists is left out, because the owners and dates it prints depend on the computer |
+| **Jobs** | 133 commands, in the Flask repository unless they print a test report. Four rules chose them, from what agents ran in 8,880 public sessions of coding agents (which ones: https://github.com/versatile-sh/ai-tool-bench/blob/main/docs/SOURCES.md). 1. The 31 commands of the test rtk-commands. 2. Every pair of such a command and the program that reads its output that at least 1 in 100 sessions shows, once each: 40 pipes, from grep into head (7,649 sessions) to grep into cat (90); in 8 of them the reader is grep; one of the 40, git log into head, was taken out again, as the limits say. 3. Every way in which such a command, run alone, ends without its normal result and that at least 5 sessions show, once each: 24 endings, from a grep that finds nothing (2,181 sessions) to a git diff of a file that does not exist (6). 4. All 39 failing pytest reports of the test rtk-test-output. Left out of rule 3, with fewer than 5 sessions each: errors of wc, awk, tail and git status, and git show of an unknown commit. The first list had forgotten two endings that rule 3 asks for: a grep that finds something and still ends with 2 (27 sessions), and a grep whose pattern is broken (18). They were added on 24 December 2026, after the first result was known, each in the form that most of these sessions show: a path that is missing, and an unmatched bracket. The limits say what the result was without them. Not measured is the ending that find option-order stands for: find warns about the order of its options only at a terminal, and a container has none, so there the command shows nothing unusual. ls -la of a folder that exists is left out, because the owners and dates it prints depend on the computer |
 | **Runs** | 2 per command and side, on two copies of the same files created in opposite orders; one different byte stops the test. A command that a note names runs in the same way, right after the command that printed the note |
 | **Agent** | none: the commands run directly, so no model can blur the result |
 | **Model** | none |
@@ -20,15 +20,15 @@
 | **What keeps the sides apart** | one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it |
 | **Who measured** | this benchmark; you can run it yourself |
 | **Measured without an interest in the result** | yes: measured by this benchmark |
-| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#three-kinds-of-evidence) |
-| **Limits** | Only commands that rtk changes are asked: when it leaves a command as it was, it had no part in the output, and that does not count in its favour. Something is missing when the program that judges finds it in the original and not in the output, so a cut of something that it does not look for is not seen. In a pipe into another program, such as head, that program decides what is printed, so four promises are not asked there. rtk has filters for more than 100 commands. Here are those that agents run most in a Python repository, and pytest; cargo, npm, docker and linters are not here. The 39 test reports come from the test suite of rtk itself. The 31 single commands and the 39 reports had been measured before this list was written, in rtk-commands and rtk-test-output, so for them it was partly known what goes missing and that the exit codes stay. The other 62 commands were fixed before any of them was given to rtk. One of them, `git log --all --oneline &#124; head -20`, was taken out before any promise was judged on it, because this bench keeps only outputs that are the same every time: `head` closes the pipe while rtk still runs, and in about 2 of 100 runs rtk ended before it printed its note about the cut. The four endings with exit code 0 were counted after a research report had named one of them, the match in a binary file, as a problem of rtk; the limit of 5 sessions was fixed before that. Each way to fail is asked once, in one form, so another form can break a promise that was kept here. Users of rtk reported two (https://github.com/rtk-ai/rtk/issues/3432), and both happen in this container with rtk 1.4.0: `find missing -type f`, where no folder of this name exists, prints nothing and ends with 0 instead of an error and 1; and a grep whose only match is in a binary file prints nothing and ends with 1, which means not found, instead of 0. They are not counted, because the rule did not choose them. Every promise that the first run found broken was then read by hand. No command changed, but the judge was corrected in three places, each in favour of rtk: an error message is complete when its path and its reason are there, in whatever words; the lines that uv itself prints are not expected in the output that rtk stored; and the sentence about the assertion is asked about the assertion alone, while the lines that explain it belong to the sentence about complete stack traces. The promise of under 25 ms per command needs a quiet computer and is not in this test. Version tested: rtk 1.4.0, the newest release on 23 December 2026. |
+| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
+| **Limits** | Only commands that rtk changes are asked: when it leaves a command as it was, it had no part in the output, and that does not count in its favour. Something is missing when the program that judges finds it in the original and not in the output, so a cut of something that it does not look for is not seen. In a pipe into another program, such as head, that program decides what is printed, so four promises are not asked there. rtk has filters for more than 100 commands. Here are those that agents run most in a Python repository, and pytest; cargo, npm, docker and linters are not here. The 39 test reports come from the test suite of rtk itself. The 31 single commands and the 39 reports had been measured before this list was written, in rtk-commands and rtk-test-output, so for them it was partly known what goes missing and that the exit codes stay. The other 62 commands were fixed before any of them was given to rtk. One of them, `git log --all --oneline &#124; head -20`, was taken out before any promise was judged on it, because this bench keeps only outputs that are the same every time: `head` closes the pipe while rtk still runs, and in about 2 of 100 runs rtk ended before it printed its note about the cut. The four endings with exit code 0 were counted after a research report had named one of them, the match in a binary file, as a problem of rtk; the limit of 5 sessions was fixed before that. Two commands were added on 24 December 2026, after the first result was known, because the list had forgotten them: grep-some-missing and grep-bad-pattern. Without them the seven promises stood at 104 of 104, 84 of 92, 20 of 22, 18 of 22, 31 of 38, 38 of 39 and 42 of 51, in the order of the table. rtk kept every promise for them but one: it names grep with its full path in the error message, and that is 3 tokens longer. Each way to fail is asked once, in one form, so another form can break a promise that was kept here. Users of rtk reported two (https://github.com/rtk-ai/rtk/issues/3432), and both happen in this container with rtk 1.4.0: `find missing -type f`, where no folder of this name exists, prints nothing and ends with 0 instead of an error and 1; and a grep whose only match is in a binary file prints nothing and ends with 1, which means not found, instead of 0. They are not counted, because the rule did not choose them. Every promise that the first run found broken was then read by hand. No command changed, but the judge was corrected in three places, each in favour of rtk: an error message is complete when its path and its reason are there, in whatever words; the lines that uv itself prints are not expected in the output that rtk stored; and the sentence about the assertion is asked about the assertion alone, while the lines that explain it belong to the sentence about complete stack traces. The promise of under 25 ms per command needs a quiet computer and is not in this test. Version tested: rtk 1.4.0, the newest release on 23 December 2026. |
 
 ## Scoreboard
 
 | Side | Quality | tokens | tokens, typical change | tokens_cl100k | tokens_cl100k, typical change | bytes | bytes, typical change |
 |---|---|---|---|---|---|---|---|
-| raw (the reference) | information still visible: 5,520 of 5,520 (100.0%) | 80,435 | the reference | 79,916 | the reference | 310,928 | the reference |
-| rtk | information still visible: 4,681 of 5,520 (84.8%); promises kept: 1 of 7 | 63,178 | -32.4% (-61.4% to -17.6%) | 62,805 | -32.3% (-61.3% to -17.5%) | 240,308 | -41.5% (-64.4% to -26.1%) |
+| raw (the reference) | information still visible: 5,528 of 5,528 (100.0%) | 80,509 | the reference | 79,990 | the reference | 311,167 | the reference |
+| rtk | information still visible: 4,689 of 5,528 (84.8%); promises kept: 1 of 7 | 63,255 | -32.3% (-61.4% to -17.5%) | 62,882 | -32.2% (-61.2% to -17.3%) | 240,556 | -41.4% (-64.3% to -26.0%) |
 
 Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, raw. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
@@ -36,13 +36,13 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 | Promise | Side | In the words of the project | Kept | Broken by |
 |---|---|---|---|---|
-| the exit code stays | rtk | “the command's exit code is passed through unchanged” ([source](https://github.com/rtk-ai/rtk/blob/a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa/README.md#L150)) | **104 of 104** |  |
-| never longer | rtk | “RTK never prints more than the command did.” ([source](https://github.com/rtk-ai/rtk/blob/a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa/README.md#L151)) | **84 of 92** | `ls-dir`, `diff-related-files`, `cat-missing`, `ls-missing`, `grep-missing`, `grep-folder`, `find-option-order`, `cat-folder` |
+| the exit code stays | rtk | “the command's exit code is passed through unchanged” ([source](https://github.com/rtk-ai/rtk/blob/a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa/README.md#L150)) | **106 of 106** |  |
+| never longer | rtk | “RTK never prints more than the command did.” ([source](https://github.com/rtk-ai/rtk/blob/a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa/README.md#L151)) | **85 of 94** | `ls-dir`, `diff-related-files`, `cat-missing`, `ls-missing`, `grep-missing`, `grep-folder`, `grep-bad-pattern`, `find-option-order`, `cat-folder` |
 | every cut is announced | rtk | “Output that is cut says where the full version is” ([source](https://github.com/rtk-ai/rtk/blob/a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa/README.md#L152)) | **20 of 22** | `grep-binary`, `rst_heading_diff` |
 | the missing part comes back | rtk | “LLM agents run `rtk recall &lt;hash&gt;` to get back exactly what was elided instead of re-running the command” ([source](https://github.com/rtk-ai/rtk/blob/a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa/docs/contributing/TECHNICAL.md?plain=1#L304)) | **18 of 22** | `grep-def`, `grep-import`, `grep-session`, `grep-to-cat` |
 | the full output is the original | rtk | “Raw unfiltered output is stored in a content-addressed sqlite database (`~/.local/share/rtk/recall.db`, gzip, byte-faithful)” ([source](https://github.com/rtk-ai/rtk/blob/a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa/docs/contributing/TECHNICAL.md?plain=1#L302)) | **31 of 38** | `grep-def`, `grep-import`, `grep-session`, `grep-one-file`, `ls-recursive`, `find-python`, `find-option-order` |
 | a failing test keeps its name and assertion | rtk | “Failures only, with their assertion” ([source](https://github.com/rtk-ai/rtk/blob/a73d9bb7546d175c1fcf2cf3bc9a0dd3e1bd6caa/README.md#L139)) | **38 of 39** | `tb_line_setup_error` |
-| error messages, diffs and stack traces are complete | rtk | “Test failures, error messages, diffs, and stack traces are preserved in full.” ([source](https://www.rtk-ai.app/)) | **42 of 51** | `deep_assertion`, `rst_heading_diff`, `tb_line_setup_error`, `tb_line_two_locations`, `tb_long_indented_e_source`, `tb_long_locals_frame_repr`, `tb_long_locals`, `tb_native_captured_log`, `tb_native` |
+| error messages, diffs and stack traces are complete | rtk | “Test failures, error messages, diffs, and stack traces are preserved in full.” ([source](https://www.rtk-ai.app/)) | **43 of 52** | `deep_assertion`, `rst_heading_diff`, `tb_line_setup_error`, `tb_line_two_locations`, `tb_long_indented_e_source`, `tb_long_locals_frame_repr`, `tb_long_locals`, `tb_native_captured_log`, `tb_native` |
 
 Nothing was sampled here: every command was counted, so one that breaks a promise is enough. A command that the tool left as it was does not count.
 
@@ -566,6 +566,26 @@ rtk, [842 characters](evidence/rtk-promises/grep-binary.rtk.txt):
 
 </details>
 
+**`grep-bad-pattern`** <code>cd /inputs/flask &amp;&amp; grep -n "def url_for\(" src/flask/helpers.py</code>
+
+- never longer: the output has 33 bytes, and the original has 24
+
+<details><summary>The outputs</summary>
+
+raw, [24 characters](evidence/rtk-promises/grep-bad-pattern.raw.txt):
+
+```text
+grep: Unmatched ( or \(
+```
+
+rtk, [33 characters](evidence/rtk-promises/grep-bad-pattern.rtk.txt):
+
+```text
+/usr/bin/grep: Unmatched ( or \(
+```
+
+</details>
+
 **`find-option-order`** <code>cd /inputs/flask &amp;&amp; find . -name "pyproject.toml" -maxdepth 1</code>
 
 - never longer: the output has 73 bytes, and the original has 17
@@ -994,9 +1014,9 @@ Failures:
 
 - **Quality** is how often the job was still done right, or how much of the original information is still there. A saving is good only when quality held.
 - **Held** means that a loss of quality of 10 points or more is excluded, or that nothing is missing where everything was counted. **Not proven** means that the runs are too few to exclude that loss, even when none of them failed.
-- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
+- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. When some examples stayed the same, the verdict speaks only about the others and says how many did not change. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
 - **Typical change** is the geometric mean of the changes, in which every item weighs the same and halving and doubling cancel out: -20% means that a typical item became one fifth smaller.
-- **95% interval** is the range in which the typical change stays in 95 of 100 new random draws of the same items: a wide range means an unsure answer.
+- **95% interval** is the range that the data leave open for the typical change. If the whole test were repeated many times with other examples of the same kind, about 95 of 100 such ranges should hold the true change. Where a few examples change far more than the others, it is fewer. A wide range means an unsure answer.
 - **Too few to tell** means fewer than 6 independent items: even if all of them got better, luck alone does that too often. Items that resemble each other, such as three searches in the same project, count as one.
 - **Solid** means that the answer about the saving stayed the same when any single item was removed, when the random draws changed, when a second test was used, when a second token counter was used and when all questions of the test were asked at once, and that the items with a quality check give the same answer as the others. A solid "not proven" only means that these data never give a clear answer.
 - **Fragile** means that at least one of these attempts changed the answer, so do not rely on it alone.
@@ -1011,23 +1031,23 @@ Failures:
 
 **Quality first**
 
-- information still visible: 4,681 of 5,520 (84.8%), against 5,520 of 5,520 (100.0%); difference -15.2 points, everything counted: worse
-- promise, the exit code stays: kept by 104 of 104 (100.0%) commands
-- promise, never longer: kept by 84 of 92 (91.3%) commands
+- information still visible: 4,689 of 5,528 (84.8%), against 5,528 of 5,528 (100.0%); difference -15.2 points, everything counted: worse
+- promise, the exit code stays: kept by 106 of 106 (100.0%) commands
+- promise, never longer: kept by 85 of 94 (90.4%) commands
 - promise, every cut is announced: kept by 20 of 22 (90.9%) commands
 - promise, the missing part comes back: kept by 18 of 22 (81.8%) commands
 - promise, the full output is the original: kept by 31 of 38 (81.6%) commands
 - promise, a failing test keeps its name and assertion: kept by 38 of 39 (97.4%) commands
-- promise, error messages, diffs and stack traces are complete: kept by 42 of 51 (82.4%) commands
+- promise, error messages, diffs and stack traces are complete: kept by 43 of 52 (82.7%) commands
 
 **Evidence for the thesis**
 
 - quality, the exit code stays: held
-- tokens: typically -32.4%; 95% interval: -61.4% to -17.6%
+- tokens: typically -32.3%; 95% interval: -61.4% to -17.5%
 - better in 17 items, worse in 3, equal in 2; a fair coin would split 20 items at least this unevenly with probability 0.0026
-- same exit code as the original in 131 of 131
-- tokens_cl100k: -32.3% (-61.3% to -17.5%), shorter output
-- bytes: -41.5% (-64.4% to -26.1%), shorter output
+- same exit code as the original in 133 of 133
+- tokens_cl100k: -32.2% (-61.2% to -17.3%), shorter output
+- bytes: -41.4% (-64.3% to -26.0%), shorter output
 
 **Evidence against it, or that weakens it**
 
@@ -1048,22 +1068,22 @@ Failures:
 - count tokens with a second counter: improves
 - ask all 1 questions of this test at once: the coin test becomes 0.0026
 
-**What would change the answer on tokens:** an interval that reaches 0% (it now ends at -17.6%).
+**What would change the answer on tokens:** an interval that reaches 0% (it now ends at -17.5%).
 
-**What this test could have seen on tokens:** a real change of -43.0% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -43.0% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks one question.
 
 ## Quality in numbers
 
 | Comparison | What was checked | Right before | Right after | Difference | Better / worse / equal | Coin test | Verdict |
 |---|---|---|---|---|---|---|---|
-| rtk vs raw | information still visible | 5,520 of 5,520 (100.0%) | 4,681 of 5,520 (84.8%) | -15.2 points, everything counted | 0 / 839 / 4,681 | everything counted | **worse** |
-| rtk vs raw | the exit code stays | 104 of 104 (100.0%) | 104 of 104 (100.0%) | 0.0 points, everything counted | 0 / 0 / 104 | everything counted | **held** |
-| rtk vs raw | never longer | 92 of 92 (100.0%) | 84 of 92 (91.3%) | -8.7 points, everything counted | 0 / 8 / 84 | everything counted | **worse** |
+| rtk vs raw | information still visible | 5,528 of 5,528 (100.0%) | 4,689 of 5,528 (84.8%) | -15.2 points, everything counted | 0 / 839 / 4,689 | everything counted | **worse** |
+| rtk vs raw | the exit code stays | 106 of 106 (100.0%) | 106 of 106 (100.0%) | 0.0 points, everything counted | 0 / 0 / 106 | everything counted | **held** |
+| rtk vs raw | never longer | 94 of 94 (100.0%) | 85 of 94 (90.4%) | -9.6 points, everything counted | 0 / 9 / 85 | everything counted | **worse** |
 | rtk vs raw | every cut is announced | 22 of 22 (100.0%) | 20 of 22 (90.9%) | -9.1 points, everything counted | 0 / 2 / 20 | everything counted | **worse** |
 | rtk vs raw | the missing part comes back | 22 of 22 (100.0%) | 18 of 22 (81.8%) | -18.2 points, everything counted | 0 / 4 / 18 | everything counted | **worse** |
 | rtk vs raw | the full output is the original | 38 of 38 (100.0%) | 31 of 38 (81.6%) | -18.4 points, everything counted | 0 / 7 / 31 | everything counted | **worse** |
 | rtk vs raw | a failing test keeps its name and assertion | 39 of 39 (100.0%) | 38 of 39 (97.4%) | -2.6 points, everything counted | 0 / 1 / 38 | everything counted | **worse** |
-| rtk vs raw | error messages, diffs and stack traces are complete | 51 of 51 (100.0%) | 42 of 51 (82.4%) | -17.6 points, everything counted | 0 / 9 / 42 | everything counted | **worse** |
+| rtk vs raw | error messages, diffs and stack traces are complete | 52 of 52 (100.0%) | 43 of 52 (82.7%) | -17.3 points, everything counted | 0 / 9 / 43 | everything counted | **worse** |
 
 Before is the side named second in the comparison, after is the side named first. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck.
 
@@ -1071,9 +1091,9 @@ Before is the side named second in the comparison, after is the side named first
 
 | Comparison | Measure | Total before | Total after | Total change | Median change | Typical change | 95% interval | Items better / worse / equal | Coin test | Items left out | This number alone |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| rtk vs raw | tokens | 80,435 | 63,178 | -21.5% | -19.2% | -32.4% | -61.4% to -17.6% | 17 / 3 / 2 | 0.0026 | 7 | shorter output |
-| rtk vs raw | tokens_cl100k | 79,916 | 62,805 | -21.4% | -18.9% | -32.3% | -61.3% to -17.5% | 17 / 3 / 2 | 0.0026 | 7 | shorter output |
-| rtk vs raw | bytes | 310,928 | 240,308 | -22.7% | -22.8% | -41.5% | -64.4% to -26.1% | 18 / 2 / 2 | 0.0004 | 7 | shorter output |
+| rtk vs raw | tokens | 80,509 | 63,255 | -21.4% | -19.2% | -32.3% | -61.4% to -17.5% | 17 / 3 / 2 | 0.0026 | 7 | shorter output |
+| rtk vs raw | tokens_cl100k | 79,990 | 62,882 | -21.4% | -18.9% | -32.2% | -61.2% to -17.3% | 17 / 3 / 2 | 0.0026 | 7 | shorter output |
+| rtk vs raw | bytes | 311,167 | 240,556 | -22.7% | -22.8% | -41.4% | -64.3% to -26.0% | 18 / 2 / 2 | 0.0004 | 7 | shorter output |
 
 Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
 
@@ -1090,9 +1110,9 @@ Before is the side named second in the comparison, after is the side named first
 | pipes into grep | tokens | 8 | 7 | 4,888 | 4,888 | 0.0% | 0.0% | 0.0% to 0.0% | no change | 486 of 486 (100.0%) |
 | pipes into grep | tokens_cl100k | 8 | 7 | 4,858 | 4,858 | 0.0% | 0.0% | 0.0% to 0.0% | no change | 486 of 486 (100.0%) |
 | pipes into grep | bytes | 8 | 7 | 18,361 | 18,361 | 0.0% | 0.0% | 0.0% to 0.0% | no change | 486 of 486 (100.0%) |
-| commands without a normal result | tokens | 15 | 6 | 429 | 462 | +7.7% | +20.9% | -1.0% to +267.1% | not proven | 38 of 39 (97.4%) |
-| commands without a normal result | tokens_cl100k | 15 | 6 | 425 | 458 | +7.8% | +20.9% | -1.0% to +267.1% | not proven | 38 of 39 (97.4%) |
-| commands without a normal result | bytes | 15 | 6 | 1,662 | 1,714 | +3.1% | +16.3% | -1.5% to +265.3% | not proven | 38 of 39 (97.4%) |
+| commands without a normal result | tokens | 17 | 6 | 503 | 539 | +7.2% | +21.2% | -0.8% to +253.3% | not proven | 46 of 47 (97.9%) |
+| commands without a normal result | tokens_cl100k | 17 | 6 | 499 | 535 | +7.2% | +21.2% | -0.8% to +253.3% | not proven | 46 of 47 (97.9%) |
+| commands without a normal result | bytes | 17 | 6 | 1,901 | 1,962 | +3.2% | +16.8% | -1.3% to +219.3% | not proven | 46 of 47 (97.9%) |
 | failing tests | tokens | 39 | 10 | 11,062 | 4,630 | -58.1% | -49.3% | -86.1% to -24.9% | shorter output | 197 of 230 (85.7%) |
 | failing tests | tokens_cl100k | 39 | 10 | 11,006 | 4,600 | -58.2% | -49.3% | -85.8% to -24.5% | shorter output | 197 of 230 (85.7%) |
 | failing tests | bytes | 39 | 10 | 46,666 | 14,396 | -69.2% | -64.1% | -90.1% to -48.0% | shorter output | 197 of 230 (85.7%) |
@@ -1185,6 +1205,8 @@ Before is the side named second in the comparison, after is the side named first
 | `grep-missing-hidden` | [0](evidence/rtk-promises/grep-missing-hidden.raw.txt) | [0](evidence/rtk-promises/grep-missing-hidden.rtk.txt) | 0 of 0 | 0 of 0 |
 | `head-missing` | [20](evidence/rtk-promises/head-missing.raw.txt) | [19](evidence/rtk-promises/head-missing.rtk.txt) | 2 of 2 | 2 of 2 |
 | `sed-past-the-end` | [0](evidence/rtk-promises/sed-past-the-end.raw.txt) | [0](evidence/rtk-promises/sed-past-the-end.rtk.txt) | 0 of 0 | 0 of 0 |
+| `grep-some-missing` | [66](evidence/rtk-promises/grep-some-missing.raw.txt) | [66](evidence/rtk-promises/grep-some-missing.rtk.txt) | 7 of 7 | 7 of 7 |
+| `grep-bad-pattern` | [8](evidence/rtk-promises/grep-bad-pattern.raw.txt) | [11](evidence/rtk-promises/grep-bad-pattern.rtk.txt) | 1 of 1 | 1 of 1 |
 | `find-option-order` | [6](evidence/rtk-promises/find-option-order.raw.txt) | [31](evidence/rtk-promises/find-option-order.rtk.txt) | 1 of 1 | 1 of 1 |
 | `find-missing-hidden` | [0](evidence/rtk-promises/find-missing-hidden.raw.txt) | [0](evidence/rtk-promises/find-missing-hidden.rtk.txt) | 0 of 0 | 0 of 0 |
 | `git-show-wrong-option` | [10](evidence/rtk-promises/git-show-wrong-option.raw.txt) | [10](evidence/rtk-promises/git-show-wrong-option.rtk.txt) | 1 of 1 | 1 of 1 |
@@ -1325,6 +1347,8 @@ A number without a link belongs to a text that holds the e-mail address of a per
 | `grep-missing-hidden` | <code>cd /inputs/flask &amp;&amp; grep -n "class Flask" src/flask/application.py 2&gt;/dev/null</code> | <code>cd /inputs/flask &amp;&amp; rtk grep -n "class Flask" src/flask/application.py 2&gt;/dev/null</code> |
 | `head-missing` | <code>cd /inputs/flask &amp;&amp; head -60 src/flask/application.py</code> | <code>cd /inputs/flask &amp;&amp; rtk read src/flask/application.py --head-lines 60</code> |
 | `sed-past-the-end` | <code>cd /inputs/flask &amp;&amp; sed -n '5000,5100p' src/flask/app.py</code> | <code>cd /inputs/flask &amp;&amp; sed -n '5000,5100p' src/flask/app.py</code> |
+| `grep-some-missing` | <code>cd /inputs/flask &amp;&amp; grep -rn "def url_for\&#124;def redirect" src/flask/ flask/ 2&gt;/dev/null</code> | <code>cd /inputs/flask &amp;&amp; rtk grep -rn "def url_for\&#124;def redirect" src/flask/ flask/ 2&gt;/dev/null</code> |
+| `grep-bad-pattern` | <code>cd /inputs/flask &amp;&amp; grep -n "def url_for\(" src/flask/helpers.py</code> | <code>cd /inputs/flask &amp;&amp; rtk grep -n "def url_for\(" src/flask/helpers.py</code> |
 | `find-option-order` | <code>cd /inputs/flask &amp;&amp; find . -name "pyproject.toml" -maxdepth 1</code> | <code>cd /inputs/flask &amp;&amp; rtk find . -name "pyproject.toml" -maxdepth 1</code> |
 | `find-missing-hidden` | <code>cd /inputs/flask &amp;&amp; find src/tests -name "test_json.py" 2&gt;/dev/null</code> | <code>cd /inputs/flask &amp;&amp; rtk find src/tests -name "test_json.py" 2&gt;/dev/null</code> |
 | `git-show-wrong-option` | <code>cd /inputs/flask &amp;&amp; git show 9822a03515 --no-stat</code> | <code>cd /inputs/flask &amp;&amp; rtk git show 9822a03515 --no-stat</code> |

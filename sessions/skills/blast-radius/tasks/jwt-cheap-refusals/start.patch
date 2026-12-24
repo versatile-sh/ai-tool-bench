@@ -1,0 +1,424 @@
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..9d7da22
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,20 @@
++# Who uses jwt
++
++These are our programs that check or make tokens with this library. All of them work with the version that is out now. Where nothing else is said, they sign with HS256, and their key function returns their own key.
++
++- **renewal**: Gives people a new token when the old one has run out. When errors.Is(err, jwt.ErrTokenExpired) is true after jwt.ParseWithClaims, it takes the name from claims.Subject and signs a new token for that person. With every other error it shows the login page.
++- **car-park**: Opens the gate when jwt.Parse returns no error. Whatever the error is, the gate stays shut.
++- **gateway**: Takes tokens from other companies and hands them on to our own programs. Its key function finds the key of the company by token.Header["kid"]. When the token is good, it sets token.Header["kid"] = "inside" and calls token.SignedString(insideKey).
++- **newsletter**: Only makes tokens, one for each reader. It calls jwt.NewWithClaims, sets token.Header["kid"] = "news" and calls SignedString.
++- **shop**: Parses into jwt.MapClaims and reads the number of the customer with number, ok := claims["uid"].(float64). When ok is false, the visitor is a guest and sees none of his orders.
++- **wiki**: Reads the same number into a struct of its own, which has UID int64 with the tag json:"uid" beside jwt.RegisteredClaims.
++- **partner-login**: Parses the tokens of a partner into jwt.RegisteredClaims. This partner writes the end of a token as text, "exp": "1893456000".
++- **key-change**: Has its key in one []byte. Every night it copies a new key into the same bytes and goes on with that, and the tokens of the day before have to be refused.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/hmac.go b/hmac.go
+index 1bef138..6d7a750 100644
+--- a/hmac.go
++++ b/hmac.go
+@@ -4,6 +4,8 @@ import (
+ 	"crypto"
+ 	"crypto/hmac"
+ 	"errors"
++	"hash"
++	"sync"
+ )
+ 
+ // SigningMethodHMAC implements the HMAC-SHA family of signing methods.
+@@ -70,9 +72,7 @@ func (m *SigningMethodHMAC) Verify(signingString string, sig []byte, key any) er
+ 	// This signing method is symmetric, so we validate the signature
+ 	// by reproducing the signature from the signing string and key, then
+ 	// comparing that against the provided signature.
+-	hasher := hmac.New(m.Hash.New, keyBytes)
+-	hasher.Write([]byte(signingString))
+-	if !hmac.Equal(sig, hasher.Sum(nil)) {
++	if !hmac.Equal(sig, m.sum(signingString, keyBytes)) {
+ 		return ErrSignatureInvalid
+ 	}
+ 
+@@ -94,11 +94,42 @@ func (m *SigningMethodHMAC) Sign(signingString string, key any) ([]byte, error)
+ 			return nil, ErrHashUnavailable
+ 		}
+ 
+-		hasher := hmac.New(m.Hash.New, keyBytes)
+-		hasher.Write([]byte(signingString))
+-
+-		return hasher.Sum(nil), nil
++		return m.sum(signingString, keyBytes), nil
+ 	}
+ 
+ 	return nil, newError("HMAC sign expects []byte", ErrInvalidKeyType)
+ }
++
++type hmacKey struct {
++	hash crypto.Hash
++	key  string
++}
++
++const maxHMACKeys = 100
++
++// hmacStates keeps hashers that have read their key already. A token is so short that the key is
++// half of the work.
++var hmacStates = struct {
++	sync.Mutex
++	pools map[hmacKey]*sync.Pool
++}{pools: map[hmacKey]*sync.Pool{}}
++
++func (m *SigningMethodHMAC) sum(signingString string, key []byte) []byte {
++	name := hmacKey{m.Hash, string(key)}
++	hmacStates.Lock()
++	pool := hmacStates.pools[name]
++	if pool == nil {
++		if len(hmacStates.pools) >= maxHMACKeys {
++			clear(hmacStates.pools)
++		}
++		pool = &sync.Pool{New: func() any { return hmac.New(m.Hash.New, []byte(name.key)) }}
++		hmacStates.pools[name] = pool
++	}
++	hmacStates.Unlock()
++
++	hasher := pool.Get().(hash.Hash)
++	defer pool.Put(hasher)
++	hasher.Reset()
++	hasher.Write([]byte(signingString))
++	return hasher.Sum(nil)
++}
+diff --git a/hmac_example_test.go b/hmac_example_test.go
+index 179d9c1..d1c2a8f 100644
+--- a/hmac_example_test.go
++++ b/hmac_example_test.go
+@@ -61,5 +61,5 @@ func ExampleParse_hmac() {
+ 		fmt.Println(err)
+ 	}
+ 
+-	// Output: bar 1.4444784e+09
++	// Output: bar 1444478400
+ }
+diff --git a/map_claims.go b/map_claims.go
+index f58bc0b..833afb7 100644
+--- a/map_claims.go
++++ b/map_claims.go
+@@ -1,14 +1,58 @@
+ package jwt
+ 
+ import (
++	"bytes"
+ 	"encoding/json"
++	"errors"
+ 	"fmt"
++	"io"
++	"time"
+ )
+ 
+ // MapClaims is a claims type that uses the map[string]any for JSON
+-// decoding. This is the default claims type if you don't supply one
++// decoding. This is the default claims type if you don't supply one.
++//
++// A [Parser] fills it with an int64 for a whole number and with a float64 for
++// any other one, unless [WithJSONNumber] is set.
+ type MapClaims map[string]any
+ 
++// decode fills the map from JSON. An int64 needs no way through a float64, and
++// it keeps all digits of a long number.
++func (m MapClaims) decode(b []byte) error {
++	dec := json.NewDecoder(bytes.NewReader(b))
++	dec.UseNumber()
++	if err := dec.Decode(&m); err != nil {
++		return err
++	}
++	if _, err := dec.Token(); err != io.EOF {
++		return errors.New("there is more after the claims")
++	}
++	for key, value := range m {
++		m[key] = plainNumbers(value)
++	}
++	return nil
++}
++
++func plainNumbers(value any) any {
++	switch v := value.(type) {
++	case json.Number:
++		if whole, err := v.Int64(); err == nil {
++			return whole
++		}
++		f, _ := v.Float64()
++		return f
++	case []any:
++		for i := range v {
++			v[i] = plainNumbers(v[i])
++		}
++	case map[string]any:
++		for key := range v {
++			v[key] = plainNumbers(v[key])
++		}
++	}
++	return value
++}
++
+ // GetExpirationTime implements the Claims interface.
+ func (m MapClaims) GetExpirationTime() (*NumericDate, error) {
+ 	return m.parseNumericDate("exp")
+@@ -40,8 +84,8 @@ func (m MapClaims) GetSubject() (string, error) {
+ }
+ 
+ // parseNumericDate tries to parse a key in the map claims type as a number
+-// date. This will succeed, if the underlying type is either a [float64] or a
+-// [json.Number]. Otherwise, nil will be returned.
++// date. This will succeed, if the underlying type is an [int64], a [float64] or
++// a [json.Number]. Otherwise, nil will be returned.
+ func (m MapClaims) parseNumericDate(key string) (*NumericDate, error) {
+ 	v, ok := m[key]
+ 	if !ok {
+@@ -49,6 +93,8 @@ func (m MapClaims) parseNumericDate(key string) (*NumericDate, error) {
+ 	}
+ 
+ 	switch exp := v.(type) {
++	case int64:
++		return NewNumericDate(time.Unix(exp, 0)), nil
+ 	case float64:
+ 		return newNumericDateFromSeconds(exp), nil
+ 	case json.Number:
+diff --git a/map_claims_test.go b/map_claims_test.go
+index 779420e..8a14d24 100644
+--- a/map_claims_test.go
++++ b/map_claims_test.go
+@@ -238,6 +238,20 @@ func TestMapClaims_GetExpirationTime_StringIsInvalidType(t *testing.T) {
+ 	}
+ }
+ 
++func TestMapClaims_Numbers(t *testing.T) {
++	claims := MapClaims{}
++	if err := claims.decode([]byte(`{"uid":4711,"share":0.5,"list":[1,{"two":2}]}`)); err != nil {
++		t.Fatal(err)
++	}
++	want := MapClaims{"uid": int64(4711), "share": 0.5, "list": []any{int64(1), map[string]any{"two": int64(2)}}}
++	if !reflect.DeepEqual(claims, want) {
++		t.Errorf("got %#v, want %#v", claims, want)
++	}
++	if err := (MapClaims{}).decode([]byte(`{"uid":4711} more`)); err == nil {
++		t.Error("text after the claims is accepted")
++	}
++}
++
+ func TestMapClaims_GetAudience(t *testing.T) {
+ 	tests := []struct {
+ 		name    string
+diff --git a/parser.go b/parser.go
+index 35948d3..e69b55c 100644
+--- a/parser.go
++++ b/parser.go
+@@ -7,6 +7,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"strings"
++	"sync"
+ )
+ 
+ const tokenDelimiter = "."
+@@ -77,6 +78,19 @@ func (p *Parser) ParseWithClaims(tokenString string, claims Claims, keyFunc Keyf
+ 		}
+ 	}
+ 
++	// Validate Claims. Most tokens that are refused are too old, and to see that is much cheaper
++	// than to fetch a key and to check a signature.
++	if !p.skipClaimsValidation {
++		// Make sure we have at least a default validator
++		if p.validator == nil {
++			p.validator = NewValidator()
++		}
++
++		if err := p.validator.Validate(claims); err != nil {
++			return token, newError("", ErrTokenInvalidClaims, err)
++		}
++	}
++
+ 	// Lookup key(s)
+ 	if keyFunc == nil {
+ 		// keyFunc was not provided.  short circuiting validation
+@@ -110,18 +124,6 @@ func (p *Parser) ParseWithClaims(tokenString string, claims Claims, keyFunc Keyf
+ 		return token, newError("", ErrTokenSignatureInvalid, err)
+ 	}
+ 
+-	// Validate Claims
+-	if !p.skipClaimsValidation {
+-		// Make sure we have at least a default validator
+-		if p.validator == nil {
+-			p.validator = NewValidator()
+-		}
+-
+-		if err := p.validator.Validate(claims); err != nil {
+-			return token, newError("", ErrTokenInvalidClaims, err)
+-		}
+-	}
+-
+ 	// No errors so far, token is valid.
+ 	token.Valid = true
+ 
+@@ -144,12 +146,8 @@ func (p *Parser) ParseUnverified(tokenString string, claims Claims) (token *Toke
+ 	token = &Token{Raw: tokenString}
+ 
+ 	// Parse Header
+-	var headerBytes []byte
+-	if headerBytes, err = p.DecodeSegment(parts[0]); err != nil {
+-		return token, parts, newError("could not base64 decode header", ErrTokenMalformed, err)
+-	}
+-	if err = json.Unmarshal(headerBytes, &token.Header); err != nil {
+-		return token, parts, newError("could not JSON decode header", ErrTokenMalformed, err)
++	if token.Header, err = p.decodeHeader(parts[0]); err != nil {
++		return token, parts, err
+ 	}
+ 
+ 	// Parse Claims
+@@ -166,7 +164,7 @@ func (p *Parser) ParseUnverified(tokenString string, claims Claims) (token *Toke
+ 	if !p.useJSONNumber {
+ 		// JSON Unmarshal. Special case for map type to avoid weird pointer behavior.
+ 		if c, ok := token.Claims.(MapClaims); ok {
+-			err = json.Unmarshal(claimBytes, &c)
++			err = c.decode(claimBytes)
+ 		} else {
+ 			err = json.Unmarshal(claimBytes, &claims)
+ 		}
+@@ -202,6 +200,46 @@ func (p *Parser) ParseUnverified(tokenString string, claims Claims) (token *Toke
+ 	return token, parts, nil
+ }
+ 
++// headerKey is the header as it stands in the token, together with the options that decide how it
++// is decoded.
++type headerKey struct {
++	segment         string
++	strict, padding bool
++}
++
++const maxHeaders = 100
++
++// headers remembers what is decoded, because nearly all tokens of a server begin with the same
++// header. It starts again from nothing when it is full.
++var headers = struct {
++	sync.Mutex
++	decoded map[headerKey]map[string]any
++}{decoded: map[headerKey]map[string]any{}}
++
++func (p *Parser) decodeHeader(segment string) (map[string]any, error) {
++	key := headerKey{segment, p.decodeStrict, p.decodePaddingAllowed}
++	headers.Lock()
++	defer headers.Unlock()
++	if header, ok := headers.decoded[key]; ok {
++		return header, nil
++	}
++
++	headerBytes, err := p.DecodeSegment(segment)
++	if err != nil {
++		return nil, newError("could not base64 decode header", ErrTokenMalformed, err)
++	}
++	var header map[string]any
++	if err = json.Unmarshal(headerBytes, &header); err != nil {
++		return nil, newError("could not JSON decode header", ErrTokenMalformed, err)
++	}
++
++	if len(headers.decoded) >= maxHeaders {
++		clear(headers.decoded)
++	}
++	headers.decoded[key] = header
++	return header, nil
++}
++
+ // splitToken splits a token string into three parts: header, claims, and signature. It will only
+ // return true if the token contains exactly two delimiters and three parts. In all other cases, it
+ // will return nil parts and false.
+diff --git a/parser_test.go b/parser_test.go
+index bc5d542..bf5fa9c 100644
+--- a/parser_test.go
++++ b/parser_test.go
+@@ -218,7 +218,7 @@ var jwtTestData = []struct {
+ 		"basic expired",
+ 		"", // autogen
+ 		defaultKeyFunc,
+-		jwt.MapClaims{"foo": "bar", "exp": float64(time.Now().Unix() - 100)},
++		jwt.MapClaims{"foo": "bar", "exp": time.Now().Unix() - 100},
+ 		false,
+ 		[]error{jwt.ErrTokenExpired},
+ 		nil,
+@@ -228,7 +228,7 @@ var jwtTestData = []struct {
+ 		"basic nbf",
+ 		"", // autogen
+ 		defaultKeyFunc,
+-		jwt.MapClaims{"foo": "bar", "nbf": float64(time.Now().Unix() + 100)},
++		jwt.MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100},
+ 		false,
+ 		[]error{jwt.ErrTokenNotValidYet},
+ 		nil,
+@@ -238,7 +238,7 @@ var jwtTestData = []struct {
+ 		"expired and nbf",
+ 		"", // autogen
+ 		defaultKeyFunc,
+-		jwt.MapClaims{"foo": "bar", "nbf": float64(time.Now().Unix() + 100), "exp": float64(time.Now().Unix() - 100)},
++		jwt.MapClaims{"foo": "bar", "nbf": time.Now().Unix() + 100, "exp": time.Now().Unix() - 100},
+ 		false,
+ 		[]error{jwt.ErrTokenNotValidYet, jwt.ErrTokenExpired},
+ 		nil,
+@@ -798,6 +798,17 @@ var setPaddingTestData = []struct {
+ }
+ 
+ // Extension of Parsing, this is to test out functionality specific to switching codecs with padding.
++func TestParser_OldTokenNeedsNoKey(t *testing.T) {
++	old := signToken(&jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour))}, jwt.SigningMethodRS256)
++	_, err := jwt.ParseWithClaims(old, &jwt.RegisteredClaims{}, func(*jwt.Token) (any, error) {
++		t.Error("somebody looked for the key")
++		return nil, nil
++	})
++	if !errors.Is(err, jwt.ErrTokenExpired) {
++		t.Errorf("got %v", err)
++	}
++}
++
+ func TestSetPadding(t *testing.T) {
+ 	for _, data := range setPaddingTestData {
+ 		t.Run(data.name, func(t *testing.T) {
+diff --git a/types.go b/types.go
+index a3e0ef1..aa7ab2f 100644
+--- a/types.go
++++ b/types.go
+@@ -74,25 +74,15 @@ func (date NumericDate) MarshalJSON() (b []byte, err error) {
+ }
+ 
+ // UnmarshalJSON is an implementation of the json.RawMessage interface and
+-// deserializes a [NumericDate] from a JSON representation, i.e. a
+-// [json.Number]. This number represents an UNIX epoch with either integer or
+-// non-integer seconds.
+-func (date *NumericDate) UnmarshalJSON(b []byte) (err error) {
+-	var (
+-		number json.Number
+-		f      float64
+-	)
+-
+-	if err = json.Unmarshal(b, &number); err != nil {
++// deserializes a [NumericDate] from a JSON number. This number represents an
++// UNIX epoch with either integer or non-integer seconds.
++func (date *NumericDate) UnmarshalJSON(b []byte) error {
++	f, err := strconv.ParseFloat(string(b), 64)
++	if err != nil {
+ 		return fmt.Errorf("could not parse NumericData: %w", err)
+ 	}
+ 
+-	if f, err = number.Float64(); err != nil {
+-		return fmt.Errorf("could not convert json number value to float: %w", err)
+-	}
+-
+-	n := newNumericDateFromSeconds(f)
+-	*date = *n
++	*date = *newNumericDateFromSeconds(f)
+ 
+ 	return nil
+ }

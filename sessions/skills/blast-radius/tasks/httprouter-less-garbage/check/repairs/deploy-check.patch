@@ -1,0 +1,98 @@
+diff --git a/router.go b/router.go
+index 386744d..6225a6a 100644
+--- a/router.go
++++ b/router.go
+@@ -80,8 +80,6 @@ import (
+ 	"context"
+ 	"net/http"
+ 	"strings"
+-	"sync"
+-	"sync/atomic"
+ )
+ 
+ // Handle is a function that can be registered to a route to handle HTTP
+@@ -128,11 +126,6 @@ func ParamsFromContext(ctx context.Context) Params {
+ type Router struct {
+ 	trees map[string]*node
+ 
+-	// Routes that are not in a tree yet, and 1 while there are any
+-	routes  []route
+-	waiting int32
+-	planter sync.Mutex
+-
+ 	// Enables automatic redirection if the current route can't be matched but a
+ 	// handler for the path with (without) the trailing slash exists.
+ 	// For example if /foo/ is requested but a route only exists for /foo, the
+@@ -248,47 +241,24 @@ func (r *Router) DELETE(path string, handle Handle) {
+ // This function is intended for bulk loading and to allow the usage of less
+ // frequently used, non-standardized or custom methods (e.g. for internal
+ // communication with a proxy).
+-//
+-// The first request or Lookup puts the route into its tree, so that a program
+-// with many routes starts quickly.
+ func (r *Router) Handle(method, path string, handle Handle) {
+ 	if len(path) < 1 || path[0] != '/' {
+ 		panic("path must begin with '/' in path '" + path + "'")
+ 	}
+ 
+-	r.planter.Lock()
+-	r.routes = append(r.routes, route{method, path, handle})
+-	r.planter.Unlock()
+-	atomic.StoreInt32(&r.waiting, 1)
+-}
+-
+-type route struct {
+-	method, path string
+-	handle       Handle
+-}
+-
+-// plant puts the waiting routes into their trees.
+-func (r *Router) plant() {
+-	if atomic.LoadInt32(&r.waiting) == 0 {
+-		return
+-	}
+-	r.planter.Lock()
+-	defer r.planter.Unlock()
+-
+ 	if r.trees == nil {
+ 		r.trees = make(map[string]*node)
+ 	}
+-	for _, one := range r.routes {
+-		root := r.trees[one.method]
+-		if root == nil {
+-			root = new(node)
+-			r.trees[one.method] = root
+-		}
+-		root.addRoute(one.path, one.handle)
++
++	root := r.trees[method]
++	if root == nil {
++		root = new(node)
++		r.trees[method] = root
++
++		r.globalAllowed = r.allowed("*", "")
+ 	}
+-	r.routes = nil
+-	r.globalAllowed = r.allowed("*", "")
+-	atomic.StoreInt32(&r.waiting, 0)
++
++	root.addRoute(path, handle)
+ }
+ 
+ // Handler is an adapter which allows the usage of an http.Handler as a
+@@ -348,7 +318,6 @@ func (r *Router) recv(w http.ResponseWriter, req *http.Request) {
+ // values. Otherwise the third return value indicates whether a redirection to
+ // the same path with an extra / without the trailing slash should be performed.
+ func (r *Router) Lookup(method, path string) (Handle, Params, bool) {
+-	r.plant()
+ 	if root := r.trees[method]; root != nil {
+ 		return root.getValue(path, nil)
+ 	}
+@@ -450,7 +419,6 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+ 		defer r.recv(w, req)
+ 	}
+ 
+-	r.plant()
+ 	path := r.pathOf(req)
+ 
+ 	if root := r.treeFor(req.Method, path); root != nil {

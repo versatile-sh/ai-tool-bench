@@ -1,0 +1,60 @@
+package envconfig
+
+import (
+	"bytes"
+	"os"
+	"testing"
+)
+
+type checkTarget struct {
+	got string
+	set map[string]string
+}
+
+func (c *checkTarget) Decode(value string) error {
+	c.got = value
+	for key, value := range c.set {
+		os.Setenv(key, value)
+	}
+	return nil
+}
+
+func TestCheck(t *testing.T) {
+	t.Run("storage", func(t *testing.T) {
+		t.Setenv("X_STORAGE", "here")
+		target := new(checkTarget)
+		spec := struct{ Storage interface{} }{target}
+		if err := Process("x", &spec); err != nil || target.got != "here" {
+			t.Fatal(err, target.got)
+		}
+	})
+	t.Run("settings-file", func(t *testing.T) {
+		t.Setenv("X_FILE", "f")
+		t.Setenv("X_NAME", "old")
+		spec := struct {
+			File Decoder
+			Name string
+		}{File: &checkTarget{set: map[string]string{"X_NAME": "new"}}}
+		if err := Process("x", &spec); err != nil || spec.Name != "new" {
+			t.Fatal(err, spec.Name)
+		}
+	})
+	t.Run("help-page", func(t *testing.T) {
+		spec := struct {
+			Name string `unit:"m"`
+		}{}
+		out := new(bytes.Buffer)
+		if err := Usagef("x", &spec, out, "{{range .}}{{.Key}} {{.Tags.Get \"unit\"}}{{end}}"); err != nil || out.String() != "X_NAME m" {
+			t.Fatal(err, out)
+		}
+	})
+	t.Run("cloud-sync", func(t *testing.T) {
+		t.Setenv("SYNC_E_C2_REGION", "here")
+		spec := struct {
+			EC2Region string `split_words:"true" required:"true"`
+		}{}
+		if err := Process("sync", &spec); err != nil {
+			t.Fatal(err)
+		}
+	})
+}

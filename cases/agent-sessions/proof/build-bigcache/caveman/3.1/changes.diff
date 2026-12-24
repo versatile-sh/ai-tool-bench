@@ -1,0 +1,284 @@
+diff --git a/README.md b/README.md
+index 4026f25..5ea8eda 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,22 @@ entry, _ := cache.Get("my-unique-key")
+ fmt.Println(string(entry))
+ ```
+ 
++### Saving and loading
++
++`SaveFile` writes unexpired entries to disk and `LoadFile` restores them, keeping their age, so a restart does not extend
++`LifeWindow`. Call `SaveFile` after writers have stopped and `LoadFile` before serving requests; `LoadFile` replaces the
++cache contents. The file is unencrypted (mode 0600), so protect it if entries are sensitive, such as login sessions.
++
++```go
++if err := cache.LoadFile("sessions.db"); err != nil && !errors.Is(err, os.ErrNotExist) {
++	log.Fatal(err)
++}
++// ... serve requests, then stop writers ...
++if err := cache.SaveFile("sessions.db"); err != nil {
++	log.Print(err)
++}
++```
++
+ ### Custom initialization
+ 
+ When cache load can be predicted in advance then it is better to use custom initialization because additional memory
+diff --git a/persist.go b/persist.go
+new file mode 100644
+index 0000000..6105cbe
+--- /dev/null
++++ b/persist.go
+@@ -0,0 +1,146 @@
++package bigcache
++
++import (
++	"encoding/gob"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"sort"
++)
++
++const snapshotVersion = 1
++
++type snapshot struct {
++	Version int
++	Entries []snapshotEntry
++}
++
++type snapshotEntry struct {
++	Key       string
++	Value     []byte
++	Timestamp uint64 // Unix seconds of the last Set or Append
++}
++
++// SaveFile writes all unexpired entries to path, together with the time each
++// one was last written, so that LoadFile can preserve their age.
++//
++// The file is not encrypted. It is created with mode 0600 and replaces path
++// atomically. Shards are copied one at a time, so writes made while SaveFile
++// runs may or may not be included: stop writers first if the file must reflect
++// every Set and Delete.
++func (c *BigCache) SaveFile(path string) (err error) {
++	s := snapshot{Version: snapshotVersion}
++	now := uint64(c.clock.Epoch())
++	for _, shard := range c.shards {
++		s.Entries = shard.appendSnapshot(s.Entries, now)
++	}
++
++	// CreateTemp creates the file with mode 0600.
++	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if err != nil {
++			_ = f.Close()
++			_ = os.Remove(f.Name())
++		}
++	}()
++
++	if err = gob.NewEncoder(f).Encode(s); err != nil {
++		return err
++	}
++	if err = f.Sync(); err != nil {
++		return err
++	}
++	if err = f.Close(); err != nil {
++		return err
++	}
++	return os.Rename(f.Name(), path)
++}
++
++// LoadFile replaces the contents of the cache with the entries saved by
++// SaveFile. Entries keep their original timestamps, so time spent on disk counts
++// towards LifeWindow, and entries that have expired are skipped.
++//
++// Call it at startup, before the cache serves requests: entries already in the
++// cache are discarded without OnRemove callbacks. If the file cannot be read or
++// decoded, the cache is left unchanged. An error is also returned if an entry
++// does not fit in its shard, in which case the cache is only partly loaded.
++//
++// Only load files from a trusted source.
++func (c *BigCache) LoadFile(path string) error {
++	f, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++
++	var s snapshot
++	if err := gob.NewDecoder(f).Decode(&s); err != nil {
++		return fmt.Errorf("decoding %s: %w", path, err)
++	}
++	if s.Version != snapshotVersion {
++		return errors.New("unsupported snapshot version")
++	}
++
++	// Eviction expects each shard's queue to be ordered oldest first.
++	sort.SliceStable(s.Entries, func(i, j int) bool {
++		return s.Entries[i].Timestamp < s.Entries[j].Timestamp
++	})
++
++	now := uint64(c.clock.Epoch())
++	perShard := make([][]snapshotEntry, len(c.shards))
++	for _, e := range s.Entries {
++		// A timestamp in the future means the clock moved back.
++		if e.Timestamp > now {
++			e.Timestamp = now
++		}
++		i := c.hash.Sum64(e.Key) & c.shardMask
++		perShard[i] = append(perShard[i], e)
++	}
++
++	for i, shard := range c.shards {
++		if err := shard.load(c.config, c.hash, perShard[i], now); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func (s *cacheShard) appendSnapshot(dst []snapshotEntry, now uint64) []snapshotEntry {
++	s.lock.RLock()
++	defer s.lock.RUnlock()
++
++	for _, index := range s.hashmap {
++		w, err := s.entries.Get(int(index))
++		if err != nil || s.isExpired(w, now) {
++			continue
++		}
++		dst = append(dst, snapshotEntry{
++			Key:       readKeyFromEntry(w),
++			Value:     readEntry(w),
++			Timestamp: readTimestampFromEntry(w),
++		})
++	}
++	return dst
++}
++
++func (s *cacheShard) load(config Config, hash Hasher, entries []snapshotEntry, now uint64) error {
++	s.lock.Lock()
++	defer s.lock.Unlock()
++
++	s.resetWithoutLock(config)
++	for _, e := range entries {
++		hashedKey := hash.Sum64(e.Key)
++		w := wrapEntry(e.Timestamp, hashedKey, e.Key, e.Value, &s.entryBuffer)
++		if s.isExpired(w, now) {
++			continue
++		}
++		if err := s.setWrappedEntryWithoutLock(now, w, hashedKey); err != nil {
++			return err
++		}
++	}
++	return nil
++}
+diff --git a/persist_test.go b/persist_test.go
+new file mode 100644
+index 0000000..47c7408
+--- /dev/null
++++ b/persist_test.go
+@@ -0,0 +1,72 @@
++package bigcache
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func TestSaveFileLoadFile(t *testing.T) {
++	t.Parallel()
++
++	clock := &mockedClock{value: 1000}
++	config := Config{Shards: 4, LifeWindow: 100 * time.Second, MaxEntriesInWindow: 10, MaxEntrySize: 64}
++	path := filepath.Join(t.TempDir(), "sessions")
++
++	src, _ := newBigCache(context.Background(), config, clock)
++	noError(t, src.Set("expired", []byte("a")))
++	clock.set(1050)
++	noError(t, src.Set("old", []byte("b")))
++	noError(t, src.Set("deleted", []byte("c")))
++	noError(t, src.Delete("deleted"))
++	clock.set(1090)
++	noError(t, src.Set("new", []byte("d")))
++	clock.set(1110)
++	noError(t, src.SaveFile(path))
++
++	info, err := os.Stat(path)
++	noError(t, err)
++	assertEqual(t, os.FileMode(0600), info.Mode().Perm())
++
++	// a different shard count must not matter
++	config.Shards = 1
++	dst, _ := newBigCache(context.Background(), config, clock)
++	noError(t, dst.Set("stale", []byte("e")))
++	noError(t, dst.LoadFile(path))
++
++	assertEqual(t, 2, dst.Len())
++	value, err := dst.Get("old")
++	noError(t, err)
++	assertEqual(t, []byte("b"), value)
++
++	// age is preserved: "old" was written at 1050, "new" at 1090
++	dst.cleanUp(1150)
++	_, err = dst.Get("old")
++	assertEqual(t, ErrEntryNotFound, err)
++	_, err = dst.Get("new")
++	noError(t, err)
++
++	// entries that expired while on disk are skipped
++	clock.set(1200)
++	noError(t, dst.LoadFile(path))
++	assertEqual(t, 0, dst.Len())
++}
++
++func TestLoadFileBadInputKeepsCache(t *testing.T) {
++	t.Parallel()
++
++	cache, _ := New(context.Background(), Config{Shards: 1, LifeWindow: time.Minute})
++	noError(t, cache.Set("key", []byte("value")))
++
++	path := filepath.Join(t.TempDir(), "sessions")
++	if err := cache.LoadFile(path); !os.IsNotExist(err) {
++		t.Fatalf("want not-exist error, got %v", err)
++	}
++	noError(t, os.WriteFile(path, []byte("garbage"), 0600))
++	if err := cache.LoadFile(path); err == nil {
++		t.Fatal("want decode error")
++	}
++	assertEqual(t, 1, cache.Len())
++}
+diff --git a/shard.go b/shard.go
+index 4313ceb..b0d3c56 100644
+--- a/shard.go
++++ b/shard.go
+@@ -345,16 +345,20 @@ func (s *cacheShard) removeOldestEntry(reason RemoveReason) error {
+ }
+ 
+ func (s *cacheShard) reset(config Config) {
++	s.lock.Lock()
++	s.resetWithoutLock(config)
++	s.lock.Unlock()
++}
++
++func (s *cacheShard) resetWithoutLock(config Config) {
+ 	var hashmapStatsCapacity int
+ 	if config.StatsEnabled {
+ 		hashmapStatsCapacity = config.initialShardSize()
+ 	}
+-	s.lock.Lock()
+ 	s.hashmap = make(map[uint64]uint64, config.initialShardSize())
+ 	s.hashmapStats = make(map[uint64]uint32, hashmapStatsCapacity)
+ 	s.entryBuffer = make([]byte, config.MaxEntrySize+headersSizeInBytes)
+ 	s.entries.Reset()
+-	s.lock.Unlock()
+ }
+ 
+ func (s *cacheShard) resetStats() {

@@ -74,7 +74,7 @@ func TestAnswersAreCountedFromTheTexts(t *testing.T) {
 
 func TestTheSentenceNamesTheMissingAnswers(t *testing.T) {
 	shown := &shownVerdict{state: "saves-quality-lost", says: "shorter output", summary: stats.Summary{}, checks: []check{
-		{"right places", worse, true, &versus{better: 40, worse: 3}},
+		{name: "right places", word: worse, counted: true, answers: &versus{better: 40, worse: 3}},
 	}}
 	want := "shorter output in most examples, but it misses 3 right places that the other side shows and shows 40 others"
 	if got := shown.sentence(); got != want {

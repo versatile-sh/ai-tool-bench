@@ -1,0 +1,59 @@
+diff --git a/doc/ws.md b/doc/ws.md
+index 56f8091..2639403 100644
+--- a/doc/ws.md
++++ b/doc/ws.md
+@@ -103,7 +103,8 @@ This class represents a WebSocket server. It extends the `EventEmitter`.
+   - `noServer` {Boolean} Enable no server mode.
+   - `path` {String} Accept only connections matching this path.
+   - `perMessageDeflate` {Boolean|Object} Enable/disable permessage-deflate.
+-  - `port` {Number} The port where to bind the server.
++  - `port` {Number} The port where to bind the server. The internally created
++    HTTP server answers `GET /health` with a 200 status code.
+   - `server` {http.Server|https.Server} A pre-created Node.js HTTP/S server.
+   - `skipUTF8Validation` {Boolean} Specifies whether or not to skip UTF-8
+     validation for text and close messages. Defaults to `false`. Set to `true`
+diff --git a/lib/websocket-server.js b/lib/websocket-server.js
+index 0112ed8..0e43b6b 100644
+--- a/lib/websocket-server.js
++++ b/lib/websocket-server.js
+@@ -104,6 +104,17 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
+       this._server = http.createServer((req, res) => {
++        if (req.method === 'GET' && req.url.split('?')[0] === '/health') {
++          const body = http.STATUS_CODES[200];
++
++          res.writeHead(200, {
++            'Content-Length': body.length,
++            'Content-Type': 'text/plain'
++          });
++          res.end(body);
++          return;
++        }
++
+         const body = http.STATUS_CODES[426];
+ 
+         res.writeHead(426, {
+diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
+index b29509e..7a60d86 100644
+--- a/test/websocket-server.test.js
++++ b/test/websocket-server.test.js
+@@ -259,6 +259,18 @@ describe('WebSocketServer', () => {
+       });
+     });
+ 
++    it('200s for GET /health requests', (done) => {
++      const wss = new WebSocket.Server({ port: 0 }, () => {
++        http.get(`http://localhost:${wss.address().port}/health`, (res) => {
++          assert.strictEqual(res.statusCode, 200);
++          res.resume();
++          res.on('end', () => {
++            wss.close(done);
++          });
++        });
++      });
++    });
++
+     it('426s for non-Upgrade requests', (done) => {
+       const wss = new WebSocket.Server({ port: 0 }, () => {
+         http.get(`http://localhost:${wss.address().port}`, (res) => {

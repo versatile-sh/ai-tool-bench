@@ -1,0 +1,177 @@
+diff --git a/README.md b/README.md
+index 54e3aa3..77dd7d3 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,20 @@ console.log(
+ - TypeScript type declarations included.
+ - [`NO_COLOR`](https://no-color.org/) friendly.
+ 
++## Templates
++
++`picocolors/markup.js` colors a text with tags, makes links and shortens a text to the width of the terminal.
++It needs Node.js 16.9 or later. In a browser it works too, and the text stays without colors.
++
++```javascript
++const { render, link, truncate, columns } = require("picocolors/markup.js")
++
++const file = "src/index.js"
++const message = render("<#ff8800>{file}</#ff8800> is <bold>missing</bold>", { file })
++
++console.log(truncate(link(message, `file://${process.cwd()}/${file}`), columns()))
++```
++
+ ## Motivation
+ 
+ With `picocolors` we are trying to draw attention to the `node_modules` size
+diff --git a/markup.js b/markup.js
+new file mode 100644
+index 0000000..8c06276
+--- /dev/null
++++ b/markup.js
+@@ -0,0 +1,97 @@
++let { readFileSync } = require("fs")
++let pc = require("./picocolors.js")
++
++let token = /<(\/?)(#\w+|[a-zA-Z]+)>|\{([a-zA-Z]\w*)\}/g
++let escapes = /\x1b\[[0-9;]*m/g
++
++// Colors a template such as "<red>{file}</red> has <#ff8800>{count}</#ff8800> errors".
++// The template is ours, but the values can come from anywhere.
++let render = (template, values = {}, colors = pc) => {
++	let open = [{ name: "", text: "" }]
++	let cursor = 0
++	let match
++
++	token.lastIndex = 0
++	while ((match = token.exec(template))) {
++		let [whole, slash, tag, name] = match
++		open[open.length - 1].text += template.slice(cursor, match.index)
++		cursor = match.index + whole.length
++
++		if (name !== undefined) {
++			open[open.length - 1].text += String(lookup(values, name))
++		} else if (!slash) {
++			if (!isColor(colors, tag)) throw new Error(`Unknown color <${tag}>`)
++			open.push({ name: tag, text: "" })
++		} else {
++			let last = open[open.length - 1]
++			if (last.name !== tag) {
++				throw new Error(`</${tag}> does not close <${last.name}>`)
++			}
++			open.pop()
++			let paint = tag[0] === "#" ? hex(tag, colors) : colors[tag]
++			open[open.length - 1].text += paint(last.text)
++		}
++	}
++
++	if (open.length > 1) throw new Error(`<${open.pop().name}> is not closed`)
++	return open[0].text + template.slice(cursor)
++}
++
++let lookup = (values, name) => {
++	if (!Object.hasOwn(values, name)) throw new Error(`No value for {${name}}`)
++	return values[name]
++}
++
++// createColors is a function too, but it does not color anything.
++let isColor = (colors, name) =>
++	/^#[0-9a-f]{6}$/i.test(name) ||
++	(Object.hasOwn(colors, name) && typeof colors[name] === "function" && name !== "createColors")
++
++let hex = (code, colors) => {
++	if (!colors.isColorSupported) return String
++	let parts = [1, 3, 5].map(at => parseInt(code.slice(at, at + 2), 16))
++	let start = `\x1b[38;2;${parts.join(";")}m`
++	return text => start + text + "\x1b[39m"
++}
++
++// Makes the result of render open an address with a click. Without colors it stays as it is.
++let link = (text, url, colors = pc) =>
++	colors.isColorSupported ? `\x1b]8;;${url}\x07${text}\x1b]8;;\x07` : text
++
++// Removes the colors, for a log file or to measure a text.
++let strip = text => text.replace(escapes, "")
++
++// Shortens the result of render or link to a visible width. The last visible character is then an ellipsis,
++// and what is still on is switched off.
++let truncate = (text, width) => {
++	let letters = Array.from(strip(text))
++	if (letters.length < width) return text
++	if (width < 1) return ""
++
++	let result = ""
++	let cursor = 0
++	for (let match of [...text.matchAll(escapes), { index: text.length, 0: "" }]) {
++		for (let letter of text.slice(cursor, match.index)) {
++			if (Array.from(strip(result)).length === width - 1) return result + "…" + (result.includes("\x1b") ? "\x1b[0m" : "")
++			result += letter
++		}
++		result += match[0]
++		cursor = match.index + match[0].length
++	}
++	return result
++}
++
++// The width of the terminal, or 80 when the output goes to a file or a pipe.
++let columns = (stream = process.stdout) => stream.columns || 80
++
++// Reads templates from a JSON file. A project without the file has no templates.
++let load = path => {
++	try {
++		return JSON.parse(readFileSync(path, "utf8"))
++	} catch (error) {
++		if (error.code === "ENOENT") return {}
++		throw new Error(`Cannot read the templates in ${path}: ${error.message}`)
++	}
++}
++
++module.exports = { render, link, strip, truncate, columns, load }
+diff --git a/package.json b/package.json
+index e0042c3..24157df 100644
+--- a/package.json
++++ b/package.json
+@@ -9,10 +9,11 @@
+   "sideEffects": false,
+   "description": "The tiniest and the fastest library for terminal output formatting with ANSI colors",
+   "scripts": {
+-    "test": "node tests/test.js"
++    "test": "node tests/test.js && node tests/markup.js"
+   },
+   "files": [
+     "picocolors.*",
++    "markup.js",
+     "types.d.ts"
+   ],
+   "keywords": [
+diff --git a/tests/markup.js b/tests/markup.js
+new file mode 100644
+index 0000000..e2f70b2
+--- /dev/null
++++ b/tests/markup.js
+@@ -0,0 +1,26 @@
++let assert = require("assert")
++let pc = require("../picocolors.js")
++let { render, link, strip, truncate, columns, load } = require("../markup.js")
++
++let colors = pc.createColors(true)
++
++assert.equal(render("<red>{file}</red> failed", { file: "a.js" }, colors), colors.red("a.js") + " failed")
++assert.equal(render("<bold>a <green>b</green></bold>", {}, colors), colors.bold("a " + colors.green("b")))
++assert.equal(render("<#ff8800>a</#ff8800>", {}, colors), "\x1b[38;2;255;136;0ma\x1b[39m")
++assert.equal(render("<#ff8800>a</#ff8800>", {}, pc.createColors(false)), "a")
++assert.throws(() => render("<rad>x</rad>", {}, colors), /Unknown color/)
++assert.throws(() => render("<#f80>x</#f80>", {}, colors), /Unknown color/)
++assert.throws(() => render("{missing}", {}, colors), /No value/)
++assert.throws(() => render("{toString}", {}, colors), /No value/)
++assert.throws(() => render("<red>x", {}, colors), /not closed/)
++assert.throws(() => render("<red>x</green>", {}, colors), /does not close/)
++assert.equal(link("a.js", "https://example.com/a.js", colors), "\x1b]8;;https://example.com/a.js\x07a.js\x1b]8;;\x07")
++assert.equal(link("a.js", "https://example.com/a.js", pc.createColors(false)), "a.js")
++assert.equal(strip(colors.red("a")), "a")
++assert.equal(truncate("a long text", 6), "a lon…")
++assert.equal(strip(truncate(colors.red("a long text"), 6)), "a lon…")
++assert.equal(columns({ columns: 120 }), 120)
++assert.deepEqual(load("./no-such-file.json"), {})
++assert.throws(() => load(__filename), /Cannot read/)
++
++console.log("markup ok")

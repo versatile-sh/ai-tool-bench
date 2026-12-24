@@ -158,6 +158,17 @@ func TestStateNeedsQualityForAGoodSaving(t *testing.T) {
 	}
 }
 
+func TestWrongThingsAreCountedPerFamilyAndNoneIsANumber(t *testing.T) {
+	got := Wrong([]WrongPair{
+		{Family: "a", Reference: 9, Candidate: 0}, {Family: "a", Reference: 0, Candidate: 2},
+		{Family: "b", Reference: 1, Candidate: 4},
+		{Reference: 3, Candidate: 1}, {Reference: 3, Candidate: 0}, {Reference: 0, Candidate: 0},
+	})
+	if want := (result.Wrong{Reference: 16, Candidate: 7, Fewer: 3, More: 1, Equal: 1, SignTestP: 0.625}); got != want {
+		t.Errorf("got %+v want %+v", got, want)
+	}
+}
+
 func TestAPromiseIsNoQualityCheck(t *testing.T) {
 	kept := result.Quality{Candidate: result.Pass{Promise: true}, Verdict: result.QualityHeld}
 	check := result.Quality{Verdict: result.QualityNotProven}

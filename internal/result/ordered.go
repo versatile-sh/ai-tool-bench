@@ -91,25 +91,29 @@ func (o *Ordered[T]) UnmarshalJSON(raw []byte) error {
 	return nil
 }
 
-// Group holds the metrics of a part of the items and, when known, its facts, in one flat JSON object.
+// Group holds the metrics of a part of the items and, when known, its facts and right answers, in one flat JSON object.
 type Group struct {
 	Metrics Ordered[Paired]
 	Facts   *Facts
+	Answers Ordered[Quality]
 }
 
-// MarshalJSON writes the metrics first and the two fact counts after them.
+// MarshalJSON writes the metrics first and what is known about quality after them.
 func (g Group) MarshalJSON() ([]byte, error) {
-	flat := make(Ordered[any], 0, len(g.Metrics)+2)
+	flat := make(Ordered[any], 0, len(g.Metrics)+3)
 	for _, e := range g.Metrics {
 		flat = append(flat, Entry[any]{e.Key, e.Value})
 	}
 	if g.Facts != nil {
 		flat = append(flat, Entry[any]{"facts_kept", g.Facts.Kept}, Entry[any]{"facts_wanted", g.Facts.Wanted})
 	}
+	if g.Answers != nil {
+		flat = append(flat, Entry[any]{"answers", g.Answers})
+	}
 	return flat.MarshalJSON()
 }
 
-// UnmarshalJSON separates the metrics from the two fact counts.
+// UnmarshalJSON separates the metrics from what is known about quality.
 func (g *Group) UnmarshalJSON(raw []byte) error {
 	var flat Ordered[json.RawMessage]
 	if err := json.Unmarshal(raw, &flat); err != nil {
@@ -128,6 +132,8 @@ func (g *Group) UnmarshalJSON(raw []byte) error {
 				target = &g.Facts.Wanted
 			}
 			err = json.Unmarshal(e.Value, target)
+		case "answers":
+			err = json.Unmarshal(e.Value, &g.Answers)
 		default:
 			var p Paired
 			err = json.Unmarshal(e.Value, &p)

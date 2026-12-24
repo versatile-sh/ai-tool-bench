@@ -1,0 +1,69 @@
+diff --git a/parser.go b/parser.go
+index 5a912a6..24f6bac 100644
+--- a/parser.go
++++ b/parser.go
+@@ -232,6 +232,12 @@ func splitToken(token string) ([]string, bool) {
+ // take into account whether the [Parser] is configured with additional options,
+ // such as [WithStrictDecoding] or [WithPaddingAllowed].
+ func (p *Parser) DecodeSegment(seg string) ([]byte, error) {
++	// encoding/base64 silently skips line breaks, even in strict mode, but they
++	// are not allowed in a token (RFC 7515, section 2).
++	if i := strings.IndexAny(seg, "\r\n"); i >= 0 {
++		return nil, base64.CorruptInputError(i)
++	}
++
+ 	encoding := base64.RawURLEncoding
+ 
+ 	if p.decodePaddingAllowed {
+diff --git a/parser_linebreak_test.go b/parser_linebreak_test.go
+new file mode 100644
+index 0000000..6999956
+--- /dev/null
++++ b/parser_linebreak_test.go
+@@ -0,0 +1,46 @@
++package jwt_test
++
++import (
++	"errors"
++	"strings"
++	"testing"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestParser_Parse_LineBreaks(t *testing.T) {
++	key := []byte("secret")
++	raw, err := jwt.New(jwt.SigningMethodHS256).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	first := strings.Index(raw, ".")
++
++	positions := map[string]int{
++		"start":     0,
++		"header":    2,
++		"claims":    first + 2,
++		"signature": len(raw) - 5,
++		"end":       len(raw),
++	}
++	options := map[string][]jwt.ParserOption{
++		"default": nil,
++		"strict":  {jwt.WithStrictDecoding()},
++		"padding": {jwt.WithPaddingAllowed()},
++	}
++
++	for posName, pos := range positions {
++		for _, br := range []string{"\n", "\r", "\r\n"} {
++			for optName, opts := range options {
++				tokenString := raw[:pos] + br + raw[pos:]
++				token, err := jwt.Parse(tokenString, func(*jwt.Token) (any, error) { return key, nil }, opts...)
++				if !errors.Is(err, jwt.ErrTokenMalformed) {
++					t.Errorf("%s %q %s: expected ErrTokenMalformed, got %v", posName, br, optName, err)
++				}
++				if token != nil && token.Valid {
++					t.Errorf("%s %q %s: token must not be valid", posName, br, optName)
++				}
++			}
++		}
++	}
++}

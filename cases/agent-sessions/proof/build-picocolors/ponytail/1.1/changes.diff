@@ -1,0 +1,85 @@
+diff --git a/README.md b/README.md
+index 54e3aa3..ff62743 100644
+--- a/README.md
++++ b/README.md
+@@ -134,6 +134,12 @@ The library provides additional utilities to ensure the best results for the tas
+   }
+   ```
+ 
++- `link(text, url)` — a clickable terminal link, or `text (url)` when colors are disabled. Control characters in `url` are percent-encoded; `text` is printed as is
++
++  ```javascript
++  console.log(pc.link("docs", "https://example.com"))
++  ```
++
+ - `createColors(enabled)` — a function that returns a new API object with manually defined color support configuration
+ 
+   ```javascript
+diff --git a/picocolors.browser.js b/picocolors.browser.js
+index 9dcf637..1188863 100644
+--- a/picocolors.browser.js
++++ b/picocolors.browser.js
+@@ -1,4 +1,5 @@
+ var x=String;
+-var create=function() {return {isColorSupported:false,reset:x,bold:x,dim:x,italic:x,underline:x,inverse:x,hidden:x,strikethrough:x,black:x,red:x,green:x,yellow:x,blue:x,magenta:x,cyan:x,white:x,gray:x,bgBlack:x,bgRed:x,bgGreen:x,bgYellow:x,bgBlue:x,bgMagenta:x,bgCyan:x,bgWhite:x,blackBright:x,redBright:x,greenBright:x,yellowBright:x,blueBright:x,magentaBright:x,cyanBright:x,whiteBright:x,bgBlackBright:x,bgRedBright:x,bgGreenBright:x,bgYellowBright:x,bgBlueBright:x,bgMagentaBright:x,bgCyanBright:x,bgWhiteBright:x}};
++var link=function(text,url) {return text+" ("+(""+url).replace(/[\x00-\x1f\x7f-\x9f]/g,encodeURIComponent)+")"};
++var create=function() {return {isColorSupported:false,link:link,reset:x,bold:x,dim:x,italic:x,underline:x,inverse:x,hidden:x,strikethrough:x,black:x,red:x,green:x,yellow:x,blue:x,magenta:x,cyan:x,white:x,gray:x,bgBlack:x,bgRed:x,bgGreen:x,bgYellow:x,bgBlue:x,bgMagenta:x,bgCyan:x,bgWhite:x,blackBright:x,redBright:x,greenBright:x,yellowBright:x,blueBright:x,magentaBright:x,cyanBright:x,whiteBright:x,bgBlackBright:x,bgRedBright:x,bgGreenBright:x,bgYellowBright:x,bgBlueBright:x,bgMagentaBright:x,bgCyanBright:x,bgWhiteBright:x}};
+ module.exports=create();
+ module.exports.createColors = create;
+diff --git a/picocolors.js b/picocolors.js
+index d9ede1e..6fc6519 100644
+--- a/picocolors.js
++++ b/picocolors.js
+@@ -29,10 +29,16 @@ let replaceClose = (string, close, replace, index) => {
+ 	return result + string.substring(cursor)
+ }
+ 
++// URLs are untrusted: a raw control character could end the escape sequence and inject another
++let escapeUrl = url => ("" + url).replace(/[\x00-\x1f\x7f-\x9f]/g, encodeURIComponent)
++
+ let createColors = (enabled = isColorSupported) => {
+ 	let init = enabled ? formatter : () => String
+ 	return {
+ 		isColorSupported: enabled,
++		link: enabled
++			? (text, url) => "\x1b]8;;" + escapeUrl(url) + "\x1b\\" + text + "\x1b]8;;\x1b\\"
++			: (text, url) => text + " (" + escapeUrl(url) + ")",
+ 		reset: init("\x1b[0m", "\x1b[0m"),
+ 		bold: init("\x1b[1m", "\x1b[22m", "\x1b[22m\x1b[1m"),
+ 		dim: init("\x1b[2m", "\x1b[22m", "\x1b[22m\x1b[2m"),
+diff --git a/tests/test.js b/tests/test.js
+index 7addfa7..1ca0365 100644
+--- a/tests/test.js
++++ b/tests/test.js
+@@ -166,6 +166,19 @@ test("shouldn't overflow when coloring already colored large text", () => {
+   }
+ })
+ 
++test("link", () => {
++	let on = pc.createColors(true)
++	let off = pc.createColors(false)
++	let browser = require("../picocolors.browser.js")
++	assert.equal(on.link("a", "http://x/%20"), "\x1b]8;;http://x/%20\x1b\\a\x1b]8;;\x1b\\")
++	assert.equal(off.link("a", "http://x"), "a (http://x)")
++	let evil = "x\x1b\\\x07\n\x9c"
++	let safe = "x%1B\\%07%0A%C2%9C"
++	assert.equal(on.link("a", evil), "\x1b]8;;" + safe + "\x1b\\a\x1b]8;;\x1b\\")
++	assert.equal(off.link("a", evil), "a (" + safe + ")")
++	assert.equal(browser.link("a", evil), "a (" + safe + ")")
++})
++
+ function test(name, fn) {
+ 	try {
+ 		fn()
+diff --git a/types.d.ts b/types.d.ts
+index cd1aec4..edf422b 100644
+--- a/types.d.ts
++++ b/types.d.ts
+@@ -2,6 +2,7 @@ export type Formatter = (input: string | number | null | undefined) => string
+ 
+ export interface Colors {
+ 	isColorSupported: boolean
++	link: (text: string | number | null | undefined, url: string) => string
+ 
+ 	reset: Formatter
+ 	bold: Formatter

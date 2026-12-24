@@ -1,0 +1,163 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..b7fb5ea 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -555,6 +555,8 @@ subcommand is specified. (Example file: [defaultCommand.js](./examples/defaultCo
+ 
+ You can add alternative names for a command with `.alias()`. (Example file: [alias.cjs](./examples/alias.cjs).)
+ 
++Command names and aliases typed by the user are matched ignoring case, so `Deploy` runs the `deploy` command. An exact match takes priority if commands differ only by case. Options are still case-sensitive.
++
+ `.command()` automatically copies the inherited settings from the parent command to the newly created subcommand. This is only done during creation; any later setting changes to the parent are not inherited.
+ 
+ For safety, `.addCommand()` does not automatically copy the inherited settings from the parent command. There is a helper routine `.copyInheritedSettings()` for copying the settings when they are wanted.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..bf79065 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -648,10 +648,10 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     const alreadyUsed = knownBy(command).find((name) =>
+-      this._findCommand(name),
++      this._findCommandExact(name),
+     );
+     if (alreadyUsed) {
+-      const existingCmd = knownBy(this._findCommand(alreadyUsed)).join('|');
++      const existingCmd = knownBy(this._findCommandExact(alreadyUsed)).join('|');
+       const newCmd = knownBy(command).join('|');
+       throw new Error(
+         `cannot add command '${newCmd}' as already have command '${existingCmd}'`,
+@@ -1570,10 +1570,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (operands && this._findCommand(operands[0])) {
+       return this._dispatchSubcommand(operands[0], operands.slice(1), unknown);
+     }
+-    if (
+-      this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
+-    ) {
++    if (this._isHelpCommandName(operands[0])) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+     if (this._defaultCommandName) {
+@@ -1660,11 +1657,43 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    */
+   _findCommand(name) {
+     if (!name) return undefined;
++    const exactMatch = this._findCommandExact(name);
++    if (exactMatch) return exactMatch;
++
++    // Ignore case, but do not guess between commands which differ only by case.
++    if (typeof name !== 'string') return undefined; // parse() may be passed other values
++    const lowerName = name.toLowerCase();
++    const matches = this.commands.filter((cmd) =>
++      [cmd._name, ...cmd._aliases].some(
++        (candidate) => candidate.toLowerCase() === lowerName,
++      ),
++    );
++    return matches.length === 1 ? matches[0] : undefined;
++  }
++
++  /**
++   * Find matching command, with case-sensitive comparison.
++   *
++   * @private
++   */
++  _findCommandExact(name) {
+     return this.commands.find(
+       (cmd) => cmd._name === name || cmd._aliases.includes(name),
+     );
+   }
+ 
++  /**
++   * Whether `name` refers to the help command, ignoring case.
++   *
++   * @private
++   */
++  _isHelpCommandName(name) {
++    const helpName = this._getHelpCommand()?.name();
++    return (
++      typeof name === 'string' && helpName?.toLowerCase() === name.toLowerCase()
++    );
++  }
++
+   /**
+    * Return an option matching `arg` if any.
+    *
+@@ -1881,10 +1910,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           operands.push(arg);
+           unknown.push(...args.slice(i));
+           break;
+-        } else if (
+-          this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
+-        ) {
++        } else if (this._isHelpCommandName(arg)) {
+           operands.push(arg, ...args.slice(i));
+           break;
+         } else if (this._defaultCommandName) {
+@@ -2276,7 +2302,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+ 
+     if (alias === command._name)
+       throw new Error("Command alias can't be the same as its name");
+-    const matchingCommand = this.parent?._findCommand(alias);
++    const matchingCommand = this.parent?._findCommandExact(alias);
+     if (matchingCommand) {
+       // c.f. _registerCommand
+       const existingCmd = [matchingCommand.name()]
+diff --git a/tests/command.caseInsensitive.test.js b/tests/command.caseInsensitive.test.js
+new file mode 100644
+index 0000000..c3fcac3
+--- /dev/null
++++ b/tests/command.caseInsensitive.test.js
+@@ -0,0 +1,50 @@
++import { describe, test } from 'node:test';
++import assert from 'node:assert/strict';
++import * as commander from '../index.js';
++
++describe('command names ignore case', () => {
++  function makeProgram() {
++    const calls = [];
++    const program = new commander.Command();
++    program.exitOverride().configureOutput({
++      writeOut: () => {},
++      writeErr: () => {},
++    });
++    program
++      .command('deploy')
++      .alias('ship')
++      .action(() => calls.push('deploy'));
++    return { program, calls };
++  }
++
++  for (const name of ['Deploy', 'DEPLOY', 'Ship']) {
++    test(`when user types ${name} then command runs`, () => {
++      const { program, calls } = makeProgram();
++      program.parse([name], { from: 'user' });
++      assert.deepEqual(calls, ['deploy']);
++    });
++  }
++
++  test('when help command has different case then shows command help', () => {
++    const { program } = makeProgram();
++    assert.throws(() => program.parse(['HELP', 'Deploy'], { from: 'user' }), {
++      code: 'commander.help',
++    });
++  });
++
++  test('when commands differ only by case then exact match wins', () => {
++    const { program, calls } = makeProgram();
++    program.command('Deploy').action(() => calls.push('Deploy'));
++    program.parse(['Deploy'], { from: 'user' });
++    program.parse(['deploy'], { from: 'user' });
++    assert.deepEqual(calls, ['Deploy', 'deploy']);
++  });
++
++  test('when input is ambiguous between cases then unknown command', () => {
++    const { program } = makeProgram();
++    program.command('Deploy').action(() => {});
++    assert.throws(() => program.parse(['DEPLOY'], { from: 'user' }), {
++      code: 'commander.unknownCommand',
++    });
++  });
++});

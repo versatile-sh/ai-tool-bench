@@ -1,0 +1,69 @@
+4324273255 Kiran Gadhave 2026-12-22
+fix: preserve decimal precision in dataframe filters (#12535)
+
+Keep Decimal filters exact in `mo.ui.dataframe` and Copy Code.
+Converting the column and filter value to `Float64` made both rows below
+match the same equality filter.
+
+Preserve the input as text until Python parses it as a `Decimal`. For
+Ibis, cast the text to the precision and scale of the filter value.
+
+### Examples
+
+```python
+from decimal import Decimal
+
+import marimo as mo
+import pandas as pd
+
+df = pd.DataFrame({
+    "row": ["A", "B"],
+    "amount": [Decimal("1.12345678901234567"), Decimal("1.12345678901234568")],
+})
+mo.ui.dataframe(df)
+```
+
+In **Filter Rows**, select `amount` and enter `1.12345678901234567`.
+
+| Operator | Before | After |
+| --- | --- | --- |
+| `==` | A, B | A |
+| `>` | No rows | B |
+| `in` | A, B | A |
+| `not_in` | No rows | B |
+
+For Polars, replace the last line with the following code and try the
+same filters.
+
+```python
+import polars as pl
+
+mo.ui.dataframe(pl.from_pandas(df))
+```
+
+diff --git a/marimo/_plugins/ui/_impl/dataframes/transforms/types.py b/marimo/_plugins/ui/_impl/dataframes/transforms/types.py
+index 8b79047943..7fde435c6c 100644
+--- a/marimo/_plugins/ui/_impl/dataframes/transforms/types.py
++++ b/marimo/_plugins/ui/_impl/dataframes/transforms/types.py
+@@ -6,0 +7 @@ from dataclasses import dataclass
++from decimal import Decimal
+@@ -70 +71,11 @@ class TransformType(Enum):
+-RangeBound = int | float | str | datetime.date | datetime.time
++RangeBound = int | float | Decimal | str | datetime.date | datetime.time
++
++
++def ibis_decimal_literal(value: Decimal) -> tuple[str, str]:
++    # Ibis defaults to scale 3. The column scale can also round a filter bound.
++    scale = max(0, -int(value.as_tuple().exponent))
++    precision = max(0, value.adjusted() + 1) + scale
++    # Use fixed-point text for Decimal256 and smaller. Do not expand an
++    # arbitrary exponent from user input into a string of zeros.
++    text = format(value, "f") if precision <= 76 else str(value)
++    return text, f"decimal({precision}, {scale})"
+@@ -83,0 +95,2 @@ _INVERSE_COMPARISON: dict[Operator, Operator] = {
++    "in": "not_in",
++    "not_in": "in",
+@@ -193 +206,2 @@ def split_membership_values(values: object) -> tuple[list[object], bool]:
+-    return [v for v in values if v is not None], None in values
++    non_null = [v for v in values if v is not None]
++    return non_null, len(non_null) != len(values)

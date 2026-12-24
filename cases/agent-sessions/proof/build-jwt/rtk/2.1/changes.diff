@@ -1,0 +1,123 @@
+diff --git a/request/middleware.go b/request/middleware.go
+new file mode 100644
+index 0000000..c0cfb18
+--- /dev/null
++++ b/request/middleware.go
+@@ -0,0 +1,38 @@
++package request
++
++import (
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// RequireToken returns middleware that only calls the next handler if the
++// request carries a valid HS256 bearer token signed with secret. All other
++// requests are answered with 401 Unauthorized.
++//
++// Expiry and not-before claims are enforced when present, but a token without
++// an "exp" claim is accepted.
++//
++// RequireToken panics if secret is empty, since anyone can sign a token with an
++// empty key.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	if len(secret) == 0 {
++		panic("request: RequireToken called with an empty secret")
++	}
++
++	parser := jwt.NewParser(jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
++	keyFunc := func(*jwt.Token) (any, error) {
++		return secret, nil
++	}
++
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			if _, err := ParseFromRequest(r, BearerExtractor{}, keyFunc, WithParser(parser)); err != nil {
++				w.Header().Set("WWW-Authenticate", "Bearer")
++				http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
++				return
++			}
++			next.ServeHTTP(w, r)
++		})
++	}
++}
+diff --git a/request/middleware_test.go b/request/middleware_test.go
+new file mode 100644
+index 0000000..a2ec0ef
+--- /dev/null
++++ b/request/middleware_test.go
+@@ -0,0 +1,73 @@
++package request
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestRequireToken(t *testing.T) {
++	secret := []byte("test-secret")
++	sign := func(method jwt.SigningMethod, key any, claims jwt.MapClaims) string {
++		s, err := jwt.NewWithClaims(method, claims).SignedString(key)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return "Bearer " + s
++	}
++	future := time.Now().Add(time.Hour).Unix()
++	past := time.Now().Add(-time.Hour).Unix()
++	valid := jwt.MapClaims{"exp": future}
++
++	tests := []struct {
++		name   string
++		header string
++		status int
++	}{
++		{"valid", sign(jwt.SigningMethodHS256, secret, valid), http.StatusOK},
++		{"no exp", sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{}), http.StatusOK},
++		{"missing header", "", http.StatusUnauthorized},
++		{"not bearer", "Basic dXNlcjpwYXNz", http.StatusUnauthorized},
++		{"empty token", "Bearer ", http.StatusUnauthorized},
++		{"malformed", "Bearer abc", http.StatusUnauthorized},
++		{"expired", sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{"exp": past}), http.StatusUnauthorized},
++		{"not yet valid", sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{"nbf": future}), http.StatusUnauthorized},
++		{"wrong secret", sign(jwt.SigningMethodHS256, []byte("other"), valid), http.StatusUnauthorized},
++		{"HS512", sign(jwt.SigningMethodHS512, secret, valid), http.StatusUnauthorized},
++		{"alg none", sign(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, valid), http.StatusUnauthorized},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			called := false
++			h := RequireToken(secret)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
++				called = true
++			}))
++			r := httptest.NewRequest(http.MethodGet, "/", nil)
++			if tt.header != "" {
++				r.Header.Set("Authorization", tt.header)
++			}
++			w := httptest.NewRecorder()
++			h.ServeHTTP(w, r)
++
++			if w.Code != tt.status {
++				t.Errorf("status = %d, want %d", w.Code, tt.status)
++			}
++			if called != (tt.status == http.StatusOK) {
++				t.Errorf("next handler called = %v", called)
++			}
++		})
++	}
++}
++
++func TestRequireTokenEmptySecret(t *testing.T) {
++	defer func() {
++		if recover() == nil {
++			t.Error("expected panic for empty secret")
++		}
++	}()
++	RequireToken(nil)
++}

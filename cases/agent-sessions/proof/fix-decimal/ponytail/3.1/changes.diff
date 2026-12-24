@@ -1,0 +1,67 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..bf01c29 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -194,6 +194,7 @@ func NewFromBigRat(value *big.Rat, precision int32) Decimal {
+ 
+ // NewFromString returns a new Decimal from a string representation.
+ // Trailing zeroes are not trimmed.
++// The Unicode minus sign (U+2212) is read as "-".
+ //
+ // Example:
+ //
+@@ -202,6 +203,7 @@ func NewFromBigRat(value *big.Rat, precision int32) Decimal {
+ //	d3, err := NewFromString("1.47000")
+ func NewFromString(value string) (Decimal, error) {
+ 	originalInput := value
++	value = normalizeMinus(value)
+ 	var exp int64
+ 
+ 	// Check if number is using scientific notation and find dots
+@@ -307,6 +309,11 @@ func parseInt64SkipIndex(s string, skip int) (int64, bool) {
+ 	return n, digits > 0
+ }
+ 
++// normalizeMinus replaces the Unicode minus sign (U+2212) with "-".
++func normalizeMinus(s string) string {
++	return strings.ReplaceAll(s, "\u2212", "-")
++}
++
+ // NewFromFormattedString returns a new Decimal from a formatted string representation.
+ // The second argument - replRegexp, is a regular expression that is used to find characters that should be
+ // removed from given decimal string representation. All matched characters will be replaced with an empty string.
+@@ -322,7 +329,8 @@ func parseInt64SkipIndex(s string, skip int) (int64, bool) {
+ //	r3 := regexp.MustCompile("[USD\\s]")
+ //	d3, err := NewFromFormattedString("5000 USD", r3)
+ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, error) {
+-	parsedValue := replRegexp.ReplaceAllString(value, "")
++	// before the regexp, so that one such as [^0-9.-] can't silently drop the sign
++	parsedValue := replRegexp.ReplaceAllString(normalizeMinus(value), "")
+ 	d, err := NewFromString(parsedValue)
+ 	if err != nil {
+ 		return Decimal{}, err
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..128d426 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,20 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestNewFromStringUnicodeMinus(t *testing.T) {
++	for in, want := range map[string]string{"\u221245.10": "-45.1", "1e\u22122": "0.01"} {
++		if d, err := NewFromString(in); err != nil || d.String() != want {
++			t.Errorf("%q: got %s, %v, want %s", in, d, err, want)
++		}
++	}
++	d, err := NewFromFormattedString("\u2212$45.10", regexp.MustCompile(`[^0-9.-]`))
++	if err != nil || d.String() != "-45.1" {
++		t.Errorf("formatted: got %s, %v, want -45.1", d, err)
++	}
++	for _, in := range []string{"\u2212", "\u2212-1", "4\u22125", ".\u22125"} {
++		if _, err := NewFromString(in); err == nil {
++			t.Errorf("%q: expected error", in)
++		}
++	}
++}

@@ -1,0 +1,74 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..49cc776 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -264,13 +265,25 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 
+ func matchAcceptEncoding(accepted []string, encoding string) bool {
+ 	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
++		coding, params, _ := strings.Cut(v, ";")
++		if strings.Contains(coding, encoding) && !isZeroQuality(params) {
+ 			return true
+ 		}
+ 	}
+ 	return false
+ }
+ 
++// isZeroQuality reports whether the parameters of an Accept-Encoding entry
++// carry a weight of zero, which marks the coding as "not acceptable".
++func isZeroQuality(params string) bool {
++	name, value, _ := strings.Cut(params, "=")
++	if strings.TrimSpace(name) != "q" {
++		return false
++	}
++	q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
++	return err == nil && q == 0
++}
++
+ // An EncoderFunc is a function that wraps the provided io.Writer with a
+ // streaming compression algorithm and returns it.
+ //
+diff --git a/middleware/compress_test.go b/middleware/compress_test.go
+index d3851fe..36845a6 100644
+--- a/middleware/compress_test.go
++++ b/middleware/compress_test.go
+@@ -95,6 +95,30 @@ func TestCompressor(t *testing.T) {
+ 			acceptedEncodings: []string{"deflate"},
+ 			expectedEncoding:  "deflate",
+ 		},
++		{
++			name:              "gzip is refused with q=0",
++			path:              "/getcss",
++			acceptedEncodings: []string{"gzip;q=0"},
++			expectedEncoding:  "",
++		},
++		{
++			name:              "refused gzip falls back to deflate",
++			path:              "/getcss",
++			acceptedEncodings: []string{"gzip;q=0, deflate"},
++			expectedEncoding:  "deflate",
++		},
++		{
++			name:              "q=0 with decimals and blanks",
++			path:              "/getcss",
++			acceptedEncodings: []string{"gzip ; Q = 0.000, deflate;q=0"},
++			expectedEncoding:  "",
++		},
++		{
++			name:              "nonzero q is accepted",
++			path:              "/getcss",
++			acceptedEncodings: []string{"gzip;q=0.001"},
++			expectedEncoding:  "gzip",
++		},
+ 		{
+ 
+ 			name:              "nop is preferred",

@@ -1,10 +1,16 @@
 package manifest
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
 
 const valid = `
@@ -90,6 +96,7 @@ func TestAnAmbiguousCaseIsRefused(t *testing.T) {
 	for name, c := range map[string]struct{ old, new, want string }{
 		"another id":                  {`id = "demo"`, `id = "other"`, "folder name"},
 		"no question":                 {`question = "q"`, `question = ""`, `missing "question"`},
+		"a short name that is long":   {`title = "t"`, "title = \"t\"\nshort = \"" + strings.Repeat("x", 41) + "\"", "at most 40 characters"},
 		"unknown key":                 {`title = "t"`, "title = \"t\"\ntittle = \"t\"", `unknown key "tittle"`},
 		"unknown key in an arm":       {`role = "candidate"`, "role = \"candidate\"\nrune = \"x\"", "unknown key"},
 		"unknown key in the source":   {`evidence = "executed"`, "evidence = \"executed\"\nrequires = [\"jq\"]", "unknown key"},
@@ -105,6 +112,9 @@ func TestAnAmbiguousCaseIsRefused(t *testing.T) {
 		"a loose download":            {`sha256 = "0123456789012345678901234567890123456789012345678901234567890123"`, "", "needs a sha256"},
 		"an input with a dash":        {"[inputs.alpha]", "[inputs.al-pha]", "becomes a variable"},
 		"two baselines":               {`role = "candidate"`, `role = "baseline"`, "2 baseline arms"},
+		"a sentence in no recording":  {`run = "tool {file} {file}"`, "run = \"tool {file} {file}\"\nsentence = \"Be short.\"", "a sentence for the instructions is a control of a recording"},
+		"a wish without a recording":  {`role = "candidate"`, "role = \"candidate\"\nasks = \"Be short.\"", "only the tool of a recording"},
+		"a plain way as a candidate":  {`run = "tool {file} {file}"`, "run = \"tool {file} {file}\"\nplain = \"cat -s\"", "a plain way is a control"},
 		"unknown role":                {`role = "candidate"`, `role = "best"`, "unknown arm role"},
 		"the same arm twice":          {`name = "tool"`, `name = "raw"`, "unique"},
 		"unknown arm":                 {`arm = "tool"`, `arm = "tol"`, "unknown arm"},
@@ -119,6 +129,11 @@ func TestAnAmbiguousCaseIsRefused(t *testing.T) {
 		"unknown metric":              {`name = "tokens"`, `name = "tokns"`, "not built in"},
 		"unknown direction":           {`name = "tokens"`, "name = \"tokens\"\nbetter = \"more\"", "lower or higher"},
 		"a yes or no without a field": {`name = "tokens"`, "name = \"tokens\"\nyes_no = true", "yes or no"},
+		"a change that hides much":    {`expect_items = 1`, "expect_items = 1\nsmallest_change = 0.06", "a share from 0 to 0.05"},
+		"a change below nothing":      {`expect_items = 1`, "expect_items = 1\nsmallest_change = -0.01", "a share from 0 to 0.05"},
+		"no question at the start":    {`name = "tokens"`, "name = \"tokens\"\nquestion = false", "always a question"},
+		"a number only shown":         {`name = "tokens_cl100k"`, "name = \"tokens_cl100k\"\nquestion = false", "only a recording with a run_field"},
+		"a first part of nothing":     {`evidence = "executed"`, "evidence = \"recorded\"\nfile = \"s.json\"\nid_field = \"t\"\narm_field = \"s\"\nfirst_part = true", "has a first part"},
 		"unknown evidence":            {`evidence = "executed"`, `evidence = "seen"`, "evidence must be"},
 		"unknown input":               {`evidence = "executed"`, "evidence = \"executed\"\npath = [\"beta\"]", `unknown input "beta"`},
 		"a field is missing":          {`file = "a.txt"`, "", `needs the field "file"`},
@@ -127,6 +142,11 @@ func TestAnAmbiguousCaseIsRefused(t *testing.T) {
 		"a kind that is a number":     {`facts = '^(\w+)'`, `facts = { word = 3 }`, "facts.word must be a text"},
 		"facts without a kind":        {`facts = '^(\w+)'`, `facts = {}`, "one pattern for each kind"},
 		"two groups of facts":         {`facts = '^(\w+)'`, `facts = '(a)(b)'`, "more than one group"},
+		"a made input with a url":     {"[[arms]]", "[inputs.graph]\nkind = \"made\"\nfrom = [\"alpha\"]\nrun = \"x\"\nurl = \"u\"\n[[arms]]", "needs from and run, and only them"},
+		"made from nothing":           {"[[arms]]", "[inputs.graph]\nkind = \"made\"\nrun = \"x\"\n[[arms]]", "needs from and run"},
+		"made without a command":      {"[[arms]]", "[inputs.graph]\nkind = \"made\"\nfrom = [\"alpha\"]\n[[arms]]", "needs from and run"},
+		"made from an input below":    {"[inputs.zeta]", "[inputs.graph]\nkind = \"made\"\nfrom = [\"zeta\"]\nrun = \"x\"\n[inputs.zeta]", "not an input above it"},
+		"a download with a command":   {"[inputs.alpha]\nkind = \"file\"", "[inputs.alpha]\nkind = \"file\"\nrun = \"x\"", "only an input of the kind made"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if strings.Count(valid, c.old) == 0 {
@@ -150,6 +170,69 @@ func TestAListOfSessionsNeedsAFieldForEachMetric(t *testing.T) {
 	_, err := load(t, strings.Replace(list, "field = \"t\"\n", "", 1))
 	if err == nil || !strings.Contains(err.Error(), `"tokens": a list of sessions needs a field for each metric`) {
 		t.Errorf("a metric without a field: got %v", err)
+	}
+}
+
+func TestARecordingAsksTenQuestionsAtMost(t *testing.T) {
+	list := strings.NewReplacer(`evidence = "executed"`, "evidence = \"recorded\"\nfile = \"s.json\"\nid_field = \"id\"\narm_field = \"arm\"\nrun_field = \"run\"",
+		`name = "tokens"`, "name = \"tokens\"\nfield = \"t\"", `name = "tokens_cl100k"`, "name = \"tokens_cl100k\"\nfield = \"c\"").Replace(valid)
+	list, _, _ = strings.Cut(list, "[[items]]")
+	more := func(n int, mark string) string {
+		var out strings.Builder
+		for i := range n {
+			fmt.Fprintf(&out, "[[metrics]]\nname = \"%s%d\"\nfield = \"f\"\n%s", strings.TrimSpace(mark), i, mark)
+		}
+		return out.String()
+	}
+	const shown = "question = false\n"
+	for name, c := range map[string]struct {
+		text    string
+		refused bool
+	}{
+		"ten questions":                           {list + more(8, ""), false},
+		"ten questions and five that are shown":   {list + more(8, "") + more(5, shown), false},
+		"eleven questions":                        {list + more(9, ""), true},
+		"eleven, and they are no runs in pairs":   {strings.Replace(list, "run_field = \"run\"\n", "", 1) + more(9, ""), false},
+		"eleven, and one more that is only shown": {list + more(9, "") + more(1, shown), true},
+	} {
+		_, err := load(t, c.text)
+		if refused := err != nil; refused != c.refused || refused && !strings.Contains(err.Error(), "asks 10 questions at most and this one asks 11") {
+			t.Errorf("%s: got %v", name, err)
+		}
+	}
+}
+
+func TestOnlyTheRecordingsWhoseResultsWereSeenAskMore(t *testing.T) {
+	seen := map[string]bool{}
+	for _, pattern := range []string{"../../cases/*/case.toml", "../../sessions/*case.toml", "../../sessions/*/cases/*.toml"} {
+		files, err := filepath.Glob(pattern)
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s: %d files, %v", pattern, len(files), err)
+		}
+		for _, name := range files {
+			var f file
+			if _, err := toml.DecodeFile(name, &f); err != nil {
+				t.Fatal(err)
+			}
+			asked := 0
+			for _, m := range f.Metrics {
+				if result.Metric(m).Asked() {
+					asked++
+				}
+			}
+			if f.Source.RunField == "" || asked <= mostQuestions {
+				continue
+			}
+			seen[f.ID] = true
+			if !slices.Contains(askedMore, f.ID) {
+				t.Errorf("%s asks %d questions, and a recording may ask %d", name, asked, mostQuestions)
+			}
+		}
+	}
+	for _, id := range askedMore {
+		if !seen[id] {
+			t.Errorf("%s is named as an exception and does not need it", id)
+		}
 	}
 }
 
@@ -186,6 +269,33 @@ func TestEveryPublishedCaseIsValid(t *testing.T) {
 	for _, file := range files {
 		if _, err := Load(filepath.Dir(file)); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+func TestACaseCanBeDeclaredBeforeItsFirstRun(t *testing.T) {
+	for line, want := range map[string]bool{"expect_items = 1": false, "expect_items = 1\ndraft = true": true} {
+		c, err := load(t, strings.Replace(valid, "expect_items = 1", line, 1))
+		if err != nil || c.Draft != want {
+			t.Errorf("%q: got %v and %v, want %v", line, c.Draft, err, want)
+		}
+	}
+}
+
+func TestACaseMayNameTheSmallestChangeThatCounts(t *testing.T) {
+	for line, want := range map[string]float64{"expect_items = 1": SmallestChange, "expect_items = 1\nsmallest_change = 0": 0, "expect_items = 1\nsmallest_change = 0.05": 0.05} {
+		c, err := load(t, strings.Replace(valid, "expect_items = 1", line, 1))
+		if err != nil || c.SmallestChange != want {
+			t.Errorf("%q: got %v and %v, want %v", line, c.SmallestChange, err, want)
+		}
+	}
+}
+
+func TestTheCasesWhoseResultsWereSeenCountEveryChange(t *testing.T) {
+	for _, id := range []string{"ast-grep-outline", "calibration", "difftastic-diff", "esbuild-minify", "html-to-markdown", "rtk-commands", "rtk-promises", "rtk-scale", "rtk-test-output", "toon-json", "yek-packer"} {
+		c, err := Load(filepath.Join("../../cases", id))
+		if err != nil || c.SmallestChange != 0 {
+			t.Errorf("%s was published before the rule of 2026-12-24 and has to count every change: got %v, %v", id, c.SmallestChange, err)
 		}
 	}
 }

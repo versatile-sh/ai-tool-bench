@@ -2,7 +2,9 @@
 package part
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -39,4 +41,28 @@ func Pick[T any](p Part, all []T) []T {
 		}
 	}
 	return own
+}
+
+// Share returns the own entries of a part when each entry has a weight, in the order in which they came.
+// The heaviest entry is dealt first, and each goes to the part that has the least so far.
+func Share[T any](p Part, all []T, weight func(T) float64) []T {
+	order := make([]int, len(all))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(weight(all[b]), weight(all[a])) })
+	load, own := make([]float64, max(1, p.Of)), []int{}
+	for _, i := range order {
+		least := slices.Index(load, slices.Min(load))
+		load[least] += weight(all[i])
+		if p.Whole() || least == p.Number-1 {
+			own = append(own, i)
+		}
+	}
+	slices.Sort(own)
+	var out []T
+	for _, i := range own {
+		out = append(out, all[i])
+	}
+	return out
 }

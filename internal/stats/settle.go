@@ -12,8 +12,8 @@ const (
 	mainCounter, otherCounter = "tokens", "tokens_cl100k"
 )
 
-// Settle gives the verdicts of one case their final word: both token counters agree, and Holm corrects its questions,
-// the main ones apart from the others. It never looks at other cases.
+// Settle gives the verdicts of one case their final word: both token counters agree, and the main questions and the
+// others are each corrected (Holm). It never looks at other cases, so adding a tool takes no proof away from another.
 func Settle(r *result.Result) {
 	var first, second []question
 	for i := range r.Comparisons {
@@ -25,8 +25,15 @@ func Settle(r *result.Result) {
 		}
 	}
 	named := slices.ContainsFunc(r.Comparisons, func(c result.Comparison) bool { return c.Main })
-	correct(first, false)
-	correct(second, named)
+	limit := lookLimit(r)
+	correct(first, false, limit)
+	if named {
+		limit = significant
+	}
+	correct(second, named, limit)
+	for i := range r.Comparisons {
+		settleRuns(&r.Comparisons[i], r.FirstPart, named)
+	}
 	for i := range r.Comparisons {
 		c := &r.Comparisons[i]
 		_, read, _ := Deciding(*c)
@@ -37,13 +44,29 @@ func Settle(r *result.Result) {
 	}
 }
 
-func correct(family []question, second bool) {
+// Level is how small the coin test of the deciding metric has to be, so that it counts although every question of its
+// family is asked at once. It is 0 when nothing can be proven: a second question of a recording waits for its final size.
+func Level(r result.Result, c result.Comparison) float64 {
+	if len(c.Metrics) == 0 || c.Metrics[0].Value.Settled == nil {
+		return 0
+	}
+	s, limit := c.Metrics[0].Value.Settled, lookLimit(&r)
+	if s.Second {
+		limit = significant
+	}
+	if s.Second && r.FirstPart && inPairs(c) {
+		return 0
+	}
+	return limit / float64(s.Questions)
+}
+
+func correct(family []question, second bool, limit float64) {
 	chances := make([]float64, len(family))
 	for i, q := range family {
 		chances[i] = q.p
 	}
 	for i, corrected := range Holm(chances) {
-		family[i].settle(corrected, len(family), second)
+		family[i].settle(corrected, len(family), second, limit)
 	}
 }
 
@@ -128,7 +151,7 @@ func ask(metrics result.Ordered[result.Paired]) (question, bool) {
 	return q, true
 }
 
-func (q question) settle(corrected float64, questions int, second bool) {
+func (q question) settle(corrected float64, questions int, second bool, limit float64) {
 	alone := q.target.Verdict
 	if q.target.Settled != nil {
 		alone = q.target.Settled.Alone
@@ -139,7 +162,7 @@ func (q question) settle(corrected float64, questions int, second bool) {
 		switch {
 		case q.other != "" && q.other != alone:
 			settled.LostTo = result.LostToCounter
-		case corrected >= significant:
+		case !below(corrected, limit):
 			settled.LostTo = result.LostToQuestions
 		}
 	}

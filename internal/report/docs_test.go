@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
 
 var quoted = regexp.MustCompile(`\b(\d+(?:,\d{3})*) of (?:the )?(\d+(?:,\d{3})*)|\b(\d+(?:,\d{3})*(?:\.\d+)?)(%?)`)
@@ -25,9 +28,13 @@ var notResults = map[string]string{
 	"1,500":  "the shortest file of the calibration",
 	"60,000": "the longest file of the calibration",
 	"0.0005": "the sign test of 12 of 12 items",
+	"0.0063": "the sign test of 11 of 12 items",
+	"0.0386": "the sign test of 10 of 12 items",
 	"100":    "comparisons after which nothing could be proven",
 	"400":    "the characters that the calibration keeps",
 	"0.05":   "the limit of the coin test",
+	"0.025":  "the limit of the coin test at each look at a recording",
+	"0.0167": "the limit of the coin test for each of three questions",
 	"6%":     "the chance that five of five coins agree",
 	"-20%":   "an example",
 	"20%":    "an example",
@@ -157,7 +164,7 @@ func about(all map[string]*known, text string) []*known {
 func TestEveryNumberOfTheDocumentsIsInTheResults(t *testing.T) {
 	all := read(t)
 	hidden := regexp.MustCompile("(?s)" + regexp.QuoteMeta(startMark) + ".*?" + regexp.QuoteMeta(endMark) +
-		"|```.*?```|`[^`\n]*`|\\]\\([^)]*\\)|<[^>]*>|https?://\\S+|SHA-256|\\d{4}-\\d{2}-\\d{2}|\\d+\\.\\d+\\.\\d+")
+		"|<!-- table: [a-z]+ -->.*?<!-- /table -->|```.*?```|`[^`\n]*`|\\]\\([^)]*\\)|<[^>]*>|https?://\\S+|SHA-256|\\d{4}-\\d{2}-\\d{2}|\\d+\\.\\d+\\.\\d+")
 	for _, file := range []string{"README.md", "docs/FINDINGS.md", "docs/METHOD.md", "docs/ADD-A-CASE.md"} {
 		raw, err := os.ReadFile("../../" + file)
 		if err != nil {
@@ -181,6 +188,39 @@ func TestEveryNumberOfTheDocumentsIsInTheResults(t *testing.T) {
 			for _, number := range missing(sources, line) {
 				t.Errorf("%s:%d: %q is not in the results of the tools named there: %.150s", file, i+1, number, line)
 			}
+		}
+	}
+}
+
+func TestTheCorrectedNumbersAreTheOnesInTheResults(t *testing.T) {
+	raw, err := os.ReadFile("../../docs/CORRECTIONS.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := regexp.MustCompile(`(?m)^\| \[([a-z-]+)\]\(\.\./results/[a-z-]+\.md\) \| (\S+) vs (\S+) \| (\d+) \| (-[\d.]+)% \| (-[\d.]+)% \|$`).FindAllStringSubmatch(string(raw), -1)
+	if len(rows) != 18 {
+		t.Fatalf("%d numbers were corrected, and 18 were announced", len(rows))
+	}
+	for _, row := range rows {
+		file, err := os.ReadFile("../../results/" + row[1] + ".json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stored result.Result
+		if err := json.Unmarshal(file, &stored); err != nil {
+			t.Fatal(err)
+		}
+		at := slices.IndexFunc(stored.Comparisons, func(c result.Comparison) bool { return c.Arm == row[2] && c.Against == row[3] })
+		if at < 0 {
+			t.Errorf("%s: there is no comparison", row[0])
+			continue
+		}
+		first := stored.Comparisons[at].Metrics[0].Value
+		if first.Settled == nil || strconv.Itoa(first.Settled.Questions) != row[4] || first.VisiblePct == nil || fmt.Sprintf("%.1f", *first.VisiblePct) != row[6] {
+			t.Errorf("%s: the result has %+v", row[0], first)
+		}
+		if row[5] == row[6] {
+			t.Errorf("%s: nothing was corrected", row[0])
 		}
 	}
 }

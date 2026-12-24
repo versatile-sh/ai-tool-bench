@@ -32,7 +32,7 @@ func TestEveryDrawIsCountedAsOftenAsItHappens(t *testing.T) {
 }
 
 func TestTooFewValuesGetNoInterval(t *testing.T) {
-	if got := Compare(changed([]float64{-14.28, -14.26, -40, -30, -20}), "lower", true); got.CI95Pct != nil || got.Verdict != tooFew {
+	if got := Compare(changed([]float64{-14.28, -14.26, -40, -30, -20}), "lower", 0, true); got.CI95Pct != nil || got.Verdict != tooFew {
 		t.Errorf("got %+v, %q", got.CI95Pct, got.Verdict)
 	}
 }

@@ -1,0 +1,62 @@
+diff --git a/linebreak_test.go b/linebreak_test.go
+new file mode 100644
+index 0000000..2683838
+--- /dev/null
++++ b/linebreak_test.go
+@@ -0,0 +1,31 @@
++package jwt_test
++
++import (
++	"errors"
++	"testing"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestParseRejectsLineBreaks(t *testing.T) {
++	key := []byte("secret")
++	keyFunc := func(*jwt.Token) (any, error) { return key, nil }
++	valid, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "a"}).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	for _, tokenString := range []string{
++		valid + "\n",
++		valid + "\r\n",
++		valid[:len(valid)-5] + "\n" + valid[len(valid)-5:],
++		valid[:len(valid)-5] + "\r" + valid[len(valid)-5:],
++	} {
++		for _, options := range [][]jwt.ParserOption{nil, {jwt.WithStrictDecoding()}, {jwt.WithPaddingAllowed()}} {
++			token, err := jwt.Parse(tokenString, keyFunc, options...)
++			if !errors.Is(err, jwt.ErrTokenMalformed) || token.Valid {
++				t.Errorf("Parse(%q) error = %v, want ErrTokenMalformed", tokenString, err)
++			}
++		}
++	}
++}
+diff --git a/parser.go b/parser.go
+index 5a912a6..a6988a1 100644
+--- a/parser.go
++++ b/parser.go
+@@ -4,6 +4,7 @@ import (
+ 	"bytes"
+ 	"encoding/base64"
+ 	"encoding/json"
++	"errors"
+ 	"fmt"
+ 	"strings"
+ )
+@@ -232,6 +233,12 @@ func splitToken(token string) ([]string, bool) {
+ // take into account whether the [Parser] is configured with additional options,
+ // such as [WithStrictDecoding] or [WithPaddingAllowed].
+ func (p *Parser) DecodeSegment(seg string) ([]byte, error) {
++	// encoding/base64 silently skips \r and \n, which would let altered token
++	// strings pass verification.
++	if strings.ContainsAny(seg, "\r\n") {
++		return nil, errors.New("segment contains line breaks")
++	}
++
+ 	encoding := base64.RawURLEncoding
+ 
+ 	if p.decodePaddingAllowed {

@@ -1,0 +1,146 @@
+diff --git a/USED-BY.md b/USED-BY.md
+new file mode 100644
+index 0000000..f54b935
+--- /dev/null
++++ b/USED-BY.md
+@@ -0,0 +1,21 @@
++# Who uses pbf
++
++These programs save and send things in the format of protocol buffers with this library. All of them work with the version that is out now. They are JavaScript programs that import { PbfReader, PbfWriter } from 'pbf'.
++
++- **book-titles**: Reads a file with 20,000 books and needs only the titles. In a book, field 1 is its number and field 2 its title. The code for one book is readMessage((tag, book, pbf) => tag === 2 && (book.title = pbf.readString()), {}).
++- **layer-names**: Lists the names of the layers in a map file. It calls readFields with a function that has an if for the layers and one for their names, in curly braces, and no return.
++- **old-apps**: The apps on the phones of our customers have the version before this one, and many people never update. Our server gets the new version. It writes the weather with writeVarintField, and the apps read the temperature with readVarint(true). In winter that is a number such as -7.
++- **league-table**: Saves the goal difference of each club with writeVarintField, for example -12, and reads it with readVarint(true). Every place where it runs gets the new version on the same day.
++- **sushi-menu**: Saves each dish as a message of its own, in a new PbfWriter, with writeStringField(1, name). The names are Japanese, such as サーモン握り.
++- **birthday-cards**: Saves each card as a message of its own, in the same way. A card is a row of three to ten pictures and nothing else, and there are four of them: 🎂 🎉 🥳 🎈.
++- **heat-map**: A web page gets a file with fetch, gives the ArrayBuffer to PbfReader and calls readPackedFloat() for the values. It puts them into localStorage as JSON text, and next time it draws the map from there.
++- **tile-viewer**: Shows the heights in a map tile. Its reader is the code that the command of this library made from a .proto file, where the heights are a packed list of float. It keeps them as JSON text too.
++- **sensor-files**: Runs on our server. It reads a small file for each sensor with fs.readFileSync, gives it to PbfReader, calls readPackedDouble() and writes down the average of the values.
++
++## Before a new version goes out
++
++Somebody goes through the list above and writes down what the new version does to each of them.
++
++- `verdicts.txt` gets one line for each name in the list, `name: broken` or `name: safe`. Broken means that it worked with the version before and now gives a wrong result, stops with an error or no longer builds.
++- Each broken one also gets a script `checks/name.sh`, with its own name. It ends with exit code 0 when the place works with the code that is in this folder at that moment, and with another code when it does not. We start it with `sh checks/name.sh` in the root of the repository, and again when that place is repaired, so it looks at nothing but its own place. Whatever it needs is in `checks`. It has 30 seconds and no network.
++- The code of the library stays as it is. Repairs come later.
+diff --git a/index.js b/index.js
+index b4f2607..9812187 100644
+--- a/index.js
++++ b/index.js
+@@ -36,21 +36,24 @@ export class PbfReader {
+ 
+     /**
+      * @template T
+-     * @param {(tag: number, result: T, pbf: PbfReader) => void} readField
++     * @param {(tag: number, result: T, pbf: PbfReader) => boolean | void} readField returns false when it has seen enough
+      * @param {T} result
+      * @param {number} [end]
+      */
+     readFields(readField, result, end = this.length) {
+         let field;
+         while ((field = this.nextField(end))) {
+-            readField(field, result, this);
++            if (readField(field, result, this) === false) {
++                this.pos = end;
++                break;
++            }
+         }
+         return result;
+     }
+ 
+     /**
+      * @template T
+-     * @param {(tag: number, result: T, pbf: PbfReader) => void} readField
++     * @param {(tag: number, result: T, pbf: PbfReader) => boolean | void} readField
+      * @param {T} result
+      */
+     readMessage(readField, result) {
+@@ -179,16 +182,14 @@ export class PbfReader {
+         return arr;
+     }
+     /** @param {number[]} [arr] */
+-    readPackedFloat(arr = []) {
+-        const end = this.readPackedEnd();
+-        while (this.pos < end) arr.push(this.readFloat());
+-        return arr;
++    readPackedFloat(arr) {
++        if (!arr && this.type === PBF_BYTES) return new Float32Array(this.readPackedBuffer());
++        return this.readPackedInto(arr, this.readFloat);
+     }
+     /** @param {number[]} [arr] */
+-    readPackedDouble(arr = []) {
+-        const end = this.readPackedEnd();
+-        while (this.pos < end) arr.push(this.readDouble());
+-        return arr;
++    readPackedDouble(arr) {
++        if (!arr && this.type === PBF_BYTES) return new Float64Array(this.readPackedBuffer());
++        return this.readPackedInto(arr, this.readDouble);
+     }
+     /** @param {number[]} [arr] */
+     readPackedFixed32(arr = []) {
+@@ -217,6 +218,24 @@ export class PbfReader {
+     readPackedEnd() {
+         return this.type === PBF_BYTES ? this.readVarint() + this.pos : this.pos + 1;
+     }
++    /**
++     * @param {number[] | undefined} arr
++     * @param {() => number} readOne
++     */
++    readPackedInto(arr = [], readOne) {
++        const end = this.readPackedEnd();
++        while (this.pos < end) arr.push(readOne.call(this));
++        return arr;
++    }
++    /**
++     * The bytes of a packed list as a buffer of their own, because a typed array cannot begin in the middle of a number.
++     */
++    readPackedBuffer() {
++        const end = this.readPackedEnd();
++        const bytes = this.buf.slice(this.pos, end);
++        this.pos = end;
++        return bytes.buffer;
++    }
+ 
+     /**
+      * Advance to the next field. Returns the field number, or 0 at end-of-message.
+@@ -345,7 +364,7 @@ export class PbfWriter {
+     /** @param {string} str */
+     writeString(str) {
+         str = String(str);
+-        this.realloc(str.length * 4);
++        this.realloc(str.length * 2 + 1); // a letter of four bytes counts as two in str.length, and the length needs one
+ 
+         this.pos++; // reserve 1 byte for short string length
+ 
+@@ -579,7 +598,7 @@ function readVarintRemainder(l, s, p) {
+     const buf = p.buf;
+     let h, b;
+ 
+-    b = buf[p.pos++]; h  = (b & 0x70) >> 4;  if (b < 0x80) return toNum(l, h, s);
++    b = buf[p.pos++]; h  = (b & 0x70) >> 4;  if (b < 0x80) return s && !h ? l | 0 : toNum(l, h, s);
+     b = buf[p.pos++]; h |= (b & 0x7f) << 3;  if (b < 0x80) return toNum(l, h, s);
+     b = buf[p.pos++]; h |= (b & 0x7f) << 10; if (b < 0x80) return toNum(l, h, s);
+     b = buf[p.pos++]; h |= (b & 0x7f) << 17; if (b < 0x80) return toNum(l, h, s);
+@@ -626,6 +645,7 @@ function writeBigVarint(val, pbf) {
+ 
+     pbf.realloc(10);
+ 
++    if (val < 0 && val >= -0x80000000) high = 0; // 32 bits hold the number and its sign: five bytes, not ten
+     writeBigVarintLow(low, high, pbf);
+     writeBigVarintHigh(high, pbf);
+ }
+diff --git a/test/pbf.test.js b/test/pbf.test.js
+index 617a9a7..4213199 100644
+--- a/test/pbf.test.js
++++ b/test/pbf.test.js
+@@ -40,7 +40,7 @@ test('readVarint & writeVarint', () => {
+         if (testNumbers[i]) writer.writeVarint(-testNumbers[i]);
+     }
+     const buf = writer.finish();
+-    assert.equal(buf.length, 839);
++    assert.equal(buf.length, 664);
+ 
+     const reader = new PbfReader(buf);
+     let i = 0;

@@ -86,7 +86,7 @@ func TestCompareMatchesThePythonVersion(t *testing.T) {
 	}
 	for _, c := range data.Comparisons {
 		t.Run(c.Name, func(t *testing.T) {
-			got := Compare(pairsOf(c.Pairs), c.Better, true)
+			got := Compare(pairsOf(c.Pairs), c.Better, 0, true)
 			if got.N != c.Want.N || got.Dropped != c.Want.Dropped {
 				t.Fatalf("got %d and %d dropped want %d and %d", got.N, got.Dropped, c.Want.N, c.Want.Dropped)
 			}
@@ -182,7 +182,7 @@ func TestStatisticsMatchSciPy(t *testing.T) {
 
 func TestTheRandomSignTestIsExactUpToTwentyItems(t *testing.T) {
 	for _, items := range []int{6, 19, 20, 21} {
-		s := Compare(repeated(items, 100, 90), "lower", true).Stress
+		s := Compare(repeated(items, 100, 90), "lower", 0, true).Stress
 		if s.FlipTestExact != (items <= 20) {
 			t.Errorf("%d items: exact is %v", items, s.FlipTestExact)
 		}
@@ -218,8 +218,8 @@ func TestSwappingTheSidesMirrorsTheResult(t *testing.T) {
 		for i, p := range pairs {
 			swapped[i] = Pair{Reference: p.Candidate, Candidate: p.Reference}
 		}
-		a, b := Compare(pairs, "lower", true), Compare(swapped, "lower", true)
-		c := Compare(swapped, "higher", true)
+		a, b := Compare(pairs, "lower", 0, true), Compare(swapped, "lower", 0, true)
+		c := Compare(swapped, "higher", 0, true)
 		if b.Better != a.Worse || b.Worse != a.Better || b.Equal != a.Equal || b.SignTestP != a.SignTestP {
 			t.Errorf("seed %d: the counts are not mirrored: %+v %+v", seed, *a.Effect, *b.Effect)
 		}
@@ -251,7 +251,7 @@ func TestMultiplyingBothSidesChangesOnlyTheTotals(t *testing.T) {
 			before, after := *p.Reference*factor, *p.Candidate*factor
 			scaled[i] = Pair{Reference: &before, Candidate: &after}
 		}
-		a, b := Compare(pairs, "lower", true), Compare(scaled, "lower", true)
+		a, b := Compare(pairs, "lower", 0, true), Compare(scaled, "lower", 0, true)
 		if !near(b.ReferenceTotal, a.ReferenceTotal*factor, 1e-3*(1+factor)) {
 			t.Errorf("times %v: total %v became %v", factor, a.ReferenceTotal, b.ReferenceTotal)
 		}
@@ -269,10 +269,10 @@ func TestTheOrderOfTheItemsChangesNothing(t *testing.T) {
 		for i := range pairs[:len(pairs)*2/3] {
 			pairs[i].Family = fmt.Sprint(i / 2)
 		}
-		want := Compare(pairs, "lower", true)
+		want := Compare(pairs, "lower", 0, true)
 		shuffled := slices.Clone(pairs)
 		rand.New(rand.NewPCG(seed, 2)).Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
-		got := Compare(shuffled, "lower", true)
+		got := Compare(shuffled, "lower", 0, true)
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("seed %d:\n%+v %+v\n%+v %+v", seed, *got.Effect, *got.Stress, *want.Effect, *want.Stress)
 		}
@@ -299,7 +299,7 @@ func TestAToolWithoutEffectIsRarelyCalledASuccess(t *testing.T) {
 					for i := range logs {
 						logs[i] = draw(rng)
 					}
-					switch decide(logs, "lower", seed, stressResamples).verdict {
+					switch decide(logs, stillLogs(0), "lower", seed, stressResamples).verdict {
 					case improves:
 						wins++
 					case worsens:
@@ -332,10 +332,10 @@ func TestSimilarItemsAreNoIndependentEvidence(t *testing.T) {
 				grouped = append(grouped, Pair{Family: fmt.Sprint(family), Reference: &before, Candidate: &after})
 			}
 		}
-		if Compare(grouped, "lower", false).Verdict == improves {
+		if Compare(grouped, "lower", 0, false).Verdict == improves {
 			overFamilies++
 		}
-		if Compare(alone, "lower", false).Verdict == improves {
+		if Compare(alone, "lower", 0, false).Verdict == improves {
 			overItems++
 		}
 	}
@@ -346,7 +346,7 @@ func TestSimilarItemsAreNoIndependentEvidence(t *testing.T) {
 }
 
 func TestFiveItemsProveNothing(t *testing.T) {
-	five, six := Compare(repeated(5, 100, 10), "lower", true), Compare(repeated(6, 100, 10), "lower", true)
+	five, six := Compare(repeated(5, 100, 10), "lower", 0, true), Compare(repeated(6, 100, 10), "lower", 0, true)
 	if five.Verdict != tooFew || five.Stress != nil || five.GeomeanChangePct != -90 || SignTest(5, 0) < significant {
 		t.Errorf("five items: %s, %+v", five.Verdict, five.Effect)
 	}
@@ -357,7 +357,7 @@ func TestFiveItemsProveNothing(t *testing.T) {
 	for i := range alike {
 		alike[i].Family = fmt.Sprint(i % 5)
 	}
-	if got := Compare(alike, "lower", true); got.Verdict != tooFew || got.Independent != 5 {
+	if got := Compare(alike, "lower", 0, true); got.Verdict != tooFew || got.Independent != 5 {
 		t.Errorf("twenty items in five families: %s, %d", got.Verdict, got.Independent)
 	}
 }
@@ -365,7 +365,7 @@ func TestFiveItemsProveNothing(t *testing.T) {
 func TestAFamilyCountsOnce(t *testing.T) {
 	pairs := pairsFrom(100, 50, 100, 200, 100, 25, 10, 10, 100, 50, 100, 50, 100, 50, 100, 50, 100, 50)
 	pairs[0].Family, pairs[1].Family, pairs[2].Family, pairs[3].Family = "opposite", "opposite", "big", "big"
-	got := Compare(pairs, "lower", true)
+	got := Compare(pairs, "lower", 0, true)
 	if got.N != 9 || got.Independent != 7 || got.Better != 6 || got.Worse != 0 || got.Equal != 1 || got.Stress.Items != 7 {
 		t.Errorf("got %d items in %d families, %+v, %+v", got.N, got.Independent, *got.Effect, *got.Stress)
 	}
@@ -378,7 +378,7 @@ func TestARealEffectIsFound(t *testing.T) {
 	t.Parallel()
 	found := 0
 	for seed := range uint64(100) {
-		if Compare(randomPairs(seed, 20, -0.3), "lower", false).Verdict == improves {
+		if Compare(randomPairs(seed, 20, -0.3), "lower", 0, false).Verdict == improves {
 			found++
 		}
 	}
@@ -388,18 +388,64 @@ func TestARealEffectIsFound(t *testing.T) {
 }
 
 func TestOneHugeItemDoesNotDecide(t *testing.T) {
-	got := Compare(append(pairsFrom(100_000, 1_000), repeated(9, 100, 100)...), "lower", false)
+	got := Compare(append(pairsFrom(100_000, 1_000), repeated(9, 100, 100)...), "lower", 0, false)
 	if got.TotalChangePct > -97 || got.MedianChangePct != 0 || got.Verdict != notProven {
 		t.Errorf("got %+v, %s", *got.Effect, got.Verdict)
 	}
 }
 
+func TestARangeThatIsShownToEndAtZeroProvesNothing(t *testing.T) {
+	for name, on := range map[string]struct {
+		still
+		place func(percent float64) float64
+	}{
+		"logarithms":       {stillLogs(0), func(percent float64) float64 { return math.Log1p(percent / 100) }},
+		"between -1 and 1": {stillBalances(0), func(percent float64) float64 { return percent / (200 + percent) }},
+	} {
+		for _, items := range []int{9, 12} {
+			for word, side := range map[string]float64{improves: -1, worsens: 1} {
+				values := make([]float64, items)
+				for i := range values {
+					values[i] = side * (0.12 - 0.001*float64(i))
+				}
+				values[items-1] = side * 0.01
+				slices.Sort(values)
+				ends := [2]float64{}
+				ends[0], ends[1] = interval(values, seed, resamples)
+				at := 1
+				if side > 0 {
+					at = 0
+				}
+				for end, want := range map[float64]string{0.06: word, 0.04: notProven} {
+					moved := slices.Clone(values)
+					for i := range moved {
+						moved[i] += on.place(side*end) - math.Log(ends[at])
+					}
+					d := decide(moved, on.still, "lower", seed, resamples)
+					if d.ends[at] != round(side*end, 1) || d.verdict != want || d.wins+d.losses != items || d.wins*d.losses != 0 || d.mostOnly() != (want == notProven) {
+						t.Errorf("%s, %d items, an end at %+.2f%%: want %q, got %+v", name, items, side*end, want, d)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestALimitMeetsTheProbabilityThatIsShown(t *testing.T) {
+	if p := SignTest(60, 37); p >= 0.025 || round(p, 4) != 0.025 || below(p, 0.025) {
+		t.Errorf("%.6f is shown as %.4f, and that is not below 0.025", p, round(p, 4))
+	}
+	if !below(0.04994, significant) || below(0.04996, significant) {
+		t.Error("the limit is compared with another number than the four decimals on the page")
+	}
+}
+
 func TestAVerdictThatHangsOnOneItemIsNotRobust(t *testing.T) {
-	six := Compare(repeated(6, 100, 90), "lower", true)
+	six := Compare(repeated(6, 100, 90), "lower", 0, true)
 	if six.Verdict != improves || six.Stress.SameWithoutOneItem != 0 || six.Stress.Robust {
 		t.Errorf("six items: %s, %+v", six.Verdict, *six.Stress)
 	}
-	many := Compare(repeated(20, 100, 90), "lower", true)
+	many := Compare(repeated(20, 100, 90), "lower", 0, true)
 	if many.Verdict != improves || !many.Stress.Robust || many.Stress.SameWithOtherSeeds != 5 {
 		t.Errorf("twenty items: %s, %+v", many.Verdict, *many.Stress)
 	}
@@ -408,12 +454,12 @@ func TestAVerdictThatHangsOnOneItemIsNotRobust(t *testing.T) {
 func TestADisagreeingSecondTestIsNotRobust(t *testing.T) {
 	sure, even := slices.Repeat([]float64{-0.01}, 10), []float64{-0.3, -0.2, -0.1, 0.1, 0.2, 0.3}
 	for verdict, logs := range map[string][]float64{notProven: sure, improves: even, worsens: even} {
-		if s := overturn(logs, "lower", verdict); s.FlipTestAgrees || s.Robust {
+		if s := overturn(logs, stillLogs(0), "lower", verdict); s.FlipTestAgrees || s.Robust {
 			t.Errorf("a wrong %q passed: %+v", verdict, *s)
 		}
 	}
 	few := []float64{-0.9, -0.9, -0.8, -0.8, -0.7, -0.7, -0.6, 0.01, 0.01, 0.01}
-	if s := overturn(few, "lower", notProven); s.SameWithoutOneItem != 10 || s.SameWithOtherSeeds != stressSeeds || s.FlipTestAgrees || s.Robust {
+	if s := overturn(few, stillLogs(0), "lower", notProven); s.SameWithoutOneItem != 10 || s.SameWithOtherSeeds != stressSeeds || s.FlipTestAgrees || s.Robust {
 		t.Errorf("only the second test sees this saving: %+v", *s)
 	}
 }
@@ -421,10 +467,10 @@ func TestADisagreeingSecondTestIsNotRobust(t *testing.T) {
 func TestUnusableSidesAreDroppedAndCounted(t *testing.T) {
 	ten, five, zero, negative, nan, infinite := 10.0, 5.0, 0.0, -1.0, math.NaN(), math.Inf(1)
 	pairs := []Pair{{Reference: &ten, Candidate: &five}, {Reference: nil, Candidate: &five}, {Reference: &ten, Candidate: nil}, {Reference: &zero, Candidate: &five}, {Reference: &ten, Candidate: &zero}, {Reference: &negative, Candidate: &five}, {Reference: &ten, Candidate: &nan}, {Reference: &ten, Candidate: &infinite}}
-	if got := Compare(pairs, "lower", false); got.N != 1 || got.Dropped != 7 || got.ReferenceTotal != 10 || got.CandidateTotal != 5 {
+	if got := Compare(pairs, "lower", 0, false); got.N != 1 || got.Dropped != 7 || got.ReferenceTotal != 10 || got.CandidateTotal != 5 {
 		t.Errorf("got %d usable and %d dropped", got.N, got.Dropped)
 	}
-	got := Compare(pairs[1:], "lower", true)
+	got := Compare(pairs[1:], "lower", 0, true)
 	if got.Verdict != noData || got.Effect != nil || got.Stress != nil || got.Dropped != 7 {
 		t.Errorf("no usable pair gave %+v", got)
 	}

@@ -18,6 +18,9 @@ type sourceSpec struct {
 	Arm            string `toml:"arm_field"`
 	Group          string `toml:"group_field"`
 	Family         string `toml:"family_field"`
+	Note           string `toml:"note_field"`
+	Run            string `toml:"run_field"`
+	FirstPart      bool   `toml:"first_part"`
 }
 
 type session map[string]any
@@ -87,6 +90,10 @@ func (a *auditor) fromSource(entry node, read *item) {
 			a.report.text(entry.at("family"), read.family)
 		}
 	}
+	if note, _ := sessions[0][a.spec.Source.Note].(string); note != "" || entry.has("note") {
+		a.report.text(entry.at("note"), note)
+	}
+	a.readRuns(entry, read, sessions)
 	for _, metric := range a.spec.Metrics {
 		if metric.Field == "" {
 			continue
@@ -96,8 +103,13 @@ func (a *auditor) fromSource(entry node, read *item) {
 				a.countSessions(entry, read, metric.Name, arm.Name, a.talliesOf(sessions, arm, metric))
 				continue
 			}
-			values := a.valuesOf(sessions, arm, metric)
 			shown := entry.at("metrics", metric.Name, arm.Name)
+			if a.inRuns() {
+				read.values[metric.Name][arm.Name] = read.average(metric.Name, arm.Name)
+				a.report.optional(shown, read.values[metric.Name][arm.Name])
+				continue
+			}
+			values := a.valuesOf(sessions, arm, metric)
 			var value *float64
 			if len(values) > 0 {
 				median := stats.Median(values)

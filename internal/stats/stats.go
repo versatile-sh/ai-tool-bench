@@ -41,8 +41,8 @@ type sample struct {
 }
 
 // Compare summarises a metric, dropping and counting pairs without two positive sides; better is lower or higher.
-// The order of the pairs never changes the answer; stress also tries to overturn the verdict.
-func Compare(pairs []Pair, better string, stress bool) result.Paired {
+// An example that moves by a smaller share than smallest is unchanged. Limits meet the rounded numbers, and stress tries to overturn the verdict.
+func Compare(pairs []Pair, better string, smallest float64, stress bool) result.Paired {
 	usable := usableSamples(pairs)
 	out := result.Paired{N: len(usable), Dropped: len(pairs) - len(usable), Verdict: noData}
 	if len(usable) == 0 {
@@ -59,11 +59,11 @@ func Compare(pairs []Pair, better string, stress bool) result.Paired {
 		ratios[i] = math.Exp(v)
 	}
 	out.Independent = len(logs)
-	d := decide(logs, better, seed, resamples)
+	unmoved := stillLogs(smallest)
+	d := decide(logs, unmoved, better, seed, resamples)
 	out.Verdict = d.verdict
+	out.Totals = &result.Totals{ReferenceTotal: round(before, 4), CandidateTotal: round(after, 4)}
 	out.Effect = &result.Effect{
-		ReferenceTotal:   round(before, 4),
-		CandidateTotal:   round(after, 4),
 		TotalChangePct:   percent(after / before),
 		MedianChangePct:  percent(Median(ratios)),
 		GeomeanChangePct: percent(math.Exp(mean(logs))),
@@ -76,9 +76,10 @@ func Compare(pairs []Pair, better string, stress bool) result.Paired {
 		out.Verdict = tooFew
 		return out
 	}
-	out.CI95Pct = &[2]float64{percent(d.low), percent(d.high)}
+	out.CI95Pct = &d.ends
+	out.MostOnly = d.mostOnly()
 	if stress {
-		out.Stress = overturn(logs, better, d.verdict)
+		out.Stress = overturn(logs, unmoved, better, d.verdict)
 	}
 	return out
 }
@@ -123,22 +124,47 @@ func positive(v *float64) bool {
 
 type decision struct {
 	verdict      string
-	low, high, p float64
+	ends         [2]float64
+	p            float64
 	wins, losses int
 }
 
-func decide(logs []float64, better string, seed uint64, resamples int) decision {
-	var less, more int
-	for _, v := range logs {
-		if v < 0 {
-			less++
-		} else if v > 0 {
-			more++
+func (d decision) mostOnly() bool {
+	return below(d.p, significant) && d.ends[0] <= 0 && d.ends[1] >= 0
+}
+
+func below(p, limit float64) bool { return round(p, 4) < limit }
+
+const sameChange = 1e-9
+
+type still struct {
+	low, high float64
+	change    func(ratio float64) float64
+}
+
+func stillLogs(smallest float64) still {
+	return still{math.Log1p(-smallest), math.Log1p(smallest), percent}
+}
+
+func stillBalances(smallest float64) still {
+	return still{-smallest / (2 - smallest), smallest / (2 + smallest), func(ratio float64) float64 { return changeOf(math.Log(ratio)) }}
+}
+
+func (s still) votes(values []float64) []float64 {
+	out := make([]float64, len(values))
+	for i, v := range values {
+		if v <= s.low+sameChange || v >= s.high-sameChange {
+			out[i] = v
 		}
 	}
+	return out
+}
+
+func decide(logs []float64, unmoved still, better string, seed uint64, resamples int) decision {
+	more, less, _ := directions(unmoved.votes(logs))
 	low, high := interval(logs, seed, resamples)
-	d := decision{verdict: notProven, low: low, high: high, wins: less, losses: more}
-	helped, hurt := high < 1, low > 1
+	d := decision{verdict: notProven, ends: [2]float64{unmoved.change(low), unmoved.change(high)}, wins: less, losses: more}
+	helped, hurt := d.ends[1] < 0, d.ends[0] > 0
 	if better == higher {
 		d.wins, d.losses = more, less
 		helped, hurt = hurt, helped
@@ -147,31 +173,31 @@ func decide(logs []float64, better string, seed uint64, resamples int) decision 
 	switch {
 	case d.wins == 0 && d.losses == 0:
 		d.verdict = noChange
-	case helped && d.p < significant && d.wins > d.losses:
+	case helped && below(d.p, significant) && d.wins > d.losses:
 		d.verdict = improves
-	case hurt && d.p < significant && d.losses > d.wins:
+	case hurt && below(d.p, significant) && d.losses > d.wins:
 		d.verdict = worsens
 	}
 	return d
 }
 
-func overturn(logs []float64, better, verdict string) *result.Stress {
+func overturn(logs []float64, unmoved still, better, verdict string) *result.Stress {
 	s := &result.Stress{Items: len(logs), Seeds: stressSeeds}
 	for i := range logs {
 		rest := slices.Concat(logs[:i], logs[i+1:])
-		if len(rest) > 0 && decide(rest, better, seed, stressResamples).verdict == verdict {
+		if len(rest) > 0 && decide(rest, unmoved, better, seed, stressResamples).verdict == verdict {
 			s.SameWithoutOneItem++
 		}
 	}
 	for other := range uint64(stressSeeds) {
-		if decide(logs, better, seed+1+other, stressResamples).verdict == verdict {
+		if decide(logs, unmoved, better, seed+1+other, stressResamples).verdict == verdict {
 			s.SameWithOtherSeeds++
 		}
 	}
 	p, exact := flipTest(logs)
 	proven := verdict == improves || verdict == worsens
 	s.FlipTestP, s.FlipTestExact = round(p, 4), exact
-	s.FlipTestAgrees = proven == (p < significant)
+	s.FlipTestAgrees = proven == below(p, significant)
 	s.Robust = s.SameWithoutOneItem == s.Items && s.SameWithOtherSeeds == s.Seeds && s.FlipTestAgrees
 	return s
 }

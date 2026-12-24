@@ -1,0 +1,119 @@
+diff --git a/encoding.go b/encoding.go
+index 8d231ae..354f815 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -2,6 +2,8 @@ package bigcache
+ 
+ import (
+ 	"encoding/binary"
++	"errors"
++	"math"
+ )
+ 
+ const (
+@@ -9,8 +11,11 @@ const (
+ 	hashSizeInBytes      = 8                                                       // Number of bytes used for hash
+ 	keySizeInBytes       = 2                                                       // Number of bytes used for size of entry key
+ 	headersSizeInBytes   = timestampSizeInBytes + hashSizeInBytes + keySizeInBytes // Number of bytes used for all headers
++	maxKeySize           = math.MaxUint16                                          // Longest key the size header can hold
+ )
+ 
++var errKeyTooLong = errors.New("key is longer than 65535 bytes")
++
+ func wrapEntry(timestamp uint64, hash uint64, key string, entry []byte, buffer *[]byte) []byte {
+ 	keyLength := len(key)
+ 	blobLength := len(entry) + headersSizeInBytes + keyLength
+@@ -45,10 +50,10 @@ func appendToWrappedEntry(timestamp uint64, wrappedEntry []byte, entry []byte, b
+ }
+ 
+ func readEntry(data []byte) []byte {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	// copy on read
+-	dst := make([]byte, len(data)-int(headersSizeInBytes+length))
++	dst := make([]byte, len(data)-(headersSizeInBytes+length))
+ 	copy(dst, data[headersSizeInBytes+length:])
+ 
+ 	return dst
+@@ -59,7 +64,7 @@ func readTimestampFromEntry(data []byte) uint64 {
+ }
+ 
+ func readKeyFromEntry(data []byte) string {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	// copy on read
+ 	dst := make([]byte, length)
+@@ -69,7 +74,7 @@ func readKeyFromEntry(data []byte) string {
+ }
+ 
+ func compareKeyFromEntry(data []byte, key string) bool {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	return bytesToString(data[headersSizeInBytes:headersSizeInBytes+length]) == key
+ }
+diff --git a/encoding_test.go b/encoding_test.go
+index 626386b..dda5e90 100644
+--- a/encoding_test.go
++++ b/encoding_test.go
+@@ -1,6 +1,8 @@
+ package bigcache
+ 
+ import (
++	"context"
++	"strings"
+ 	"testing"
+ 	"time"
+ )
+@@ -42,3 +44,23 @@ func TestAllocateBiggerBuffer(t *testing.T) {
+ 	assertEqual(t, data, readEntry(wrapped))
+ 	assertEqual(t, 2+headersSizeInBytes, len(buffer))
+ }
++
++func TestLongKeys(t *testing.T) {
++	cache, _ := New(context.Background(), DefaultConfig(time.Minute))
++	defer cache.Close()
++
++	for _, size := range []int{65517, 65518, maxKeySize} {
++		key := strings.Repeat("k", size)
++		assertEqual(t, nil, cache.Set(key, []byte("a")))
++		assertEqual(t, nil, cache.Append(key, []byte("b")))
++		value, err := cache.Get(key)
++		assertEqual(t, nil, err)
++		assertEqual(t, []byte("ab"), value)
++	}
++
++	key := strings.Repeat("k", maxKeySize+1)
++	assertEqual(t, errKeyTooLong, cache.Set(key, []byte("a")))
++	assertEqual(t, errKeyTooLong, cache.Append(key, []byte("a")))
++	_, err := cache.Get(key)
++	assertEqual(t, ErrEntryNotFound, err)
++}
+diff --git a/shard.go b/shard.go
+index 4313ceb..7143471 100644
+--- a/shard.go
++++ b/shard.go
+@@ -117,6 +117,10 @@ func (s *cacheShard) getValidWrapEntry(key string, hashedKey uint64) ([]byte, er
+ }
+ 
+ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
++	if len(key) > maxKeySize {
++		return errKeyTooLong
++	}
++
+ 	currentTimestamp := uint64(s.clock.Epoch())
+ 
+ 	s.lock.Lock()
+@@ -151,6 +155,10 @@ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
+ }
+ 
+ func (s *cacheShard) addNewWithoutLock(key string, hashedKey uint64, entry []byte) error {
++	if len(key) > maxKeySize {
++		return errKeyTooLong
++	}
++
+ 	currentTimestamp := uint64(s.clock.Epoch())
+ 
+ 	if !s.cleanEnabled {

@@ -1,0 +1,563 @@
+diff --git a/crates/cli/src/migrate/v4/mod.rs b/crates/cli/src/migrate/v4/mod.rs
+index 1e3e7b5588..dd56a882e9 100644
+--- a/crates/cli/src/migrate/v4/mod.rs
++++ b/crates/cli/src/migrate/v4/mod.rs
+@@ -3,0 +4 @@ mod baseline_files;
++pub(super) mod bridge_baseline;
+@@ -9,0 +11,2 @@ pub(super) mod files;
++mod gate_configs;
++mod gates;
+@@ -44 +47,3 @@ pub enum Upgrade {
+-    /// to select a count baseline outside the default location.
++    /// to select a count baseline outside the default location. Use
++    /// --baseline to also convert a saved baseline that the config does
++    /// not name. Repeat the command for each such file.
+@@ -70 +75,4 @@ pub fn run(dispatch: &DispatchContext<'_>, command: Upgrade) -> ExitCode {
+-        dispatch.cli.regression_baseline.as_deref(),
++        &NamedFiles {
++            regression: dispatch.cli.regression_baseline.as_deref(),
++            baseline: dispatch.cli.baseline.as_deref(),
++        },
+@@ -84,0 +93,35 @@ pub fn run(dispatch: &DispatchContext<'_>, command: Upgrade) -> ExitCode {
++/// The saved results that the command line names.
++#[derive(Clone, Copy, Default)]
++struct NamedFiles<'a> {
++    regression: Option<&'a Path>,
++    baseline: Option<&'a Path>,
++}
++
++impl NamedFiles<'_> {
++    fn add_baseline(
++        &self,
++        plan: &mut Plan,
++        settings: &FallowConfig,
++        clones: &mut support::CloneKeys<'_>,
++    ) -> Result<(), String> {
++        let Some(path) = self.baseline else {
++            return Ok(());
++        };
++        let path = below_root(&plan.root, path);
++        support::add_named_baseline(plan, settings, clones, &path)
++    }
++
++    /// `settings` are the settings that v4 loads after the migration.
++    fn align_baseline(&self, plan: &mut Plan, settings: &FallowConfig) -> Result<(), String> {
++        let Some(path) = self.baseline else {
++            return Ok(());
++        };
++        let path = below_root(&plan.root, path);
++        bridge_baseline::align_named(plan, &path, settings)
++    }
++}
++
++/// A script that reads an array of a v3 report finds nothing in a v4 report,
++/// so a check in this script can pass. The migration cannot find such scripts.
++const REPORT_READERS_NOTE: &str = "Scripts that read the JSON report or a baseline file must use the v4 fields. A script that reads the v3 fields can find nothing and pass without a check. See https://github.com/fallow-rs/fallow/blob/main/docs/backwards-compatibility.md#json-output-schema";
++
+@@ -87 +130,8 @@ fn json_plan(plan: &Plan, write: bool) -> Result<Value, serde_json::Error> {
+-    let notes = plan.notes.iter().chain(&plan.required).cloned().collect();
++    let notes = plan
++        .notes
++        .iter()
++        .map(String::as_str)
++        .chain([REPORT_READERS_NOTE])
++        .chain(plan.required.iter().map(String::as_str))
++        .map(str::to_owned)
++        .collect();
+@@ -114,0 +165 @@ fn human_report(plan: &Plan, write: bool) -> String {
++    out.extend(["Note: ", REPORT_READERS_NOTE, "\n"]);
+@@ -154,0 +206,9 @@ fn parse(source: &str, format: ConfigFormat) -> Result<Value, String> {
++/// A config with the values of its upgraded parents.
++struct EffectiveConfig {
++    values: Value,
++    coverage_parent: Option<String>,
++    /// A parent in an npm package has v3 names. The migration does not edit
++    /// it, and `values` can have the v4 names of its sections.
++    has_v3_package: bool,
++}
++
+@@ -160 +220 @@ fn effective_config(
+-) -> Result<(Value, Option<String>), String> {
++) -> Result<EffectiveConfig, String> {
+@@ -162 +222,5 @@ fn effective_config(
+-        return Ok((before.clone(), None));
++        return Ok(EffectiveConfig {
++            values: before.clone(),
++            coverage_parent: None,
++            has_v3_package: false,
++        });
+@@ -164,0 +229 @@ fn effective_config(
++    let check_inherited = plan.check_inherited();
+@@ -170 +235 @@ fn effective_config(
+-            promoted::check_inherited(local, parent)?;
++            check_inherited(local, parent)?;
+@@ -190 +255 @@ fn effective_config(
+-    for package in packages {
++    for package in &packages {
+@@ -193 +258 @@ fn effective_config(
+-            .unwrap_or(&package)
++            .unwrap_or(package)
+@@ -200 +265,5 @@ fn effective_config(
+-    Ok((merged, coverage_parent))
++    Ok(EffectiveConfig {
++        values: merged,
++        coverage_parent,
++        has_v3_package: !packages.is_empty(),
++    })
+@@ -205 +274 @@ fn plan_without_config(
+-    regression: Option<&Path>,
++    named: &NamedFiles<'_>,
+@@ -213 +282 @@ fn plan_without_config(
+-        let pinned = config::upgrade_duplication(&mut defaults, &Value::Null, preserve)?;
++        let pinned = config::upgrade_duplication(&mut defaults, &Value::Null, preserve, false)?;
+@@ -223 +292,5 @@ fn plan_without_config(
+-    add_regressions(&mut plan, regression)?;
++    add_regressions(&mut plan, named.regression)?;
++    let root = plan.root.clone();
++    let settings = support::load_upgraded_settings(&defaults)?;
++    named.add_baseline(&mut plan, &settings, &mut support::CloneKeys::new(&root))?;
++    named.align_baseline(&mut plan, &settings)?;
+@@ -228,0 +302 @@ fn plan_without_config(
++        &gates::GateSettings::new(&defaults, None, ConfigFormat::Json)?,
+@@ -241,2 +315,2 @@ fn ancestor_config_dir(root: &Path, path: &Path) -> Option<PathBuf> {
+-/// Derive the settings in memory. A shared key can name a baseline that
+-/// only some packages have saved.
++/// Its baselines record the settings that v4 loads after the migration of the
++/// shared config, so derive these settings in memory.
+@@ -245,3 +319,3 @@ fn add_package_baselines(
+-    dir: &Path,
+-    effective: &Value,
+-    preserve: bool,
++    path: &Path,
++    shared: ConfigUpgrade,
++    named: &NamedFiles<'_>,
+@@ -249,10 +323,5 @@ fn add_package_baselines(
+-    let mut upgraded = effective.clone();
+-    let ignored = take_ignored_clones(&mut upgraded)?;
+-    config::upgrade(&mut upgraded, effective, preserve, &mut Vec::new())?;
+-    config_paths::retain_saved(&plan.root, &mut upgraded);
+-    if upgraded["baselines"]
+-        .as_object()
+-        .is_none_or(serde_json::Map::is_empty)
+-    {
+-        return Ok(());
+-    }
++    let dir = path.parent().ok_or("Missing config directory")?;
++    plan.baseline_owners = shared.local_extends.chain.baseline_owners(dir)?;
++    let mut merged = settled_config(dir, &plan.root, path, shared)?;
++    // A shared key can name a baseline that only some packages have saved.
++    config_paths::retain_saved(&plan.root, &mut merged);
+@@ -260 +329 @@ fn add_package_baselines(
+-    let mut settings = support::load_package_settings(upgraded, dir, &root)?;
++    let settings = support::load_package_settings(merged, dir, &root)?;
+@@ -261,0 +331,34 @@ fn add_package_baselines(
++    support::add_baselines(plan, &settings, &mut clones)?;
++    named.add_baseline(plan, &settings, &mut clones)?;
++    named.align_baseline(plan, &settings)
++}
++
++/// The merged values of a shared config after the migration in its own `dir`.
++/// That migration also reports the clone keys that it omits.
++fn settled_config(
++    dir: &Path,
++    package: &Path,
++    path: &Path,
++    shared: ConfigUpgrade,
++) -> Result<Value, String> {
++    let ConfigUpgrade {
++        before,
++        mut after,
++        mut merged,
++        ignored,
++        mut pinned,
++        local_extends,
++        ..
++    } = shared;
++    let owners = local_extends.chain.baseline_owners(dir)?;
++    bridge_baseline::pin_test_files(
++        dir,
++        Some(package),
++        &mut after,
++        &mut merged,
++        &mut pinned,
++        &owners,
++    )?;
++    let mut own = merged.clone();
++    config_paths::retain_saved(dir, &mut own);
++    let mut settings = support::load_upgraded_settings(&own)?;
+@@ -263 +366,6 @@ fn add_package_baselines(
+-        support::recover_ignored(&mut clones, &mut settings, &keys)?;
++        let mut clones = support::CloneKeys::new(dir);
++        let kept = local_extends
++            .chain
++            .recover_ignored(&mut clones, &mut settings, dir, &keys)?
++            .kept;
++        after["duplication"]["ignoredClones"] = json!(kept);
+@@ -265,2 +373,32 @@ fn add_package_baselines(
+-    support::add_baselines(plan, &settings, &mut clones)?;
+-    Ok(())
++    let saved = support::recorded_duplication_scope(dir, &settings, &owners)?;
++    config::keep_recorded_files(&before, &mut after, &merged, &saved, &mut pinned);
++    loaded_config(dir, path, &before, &after, merged, local_extends.overrides)
++}
++
++/// The merged values that v4 loads after the migration. `after` is the new
++/// content of the config at `path`, and `overrides` has its upgraded parents.
++fn loaded_config(
++    dir: &Path,
++    path: &Path,
++    before: &Value,
++    after: &Value,
++    mut merged: Value,
++    mut overrides: rustc_hash::FxHashMap<PathBuf, Value>,
++) -> Result<Value, String> {
++    if before.get("extends").is_none() {
++        return Ok(after.clone());
++    }
++    let canonical = dunce::canonicalize(path).map_err(|e| e.to_string())?;
++    overrides.insert(canonical, after.clone());
++    let (resolved, packages) =
++        support::effective_migration_input_with_overrides(dir, path, &overrides, |_, _, _| Ok(()))?;
++    if packages.is_empty() {
++        merged = resolved;
++    } else {
++        // V4 cannot load the v3 names of an installed package.
++        config::apply_upgraded_duplication(after, &mut merged);
++    }
++    if let Some(fields) = merged.as_object_mut() {
++        fields.remove("extends");
++    }
++    Ok(merged)
+@@ -273 +411 @@ fn plan_below_config(
+-    regression: Option<&Path>,
++    named: &NamedFiles<'_>,
+@@ -281,2 +419,4 @@ fn plan_below_config(
+-    let effective = config_paths::merged(dir, &path, file.before())?;
+-    let settings = config_paths::root_sensitive(&effective)?;
++    let before = parse(file.before(), config_format(&path))?;
++    let mut dropped = Plan::dropped(dir);
++    let shared = resolve_config(&mut dropped, &path, before)?;
++    let settings = config_paths::root_sensitive(&shared.effective.values)?;
+@@ -285,4 +425,14 @@ fn plan_below_config(
+-    plan.shared.remember(path, settings);
+-    add_regressions(&mut plan, regression)?;
+-    add_package_baselines(&mut plan, dir, &effective, preserve)?;
+-    let gates = health_gates::HealthGateOptions::from_config(preserve, &effective);
++    plan.shared.remember(path.clone(), settings);
++    add_regressions(&mut plan, named.regression)?;
++    let health_gates =
++        health_gates::HealthGateOptions::from_config(preserve, &shared.effective.values);
++    let settings = shared_gates(&shared.effective.values, &plan.root, &path)?;
++    if !preserve {
++        rule_codes::note_lower_defaults(&shared.effective.values["rules"], &mut plan.notes)?;
++    }
++    if named.baseline.is_some()
++        || config_paths::has_saved_baseline(&plan.root, &shared.effective.values)?
++    {
++        let shared = upgrade_config(&mut dropped, &path, shared, preserve)?;
++        add_package_baselines(&mut plan, &path, shared, named)?;
++    }
+@@ -293 +443,2 @@ fn plan_below_config(
+-        gates,
++        health_gates,
++        &settings,
+@@ -297,0 +449,14 @@ fn plan_below_config(
++/// The gates that v4 has after the migration of a shared config. The run in the
++/// directory of that config writes its settings.
++fn shared_gates(config: &Value, root: &Path, path: &Path) -> Result<gates::GateSettings, String> {
++    let mut config = config.clone();
++    config_names::to_v4(&mut config)?;
++    let effective = config.clone();
++    rule_codes::pin_worsened_gate(&mut config, &effective, &mut Vec::new())?;
++    gates::GateSettings::new(
++        &config,
++        Some(config_paths::owner_path(root, path)),
++        config_format(path),
++    )
++}
++
+@@ -312,4 +477,35 @@ fn below_root(root: &Path, path: &Path) -> PathBuf {
+-fn plan(
+-    root: &Path,
+-    explicit: Option<&Path>,
+-    regression: Option<&Path>,
++/// A v3 config after the upgrade of its parents. The parents are in the plan.
++struct ResolvedConfig {
++    before: Value,
++    effective: EffectiveConfig,
++    local_extends: extends_upgrade::LocalExtendsState,
++}
++
++fn resolve_config(plan: &mut Plan, path: &Path, before: Value) -> Result<ResolvedConfig, String> {
++    let local_extends = extends_upgrade::upgrade_local_extends(plan, path, &before)?;
++    let effective = effective_config(plan, path, &before, &local_extends.overrides)?;
++    Ok(ResolvedConfig {
++        before,
++        effective,
++        local_extends,
++    })
++}
++
++/// A config after its upgrade in memory.
++struct ConfigUpgrade {
++    before: Value,
++    after: Value,
++    /// The upgraded config with the values of its parents.
++    merged: Value,
++    /// The v3 clone keys that the config itself has.
++    ignored: Option<Vec<String>>,
++    pinned: config::PinnedTestFiles,
++    coverage_parent: Option<String>,
++    unsettled_files: Option<config::UnsettledFiles>,
++    local_extends: extends_upgrade::LocalExtendsState,
++}
++
++fn upgrade_config(
++    plan: &mut Plan,
++    path: &Path,
++    config: ResolvedConfig,
+@@ -317,19 +513,12 @@ fn plan(
+-) -> Result<Plan, String> {
+-    let root = dunce::canonicalize(root).map_err(|e| e.to_string())?;
+-    let mut plan = Plan::new(&root);
+-    let path = match explicit {
+-        Some(path) => Some(below_root(&root, path)),
+-        None => support::try_find_config_file(&root)?,
+-    };
+-    let Some(path) = path else {
+-        return plan_without_config(plan, regression, preserve);
+-    };
+-    if let Some(dir) = ancestor_config_dir(&root, &path) {
+-        return plan_below_config(plan, &dir, &path, regression, preserve);
+-    }
+-    let mut file = Edit::read(&root, &path)?;
+-    let format = config_format(&path);
+-    let before = parse(file.before(), format)?;
+-    let local_extends = extends_upgrade::upgrade_local_extends(&mut plan, &path, &before)?;
+-    let (effective, coverage_parent) =
+-        effective_config(&mut plan, &path, &before, &local_extends.overrides)?;
++) -> Result<ConfigUpgrade, String> {
++    let ResolvedConfig {
++        before,
++        effective,
++        local_extends,
++    } = config;
++    let EffectiveConfig {
++        values: effective,
++        coverage_parent,
++        has_v3_package,
++    } = effective;
++    let unsettled_files = config::unsettled_files(&before, &effective, config_format(path))?;
+@@ -339,0 +529,8 @@ fn plan(
++    let restore = Restore::for_chain(
++        &effective,
++        preserve,
++        local_extends.overrides.is_empty()
++            && !has_v3_package
++            && !support::config_needs_v4_upgrade(&before),
++    );
++    let section = after.get("duplication").cloned();
+@@ -341,4 +538,15 @@ fn plan(
+-    keep_normalization(&mut after, &before, &effective, &path, &local_extends)?;
+-    extract_embedded_regression(&mut plan, &path, &before)?;
+-    add_regressions(&mut plan, regression)?;
+-    let mut merged = effective;
++    restore.apply(&mut after, section);
++    match restore {
++        Restore::Nothing => {}
++        Restore::Ignore => pinned.added.clear(),
++        Restore::Section => pinned = config::PinnedTestFiles::default(),
++    }
++    keep_normalization(
++        &plan.root,
++        &mut after,
++        &before,
++        &effective,
++        path,
++        &local_extends,
++    )?;
++    let mut merged = effective.clone();
+@@ -354,3 +562,2 @@ fn plan(
+-    }
+-    if !preserve {
+-        rule_codes::note_lower_defaults(&merged["rules"], &mut plan.notes)?;
++        config::drop_disabled_gate(&before, &after, &mut merged);
++        restore.apply(&mut merged, original.get("duplication").cloned());
+@@ -362,0 +570,98 @@ fn plan(
++    Ok(ConfigUpgrade {
++        before,
++        after,
++        merged,
++        ignored,
++        pinned,
++        coverage_parent,
++        unsettled_files,
++        local_extends,
++    })
++}
++
++/// The part of the duplication section that the migration does not change. V3
++/// settings can break a config that a user wrote for v4.
++#[derive(Clone, Copy)]
++enum Restore {
++    Nothing,
++    /// The list of ignored files.
++    Ignore,
++    Section,
++}
++
++impl Restore {
++    /// `is_v4` is true when no config of the chain needs an upgrade. In such a
++    /// chain, `tests.ignore` is a choice of the user, because v3 refuses this key.
++    fn for_chain(effective: &Value, preserve: bool, is_v4: bool) -> Self {
++        let states_files = effective.pointer("/duplication/tests/ignore").is_some();
++        // A baseline can still have the v3 file set.
++        let has_baseline = effective.pointer("/baselines/duplication").is_some();
++        match (is_v4, preserve) {
++            (true, true) if states_files => Self::Ignore,
++            (true, false) if gates::has_undated_gate(effective) => Self::Nothing,
++            (true, false) if states_files || !has_baseline => Self::Section,
++            _ => Self::Nothing,
++        }
++    }
++
++    fn apply(self, config: &mut Value, section: Option<Value>) {
++        let (parent, key, value) = match self {
++            Self::Nothing => return,
++            Self::Ignore => {
++                let list = section.and_then(|section| section.get("ignore").cloned());
++                (config.get_mut("duplication"), "ignore", list)
++            }
++            Self::Section => (Some(config), "duplication", section),
++        };
++        let Some(fields) = parent.and_then(Value::as_object_mut) else {
++            return;
++        };
++        match value {
++            Some(value) => fields.insert(key.into(), value),
++            None => fields.remove(key),
++        };
++    }
++}
++
++fn plan(
++    root: &Path,
++    explicit: Option<&Path>,
++    named: &NamedFiles<'_>,
++    preserve: bool,
++) -> Result<Plan, String> {
++    let root = dunce::canonicalize(root).map_err(|e| e.to_string())?;
++    let mut plan = Plan::new(&root);
++    let Some(path) = plan.select_config(explicit)? else {
++        return plan_without_config(plan, named, preserve);
++    };
++    if let Some(dir) = ancestor_config_dir(&root, &path) {
++        return plan_below_config(plan, &dir, &path, named, preserve);
++    }
++    let mut file = Edit::read(&root, &path)?;
++    let format = config_format(&path);
++    let config = parse(file.before(), format)?;
++    let config = resolve_config(&mut plan, &path, config)?;
++    let ConfigUpgrade {
++        before,
++        mut after,
++        mut merged,
++        ignored,
++        mut pinned,
++        coverage_parent,
++        unsettled_files,
++        local_extends,
++    } = upgrade_config(&mut plan, &path, config, preserve)?;
++    extract_embedded_regression(&mut plan, &path, &before)?;
++    add_regressions(&mut plan, named.regression)?;
++    if !preserve {
++        rule_codes::note_lower_defaults(&merged["rules"], &mut plan.notes)?;
++    }
++    plan.baseline_owners = local_extends.chain.baseline_owners(&root)?;
++    bridge_baseline::pin_test_files(
++        &root,
++        None,
++        &mut after,
++        &mut merged,
++        &mut pinned,
++        &plan.baseline_owners,
++    )?;
+@@ -365,0 +671 @@ fn plan(
++    let gates = gates::GateSettings::new(&merged, Some(shown_path(&root, &path)), format)?;
+@@ -367 +673 @@ fn plan(
+-    let mut settings = support::load_upgraded_settings(merged)?;
++    let mut settings = support::load_upgraded_settings(&merged)?;
+@@ -369,8 +675,12 @@ fn plan(
+-    if let Some(keys) = ignored {
+-        let full = support::recover_ignored(&mut clones, &mut settings, &keys)?;
+-        if full != keys {
+-            plan.notes
+-                .push("Check the recovered clone keys against the original revision.".into());
+-        }
+-        after["duplication"]["ignoredClones"] = json!(full);
+-    }
++    let clone_names = if let Some(keys) = ignored {
++        let recovered =
++            local_extends
++                .chain
++                .recover_ignored(&mut clones, &mut settings, &root, &keys)?;
++        plan.notes
++            .extend(recovered.notes(&shown_path(&root, &path)));
++        after["duplication"]["ignoredClones"] = json!(recovered.kept);
++        recovered.renamed
++    } else {
++        rustc_hash::FxHashMap::default()
++    };
+@@ -378 +688,11 @@ fn plan(
+-    config::keep_recorded_files(&before, &mut after, &saved, &mut pinned);
++    named.add_baseline(&mut plan, &settings, &mut clones)?;
++    config::keep_recorded_files(&before, &mut after, &merged, &saved, &mut pinned);
++    if after.pointer("/duplication/tests/ignore").is_none() {
++        plan.report_unsettled(unsettled_files, &saved, &shown_path(&root, &path));
++    }
++    if named.baseline.is_some() {
++        let overrides = local_extends.overrides.clone();
++        let mut loaded = loaded_config(&root, &path, &before, &after, merged.clone(), overrides)?;
++        config_paths::retain_saved(&root, &mut loaded);
++        named.align_baseline(&mut plan, &support::load_upgraded_settings(&loaded)?)?;
++    }
+@@ -391,6 +711 @@ fn plan(
+-            &|key| {
+-                config_names::v4_name(key)
+-                    .or_else(|| support::replacement_rule_code(key))
+-                    .or_else(|| support::closest_rule_name(key))
+-                    .map(str::to_owned)
+-            },
++            &|key| v4_spelling(key, &clone_names),
+@@ -412 +727 @@ fn plan(
+-    invocation_files::add(&mut plan, patterns, &disabled, health_gates)?;
++    invocation_files::add(&mut plan, patterns, &disabled, health_gates, &gates)?;
+@@ -417,0 +733,17 @@ fn plan(
++fn shown_path(root: &Path, path: &Path) -> String {
++    path.strip_prefix(root)
++        .unwrap_or(path)
++        .to_string_lossy()
++        .replace('\\', "/")
++}
++
++/// The v4 spelling of a config member or of an ignored clone key.
++fn v4_spelling(name: &str, clone_names: &rustc_hash::FxHashMap<String, String>) -> Option<String> {
++    clone_names.get(name).cloned().or_else(|| {
++        config_names::v4_name(name)
++            .or_else(|| support::replacement_rule_code(name))
++            .or_else(|| support::closest_rule_name(name))
++            .map(str::to_owned)
++    })
++}
++
+@@ -419,0 +752 @@ fn keep_normalization(
++    root: &Path,
+@@ -432 +765,3 @@ fn keep_normalization(
+-    config::keep_own_v3_mode(after, before, effective)
++    let parent_mode =
++        extends_upgrade::ancestor_duplication_mode(root, path, &local_extends.pre_upgrade_merged);
++    config::keep_own_v3_mode(after, before, effective, parent_mode.as_deref())
+@@ -435,0 +771,3 @@ fn extract_embedded_regression(plan: &mut Plan, path: &Path, before: &Value) ->
++    if plan.dropped {
++        return Ok(());
++    }

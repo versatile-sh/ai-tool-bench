@@ -1,0 +1,62 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..7c536e4 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Fixed
++- Help text wrapping no longer splits emoji and other surrogate pairs in half.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..98d5ce2 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,18 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++            // never cut a surrogate pair in half: cut before it, or after it
++            // if the line is empty (to guarantee progress)
++            if (end > 0 && chunk.codePointAt(end - 1) > 0xffff) {
++                end -= 1
++                if (end === 0 && cur_line.length === 0) end = 2
++            }
++            // an empty piece would hide trailing whitespace from the drop below
++            if (end > 0 || space_left === 0) cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++            if (end > space_left && end === chunk.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..5366880 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,16 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Help wrapping: JS strings are UTF-16, so a cut may land inside a character.
++
++describe('help wrapping of characters outside the BMP', () => {
++    const { wrap } = require('../lib/textwrap')
++
++    it('never cuts a surrogate pair', () => {
++        assert.deepStrictEqual(wrap('😀😀😀', { width: 3 }), ['😀', '😀', '😀'])
++        assert.deepStrictEqual(wrap('a 😀😀', { width: 3 }), ['a', '😀', '😀'])
++        assert.deepStrictEqual(wrap('😀', { width: 1 }), ['😀'])
++    })
++})

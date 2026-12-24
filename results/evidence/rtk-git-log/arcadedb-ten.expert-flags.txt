@@ -1,0 +1,304 @@
+2c9b9485bd Luca Garulli 2026-12-24
+fix(#15890): HA: a schema publication is settled by its own entry only, and a split change whose publishing chunk was not sent is refused (#15891)
+
+Fixes #15890. Follow-up of #15257 (PR #15668).
+
+## What was wrong
+
+**A split change whose publishing chunk was never sent.** A schema entry
+over the size cap is sent as ordered chunks, and only the last one
+publishes. When an earlier chunk had no answer, or committed without its
+ALL quorum, the broker stopped and let that failure through, and the
+callers read it as the failure of the publishing entry:
+- a DDL session left its publication unsettled, waiting for an entry
+that did not exist: every later client DDL on that leader waited for the
+quorum timeout and was refused, and the database was not quarantined;
+- a compaction whose chunk missed its ALL quorum was taken for a
+committed one, so the leader persisted a swap no other node was told
+about.
+
+**A publication settled by the entry of another session.** A publication
+is registered before it is given its identity, and until then it matched
+any publishing entry of the same database and term. An earlier entry
+with an unknown outcome, applied in that window, settled it as
+committed. The window is short for a DDL and wide for a compaction,
+which ships its sealed slices in between.
+
+## Fix
+
+- `RaftTransactionBroker.replicateSchema` reports the failure of a chunk
+ahead of the publishing one as a definite refusal
+(`QuorumNotReachedException`), since the change is known to be
+unpublished. The callers already quarantine and resync on that. The
+original failure is suppressed rather than the cause, because they
+classify a failure by its cause chain. The chunk may be on the
+followers, so the change is still reported as one that may have reached
+them.
+- A failure of the publishing chunk itself is unchanged: its outcome is
+still unknown.
+- `PendingPublication.matches` accepts no entry until the publication
+has its identity, and a publication with an empty schema document is not
+matched by an entry that carries a delta.
+
+No change to what is written to the log or how it is read, so nodes of
+different versions are not affected.
+
+## Tests
+
+New `Issue15890SchemaPublicationOutcomeTest`: the broker over a split
+change (earlier chunk, publishing chunk), a DDL session and a compaction
+whose publishing chunk was never sent, and a publication without an
+identity, with an empty document, and of a compaction while its slices
+ship. They fail without the fix, except the one that pins the unchanged
+case.
+
+Ran 740 related `ha-raft` unit tests (schema, publication, quarantine,
+chunk, broker, state machine). The HA integration tests were not run
+locally.
+
+## Not covered
+
+- An instalment sent while the schema callback is still running that
+times out still does not quarantine the database, by the existing design
+of #9558.
+- Two changes of the same term that both carry no schema document cannot
+be told apart.
+- The review of #15668 also raised a publication abandoned on a
+single-voter cluster, which is not quarantined. That needs a decision on
+the policy.
+
+
+<!-- This is an auto-generated comment: release notes by coderabbit.ai
+-->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+## Summary by CodeRabbit
+
+* **Bug Fixes**
+* Improved handling of schema changes split across multiple replication
+chunks. If an earlier chunk fails to reach the required quorum, the
+final chunk that publishes the change is not sent, and the database is
+marked as needing attention.
+* Improved recognition of which replicated entries correspond to a
+schema publication, helping prevent unrelated entries from being treated
+as confirmation.
+
+<!-- end of auto-generated comment: release notes by coderabbit.ai -->
+2f22cd4efd github-actions[bot] 2026-12-24
+docs(bolt): refresh driver compatibility matrix [skip ci]
+
+f21bfd1cce Roberto Franchini 2026-12-23
+refactor(#15592): step 7, the vector graph build moves to VectorGraphBuilder (#15878)
+f069c0ee88 Roberto Franchini 2026-12-23
+fix(#15826): refuse FLOAT, DOUBLE or DECIMAL declared over stored values of another of the three (#15887)
+4e235cc814 Roberto Franchini 2026-12-23
+fix(#15846): let the first query fill its buffer before the others compete in QueryBufferHeapBudgetTest (#15880)
+0d791f5c43 Roberto Franchini 2026-12-23
+fix(#15853): SQL: a double finds every DECIMAL it equals under a hash index (#15883)[skip ci]
+b8d45c5740 Luca Garulli 2026-12-23
+fix(#15580): GraphSON import drops @type/@cat of exported embedded documents in lists and plain maps (#15682)
+
+Fixes #15580
+
+## What was wrong
+
+The GraphSON export writes every embedded document as `toMap(true)`, so
+`@type` and `@cat: "d"` travel as ordinary map entries. On import,
+`GraphSONImporterFormat.plainMapsForMissingDocumentTypes` (#14894) drops
+them when the target has no such type, but it only looked at property
+values and at the values of a map that itself has `@type`. It never went
+into a `g:List` / `g:Set`, an untyped JSON array, or the values of a
+plain map. The engine stores a map in those places as it is, so in a
+fresh target the elements of a `LIST OF Emb` / `MAP OF Emb` came back as
+`[{"x":3,"@cat":"d","@type":"Emb"}]`, while GraphML gives `[{"x":3}]`.
+
+## Fix (importer only, no change to the export format)
+
+- The pre-pass now goes into typed `g:List` / `g:Set`, untyped arrays
+and the values of plain maps, at any depth under a vertex or edge
+property.
+- Where the engine turns a map with `@type` into a document (a property
+value, or a value of such a map), `@type` alone is still enough, as
+before.
+- Everywhere else (list/set elements, plain-map values), a map counts as
+an exported embedded document only when it carries both an `@type`
+string and `@cat: "d"`, which is what `toMap(true)` always writes. A map
+the user stored with an `@type` key and no `@cat` keeps its key, so the
+existing #14894 assertion still holds.
+- The line pre-filter is unchanged, so lines with no typed map are still
+not parsed.
+
+## Tests
+
+New `Issue15580GraphSONNestedEmbeddedDocumentImportTest`:
+- Round trip of `LIST OF Emb`, `MAP OF Emb` (with a nested `LIST OF
+Inner`), an edge `LIST OF Emb` and an embedded document inside a list
+inside a plain map, into a fresh database. All come back as plain maps
+without `@type`/`@cat`. User maps with only `@type` keep it.
+- The same source exported as GraphSON and as GraphML gives equal
+values.
+- A target that has the types and the declared properties still gets
+`Emb`/`Inner` embedded documents.
+- The pre-pass on untyped lines.
+
+Ran with `mvn -o -pl gremlin-it -am verify -Pintegration` on the new
+test, `Issue14894GraphSONEmbeddedDocumentImportTest`, the other
+GraphSON/GraphML importer and exporter tests, and `GraphSONImporterIT`,
+`GraphSONExporterIT`, `GraphMLImporterIT`. 97 tests, all passing. The
+new test fails without the fix (3 of 4 methods).
+
+## Not covered here
+
+A target that has `Emb` but does not declare the property as `LIST OF
+Emb` still gets the list elements as maps that keep `@type`/`@cat`,
+while GraphML builds embedded documents there. Fixing that means
+building documents during the import, not just removing keys, so it is
+left to #15684.
+
+
+<!-- This is an auto-generated comment: release notes by coderabbit.ai
+-->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+## Summary by CodeRabbit
+
+* **Bug Fixes**
+* Improved GraphSON imports containing nested embedded documents,
+including documents nested in arrays, lists, sets, and maps.
+* When a referenced document type is unavailable, embedded-document
+markers are removed from affected values; maps in document-valued
+positions are handled separately.
+  * User maps with an `@type` key but no `@cat` marker retain that key.
+
+<!-- end of auto-generated comment: release notes by coderabbit.ai -->
+8de3ee1c5f Roberto Franchini 2026-12-23
+test(#15879): each test JVM keeps its crash images in a directory of its own (#15889)
+0dc7a20bdb Luca Garulli 2026-12-23
+fix(#15572): Postgres wire: a simple Query, Describe, Close and Execute are read within the length their message declares (#15685)
+
+Fixes #15572
+
+## What was wrong
+
+`PostgresNetworkExecutor` read the text of a simple Query up to its
+first zero byte, wherever that was, because the length the message
+declares was not passed to `queryCommand()`:
+
+- a `Q` with no terminator inside its message took the bytes of the
+following messages as statement text;
+- a `Q` whose terminator came before the end of the message left the
+remaining bytes to be read as the next message header;
+- the same held for a `Q` dropped while the pipeline waits for its Sync
+(`readUntilTerminator(0)`).
+
+While verifying it, the same unbounded read turned out to be used for
+the name of a Describe, Close and Execute, so they are fixed here too.
+
+## The fix
+
+- Simple Query: the text is read out of exactly the bytes the message
+declares. A text whose terminator is not the last byte of the message is
+answered with `08P01` as an ERROR followed by ReadyForQuery, which is
+what PostgreSQL does (`pq_getmsgstring()` / `pq_getmsgend()`): the whole
+message has been read, so the connection stays in step and usable.
+- A well-formed text longer than the read buffer fails as before, and
+the connection goes on as before.
+- A `Q` met while `skipUntilSync` is set is skipped by its length,
+without looking inside it, as PostgreSQL's `ignore_till_sync` does.
+- Describe, Close and Execute: the name must take exactly the bytes the
+message has for it. Otherwise the message is refused with a FATAL
+`08P01` and the connection is closed, as Parse and Bind already do.
+
+No new setting, message or API.
+
+## Tests
+
+New `PostgresMessageStringBoundsIT` (raw socket, 21 cases): unterminated
+Query followed by another message, bytes after the terminator (including
+a whole forged `INSERT` message, which must not run), malformed Query
+while waiting for the Sync, over-buffer text, a text that exactly fills
+the buffer, and the malformed Describe/Close/Execute shapes. 17 of the
+21 fail on main.
+
+Whole `postgresw` module, unit tests and ITs: 1251 + 809 passed.
+
+## Note
+
+PR #14306 (issue #14305) changes the same lines of `queryCommand()` to
+accept a longer statement text. Whichever merges second needs a small
+rebase: the bounded read here already has the message length that change
+needs.
+a13bf8767d Luca Garulli 2026-12-23
+fix(#15441): ALTER TYPE with several items is refused whole when an item is refused by the schema state or the stored records (#15683)
+
+Fixes #15441
+
+## Problem
+
+`ALTER TYPE` with several items applies them one after the other, each
+as a schema change of its own. #14336 refused, before the first item,
+the items naming a type or a bucket that does not resolve. An item
+refused for a reason that depends on the rest of the schema or on the
+stored records was still refused after the items in front of it were
+applied and published:
+
+```sql
+ALTER TYPE T NAME Z, SUPERTYPE +E;        -- E is an edge type: refused, but T was renamed to Z
+ALTER TYPE T CUSTOM k = 1, BUCKET +U_0;   -- U_0 belongs to U: refused, but T kept k
+```
+
+## Fix
+
+Two layers, in `AlterTypeStatement`:
+
+1. **Asked before the first item** (`checkItemsResolve`), with the
+checks the items themselves run, so nothing is mirrored:
+- `SUPERTYPE +X`: every refusal of the linkage that is read off the
+schema (cycle, time series hierarchy, record kind, COLUMNAR conflict,
+backing type of a view, lightweight edge below, property declared with
+another type). `LocalDocumentType.checkCanAddSuperType` is split so that
+the part that reads the stored records is not run twice.
+   - `BUCKET +b`: a bucket another type owns or keeps for its own use.
+- `ALIASES`: an alias another type answers to, or the name the type has
+at that point of the statement.
+
+Each is asked only while the items in front leave alone what it reads,
+so it cannot refuse a statement its items would have completed:
+`SUPERTYPE -A, +B` (B clashing with what A gave the type) and `BUCKET
+-T_1, BUCKET +T_1` are left to the items.
+
+2. **Taken back when only the item can tell** (`takeBack`): the stored
+records, a strategy the type cannot take, a rename an index name, a view
+or a per-type permission refuses, a refusal of the `unique` /
+`lightweight` settings applied after the items. Every applied step
+registers what undoes it, and a refusal runs them last one first: the
+name (files included), the custom values, the aliases, a bucket attached
+(and dropped, when the statement created it), a bucket or a super type
+removed (put back at the place it had, with its sub-indexes), the
+strategy and the repartition flag. There is no schema rollback, so each
+step is a schema change of its own, as the one it undoes was. A step
+that fails is logged as SEVERE and travels with the refusal as a
+suppressed exception.
+
+The chained `WITH repartition = true` rebuild stays outside, as
+documented: it moves records.
+
+## Behaviour change to note
+
+Within one item too: `ALTER TYPE C SUPERTYPE -P, -Q` refused at `-Q`
+used to leave P removed, and `SUPERTYPE +Q, -P` refused at `-P` used to
+leave Q linked. Both now leave the type as it was.
+`RemoveSuperTypeIndexedPropertyTest` pinned the old outcome and is
+updated.
+
+## Tests
+
+`AlterTypeRefusedItemLeavesNothingTest`: 17 new cases (13 fail without
+the fix): the two reproductions of the issue, one per refusal above,
+every kind of item taken back in one statement (checked again after a
+reopen), a removed super type linked again with its unique index
+enforcing, a removed bucket and super type back at their place on a
+populated partitioned type with no repartition asked, and the statements
+the early checks must not refuse.

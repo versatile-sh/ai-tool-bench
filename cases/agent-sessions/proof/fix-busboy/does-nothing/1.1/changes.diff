@@ -1,0 +1,88 @@
+diff --git a/lib/types/urlencoded.js b/lib/types/urlencoded.js
+index 2d46658..4bd9f2d 100644
+--- a/lib/types/urlencoded.js
++++ b/lib/types/urlencoded.js
+@@ -42,17 +42,18 @@ function UrlEncoded (boy, cfg) {
+ }
+ 
+ UrlEncoded.prototype.write = function (data, cb) {
+-  if (this._fields === this.fieldsLimit) {
+-    if (!this.boy.hitFieldsLimit) {
+-      this.boy.hitFieldsLimit = true
+-      this.boy.emit('fieldsLimit')
+-    }
+-    return cb()
+-  }
+-
+   let idxeq; let idxamp; let i; let p = 0; const len = data.length
+ 
+   while (p < len) {
++    if (this._fields === this.fieldsLimit) {
++      // there is still data left, so the limit is actually exceeded
++      if (!this.boy.hitFieldsLimit) {
++        this.boy.hitFieldsLimit = true
++        this.boy.emit('fieldsLimit')
++      }
++      break
++    }
++
+     if (this._state === 'key') {
+       idxeq = idxamp = undefined
+       for (i = p; i < len; ++i) {
+@@ -106,7 +107,6 @@ UrlEncoded.prototype.write = function (data, cb) {
+         }
+ 
+         p = idxamp + 1
+-        if (this._fields === this.fieldsLimit) { return cb() }
+       } else if (this._hitLimit) {
+         // we may not have hit the actual limit if there are encoded bytes...
+         if (i > p) { this._key += this.decoder.write(data.toString('binary', p, i)) }
+@@ -155,7 +155,6 @@ UrlEncoded.prototype.write = function (data, cb) {
+         this.decoder.reset()
+ 
+         p = idxamp + 1
+-        if (this._fields === this.fieldsLimit) { return cb() }
+       } else if (this._hitLimit) {
+         // we may not have hit the actual limit if there are encoded bytes...
+         if (i > p) { this._val += this.decoder.write(data.toString('binary', p, i)) }
+diff --git a/test/types-urlencoded-fields-limit.test.js b/test/types-urlencoded-fields-limit.test.js
+new file mode 100644
+index 0000000..abf4515
+--- /dev/null
++++ b/test/types-urlencoded-fields-limit.test.js
+@@ -0,0 +1,35 @@
++'use strict'
++
++const Busboy = require('..')
++const { test } = require('node:test')
++
++function run (chunks, fields) {
++  const busboy = new Busboy({
++    headers: { 'content-type': 'application/x-www-form-urlencoded' },
++    limits: { fields }
++  })
++  const result = { names: [], events: 0 }
++  busboy.on('field', (name) => result.names.push(name))
++  busboy.on('fieldsLimit', () => result.events++)
++  return new Promise((resolve) => {
++    busboy.on('finish', () => resolve(result))
++    for (const chunk of chunks) { busboy.write(chunk) }
++    busboy.end()
++  })
++}
++
++const cases = [
++  ['single chunk over the limit', ['a=1&b=2'], 1, ['a'], 1],
++  ['keys without values over the limit', ['a&b'], 1, ['a'], 1],
++  ['split chunks over the limit', ['a=1&', 'b=2', '&c=3'], 1, ['a'], 1],
++  ['zero limit', ['a=1'], 0, [], 1],
++  ['exactly at the limit', ['a=1&b=2'], 2, ['a', 'b'], 0],
++  ['trailing separator at the limit', ['a=1&'], 1, ['a'], 0]
++]
++
++for (const [what, chunks, limit, names, events] of cases) {
++  test(`urlencoded fieldsLimit: ${what}`, async (t) => {
++    t.plan(1)
++    t.assert.deepStrictEqual(await run(chunks, limit), { names, events })
++  })
++}

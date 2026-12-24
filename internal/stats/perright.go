@@ -64,7 +64,8 @@ func PerRight(items []Spent) result.PerRight {
 		without[i] = rest.ratio()
 	}
 	low, high := aroundJackknife(center, without)
-	out.CI95Pct = &[2]float64{percent(math.Exp(low)), percent(math.Exp(high))}
+	low, high = percent(math.Exp(low)), percent(math.Exp(high))
+	out.CI95Pct = &[2]float64{low, high}
 	switch {
 	case high < 0:
 		out.Verdict = lessPerRight
@@ -73,6 +74,9 @@ func PerRight(items []Spent) result.PerRight {
 	}
 	return out
 }
+
+// Dearer says whether one right result is proven to take more on the side of the tool.
+func Dearer(p result.PerRight) bool { return p.Verdict == morePerRight }
 
 func bills(items []Spent, out *result.PerRight) (families []bill, all bill) {
 	groups, alone := map[string]bill{}, []bill(nil)

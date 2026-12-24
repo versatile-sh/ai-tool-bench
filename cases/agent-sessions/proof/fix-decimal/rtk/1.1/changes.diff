@@ -1,0 +1,115 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..a4f390e 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -193,6 +193,7 @@ func NewFromBigRat(value *big.Rat, precision int32) Decimal {
+ }
+ 
+ // NewFromString returns a new Decimal from a string representation.
++// The Unicode minus sign (U+2212) is accepted wherever "-" is.
+ // Trailing zeroes are not trimmed.
+ //
+ // Example:
+@@ -204,13 +205,16 @@ func NewFromString(value string) (Decimal, error) {
+ 	originalInput := value
+ 	var exp int64
+ 
++	// text pasted from PDFs and word processors often has U+2212 as the minus sign
++	value = strings.ReplaceAll(value, "\u2212", "-")
++
+ 	// Check if number is using scientific notation and find dots
+ 	eIndex := -1
+ 	pIndex := -1
+ 	for i, r := range value {
+ 		if r == 'E' || r == 'e' {
+ 			if eIndex > -1 {
+-				return Decimal{}, fmt.Errorf("can't convert %s to decimal: multiple 'E' characters found", value)
++				return Decimal{}, fmt.Errorf("can't convert %s to decimal: multiple 'E' characters found", originalInput)
+ 			}
+ 			eIndex = i
+ 			continue
+@@ -218,7 +222,7 @@ func NewFromString(value string) (Decimal, error) {
+ 
+ 		if r == '.' {
+ 			if pIndex > -1 {
+-				return Decimal{}, fmt.Errorf("can't convert %s to decimal: too many .s", value)
++				return Decimal{}, fmt.Errorf("can't convert %s to decimal: too many .s", originalInput)
+ 			}
+ 			pIndex = i
+ 		}
+@@ -228,9 +232,9 @@ func NewFromString(value string) (Decimal, error) {
+ 		expInt, err := strconv.ParseInt(value[eIndex+1:], 10, 32)
+ 		if err != nil {
+ 			if e, ok := err.(*strconv.NumError); ok && e.Err == strconv.ErrRange {
+-				return Decimal{}, fmt.Errorf("can't convert %s to decimal: fractional part too long", value)
++				return Decimal{}, fmt.Errorf("can't convert %s to decimal: fractional part too long", originalInput)
+ 			}
+-			return Decimal{}, fmt.Errorf("can't convert %s to decimal: exponent is not numeric", value)
++			return Decimal{}, fmt.Errorf("can't convert %s to decimal: exponent is not numeric", originalInput)
+ 		}
+ 		value = value[:eIndex]
+ 		exp = expInt
+@@ -240,7 +244,7 @@ func NewFromString(value string) (Decimal, error) {
+ 	if pIndex != -1 {
+ 		if pIndex+1 < len(value) && (value[pIndex+1] == '-' || value[pIndex+1] == '+') {
+ 			// ParseInt and SetString would accept the sign once the point is removed, as in ".-5"
+-			return Decimal{}, fmt.Errorf("can't convert %s to decimal", value)
++			return Decimal{}, fmt.Errorf("can't convert %s to decimal", originalInput)
+ 		}
+ 		numLen--
+ 		expInt := -len(value[pIndex+1:])
+@@ -252,7 +256,7 @@ func NewFromString(value string) (Decimal, error) {
+ 	if numLen <= 18 {
+ 		parsed64, ok := parseInt64SkipIndex(value, pIndex)
+ 		if !ok {
+-			return Decimal{}, fmt.Errorf("can't convert %s to decimal", value)
++			return Decimal{}, fmt.Errorf("can't convert %s to decimal", originalInput)
+ 		}
+ 		dValue = big.NewInt(parsed64)
+ 	} else {
+@@ -263,7 +267,7 @@ func NewFromString(value string) (Decimal, error) {
+ 		dValue = new(big.Int)
+ 		_, ok := dValue.SetString(intString, 10)
+ 		if !ok {
+-			return Decimal{}, fmt.Errorf("can't convert %s to decimal", value)
++			return Decimal{}, fmt.Errorf("can't convert %s to decimal", originalInput)
+ 		}
+ 	}
+ 
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..ef698f2 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,32 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestNewFromStringUnicodeMinus(t *testing.T) {
++	for input, expected := range map[string]string{
++		"\u221212.50":                 "-12.5",
++		"\u2212.5":                    "-0.5",
++		"1.5e\u22122":                 "0.015",
++		"\u22121E\u22122":             "-0.01",
++		"\u22121234567890123456789.5": "-1234567890123456789.5",
++	} {
++		d, err := NewFromString(input)
++		if err != nil {
++			t.Errorf("NewFromString(%q): %v", input, err)
++		} else if d.String() != expected {
++			t.Errorf("NewFromString(%q) = %s, want %s", input, d, expected)
++		}
++	}
++
++	for _, input := range []string{
++		"\u2212", "1\u22122", "12.50\u2212", "\u2212\u221212", "-\u221212",
++		"\u2212-12", "+\u221212", ".\u22125", "\u2212.", "1e\u2212\u22122",
++	} {
++		_, err := NewFromString(input)
++		if err == nil {
++			t.Errorf("NewFromString(%q): expected error", input)
++		} else if !strings.Contains(err.Error(), input) {
++			t.Errorf("NewFromString(%q): error does not quote the input: %v", input, err)
++		}
++	}
++}

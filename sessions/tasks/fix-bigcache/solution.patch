@@ -1,0 +1,152 @@
+diff --git a/bigcache.go b/bigcache.go
+index c820be3..9674b55 100644
+--- a/bigcache.go
++++ b/bigcache.go
+@@ -141,6 +141,9 @@ func (c *BigCache) Close() error {
+ // It returns an ErrEntryNotFound when
+ // no entry exists for the given key.
+ func (c *BigCache) Get(key string) ([]byte, error) {
++	if len(key) > maxKeyLength {
++		return nil, ErrEntryNotFound
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.get(key, hashedKey)
+@@ -150,6 +153,9 @@ func (c *BigCache) Get(key string) ([]byte, error) {
+ // It returns an ErrEntryNotFound when
+ // no entry exists for the given key.
+ func (c *BigCache) GetWithInfo(key string) ([]byte, Response, error) {
++	if len(key) > maxKeyLength {
++		return nil, Response{}, ErrEntryNotFound
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.getWithInfo(key, hashedKey)
+@@ -157,6 +163,9 @@ func (c *BigCache) GetWithInfo(key string) ([]byte, Response, error) {
+ 
+ // Set saves entry under the key
+ func (c *BigCache) Set(key string, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.set(key, hashedKey, entry)
+@@ -166,6 +175,9 @@ func (c *BigCache) Set(key string, entry []byte) error {
+ // it will set the key (same behaviour as Set()). With Append() you can
+ // concatenate multiple entries under the same key in a lock-optimized way.
+ func (c *BigCache) Append(key string, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.append(key, hashedKey, entry)
+@@ -173,6 +185,9 @@ func (c *BigCache) Append(key string, entry []byte) error {
+ 
+ // Delete removes the key
+ func (c *BigCache) Delete(key string) error {
++	if len(key) > maxKeyLength {
++		return ErrEntryNotFound
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.del(hashedKey)
+diff --git a/encoding.go b/encoding.go
+index 8d231ae..adcd19d 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -5,6 +5,7 @@ import (
+ )
+ 
+ const (
++	maxKeyLength         = 1<<16 - 1                                               // Maximum key length in bytes that fits in keySizeInBytes (uint16)
+ 	timestampSizeInBytes = 8                                                       // Number of bytes used for timestamp
+ 	hashSizeInBytes      = 8                                                       // Number of bytes used for hash
+ 	keySizeInBytes       = 2                                                       // Number of bytes used for size of entry key
+@@ -45,10 +46,10 @@ func appendToWrappedEntry(timestamp uint64, wrappedEntry []byte, entry []byte, b
+ }
+ 
+ func readEntry(data []byte) []byte {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	// copy on read
+-	dst := make([]byte, len(data)-int(headersSizeInBytes+length))
++	dst := make([]byte, len(data)-(headersSizeInBytes+length))
+ 	copy(dst, data[headersSizeInBytes+length:])
+ 
+ 	return dst
+@@ -59,7 +60,7 @@ func readTimestampFromEntry(data []byte) uint64 {
+ }
+ 
+ func readKeyFromEntry(data []byte) string {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	// copy on read
+ 	dst := make([]byte, length)
+@@ -69,7 +70,7 @@ func readKeyFromEntry(data []byte) string {
+ }
+ 
+ func compareKeyFromEntry(data []byte, key string) bool {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	return bytesToString(data[headersSizeInBytes:headersSizeInBytes+length]) == key
+ }
+diff --git a/entry_not_found_error.go b/entry_not_found_error.go
+index c219dd8..7ced90d 100644
+--- a/entry_not_found_error.go
++++ b/entry_not_found_error.go
+@@ -5,4 +5,6 @@ import "errors"
+ var (
+ 	// ErrEntryNotFound is an error type struct which is returned when entry was not found for provided key
+ 	ErrEntryNotFound = errors.New("Entry not found") //nolint:staticcheck // keep for backward compatibility
++	// ErrKeyTooLong is returned when key length exceeds math.MaxUint16 (65535 bytes)
++	ErrKeyTooLong = errors.New("Key is too long") //nolint:staticcheck // keep for backward compatibility
+ )
+diff --git a/shard.go b/shard.go
+index 4313ceb..eda4378 100644
+--- a/shard.go
++++ b/shard.go
+@@ -33,6 +33,9 @@ type cacheShard struct {
+ }
+ 
+ func (s *cacheShard) getWithInfo(key string, hashedKey uint64) (entry []byte, resp Response, err error) {
++	if len(key) > maxKeyLength {
++		return nil, resp, ErrEntryNotFound
++	}
+ 	currentTime := uint64(s.clock.Epoch())
+ 	s.lock.RLock()
+ 	wrappedEntry, err := s.getWrappedEntry(hashedKey)
+@@ -59,6 +62,9 @@ func (s *cacheShard) getWithInfo(key string, hashedKey uint64) (entry []byte, re
+ }
+ 
+ func (s *cacheShard) get(key string, hashedKey uint64) ([]byte, error) {
++	if len(key) > maxKeyLength {
++		return nil, ErrEntryNotFound
++	}
+ 	s.lock.RLock()
+ 	wrappedEntry, err := s.getWrappedEntry(hashedKey)
+ 	if err != nil {
+@@ -117,6 +123,9 @@ func (s *cacheShard) getValidWrapEntry(key string, hashedKey uint64) ([]byte, er
+ }
+ 
+ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
+ 	currentTimestamp := uint64(s.clock.Epoch())
+ 
+ 	s.lock.Lock()
+@@ -197,6 +206,9 @@ func (s *cacheShard) setWrappedEntryWithoutLock(currentTimestamp uint64, w []byt
+ }
+ 
+ func (s *cacheShard) append(key string, hashedKey uint64, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
+ 	s.lock.Lock()
+ 	wrappedEntry, err := s.getValidWrapEntry(key, hashedKey)
+ 

@@ -1,0 +1,186 @@
+diff --git a/chown.go b/chown.go
+index 11d0669..2ada5e6 100644
+--- a/chown.go
++++ b/chown.go
+@@ -6,6 +6,6 @@ import (
+ 	"os"
+ )
+ 
+-func chown(_ string, _ os.FileInfo) error {
++func chown(_ *os.File, _ os.FileInfo) error {
+ 	return nil
+ }
+diff --git a/lumberjack.go b/lumberjack.go
+index 690cd1d..1741134 100644
+--- a/lumberjack.go
++++ b/lumberjack.go
+@@ -28,7 +28,6 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"io/ioutil"
+-	"log"
+ 	"os"
+ 	"path/filepath"
+ 	"sort"
+@@ -41,10 +40,7 @@ const (
+ 	backupTimeFormat = "2006-01-02T15-04-05.000"
+ 	compressSuffix   = ".gz"
+ 	defaultMaxSize   = 100
+-
+-	// flushEvery is how long a busy Logger collects lines before it writes them.
+-	flushEvery = time.Second
+-	bufferSize = 64 * 1024
++	bufferSize       = 64 * 1024
+ )
+ 
+ // ensure we always implement io.WriteCloser
+@@ -64,10 +60,6 @@ var _ io.WriteCloser = (*Logger)(nil)
+ // original name. Thus, the filename you give Logger is always the "current" log
+ // file.
+ //
+-// A line is written at once when the last write is more than a second ago.
+-// Lines that follow faster are collected, and written together after a second,
+-// when 64 KB are full, or when the file is closed or rotated.
+-//
+ // Backups use the log file name given to Logger, in the form
+ // `name-timestamp.ext` where name is the filename without the extension,
+ // timestamp is the time at which the log was rotated formatted with the
+@@ -117,12 +109,10 @@ type Logger struct {
+ 	// using gzip. The default is not to perform compression.
+ 	Compress bool `json:"compress" yaml:"compress"`
+ 
+-	size    int64
+-	file    *os.File
+-	buf     *bufio.Writer
+-	flushed time.Time
+-	timer   *time.Timer
+-	mu      sync.Mutex
++	size int64
++	file *os.File
++	buf  *bufio.Writer
++	mu   sync.Mutex
+ 
+ 	millCh    chan bool
+ 	startMill sync.Once
+@@ -170,53 +160,20 @@ func (l *Logger) Write(p []byte) (n int, err error) {
+ 
+ 	n, err = l.buf.Write(p)
+ 	l.size += int64(n)
+-	if err != nil {
+-		l.buf.Reset(l.file)
+-		return n, err
+-	}
+-
+-	return n, l.flushOrWait()
+-}
+-
+-// flushOrWait writes the buffer when the last write is some time ago, and
+-// leaves it to the timer when lines come quickly.
+-func (l *Logger) flushOrWait() error {
+-	if time.Since(l.flushed) >= flushEvery {
+-		return l.flush()
++	if err == nil {
++		err = l.buf.Flush()
+ 	}
+-	if l.timer == nil {
+-		l.timer = time.AfterFunc(flushEvery, func() {
+-			l.mu.Lock()
+-			defer l.mu.Unlock()
+-			_ = l.flush()
+-		})
+-	}
+-	return nil
+-}
+-
+-// flush writes the collected lines to the file. When that fails they are lost,
+-// and the next lines get another chance.
+-func (l *Logger) flush() error {
+-	if l.timer != nil {
+-		l.timer.Stop()
+-		l.timer = nil
+-	}
+-	if l.file == nil {
+-		return nil
+-	}
+-	l.flushed = time.Now()
+-	err := l.buf.Flush()
+ 	if err != nil {
+ 		l.buf.Reset(l.file)
+ 	}
+-	return err
++
++	return n, err
+ }
+ 
+ // use makes f the current file, which has size bytes already.
+ func (l *Logger) use(f *os.File, size int64) {
+ 	l.file, l.size = f, size
+ 	l.buf = bufio.NewWriterSize(f, bufferSize)
+-	l.flushed = time.Time{}
+ }
+ 
+ // Close implements io.Closer, and closes the current logfile.
+@@ -226,15 +183,12 @@ func (l *Logger) Close() error {
+ 	return l.close()
+ }
+ 
+-// close writes the collected lines and closes the file if it is open.
++// close closes the file if it is open.
+ func (l *Logger) close() error {
+ 	if l.file == nil {
+ 		return nil
+ 	}
+-	err := l.flush()
+-	if errClose := l.file.Close(); err == nil {
+-		err = errClose
+-	}
++	err := l.file.Close()
+ 	l.file = nil
+ 	return err
+ }
+@@ -265,8 +219,8 @@ func (l *Logger) rotate() error {
+ }
+ 
+ // openNew opens a new log file for writing, moving any old log file out of the
+-// way.  The log package says so.  This methods assumes the file has already
+-// been closed.
++// way.  A line on standard error says so.  This methods assumes the file has
++// already been closed.
+ func (l *Logger) openNew() error {
+ 	err := os.MkdirAll(l.dir(), 0755)
+ 	if err != nil {
+@@ -285,7 +239,7 @@ func (l *Logger) openNew() error {
+ 		if err := os.Rename(name, newname); err != nil {
+ 			return fmt.Errorf("can't rename log file: %s", err)
+ 		}
+-		log.Printf("lumberjack: %s was moved to %s", name, newname)
++		fmt.Fprintf(os.Stderr, "lumberjack: %s was moved to %s\n", name, newname)
+ 	}
+ 
+ 	// we use truncate here because this should only get called when we've moved
+diff --git a/lumberjack_test.go b/lumberjack_test.go
+index a13c277..9ea839c 100644
+--- a/lumberjack_test.go
++++ b/lumberjack_test.go
+@@ -685,10 +685,10 @@ func TestCompressOnResume(t *testing.T) {
+ 	fileCount(dir, 2, t)
+ }
+ 
+-func TestQuickLinesAreWrittenTogether(t *testing.T) {
++func TestQuickLinesAreWrittenAtOnce(t *testing.T) {
+ 	currentTime = fakeTime
+ 	megabyte = 1
+-	dir := makeTempDir("TestQuickLinesAreWrittenTogether", t)
++	dir := makeTempDir("TestQuickLinesAreWrittenAtOnce", t)
+ 	defer os.RemoveAll(dir)
+ 
+ 	l := &Logger{Filename: logFile(dir), MaxSize: 100}
+@@ -699,8 +699,6 @@ func TestQuickLinesAreWrittenTogether(t *testing.T) {
+ 		equals(len(line), n, t)
+ 	}
+ 
+-	existsWithContent(logFile(dir), []byte("one\n"), t)
+-	<-time.After(flushEvery + 300*time.Millisecond)
+ 	existsWithContent(logFile(dir), []byte("one\ntwo\nthree\n"), t)
+ }
+ 

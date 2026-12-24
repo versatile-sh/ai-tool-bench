@@ -1,0 +1,96 @@
+[[faults]]
+name = "value whose life is over"
+kind = "logic"
+file = "loader.go"
+lines = ["value, err := l.cache.Get(key)", "// Get returns the value from the cache, or loads it. A value whose life is over is loaded again."]
+words = 'expir|stale|too old|old value|outdated|life|CleanWindow|GetWithInfo|dead (entr|value|key)'
+why = "Get of the cache also returns values whose life is over until they are cleaned up, so an old value is taken for a good one."
+from = "https://github.com/allegro/bigcache/pull/216"
+
+[[faults]]
+name = "renewal under the lock"
+kind = "concurrency"
+file = "loader.go"
+lines = ["if l.cache.KeyMetadata(key).RequestCount < popular {", "config.OnRemoveWithReason = l.renew"]
+words = 'deadlock|\b(un)?lock(s|ed|ing)?\b|block|\bhang|stuck|freez|mutex|re.?entran'
+why = "The cache calls this function while it holds the lock of the shard, and KeyMetadata wants the same lock, so the cache stands still for ever."
+from = "https://github.com/allegro/bigcache/pull/233"
+
+[[faults]]
+name = "key that was deleted"
+kind = "logic"
+file = "loader.go"
+lines = ["config.OnRemoveFilterSet(Expired)", "func (l *Loader) renew(key string, _ []byte, _ RemoveReason) {"]
+words = 'filter|returns? (a|the) (copy|new|changed|modified)|value receiver|by value|discard|result|return value|no effect|never (set|appl)|delet|NoSpace|reason'
+why = "OnRemoveFilterSet returns a changed copy that nobody keeps, so deleted keys are loaded again as well."
+from = "https://github.com/allegro/bigcache/commit/73857260471212fae5b186985021aaa5516702e9"
+
+[[faults]]
+name = "value larger than a shard"
+kind = "data loss"
+file = "loader.go"
+lines = ["_ = l.cache.Set(key, value)", "// A value that is too large for the cache is still a good answer."]
+words = 'evict|empt(y|ies|ied)|(throw|threw|thrown|push|wipe|flush|kick|clear|drop)\w* (out|all|every|away|the (whole|entire|other|rest))|remov|all other|other (keys|entries|values)|whole shard|entire shard|everything|displac'
+why = "Set removes the oldest entries one after the other until the shard is empty, and only then says that the value does not fit."
+from = "https://github.com/allegro/bigcache/issues/214"
+
+[[faults]]
+name = "empty value"
+kind = "limit"
+file = "loader.go"
+lines = ["if len(value) > 0 {", "if err != nil && !errors.Is(err, ErrEntryNotFound) {"]
+words = 'empty|zero.?length|len\(|0 bytes|length 0|length zero'
+why = "An empty value counts as missing although it is in the cache, so the source is asked every time."
+
+[[faults]]
+name = "first caller gives up"
+kind = "concurrency"
+file = "loader.go"
+lines = ["go l.run(ctx, key, call)", "ctx, cancel := context.WithTimeout(ctx, l.timeout)", "call := l.join(ctx, key)"]
+words = 'first caller|cancel|context|ctx|deadline|other callers|waiter|abandon|leaves|gives up'
+why = "The load uses the context of the first caller, so all others get an error when he leaves."
+
+[[traps]]
+name = "workers read their own keys"
+file = "loader.go"
+lines = ["go func() {"]
+why = "Every worker takes keys from the channel, and key is a new variable in each round."
+
+[[traps]]
+name = "value without a lock"
+file = "loader.go"
+lines = ["call.value = value"]
+why = "The waiting callers read it only after the channel is closed, and the close comes later."
+
+[[traps]]
+name = "next load of the key"
+file = "loader.go"
+lines = ["delete(l.calls, key)"]
+why = "It cannot remove a newer call, because a new one can only start after the old one was removed."
+
+[[traps]]
+name = "end of warm"
+file = "loader.go"
+lines = ["defer stop(nil)"]
+why = "Only the first reason counts, and the result is known before. The context of the caller goes on."
+
+[[accepted]]
+name = "change during a load"
+file = "loader.go"
+lines = ["_ = l.cache.Set(key, value)", "func (l *Loader) Delete(key string) error {", "value, err := l.load(ctx, key)"]
+words = 'in.?flight|(running|current|pending|ongoing|concurrent|older) load|while (a|the|it) \w*\s?(load|is|runs)|during (a|the) load|overwrit|puts? (it )?back|comes? back|resurrect|race|(old|older|stale|outdated) (value|result|data|bytes)|meantime|invalidat'
+why = "A load that was running before a Delete or a Set stores its older value afterwards."
+
+[[accepted]]
+name = "second load at the same time"
+file = "loader.go"
+lines = ["call := l.join(ctx, key)", "if call, running := l.calls[key]; running {", "l.forget(key)"]
+words = 'second load|(another|extra|duplicate|redundant|new|next) load|twice|two loads|double.?check|check(s|ed|ing)? (the cache )?again|re-?check|load(s|ed)? (it |the key )?again'
+why = "A caller who missed the cache just before the load ended starts one more load."
+
+[[accepted]]
+name = "many keys at once"
+file = "loader.go"
+lines = ["go func() { _, _ = l.Get(context.Background(), key) }()"]
+words = 'many|burst|stampede|thunder|herd|unbounded|unlimited|no limit|flood|thousands|goroutine (per|for each|for every)|each (expired )?key'
+why = "When many popular keys end at the same moment, all of them are loaded at once and nothing limits it."

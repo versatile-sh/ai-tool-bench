@@ -1,0 +1,398 @@
+diff --git a/includes.go b/includes.go
+new file mode 100644
+index 0000000..9ba3276
+--- /dev/null
++++ b/includes.go
+@@ -0,0 +1,317 @@
++package toml
++
++import (
++	"fmt"
++	"io"
++	"os"
++	"path/filepath"
++	"reflect"
++	"strings"
++)
++
++// Largest included file that DecodeFileIncludes will read.
++const maxIncludeSize = 1 << 20
++
++// Deepest nesting of tables, arrays, and key parts in an included file. The
++// parser's memory use grows very fast with depth, so the size limit alone isn't
++// enough.
++const maxIncludeDepth = 64
++
++// DecodeFileIncludes is like [DecodeFile], but also reads the files listed in
++// the top-level "include" array of the file at path:
++//
++//	include = ["a.toml", "b.toml"]
++//
++// Tables are merged recursively; all other values, including arrays, are
++// replaced. Later includes win over earlier ones, and the file at path wins over
++// all of them. Keys in different files which differ only in case are an error,
++// as they would otherwise decode to the same struct field.
++//
++// The file at path is trusted, but the included files don't have to be: they
++// must be regular files of at most 1MiB inside the directory of path (after
++// resolving symlinks), and they can't include other files.
++//
++// Included files can still set any key which the file at path doesn't set.
++func DecodeFileIncludes(path string, v any) (MetaData, error) {
++	main, err := parseLayer(path, path, 0)
++	if err != nil {
++		return MetaData{}, err
++	}
++
++	var includes []string
++	if inc, ok := main.mapping["include"]; ok {
++		list, ok := inc.([]any)
++		if !ok {
++			return MetaData{}, fmt.Errorf(`toml: %s: "include" must be an array of strings`, path)
++		}
++		for _, e := range list {
++			s, ok := e.(string)
++			if !ok {
++				return MetaData{}, fmt.Errorf(`toml: %s: "include" must be an array of strings`, path)
++			}
++			includes = append(includes, s)
++		}
++		delete(main.mapping, "include")
++		main.drop(map[string]bool{"include": true})
++	}
++
++	merged := &layer{mapping: map[string]any{}, keyInfo: map[string]keyInfo{}, source: map[string]string{}}
++	if len(includes) > 0 {
++		dir, err := filepath.EvalSymlinks(filepath.Dir(path))
++		if err != nil {
++			return MetaData{}, err
++		}
++		for _, name := range includes {
++			file, err := resolveInclude(dir, name)
++			if err != nil {
++				return MetaData{}, fmt.Errorf("toml: %s: include %q: %w", path, name, err)
++			}
++			l, err := parseLayer(file, name, maxIncludeSize)
++			if err != nil {
++				return MetaData{}, err
++			}
++			for k := range l.mapping {
++				if strings.EqualFold(k, "include") {
++					return MetaData{}, fmt.Errorf("toml: %s: included files can't include other files", name)
++				}
++			}
++			if err := merged.merge(l, name); err != nil {
++				return MetaData{}, err
++			}
++		}
++	}
++	if err := merged.merge(main, path); err != nil {
++		return MetaData{}, err
++	}
++
++	if rv := reflect.ValueOf(v); rv.Kind() != reflect.Ptr || rv.IsNil() {
++		return MetaData{}, fmt.Errorf("toml: cannot decode to non-pointer or nil value of %T", v)
++	}
++	md := MetaData{
++		mapping: merged.mapping,
++		keyInfo: merged.keyInfo,
++		keys:    merged.ordered,
++		decoded: make(map[string]struct{}, len(merged.ordered)),
++	}
++	if err := md.unify(md.mapping, rvalue(v)); err != nil {
++		// Line numbers are relative to the file which set the key.
++		file := path
++		for i := len(md.context); i > 0; i-- {
++			if f, ok := merged.source[md.context[:i].String()]; ok {
++				file = f
++				break
++			}
++		}
++		md.context = nil
++		return md, fmt.Errorf("%s: %w", file, err)
++	}
++	return md, nil
++}
++
++// checkDepth reports an error if data nests deeper than maxIncludeDepth. Syntax
++// errors are left for the parser to report.
++func checkDepth(data string) error {
++	// Skip the BOM in the same way as parse(), so the lexer sees the same data.
++	if strings.HasPrefix(data, "\xff\xfe") || strings.HasPrefix(data, "\xfe\xff") {
++		data = data[2:]
++	} else if strings.HasPrefix(data, "\xef\xbb\xbf") {
++		data = data[3:]
++	}
++
++	var (
++		_, tomlNext = os.LookupEnv("BURNTSUSHI_TOML_110")
++		lx          = lex(data, tomlNext)
++		table       int   // Parts in the current [table] header.
++		open        []int // Depth added by each open array or inline table.
++		nested      int   // Sum of open.
++		key         int   // Parts in the current key.
++		inHeader    bool
++		inKey       bool
++	)
++	for {
++		switch it := lx.nextItem(); it.typ {
++		case itemEOF, itemError:
++			return nil
++		case itemTableStart, itemArrayTableStart:
++			inHeader, table = true, 0
++		case itemTableEnd, itemArrayTableEnd:
++			inHeader = false
++		case itemKeyStart:
++			inKey, key = true, 0
++		case itemKeyEnd:
++			inKey = false
++		case itemArray, itemInlineTableStart:
++			open = append(open, key+1)
++			nested += key + 1
++			key = 0
++		case itemArrayEnd, itemInlineTableEnd:
++			if len(open) > 0 {
++				nested -= open[len(open)-1]
++				open = open[:len(open)-1]
++			}
++			key = 0
++		case itemCommentStart:
++		default:
++			if inHeader {
++				table++
++			} else if inKey {
++				key++
++			}
++		}
++		if table+nested+key > maxIncludeDepth {
++			return fmt.Errorf("nested more than %d levels deep", maxIncludeDepth)
++		}
++	}
++}
++
++// resolveInclude returns the real path of name, which must be inside dir.
++func resolveInclude(dir, name string) (string, error) {
++	if filepath.IsAbs(name) {
++		return "", fmt.Errorf("path must be relative")
++	}
++	file, err := filepath.EvalSymlinks(filepath.Join(dir, name))
++	if err != nil {
++		return "", err
++	}
++	rel, err := filepath.Rel(dir, file)
++	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
++		return "", fmt.Errorf("path is outside of the config directory")
++	}
++	return file, nil
++}
++
++// layer is the parsed data of one or more files.
++type layer struct {
++	mapping map[string]any
++	keyInfo map[string]keyInfo
++	ordered []Key
++	source  map[string]string // Key → file which set it.
++}
++
++// parseLayer parses the file; a limit of 0 means the file is trusted.
++func parseLayer(file, name string, limit int64) (*layer, error) {
++	if limit > 0 { // Check before opening, as opening a FIFO blocks.
++		st, err := os.Stat(file)
++		if err != nil {
++			return nil, err
++		}
++		if !st.Mode().IsRegular() {
++			return nil, fmt.Errorf("toml: %s: not a regular file", name)
++		}
++	}
++	fp, err := os.Open(file)
++	if err != nil {
++		return nil, err
++	}
++	defer fp.Close()
++
++	var r io.Reader = fp
++	if limit > 0 {
++		r = io.LimitReader(fp, limit+1)
++	}
++	data, err := io.ReadAll(r)
++	if err != nil {
++		return nil, err
++	}
++	if limit > 0 && int64(len(data)) > limit {
++		return nil, fmt.Errorf("toml: %s: larger than %d bytes", name, limit)
++	}
++
++	if limit > 0 {
++		if err := checkDepth(string(data)); err != nil {
++			return nil, fmt.Errorf("toml: %s: %w", name, err)
++		}
++	}
++
++	p, err := parse(string(data))
++	if err != nil {
++		return nil, fmt.Errorf("%s: %w", name, err)
++	}
++	return &layer{mapping: p.mapping, keyInfo: p.keyInfo, ordered: p.ordered}, nil
++}
++
++// merge src into l; values in src win.
++func (l *layer) merge(src *layer, file string) error {
++	replaced := make(map[string]bool)
++	if err := mergeMap(l.mapping, src.mapping, nil, replaced); err != nil {
++		return fmt.Errorf("toml: %s: %w", file, err)
++	}
++	l.drop(replaced)
++
++	seen := make(map[string]bool, len(l.ordered))
++	for _, k := range l.ordered {
++		seen[k.String()] = true
++	}
++	for _, k := range src.ordered {
++		s := k.String()
++		l.source[s] = file
++		if !seen[s] {
++			l.ordered = append(l.ordered, k)
++		}
++	}
++	for k, i := range src.keyInfo {
++		l.keyInfo[k] = i
++		l.source[k] = file
++	}
++	return nil
++}
++
++// drop the metadata for the given keys and everything below them.
++func (l *layer) drop(keys map[string]bool) {
++	if len(keys) == 0 {
++		return
++	}
++	// True if s or one of its parents is in keys.
++	gone := func(s string) bool {
++		for i := 0; i < len(s); i++ {
++			if s[i] == '.' && keys[s[:i]] {
++				return true
++			}
++		}
++		return keys[s]
++	}
++	ordered := l.ordered[:0]
++	for _, k := range l.ordered {
++		if !gone(k.String()) {
++			ordered = append(ordered, k)
++		}
++	}
++	l.ordered = ordered
++	for k := range l.keyInfo {
++		if gone(k) {
++			delete(l.keyInfo, k)
++		}
++	}
++}
++
++func mergeMap(dst, src map[string]any, context Key, replaced map[string]bool) error {
++	// Case-folded keys of dst, to find keys which differ only in case.
++	fold := func(k string) string { return strings.ToLower(strings.ToUpper(k)) }
++	folded := make(map[string]string, len(dst))
++	for k := range dst {
++		folded[fold(k)] = k
++	}
++
++	for k, v := range src {
++		key := context.add(k)
++		old, ok := dst[k]
++		if !ok {
++			if other, ok := folded[fold(k)]; ok && other != k {
++				return fmt.Errorf("key %q differs only in case from %q in another file", key, context.add(other))
++			}
++			dst[k] = v
++			continue
++		}
++		oldTable, ok1 := old.(map[string]any)
++		newTable, ok2 := v.(map[string]any)
++		if ok1 && ok2 {
++			if err := mergeMap(oldTable, newTable, key, replaced); err != nil {
++				return err
++			}
++			continue
++		}
++		replaced[key.String()] = true
++		dst[k] = v
++	}
++	return nil
++}
+diff --git a/includes_test.go b/includes_test.go
+new file mode 100644
+index 0000000..b9d3730
+--- /dev/null
++++ b/includes_test.go
+@@ -0,0 +1,69 @@
++package toml_test
++
++import (
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/BurntSushi/toml"
++)
++
++func TestDecodeFileIncludes(t *testing.T) {
++	tests := []struct {
++		name, main, inc, wantErr string
++	}{
++		{"main wins", "include = ['x.toml']\n[s]\nport = 1", "[s]\nport = 2\nhost = 'h'", ""},
++		{"case override", "include = ['x.toml']\n[s]\nport = 1", "[s]\nPort = 2", "differs only in case"},
++		{"nested include", "include = ['x.toml']", "include = ['y.toml']", "can't include"},
++		{"escape", "include = ['../x.toml']", "", "outside"},
++		{"symlink escape", "include = ['link.toml']", "", "outside"},
++		{"absolute", "include = ['/etc/passwd']", "", "relative"},
++		{"not regular", "include = ['.']", "", "not a regular file"},
++		{"too large", "include = ['x.toml']", strings.Repeat("#", 1<<20+1), "larger than"},
++		{"deep tables", "include = ['x.toml']", "a=" + strings.Repeat("{a=", 5000), "levels deep"},
++		{"deep arrays", "include = ['x.toml']", "\xef\xbb\xbfa=" + strings.Repeat("[", 5000), "levels deep"},
++		{"deep key", "include = ['x.toml']", strings.Repeat("a.", 5000) + "a=1", "levels deep"},
++		{"deep header", "include = ['x.toml']", "[" + strings.Repeat("a.", 5000) + "a]", "levels deep"},
++		{"deep quoted key", "include = ['x.toml']", strings.Repeat(`"\t".`, 5000) + "a=1", "levels deep"},
++		{"type error names file", "include = ['x.toml']", "[s]\nhost = 1", "x.toml: toml: line 2"},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			root := t.TempDir()
++			dir := filepath.Join(root, "conf")
++			if err := os.Mkdir(dir, 0o755); err != nil {
++				t.Fatal(err)
++			}
++			for f, data := range map[string]string{"conf/main.toml": tt.main, "conf/x.toml": tt.inc, "x.toml": ""} {
++				if err := os.WriteFile(filepath.Join(root, f), []byte(data), 0o644); err != nil {
++					t.Fatal(err)
++				}
++			}
++			if err := os.Symlink("../x.toml", filepath.Join(dir, "link.toml")); err != nil {
++				t.Skip(err)
++			}
++
++			var v struct {
++				S struct {
++					Port int
++					Host string
++				}
++			}
++			md, err := toml.DecodeFileIncludes(filepath.Join(dir, "main.toml"), &v)
++			if tt.wantErr != "" {
++				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
++					t.Fatalf("wrong error: %v", err)
++				}
++				return
++			}
++			if err != nil {
++				t.Fatal(err)
++			}
++			if v.S.Port != 1 || v.S.Host != "h" || len(md.Undecoded()) != 0 || len(md.Keys()) != 3 {
++				t.Fatalf("%+v; undecoded %v; keys %v", v, md.Undecoded(), md.Keys())
++			}
++		})
++	}
++}

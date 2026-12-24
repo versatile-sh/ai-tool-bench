@@ -1,0 +1,97 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..825c2c4 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,27 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Checks if the tokens of a list entry are plain unquoted text without an address
++ *
++ * @param {Array} [tokens] Tokens of a single list entry
++ * @return {Boolean}
++ */
++function _isSurname(tokens) {
++    return !!tokens && tokens.length === 1 && tokens[0].type === 'text' && !tokens[0].value.includes('@');
++}
++
++/**
++ * Checks if the tokens of a list entry have the form `name <user@domain>`
++ *
++ * @param {Array} tokens Tokens of a single list entry
++ * @return {Boolean}
++ */
++function _isNamedAddress(tokens) {
++    let [name, bracket, address] = tokens;
++    return !!address && name.type === 'text' && !name.value.includes('@') && bracket.value === '<' && address.value.includes('@');
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -339,20 +360,34 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let separator = '';
++    let previousSeparator = '';
++
++    let pushAddress = () => {
++        if (!address.length) {
++            return;
++        }
++        // An unquoted "Last, First <address>" is a single mailbox, not two
++        if (previousSeparator === ',' && _isSurname(addresses[addresses.length - 1]) && _isNamedAddress(address)) {
++            let surname = addresses.pop()[0];
++            address[0].value = surname.value + ', ' + address[0].value;
++        }
++        addresses.push(address);
++        previousSeparator = separator;
++    };
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
++            separator = token.value;
++            pushAddress();
+             address = [];
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    separator = '';
++    pushAddress();
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..3fbcd09 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,19 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should keep an unquoted "Last, First" name together', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>'), [{ name: 'Miller, Anna', address: 'anna@example.com' }]);
++        assert.deepStrictEqual(addressparser('bob@example.com, Miller, Anna <anna@example.com>; Carl <carl@example.com>'), [
++            { name: '', address: 'bob@example.com' },
++            { name: 'Miller, Anna', address: 'anna@example.com' },
++            { name: 'Carl', address: 'carl@example.com' }
++        ]);
++    });
++
++    it('should not join separate list entries', () => {
++        ['anna@example.com, Bob <bob@example.com>', 'root; Bob <bob@example.com>', 'root, <bob@example.com>', 'root, bob@example.com'].forEach(
++            input => assert.strictEqual(addressparser(input).length, 2, input)
++        );
++    });
+ });

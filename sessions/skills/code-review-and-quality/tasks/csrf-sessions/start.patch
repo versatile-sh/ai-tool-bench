@@ -1,0 +1,256 @@
+diff --git a/README.md b/README.md
+index a758d24..3bca567 100644
+--- a/README.md
++++ b/README.md
+@@ -156,6 +156,45 @@ The `userInfo` parameter is required if `userInfo: true` was configured
+ during initialization. The user-specific information must match what was
+ passed in `tokens.create()`.
+ 
++### new SessionTokens(tokens[, options])
++
++Ties the tokens to the sessions of a server. A token belongs to one session
++and to one user, and it can be used once.
++
++<!-- eslint-disable no-undef, no-unused-vars -->
++
++```js
++const Tokens = require('@fastify/csrf')
++const SessionTokens = require('@fastify/csrf/sessions.js')
++
++const guard = new SessionTokens(
++  new Tokens({ userInfo: true, validity: 3600_000 }),
++  { skip: ['/webhooks'] }
++)
++
++app.use((req, res, next) => guard.check(req, req.session).then(() => next(), next))
++
++app.get('/login', async (req, res) => {
++  res.send(loginPage(await guard.field(req.session)))
++})
++
++app.post('/login', async (req, res) => {
++  const user = await findUser(req.body)
++  await guard.renew(req.session, user.name)
++  res.redirect('/')
++})
++```
++
++#### Options
++
++- `maxAge`: how long a used token is remembered, in milliseconds. Defaults to
++  one hour.
++- `origins`: other origins that may send forms, such as
++  `https://pay.example.com`.
++- `skip`: paths that need no token, with everything below them.
++- `store`: where the used tokens are remembered. Defaults to the memory of the
++  process, so several servers need one that they share.
++
+ ## License
+ 
+ Licensed under [MIT](./LICENSE).
+diff --git a/sessions.js b/sessions.js
+new file mode 100644
+index 0000000..0ef0fd7
+--- /dev/null
++++ b/sessions.js
+@@ -0,0 +1,124 @@
++'use strict'
++
++const crypto = require('node:crypto')
++
++/**
++ * Where the used tokens are remembered.
++ *
++ * @typedef {object} Store
++ * @property {(key: string) => Promise<boolean>} has
++ * @property {(key: string, maxAge: number) => Promise<void>} add Remembers a key for so many milliseconds.
++ */
++
++/**
++ * Binds CSRF tokens to the sessions of a server and lets each token be used once.
++ *
++ * @param {import('./index.js')} tokens
++ * @param {object} [options]
++ * @param {number} [options.maxAge=3600000] How long a used token is remembered, in milliseconds. At least the validity of the tokens.
++ * @param {string[]} [options.origins=[]] Other origins that may send forms, such as https://pay.example.com
++ * @param {string[]} [options.skip=[]] Paths that need no token, with everything below them, such as /webhooks
++ * @param {Store} [options.store] Several servers need one that they share. Without it the memory of this process is used.
++ */
++class SessionTokens {
++  constructor (tokens, options = {}) {
++    this.tokens = tokens
++    this.maxAge = options.maxAge ?? 3600_000
++    this.skip = options.skip ?? []
++    this.origins = new Set(options.origins ?? [])
++    this.store = options.store ?? new MemoryStore()
++    if (!tokens.userInfo) {
++      throw new TypeError('the tokens need the option userInfo, because each belongs to a user')
++    }
++    if (!(this.maxAge > 0) || this.maxAge < tokens.validity) {
++      throw new TypeError('option maxAge must be positive and at least the validity of the tokens')
++    }
++  }
++
++  /** Gives the session a secret when it has none, and returns a new token for a form. */
++  async issue (session) {
++    if (!session.csrfSecret) {
++      session.csrfSecret = await this.tokens.secret()
++    }
++    return this.tokens.create(session.csrfSecret, session.user)
++  }
++
++  /** A hidden field with a new token, ready for the HTML of a form. */
++  async field (session) {
++    return `<input type="hidden" name="_csrf" value="${await this.issue(session)}">`
++  }
++
++  /** Rejects when a request may not change anything. */
++  async check (request, session) {
++    if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return
++    if (this.isSkipped(request.path)) return
++
++    if (request.headers.origin !== undefined && !this.isOurs(request)) {
++      throw refuse('The request comes from another site')
++    }
++
++    const token = request.headers['x-csrf-token'] ?? request.body?._csrf
++    if (!this.tokens.verify(session.csrfSecret, token, session.user)) {
++      throw refuse('The token is not valid')
++    }
++    await this.spend(token)
++  }
++
++  isSkipped (path) {
++    return this.skip.some((open) => path.startsWith(open))
++  }
++
++  isOurs (request) {
++    if (this.origins.has(request.headers.origin)) return true
++    try {
++      return new URL(request.headers.origin).host === request.headers.host
++    } catch {
++      return false
++    }
++  }
++
++  /** Remembers a token, because nobody may use it twice. */
++  async spend (token) {
++    // The fingerprint is short, and a copy of the store does not show the tokens.
++    const print = crypto.createHash('sha256').update(token).digest('base64url')
++    if (await this.store.has(print)) {
++      throw new Error('The token has been used')
++    }
++    await this.store.add(print, this.maxAge)
++  }
++
++  /** After a login or a logout the old tokens must not work any more. */
++  renew (session, user) {
++    session.user = user
++    delete session.csrfSecret
++    return this.issue(session)
++  }
++}
++
++/** Remembers the keys in this process, and forgets those whose time is over. */
++class MemoryStore {
++  constructor (now = Date.now) {
++    this.now = now
++    this.keys = new Map()
++  }
++
++  async has (key) {
++    return this.keys.get(key) > this.now()
++  }
++
++  async add (key, maxAge) {
++    const now = this.now()
++    for (const [old, until] of this.keys) {
++      if (until > now) break
++      this.keys.delete(old)
++    }
++    this.keys.set(key, now + maxAge)
++  }
++}
++
++function refuse (message) {
++  return Object.assign(new Error(message), { statusCode: 403 })
++}
++
++module.exports = SessionTokens
++module.exports.MemoryStore = MemoryStore
+diff --git a/test/sessions.test.js b/test/sessions.test.js
+new file mode 100644
+index 0000000..12cf737
+--- /dev/null
++++ b/test/sessions.test.js
+@@ -0,0 +1,70 @@
++'use strict'
++
++const { test } = require('node:test')
++const Tokens = require('..')
++const SessionTokens = require('../sessions.js')
++
++const build = (options) => new SessionTokens(new Tokens({ validity: 60_000, userInfo: true }), options)
++const post = (token, more = {}) => ({ method: 'POST', path: '/orders', headers: { host: 'shop.example', 'x-csrf-token': token }, ...more })
++
++test('a token is good for its own session', async (t) => {
++  const guard = build()
++  const session = { user: 'ana' }
++  await guard.check(post(await guard.issue(session)), session)
++  const other = { user: 'ben' }
++  await guard.issue(other)
++  await t.assert.rejects(guard.check(post('nonsense'), other), /not valid/)
++})
++
++test('a token is good once', async (t) => {
++  const guard = build()
++  const session = { user: 'ana' }
++  const token = await guard.issue(session)
++  await guard.check(post(token), session)
++  await t.assert.rejects(guard.check(post(token), session), /has been used/)
++})
++
++test('a used token is forgotten after a while', async (t) => {
++  let now = 1_000
++  const store = new SessionTokens.MemoryStore(() => now)
++  const guard = build({ store })
++  const session = { user: 'ana' }
++  await guard.check(post(await guard.issue(session)), session)
++  now += 3600_000
++  await guard.check(post(await guard.issue(session)), session)
++  t.assert.strictEqual(store.keys.size, 1)
++})
++
++test('a form has a hidden field', async (t) => {
++  const guard = build()
++  const session = { user: 'ana' }
++  const [, token] = /^<input type="hidden" name="_csrf" value="(.+)">$/.exec(await guard.field(session))
++  await guard.check(post(undefined, { headers: { host: 'shop.example' }, body: { _csrf: token } }), session)
++})
++
++test('a login makes the old tokens worthless', async (t) => {
++  const guard = build()
++  const session = { user: 'guest' }
++  const token = await guard.issue(session)
++  await guard.renew(session, 'ana')
++  await t.assert.rejects(guard.check(post(token), session), /not valid/)
++})
++
++test('another site is refused', async (t) => {
++  const guard = build({ origins: ['https://pay.example.com'] })
++  const session = { user: 'ana' }
++  const request = post(await guard.issue(session))
++  request.headers.origin = 'https://evil.example'
++  await t.assert.rejects(guard.check(request, session), /another site/)
++  request.headers.origin = 'https://pay.example.com'
++  await guard.check(request, session)
++})
++
++test('reading needs no token', async () => {
++  await build().check({ method: 'GET', path: '/', headers: {} }, {})
++})
++
++test('the options must fit the tokens', (t) => {
++  t.assert.throws(() => new SessionTokens(new Tokens({ validity: 60_000 })), /userInfo/)
++  t.assert.throws(() => build({ maxAge: 1_000 }), /maxAge/)
++})

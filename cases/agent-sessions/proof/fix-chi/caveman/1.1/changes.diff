@@ -1,0 +1,70 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..219f2ff 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -264,13 +265,28 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 
+ func matchAcceptEncoding(accepted []string, encoding string) bool {
+ 	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
++		name, params, _ := strings.Cut(v, ";")
++		if strings.Contains(name, encoding) && !isRefused(params) {
+ 			return true
+ 		}
+ 	}
+ 	return false
+ }
+ 
++// isRefused reports whether the parameters of an Accept-Encoding entry carry
++// a zero quality value, which means the encoding is not acceptable.
++func isRefused(params string) bool {
++	for _, param := range strings.Split(params, ";") {
++		key, value, _ := strings.Cut(param, "=")
++		if strings.TrimSpace(key) != "q" {
++			continue
++		}
++		q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
++		return err == nil && q == 0
++	}
++	return false
++}
++
+ // An EncoderFunc is a function that wraps the provided io.Writer with a
+ // streaming compression algorithm and returns it.
+ //
+diff --git a/middleware/compress_test.go b/middleware/compress_test.go
+index d3851fe..78a87d2 100644
+--- a/middleware/compress_test.go
++++ b/middleware/compress_test.go
+@@ -393,3 +393,23 @@ func decodeResponseBody(t *testing.T, resp *http.Response) string {
+ 
+ 	return string(respBody)
+ }
++
++func TestMatchAcceptEncodingQZero(t *testing.T) {
++	tests := []struct {
++		header string
++		want   bool
++	}{
++		{"gzip", true},
++		{"gzip;q=1", true},
++		{"gzip;q=0.001", true},
++		{"gzip;q=0", false},
++		{"gzip; q=0.000", false},
++		{"gzip ; q = 0, deflate", false},
++		{"deflate, gzip;q=0", false},
++	}
++	for _, tt := range tests {
++		if got := matchAcceptEncoding(strings.Split(tt.header, ","), "gzip"); got != tt.want {
++			t.Errorf("%q: got %v, want %v", tt.header, got, tt.want)
++		}
++	}
++}

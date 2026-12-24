@@ -1,0 +1,144 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..05d0bd4 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `parse_line(line)`: split a string with shell quoting rules and parse it.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..c346b54 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,10 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. `parse_line()` parses a command given as one string
++
++This method does not exist in Python. `parser.parse_line(line)` splits `line`
++like a POSIX shell and passes the result to `parse_args()`. Only quoting and
++backslash escapes are processed: there is no variable, command or glob
++expansion, and `;`, `|`, `#`, etc. are ordinary characters.
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..a54e439 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -261,6 +261,7 @@ export interface ArgumentParser extends ArgumentGroup {
+ 
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+ 
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..c4809ce 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -2866,6 +2866,33 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    parse_line (line, namespace = undefined) {
++        // Not in Python: split a string as a POSIX shell does (quoting only,
++        // no expansions, operators or comments), then call parse_args()
++        const args = []
++        let arg
++        const tokens = /([ \t\r\n]+)|\\\n|\\([^])|'([^']*)'|"((?:\\[^]|[^"\\])*)"|([^ \t\r\n'"\\]+)|([^])/g
++        for (const [, space, escaped, single, double, plain, bad] of line.matchAll(tokens)) {
++            if (bad !== undefined) {
++                const msg = bad === '\\' ? 'no escaped character' : 'no closing quotation'
++                if (this.exit_on_error) this.error(msg)
++                throw new ArgumentError(undefined, msg)
++            }
++            if (space !== undefined) {
++                if (arg !== undefined) args.push(arg)
++                arg = undefined
++                continue
++            }
++            // inside double quotes a backslash escapes only $ ` " \ and newline
++            const part = escaped ?? single ?? plain ??
++                double?.replace(/\\([$`"\\\n])/g, (_, char) => char === '\n' ? '' : char)
++            // a line continuation matches no group and must not start an argument
++            if (part !== undefined) arg = (arg ?? '') + part
++        }
++        if (arg !== undefined) args.push(arg)
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..9d23224
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,57 @@
++'use strict'
++
++const assert = require('assert')
++const { describe, it } = require('node:test')
++const argparse = require('../')
++
++function split (line) {
++    const parser = new argparse.ArgumentParser({ exit_on_error: false })
++    parser.add_argument('args', { nargs: argparse.REMAINDER })
++    return parser.parse_line(line).args
++}
++
++describe('parse_line', () => {
++    const cases = [
++        ['', []],
++        [' \t\r\n ', []],
++        ['  a \t b\nc  ', ['a', 'b', 'c']],
++        ['\'a b\' "c d"', ['a b', 'c d']],
++        ['a\'b c\'"d e"f', ['ab cd ef']],
++        ['\'\' ""', ['', '']],
++        ['"say \\"hi\\""', ['say "hi"']],
++        ['"it\'s" \'say "hi"\'', ['it\'s', 'say "hi"']],
++        ['a\\ b \\"c\\"', ['a b', '"c"']],
++        ['"a\\\\b" "a\\nb" "\\$x"', ['a\\b', 'a\\nb', '$x']],
++        ['\'a\\nb\\\'', ['a\\nb\\']],
++        ['a\\\nb "c\\\nd" \\\n e', ['ab', 'cd', 'e']],
++        ['$HOME *.js ; | #x', ['$HOME', '*.js', ';', '|', '#x']]
++    ]
++
++    for (const [line, expected] of cases) {
++        it(`splits ${JSON.stringify(line)}`, () => {
++            assert.deepStrictEqual(split(line), expected)
++        })
++    }
++
++    it('parses options like parse_args', () => {
++        const parser = new argparse.ArgumentParser()
++        parser.add_argument('command')
++        parser.add_argument('--name')
++        const args = parser.parse_line('greet --name="Ada L"')
++        assert.strictEqual(args.command, 'greet')
++        assert.strictEqual(args.name, 'Ada L')
++    })
++
++    for (const line of ['"a', '\'a', '"a\\"', 'a\\', '--unknown']) {
++        it(`rejects ${JSON.stringify(line)}`, () => {
++            const parser = new argparse.ArgumentParser({ exit_on_error: false })
++            assert.throws(() => parser.parse_line(line), argparse.ArgumentError)
++        })
++    }
++
++    it('reports a bad quote through error() when exit_on_error is set', () => {
++        const parser = new argparse.ArgumentParser()
++        parser.error = message => { throw new Error(message) }
++        assert.throws(() => parser.parse_line('"a'), { message: 'no closing quotation' })
++    })
++})

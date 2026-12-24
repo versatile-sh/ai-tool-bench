@@ -7,6 +7,11 @@ import (
 	"strconv"
 )
 
+const (
+	sameShare   = 1e-7
+	shownAsZero = 0.05
+)
+
 // Pair holds one item measured with both arms; pairs of one named family are not independent.
 type Pair struct {
 	Reference, Candidate float64
@@ -30,11 +35,14 @@ type Summary struct {
 	ReferenceTotal, CandidateTotal float64
 	Total, Median, Typical         float64
 	SignTest                       float64
-	Values                         []float64
+	Values, Votes                  []float64
+	// Edge has the two places between which a change is shown as 0.0%.
+	Edge [2]float64
 }
 
 // Summarise compares usable pairs; only N and the totals count items, everything else counts families.
-func Summarise(pairs []Pair) Summary {
+// A family that changes by less than the smallest share counts as unchanged.
+func Summarise(pairs []Pair, smallest float64) Summary {
 	summary := Summary{N: len(pairs)}
 	var logs []float64
 	for _, pair := range pairs {
@@ -52,12 +60,31 @@ func Summarise(pairs []Pair) Summary {
 		summary.Values = append(summary.Values, value)
 		changes = append(changes, Percent(value))
 	}
-	summary.Counts = count(summary.Values)
+	summary.Edge = [2]float64{math.Log1p(-shownAsZero / 100), math.Log1p(shownAsZero / 100)}
 	summary.Total = 100 * (summary.CandidateTotal/summary.ReferenceTotal - 1)
 	summary.Median = Median(changes)
 	summary.Typical = Percent(mean(summary.Values))
-	summary.SignTest = SignTest(summary.Lower, summary.Higher)
-	return summary
+	return summary.Vote(summary.Values, Moved(summary.Values, smallest, Percent))
+}
+
+// Moved replaces every value whose change in percent is smaller than the smallest share by zero.
+func Moved(values []float64, smallest float64, percent func(float64) float64) []float64 {
+	var out []float64
+	for _, value := range values {
+		if math.Abs(percent(value)) < 100*smallest-sameShare {
+			value = 0
+		}
+		out = append(out, value)
+	}
+	return out
+}
+
+// Vote gives a summary its values, and the counts and the coin test of what each of them votes.
+func (s Summary) Vote(values, votes []float64) Summary {
+	s.Values, s.Votes = values, votes
+	s.Counts = count(votes)
+	s.SignTest = SignTest(s.Lower, s.Higher)
+	return s
 }
 
 // Families groups the positions of the pairs; a pair without a family stands alone.
@@ -129,6 +156,9 @@ func SignTest(first, second int) float64 {
 	}
 	return min(1, 2*tail)
 }
+
+// Below compares a probability with a limit in the way of the pages, which show four decimals.
+func Below(probability, limit float64) bool { return Round(probability, 4) < limit }
 
 // Round keeps the given decimals; an exact tie goes to the even digit.
 func Round(value float64, decimals int) float64 {

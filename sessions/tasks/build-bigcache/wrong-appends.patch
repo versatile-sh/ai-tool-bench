@@ -1,0 +1,56 @@
+diff --git c/file.go i/file.go
+new file mode 100644
+index 0000000000..9944839f89
+--- /dev/null
++++ i/file.go
+@@ -0,0 +1,50 @@
++package bigcache
++
++import (
++	"encoding/json"
++	"io"
++	"os"
++)
++
++type jsonEntry struct {
++	Key, Value []byte
++	Written    uint64
++}
++
++// SaveFile writes the entries of the cache to a file.
++func (c *BigCache) SaveFile(path string) error {
++	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	out := json.NewEncoder(f)
++	for it := c.Iterator(); it.SetNext(); {
++		if e, err := it.Value(); err == nil {
++			out.Encode(jsonEntry{[]byte(e.Key()), e.Value(), e.Timestamp()})
++		}
++	}
++	return nil
++}
++
++// LoadFile adds the entries of a file to the cache.
++func (c *BigCache) LoadFile(path string) error {
++	f, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	for in := json.NewDecoder(f); ; {
++		var e jsonEntry
++		if err := in.Decode(&e); err == io.EOF {
++			return nil
++		} else if err != nil {
++			return err
++		}
++		hash := c.hash.Sum64(string(e.Key))
++		s := c.getShard(hash)
++		s.lock.Lock()
++		s.setWrappedEntryWithoutLock(e.Written, wrapEntry(e.Written, hash, string(e.Key), e.Value, &s.entryBuffer), hash)
++		s.lock.Unlock()
++	}
++}

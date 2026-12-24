@@ -1,0 +1,181 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..7110956 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `parser.parse_line()` to parse a single string with bash-like quoting.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..8d3da70 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,17 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. `parse_line()` parses a single string
++
++Not present in Python. `parser.parse_line(line, namespace)` splits `line` into
++words using bash quoting rules and passes them to `parse_args()`. It is meant for
++input which did not come from a shell, such as chat bot commands.
++
++```js
++parser.parse_line('--name "Ada L" -v') // same as parse_args(['--name', 'Ada L', '-v'])
++```
++
++Only quotes and backslashes are processed. There is no variable, command, tilde
++or glob expansion, `$'...'` is not supported, and `#`, `;`, `|`, `&` are
++ordinary characters.
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..cc5df14 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -260,6 +260,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   add_subparsers(options?: SubparserOptions): SubparsersAction
+ 
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..43ea980 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -2608,6 +2608,42 @@ const _MutuallyExclusiveGroup = _callable(class _MutuallyExclusiveGroup extends
+ })
+ 
+ 
++// Split a string into words using bash quoting rules. Only quotes are processed:
++// there is no expansion, and comments and operators are ordinary characters.
++function _split_line (line) {
++    const words = []
++    let word = null // null means "between words", '' is a valid word
++    let quote = null
++
++    for (let i = 0; i < line.length; i++) {
++        const char = line[i]
++        const next = line[i + 1]
++
++        if (quote === "'") {
++            if (char === "'") quote = null
++            else word += char
++        } else if (char === '\\' && next === '\n') {
++            i++ // line continuation
++        } else if (quote === '"') {
++            if (char === '"') quote = null
++            else if (char === '\\' && '$`"\\'.includes(next)) word += line[++i]
++            else word += char
++        } else if (char === ' ' || char === '\t' || char === '\n') {
++            if (word !== null) words.push(word)
++            word = null
++        } else {
++            word ??= ''
++            if (char === '"' || char === "'") quote = char
++            else if (char === '\\') word += line[++i] ?? '\\'
++            else word += char
++        }
++    }
++
++    if (quote) throw new ArgumentError(undefined, sub('no closing quotation: %s', quote))
++    if (word !== null) words.push(word)
++    return words
++}
++
+ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_ActionsContainer) {
+     /*
+      *  Object for parsing command line strings into Python objects.
+@@ -2866,6 +2902,20 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    // Not in Python: parse_args() for a whole command line in one string
++    parse_line (line, namespace = undefined) {
++        let args
++        try {
++            args = _split_line(line)
++        } catch (err) {
++            if (this.exit_on_error && err instanceof ArgumentError) {
++                this.error(err.message)
++            }
++            throw err
++        }
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..0d93763
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,57 @@
++// parse_line() has no Python counterpart
++
++'use strict'
++
++const assert = require('assert')
++const { describe, it } = require('node:test')
++const argparse = require('../')
++
++function split (line) {
++    const parser = new argparse.ArgumentParser({ exit_on_error: false })
++    parser.add_argument('words', { nargs: '*' })
++    return parser.parse_line('-- ' + line).words
++}
++
++describe('parse_line', () => {
++    it('parses options', () => {
++        const parser = new argparse.ArgumentParser({ exit_on_error: false })
++        parser.add_argument('--name')
++        parser.add_argument('-v', { action: 'store_true' })
++        const args = parser.parse_line('--name "Ada L" -v')
++        assert.strictEqual(args.name, 'Ada L')
++        assert.strictEqual(args.v, true)
++    })
++
++    // expected values match `printf '[%s]' <line>` in bash
++    const cases = [
++        ['  a \t b\nc  ', ['a', 'b', 'c']],
++        ['"" \'\'', ['', '']],
++        ['a"b c"\'d e\'f', ['ab cd ef']],
++        ["'a\\\"b'", ['a\\"b']],
++        ['"a\\"b \\\\ \\$ \\n"', ['a"b \\ $ \\n']],
++        ['a\\ b \\"', ['a b', '"']],
++        ['a\\\nb "c\\\nd"', ['ab', 'cd']],
++        ['a \\\n b', ['a', 'b']],
++        ['a\\', ['a\\']]
++    ]
++
++    for (const [line, expected] of cases) {
++        it(`splits ${JSON.stringify(line)}`, () => {
++            assert.deepStrictEqual(split(line), expected)
++        })
++    }
++
++    it('does not expand or interpret anything else', () => {
++        assert.deepStrictEqual(split('$HOME * ~ #tag a;b'), ['$HOME', '*', '~', '#tag', 'a;b'])
++    })
++
++    it('reports an unclosed quote as ArgumentError', () => {
++        assert.throws(() => split('"abc'), argparse.ArgumentError)
++    })
++
++    it('reports an unclosed quote through error() by default', () => {
++        const parser = new argparse.ArgumentParser()
++        parser.error = message => { throw new Error('error(): ' + message) }
++        assert.throws(() => parser.parse_line("don't"), /error\(\): no closing quotation/)
++    })
++})

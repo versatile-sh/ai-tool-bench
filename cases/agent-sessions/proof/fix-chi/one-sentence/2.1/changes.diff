@@ -1,0 +1,49 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..e304e6d 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -264,8 +265,11 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 
+ func matchAcceptEncoding(accepted []string, encoding string) bool {
+ 	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
+-			return true
++		name, params, _ := strings.Cut(v, ";")
++		if strings.Contains(name, encoding) {
++			// A q-value of zero means the client refuses this encoding.
++			q, err := strconv.ParseFloat(strings.TrimPrefix(strings.TrimSpace(params), "q="), 64)
++			return err != nil || q > 0
+ 		}
+ 	}
+ 	return false
+diff --git a/middleware/compress_test.go b/middleware/compress_test.go
+index d3851fe..b3e176c 100644
+--- a/middleware/compress_test.go
++++ b/middleware/compress_test.go
+@@ -77,6 +77,18 @@ func TestCompressor(t *testing.T) {
+ 			acceptedEncodings: nil,
+ 			expectedEncoding:  "",
+ 		},
++		{
++			name:              "gzip refused with q=0",
++			path:              "/gethtml",
++			acceptedEncodings: []string{"gzip;q=0"},
++			expectedEncoding:  "",
++		},
++		{
++			name:              "refused gzip falls back to deflate",
++			path:              "/getcss",
++			acceptedEncodings: []string{"gzip; q=0.0", "deflate;q=0.5"},
++			expectedEncoding:  "deflate",
++		},
+ 		{
+ 			name:              "gzip is only encoding",
+ 			path:              "/gethtml",

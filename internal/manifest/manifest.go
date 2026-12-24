@@ -24,33 +24,46 @@ const (
 // Baseline is the role of the arm every other one is compared with.
 const Baseline = "baseline"
 
+// Made is the kind of an input that a command makes from other inputs.
+const Made = "made"
+
 const (
 	project   = "project"
 	ourselves = "this-bench"
 )
 
-// Case is a valid case file.
+// SmallestChange is the share of the value without the tool by which an example must move, up or down, to count as
+// changed, unless the case names another. We chose it on 2026-12-24, before the first result that uses it was read.
+const SmallestChange = 0.01
+
+// Case is a valid case file. A Draft was declared before its first run, so it has no result yet.
 type Case struct {
-	Dir         string
-	ID          string
-	Title       string
-	Question    string
-	Limits      string
-	NoSaving    string
-	Order       int
-	ExpectItems int
-	Independent string
-	Harness     result.Harness
-	Exhibits    []Exhibit
-	Source      Source
-	Inputs      result.Ordered[result.Input]
-	Arms        []result.Arm
-	Comparisons []Pair
-	Metrics     []result.Metric
-	Items       []Item
-	Overhead    []Overhead
-	Claims      []Claim
-	Promises    []Promise
+	Dir            string
+	ID             string
+	Draft          bool
+	Title          string
+	Short          string
+	Question       string
+	Limits         string
+	NoSaving       string
+	Apart          string
+	Function       string
+	Order          int
+	ExpectItems    int
+	SmallestChange float64
+	Independent    string
+	Harness        result.Harness
+	Exhibits       []Exhibit
+	Source         Source
+	Inputs         result.Ordered[result.Input]
+	Arms           []result.Arm
+	Comparisons    []Pair
+	Metrics        []result.Metric
+	Answers        []result.AnswerCheck
+	Items          []Item
+	Overhead       []Overhead
+	Claims         []Claim
+	Promises       []Promise
 }
 
 // Source says where the measured texts or numbers come from.
@@ -64,6 +77,12 @@ type Source struct {
 	ArmField      string   `toml:"arm_field"`
 	GroupField    string   `toml:"group_field"`
 	FamilyField   string   `toml:"family_field"`
+	// NoteField has a sentence of the source about an item, such as why there was nothing to compare.
+	NoteField string `toml:"note_field"`
+	// RunField numbers the runs: run n of one side and run n of another one had the same wording and belong together.
+	RunField string `toml:"run_field"`
+	// FirstPart marks a recording that has not reached the size that was fixed before it.
+	FirstPart bool `toml:"first_part"`
 }
 
 // Pair is one comparison and the thesis stated before measuring it.
@@ -82,6 +101,8 @@ type Item struct {
 	Group     string
 	Family    string
 	Facts     []Kind
+	Answers   []result.Answer
+	Neutral   []result.Answer
 	SortLines bool
 	Fields    map[string]string
 }
@@ -122,12 +143,17 @@ type Claim struct {
 
 type file struct {
 	ID          string           `toml:"id"`
+	Draft       bool             `toml:"draft"`
 	Title       string           `toml:"title"`
+	Short       string           `toml:"short"`
 	Question    string           `toml:"question"`
 	Limits      string           `toml:"limits"`
 	NoSaving    string           `toml:"no_saving"`
+	Apart       string           `toml:"apart"`
+	Function    string           `toml:"function"`
 	Order       int              `toml:"order"`
 	ExpectItems int              `toml:"expect_items"`
+	Smallest    *float64         `toml:"smallest_change"`
 	Independent string           `toml:"independent_items"`
 	Harness     harness          `toml:"harness"`
 	Exhibits    []Exhibit        `toml:"exhibits"`
@@ -136,6 +162,7 @@ type file struct {
 	Arms        []arm            `toml:"arms"`
 	Comparisons []Pair           `toml:"comparisons"`
 	Metrics     []metric         `toml:"metrics"`
+	Answers     []answerCheck    `toml:"answer_checks"`
 	Items       []map[string]any `toml:"items"`
 	Overhead    []Overhead       `toml:"overhead"`
 	Claims      []Claim          `toml:"claims"`
@@ -163,11 +190,20 @@ type harness struct {
 }
 
 type input struct {
-	Kind   string `toml:"kind"`
-	URL    string `toml:"url"`
-	Commit string `toml:"commit"`
-	SHA256 string `toml:"sha256"`
-	Depth  int    `toml:"depth"`
+	Kind   string   `toml:"kind"`
+	URL    string   `toml:"url"`
+	Commit string   `toml:"commit"`
+	SHA256 string   `toml:"sha256"`
+	Depth  int      `toml:"depth"`
+	From   []string `toml:"from"`
+	Run    string   `toml:"run"`
+}
+
+type answerCheck struct {
+	Name     string   `toml:"name"`
+	Patterns []string `toml:"patterns"`
+	Named    []string `toml:"named"`
+	Wrong    string   `toml:"wrong"`
 }
 
 type arm struct {
@@ -178,14 +214,19 @@ type arm struct {
 	Hook string `toml:"hook"`
 	Why  string `toml:"why"`
 
+	Tool     *result.Tool     `toml:"tool"`
+	Plain    string           `toml:"plain"`
+	Sentence string           `toml:"sentence"`
+	Asks     string           `toml:"asks"`
 	ToolRuns *result.ToolRuns `toml:"tool_runs"`
 }
 
 type metric struct {
-	Name   string `toml:"name"`
-	Better string `toml:"better"`
-	Field  string `toml:"field"`
-	YesNo  bool   `toml:"yes_no"`
+	Name     string `toml:"name"`
+	Better   string `toml:"better"`
+	Field    string `toml:"field"`
+	YesNo    bool   `toml:"yes_no"`
+	Question *bool  `toml:"question"`
 }
 
 // Load reads the case file of a folder; the error names the folder and the first problem found.
@@ -219,8 +260,12 @@ func read(dir string) (Case, error) {
 		}
 	}
 	c := Case{
-		Dir: dir, ID: f.ID, Title: f.Title, Question: f.Question, Limits: f.Limits, NoSaving: strings.TrimSpace(f.NoSaving), Order: f.Order, ExpectItems: f.ExpectItems, Independent: strings.TrimSpace(f.Independent),
+		Dir: dir, ID: f.ID, Draft: f.Draft, Title: f.Title, Short: strings.TrimSpace(f.Short), Question: f.Question, Limits: f.Limits, NoSaving: strings.TrimSpace(f.NoSaving), Apart: strings.TrimSpace(f.Apart), Function: strings.TrimSpace(f.Function), Order: f.Order, ExpectItems: f.ExpectItems, Independent: strings.TrimSpace(f.Independent),
 		Harness: result.Harness(f.Harness), Exhibits: f.Exhibits, Source: f.Source, Comparisons: f.Comparisons, Overhead: f.Overhead, Claims: f.Claims,
+	}
+	c.SmallestChange = SmallestChange
+	if f.Smallest != nil {
+		c.SmallestChange = *f.Smallest
 	}
 	c.Harness.Independent = c.Harness.MeasuredByKind == ourselves
 	for _, key := range meta.Keys() {
@@ -233,6 +278,9 @@ func read(dir string) (Case, error) {
 	}
 	for _, m := range f.Metrics {
 		c.Metrics = append(c.Metrics, result.Metric(m))
+	}
+	for _, a := range f.Answers {
+		c.Answers = append(c.Answers, result.AnswerCheck(a))
 	}
 	if c.Promises, err = compiled(f.Promises); err != nil {
 		return Case{}, err
@@ -277,6 +325,18 @@ func readItem(raw map[string]any, kinds []string) (Item, error) {
 		if table, ok := value.(map[string]any); ok && key == "facts" {
 			if err := item.readKinds(table, kinds); err != nil {
 				return Item{}, err
+			}
+			continue
+		}
+		if key == "answers" || key == "neutral" {
+			known, err := readAnswers(value)
+			if err != nil {
+				return Item{}, fmt.Errorf("%s %w", key, err)
+			}
+			if key == "answers" {
+				item.Answers = known
+			} else {
+				item.Neutral = known
 			}
 			continue
 		}

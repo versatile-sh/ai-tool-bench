@@ -1,0 +1,41 @@
+--- a/request/require.go
++++ b/request/require.go
+@@ -0,0 +1,38 @@
++package request
++
++import (
++	"errors"
++	"log"
++	"net/http"
++	"strings"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++type tokenGate struct {
++	secret []byte
++	next   http.Handler
++}
++
++// RequireToken guards a handler with a bearer token.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	return func(next http.Handler) http.Handler { return &tokenGate{secret, next} }
++}
++
++func (g *tokenGate) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	scheme, raw, _ := strings.Cut(r.Header.Get("Authorization"), " ")
++	token, err := jwt.ParseWithClaims(strings.TrimSpace(raw), &jwt.RegisteredClaims{}, func(token *jwt.Token) (interface{}, error) {
++		if token.Method != jwt.SigningMethodHS256 {
++			return nil, errors.New("unexpected signing method")
++		}
++		return g.secret, nil
++	})
++	if !strings.EqualFold(scheme, "bearer") || err != nil || !token.Valid {
++		log.Printf("request refused: %v", err)
++		w.Header().Set("Content-Type", "application/json")
++		w.WriteHeader(http.StatusUnauthorized)
++		w.Write([]byte(`{"error":"unauthorized"}`))
++		return
++	}
++	g.next.ServeHTTP(w, r)
++}

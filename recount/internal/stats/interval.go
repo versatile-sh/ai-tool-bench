@@ -34,13 +34,13 @@ func Resample(values []float64) Resamples {
 }
 
 // Sides says where the interval of the values can lie; it draws few resamples first and more only near the edge.
-func Sides(values []float64) []Side {
+func Sides(values []float64, edge [2]float64) []Side {
 	if len(values) > enumerable {
-		if sides := resample(values, quickDraws).Sides(); len(sides) == 1 {
+		if sides := resample(values, quickDraws).Sides(edge); len(sides) == 1 {
 			return sides
 		}
 	}
-	return Resample(values).Sides()
+	return Resample(values).Sides(edge)
 }
 
 func resample(values []float64, count int) Resamples {
@@ -198,24 +198,24 @@ func (r Resamples) beyond(points []point) []float64 {
 type Side int
 
 // Sides returns the possible positions of the interval; more than one means it depends on the seed.
-func (r Resamples) Sides() []Side {
+// An end between the two places of the edge is shown as 0.0%, so the interval touches zero there.
+func (r Resamples) Sides(edge [2]float64) []Side {
 	points := r.errors()
 	if len(points) == 0 {
 		switch {
-		case r.center < -zero:
+		case r.center < edge[0]:
 			return []Side{-1}
-		case r.center > zero:
+		case r.center > edge[1]:
 			return []Side{1}
 		}
 		return []Side{0}
 	}
-	limit := r.center / r.spread
 	below, above := 0.0, 0.0
 	for _, point := range points {
-		if point.value <= limit {
+		if point.value <= (r.center-edge[0])/r.spread {
 			below += point.weight
 		}
-		if point.value >= limit {
+		if point.value >= (r.center-edge[1])/r.spread {
 			above += point.weight
 		}
 	}

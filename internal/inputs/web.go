@@ -15,17 +15,57 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
 
-const patience = 10 * time.Minute
+const (
+	patience = 10 * time.Minute
+	tries    = 6
+)
+
+var firstPause = 5 * time.Second
+
+type busy struct {
+	answer string
+	wait   time.Duration
+}
+
+func (b busy) Error() string { return b.answer }
 
 func get(ctx context.Context, name string, spec result.Input, into string) error {
 	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
+	raw := filepath.Join(into, name)
+	for try, pause := 1, firstPause; ; try, pause = try+1, 2*pause {
+		err := ask(ctx, spec, raw)
+		if err == nil {
+			break
+		}
+		var later busy
+		if !errors.As(err, &later) || try == tries {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return errors.Join(err, ctx.Err())
+		case <-time.After(max(pause, later.wait)):
+		}
+	}
+	if spec.Kind == "file" {
+		return os.Chmod(raw, 0o755)
+	}
+	packed := into + ".download"
+	if err := os.Rename(raw, packed); err != nil {
+		return err
+	}
+	return errors.Join(Unpack(packed, into), os.Remove(packed))
+}
+
+func ask(ctx context.Context, spec result.Input, into string) error {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.URL, http.NoBody)
 	if err != nil {
 		return err
@@ -37,21 +77,16 @@ func get(ctx context.Context, name string, spec result.Input, into string) error
 		return err
 	}
 	defer func() { _ = response.Body.Close() }()
-	if response.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s", spec.URL, response.Status)
+	answer := fmt.Sprintf("%s answered %s", spec.URL, response.Status)
+	switch {
+	case response.StatusCode == http.StatusOK:
+		return save(response.Body, into, spec.SHA256)
+	case response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError:
+		seconds, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+		return busy{answer, time.Duration(seconds) * time.Second}
+	default:
+		return errors.New(answer)
 	}
-	raw := filepath.Join(into, name)
-	if err := save(response.Body, raw, spec.SHA256); err != nil {
-		return err
-	}
-	if spec.Kind == "file" {
-		return os.Chmod(raw, 0o755)
-	}
-	packed := into + ".download"
-	if err := os.Rename(raw, packed); err != nil {
-		return err
-	}
-	return errors.Join(unpack(packed, into), os.Remove(packed))
 }
 
 func save(from io.Reader, name, want string) error {
@@ -70,7 +105,8 @@ func save(from io.Reader, name, want string) error {
 	return nil
 }
 
-func unpack(packed, into string) error {
+// Unpack writes the files of a tar archive, packed or plain, below a folder that exists.
+func Unpack(packed, into string) error {
 	file, err := os.Open(packed)
 	if err != nil {
 		return err

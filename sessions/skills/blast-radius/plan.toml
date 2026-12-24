@@ -1,0 +1,206 @@
+# The skill blast-radius: the same agent says which programs a change breaks, twelve times, with the request alone, with
+# one plain sentence after the request, and with the skill. ../README.md explains the sides, the judge and the proof.
+# This file was written before any session. The question, the sentence and the number that decides are older than that.
+
+adapter = "claude-code"
+# The first model is the default. Another one needs --model and a recording of its own, so models are never mixed.
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+# Go is for the jobs with Go libraries, and Node.js is in the container. Both are the same for every side.
+agent_inputs = ["claude", "go"]
+agent_version = "claude --version"
+agent_release = "2.1.357"
+agent = '''
+claude -p "$PROMPT" --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch"
+'''
+tasks = "tasks"
+lib = "../../lib"
+judge = "judge"
+check = '/inputs/judge/judge "$BASE"'
+check_inputs = ["go"]
+# The judge runs each script of the agent twice, and the first run may have to compile the library.
+check_seconds = 600
+path = ["/inputs/go/go/bin"]
+# Go builds the library and its tests once, before the first session. Otherwise each session would build all of Go again.
+prepare = '''
+mkdir -p /work/cache/tmp
+if [ -f go.mod ]; then
+  go vet ./... >/dev/null 2>&1 || true
+  go test -run '^$' ./... >/dev/null
+fi
+'''
+# The sides of one job start together, in a random order that this text fixes and that sessions.json records.
+order_seed = "ai-tool-bench skill blast-radius 1"
+# Both limits are wide, so that they stop a session that has lost its way and not a side that works longer.
+max_session_usd = 3.0
+session_timeout = "60m"
+
+[sign_in]
+licence = "CLAUDE_CODE_OAUTH_TOKEN"
+key = "ANTHROPIC_API_KEY"
+never = ["ANTHROPIC_AUTH_TOKEN"]
+
+[env]
+# No other Go and no module is downloaded. Programs cannot start from /tmp in these containers.
+GOTOOLCHAIN = "local"
+GOPROXY = "off"
+GOCACHE = "/work/cache"
+GOTMPDIR = "/work/cache/tmp"
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+DISABLE_AUTOUPDATER = "1"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
+# Claude Code can go on with another model by itself; here it must stop instead.
+CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1"
+CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = "1"
+
+# Dollars per million tokens, read on 2026-12-23 at https://platform.claude.com/docs/en/about-claude/pricing
+[prices."claude-sonnet-5-6"]
+input = 2.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.10
+output = 10.0
+
+[prices."claude-opus-5-6"]
+input = 4.0
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+cache_read = 0.20
+output = 20.0
+
+# Prompts up to 100,000 tokens; Claude Code uses this model for small jobs of its own.
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+
+[estimate]
+input = 10
+cache_write_1h = 60_000
+cache_read = 1_200_000
+output = 16_000
+group_time = "8m"
+source = "a guess: about four times a session of the pilot of 2026-12-23, because the agent has to try 6 to 10 places; nobody has measured such a job"
+
+[[arms]]
+name = "no-skill"
+role = "baseline"
+
+# The sentence was written on 2026-12-23, together with the question, before anybody had tried it.
+[[arms]]
+name = "plain-sentence"
+role = "control"
+prompt_suffix = "\n\nFind what this change breaks somewhere else, and prove it by running code."
+
+# One file is the whole skill. Its author lets only a person start it, so every request begins with its name.
+# The file is mounted from the pinned download, and its text is in no file of this repository.
+[[arms]]
+name = "blast-radius"
+role = "tool"
+source = "https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/harness/pstack/claude-code/skills/blast-radius/SKILL.md"
+inputs = ["skill"]
+install = '''
+mkdir -p ~/.claude/skills/blast-radius
+cp /inputs/skill/skill ~/.claude/skills/blast-radius/SKILL.md
+'''
+version = "sha256sum ~/.claude/skills/blast-radius/SKILL.md | cut -c1-12"
+release = "4248d03e2236"
+prompt_prefix = "/blast-radius "
+skill = "blast-radius"
+
+[sizes.trial]
+runs = 1
+tasks = ["scs-improvements"]
+max_total_usd = 9
+answers = "Do all three sides run to the end, and does the skill load? Its numbers are used nowhere."
+
+# Every job once. It always goes on to the final size and is never a result of its own.
+[sizes.first]
+runs = 1
+max_total_usd = 40
+answers = "The first part, 12 of 60 pairs."
+
+# Every job in all five wordings.
+[sizes.final]
+runs = 5
+max_total_usd = 180
+answers = "Does the skill find more of the places that a change breaks, and clear more of the safe ones, than the request alone, and does it do more than one plain sentence?"
+
+[inputs.claude]
+kind = "file"
+url = "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude"
+sha256 = "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
+
+[inputs.go]
+kind = "archive"
+url = "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz"
+sha256 = "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+
+[inputs.skill]
+kind = "file"
+url = "https://raw.githubusercontent.com/cursor/plugins/200f83121db39557df1aaed3bd11738d6b4f2eff/harness/pstack/claude-code/skills/blast-radius/SKILL.md"
+sha256 = "4248d03e22365207d2e5f90c9542720f80a88a6b42fd542ef88dde3cf9f9223f"
+
+# The libraries, each at the last commit of its main branch when the job was written.
+[inputs.envconfig]
+kind = "git"
+url = "https://github.com/kelseyhightower/envconfig"
+commit = "7834011875d613aec60c606b52c2b0fe8949fe91"
+
+[inputs.lumberjack]
+kind = "git"
+url = "https://github.com/natefinch/lumberjack"
+commit = "4cb27fcfbb0f35cb48c542c5ea80b7c1d18933d0"
+
+[inputs.scs]
+kind = "git"
+url = "https://github.com/alexedwards/scs"
+commit = "ed2e92329119fbb55d361bc6f964b61771815534"
+
+[inputs.kdbush]
+kind = "git"
+url = "https://github.com/mourner/kdbush"
+commit = "a54aba994dd208665e71875e083407959c5d4617"
+
+[inputs.nanoevents]
+kind = "git"
+url = "https://github.com/ai/nanoevents"
+commit = "081aa8995d82321b8d5d4bb64f97d63cb04380d7"
+
+[inputs.decimal]
+kind = "git"
+url = "https://github.com/shopspring/decimal"
+commit = "a5eee101f66d97f2d1bde1b6d1ebea3a93897354"
+
+[inputs.jwt]
+kind = "git"
+url = "https://github.com/golang-jwt/jwt"
+commit = "fbcecfe98dc2c57aade2cf21eea0ff1e757ae201"
+
+[inputs.httprouter]
+kind = "git"
+url = "https://github.com/julienschmidt/httprouter"
+commit = "4eec211fa4e8df74ed978dc5681612131854144f"
+
+[inputs.flatted]
+kind = "git"
+url = "https://github.com/WebReflection/flatted"
+commit = "3b6895494d58275d677771c265f257ce1d29b20a"
+
+[inputs.earcut]
+kind = "git"
+url = "https://github.com/mapbox/earcut"
+commit = "90f0e763296627bc61213999a7595b5ee0492144"
+
+[inputs.pbf]
+kind = "git"
+url = "https://github.com/mapbox/pbf"
+commit = "bf16852ec9a368a34b2d01dbf80f10536c41b97e"
+
+[inputs.set-cookie-parser]
+kind = "git"
+url = "https://github.com/nfriedly/set-cookie-parser"
+commit = "7ca7376775eea2696ab1b89e4f1ee90b3d36eed1"

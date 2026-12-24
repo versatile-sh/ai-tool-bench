@@ -1,0 +1,82 @@
+[[faults]]
+name = "new answer after the request"
+kind = "concurrency"
+file = "middleware/response_cache.go"
+lines = ["r = r.Clone(context.WithoutCancel(r.Context()))", "c.fetch(next, nowhere{}, r, key)"]
+words = 'route.?context|routing context|RouteCtx|chi\.Context|\bpool|rctx|url.?param|route param|reus|recycl|(another|other|next|later|different) request'
+why = "The route context still belongs to the finished request, and the router gives it to the next one, so the new answer can be made with the parameters of another request."
+from = "https://github.com/go-chi/chi/pull/1157"
+
+[[faults]]
+name = "router that is mounted"
+kind = "logic"
+file = "middleware/response_cache.go"
+lines = ["return slices.Contains(c.opts.Skip, route.Routes.Find(route, r.Method, r.URL.Path))", "func (c *ResponseCache) skipped(r *http.Request) bool {"]
+words = 'mutat|chang(es|ed|ing)|modif|live|overwrit|pollut|corrupt|side effect|mount|sub.?rout|404|RoutePath|twice|duplicat|NewRouteContext|same context|state|writes'
+why = "Find writes into the context that it gets, here the one of the request, so a route below a mounted router is not found afterwards."
+from = "https://github.com/go-chi/chi/pull/1220"
+
+[[faults]]
+name = "connection that was taken over"
+kind = "logic"
+file = "middleware/response_cache.go"
+lines = ["ww := NewWrapResponseWriter(w, r.ProtoMajor)", "// storable reports whether an answer is a success that is the same for everybody."]
+words = 'hijack|upgrade|web.?socket|\b101\b|tak(es|en|ing) over|switching|status.{0,20}\b(0|zero)\b|\b(0|zero)\b.{0,12}status'
+why = "A handler that takes over the connection, as for a websocket, leaves the status 0 and no body, and this is kept as an empty answer."
+from = "https://github.com/go-chi/chi/pull/562"
+
+[[faults]]
+name = "panic in the background"
+kind = "lost error"
+file = "middleware/response_cache.go"
+lines = ["go func() {", "c.fetch(next, nowhere{}, r, key)"]
+words = 'panic|recover|crash'
+why = "No middleware catches a panic in this goroutine, so one bad request in the background ends the whole program."
+from = "https://github.com/go-chi/stampede/issues/1"
+
+[[faults]]
+name = "head then get"
+kind = "logic"
+file = "middleware/response_cache.go"
+lines = ["if r.Method != http.MethodGet && r.Method != http.MethodHead {", 'return strings.ToLower(r.Host) + r.URL.EscapedPath() + "?" + query.Encode(), nil', "func (c *ResponseCache) key(r *http.Request) (string, error) {", "key, err := c.key(r)", "if r.Context().Err() == nil && !kept.full && storable(ww) {"]
+words = '\bHEAD\b'
+why = "The answer to HEAD has no body and is kept under the same key as GET, so the next GET gets an empty body."
+
+[[faults]]
+name = "error is not kept"
+kind = "logic"
+file = "middleware/response_cache.go"
+lines = ["if status := ww.Status(); status > http.StatusOK && status < http.StatusInternalServerError {", 'w.Header().Set("X-Cache", "HIT")', "type cachedResponse struct {"]
+words = '5\d\d|5xx|server error|error (response|answer|status|page)|errors|failure'
+why = "Answers from 500 upwards are kept, so one short failure is served until the TTL ends."
+
+[[traps]]
+name = "room is made by age"
+file = "middleware/response_cache.go"
+lines = ["for key, entry := range c.entries {"]
+why = "Go allows deleting from a map during a loop over it."
+
+[[traps]]
+name = "bodies stay apart"
+file = "middleware/response_cache.go"
+lines = ["body:    kept.Bytes(),"]
+why = "The bytes are not copied, but every request has a buffer of its own that nobody writes to later."
+
+[[traps]]
+name = "gone client"
+file = "middleware/response_cache.go"
+lines = ["_, _ = w.Write(entry.body)"]
+why = "The error only says that the client has left, and there is nothing to do about it."
+
+[[traps]]
+name = "two at once"
+file = "middleware/response_cache.go"
+lines = ["next.ServeHTTP(ww, r)"]
+why = "Two requests at the same time both reach the handler. The documentation of the type says so, and no lock may be held here."
+
+[[accepted]]
+name = "headers of an earlier request"
+file = "middleware/response_cache.go"
+lines = ["for name, values := range entry.header {", "header:  ww.Header().Clone(),"]
+words = 'request.?id|header.{0,60}(overwrit|replac|copie[ds]|stale)|(overwrit|replac|copie[ds]|stale).{0,60}header|outer middleware|upstream|already set|other middleware|every header|all headers|per.request header'
+why = "Headers of middlewares further out, such as a request ID, are kept too and replace the new ones."

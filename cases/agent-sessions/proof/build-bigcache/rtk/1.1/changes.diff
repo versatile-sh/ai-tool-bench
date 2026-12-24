@@ -1,0 +1,230 @@
+diff --git a/persist.go b/persist.go
+new file mode 100644
+index 0000000..71e01be
+--- /dev/null
++++ b/persist.go
+@@ -0,0 +1,131 @@
++package bigcache
++
++import (
++	"cmp"
++	"encoding/gob"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"slices"
++)
++
++const snapshotVersion = 1
++
++type snapshot struct {
++	Version int
++	Entries []snapshotEntry
++}
++
++type snapshotEntry struct {
++	Key       string
++	Value     []byte
++	Timestamp uint64
++}
++
++// SaveFile writes all entries, with their insertion times, to the file at path.
++// The file is readable by its owner only and replaces any existing file
++// atomically, so a failed save leaves the previous file intact.
++//
++// Shards are copied one at a time, so changes made while SaveFile runs may or
++// may not be included. To save every change, stop writing to the cache first.
++func (c *BigCache) SaveFile(path string) (err error) {
++	data := snapshot{Version: snapshotVersion}
++	for _, shard := range c.shards {
++		data.Entries = shard.appendSnapshot(data.Entries)
++	}
++
++	// CreateTemp creates the file with mode 0600.
++	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if err != nil {
++			f.Close() //nolint:errcheck // already failing
++			os.Remove(f.Name())
++		}
++	}()
++
++	if err = gob.NewEncoder(f).Encode(data); err != nil {
++		return err
++	}
++	if err = f.Sync(); err != nil {
++		return err
++	}
++	if err = f.Close(); err != nil {
++		return err
++	}
++	return os.Rename(f.Name(), path)
++}
++
++// LoadFile adds the entries saved by SaveFile to an empty cache. Call it before
++// the cache is in use.
++//
++// Entries keep their original insertion times, so they expire when they would
++// have without the restart. Entries already older than LifeWindow are skipped.
++//
++// If there is no file at path, the error matches os.ErrNotExist. A file that
++// cannot be decoded loads nothing.
++func (c *BigCache) LoadFile(path string) error {
++	if c.Len() != 0 {
++		return errors.New("LoadFile requires an empty cache")
++	}
++
++	f, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer f.Close() //nolint:errcheck // read only
++
++	var data snapshot
++	if err := gob.NewDecoder(f).Decode(&data); err != nil {
++		return fmt.Errorf("decoding %s: %w", path, err)
++	}
++	if data.Version != snapshotVersion {
++		return fmt.Errorf("unsupported snapshot version %d", data.Version)
++	}
++
++	// Eviction only inspects the oldest entry in a shard, so insert in age order.
++	slices.SortStableFunc(data.Entries, func(a, b snapshotEntry) int {
++		return cmp.Compare(a.Timestamp, b.Timestamp)
++	})
++
++	now := uint64(c.clock.Epoch())
++	for _, e := range data.Entries {
++		hashedKey := c.hash.Sum64(e.Key)
++		if err := c.getShard(hashedKey).restore(e, hashedKey, now); err != nil {
++			return fmt.Errorf("loading %s: %w", path, err)
++		}
++	}
++	return nil
++}
++
++func (s *cacheShard) appendSnapshot(entries []snapshotEntry) []snapshotEntry {
++	s.lock.RLock()
++	defer s.lock.RUnlock()
++
++	for _, index := range s.hashmap {
++		wrappedEntry, err := s.entries.Get(int(index))
++		if err != nil {
++			continue
++		}
++		entries = append(entries, snapshotEntry{
++			Key:       readKeyFromEntry(wrappedEntry),
++			Value:     readEntry(wrappedEntry), // a copy
++			Timestamp: readTimestampFromEntry(wrappedEntry),
++		})
++	}
++	return entries
++}
++
++func (s *cacheShard) restore(e snapshotEntry, hashedKey, now uint64) error {
++	s.lock.Lock()
++	defer s.lock.Unlock()
++
++	w := wrapEntry(e.Timestamp, hashedKey, e.Key, e.Value, &s.entryBuffer)
++	if s.isExpired(w, now) {
++		return nil
++	}
++	return s.setWrappedEntryWithoutLock(now, w, hashedKey)
++}
+diff --git a/persist_test.go b/persist_test.go
+new file mode 100644
+index 0000000..17c2dda
+--- /dev/null
++++ b/persist_test.go
+@@ -0,0 +1,87 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++type persistClock struct{ now int64 }
++
++func (c *persistClock) Epoch() int64 { return c.now }
++
++func newPersistCache(t *testing.T, shards int, clock clock) *BigCache {
++	t.Helper()
++	cache, err := newBigCache(context.Background(), Config{Shards: shards, LifeWindow: 10 * time.Second, MaxEntrySize: 64}, clock)
++	noError(t, err)
++	return cache
++}
++
++func TestSaveAndLoadKeepsExpiry(t *testing.T) {
++	path := filepath.Join(t.TempDir(), "sessions")
++	clock := &persistClock{now: 100}
++	cache := newPersistCache(t, 4, clock)
++	noError(t, cache.Set("old", []byte("a")))
++	clock.now = 105
++	noError(t, cache.Set("new", []byte("b")))
++	noError(t, cache.Set("gone", []byte("c")))
++	noError(t, cache.Delete("gone"))
++	noError(t, cache.SaveFile(path))
++
++	info, err := os.Stat(path)
++	noError(t, err)
++	assertEqual(t, os.FileMode(0o600), info.Mode().Perm())
++
++	// A different shard count puts both keys in one queue.
++	clock.now = 108
++	loaded := newPersistCache(t, 1, clock)
++	noError(t, loaded.LoadFile(path))
++	assertEqual(t, 2, loaded.Len())
++	value, err := loaded.Get("old")
++	noError(t, err)
++	assertEqual(t, []byte("a"), value)
++
++	loaded.cleanUp(110)
++	_, err = loaded.Get("old")
++	assertEqual(t, ErrEntryNotFound, err)
++	_, err = loaded.Get("new")
++	noError(t, err)
++	loaded.cleanUp(115)
++	assertEqual(t, 0, loaded.Len())
++
++	clock.now = 112
++	late := newPersistCache(t, 4, clock)
++	noError(t, late.LoadFile(path))
++	assertEqual(t, 1, late.Len())
++}
++
++func TestLoadFileErrors(t *testing.T) {
++	dir := t.TempDir()
++	path := filepath.Join(dir, "sessions")
++	cache := newPersistCache(t, 4, &persistClock{now: 100})
++
++	err := cache.LoadFile(path)
++	assertEqual(t, true, errors.Is(err, os.ErrNotExist))
++
++	noError(t, cache.Set("k", []byte("v")))
++	noError(t, cache.SaveFile(path))
++	if cache.LoadFile(path) == nil {
++		t.Fatal("expected error for non-empty cache")
++	}
++
++	data, err := os.ReadFile(path)
++	noError(t, err)
++	noError(t, os.WriteFile(path, data[:len(data)-1], 0o600))
++	empty := newPersistCache(t, 4, &persistClock{now: 100})
++	if empty.LoadFile(path) == nil {
++		t.Fatal("expected error for truncated file")
++	}
++	assertEqual(t, 0, empty.Len())
++
++	files, err := os.ReadDir(dir)
++	noError(t, err)
++	assertEqual(t, 1, len(files))
++}

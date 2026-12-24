@@ -1,0 +1,104 @@
+diff --git a/bigcache_test.go b/bigcache_test.go
+index 33e4a65..854af7e 100644
+--- a/bigcache_test.go
++++ b/bigcache_test.go
+@@ -552,7 +552,7 @@ func TestCacheCapacity(t *testing.T) {
+ 
+ 	// then
+ 	assertEqual(t, keys, cache.Len())
+-	assertEqual(t, 40960, cache.Capacity())
++	assertEqual(t, 81920, cache.Capacity())
+ }
+ 
+ func TestCacheInitialCapacity(t *testing.T) {
+diff --git a/encoding.go b/encoding.go
+index 8d231ae..79679df 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -7,7 +7,7 @@ import (
+ const (
+ 	timestampSizeInBytes = 8                                                       // Number of bytes used for timestamp
+ 	hashSizeInBytes      = 8                                                       // Number of bytes used for hash
+-	keySizeInBytes       = 2                                                       // Number of bytes used for size of entry key
++	keySizeInBytes       = 4                                                       // Number of bytes used for size of entry key
+ 	headersSizeInBytes   = timestampSizeInBytes + hashSizeInBytes + keySizeInBytes // Number of bytes used for all headers
+ )
+ 
+@@ -22,7 +22,7 @@ func wrapEntry(timestamp uint64, hash uint64, key string, entry []byte, buffer *
+ 
+ 	binary.LittleEndian.PutUint64(blob, timestamp)
+ 	binary.LittleEndian.PutUint64(blob[timestampSizeInBytes:], hash)
+-	binary.LittleEndian.PutUint16(blob[timestampSizeInBytes+hashSizeInBytes:], uint16(keyLength))
++	binary.LittleEndian.PutUint32(blob[timestampSizeInBytes+hashSizeInBytes:], uint32(keyLength))
+ 	copy(blob[headersSizeInBytes:], key)
+ 	copy(blob[headersSizeInBytes+keyLength:], entry)
+ 
+@@ -44,11 +44,15 @@ func appendToWrappedEntry(timestamp uint64, wrappedEntry []byte, entry []byte, b
+ 	return blob[:blobLength]
+ }
+ 
++func readKeyLengthFromEntry(data []byte) int {
++	return int(binary.LittleEndian.Uint32(data[timestampSizeInBytes+hashSizeInBytes:]))
++}
++
+ func readEntry(data []byte) []byte {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	// copy on read
+-	dst := make([]byte, len(data)-int(headersSizeInBytes+length))
++	dst := make([]byte, len(data)-(headersSizeInBytes+length))
+ 	copy(dst, data[headersSizeInBytes+length:])
+ 
+ 	return dst
+@@ -59,7 +63,7 @@ func readTimestampFromEntry(data []byte) uint64 {
+ }
+ 
+ func readKeyFromEntry(data []byte) string {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	// copy on read
+ 	dst := make([]byte, length)
+@@ -69,7 +73,7 @@ func readKeyFromEntry(data []byte) string {
+ }
+ 
+ func compareKeyFromEntry(data []byte, key string) bool {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	return bytesToString(data[headersSizeInBytes:headersSizeInBytes+length]) == key
+ }
+diff --git a/encoding_test.go b/encoding_test.go
+index 626386b..8457883 100644
+--- a/encoding_test.go
++++ b/encoding_test.go
+@@ -1,6 +1,8 @@
+ package bigcache
+ 
+ import (
++	"context"
++	"strings"
+ 	"testing"
+ 	"time"
+ )
+@@ -42,3 +44,19 @@ func TestAllocateBiggerBuffer(t *testing.T) {
+ 	assertEqual(t, data, readEntry(wrapped))
+ 	assertEqual(t, 2+headersSizeInBytes, len(buffer))
+ }
++
++func TestLongKeys(t *testing.T) {
++	cache, _ := New(context.Background(), DefaultConfig(time.Minute))
++	defer cache.Close()
++
++	for _, length := range []int{65517, 65518, 65535, 65536, 100000} {
++		key := strings.Repeat("k", length)
++
++		noError(t, cache.Set(key, []byte("value")))
++		noError(t, cache.Append(key, []byte("-more")))
++		value, err := cache.Get(key)
++
++		noError(t, err)
++		assertEqual(t, []byte("value-more"), value)
++	}
++}

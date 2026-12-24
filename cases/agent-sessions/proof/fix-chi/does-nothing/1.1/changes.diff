@@ -1,0 +1,75 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..a42fc5c 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -264,13 +265,27 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 
+ func matchAcceptEncoding(accepted []string, encoding string) bool {
+ 	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
++		name, params, _ := strings.Cut(v, ";")
++		if strings.Contains(name, encoding) && !isZeroQuality(params) {
+ 			return true
+ 		}
+ 	}
+ 	return false
+ }
+ 
++// isZeroQuality reports whether the parameters of an Accept-Encoding entry
++// contain a weight of zero, which means the encoding is not acceptable.
++func isZeroQuality(params string) bool {
++	for _, param := range strings.Split(params, ";") {
++		key, value, _ := strings.Cut(param, "=")
++		if strings.TrimSpace(key) == "q" {
++			q, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
++			return err == nil && q == 0
++		}
++	}
++	return false
++}
++
+ // An EncoderFunc is a function that wraps the provided io.Writer with a
+ // streaming compression algorithm and returns it.
+ //
+diff --git a/middleware/compress_test.go b/middleware/compress_test.go
+index d3851fe..0715291 100644
+--- a/middleware/compress_test.go
++++ b/middleware/compress_test.go
+@@ -393,3 +393,29 @@ func decodeResponseBody(t *testing.T, resp *http.Response) string {
+ 
+ 	return string(respBody)
+ }
++
++func TestCompressorZeroQuality(t *testing.T) {
++	compressor := NewCompressor(5)
++
++	tests := []struct {
++		acceptEncoding string
++		want           string
++	}{
++		{"gzip;q=0, deflate", "deflate"},
++		{"gzip; q=0.000, deflate", "deflate"},
++		{"GZIP ; Q=0, deflate", "deflate"},
++		{"gzip;q=0", ""},
++		{"gzip;q=0, deflate;q=0", ""},
++		{"gzip;q=0.001, deflate", "gzip"},
++		{"gzip;q=1, deflate;q=0", "gzip"},
++	}
++
++	for _, tt := range tests {
++		h := http.Header{"Accept-Encoding": []string{tt.acceptEncoding}}
++		_, got, cleanup := compressor.selectEncoder(h, io.Discard)
++		cleanup()
++		if got != tt.want {
++			t.Errorf("Accept-Encoding %q: got encoding %q, want %q", tt.acceptEncoding, got, tt.want)
++		}
++	}
++}

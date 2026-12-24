@@ -58,7 +58,7 @@ func auditIndex(root string, audited []*auditor) (*Report, error) {
 		indexCase(report, entry, a, own)
 	}
 	for id := range entries {
-		report.differ("cases: the index names %s and there is no such case", id)
+		report.differ("cases: the index names %s and no such case counts", id)
 	}
 	report.skip(index, undescribed)
 	if err := auditTotals(report, root, index); err != nil {
@@ -120,7 +120,7 @@ func correctAll(report *Report, index node, deciding []*decidingVerdict) {
 		}
 		savings++
 		largest = max(largest, probabilities[i])
-		if corrected < significant {
+		if stats.Below(corrected, significant) {
 			survivors++
 		}
 	}
@@ -181,5 +181,5 @@ func indexVerdict(report *Report, entry node, a *auditor, deciding *decidingVerd
 		return
 	}
 	report.number(entry.at("corrected_p"), stats.Round(deciding.corrected, 4))
-	report.flag(entry.at("holds_after_correction"), !proven(shown.saving().verdict) || deciding.corrected < significant)
+	report.flag(entry.at("holds_after_correction"), !proven(shown.saving().verdict) || stats.Below(deciding.corrected, significant))
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/versatile-sh/bench-engine/port"
 	"github.com/versatile-sh/bench-engine/schema"
 
+	"github.com/versatile-sh/ai-tool-bench/internal/engine"
 	"github.com/versatile-sh/ai-tool-bench/internal/manifest"
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 	"github.com/versatile-sh/ai-tool-bench/internal/sandbox"
@@ -112,6 +113,50 @@ func TestTheTimerSeesTimeAndMemoryInsideTheContainer(t *testing.T) {
 	c.Source.Evidence = manifest.Recorded
 	if _, err := Record(t.Context(), "../..", c); err == nil {
 		t.Error("a recording was timed")
+	}
+}
+
+func TestACaseDescribesItsOwnTimes(t *testing.T) {
+	t.Parallel()
+	for _, id := range []string{"rtk-grep", "toon-json"} {
+		c, err := manifest.Load(filepath.Join("..", "..", "cases", id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		folder := filepath.Join(t.TempDir(), id+"-speed")
+		if err := os.MkdirAll(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		var got Recording
+		for i, item := range c.Items {
+			for _, arm := range c.Arms {
+				for round, wall := range []float64{9, float64(i + 2), 1} {
+					got.Sessions = append(got.Sessions, Sample{Item: item.ID, Family: item.Family, Arm: arm.Name, Round: round + 1, WallMs: wall, CPUMs: 1, PeakKiB: 5})
+				}
+			}
+		}
+		files, err := got.Files(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[filepath.Join(folder, "case.toml")] = []byte(Describe(c))
+		for name, raw := range files {
+			if err := os.WriteFile(name, raw, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		times, err := manifest.Load(folder)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, _, err := engine.Run(t.Context(), times)
+		if err != nil {
+			t.Fatal(err)
+		}
+		values, _ := r.Items[3].Metrics.Get("time in ms")
+		if median, _ := values.Get(c.Baseline()); median == nil || *median != 5 {
+			t.Errorf("%s: the median of 9, 5 and 1 is %v", id, median)
+		}
 	}
 }
 

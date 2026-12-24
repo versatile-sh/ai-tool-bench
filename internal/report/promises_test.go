@@ -41,7 +41,7 @@ func TestBrokenPromisesAreCountedOnceBehindEveryOtherLoss(t *testing.T) {
 		if c.state == result.NoSavingClaimed {
 			says = "shorter output"
 		}
-		got := label(result.Comparison{State: c.state, Outcomes: c.outcomes, Metrics: result.Ordered[result.Paired]{{Key: "bytes", Value: result.Paired{Says: says}}}})
+		got := label(result.Comparison{State: c.state, Facts: &result.Facts{}, Outcomes: c.outcomes, Metrics: result.Ordered[result.Paired]{{Key: "bytes", Value: result.Paired{Says: says}}}})
 		if got != c.want {
 			t.Errorf("got %q want %q", got, c.want)
 		}

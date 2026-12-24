@@ -6,12 +6,12 @@ import (
 )
 
 func TestTheExamplesOfTheMethod(t *testing.T) {
-	summary := Summarise([]Pair{{Reference: 100, Candidate: 50, Family: "one"}, {Reference: 100, Candidate: 100, Family: "one"}})
+	summary := Summarise([]Pair{{Reference: 100, Candidate: 50, Family: "one"}, {Reference: 100, Candidate: 100, Family: "one"}}, 0)
 	near(t, "half and nothing in one family", Round(summary.Typical, 1), -29.3)
 	if summary.Counts != (Counts{Lower: 1}) {
 		t.Errorf("one better and no equal: got %+v", summary.Counts)
 	}
-	level := Summarise([]Pair{{Reference: 100, Candidate: 50, Family: "one"}, {Reference: 100, Candidate: 200, Family: "one"}})
+	level := Summarise([]Pair{{Reference: 100, Candidate: 50, Family: "one"}, {Reference: 100, Candidate: 200, Family: "one"}}, 0)
 	if level.Counts != (Counts{Equal: 1}) {
 		t.Errorf("half and double are one equal: got %+v", level.Counts)
 	}

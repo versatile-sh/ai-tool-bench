@@ -1,0 +1,427 @@
+diff --git a/include.go b/include.go
+new file mode 100644
+index 0000000..c859d15
+--- /dev/null
++++ b/include.go
+@@ -0,0 +1,321 @@
++package toml
++
++import (
++	"errors"
++	"fmt"
++	"io"
++	"os"
++	"path/filepath"
++	"reflect"
++	"sort"
++	"strings"
++)
++
++const (
++	includeKey     = "include"
++	maxIncludes    = 100     // Total included files, counting repeats.
++	maxIncludeSize = 1 << 20 // Size in bytes of one included file.
++)
++
++// DecodeFileIncludes is like [DecodeFile], but also reads the files listed in a
++// top-level include key:
++//
++//	include = ["x.toml", "sub/y.toml"]
++//
++// Precedence:
++//
++//   - A file overrides everything it includes, so the file at path always wins.
++//   - Of two files in the same include list, the later one wins.
++//   - Tables are merged key by key. All other values, including arrays and
++//     arrays of tables, are replaced as a whole.
++//   - Keys that differ only in case are treated as the same key if they come
++//     from different files, as they can set the same struct field.
++//
++// Included files may include other files. Include paths are relative to the
++// including file, and must resolve (after following symlinks) to a regular file
++// in or below the directory of path. Included files are limited in size and
++// number. The include key itself is not decoded.
++//
++// Included files can set any key which is not set by a file with higher
++// precedence. The directory must not be modified concurrently in a way that
++// swaps files for symlinks.
++func DecodeFileIncludes(path string, v any) (MetaData, error) {
++	root, err := filepath.EvalSymlinks(filepath.Dir(path))
++	if err != nil {
++		return MetaData{}, err
++	}
++	main, err := filepath.EvalSymlinks(path)
++	if err != nil {
++		return MetaData{}, err
++	}
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return MetaData{}, err
++	}
++
++	l := includeLoader{root: root}
++	if err := l.load(path, main, data, nil); err != nil {
++		return MetaData{}, err
++	}
++
++	// Files are in order of increasing precedence.
++	tree := &includeNode{table: make(map[string]*includeNode)}
++	for i, f := range l.files {
++		tree.merge(includeTree(f.p.mapping, i))
++	}
++
++	var (
++		mapping = tree.value().(map[string]any)
++		keys    = make([]Key, 0, 16)
++		info    = make(map[string]keyInfo)
++		source  = make(map[string]int) // Key → index in l.files.
++		seen    = make(map[string]bool)
++	)
++	for i, f := range l.files {
++		for _, k := range f.p.ordered {
++			canon, ok := tree.resolve(k, i)
++			if !ok {
++				continue // Overridden, or the include key.
++			}
++			s := canon.String()
++			// Keys in arrays of tables repeat; tables merged from several
++			// files should not.
++			if j, ok := source[s]; ok && j != i && seen[s] {
++				continue
++			}
++			seen[s], source[s] = true, i
++			keys = append(keys, canon)
++			info[s] = f.p.keyInfo[k.String()]
++		}
++	}
++
++	// Reuse Decode for the checks on v.
++	md, err := NewDecoder(strings.NewReader("")).Decode(v)
++	if err != nil {
++		return MetaData{}, err
++	}
++	md.mapping, md.keyInfo, md.keys, md.data = mapping, info, keys, nil
++
++	if err := md.unify(mapping, indirect(reflect.ValueOf(v))); err != nil {
++		// md.context is left at the key which failed.
++		i, ok := source[md.context.String()]
++		if !ok {
++			return md, err
++		}
++		f := l.files[i]
++		var pErr ParseError
++		if errors.As(err, &pErr) {
++			pErr.input = f.data
++			pErr.Position = pErr.Position.withCol(f.data)
++			err = pErr
++		}
++		return md, fmt.Errorf("toml: %s: %w", f.name, err)
++	}
++	md.context = nil
++	return md, nil
++}
++
++type includeFile struct {
++	name string
++	data string
++	p    *parser
++}
++
++type includeLoader struct {
++	root  string
++	count int
++	files []includeFile
++}
++
++// load parses data and appends it to l.files, after all the files it includes.
++// The stack contains the resolved paths of the including files.
++func (l *includeLoader) load(name, resolved string, data []byte, stack []string) error {
++	p, err := parse(string(data))
++	if err != nil {
++		return fmt.Errorf("toml: %s: %w", name, err)
++	}
++
++	dir := l.root
++	if len(stack) > 0 {
++		dir = filepath.Dir(resolved)
++	}
++
++	if inc, ok := p.mapping[includeKey]; ok {
++		list, ok := inc.([]any)
++		if !ok {
++			return fmt.Errorf("toml: %s: %s must be an array of strings", name, includeKey)
++		}
++		for _, e := range list {
++			rel, ok := e.(string)
++			if !ok {
++				return fmt.Errorf("toml: %s: %s must be an array of strings", name, includeKey)
++			}
++			if err := l.include(dir, rel, append(stack, resolved)); err != nil {
++				return fmt.Errorf("toml: %s: include %q: %w", name, rel, err)
++			}
++		}
++		delete(p.mapping, includeKey)
++	}
++
++	l.files = append(l.files, includeFile{name: name, data: string(data), p: p})
++	return nil
++}
++
++func (l *includeLoader) include(dir, rel string, stack []string) error {
++	if l.count++; l.count > maxIncludes {
++		return fmt.Errorf("more than %d included files", maxIncludes)
++	}
++
++	outside := errors.New("path is outside the configuration directory")
++	if filepath.IsAbs(rel) {
++		return outside
++	}
++	// Check before touching the filesystem, so errors don't reveal which files
++	// exist elsewhere.
++	path := filepath.Join(dir, rel)
++	if !l.inRoot(path) {
++		return outside
++	}
++	path, err := filepath.EvalSymlinks(path)
++	if err != nil {
++		return err
++	}
++	if !l.inRoot(path) {
++		return outside
++	}
++	for _, s := range stack {
++		if s == path {
++			return errors.New("include cycle")
++		}
++	}
++
++	// Stat before opening, as opening a FIFO blocks.
++	st, err := os.Stat(path)
++	if err != nil {
++		return err
++	}
++	if !st.Mode().IsRegular() {
++		return errors.New("not a regular file")
++	}
++	fp, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer fp.Close()
++	data, err := io.ReadAll(io.LimitReader(fp, maxIncludeSize+1))
++	if err != nil {
++		return err
++	}
++	if len(data) > maxIncludeSize {
++		return fmt.Errorf("file is larger than %d bytes", maxIncludeSize)
++	}
++
++	name, err := filepath.Rel(l.root, path)
++	if err != nil {
++		return err
++	}
++	return l.load(name, path, data, stack)
++}
++
++func (l *includeLoader) inRoot(path string) bool {
++	rel, err := filepath.Rel(l.root, path)
++	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
++}
++
++// includeNode is a value in the merged document.
++type includeNode struct {
++	file  int                     // Index of the file which set this value.
++	table map[string]*includeNode // Set for tables.
++	leaf  any                     // Set for everything else.
++}
++
++func includeTree(table map[string]any, file int) *includeNode {
++	n := &includeNode{file: file, table: make(map[string]*includeNode, len(table))}
++	for k, v := range table {
++		if t, ok := v.(map[string]any); ok {
++			n.table[k] = includeTree(t, file)
++		} else {
++			n.table[k] = &includeNode{file: file, leaf: v}
++		}
++	}
++	return n
++}
++
++// merge the table src, which has higher precedence, in to the table n.
++func (n *includeNode) merge(src *includeNode) {
++	n.file = src.file
++
++	// Give keys which differ only in case the spelling used by src.
++	for _, old := range sortedKeys(n.table) {
++		if _, ok := src.table[old]; ok {
++			continue
++		}
++		for _, k := range sortedKeys(src.table) {
++			if strings.EqualFold(old, k) {
++				if _, ok := n.table[k]; !ok {
++					n.table[k] = n.table[old]
++				}
++				delete(n.table, old)
++				break
++			}
++		}
++	}
++
++	for k, v := range src.table {
++		if cur, ok := n.table[k]; ok && cur.table != nil && v.table != nil {
++			cur.merge(v)
++		} else {
++			n.table[k] = v
++		}
++	}
++}
++
++func (n *includeNode) value() any {
++	if n.table == nil {
++		return n.leaf
++	}
++	m := make(map[string]any, len(n.table))
++	for k, v := range n.table {
++		m[k] = v.value()
++	}
++	return m
++}
++
++// resolve gets the spelling in the merged document of a key from the given file.
++// It reports false if the key was overridden. Tables are kept if this file or a
++// file with higher precedence added to them.
++func (n *includeNode) resolve(key Key, file int) (Key, bool) {
++	canon := make(Key, 0, len(key))
++	for _, k := range key {
++		if n.table == nil { // Inside an array of tables.
++			canon = append(canon, k)
++			continue
++		}
++		next, ok := n.table[k]
++		if !ok {
++			for _, s := range sortedKeys(n.table) {
++				if strings.EqualFold(s, k) {
++					k, next, ok = s, n.table[s], true
++					break
++				}
++			}
++		}
++		if !ok {
++			return nil, false
++		}
++		n, canon = next, append(canon, k)
++	}
++	if n.table != nil {
++		return canon, n.file >= file
++	}
++	return canon, n.file == file
++}
++
++func sortedKeys(m map[string]*includeNode) []string {
++	keys := make([]string, 0, len(m))
++	for k := range m {
++		keys = append(keys, k)
++	}
++	sort.Strings(keys)
++	return keys
++}
+diff --git a/include_test.go b/include_test.go
+new file mode 100644
+index 0000000..460fa75
+--- /dev/null
++++ b/include_test.go
+@@ -0,0 +1,94 @@
++package toml_test
++
++import (
++	"os"
++	"path/filepath"
++	"reflect"
++	"strings"
++	"testing"
++
++	"github.com/BurntSushi/toml"
++)
++
++func writeFiles(t *testing.T, files map[string]string) string {
++	t.Helper()
++	dir := t.TempDir()
++	for name, data := range files {
++		p := filepath.Join(dir, name)
++		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	return dir
++}
++
++func TestDecodeFileIncludes(t *testing.T) {
++	dir := writeFiles(t, map[string]string{
++		"main.toml":  "include = ['a.toml', 'sub/b.toml']\nname = 'main'\n[srv]\nport = 1",
++		"a.toml":     "Name = 'a'\nx = 'a'\ny = 'a'\n[SRV]\nPORT = 2\nhost = 'a'\n[[l]]\nn = 1\n[[l]]\nn = 2",
++		"sub/b.toml": "include = ['c.toml']\ny = 'b'\n[[l]]\nn = 3",
++		"sub/c.toml": "y = 'c'\nz = 'c'",
++	})
++	type conf struct {
++		Name, X, Y, Z string
++		Srv           struct {
++			Port int
++			Host string
++		}
++		L []struct{ N int }
++	}
++	for i := 0; i < 20; i++ { // Map order is random.
++		var c conf
++		md, err := toml.DecodeFileIncludes(filepath.Join(dir, "main.toml"), &c)
++		if err != nil {
++			t.Fatal(err)
++		}
++		want := conf{Name: "main", X: "a", Y: "b", Z: "c"}
++		want.Srv.Port, want.Srv.Host = 1, "a"
++		want.L = []struct{ N int }{{3}}
++		if !reflect.DeepEqual(c, want) {
++			t.Fatalf("\nhave: %+v\nwant: %+v", c, want)
++		}
++		if u := md.Undecoded(); len(u) > 0 {
++			t.Fatalf("undecoded: %s", u)
++		}
++		if md.IsDefined("include") || md.Type("srv", "port") != "Integer" {
++			t.Fatal("wrong metadata", md.Keys())
++		}
++	}
++}
++
++func TestDecodeFileIncludesError(t *testing.T) {
++	outside := writeFiles(t, map[string]string{"secret.toml": "a = 1"})
++	tests := []struct{ main, inc, want string }{
++		{"include = 'i.toml'", "", "array of strings"},
++		{"include = [1]", "", "array of strings"},
++		{"include = ['nope.toml']", "", "no such file"},
++		{"include = ['../x.toml']", "", "outside"},
++		{"include = ['" + outside + "/secret.toml']", "", "outside"},
++		{"include = ['link.toml']", "", "outside"},
++		{"include = ['.']", "", "not a regular file"},
++		{"include = ['i.toml']", "include = ['main.toml']", "include cycle"},
++		{"include = ['i.toml']", "include = ['i.toml']", "include cycle"},
++		{"include = ['i.toml']", "a = ", "i.toml: toml: line 1"},
++		{"include = ['i.toml']", "\n\na = 'str'", "i.toml: toml: line 3"},
++		{"include = ['i.toml']", strings.Repeat("#", 1<<20+1), "larger than"},
++		{"include = [" + strings.Repeat("'i.toml',", 101) + "]", "", "more than 100"},
++	}
++	for _, tt := range tests {
++		t.Run(tt.want, func(t *testing.T) {
++			dir := writeFiles(t, map[string]string{"main.toml": tt.main, "i.toml": tt.inc})
++			if err := os.Symlink(filepath.Join(outside, "secret.toml"), filepath.Join(dir, "link.toml")); err != nil {
++				t.Fatal(err)
++			}
++			var c struct{ A int }
++			_, err := toml.DecodeFileIncludes(filepath.Join(dir, "main.toml"), &c)
++			if err == nil || !strings.Contains(err.Error(), tt.want) {
++				t.Fatalf("wrong error: %v", err)
++			}
++		})
++	}
++}

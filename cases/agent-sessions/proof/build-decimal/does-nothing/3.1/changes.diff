@@ -1,0 +1,82 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..ae5d586 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -330,6 +330,34 @@ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, e
+ 	return d, nil
+ }
+ 
++// amountRegexp matches the amounts accepted by ParseAmount. The first group is
++// the sign and dollar sign, the second is the number.
++var amountRegexp = regexp.MustCompile(`^([+-]?\$?|\$[+-])((?:[1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]+)(?:\.[0-9]*)?|\.[0-9]+)$`)
++
++// ParseAmount returns a new Decimal from an amount as a person would type it,
++// with an optional sign, dollar sign and thousands separators. Leading and
++// trailing white space is ignored.
++//
++// Commas must separate groups of three digits and the decimal separator must be
++// a point, so that "1,50" is an error rather than 150.
++//
++// Example:
++//
++//	d1, err := ParseAmount("$1,234.50")
++//	d2, err := ParseAmount("-$0.99")
++func ParseAmount(s string) (Decimal, error) {
++	m := amountRegexp.FindStringSubmatch(strings.TrimSpace(s))
++	if m == nil {
++		return Decimal{}, fmt.Errorf("can't convert %q to decimal: not a valid amount", s)
++	}
++
++	number := strings.Replace(m[2], ",", "", -1)
++	if strings.Contains(m[1], "-") {
++		number = "-" + number
++	}
++	return NewFromString(number)
++}
++
+ // RequireFromString returns a new Decimal from a string representation
+ // or panics if NewFromString had returned an error.
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..99118d0 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -256,6 +256,38 @@ func TestNewFromString(t *testing.T) {
+ 	}
+ }
+ 
++func TestParseAmount(t *testing.T) {
++	for input, expected := range map[string]string{
++		"$1,234.50":  "1234.5",
++		"1234.50":    "1234.5",
++		"$1,000,000": "1000000",
++		" $5 ":       "5",
++		"-$0.99":     "-0.99",
++		"$-0.99":     "-0.99",
++		"+$12":       "12",
++		"$.50":       "0.5",
++		"5.":         "5",
++		"1234567.89": "1234567.89",
++	} {
++		d, err := ParseAmount(input)
++		if err != nil {
++			t.Errorf("ParseAmount(%q): %v", input, err)
++		} else if d.String() != expected {
++			t.Errorf("ParseAmount(%q): expected %s, got %s", input, expected, d)
++		}
++	}
++
++	for _, input := range []string{
++		"", " ", "$", ".", "-", "abc", "1,50", "12,34.00", "1,2345", "0,123",
++		",123", "1,234,", "1.234,50", "1.2.3", "$$5", "--5", "-$-5", "5$",
++		"$ 5", "1 000", "1e5", "(5.00)", "USD 5",
++	} {
++		if d, err := ParseAmount(input); err == nil {
++			t.Errorf("ParseAmount(%q): expected error, got %s", input, d)
++		}
++	}
++}
++
+ func TestNewFromFormattedString(t *testing.T) {
+ 	for _, testCase := range []struct {
+ 		Formatted string

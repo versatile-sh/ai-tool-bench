@@ -1,0 +1,76 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..d808947
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,23 @@
++package middleware
++
++import (
++	"net/http"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex serves the files under root, rendering directories as an HTML
++// list of links. Register it on a wildcard route with a static prefix:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// As with http.FileServer, dotfiles are listed, symlinks are followed, and a
++// directory's index.html is served in place of its listing.
++func DirectoryIndex(root string) http.HandlerFunc {
++	fs := http.FileServer(http.Dir(root))
++	return func(w http.ResponseWriter, r *http.Request) {
++		prefix := strings.TrimSuffix(chi.RouteContext(r.Context()).RoutePattern(), "*")
++		http.StripPrefix(prefix, fs).ServeHTTP(w, r)
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..92d78d9
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,41 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	dir := t.TempDir()
++	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.WriteFile(filepath.Join(dir, "sub", "a b.txt"), []byte("hello"), 0o644); err != nil {
++		t.Fatal(err)
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(dir))
++	r.Route("/api", func(r chi.Router) { r.Get("/files/*", DirectoryIndex(dir)) })
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	for path, want := range map[string]string{
++		"/files/":                  `<a href="sub/">sub/</a>`,
++		"/files/sub/":              `<a href="a%20b.txt">a b.txt</a>`,
++		"/files/sub/a%20b.txt":     "hello",
++		"/api/files/sub/":          `<a href="a%20b.txt">a b.txt</a>`,
++		"/api/files/sub/a%20b.txt": "hello",
++	} {
++		res, body := testRequest(t, ts, "GET", path, nil)
++		if res.StatusCode != http.StatusOK || !strings.Contains(body, want) {
++			t.Errorf("GET %s: got %d %q, want %q", path, res.StatusCode, body, want)
++		}
++	}
++}

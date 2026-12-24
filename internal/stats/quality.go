@@ -8,8 +8,8 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
 
-// MarginPoints is the loss of quality that must be excluded: 10 points is one more failed job in ten,
-// a loss a user would notice, and about 90 runs per side are enough to exclude it.
+// MarginPoints is the loss of quality that must be excluded: 10 points is one more failed job in ten, a loss a user
+// would notice. 50 pairs of runs seldom exclude it; docs/INTERVALS.md says how often the larger recordings do.
 const MarginPoints = 10
 
 // CountPair is one item with the number of right results on both sides; nil is a missing measurement.
@@ -43,8 +43,9 @@ func Outcome(pairs []CountPair, marginPoints float64) result.Quality {
 	out.SignTestP = &p
 	difference := percentage(after) - percentage(before)
 	low, high := newcombe(before, after)
+	low, high = round(low, 1), round(high, 1)
 	out.DifferencePoints = round(difference, 1)
-	out.CI95Points = &[2]float64{round(low, 1), round(high, 1)}
+	out.CI95Points = &[2]float64{low, high}
 	switch {
 	case low > 0:
 		out.Verdict = result.QualityBetter
@@ -73,6 +74,42 @@ func Shown(reference, candidate result.Count, both int) result.Quality {
 	case out.Better > 0:
 		out.Verdict = result.QualityBetter
 	}
+	return out
+}
+
+// WrongPair is one item with the number of wrong things that each side names; an item without a family is a family of its own.
+type WrongPair struct {
+	Family               string
+	Reference, Candidate int
+}
+
+// Wrong compares the wrong things that two sides name; the items of one family are added up first, and none is a number like any other.
+func Wrong(pairs []WrongPair) result.Wrong {
+	var out result.Wrong
+	var families []WrongPair
+	at := map[string]int{}
+	for _, p := range pairs {
+		out.Reference += p.Reference
+		out.Candidate += p.Candidate
+		i, known := at[p.Family]
+		if p.Family == "" || !known {
+			at[p.Family], i = len(families), len(families)
+			families = append(families, WrongPair{})
+		}
+		families[i].Reference += p.Reference
+		families[i].Candidate += p.Candidate
+	}
+	for _, f := range families {
+		switch {
+		case f.Candidate < f.Reference:
+			out.Fewer++
+		case f.Candidate > f.Reference:
+			out.More++
+		default:
+			out.Equal++
+		}
+	}
+	out.SignTestP = round(SignTest(out.Fewer, out.More), 4)
 	return out
 }
 
@@ -126,11 +163,11 @@ func State(deciding result.Paired, outcomes result.Ordered[result.Quality]) stri
 	}
 }
 
-// FirstCheck is the quality check that a state reads; a promise of the project is none, so it is passed over.
+// FirstCheck is the quality check that a state reads; a promise of the project and a check that is only shown are none.
 func FirstCheck(outcomes result.Ordered[result.Quality]) *result.Quality {
 	for i := range outcomes {
-		if !outcomes[i].Value.Candidate.Promise {
-			return &outcomes[i].Value
+		if q := &outcomes[i].Value; !q.Candidate.Promise && q.Verdict != result.NotAsked {
+			return q
 		}
 	}
 	return nil

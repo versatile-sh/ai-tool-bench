@@ -1,0 +1,264 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..1204c90 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `ArgumentParser.parse_line(line)` to parse a command given as one string,
++  with shell-like quoting.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/README.md b/README.md
+index e3c7e50..f533b20 100644
+--- a/README.md
++++ b/README.md
+@@ -13,6 +13,8 @@ CLI arguments parser for node.js, with [sub-commands](https://docs.python.org/3.
+ - JS has no python's types `int`, `float`, ...
+   - Use string-typed names: `.add_argument('-b', { type: 'int', help: 'help' })`.
+ - `%r` format specifier uses `require('util').inspect()`.
++- Extra method `parser.parse_line(line)` splits a string like a shell does and
++  parses it, see [details](./doc/port_difference.md#11-parse_line-parses-a-command-given-as-one-string).
+ 
+ See the complete list of [differences from Python](./doc/port_difference.md).
+ Users upgrading from v2 should read the [migration guide](./doc/migrate_v2_to_v3.md).
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..d27f190 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,31 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. `parse_line()` parses a command given as one string
++
++Python has no such method; the closest is `parser.parse_args(shlex.split(line))`.
++
++```js
++parser.parse_line('--name="Ada L" \'two words\'')
++// same as parser.parse_args(['--name=Ada L', 'two words'])
++```
++
++The line is split with the quoting rules of POSIX shell: single quotes, double
++quotes and backslash. Nothing is expanded (`$VAR`, `~`, globs), and `|`, `;`,
++`>` and `#` are ordinary characters. An unclosed quote or a trailing backslash
++is reported like any other parsing error (see `exit_on_error`).
++
++Like `parse_args()`, it can end the process: on errors (unless `exit_on_error`
++is `false`) and on `-h`/`--help` or a `version` action. If the line comes from
++an untrusted user, override `exit()` and `error()` to throw, and do not use
++`fromfile_prefix_chars` or `FileType`, which give access to local files.
++Override them in a subclass: sub-parsers are then of the same class, while
++`exit_on_error: false` and methods replaced on one object do not reach them.
++
++```js
++class BotParser extends ArgumentParser {
++  exit (status, message) { throw new Error(message) }
++  error (message) { throw new Error(message) }
++}
++```
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..a54e439 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -261,6 +261,7 @@ export interface ArgumentParser extends ArgumentGroup {
+ 
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+ 
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..07dec7d 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -86,6 +86,7 @@ const assert = require('assert')
+ const util = require('util')
+ const fs = require('fs')
+ const sub = require('./sub')
++const split_line = require('./split_line')
+ const path = require('path')
+ const repr = util.inspect
+ 
+@@ -2866,6 +2867,27 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    // Not in Python: parse_args() for a command line given as one string
++    parse_line (line, namespace = undefined) {
++        if (typeof line !== 'string') {
++            throw new TypeError('parse_line: line must be a string')
++        }
++
++        let args
++        try {
++            args = split_line(line)
++        } catch (err) {
++            if (!(err instanceof SyntaxError)) throw err
++            if (this.exit_on_error) {
++                this.error(err.message)
++            } else {
++                throw new ArgumentError(undefined, err.message)
++            }
++        }
++
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/lib/split_line.js b/lib/split_line.js
+new file mode 100644
+index 0000000..e9a0e64
+--- /dev/null
++++ b/lib/split_line.js
+@@ -0,0 +1,50 @@
++// Split a command line into arguments, with the quoting rules of POSIX shell.
++//
++// Only quoting is interpreted. There is no expansion ($VAR, ~, globs), and
++// operators (|, ;, >) and comments (#) are ordinary characters.
++
++'use strict'
++
++const BLANKS = ' \t\r\n'
++// inside double quotes a backslash is literal before any other character
++const ESCAPABLE_IN_DOUBLE_QUOTES = '"\\$`\n'
++
++// Throws SyntaxError on an unclosed quote or a trailing backslash
++module.exports = function split_line (line) {
++    const args = []
++    let arg // undefined between arguments, so that '' is an argument too
++    let quote // the quote character we are inside of
++
++    for (let i = 0; i < line.length; i++) {
++        const char = line[i]
++
++        if (quote === "'") {
++            if (char === quote) quote = undefined
++            else arg += char
++        } else if (char === '\\') {
++            if (i + 1 === line.length) throw new SyntaxError('no escaped character')
++            const next = line[++i]
++            if (quote && !ESCAPABLE_IN_DOUBLE_QUOTES.includes(next)) {
++                arg += char + next
++            } else if (next !== '\n') { // backslash-newline continues the line
++                arg = (arg ?? '') + next
++            }
++        } else if (quote) {
++            if (char === quote) quote = undefined
++            else arg += char
++        } else if (char === '"' || char === "'") {
++            quote = char
++            arg ??= ''
++        } else if (BLANKS.includes(char)) {
++            if (arg !== undefined) args.push(arg)
++            arg = undefined
++        } else {
++            arg = (arg ?? '') + char
++        }
++    }
++
++    if (quote) throw new SyntaxError('no closing quotation')
++    if (arg !== undefined) args.push(arg)
++
++    return args
++}
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..8178ce4
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,84 @@
++// parse_line() is an addition of the port, so these tests have no upstream
++// counterpart.
++
++'use strict'
++
++const assert = require('assert')
++const { describe, it } = require('node:test')
++const argparse = require('../')
++const split_line = require('../lib/split_line')
++
++
++describe('parse_line: splitting', () => {
++    // [line, arguments], written with String.raw to show the line as typed
++    const cases = [
++        ['', []],
++        [' \t\r\n ', []],
++        [' a  b\tc\nd ', ['a', 'b', 'c', 'd']],
++        [String.raw`--name="Ada L"`, ['--name=Ada L']],
++        [String.raw`--name='Ada L'`, ['--name=Ada L']],
++        [String.raw`a"b c"'d e'f`, ['ab cd ef']],
++        [String.raw`"" ''`, ['', '']],
++        [String.raw`"it's" 'say "hi"'`, ["it's", 'say "hi"']],
++        [String.raw`"say \"hi\""`, ['say "hi"']],
++        [String.raw`"a\\b" "\$x" "\n"`, [String.raw`a\b`, '$x', String.raw`\n`]],
++        [String.raw`'a\b\'`, ['a\\b\\']],
++        [String.raw`a\ b \"c\' \\`, ['a b', '"c\'', '\\']],
++        ['a\\\nb "c\\\nd"', ['ab', 'cd']],
++        ['a \\\n b', ['a', 'b']],
++        ['$HOME ~ * a|b ; # x', ['$HOME', '~', '*', 'a|b', ';', '#', 'x']]
++    ]
++
++    for (const [line, expected] of cases) {
++        it(JSON.stringify(line), () => {
++            assert.deepStrictEqual(split_line(line), expected)
++        })
++    }
++})
++
++
++describe('parse_line: parser', () => {
++    function make_parser (options) {
++        const parser = new argparse.ArgumentParser({ prog: 'bot', ...options })
++        parser.add_argument('--name')
++        parser.add_argument('words', { nargs: '*' })
++        return parser
++    }
++
++    it('parses like parse_args', () => {
++        const parser = make_parser()
++        assert.deepStrictEqual(
++            parser.parse_line('--name="Ada L" \'two words\' x'),
++            parser.parse_args(['--name=Ada L', 'two words', 'x']))
++    })
++
++    it('fills the given namespace', () => {
++        const namespace = {}
++        assert.strictEqual(make_parser().parse_line('x', namespace), namespace)
++        assert.deepStrictEqual(namespace.words, ['x'])
++    })
++
++    for (const [line, message] of [
++        ['"abc', 'no closing quotation'],
++        ["it's", 'no closing quotation'],
++        ['abc\\', 'no escaped character'],
++        ['--nope', 'unrecognized arguments: --nope']
++    ]) {
++        it(`throws ArgumentError for ${JSON.stringify(line)}`, () => {
++            const parser = make_parser({ exit_on_error: false })
++            assert.throws(() => parser.parse_line(line),
++                { name: 'ArgumentError', message })
++        })
++    }
++
++    it('calls error() for bad quoting if exit_on_error is true', () => {
++        const parser = make_parser()
++        parser.error = message => { throw new Error(`error(): ${message}`) }
++        assert.throws(() => parser.parse_line('"abc'),
++            { message: 'error(): no closing quotation' })
++    })
++
++    it('does not fall back to process.argv without a line', () => {
++        assert.throws(() => make_parser().parse_line(), TypeError)
++    })
++})

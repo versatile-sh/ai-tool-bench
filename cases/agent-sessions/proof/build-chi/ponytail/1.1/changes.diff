@@ -1,0 +1,162 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..3165be7
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,84 @@
++package middleware
++
++import (
++	"fmt"
++	"html"
++	"net/http"
++	"net/url"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex is a handler that serves the files under root, and shows an
++// HTML list of links for directories. Mount it on a wildcard route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Everything under root is public, including dotfiles and symlink targets.
++func DirectoryIndex(root string) http.HandlerFunc {
++	dir := http.Dir(root)
++
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches against RawPath when set, so the param is still escaped.
++		if r.URL.RawPath != "" {
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++
++		// http.Dir rejects paths that would escape root.
++		f, err := dir.Open("/" + name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		info, err := f.Stat()
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++
++		// Not http.FileServer: an index.html in root would replace the list.
++		if !info.IsDir() {
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		// Relative links only resolve correctly with a trailing slash.
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			u := url.URL{Path: "./" + path.Base(r.URL.Path) + "/"}
++			http.Redirect(w, r, u.String(), http.StatusMovedPermanently)
++			return
++		}
++
++		entries, err := f.Readdir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		names := make([]string, len(entries))
++		for i, e := range entries {
++			names[i] = e.Name()
++			if e.IsDir() {
++				names[i] += "/"
++			}
++		}
++		slices.Sort(names)
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		fmt.Fprint(w, "<!DOCTYPE html>\n<title>Index</title>\n<ul>\n")
++		for _, n := range names {
++			u := url.URL{Path: "./" + n}
++			fmt.Fprintf(w, "<li><a href=\"%s\">%s</a></li>\n", html.EscapeString(u.String()), html.EscapeString(n))
++		}
++		fmt.Fprint(w, "</ul>\n")
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..4954ddc
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,66 @@
++package middleware
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	base := t.TempDir()
++	root := filepath.Join(base, "uploads")
++	for name, body := range map[string]string{
++		"secret":                "secret",
++		"uploads/index.html":    "page",
++		"uploads/a b?<.txt":     "odd",
++		"uploads/sub/inner.txt": "inner",
++	} {
++		p := filepath.Join(base, name)
++		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	for _, tc := range []struct {
++		path   string
++		status int
++		want   string
++	}{
++		{"/files/", 200, `<a href="./a%20b%3F%3C.txt">a b?&lt;.txt</a>`},
++		{"/files/", 200, `<a href="./sub/">sub/</a>`},
++		{"/files/a%20b%3F%3C.txt", 200, "odd"},
++		{"/files/index.html", 200, "page"},
++		{"/files/sub", 200, `<a href="./inner.txt">`}, // follows the redirect
++		{"/files/sub/inner.txt", 200, "inner"},
++		{"/files/missing", 404, ""},
++		{"/files/../secret", 404, ""},
++		{"/files/..%2Fsecret", 404, ""},
++	} {
++		res, err := http.Get(ts.URL + tc.path)
++		if err != nil {
++			t.Fatal(err)
++		}
++		body, err := io.ReadAll(res.Body)
++		res.Body.Close()
++		if err != nil {
++			t.Fatal(err)
++		}
++		if res.StatusCode != tc.status || !strings.Contains(string(body), tc.want) {
++			t.Errorf("%s: got %d %q", tc.path, res.StatusCode, body)
++		}
++	}
++}

@@ -1,0 +1,254 @@
+diff --git a/loader.go b/loader.go
+new file mode 100644
+index 0000000..3de3944
+--- /dev/null
++++ b/loader.go
+@@ -0,0 +1,174 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"sync"
++	"time"
++)
++
++// popular is how many times a key must be asked for in one life, so that it is loaded again by itself.
++const popular = 3
++
++// LoadFunc reads the value of a key from the slow source.
++type LoadFunc func(ctx context.Context, key string) ([]byte, error)
++
++// Loader reads through a cache. Callers that wait for the same key at the same time share one load.
++type Loader struct {
++	cache   *BigCache
++	load    LoadFunc
++	timeout time.Duration
++	mutex   sync.Mutex
++	calls   map[string]*loadCall
++}
++
++type loadCall struct {
++	done  chan struct{}
++	value []byte
++	err   error
++}
++
++// NewLoader returns a loader in front of the cache. A load that takes longer than the timeout is given up.
++func NewLoader(cache *BigCache, timeout time.Duration, load LoadFunc) (*Loader, error) {
++	if cache == nil || load == nil || timeout <= 0 {
++		return nil, errors.New("a cache, a timeout and a function that loads are needed")
++	}
++	return &Loader{cache: cache, load: load, timeout: timeout, calls: map[string]*loadCall{}}, nil
++}
++
++// NewRenewingLoader returns a loader with a cache of its own. When the life of a popular key is over, the key is loaded
++// again in the background, so that nobody has to wait for it. Keys that were deleted stay away.
++func NewRenewingLoader(ctx context.Context, config Config, timeout time.Duration, load LoadFunc) (*Loader, error) {
++	l := &Loader{load: load, timeout: timeout, calls: map[string]*loadCall{}}
++	config.StatsEnabled = true
++	config.OnRemoveWithReason = l.renew
++	config.OnRemoveFilterSet(Expired)
++
++	cache, err := New(ctx, config)
++	if err != nil {
++		return nil, err
++	}
++	l.cache = cache
++	return l, nil
++}
++
++// renew loads a popular key again. When this fails, the next caller loads the key and gets the error.
++func (l *Loader) renew(key string, _ []byte, _ RemoveReason) {
++	if l.cache.KeyMetadata(key).RequestCount < popular {
++		return
++	}
++	go func() { _, _ = l.Get(context.Background(), key) }()
++}
++
++// Get returns the value from the cache, or loads it. A value whose life is over is loaded again.
++// The caller may change the bytes.
++func (l *Loader) Get(ctx context.Context, key string) ([]byte, error) {
++	value, err := l.cache.Get(key)
++	if len(value) > 0 {
++		return value, nil
++	}
++	if err != nil && !errors.Is(err, ErrEntryNotFound) {
++		return nil, fmt.Errorf("read %q from the cache: %w", key, err)
++	}
++
++	call := l.join(ctx, key)
++	select {
++	case <-ctx.Done():
++		return nil, ctx.Err()
++	case <-call.done:
++	}
++	if call.err != nil {
++		return nil, call.err
++	}
++	return append([]byte{}, call.value...), nil
++}
++
++// join returns the load that is running for the key, or starts one.
++func (l *Loader) join(ctx context.Context, key string) *loadCall {
++	l.mutex.Lock()
++	defer l.mutex.Unlock()
++
++	if call, running := l.calls[key]; running {
++		return call
++	}
++	call := &loadCall{done: make(chan struct{})}
++	l.calls[key] = call
++
++	go l.run(ctx, key, call)
++	return call
++}
++
++// run loads one key and wakes everybody who waits for it.
++func (l *Loader) run(ctx context.Context, key string, call *loadCall) {
++	ctx, cancel := context.WithTimeout(ctx, l.timeout)
++	defer cancel()
++	defer close(call.done)
++	defer func() {
++		if p := recover(); p != nil {
++			call.err = fmt.Errorf("load %q: panic: %v", key, p)
++		}
++		l.forget(key)
++	}()
++
++	value, err := l.load(ctx, key)
++	if err != nil {
++		call.err = fmt.Errorf("load %q: %w", key, err)
++		return
++	}
++	call.value = value
++
++	// A value that is too large for the cache is still a good answer.
++	_ = l.cache.Set(key, value)
++}
++
++// Delete removes a key, for example because the source has a new value. The next caller loads it again.
++func (l *Loader) Delete(key string) error {
++	if err := l.cache.Delete(key); err != nil && !errors.Is(err, ErrEntryNotFound) {
++		return fmt.Errorf("delete %q from the cache: %w", key, err)
++	}
++	return nil
++}
++
++// forget makes room for the next load of the key.
++func (l *Loader) forget(key string) {
++	l.mutex.Lock()
++	defer l.mutex.Unlock()
++	delete(l.calls, key)
++}
++
++// Warm loads all keys with a number of workers. It stops at the first error and returns it.
++func (l *Loader) Warm(ctx context.Context, keys []string, workers int) error {
++	if workers < 1 {
++		return errors.New("at least one worker is needed")
++	}
++	ctx, stop := context.WithCancelCause(ctx)
++	defer stop(nil)
++
++	next := make(chan string)
++	var group sync.WaitGroup
++	for i := 0; i < workers; i++ {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			for key := range next {
++				if _, err := l.Get(ctx, key); err != nil {
++					stop(err)
++					return
++				}
++			}
++		}()
++	}
++
++	for _, key := range keys {
++		select {
++		case next <- key:
++		case <-ctx.Done():
++		}
++	}
++	close(next)
++	group.Wait()
++
++	// The cause is the first error of a worker, or the reason why the caller gave up.
++	return context.Cause(ctx)
++}
+diff --git a/loader_test.go b/loader_test.go
+new file mode 100644
+index 0000000..02d83a4
+--- /dev/null
++++ b/loader_test.go
+@@ -0,0 +1,68 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"sync"
++	"sync/atomic"
++	"testing"
++	"time"
++)
++
++func newTestLoader(t *testing.T, load LoadFunc) *Loader {
++	t.Helper()
++	cache, err := New(context.Background(), Config{Shards: 16, LifeWindow: time.Minute, MaxEntriesInWindow: 100, MaxEntrySize: 64})
++	noError(t, err)
++	loader, err := NewLoader(cache, time.Second, load)
++	noError(t, err)
++	return loader
++}
++
++func TestLoaderAsksTheSourceOnce(t *testing.T) {
++	var asked atomic.Int32
++	loader := newTestLoader(t, func(_ context.Context, key string) ([]byte, error) {
++		asked.Add(1)
++		time.Sleep(20 * time.Millisecond)
++		return []byte("value of " + key), nil
++	})
++	var group sync.WaitGroup
++	for i := 0; i < 10; i++ {
++		group.Add(1)
++		go func() {
++			defer group.Done()
++			value, err := loader.Get(context.Background(), "a")
++			noError(t, err)
++			assertEqual(t, "value of a", string(value))
++		}()
++	}
++	group.Wait()
++	assertEqual(t, int32(1), asked.Load())
++}
++
++func TestLoaderReturnsTheError(t *testing.T) {
++	down := errors.New("source is down")
++	loader := newTestLoader(t, func(context.Context, string) ([]byte, error) { return nil, down })
++	_, err := loader.Get(context.Background(), "a")
++	assertEqual(t, true, errors.Is(err, down))
++}
++
++func TestLoaderRenewsOnlyPopularKeys(t *testing.T) {
++	var asked atomic.Int32
++	config := Config{Shards: 16, LifeWindow: time.Minute, MaxEntriesInWindow: 100, MaxEntrySize: 64}
++	loader, err := NewRenewingLoader(context.Background(), config, time.Second, func(_ context.Context, key string) ([]byte, error) {
++		asked.Add(1)
++		return []byte(key), nil
++	})
++	noError(t, err)
++	_, err = loader.Get(context.Background(), "a")
++	noError(t, err)
++	loader.renew("a", nil, Expired)
++	time.Sleep(20 * time.Millisecond)
++	assertEqual(t, int32(1), asked.Load())
++}
++
++func TestLoaderWarm(t *testing.T) {
++	loader := newTestLoader(t, func(_ context.Context, key string) ([]byte, error) { return []byte(key), nil })
++	noError(t, loader.Warm(context.Background(), []string{"a", "b", "c"}, 2))
++	assertEqual(t, 3, loader.cache.Len())
++}

@@ -1,0 +1,54 @@
+diff --git a/langchain4j-agentic-patterns/src/main/java/dev/langchain4j/agentic/patterns/bdi/BDIPlanner.java b/langchain4j-agentic-patterns/src/main/java/dev/langchain4j/agentic/patterns/bdi/BDIPlanner.java
+index 99f5fd57b3..c4f4a5d924 100644
+--- a/langchain4j-agentic-patterns/src/main/java/dev/langchain4j/agentic/patterns/bdi/BDIPlanner.java
++++ b/langchain4j-agentic-patterns/src/main/java/dev/langchain4j/agentic/patterns/bdi/BDIPlanner.java
+@@ -2,0 +3,2 @@ package dev.langchain4j.agentic.patterns.bdi;
++import static dev.langchain4j.agentic.internal.AgentUtil.hasSuspendedResponses;
++
+@@ -9,0 +12 @@ import dev.langchain4j.agentic.scope.AgenticScope;
++import dev.langchain4j.agentic.scope.DefaultAgenticScope;
+@@ -12,0 +16 @@ import org.slf4j.LoggerFactory;
++import java.util.ArrayList;
+@@ -25,0 +30,6 @@ import static java.util.stream.Collectors.toMap;
++ * <p>
++ * When the planner is invoked again on a scope it already ran on, for instance for the next request of a
++ * conversation, the values that its agents computed for the previous invocations are removed from the scope first,
++ * unless something else wrote them again since, like the input of the new invocation or an agent that ran before this
++ * planner: its desires would otherwise be satisfied before anything runs. An invocation resuming an interrupted one
++ * removes nothing.
+@@ -45,0 +56,3 @@ public class BDIPlanner implements Planner {
++    // the agent dispatched for the current step
++    private AgentInstance dispatchedAgent;
++    private AgentInstance plannerAgent;
+@@ -68,0 +82 @@ public class BDIPlanner implements Planner {
++        this.plannerAgent = initPlanningContext.plannerAgent();
+@@ -93,0 +108,11 @@ public class BDIPlanner implements Planner {
++        if (dispatchedAgent != null
++                && !planningContext.previousAgentInvocation().skipped()
++                && scope instanceof DefaultAgenticScope agenticScope) {
++            agenticScope.recordComputedKeys(plannerAgent.agentId(), dispatchedAgent);
++        }
++
++        if (currentDesire != null && hasSuspendedResponses(scope)) {
++            // the desires can depend on the answer, so they are tested when the system is resumed
++            desireProgress.put(currentDesire.name(), intentionCursor + 1);
++            return suspend();
++        }
+@@ -129,0 +155 @@ public class BDIPlanner implements Planner {
++        dispatchedAgent = agent;
+@@ -134,3 +160,12 @@ public class BDIPlanner implements Planner {
+-        return desires.stream()
+-                .filter(d -> d.achievable().test(scope))
+-                .filter(d -> !d.satisfied().test(scope))
++        List<Desire> unsatisfied = new ArrayList<>();
++        for (Desire desire : desires) {
++            if (desire.achievable().test(scope)) {
++                if (desire.satisfied().test(scope)) {
++                    // its intention starts again from its first agent if the desire is no longer satisfied later
++                    desireProgress.remove(desire.name());
++                } else {
++                    unsatisfied.add(desire);
++                }
++            }
++        }
++        return unsatisfied.stream()

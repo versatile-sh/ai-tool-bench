@@ -1,0 +1,41 @@
+--- a/index.js
++++ b/index.js
+@@ -83,3 +83,38 @@
+ module.exports.Busboy = Busboy
+ 
+ module.exports.Dicer = Dicer
++
++const fs = require('node:fs')
++const path = require('node:path')
++
++Busboy.saveUploads = function saveUploads (req, dir) {
++  return new Promise((resolve, reject) => {
++    const parser = new Busboy({ headers: req.headers })
++    const root = path.resolve(dir)
++    let open = 1
++    const done = () => { if (--open === 0) resolve() }
++    const fail = (error) => {
++      req.unpipe(parser)
++      req.resume()
++      reject(error)
++    }
++    parser.on('error', fail)
++    parser.on('finish', done)
++    req.on('error', fail)
++    req.on('aborted', () => fail(new Error('upload was aborted')))
++    parser.on('file', (field, file, filename) => {
++      file.on('error', fail)
++      if (!filename) return file.resume()
++      const folder = path.join(root, path.basename(field.replaceAll('\\', '/')).replace(/^\.+/, '_'))
++      open++
++      try {
++        fs.mkdirSync(folder, { recursive: true })
++      } catch (error) {
++        file.resume()
++        return fail(error)
++      }
++      file.pipe(fs.createWriteStream(path.join(folder, filename)).on('error', fail).on('finish', done))
++    })
++    req.pipe(parser)
++  })
++}

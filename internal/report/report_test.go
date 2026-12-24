@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -72,6 +73,8 @@ func outcome(name, verdict string, sampled bool) result.Entry[result.Quality] {
 
 func TestASavingIsOnlyGoodWhenQualityHeld(t *testing.T) {
 	type outcomes = result.Ordered[result.Quality]
+	fewer, other := outcome("right places", "worse", false), outcome("right places", "worse", false)
+	fewer.Value.Worse, other.Value.Worse, other.Value.Better = 1200, 3, 40
 	seen, missing := &result.Facts{Kept: 2, Wanted: 2}, &result.Facts{Kept: 1, Wanted: 2}
 	for _, c := range []struct {
 		state    string
@@ -87,6 +90,8 @@ func TestASavingIsOnlyGoodWhenQualityHeld(t *testing.T) {
 		{result.SavesQualityLost, outcomes{outcome("checks", "worse", true)}, nil, "saves in most examples, but quality got worse (checks)", "o"},
 		{result.SavesQualityLost, outcomes{outcome("seen", "worse", false)}, missing, "saves in most examples, but information is missing", "o"},
 		{result.SavesQualityLost, outcomes{outcome("seen", "worse", false), outcome("seen after a cut", "worse", false), outcome("checks", "worse", true)}, missing, "saves in most examples, but information is missing and quality got worse (checks)", "o"},
+		{result.SavesQualityLost, outcomes{fewer}, nil, "saves in most examples, but it misses 1,200 right places that the other side shows", "o"},
+		{result.CostsMore, outcomes{other}, nil, "costs more in most examples and it misses 3 right places that the other side shows and shows 40 others", "o"},
 		{result.SavesQualityLost, nil, nil, "saves in most examples, but quality got worse", "o"},
 		{result.SavesQualityNotProven, outcomes{outcome("checks", "not proven", true)}, nil, "saves in most examples, but quality is not proven", "u"},
 		{result.SavesQualityNotProven, outcomes{outcome("checks", "not proven", true)}, missing, "saves in most examples, but quality is not proven and information is missing", "o"},
@@ -151,8 +156,24 @@ func TestAnUnprovenAnswerIsNeverSolid(t *testing.T) {
 	}
 }
 
+func TestAnUnprovenAnswerSaysItsDirectionAndItsReason(t *testing.T) {
+	for want, settled := range map[string]*result.Settled{
+		"saving not proven": {Alone: "not proven"},
+		"saving not proven: only the first part is recorded":        {Alone: improves, LostTo: result.LostToFirstPart},
+		"increase not proven: only the first part is recorded":      {Alone: worsens, LostTo: result.LostToFirstPart},
+		"increase not proven: it depends on the token counter":      {Alone: worsens, LostTo: result.LostToCounter},
+		"increase not proven: could be luck among 4 questions":      {Alone: worsens, Questions: 4, LostTo: result.LostToQuestions},
+		"saving not proven: could be luck among 6 second questions": {Alone: improves, Questions: 6, Second: true, LostTo: result.LostToQuestions},
+	} {
+		if got := unproven(result.Paired{Effect: &result.Effect{}, Settled: settled}); got != want {
+			t.Errorf("got %q want %q", got, want)
+		}
+	}
+}
+
 func TestTheIndexCarriesTheTestAndItsQuality(t *testing.T) {
 	all := samples(t)
+	all[0].Comparisons[0].Main = true
 	index := Index(all)
 	for i, c := range index.Cases {
 		if c.Harness != all[i].Harness || len(c.Standings) != len(all[i].Standings) || c.Items != len(all[i].Items) || c.Order != all[i].Order {
@@ -160,8 +181,8 @@ func TestTheIndexCarriesTheTestAndItsQuality(t *testing.T) {
 		}
 		for n, v := range c.Verdicts {
 			from := all[i].Comparisons[n]
-			if v.State != from.State || (v.Quality == nil) != (len(from.Outcomes) == 0) {
-				t.Errorf("%s %s: state %s, quality %v", c.ID, v.Arm, v.State, v.Quality)
+			if v.State != from.State || v.Main != from.Main || (v.Quality == nil) != (len(from.Outcomes) == 0) {
+				t.Errorf("%s %s: state %s, main %t, quality %v", c.ID, v.Arm, v.State, v.Main, v.Quality)
 			}
 		}
 	}
@@ -216,6 +237,246 @@ func TestNumbers(t *testing.T) {
 	}
 }
 
+func TestAPageSaysHowManyQuestionsTheSmallestChangeCounts(t *testing.T) {
+	for want, c := range map[string]struct {
+		settled          result.Settled
+		pairs, firstPart bool
+		visible          *float64
+		items            int
+	}{
+		"a real change of -12.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so \"not proven\" does not say that there is none. The number holds for a test that asks one question.":                                    {result.Settled{Questions: 1}, false, false, new(-12.4), 20},
+		"a real change of -12.5% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so \"not proven\" does not say that there is none. The number holds for a test that asks 3 questions at once and looks at its data twice.": {result.Settled{Questions: 3}, true, true, new(-12.5), 16},
+		"a real change of -12.6% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so \"not proven\" does not say that there is none. The number holds for a test that asks 2 second questions at once.":                      {result.Settled{Questions: 2, Second: true}, true, false, new(-12.6), 16},
+		"any change at all, because all items gave the same change. The number holds for a test that asks 3 questions at once.":                                                                                                                                        {result.Settled{Questions: 3}, false, false, new(0.0), 11},
+		"nothing yet. A second question of a recording is answered only at its final size.":                                                                                                                                                                            {result.Settled{Questions: 2, Second: true}, true, true, nil, 16},
+		"no change, however large. A test that asks 5 questions at once needs at least 8 independent items that all agree, and there are 7.":                                                                                                                           {result.Settled{Questions: 5}, false, false, nil, 7},
+		"no change, however large. A test that asks 3 questions at once and looks at its data twice needs at least 8 independent items that all agree, and there are 7.":                                                                                               {result.Settled{Questions: 3}, true, false, nil, 7},
+		"no change, however large, because the results of the items lie too far apart.":                                                                                                                                                                                {result.Settled{Questions: 3}, true, false, nil, 16},
+	} {
+		s := result.Paired{Settled: &c.settled, VisiblePct: c.visible, Independent: c.items}
+		if c.pairs {
+			s.Checks = &result.RunChecks{}
+		}
+		one := result.Comparison{Metrics: result.Ordered[result.Paired]{{Key: "tokens", Value: s}}}
+		if got := seeable(result.Result{FirstPart: c.firstPart, Comparisons: []result.Comparison{one}}, one, s); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
+func TestTheTypicalChangeIsNamedAsItIsComputed(t *testing.T) {
+	amount := func(runs *result.Runs) result.Result {
+		return result.Result{Items: []result.Item{{ID: "one", Runs: runs}}, Comparisons: []result.Comparison{{
+			Arm: "tool", Against: "plain", State: result.NoData, Metrics: result.Ordered[result.Paired]{{Key: "cost", Value: result.Paired{Verdict: noData}}},
+		}}}
+	}
+	const ofTexts, ofRuns = "**Typical change** is the geometric mean of the changes", "**Typical change** is an average in which every project weighs the same. A job has one number on each side"
+	texts, runs := Page(amount(nil), nil), Page(amount(&result.Runs{}), nil)
+	if !strings.Contains(texts, ofTexts) || strings.Contains(texts, ofRuns) {
+		t.Error("the page of a test with texts does not say that its typical change is the geometric mean")
+	}
+	if !strings.Contains(runs, ofRuns) || strings.Contains(runs, "geometric mean") {
+		t.Error("the page of a recording calls its typical change a geometric mean")
+	}
+	readme := Summary(Index(samples(t)))
+	for _, part := range []string{"For texts it is the geometric mean of the changes.", "it is the mean of (with - without) / (with + without)"} {
+		if !strings.Contains(readme, part) {
+			t.Errorf("the README does not say %q", part)
+		}
+	}
+}
+
+func TestAPageSaysWhenOnlyTheTotalsSaySomething(t *testing.T) {
+	calls := result.Paired{
+		N: 13, Independent: 13, Totals: &result.Totals{ReferenceTotal: 4, CandidateTotal: 7},
+		OnlyTotals: result.MostlyNone, JobsWithAny: new(4), Verdict: result.NoVerdict,
+	}
+	r := result.Result{
+		Arms:      []result.Arm{{Name: "plain", Role: baseline}, {Name: "tool", Role: "candidate"}},
+		Standings: []result.Standing{{Arm: "tool", Scores: result.Ordered[result.Score]{{Key: "tool calls", Value: result.Score{N: 13, Total: 7, OnlyTotals: result.MostlyNone}}}}},
+		Comparisons: []result.Comparison{{
+			Arm: "tool", Against: "plain", State: result.NoData, Metrics: result.Ordered[result.Paired]{{Key: "tool calls", Value: calls}},
+			Groups: result.Ordered[result.Group]{{Key: "all", Value: result.Group{Metrics: result.Ordered[result.Paired]{{Key: "tool calls", Value: calls}}}}},
+		}},
+	}
+	const reason = "no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any)"
+	page := Page(r, nil)
+	for _, line := range []string{
+		"| tool | not measured | 7 | none in most jobs |",
+		"| tool vs plain | tool calls | 4 | 7 | - | - | none in most jobs | - | - | - | 0 | " + reason + " |",
+		"| all | tool calls | 13 | 13 | 4 | 7 | - | none in most jobs | - | " + reason + " |",
+		"**tool calls:** " + reason + ".",
+	} {
+		if !strings.Contains(page, line) {
+			t.Errorf("the page does not say %q:\n%s", line, page)
+		}
+	}
+	if short := Terminal(r); !strings.Contains(short, "tool vs plain: no verdict") {
+		t.Errorf("the terminal says\n%s", short)
+	}
+}
+
+func TestAYesOrNoHasOneTable(t *testing.T) {
+	counts := result.Ordered[*result.Count]{{Key: "plain", Value: &result.Count{Passed: 4, Total: 5}}}
+	r := result.Result{
+		MetricSpecs: []result.Metric{{Name: "right answer", YesNo: true}},
+		Items:       []result.Item{{ID: "one", Outcomes: result.Ordered[result.Ordered[*result.Count]]{{Key: "right answer", Value: counts}}}},
+	}
+	if text := Page(r, nil); strings.Count(text, "Every item: right answer") != 1 || !strings.Contains(text, "4 of 5") {
+		t.Errorf("%d tables", strings.Count(text, "Every item: right answer"))
+	}
+}
+
+func TestAPageSaysWhereTheNumberOfAJobComesFrom(t *testing.T) {
+	const words = "The number of a job is the average of the runs that every side has"
+	r := result.Result{
+		MetricSpecs: []result.Metric{{Name: "cost"}}, Standings: []result.Standing{{Arm: "plain", Role: baseline}},
+		Items: []result.Item{{ID: "one", Runs: &result.Runs{}}},
+	}
+	if times := strings.Count(Page(r, nil), words); times != 2 {
+		t.Errorf("said %d times, and the page has a scoreboard and a list of jobs", times)
+	}
+	r.Items[0].Runs = nil
+	if strings.Contains(Page(r, nil), words) {
+		t.Error("a case without runs in pairs says it too")
+	}
+}
+
+func TestHeldInFewProjectsSpeaksOnlyAboutTheseJobs(t *testing.T) {
+	held := func(pairs *result.QualityPairs) result.Result {
+		q := result.Quality{Verdict: result.QualityHeld, CI95Points: &[2]float64{-5, 5}, Pairs: pairs}
+		s := result.Paired{Says: "cheaper", Verdict: improves, Independent: 13, Totals: &result.Totals{}, Effect: &result.Effect{Better: 13, CI95Pct: &[2]float64{-20, -5}}, Settled: &result.Settled{}}
+		return result.Result{Comparisons: []result.Comparison{{
+			Arm: "tool", Against: "plain", State: result.SavesQualityHeld, Metrics: result.Ordered[result.Paired]{{Key: "cost", Value: s}},
+			Outcomes: result.Ordered[result.Quality]{{Key: "right answer", Value: q}},
+		}}}
+	}
+	const few = "held on these jobs"
+	for pairs, times := range map[*result.QualityPairs]int{{General: false}: 1, {General: true}: 0, nil: 0} {
+		r := held(pairs)
+		index := Summary(Index([]result.Result{r}))
+		for name, text := range map[string]string{"sentence": label(r.Comparisons[0]), "terminal": Terminal(r), "README": index, "page": Page(r, nil)} {
+			if got := strings.Count(text, few); (got > 0) != (times > 0) || !strings.Contains(text, "held") {
+				t.Errorf("%s, %+v: said %d times", name, pairs, got)
+			}
+		}
+	}
+	if got := worded(result.Quality{Verdict: result.QualityBetter, Pairs: &result.QualityPairs{}}); got != result.QualityBetter {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestRightAnswersInPairsShowTheirCoinTest(t *testing.T) {
+	for want, pairs := range map[string]*result.QualityPairs{"| 0.5078 | **not proven** |": {McNemarP: 0.5078}, "| everything counted | **not proven** |": nil} {
+		page := Page(result.Result{Comparisons: []result.Comparison{{
+			Arm: "tool", Against: "plain", Outcomes: result.Ordered[result.Quality]{{Key: "right answer", Value: result.Quality{Verdict: result.QualityNotProven, Pairs: pairs}}},
+			Metrics: result.Ordered[result.Paired]{{Key: "cost", Value: result.Paired{Verdict: noData, Totals: &result.Totals{}}}},
+		}}}, nil)
+		if !strings.Contains(page, want) || strings.Contains(page, "(McNemar)") != (pairs != nil) {
+			t.Errorf("want %s in:\n%s", want, page)
+		}
+	}
+}
+
+func TestAPageNamesTheProjectWithTheLargestLoss(t *testing.T) {
+	c := result.Comparison{Arm: "tool", Against: "plain"}
+	worst := &result.GroupLoss{Name: "router", Reference: result.Count{Passed: 1200, Total: 1300}, Candidate: result.Count{Passed: 6, Total: 1300}}
+	for _, one := range []struct {
+		want string
+		q    result.Quality
+	}{
+		{"; the largest loss in one project: router, 1,200 of 1,300 right with plain and 6 of 1,300 with tool", result.Quality{Verdict: result.QualityHeld, Pairs: &result.QualityPairs{Pairs: 1300, LargestLoss: worst}}},
+		{"; no project has fewer right answers than before", result.Quality{Verdict: result.QualityNotProven, Pairs: &result.QualityPairs{Pairs: 130}}},
+		{"", result.Quality{Verdict: result.NotAsked, Pairs: &result.QualityPairs{Pairs: 1300, LargestLoss: worst}}},
+		{"", result.Quality{Verdict: result.QualityNotProven, Pairs: &result.QualityPairs{}}},
+		{"", result.Quality{Verdict: result.QualityHeld}},
+	} {
+		if got := hardest(c, one.q); got != one.want {
+			t.Errorf("got  %s\nwant %s", got, one.want)
+		}
+		c.Outcomes = result.Ordered[result.Quality]{{Key: "right answer", Value: one.q}}
+		c.Metrics = result.Ordered[result.Paired]{{Key: "cost", Value: result.Paired{Verdict: noData}}}
+		if page := Page(result.Result{Comparisons: []result.Comparison{c}}, nil); !strings.Contains(page, ": "+worded(one.q)+one.want+"\n") {
+			t.Errorf("the page does not say %q", one.want)
+		}
+	}
+}
+
+func TestARangeWithoutAnUpperLimitSaysSo(t *testing.T) {
+	one := func(candidate float64) stats.Used { return stats.Used{Reference: new(1.0), Candidate: &candidate} }
+	var runs []stats.Used
+	for i, candidate := range []float64{1, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000} {
+		run := one(candidate)
+		run.Job = strconv.Itoa(i)
+		runs = append(runs, run)
+	}
+	if got := sure(stats.CompareRuns(runs, "lower", 0, false)); got != "+698.7% to no upper limit" {
+		t.Errorf("got %s", got)
+	}
+	if got := span([2]float64{8.2, 1200}); got != "+8.2% to +1200.0%" {
+		t.Errorf("got %s", got)
+	}
+}
+
+func TestAVerdictNamesTheExamplesThatDidNotChange(t *testing.T) {
+	settled := func(alone, lostTo string) *result.Settled {
+		return &result.Settled{Alone: alone, Questions: 3, LostTo: lostTo}
+	}
+	moved := func(better, worse, equal int) *result.Effect {
+		return &result.Effect{Better: better, Worse: worse, Equal: equal}
+	}
+	ranks := &result.RunChecks{TookAway: result.LostToRanks}
+	for want, c := range map[string]struct {
+		state string
+		s     result.Paired
+	}{
+		"cheaper in most examples, and quality held":                                 {result.SavesQualityHeld, result.Paired{Says: "cheaper", Effect: moved(13, 3, 0)}},
+		"cheaper in most of the examples that changed (2 did not), and quality held": {result.SavesQualityHeld, result.Paired{Says: "cheaper", Effect: moved(13, 1, 2)}},
+		"more expensive in most of the examples that changed (1 did not)":            {result.CostsMore, result.Paired{Says: "more expensive", Effect: moved(1, 12, 1)}},
+		"saving not proven": {result.SavingNotProven, result.Paired{Effect: moved(9, 5, 2), Settled: settled("not proven", "")}},
+		"saving not proven: could be luck among 3 questions":                                                                               {result.SavingNotProven, result.Paired{Effect: moved(13, 3, 0), Settled: settled(improves, result.LostToQuestions)}},
+		"saving not proven: only the first part is recorded":                                                                               {result.SavingNotProven, result.Paired{Effect: moved(14, 2, 0), Settled: settled(improves, result.LostToFirstPart)}},
+		"increase not proven: only the first part is recorded":                                                                             {result.SavingNotProven, result.Paired{Effect: moved(2, 14, 0), Settled: settled(worsens, result.LostToFirstPart)}},
+		"saving not proven: better in most examples, but the average may not have moved":                                                   {result.SavingNotProven, result.Paired{Effect: moved(13, 3, 0), MostOnly: true, Settled: settled("not proven", "")}},
+		"increase not proven: worse in most of the examples that changed (6 did not), but the average may not have moved":                  {result.SavingNotProven, result.Paired{Effect: moved(1, 9, 6), MostOnly: true, Settled: settled("not proven", "")}},
+		"saving not proven: better in most examples, but not when the size of each change counts as well":                                  {result.SavingNotProven, result.Paired{Effect: moved(13, 3, 0), Checks: ranks, Settled: settled("not proven", "")}},
+		"increase not proven: worse in most of the examples that changed (1 did not), but not when the size of each change counts as well": {result.SavingNotProven, result.Paired{Effect: moved(2, 13, 1), Checks: ranks, Settled: settled("not proven", "")}},
+	} {
+		one := result.Comparison{State: c.state, Metrics: result.Ordered[result.Paired]{{Key: "cost", Value: c.s}}}
+		if got := label(one); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+	both := result.Comparison{
+		State:    result.SavingNotProven,
+		Outcomes: result.Ordered[result.Quality]{outcome("checks", "worse", true)},
+		Metrics:  result.Ordered[result.Paired]{{Key: "cost", Value: result.Paired{Effect: moved(13, 3, 0), MostOnly: true}}},
+	}
+	if got := label(both); got != "saving not proven: better in most examples, but the average may not have moved and quality got worse (checks)" {
+		t.Errorf("one sentence has one but: %s", got)
+	}
+}
+
+func TestAPageSaysWhatWouldChangeTheAnswer(t *testing.T) {
+	ends := &result.Effect{GeomeanChangePct: -12, CI95Pct: &[2]float64{-20, -4.1}}
+	for want, c := range map[string]result.Paired{
+		"an interval that reaches 0% (it now ends at -4.1%)":                                   {Verdict: improves, Effect: ends},
+		"the same answer with both token counters":                                             {Settled: &result.Settled{LostTo: result.LostToCounter}},
+		"a coin test below 0.05 after correction for the questions of this test (now 0.0639)":  {Settled: &result.Settled{LostTo: result.LostToQuestions, CorrectedP: 0.0639}},
+		"a coin test below 0.025 after correction for the questions of this test (now 0.0256)": {Checks: &result.RunChecks{}, Settled: &result.Settled{LostTo: result.LostToQuestions, CorrectedP: 0.0256}},
+		"a coin test below 0.05 after correction for the questions of this test (now 0.0512)":  {Checks: &result.RunChecks{}, Settled: &result.Settled{LostTo: result.LostToQuestions, CorrectedP: 0.0512, Second: true}},
+		"the same answer at the final size of the recording":                                   {Checks: &result.RunChecks{}, Settled: &result.Settled{LostTo: result.LostToFirstPart, Second: true}},
+		"signed ranks below 0.05 (now 0.0703)":                                                 {Checks: &result.RunChecks{TookAway: result.LostToRanks, SignedRankP: new(0.0703)}, Settled: &result.Settled{}},
+		"an interval entirely on one side of 0%":                                               {MostOnly: true, Settled: &result.Settled{}},
+		"an interval entirely on one side of 0% together with a coin test below 0.05":          {Settled: &result.Settled{}},
+		"an interval entirely on one side of 0% together with a coin test below 0.025":         {Checks: &result.RunChecks{}, Settled: &result.Settled{}},
+	} {
+		if got := overturning(result.Result{}, result.Comparison{}, c); got != want {
+			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
 func TestEveryWordOfTheVerdictIsExplained(t *testing.T) {
 	all := samples(t)
 	for name, text := range map[string]string{"page": Page(all[0], nil), "README": Summary(Index(all))} {
@@ -229,7 +490,7 @@ func TestEveryWordOfTheVerdictIsExplained(t *testing.T) {
 
 func TestAPageSaysWhichQuestionsAreTheMainOnes(t *testing.T) {
 	one := func(main bool, settled result.Settled) result.Comparison {
-		s := result.Paired{Verdict: "not proven", Independent: 9, Effect: &result.Effect{CI95Pct: &[2]float64{-20, 5}}, Settled: &settled, Stress: &result.Stress{}}
+		s := result.Paired{Verdict: "not proven", Independent: 9, Totals: &result.Totals{}, Effect: &result.Effect{CI95Pct: &[2]float64{-20, 5}}, Settled: &settled, Stress: &result.Stress{}}
 		return result.Comparison{Arm: "tool", Against: "plain", Main: main, State: result.SavingNotProven, Metrics: result.Ordered[result.Paired]{{Key: "cost", Value: s}}}
 	}
 	r := result.Result{Comparisons: []result.Comparison{

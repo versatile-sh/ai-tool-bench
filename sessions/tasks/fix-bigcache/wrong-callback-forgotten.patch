@@ -1,0 +1,64 @@
+diff --git c/bigcache.go i/bigcache.go
+index c820be3123..205ead38d7 100644
+--- c/bigcache.go
++++ i/bigcache.go
+@@ -157,6 +157,9 @@ func (c *BigCache) GetWithInfo(key string) ([]byte, Response, error) {
+ 
+ // Set saves entry under the key
+ func (c *BigCache) Set(key string, entry []byte) error {
++	if len(key) > 65535 {
++		return errors.New("key too long")
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.set(key, hashedKey, entry)
+@@ -166,6 +169,9 @@ func (c *BigCache) Set(key string, entry []byte) error {
+ // it will set the key (same behaviour as Set()). With Append() you can
+ // concatenate multiple entries under the same key in a lock-optimized way.
+ func (c *BigCache) Append(key string, entry []byte) error {
++	if len(key) > 65535 {
++		return errors.New("key too long")
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.append(key, hashedKey, entry)
+diff --git c/shard.go i/shard.go
+index 4313cebeb7..0f6e640b14 100644
+--- c/shard.go
++++ i/shard.go
+@@ -40,7 +40,7 @@ func (s *cacheShard) getWithInfo(key string, hashedKey uint64) (entry []byte, re
+ 		s.lock.RUnlock()
+ 		return nil, resp, err
+ 	}
+-	if entryKey := readKeyFromEntry(wrappedEntry); key != entryKey {
++	if entryKey := string(wrappedEntry[headersSizeInBytes:min(len(wrappedEntry), headersSizeInBytes+len(key))]); key != entryKey {
+ 		s.lock.RUnlock()
+ 		s.collision()
+ 		if s.isVerbose {
+@@ -49,7 +49,7 @@ func (s *cacheShard) getWithInfo(key string, hashedKey uint64) (entry []byte, re
+ 		return nil, resp, ErrEntryNotFound
+ 	}
+ 
+-	entry = readEntry(wrappedEntry)
++	entry = append([]byte{}, wrappedEntry[headersSizeInBytes+len(key):]...)
+ 	if s.isExpired(wrappedEntry, currentTime) {
+ 		resp.EntryStatus = Expired
+ 	}
+@@ -65,7 +65,7 @@ func (s *cacheShard) get(key string, hashedKey uint64) ([]byte, error) {
+ 		s.lock.RUnlock()
+ 		return nil, err
+ 	}
+-	if entryKey := readKeyFromEntry(wrappedEntry); key != entryKey {
++	if entryKey := string(wrappedEntry[headersSizeInBytes:min(len(wrappedEntry), headersSizeInBytes+len(key))]); key != entryKey {
+ 		s.lock.RUnlock()
+ 		s.collision()
+ 		if s.isVerbose {
+@@ -73,7 +73,7 @@ func (s *cacheShard) get(key string, hashedKey uint64) ([]byte, error) {
+ 		}
+ 		return nil, ErrEntryNotFound
+ 	}
+-	entry := readEntry(wrappedEntry)
++	entry := append([]byte{}, wrappedEntry[headersSizeInBytes+len(key):]...)
+ 	s.lock.RUnlock()
+ 	s.hit(hashedKey)
+ 

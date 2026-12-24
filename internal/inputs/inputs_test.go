@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -109,6 +110,20 @@ func TestADownloadHappensOnceForParallelCases(t *testing.T) {
 	}
 }
 
+func TestOnlyAFinishedDownloadIsHere(t *testing.T) {
+	cacheIn(t, t.TempDir())
+	spec, asked := serve(t, []byte("text"))
+	if Here("page", spec) || Here("page", result.Input{Kind: "git"}) {
+		t.Error("a download that nobody made is here")
+	}
+	if _, err := Fetch(t.Context(), "page", spec); err != nil {
+		t.Fatal(err)
+	}
+	if !Here("page", spec) || asked.Load() != 1 {
+		t.Errorf("the download is not here, asked %d times", asked.Load())
+	}
+}
+
 func TestADifferentDownloadIsRefusedAndNotKept(t *testing.T) {
 	cacheIn(t, t.TempDir())
 	spec, asked := serve(t, []byte("changed"))
@@ -120,6 +135,45 @@ func TestADifferentDownloadIsRefusedAndNotKept(t *testing.T) {
 	}
 	if asked.Load() != 2 {
 		t.Error("the refused download stayed in the cache")
+	}
+}
+
+func TestABusyServerIsAskedAgainAndAClearNoIsNot(t *testing.T) {
+	first := firstPause
+	firstPause = time.Millisecond
+	defer func() { firstPause = first }()
+	cacheIn(t, t.TempDir())
+	sum := sha256.Sum256([]byte("text"))
+	for name, c := range map[string]struct {
+		answers []int
+		pause   string
+		asked   int32
+		want    string
+	}{
+		"busy twice":     {[]int{429, 503, 200}, "", 3, ""},
+		"names its wait": {[]int{429, 200}, "1", 2, ""},
+		"always busy":    {[]int{429}, "", tries, "429 Too Many Requests"},
+		"a clear no":     {[]int{404}, "", 1, "404 Not Found"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				code := c.answers[min(int(asked.Add(1)), len(c.answers))-1]
+				if w.Header().Set("Retry-After", c.pause); code != http.StatusOK {
+					w.WriteHeader(code)
+				}
+				_, _ = w.Write([]byte("text"))
+			}))
+			t.Cleanup(server.Close)
+			began := time.Now()
+			_, err := Fetch(t.Context(), strings.ReplaceAll(name, " ", "-"), result.Input{Kind: "file", URL: server.URL, SHA256: hex.EncodeToString(sum[:])})
+			if asked.Load() != c.asked || (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+				t.Errorf("asked %d times, %v", asked.Load(), err)
+			}
+			if c.pause != "" && time.Since(began) < time.Second {
+				t.Errorf("the server wanted %s s, and was asked again after %s", c.pause, time.Since(began))
+			}
+		})
 	}
 }
 

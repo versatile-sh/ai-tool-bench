@@ -1,0 +1,59 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..ef3c6bd 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Fixed
++- Don't split emoji and other surrogate pairs when wrapping long words in help.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..cac4923 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,18 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const word = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++            // don't cut a surrogate pair (e.g. emoji) in half
++            if (word.codePointAt(end - 1) > 0xffff) {
++                // move it to the next line, unless this line is empty
++                end = end > 1 || cur_line.length ? end - 1 : end + 1
++            }
++            if (end > 0) {
++                cur_line.push(word.slice(0, end))
++                reversed_chunks[reversed_chunks.length - 1] = word.slice(end)
++                if (end === word.length) reversed_chunks.pop()
++            }
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..d95ee7c 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,13 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++describe('textwrap', function () {
++    const { wrap } = require('../lib/textwrap')
++
++    it('does not split surrogate pairs', function () {
++        assert.deepStrictEqual(wrap('abc😀def', { width: 4 }), ['abc', '😀de', 'f'])
++        assert.deepStrictEqual(wrap('ab 😀😀', { width: 4 }), ['ab', '😀😀'])
++        assert.deepStrictEqual(wrap('😀😀', { width: 1 }), ['😀', '😀'])
++    })
++})

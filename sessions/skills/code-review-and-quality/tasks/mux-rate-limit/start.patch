@@ -1,0 +1,230 @@
+diff --git a/ratelimit.go b/ratelimit.go
+new file mode 100644
+index 0000000..2d8f6ba
+--- /dev/null
++++ b/ratelimit.go
+@@ -0,0 +1,157 @@
++package mux
++
++import (
++	"errors"
++	"math"
++	"net"
++	"net/http"
++	"net/netip"
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++)
++
++// RateLimit says how many requests a router answers.
++type RateLimit struct {
++	// PerMinute is how many requests to one route a client gets back each minute.
++	PerMinute int
++	// Burst is how many requests a client may send at once after a pause.
++	Burst int
++	// Parallel is how many requests to one route may run at the same moment, of all clients together. Zero is no limit.
++	Parallel int
++	// MaxEntries is the largest number of pairs of client and route in memory.
++	MaxEntries int
++	// Proxies are our own proxies. Only their X-Forwarded-For header is used.
++	Proxies []netip.Prefix
++	// Now is the clock. The default is time.Now.
++	Now func() time.Time
++}
++
++type rateLimiter struct {
++	RateLimit
++	mutex   sync.Mutex
++	buckets map[string]*rateBucket
++}
++
++type rateBucket struct {
++	tokens float64
++	seen   time.Time
++}
++
++func newRateLimiter(limit RateLimit) *rateLimiter {
++	return &rateLimiter{RateLimit: limit, buckets: map[string]*rateBucket{}}
++}
++
++// UseRateLimit answers with status 429 when a client sends too many requests to a route. Requests that fit no route
++// count as well, so that nobody can guess addresses without a limit. A redirect of the router itself costs nothing.
++func (r *Router) UseRateLimit(limit RateLimit) error {
++	if limit.PerMinute < 1 || limit.Burst < 1 || limit.MaxEntries < 1 || limit.Parallel < 0 {
++		return errors.New("mux: a rate limit needs PerMinute, Burst and MaxEntries")
++	}
++	if limit.Now == nil {
++		limit.Now = time.Now
++	}
++	l := newRateLimiter(limit)
++	r.Use(l.handler)
++	return nil
++}
++
++func (l *rateLimiter) handler(next http.Handler) http.Handler {
++	slots := make(chan struct{}, l.Parallel)
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if wait, ok := l.take(l.client(r) + " " + routeName(r)); !ok {
++			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
++			http.Error(w, "too many requests", http.StatusTooManyRequests)
++			return
++		}
++		if l.Parallel > 0 {
++			select {
++			case slots <- struct{}{}:
++				defer func() { <-slots }()
++			default:
++				http.Error(w, "too many requests at the same moment", http.StatusServiceUnavailable)
++				return
++			}
++		}
++		next.ServeHTTP(w, r)
++	})
++}
++
++// routeName is the template of the route, so /orders/1 and /orders/2 share one limit.
++func routeName(r *http.Request) string {
++	if route := CurrentRoute(r); route != nil {
++		if template, err := route.GetPathTemplate(); err == nil {
++			return template
++		}
++	}
++	return ""
++}
++
++// client is the address of the sender. Behind our proxies it is the last address that is not one of them.
++func (l *rateLimiter) client(r *http.Request) string {
++	host, _, err := net.SplitHostPort(r.RemoteAddr)
++	if err != nil {
++		host = r.RemoteAddr
++	}
++	if !l.isProxy(host) {
++		return host
++	}
++	hops := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
++
++	// Everything before the last hop comes from the client, who can write what he likes.
++	for i := len(hops) - 1; i >= 0 && l.isProxy(host); i-- {
++		if _, err := netip.ParseAddr(strings.TrimSpace(hops[i])); err != nil {
++			break
++		}
++		host = strings.TrimSpace(hops[i])
++	}
++	return host
++}
++
++func (l *rateLimiter) isProxy(host string) bool {
++	address, err := netip.ParseAddr(host)
++	if err != nil {
++		return false
++	}
++	for _, proxy := range l.Proxies {
++		if proxy.Contains(address.Unmap()) {
++			return true
++		}
++	}
++	return false
++}
++
++// take uses up one request, or says how long the client has to wait for the next one.
++func (l *rateLimiter) take(key string) (time.Duration, bool) {
++	l.mutex.Lock()
++	defer l.mutex.Unlock()
++
++	now := l.Now()
++	b := l.buckets[key]
++	if b == nil {
++		if len(l.buckets) >= l.MaxEntries {
++			l.makeRoom()
++		}
++		b = &rateBucket{tokens: float64(l.Burst), seen: now}
++		l.buckets[key] = b
++	}
++
++	b.tokens = l.refilled(b, now)
++	if b.tokens < 1 {
++		return time.Duration((1 - b.tokens) / float64(l.PerMinute) * float64(time.Minute)), false
++	}
++	b.tokens--
++	b.seen = now
++	return 0, true
++}
++
++// refilled is what the client has after the pause, but never more than the burst.
++func (l *rateLimiter) refilled(b *rateBucket, now time.Time) float64 {
++	return math.Min(float64(l.Burst), b.tokens+now.Sub(b.seen).Minutes()*float64(l.PerMinute))
++}
++
++// makeRoom is called when the memory is full.
++func (l *rateLimiter) makeRoom() {
++	l.buckets = map[string]*rateBucket{}
++}
+diff --git a/ratelimit_test.go b/ratelimit_test.go
+new file mode 100644
+index 0000000..359795c
+--- /dev/null
++++ b/ratelimit_test.go
+@@ -0,0 +1,61 @@
++package mux
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++)
++
++func TestRateLimit(t *testing.T) {
++	now := time.Unix(1000, 0)
++	r := NewRouter()
++	err := r.UseRateLimit(RateLimit{PerMinute: 1, Burst: 2, MaxEntries: 10, Now: func() time.Time { return now }})
++	if err != nil {
++		t.Fatal(err)
++	}
++	r.HandleFunc("/orders", func(http.ResponseWriter, *http.Request) {})
++
++	send := func(from string) int {
++		w, req := httptest.NewRecorder(), httptest.NewRequest("GET", "/orders", nil)
++		req.RemoteAddr = from
++		r.ServeHTTP(w, req)
++		return w.Code
++	}
++	for i, want := range []int{200, 200, 429} {
++		if got := send("192.0.2.1:1234"); got != want {
++			t.Fatalf("request %d: got %d, want %d", i, got, want)
++		}
++	}
++	if got := send("192.0.2.2:1234"); got != 200 {
++		t.Fatalf("another client: got %d", got)
++	}
++	now = now.Add(time.Minute)
++	if got := send("192.0.2.1:9999"); got != 200 {
++		t.Fatalf("a minute later: got %d", got)
++	}
++}
++
++func TestRateLimitParallel(t *testing.T) {
++	limit := RateLimit{PerMinute: 60, Burst: 10, Parallel: 1, MaxEntries: 10, Now: time.Now}
++	started, finish := make(chan bool), make(chan bool)
++	h := newRateLimiter(limit).handler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
++		started <- true
++		<-finish
++	}))
++
++	go h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/report", nil))
++	<-started
++	w := httptest.NewRecorder()
++	h.ServeHTTP(w, httptest.NewRequest("GET", "/report", nil))
++	if w.Code != 503 {
++		t.Fatalf("a second one at the same moment: got %d", w.Code)
++	}
++	finish <- true
++}
++
++func TestRateLimitNeedsNumbers(t *testing.T) {
++	if err := NewRouter().UseRateLimit(RateLimit{}); err == nil {
++		t.Fatal("no error")
++	}
++}

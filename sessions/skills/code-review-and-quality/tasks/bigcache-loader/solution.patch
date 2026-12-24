@@ -1,0 +1,63 @@
+diff --git a/loader.go b/loader.go
+index 3de3944..87d753a 100644
+--- a/loader.go
++++ b/loader.go
+@@ -43,7 +43,7 @@ func NewRenewingLoader(ctx context.Context, config Config, timeout time.Duration
+ 	l := &Loader{load: load, timeout: timeout, calls: map[string]*loadCall{}}
+ 	config.StatsEnabled = true
+ 	config.OnRemoveWithReason = l.renew
+-	config.OnRemoveFilterSet(Expired)
++	config = config.OnRemoveFilterSet(Expired)
+ 
+ 	cache, err := New(ctx, config)
+ 	if err != nil {
+@@ -55,7 +55,9 @@ func NewRenewingLoader(ctx context.Context, config Config, timeout time.Duration
+ 
+ // renew loads a popular key again. When this fails, the next caller loads the key and gets the error.
+ func (l *Loader) renew(key string, _ []byte, _ RemoveReason) {
+-	if l.cache.KeyMetadata(key).RequestCount < popular {
++	// The cache calls this while the shard is locked, and KeyMetadata would wait for the lock for ever.
++	hashed := l.cache.hash.Sum64(key)
++	if l.cache.getShard(hashed).getKeyMetadata(hashed).RequestCount < popular {
+ 		return
+ 	}
+ 	go func() { _, _ = l.Get(context.Background(), key) }()
+@@ -64,8 +66,8 @@ func (l *Loader) renew(key string, _ []byte, _ RemoveReason) {
+ // Get returns the value from the cache, or loads it. A value whose life is over is loaded again.
+ // The caller may change the bytes.
+ func (l *Loader) Get(ctx context.Context, key string) ([]byte, error) {
+-	value, err := l.cache.Get(key)
+-	if len(value) > 0 {
++	value, info, err := l.cache.GetWithInfo(key)
++	if err == nil && info.EntryStatus != Expired {
+ 		return value, nil
+ 	}
+ 	if err != nil && !errors.Is(err, ErrEntryNotFound) {
+@@ -95,7 +97,8 @@ func (l *Loader) join(ctx context.Context, key string) *loadCall {
+ 	call := &loadCall{done: make(chan struct{})}
+ 	l.calls[key] = call
+ 
+-	go l.run(ctx, key, call)
++	// The load goes on when this caller leaves, because others can be waiting for it.
++	go l.run(context.WithoutCancel(ctx), key, call)
+ 	return call
+ }
+ 
+@@ -119,7 +122,16 @@ func (l *Loader) run(ctx context.Context, key string, call *loadCall) {
+ 	call.value = value
+ 
+ 	// A value that is too large for the cache is still a good answer.
+-	_ = l.cache.Set(key, value)
++	if l.fits(key, value) {
++		_ = l.cache.Set(key, value)
++	}
++}
++
++// fits tells whether a shard has room for the value. Set throws out all other keys of the shard before it gives up,
++// and a shard can always grow enough for a value of up to half of its largest size.
++func (l *Loader) fits(key string, value []byte) bool {
++	largest := l.cache.config.maximumShardSizeInBytes()
++	return largest == 0 || 2*(headersSizeInBytes+len(key)+len(value)+8) < largest
+ }
+ 
+ // Delete removes a key, for example because the source has a new value. The next caller loads it again.

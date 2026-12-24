@@ -1,0 +1,285 @@
+diff --git a/README.md b/README.md
+index 58ef778..a440596 100644
+--- a/README.md
++++ b/README.md
+@@ -175,9 +175,31 @@ http.createServer(function(req, res) {
+ // Done parsing form!
+ ```
+ 
++* Save all files of a multipart form to a directory:
++
++```javascript
++const { randomUUID } = require('node:crypto');
++const path = require('node:path');
++const { saveUploads } = require('@fastify/busboy');
++
++// inside of a request handler
++await saveUploads(req, path.join('/srv/uploads', randomUUID()), {
++  limits: { fileSize: 10 * 1024 * 1024, files: 5 }
++});
++```
++
+ API
+ ===
+ 
++saveUploads(req, directory[, options])
++--------------------------------------
++
++Saves every file of a multipart request to `directory/<fieldname>/<filename>`, creating folders as needed. Text fields and empty file inputs are ignored. Returns a promise which resolves when all files are written.
++
++`options.limits` takes the same values as the Busboy `limits` setting. There are no limits on file size or number of files by default, so set them for public forms.
++
++The promise rejects if the request is invalid or aborted, a field name or filename is unsafe as a path segment, a file already exists (`EEXIST`, nothing is overwritten), a `fileSize`, `files` or `parts` limit is reached, or writing fails. The files written by that call are then removed; folders are kept.
++
+ _Busboy_ is a _Writable_ stream
+ 
+ Busboy (special) events
+diff --git a/index.js b/index.js
+index 73efe8d..af099f1 100644
+--- a/index.js
++++ b/index.js
+@@ -7,6 +7,7 @@ const Dicer = require('./deps/dicer/lib/Dicer')
+ const MultipartParser = require('./lib/types/multipart')
+ const UrlencodedParser = require('./lib/types/urlencoded')
+ const parseParams = require('./lib/utils/parseParams')
++const saveUploads = require('./lib/saveUploads')
+ 
+ function Busboy (opts) {
+   if (!(this instanceof Busboy)) { return new Busboy(opts) }
+@@ -83,3 +84,4 @@ module.exports.default = Busboy
+ module.exports.Busboy = Busboy
+ 
+ module.exports.Dicer = Dicer
++module.exports.saveUploads = saveUploads
+diff --git a/lib/saveUploads.js b/lib/saveUploads.js
+new file mode 100644
+index 0000000..36e0ee3
+--- /dev/null
++++ b/lib/saveUploads.js
+@@ -0,0 +1,72 @@
++'use strict'
++
++const fs = require('node:fs')
++const path = require('node:path')
++const { finished } = require('node:stream')
++const { pipeline } = require('node:stream/promises')
++
++// Field names and filenames are chosen by the sender
++function isSafeName (name) {
++  return name !== '.' && name !== '..' && !/[/\\\0]/.test(name)
++}
++
++module.exports = async function saveUploads (req, directory, options) {
++  const Busboy = require('..')
++  const busboy = new Busboy({ limits: options?.limits, headers: req.headers })
++
++  const files = new Set()
++  const writes = []
++  const created = []
++
++  async function save (file, fieldname, filename) {
++    const folder = path.join(directory, fieldname)
++    await fs.promises.mkdir(folder, { recursive: true })
++    // the upload may have failed meanwhile, pipeline() would never settle then
++    if (file.destroyed) { return }
++
++    const target = path.join(folder, filename)
++    // 'wx' fails on an existing file instead of overwriting it
++    const out = fs.createWriteStream(target, { flags: 'wx' })
++    out.once('open', () => created.push(target))
++    await pipeline(file, out)
++  }
++
++  try {
++    await new Promise((resolve, reject) => {
++      busboy.on('file', (fieldname, file, filename) => {
++        files.add(file)
++        file.on('error', reject)
++        file.on('limit', () => reject(new Error('File size limit reached')))
++
++        // a file input which was left empty has no filename
++        if (!filename) {
++          file.resume()
++        } else if (!fieldname || !isSafeName(fieldname) || !isSafeName(filename)) {
++          file.resume()
++          reject(new Error('Unsafe field name or filename'))
++        } else {
++          const write = save(file, fieldname, filename)
++          write.catch(reject)
++          writes.push(write)
++        }
++      })
++      busboy.on('filesLimit', () => reject(new Error('Files limit reached')))
++      busboy.on('partsLimit', () => reject(new Error('Parts limit reached')))
++      busboy.on('error', reject)
++      busboy.on('finish', resolve)
++
++      // pipe() does not forward an aborted request
++      finished(req, (err) => { if (err) { reject(err) } })
++      req.pipe(busboy)
++    })
++    await Promise.all(writes)
++  } catch (err) {
++    // drain the rest of the body, so that the caller can still respond
++    req.unpipe(busboy)
++    req.resume()
++    for (const file of files) { file.destroy() }
++    await Promise.allSettled(writes)
++    await Promise.all(created.map((target) => fs.promises.rm(target, { force: true })))
++    throw err
++  }
++}
+diff --git a/test/save-uploads.test.js b/test/save-uploads.test.js
+new file mode 100644
+index 0000000..caef7c9
+--- /dev/null
++++ b/test/save-uploads.test.js
+@@ -0,0 +1,106 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++const fs = require('node:fs')
++const http = require('node:http')
++const os = require('node:os')
++const path = require('node:path')
++const { PassThrough } = require('node:stream')
++
++const { saveUploads } = require('..')
++
++const headers = { 'content-type': 'multipart/form-data; boundary=x' }
++
++function part (name, filename, content) {
++  const file = filename === undefined ? '' : `; filename="${filename}"`
++  return `--x\r\nContent-Disposition: form-data; name="${name}"${file}\r\n\r\n${content}\r\n`
++}
++
++function request (body, end = true) {
++  const req = new PassThrough()
++  req.headers = headers
++  req.write(body)
++  if (end) { req.end() }
++  return req
++}
++
++function tmp (t) {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'save-uploads-'))
++  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
++  return dir
++}
++
++const list = (dir) => fs.readdirSync(dir, { recursive: true })
++  .filter((name) => fs.statSync(path.join(dir, name)).isFile())
++  .sort()
++
++test('saves files of a real request and ignores text fields', async (t) => {
++  const dir = path.join(tmp(t), 'not', 'there')
++  const content = 'a'.repeat(5 * 1024 * 1024)
++  const server = http.createServer((req, res) => {
++    saveUploads(req, dir).then(() => res.end('ok'), (err) => res.end(err.message))
++  })
++  t.after(() => server.close())
++  await new Promise((resolve) => server.listen(0, resolve))
++
++  const form = new FormData()
++  form.append('text', 'ignored')
++  form.append('application', new Blob([content]), 'cv.pdf')
++  form.append('photo', new Blob(['jpg']), '../../me.jpg')
++  const res = await fetch(`http://localhost:${server.address().port}`, { method: 'POST', body: form })
++
++  assert.strictEqual(await res.text(), 'ok')
++  assert.deepStrictEqual(list(dir), [path.join('application', 'cv.pdf'), path.join('photo', 'me.jpg')])
++  assert.strictEqual(fs.readFileSync(path.join(dir, 'application', 'cv.pdf'), 'utf8'), content)
++})
++
++test('ignores an empty file input', async (t) => {
++  const dir = tmp(t)
++  await saveUploads(request(part('application', '', '') + '--x--'), dir)
++  assert.deepStrictEqual(fs.readdirSync(dir), [])
++})
++
++test('does not overwrite an existing file', async (t) => {
++  const dir = tmp(t)
++  await saveUploads(request(part('a', 'cv.pdf', 'first') + '--x--'), dir)
++  await assert.rejects(saveUploads(request(part('b', 'new', 'n') + part('a', 'cv.pdf', 'second') + '--x--'), dir), { code: 'EEXIST' })
++  assert.deepStrictEqual(list(dir), [path.join('a', 'cv.pdf')])
++  assert.strictEqual(fs.readFileSync(path.join(dir, 'a', 'cv.pdf'), 'utf8'), 'first')
++})
++
++for (const name of ['..', '.', '../up', 'a/b', 'a\\b', '', 'a\0b']) {
++  test(`rejects the field name ${JSON.stringify(name)}`, async (t) => {
++    const root = tmp(t)
++    await assert.rejects(saveUploads(request(part(name, 'f', 'data') + '--x--'), path.join(root, 'uploads')), /Unsafe/)
++    assert.deepStrictEqual(list(root), [])
++  })
++}
++
++for (const [limits, message] of [[{ fileSize: 2 }, /File size/], [{ files: 1 }, /Files limit/], [{ parts: 1 }, /Parts limit/]]) {
++  test(`rejects and cleans up on ${Object.keys(limits)[0]} limit`, async (t) => {
++    const dir = tmp(t)
++    const body = part('a', 'one', '1') + part('b', 'two', '222') + '--x--'
++    await assert.rejects(saveUploads(request(body), dir, { limits }), message)
++    assert.deepStrictEqual(list(dir), [])
++  })
++}
++
++test('rejects and cleans up on a truncated body', async (t) => {
++  const dir = tmp(t)
++  await assert.rejects(saveUploads(request(part('a', 'one', '1') + '--x\r\nContent-Disposition: form-data; name="b"; filename="two"\r\n\r\npartial'), dir))
++  assert.deepStrictEqual(list(dir), [])
++})
++
++test('rejects and cleans up on an aborted request', { timeout: 5000 }, async (t) => {
++  const dir = tmp(t)
++  const req = request(part('a', 'one', '1') + '--x\r\nContent-Disposition: form-data; name="b"; filename="two"\r\n\r\n' + 'p'.repeat(1000), false)
++  const result = saveUploads(req, dir)
++  setTimeout(() => req.destroy(), 100)
++  await assert.rejects(result, { code: 'ERR_STREAM_PREMATURE_CLOSE' })
++  assert.deepStrictEqual(list(dir), [])
++})
++
++test('rejects a request which is not a form', async () => {
++  await assert.rejects(saveUploads({ headers: {} }, '/unused'), /Content-Type/)
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..55539a9 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -22,6 +22,17 @@ export { Dicer } from '../deps/dicer/lib/dicer'
+ export const Busboy: BusboyConstructor
+ export default Busboy
+ 
++/**
++ * Saves every file of a multipart request to `directory/<fieldname>/<filename>`.
++ * Existing files are not overwritten. Text fields are ignored.
++ * Resolves when all files are written. On failure, the files written by this call are removed.
++ */
++export function saveUploads (
++  req: http.IncomingMessage,
++  directory: string,
++  options?: { limits?: BusboyConfig['limits'] }
++): Promise<void>
++
+ export interface BusboyConfig {
+   /**
+      * These are the HTTP headers of the incoming request, which are used by individual parsers.
+diff --git a/types/index.tst.ts b/types/index.tst.ts
+index 634d619..c0276b7 100644
+--- a/types/index.tst.ts
++++ b/types/index.tst.ts
+@@ -1,6 +1,8 @@
+ /* eslint-disable import-x/no-duplicates */
+ /* eslint-disable no-new */
+-import BusboyDefault, { Busboy, BusboyFileStream } from '.'
++import BusboyDefault, { Busboy, BusboyFileStream, saveUploads } from '.'
++import { IncomingMessage } from 'node:http'
++import { Socket } from 'node:net'
+ import { expect } from 'tstyche'
+ import BusboyESM from '.'
+ 
+@@ -299,3 +301,5 @@ busboy.prependOnceListener('foo', (foo) => {
+ busboy.prependOnceListener(Symbol('foo'), (foo) => {
+   expect(foo).type.toBe<any>()
+ })
++
++expect(saveUploads(new IncomingMessage(new Socket()), '/srv/uploads')).type.toBe<Promise<void>>()

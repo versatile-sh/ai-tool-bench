@@ -1,0 +1,173 @@
+diff --git a/docs/api/index.md b/docs/api/index.md
+index ed22d52..29d1e6f 100644
+--- a/docs/api/index.md
++++ b/docs/api/index.md
+@@ -90,7 +90,7 @@ app.listen(3000);
+   - `app.env` defaulting to the __NODE_ENV__ or "development"
+   - `app.keys` array of signed cookie keys
+   - `app.proxy` when true proxy header fields will be trusted
+-  - `app.subdomainOffset` offset of `.subdomains` to ignore, defaults to 2
++  - `app.subdomainOffset` offset of `.subdomains` to ignore, defaults to 3
+   - `app.proxyIpHeader` proxy ip header, defaults to `X-Forwarded-For`
+   - `app.maxIpsCount` max ips read from proxy ip header, defaults to 0 (means infinity)
+   - `app.compose` - function to handle middleware composition
+diff --git a/docs/api/request.md b/docs/api/request.md
+index 9830e54..8098926 100644
+--- a/docs/api/request.md
++++ b/docs/api/request.md
+@@ -248,12 +248,12 @@ ctx.body = await db.find('something');
+   Return subdomains as an array.
+ 
+   Subdomains are the dot-separated parts of the host before the main domain of
+-  the app. By default, the domain of the app is assumed to be the last two
+-  parts of the host. This can be changed by setting `app.subdomainOffset`.
++  the app. By default, the last three parts of the host are left out.
++  This can be changed by setting `app.subdomainOffset`.
+ 
+   For example, if the domain is "tobi.ferrets.example.com":
+-  If `app.subdomainOffset` is not set, `ctx.subdomains` is `["ferrets", "tobi"]`.
+-  If `app.subdomainOffset` is 3, `ctx.subdomains` is `["tobi"]`.
++  If `app.subdomainOffset` is not set, `ctx.subdomains` is `["tobi"]`.
++  If `app.subdomainOffset` is 2, `ctx.subdomains` is `["ferrets", "tobi"]`.
+ 
+ ### request.is(types...)
+ 
+diff --git a/lib/application.js b/lib/application.js
+index a5e6f1f..27d5272 100644
+--- a/lib/application.js
++++ b/lib/application.js
+@@ -81,7 +81,7 @@ module.exports = class Application extends Emitter {
+    * @param {string} [options.env='development'] Environment. Defaults to `NODE_ENV` or `'development'`.
+    * @param {string[]} [options.keys] Signed cookie keys
+    * @param {boolean} [options.proxy] When `true`, proxy header fields will be trusted.
+-   * @param {number} [options.subdomainOffset] Subdomain offset, defaults to `2`
++   * @param {number} [options.subdomainOffset] Subdomain offset, defaults to `3`
+    * @param {string} [options.proxyIpHeader] Proxy IP header, defaults to `X-Forwarded-For`
+    * @param {number} [options.maxIpsCount] Max IPs read from proxy IP header, defaults to `0` (means infinity)
+    * @param {function} [options.compose] Function to handle middleware composition
+@@ -94,7 +94,8 @@ module.exports = class Application extends Emitter {
+     options = options || {}
+     this.proxy = options.proxy || false
+     const subdomainOffset = options.subdomainOffset
+-    this.subdomainOffset = subdomainOffset === 0 ? 0 : subdomainOffset || 2
++    // 3 since the outage in March: the scanners at the gate hang when they get more than one subdomain
++    this.subdomainOffset = subdomainOffset === 0 ? 0 : subdomainOffset || 3
+     this.proxyIpHeader = options.proxyIpHeader || 'X-Forwarded-For'
+     this.maxIpsCount = options.maxIpsCount || 0
+     this.env = options.env || process.env.NODE_ENV || 'development'
+diff --git a/lib/request.js b/lib/request.js
+index c3937f2..c47ac58 100644
+--- a/lib/request.js
++++ b/lib/request.js
+@@ -493,13 +493,13 @@ module.exports = {
+    * Return subdomains as an array.
+    *
+    * Subdomains are the dot-separated parts of the host before the main domain
+-   * of the app. By default, the domain of the app is assumed to be the last two
+-   * parts of the host. This can be changed by setting `app.subdomainOffset`.
++   * of the app. By default, the last three parts of the host are left out.
++   * This can be changed by setting `app.subdomainOffset`.
+    *
+    * For example, if the domain is "tobi.ferrets.example.com":
+-   * If `app.subdomainOffset` is not set, this.subdomains is
++   * If `app.subdomainOffset` is not set, this.subdomains is `["tobi"]`.
++   * If `app.subdomainOffset` is 2, this.subdomains is
+    * `["ferrets", "tobi"]`.
+-   * If `app.subdomainOffset` is 3, this.subdomains is `["tobi"]`.
+    *
+    * @return {Array}
+    * @api public
+diff --git a/tests/unit/application/index.test.js b/tests/unit/application/index.test.js
+index ca39f97..470a6d0 100644
+--- a/tests/unit/application/index.test.js
++++ b/tests/unit/application/index.test.js
+@@ -93,12 +93,12 @@ describe('app', () => {
+     })
+   }
+ 
+-  it('should default subdomainOffset to two for falsy values other than zero', () => {
++  it('should default subdomainOffset to three for falsy values other than zero', () => {
+     const offsets = [undefined, null, false, '', NaN]
+     const options = [undefined, {}, ...offsets.map(subdomainOffset => ({ subdomainOffset }))]
+     for (const option of options) {
+       const app = new Koa(option)
+-      assert.strictEqual(app.subdomainOffset, 2)
++      assert.strictEqual(app.subdomainOffset, 3)
+     }
+   })
+ 
+diff --git a/tests/unit/application/inspect.test.js b/tests/unit/application/inspect.test.js
+index 5416f3c..1e9ba18 100644
+--- a/tests/unit/application/inspect.test.js
++++ b/tests/unit/application/inspect.test.js
+@@ -11,12 +11,12 @@ const app = new Koa()
+ describe('app.inspect()', () => {
+   it('should work', () => {
+     const str = util.inspect(app)
+-    assert.strictEqual("{ subdomainOffset: 2, proxy: false, env: 'test' }", str)
++    assert.strictEqual("{ subdomainOffset: 3, proxy: false, env: 'test' }", str)
+   })
+ 
+   it('should return a json representation', () => {
+     assert.deepStrictEqual(
+-      { subdomainOffset: 2, proxy: false, env: 'test' },
++      { subdomainOffset: 3, proxy: false, env: 'test' },
+       app.inspect()
+     )
+   })
+diff --git a/tests/unit/application/toJSON.test.js b/tests/unit/application/toJSON.test.js
+index 45c964a..c25362c 100644
+--- a/tests/unit/application/toJSON.test.js
++++ b/tests/unit/application/toJSON.test.js
+@@ -10,7 +10,7 @@ describe('app.toJSON()', () => {
+     const obj = app.toJSON()
+ 
+     assert.deepStrictEqual({
+-      subdomainOffset: 2,
++      subdomainOffset: 3,
+       proxy: false,
+       env: 'test'
+     }, obj)
+diff --git a/tests/unit/request/subdomains.test.js b/tests/unit/request/subdomains.test.js
+index 3302a5b..ab425d6 100644
+--- a/tests/unit/request/subdomains.test.js
++++ b/tests/unit/request/subdomains.test.js
+@@ -18,16 +18,16 @@ describe('req.subdomains', () => {
+ 
+   it('should ignore a single trailing root dot in the host', () => {
+     const req = request()
+-    req.header.host = 'api.example.com.'
++    req.header.host = 'api.shop.example.com.'
+     assert.deepStrictEqual(req.subdomains, ['api'])
+-    assert.strictEqual(req.host, 'api.example.com.')
+-    assert.strictEqual(req.hostname, 'api.example.com.')
++    assert.strictEqual(req.host, 'api.shop.example.com.')
++    assert.strictEqual(req.hostname, 'api.shop.example.com.')
+   })
+ 
+   const rootDotHosts = [
+     ['example.com.', []],
+-    ['tobi.ferrets.example.com.', ['ferrets', 'tobi']],
+-    ['api.example.com.:3000', ['api']],
++    ['tobi.ferrets.example.com.', ['tobi']],
++    ['api.shop.example.com.:3000', ['api']],
+     ['127.0.0.1.', []],
+     ['127.0.0.1.:3000', []]
+   ]
+@@ -56,12 +56,12 @@ describe('req.subdomains', () => {
+ 
+   it('should normalize a forwarded host only when the proxy is trusted', () => {
+     const req = request()
+-    req.header.host = 'internal.example.net'
+-    req.header['x-forwarded-host'] = 'api.example.com.:3000, proxy.example.net'
++    req.header.host = 'internal.shop.example.net'
++    req.header['x-forwarded-host'] = 'api.shop.example.com.:3000, proxy.example.net'
+     req.app.proxy = true
+     assert.deepStrictEqual(req.subdomains, ['api'])
+-    assert.strictEqual(req.host, 'api.example.com.:3000')
+-    assert.strictEqual(req.hostname, 'api.example.com.')
++    assert.strictEqual(req.host, 'api.shop.example.com.:3000')
++    assert.strictEqual(req.hostname, 'api.shop.example.com.')
+     req.app.proxy = false
+     assert.deepStrictEqual(req.subdomains, ['internal'])
+   })

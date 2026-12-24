@@ -46,6 +46,9 @@ func (r *Bench) executed(ctx context.Context) ([]row, error) {
 				return row{}, fmt.Errorf("%s: %w", item.ID, err)
 			}
 		}
+		if err := r.countAnswers(item, &out); err != nil {
+			return row{}, fmt.Errorf("%s: %w", item.ID, err)
+		}
 		if err := r.keepPromises(ctx, item, &out); err != nil {
 			return row{}, fmt.Errorf("%s: %w", item.ID, err)
 		}
@@ -105,7 +108,7 @@ func (r *Bench) countFacts(item manifest.Item, out *row) error {
 		if len(wanted) == 0 {
 			return fmt.Errorf("the facts pattern %s matches nothing in the baseline", kind.Pattern)
 		}
-		counts, shared := r.visibleIn(wanted, out.texts, func(text string) string { return text })
+		counts, shared := visibleIn(r, wanted, out.texts, whole)
 		out.Facts = plus(out.Facts, counts)
 		out.share(everything, shared)
 		if kind.Name != "" {
@@ -116,7 +119,7 @@ func (r *Bench) countFacts(item manifest.Item, out *row) error {
 				continue
 			}
 			before, _ := out.FactsAfterCut.Get(spec.Name)
-			counts, shared := r.visibleIn(wanted, out.texts, func(text string) string {
+			counts, shared := visibleIn(r, wanted, out.texts, func(text string) string {
 				seen, _ := measure.HostText(spec.Name, text)
 				return seen
 			})
@@ -142,7 +145,9 @@ func (out *row) share(view string, more result.Ordered[int]) {
 	out.FactsShared.Set(view, plus(before, more))
 }
 
-func (r *Bench) visibleIn(wanted []fact, texts result.Ordered[string], view func(string) string) (counts, shared result.Ordered[int]) {
+func whole(text string) string { return text }
+
+func visibleIn[T interface{ visible(text string) bool }](r *Bench, wanted []T, texts result.Ordered[string], view func(string) string) (counts, shared result.Ordered[int]) {
 	counts = result.Ordered[int]{{Key: "wanted", Value: len(wanted)}}
 	seen := map[string][]bool{}
 	for _, e := range texts {

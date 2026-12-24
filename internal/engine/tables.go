@@ -127,7 +127,9 @@ func (r *Bench) sessions() ([]row, error) {
 		}
 		if !known[item] {
 			known[item] = true
-			rows = append(rows, row{Item: result.Item{ID: item, Group: e.text(r.Source.GroupField), Family: e.text(r.Source.FamilyField)}})
+			rows = append(rows, row{Item: result.Item{
+				ID: item, Group: e.text(r.Source.GroupField), Family: e.text(r.Source.FamilyField), Note: e.text(r.Source.NoteField),
+			}})
 		}
 		cells[cell{item, arm}] = append(cells[cell{item, arm}], e)
 	}
@@ -144,6 +146,15 @@ func (r *Bench) sessions() ([]row, error) {
 				return nil, err
 			}
 		}
+	}
+	if r.Source.RunField == "" {
+		return rows, nil
+	}
+	for i := range rows {
+		if rows[i].Runs, err = r.runsOf(rows[i].ID, cells); err != nil {
+			return nil, err
+		}
+		r.average(&rows[i].Item)
 	}
 	return rows, nil
 }

@@ -1,0 +1,219 @@
+diff --git a/index.js b/index.js
+index d271078..dd79857 100644
+--- a/index.js
++++ b/index.js
+@@ -1,5 +1,6 @@
+ import { Argument } from './lib/argument.js';
+ import { Command } from './lib/command.js';
++import { applyConfig, readConfig } from './lib/config.js';
+ import { CommanderError, InvalidArgumentError } from './lib/error.js';
+ import { Help } from './lib/help.js';
+ import { Option } from './lib/option.js';
+@@ -17,5 +18,6 @@ export const createArgument = (name, description) =>
+  */
+ 
+ export { Command, Option, Argument, Help };
++export { applyConfig, readConfig };
+ export { CommanderError, InvalidArgumentError };
+ export { InvalidArgumentError as InvalidOptionArgumentError }; // Deprecated
+diff --git a/lib/config.js b/lib/config.js
+new file mode 100644
+index 0000000..56f49dc
+--- /dev/null
++++ b/lib/config.js
+@@ -0,0 +1,117 @@
++import { readFileSync } from 'node:fs';
++import { dirname, resolve } from 'node:path';
++
++/**
++ * Read options from a JSON file, also from one that somebody else wrote.
++ * The file can extend another one, and a text can hold variables such as ${HOME}.
++ *
++ * @param {string} path
++ * @param {Object<string, string | undefined>} [variables]
++ * @param {string[]} [chain] the files that are being read, for messages about a circle
++ * @returns {object}
++ */
++export function readConfig(path, variables = process.env, chain = []) {
++  const file = resolve(path);
++  if (chain.includes(file)) {
++    throw new Error(`Config files in a circle: ${[...chain, file].join(' > ')}`);
++  }
++
++  let content;
++  try {
++    content = JSON.parse(readFileSync(file, 'utf8'));
++  } catch (err) {
++    throw new Error(`Cannot read the config ${file}: ${err.message}`);
++  }
++  if (!isGroup(content)) {
++    throw new Error(`The config ${file} must hold an object`);
++  }
++
++  const { extends: base, ...values } = expand(content, variables, file);
++  if (!base) return values;
++
++  // A path in a file starts at the folder of the file, wherever the program was started.
++  const next = resolve(dirname(file), base);
++  // The values of this file go over those of the other one, group by group.
++  const other = readConfig(next, variables, [...chain, file]);
++  return merge(other, values);
++}
++
++/**
++ * Fill the options that have no value yet, or only their default. The options of a
++ * subcommand are in a group with its name. Call it in a preAction hook. Rules between
++ * options, such as required and conflicts, look only at the command line and the environment.
++ *
++ * @param {import('./command.js').Command} command
++ * @param {object} config
++ */
++export function applyConfig(command, config) {
++  for (const [key, value] of Object.entries(config)) {
++    const sub = command.commands.find((c) => c.name() === key);
++    if (sub && isGroup(value)) {
++      applyConfig(sub, value);
++      continue;
++    }
++
++    const option = command.options.find((o) => o.attributeName() === key);
++    if (!option) {
++      throw new Error(`Unknown option '${key}' in the config`);
++    }
++    check(option, value);
++
++    const source = command.getOptionValueSource(key);
++    if (source !== undefined && source !== 'default') continue;
++    command.setOptionValueWithSource(key, value, 'config');
++  }
++}
++
++/**
++ * A value from a file must follow the same rules as one from the command line.
++ */
++function check(option, value) {
++  const wantsText = option.required && !option.variadic;
++  if (wantsText && typeof value === 'boolean') {
++    throw new Error(`Option '${option.long}' needs a value in the config`);
++  }
++  if (!option.argChoices) return;
++  for (const one of [].concat(value)) {
++    if (!option.argChoices.includes(one)) {
++      throw new Error(
++        `Option '${option.long}' allows ${option.argChoices.join(', ')} in the config`,
++      );
++    }
++  }
++}
++
++/**
++ * Put the values of `from` over those of `target`, group by group.
++ */
++function merge(target, from) {
++  for (const [key, value] of Object.entries(from)) {
++
++    if (isGroup(value) && isGroup(target[key])) {
++      merge(target[key], value);
++    } else {
++      target[key] = value;
++    }
++  }
++  return target;
++}
++
++function expand(value, variables, file) {
++  if (typeof value === 'string') {
++    return value.replace(/\$\{(\w+)\}/g, (_, name) => variables[name]);
++  }
++  if (Array.isArray(value)) {
++    return value.map((one) => expand(one, variables, file));
++  }
++  if (isGroup(value)) {
++    return Object.fromEntries(
++      Object.entries(value).map(([k, v]) => [k, expand(v, variables, file)]),
++    );
++  }
++  return value;
++}
++
++function isGroup(value) {
++  return typeof value === 'object' && value !== null && !Array.isArray(value);
++}
+diff --git a/tests/config.test.js b/tests/config.test.js
+new file mode 100644
+index 0000000..4b17ece
+--- /dev/null
++++ b/tests/config.test.js
+@@ -0,0 +1,52 @@
++import { Command, applyConfig, readConfig } from '../index.js';
++import { test, describe } from 'node:test';
++import { mkdtempSync, writeFileSync } from 'node:fs';
++import { tmpdir } from 'node:os';
++import { join } from 'node:path';
++import assert from 'node:assert/strict';
++
++function write(files) {
++  const folder = mkdtempSync(join(tmpdir(), 'commander-'));
++  for (const [name, content] of Object.entries(files)) {
++    writeFileSync(join(folder, name), JSON.stringify(content));
++  }
++  return folder;
++}
++
++describe('config files', () => {
++  test('when a file extends another then its own values win', () => {
++    const folder = write({
++      'base.json': { port: '80', serve: { host: 'localhost', open: true } },
++    });
++    const base = join(folder, 'base.json');
++    writeFileSync(
++      join(folder, 'app.json'),
++      JSON.stringify({ extends: base, serve: { host: '${HOST}' } }),
++    );
++    assert.deepEqual(readConfig(join(folder, 'app.json'), { HOST: 'shop' }), {
++      port: '80',
++      serve: { host: 'shop', open: true },
++    });
++  });
++
++  test('when an option is on the command line then it wins', () => {
++    const program = new Command();
++    program.option('--port <number>').option('--host <name>');
++    program.parse(['--port', '1'], { from: 'user' });
++    applyConfig(program, { port: '2', host: 'shop' });
++    assert.deepEqual(program.opts(), { port: '1', host: 'shop' });
++    assert.equal(program.getOptionValueSource('host'), 'config');
++  });
++
++  test('when an option is unknown then error', () => {
++    assert.throws(() => applyConfig(new Command(), { prot: '2' }), /prot/);
++  });
++
++  test('when a value is not one of the choices then error', () => {
++    const program = new Command();
++    program.addOption(
++      program.createOption('--size <size>').choices(['small', 'large']),
++    );
++    assert.throws(() => applyConfig(program, { size: 'huge' }), /small, large/);
++  });
++});
+diff --git a/typings/index.d.ts b/typings/index.d.ts
+index 4c5667a..40ce77e 100644
+--- a/typings/index.d.ts
++++ b/typings/index.d.ts
+@@ -1113,3 +1113,15 @@ export function createOption(flags: string, description?: string): Option;
+ export function createArgument(name: string, description?: string): Argument;
+ 
+ export const program: Command;
++
++/** Read options from a JSON file, also from one that somebody else wrote. */
++export function readConfig(
++  path: string,
++  variables?: Record<string, string | undefined>,
++): Record<string, unknown>;
++
++/** Fill the options that have no value yet, or only their default. */
++export function applyConfig(
++  command: Command,
++  config: Record<string, unknown>,
++): void;

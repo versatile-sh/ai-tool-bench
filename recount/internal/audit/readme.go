@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -23,6 +24,17 @@ func (t readmeTables) row(id string, columns int, second string) []string {
 			cells[i] = strings.TrimSpace(cells[i])
 		}
 		if len(cells) == columns && strings.HasSuffix(cells[0], "["+id+"](results/"+id+".md)") && cells[1] == second {
+			return cells
+		}
+	}
+	return nil
+}
+
+func (t readmeTables) short(id string, columns int, second string) []string {
+	for line := range strings.Lines(t.text) {
+		cells := strings.Split(strings.Trim(strings.TrimSpace(line), "|"), " | ")
+		if len(cells) == columns && strings.Contains(cells[0], "](results/"+id+".md)") && cells[1] == second {
+			cells[columns-1] = strings.TrimSpace(cells[columns-1])
 			return cells
 		}
 	}
@@ -67,18 +79,24 @@ func (a *auditor) cells(row []string, name string, from int, expected []string) 
 
 func (a *auditor) sideRow(tables readmeTables, arm string) {
 	first, baseline := a.sizes[0].Name, a.baseline()
-	pairs := a.pairs(first, arm, baseline, a.complete(first))
-	if len(pairs) == 0 {
+	values, used := a.measured(first, arm)
+	if len(values) == 0 {
 		a.report.unchecked("no item is measured on every side")
 		return
 	}
-	summary := stats.Summarise(pairs)
+	score := a.standing(arm)
 	change, words := theReference, theReference
 	if arm != baseline {
-		change, words = percent(summary.Typical), "no verdict against the reference"
-		if len(summary.Values) >= fewestValues {
-			low, high := a.publishedRange(arm)
-			change += " (" + percent(low) + " to " + percent(high) + ")"
+		typical, none := a.change(first, arm, baseline, a.complete(first))
+		change, words = noData, "no verdict against the reference"
+		if none {
+			change = "none in most jobs"
+		} else if typical.N > 0 {
+			change = percent(asPublished(score.at("change_pct").value, typical.Typical, 1))
+		}
+		if len(typical.Values) >= fewestValues && !none {
+			low, high := publishedRange(score)
+			change += " (" + percent(low) + " to " + upperEnd(high) + ")"
 		}
 		for _, shown := range a.verdicts {
 			if shown.arm == arm && shown.against == baseline {
@@ -87,8 +105,8 @@ func (a *auditor) sideRow(tables readmeTables, arm string) {
 			}
 		}
 	}
-	row, total := tables.row(a.spec.ID, 6, arm), first+": "+grouped(stats.Round(summary.CandidateTotal, 4))
-	if row != nil && roundsTo(strings.TrimPrefix(row[3], first+": "), summary.CandidateTotal) {
+	row, total := tables.row(a.spec.ID, 6, arm), first+": "+grouped(stats.Round(used, 4))
+	if row != nil && roundsTo(strings.TrimPrefix(row[3], first+": "), used) {
 		total = row[3]
 	}
 	a.cells(row, arm, 2, []string{a.qualityCell(arm), total, change, words})
@@ -101,15 +119,19 @@ func roundsTo(shown string, value float64) bool {
 	return err == nil && apart <= 0.5*math.Pow10(-len(decimals))+1e-9 && apart <= 1e-5*math.Abs(value)
 }
 
-func (a *auditor) publishedRange(arm string) (float64, float64) {
+func (a *auditor) standing(arm string) node {
 	for _, entry := range a.result.at("standings").list() {
-		if entry.at("arm").text() != arm {
-			continue
+		if entry.at("arm").text() == arm {
+			return entry.at("scores", a.sizes[0].Name)
 		}
-		ends := entry.at("scores", a.sizes[0].Name, "ci95_pct").list()
-		if len(ends) == 2 && ends[0].number() != nil && ends[1].number() != nil {
-			return *ends[0].number(), *ends[1].number()
-		}
+	}
+	return node{}
+}
+
+func publishedRange(score node) (float64, float64) {
+	ends := score.at("ci95_pct").list()
+	if len(ends) == 2 && ends[0].number() != nil && ends[1].number() != nil {
+		return *ends[0].number(), *ends[1].number()
 	}
 	return 0, 0
 }
@@ -142,6 +164,9 @@ func (a *auditor) qualityCell(arm string) string {
 func (d *decidingVerdict) verdictRow(tables readmeTables) {
 	a, shown := d.audited, d.shown
 	quality, interval := shown.quality, "too few items"
+	if quality == held {
+		quality += shown.onlyHere()
+	}
 	if quality == "" {
 		quality = "not measured"
 	}
@@ -155,6 +180,7 @@ func (d *decidingVerdict) verdictRow(tables readmeTables) {
 	}
 	row := tables.row(a.spec.ID, 10, shown.name())
 	a.cells(row, shown.name(), 2, expected)
+	d.shortRow(tables, interval)
 	if row == nil {
 		return
 	}
@@ -166,16 +192,40 @@ func (d *decidingVerdict) verdictRow(tables readmeTables) {
 	a.cells(row, shown.name(), 9, []string{d.survives()})
 }
 
+func (d *decidingVerdict) shortRow(tables readmeTables, interval string) {
+	a, shown := d.audited, d.shown
+	first := a.verdicts[0]
+	if i := slices.IndexFunc(a.verdicts, (*shownVerdict).main); i >= 0 {
+		first = a.verdicts[i]
+	}
+	if !shown.main() && shown != first {
+		return
+	}
+	columns, change := 5, "**"+percent(shown.summary.Typical)+"** ("+interval+")"
+	if model := a.result.at("harness", "model").text(); model != "" && model != "none" {
+		columns = 7
+	}
+	row := tables.short(a.spec.ID, columns, shown.name())
+	where := "the short table, " + shown.name()
+	a.cells(row, where, 3, []string{change})
+	a.cells(row, where, columns-1, []string{shown.sentence()})
+}
+
 func (d *decidingVerdict) survives() string {
 	switch {
 	case d.audited.spec.NoSaving != "":
 		return "no saving is claimed"
 	case !d.tested() || !proven(d.shown.saving().verdict):
 		return "nothing was proven"
-	case d.corrected < significant:
+	case stats.Below(d.corrected, significant):
 		return "yes"
 	}
 	return "**no**"
+}
+
+func (s *shownVerdict) main() bool {
+	chosen, _ := s.entry.at("main").value.(bool)
+	return chosen
 }
 
 func (s *shownVerdict) splitWords() string {
@@ -187,6 +237,13 @@ func (s *shownVerdict) splitWords() string {
 
 func share(value float64) string {
 	return fmt.Sprintf("%.1f%%", stats.Round(value, 1))
+}
+
+func upperEnd(high float64) string {
+	if high >= stats.FromScale(1) {
+		return "no upper limit"
+	}
+	return percent(high)
 }
 
 func percent(value float64) string {

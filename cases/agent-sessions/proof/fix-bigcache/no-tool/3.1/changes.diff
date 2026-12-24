@@ -1,0 +1,131 @@
+diff --git a/bigcache_test.go b/bigcache_test.go
+index 33e4a65..77ed39d 100644
+--- a/bigcache_test.go
++++ b/bigcache_test.go
+@@ -1587,3 +1587,29 @@ func TestCloseIdempotent(t *testing.T) {
+ 	}
+ 	wg.Wait()
+ }
++
++func TestKeyLengthLimit(t *testing.T) {
++	t.Parallel()
++
++	cache, _ := New(context.Background(), DefaultConfig(time.Minute))
++
++	for _, length := range []int{maxKeyLength - headersSizeInBytes, maxKeyLength - headersSizeInBytes + 1, maxKeyLength} {
++		key := strings.Repeat("k", length)
++
++		noError(t, cache.Set(key, []byte("a")))
++		noError(t, cache.Append(key, []byte("b")))
++		value, err := cache.Get(key)
++		noError(t, err)
++		assertEqual(t, []byte("ab"), value)
++		value, _, err = cache.GetWithInfo(key)
++		noError(t, err)
++		assertEqual(t, []byte("ab"), value)
++	}
++
++	tooLong := strings.Repeat("k", maxKeyLength+1)
++
++	assertEqual(t, ErrKeyTooLong, cache.Set(tooLong, []byte("a")))
++	assertEqual(t, ErrKeyTooLong, cache.Append(tooLong, []byte("a")))
++	_, err := cache.Get(tooLong)
++	assertEqual(t, ErrEntryNotFound, err)
++}
+diff --git a/encoding.go b/encoding.go
+index 8d231ae..f7d7956 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -2,6 +2,7 @@ package bigcache
+ 
+ import (
+ 	"encoding/binary"
++	"math"
+ )
+ 
+ const (
+@@ -9,6 +10,7 @@ const (
+ 	hashSizeInBytes      = 8                                                       // Number of bytes used for hash
+ 	keySizeInBytes       = 2                                                       // Number of bytes used for size of entry key
+ 	headersSizeInBytes   = timestampSizeInBytes + hashSizeInBytes + keySizeInBytes // Number of bytes used for all headers
++	maxKeyLength         = math.MaxUint16                                          // Longest key that fits in keySizeInBytes
+ )
+ 
+ func wrapEntry(timestamp uint64, hash uint64, key string, entry []byte, buffer *[]byte) []byte {
+@@ -45,21 +47,26 @@ func appendToWrappedEntry(timestamp uint64, wrappedEntry []byte, entry []byte, b
+ }
+ 
+ func readEntry(data []byte) []byte {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	// copy on read
+-	dst := make([]byte, len(data)-int(headersSizeInBytes+length))
++	dst := make([]byte, len(data)-(headersSizeInBytes+length))
+ 	copy(dst, data[headersSizeInBytes+length:])
+ 
+ 	return dst
+ }
+ 
++// readKeyLengthFromEntry returns an int so that offsets computed from it cannot overflow uint16
++func readKeyLengthFromEntry(data []byte) int {
++	return int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
++}
++
+ func readTimestampFromEntry(data []byte) uint64 {
+ 	return binary.LittleEndian.Uint64(data)
+ }
+ 
+ func readKeyFromEntry(data []byte) string {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	// copy on read
+ 	dst := make([]byte, length)
+@@ -69,7 +76,7 @@ func readKeyFromEntry(data []byte) string {
+ }
+ 
+ func compareKeyFromEntry(data []byte, key string) bool {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	return bytesToString(data[headersSizeInBytes:headersSizeInBytes+length]) == key
+ }
+diff --git a/key_too_long_error.go b/key_too_long_error.go
+new file mode 100644
+index 0000000..1783b1f
+--- /dev/null
++++ b/key_too_long_error.go
+@@ -0,0 +1,6 @@
++package bigcache
++
++import "errors"
++
++// ErrKeyTooLong is returned by Set and Append when the key is longer than 65535 bytes
++var ErrKeyTooLong = errors.New("key is longer than 65535 bytes")
+diff --git a/shard.go b/shard.go
+index 4313ceb..0a086ac 100644
+--- a/shard.go
++++ b/shard.go
+@@ -117,6 +117,10 @@ func (s *cacheShard) getValidWrapEntry(key string, hashedKey uint64) ([]byte, er
+ }
+ 
+ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
++
+ 	currentTimestamp := uint64(s.clock.Epoch())
+ 
+ 	s.lock.Lock()
+@@ -197,6 +201,10 @@ func (s *cacheShard) setWrappedEntryWithoutLock(currentTimestamp uint64, w []byt
+ }
+ 
+ func (s *cacheShard) append(key string, hashedKey uint64, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
++
+ 	s.lock.Lock()
+ 	wrappedEntry, err := s.getValidWrapEntry(key, hashedKey)
+ 

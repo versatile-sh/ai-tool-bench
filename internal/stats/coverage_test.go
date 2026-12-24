@@ -15,11 +15,17 @@ import (
 
 var update = flag.Bool("update", false, "write docs/INTERVALS.md again; read the difference before you commit it")
 
-const coverageIntro = `# Which 95% interval keeps its promise
+const coverageIntro = `# How often our rules are right
 
-A 95% interval should contain the truth in 95 of 100 experiments. Here the truth is known, so the promise can be counted: 1,000 experiments per row are drawn from a bell curve, or from the changes really measured in one comparison of this benchmark. A row uses one change per independent item. The changes were taken once, on 2026-12-23, and are not renewed when a case grows, because the table needs realistic shapes and not the newest ones.
+Our rules are not always right, and this page counts how often they fail. The 95%% range that we use held the truth in %.0f to %.0f of 100 experiments, and the two other ranges that we tried fell further short at their worst. With few examples, a verdict said "cheaper" or "dearer" in up to %.0f of 100 tests although the average had not moved, because most of the examples had.
 
-- **Plain redraw** draws the items again 1,000 times and keeps the middle 95% of the averages. This benchmark used it first.
+**On this page:** [which range keeps its promise](#which-95-range-keeps-its-promise) · [when the range is too wide](#known-limit-the-interval-can-reach-zero-although-every-item-improved) · [what the rule finds that is not there](#how-often-the-rule-finds-something-that-is-not-there) · [recordings of whole jobs](#recordings-in-pairs-how-often-the-rules-are-right)
+
+## Which 95%% range keeps its promise
+
+A 95%% interval, as statisticians call such a range, should contain the truth in 95 of 100 experiments. Here the truth is known, so the promise can be counted: 1,000 experiments per row are drawn from a bell curve, or from the changes really measured in one comparison of this benchmark. A row uses one change per independent item. The changes were taken once, on 2026-12-23, and are not renewed when a case grows, because the table needs realistic shapes and not the newest ones.
+
+- **Plain redraw** draws the items again 1,000 times and keeps the middle 95%% of the averages. This benchmark used it first.
 - **t interval** is the textbook formula on the logarithms of the ratios.
 - **Bootstrap-t** draws the items again and also measures how uncertain each draw is. This benchmark uses it.
 
@@ -28,21 +34,11 @@ A 95% interval should contain the truth in 95 of 100 experiments. Here the truth
 const coverageOutro = `
 No method reaches 95%% in every row. The bootstrap-t falls short the least: its lowest row is %s, against %s for the plain redraw and %s for the t interval, so it is the one in use. The price is an interval that is sometimes wider than needed (the rows near 98%%). Where a few items change enormously and most change little, the real uncertainty is still larger than any of these intervals shows. A verdict therefore also needs the coin test, which does not depend on the shape.
 
-Each number is itself uncertain by about 1.4 points. A test recomputes this table and fails when it differs.
+Each number is itself uncertain by about 1.4 points. The test [` + "`TestTheIntervalComparisonIsUpToDate`" + `](../internal/stats/coverage_test.go) computes this table again and fails when it differs.
 `
 
 const limits = `
-## How the bootstrap-t is computed
-
-All steps work on one value per independent item: the logarithm of its ratio, or the mean of these logarithms for a family. With changes of -50%% and -20%%, the two values are ln 0.5 and ln 0.8.
-
-1. The mean and its standard error are computed from the original values.
-2. As many values as there are items are drawn at random, and the same value may be drawn more than once. The distance of the draw is its own mean minus the original mean, divided by the standard error **of the draw**.
-3. **Up to 10 values, every possible draw is counted** and nothing is left to luck: with 10 values there are 10,000,000,000 draws, and only 92,378 of them differ when the order does not matter. Each different draw counts as often as it can happen. **Above 10 values**, the draw is repeated 10,000 times with a fixed seed. The code uses the PCG generator of Go with the seed 20261223 and draws from the values in rising order. Another generator moves the ends a little. In both cases the distances are sorted.
-4. The low end is the original mean minus the distance at 97.5%% times the original standard error. The high end uses the distance at 2.5%%. That is the first distance, counted from the smallest, at which more than 2.5%% of the draws are reached. The distance at 97.5%% is the same, counted from the largest.
-5. **Below 6 values no interval is published**, and ` + "`ci95_pct`" + ` is absent. When two of three values are almost equal, one draw divides by almost nothing, and the interval reaches numbers without meaning.
-
-**A draw without spread.** With six items, one draw can hold the same item six times. Its values are then all equal, its standard error is zero, and nothing can be divided by it. Such a draw is not left out: the standard error of the original values takes its place. When all original values are equal, for example six items that all changed by -30%%, every distance is zero, and the interval is the single point -30%% to -30%%.
+[How the bootstrap-t is computed](EXACT-RULES.md#the-range), step by step, stands with the exact rules.
 
 ## Known limit: the interval can reach zero although every item improved
 
@@ -58,7 +54,7 @@ It can only make a verdict more careful. "Improves" and "worsens" both need the 
 const falseIntro = `
 ## How often the rule finds something that is not there
 
-Here nothing changed on average: every shape is moved so that the mean of its logarithms is zero. Each cell counts how often in 100 trials the verdict was still "improves" or "worsens". A careful rule stays at or below 2.5 on each side. Each cell comes from 2,000 trials and is uncertain by about 0.7 points.
+Here nothing changed on average: every shape is moved so that the mean of its logarithms is zero. Each cell counts how often in 100 trials the verdict was still "improves" or "worsens". A careful rule stays at or below 2.5 on each side. Each cell comes from 2,000 trials ([` + "`falseAnswers`" + `](../internal/stats/coverage_test.go)) and is uncertain by about 0.7 points.
 
 | Shape of the changes | Items | Sign test (in use): improves | worsens | Random signs: improves | worsens |
 |---|---|---|---|---|---|
@@ -79,7 +75,7 @@ func knownLimit(six, eight int) string {
 	for i, change := range allBetter {
 		shown[i] = fmt.Sprintf("%.0f%%", change)
 	}
-	got := Compare(changed(allBetter), "lower", false)
+	got := Compare(changed(allBetter), "lower", 0, false)
 	return fmt.Sprintf(limits, strings.Join(shown, ", "), got.SignTestP,
 		fmt.Sprintf("%+.1f%%", got.CI95Pct[0]), fmt.Sprintf("%+.1f%%", got.CI95Pct[1]), got.Verdict,
 		six, eight)
@@ -137,8 +133,9 @@ func TestTheIntervalComparisonIsUpToDate(t *testing.T) {
 			})
 		}
 	})
-	lowest := [3]float64{100, 100, 100}
+	lowest, highest := [3]float64{100, 100, 100}, 0.0
 	for _, r := range rates {
+		highest = max(highest, r[2])
 		for i := range lowest {
 			lowest[i] = min(lowest[i], r[i])
 		}
@@ -146,18 +143,26 @@ func TestTheIntervalComparisonIsUpToDate(t *testing.T) {
 	if lowest[2] <= max(lowest[0], lowest[1]) {
 		t.Errorf("the method in use has the lowest row: %v", lowest)
 	}
+	falsely := 0.0
+	for _, row := range errors {
+		falsely = max(falsely, row[0], row[1])
+	}
 	percent := func(v float64) string { return fmt.Sprintf("%.1f%%", v) }
-	got := coverageIntro + "| Shape of the changes | Items | Plain redraw | t interval | Bootstrap-t |\n|---|---|---|---|---|\n" + strings.Join(rows, "") +
+	got := fmt.Sprintf(coverageIntro, lowest[2], highest, falsely) + "| Shape of the changes | Items | Plain redraw | t interval | Bootstrap-t |\n|---|---|---|---|---|\n" + strings.Join(rows, "") +
 		fmt.Sprintf(coverageOutro, percent(lowest[2]), percent(lowest[0]), percent(lowest[1])) + knownLimit(six, eight) + falseIntro + strings.Join(wrong, "") + lessons(errors)
-	const file = "../../docs/INTERVALS.md"
+	raw, err := os.ReadFile(intervals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, pairs, _ := strings.Cut(string(raw), "\n"+pairsStart)
 	if *update {
-		if err := os.WriteFile(file, []byte(got), 0o600); err != nil {
+		if err := os.WriteFile(intervals, []byte(got+"\n"+pairsStart+pairs), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		return
 	}
-	want, err := os.ReadFile(file)
-	if err != nil || string(want) != got {
-		t.Fatalf("docs/INTERVALS.md is not the table this code gives (%v):\n%s", err, strings.Join(rows, ""))
+	if want != got {
+		t.Fatalf("docs/INTERVALS.md is not the table this code gives:\n%s", strings.Join(rows, ""))
 	}
 }
 
@@ -247,11 +252,11 @@ func falseAnswers(s source, items int) (string, [4]float64) {
 		if bySigns >= significant && SignTest(less, more) >= significant {
 			continue
 		}
-		d := decide(logs, "lower", seed, stressResamples)
+		d := decide(logs, stillLogs(0), "lower", seed, stressResamples)
 		side := 0
-		if d.low > 1 {
+		if d.ends[0] > 0 {
 			side = 1
-		} else if d.high >= 1 {
+		} else if d.ends[1] >= 0 {
 			continue
 		}
 		if d.verdict != notProven {

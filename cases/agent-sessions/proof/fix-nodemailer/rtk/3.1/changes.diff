@@ -1,0 +1,61 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..4d313c7 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -339,20 +339,49 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    // Unquoted "Last, First <address>" is not valid RFC 5322, but it is common. A bare word
++    // without "@" is not a usable address, so keep it as part of the name that follows.
++    let surname = '';
++    let addSegment = separator => {
++        if (!address.length) {
++            return;
++        }
++        if (separator === ',' && address.length === 1 && address[0].type === 'text' && !address[0].value.includes('@')) {
++            surname += address[0].value + ', ';
++            address = [];
++            return;
++        }
++        if (surname) {
++            if (address[0].type === 'text' && address.some(token => token.type === 'operator' && token.value === '<')) {
++                address[0].value = surname + address[0].value;
++            } else {
++                // not followed by "Name <address>", keep the words as separate entries
++                surname
++                    .split(', ')
++                    .filter(Boolean)
++                    .forEach(value => addresses.push([{ type: 'text', value }]));
++            }
++            surname = '';
++        }
++        addresses.push(address);
++        address = [];
++    };
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
+-            address = [];
++            addSegment(token.value);
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    addSegment();
++
++    // trailing words that were never followed by an address
++    surname
++        .split(', ')
++        .filter(Boolean)
++        .forEach(value => addresses.push([{ type: 'text', value }]));
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);

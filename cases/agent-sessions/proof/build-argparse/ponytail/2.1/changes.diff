@@ -1,0 +1,183 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..082d3ab 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `ArgumentParser.parse_line(line)` to parse a shell-like string, e.g. a chat
++  message, without printing or exiting.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..b15a260 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -1,6 +1,22 @@
+ Differences with python version
+ ===============================
+ 
++## `parse_line(line)`
++
++Not in Python. Splits `line` like `shlex.split()` and runs `parse_args()` on it.
++It never prints or exits: errors, `--help` and `--version` throw `ArgumentError`,
++with the text to show in `message`. Parsers with `fromfile_prefix_chars` are
++rejected, so that input can't read files.
++
++```js
++try {
++    const args = parser.parse_line('--name "John Smith"')
++} catch (err) {
++    if (!(err instanceof argparse.ArgumentError)) throw err
++    reply(err.message)
++}
++```
++
+ ## 1. Option object instead of keyword arguments
+ 
+ Python:
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..60b0701 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -261,6 +261,7 @@ export interface ArgumentParser extends ArgumentGroup {
+ 
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
++  parse_line<T extends object = Namespace>(line: string): T
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+ 
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..adee00c 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -89,6 +89,31 @@ const sub = require('./sub')
+ const path = require('path')
+ const repr = util.inspect
+ 
++// output collected while parse_line() runs, undefined otherwise
++let line_output
++// not an ArgumentError, so a parent parser won't report a subparser's exit again
++class LineExit extends Error {}
++
++// same rules as python's shlex.split()
++function split_line (line) {
++    const token = /([ \t\r\n]+)|'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|([^ \t\r\n'"\\]+)/y
++    const args = []
++    let arg
++    while (token.lastIndex < line.length) {
++        const match = token.exec(line)
++        if (!match) throw new ArgumentError(undefined, 'unclosed quote or trailing backslash')
++        const [, space, single, double, escaped, plain] = match
++        if (space) {
++            if (arg !== undefined) args.push(arg)
++            arg = undefined
++        } else {
++            arg = (arg || '') + (single ?? double?.replace(/\\(["\\])/g, '$1') ?? escaped ?? plain)
++        }
++    }
++    if (arg !== undefined) args.push(arg)
++    return args
++}
++
+ function get_argv () {
+     // omit first argument (which is assumed to be interpreter - `node`, `coffee`, `ts-node`, etc.)
+     return process.argv.slice(1)
+@@ -2866,6 +2891,24 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    // Not in python. Parses untrusted input (chat message etc.): never prints or
++    // exits, throws ArgumentError with the text to reply with (errors, help, version)
++    parse_line (line) {
++        if (this.fromfile_prefix_chars !== undefined) {
++            throw new TypeError('parse_line() does not allow fromfile_prefix_chars')
++        }
++        const previous = line_output
++        line_output = []
++        try {
++            return this.parse_args(split_line(line))
++        } catch (err) {
++            if (err instanceof LineExit) throw new ArgumentError(undefined, err.message)
++            throw err
++        } finally {
++            line_output = previous
++        }
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+@@ -3757,7 +3800,9 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+     }
+ 
+     _print_message (message, file = undefined) {
+-        if (message) {
++        if (message && line_output) {
++            line_output.push(message)
++        } else if (message) {
+             file = file || process.stderr
+             if (file && typeof file.write === 'function') {
+                 file.write(message)
+@@ -3772,6 +3817,9 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         if (message) {
+             this._print_message(message, process.stderr)
+         }
++        if (line_output) {
++            throw new LineExit(line_output.join(''))
++        }
+         process.exit(status)
+     }
+ 
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..88971ee
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,39 @@
++// parse_line() is port-only, it has no upstream tests
++
++'use strict'
++
++const assert = require('assert')
++const { it } = require('node:test')
++const argparse = require('../')
++
++function make_parser () {
++    const parser = new argparse.ArgumentParser({ prog: 'bot' })
++    parser.add_argument('words', { nargs: '*' })
++    return parser
++}
++
++it('parse_line splits like a shell', () => {
++    const { words } = make_parser().parse_line(' a  "b c" \'d\\e\' f\\ g "h\\"i\\n" j"k"\'l\' "" ')
++    assert.deepStrictEqual(words, ['a', 'b c', 'd\\e', 'f g', 'h"i\\n', 'jkl', ''])
++})
++
++it('parse_line throws instead of printing or exiting', () => {
++    const parser = new argparse.ArgumentParser({ prog: 'bot' })
++    parser.add_argument('--version', { action: 'version', version: '1.2' })
++    parser.add_subparsers().add_parser('add').add_argument('n', { type: 'int' })
++    const fails = (line, message) => assert.throws(() => parser.parse_line(line),
++        err => err instanceof argparse.ArgumentError && message.test(err.message))
++
++    fails('-h', /^usage: bot/)
++    fails('--version', /^1\.2/)
++    fails('--nope', /unrecognized arguments/)
++    fails('add x', /usage: bot add[\s\S]*invalid 'int' value/)
++    fails('add -h', /^usage: bot add/)
++    fails('add "1', /unclosed quote/)
++    fails('add 1\\', /trailing backslash/)
++})
++
++it('parse_line rejects fromfile_prefix_chars', () => {
++    const parser = new argparse.ArgumentParser({ fromfile_prefix_chars: '@' })
++    assert.throws(() => parser.parse_line('@/etc/passwd'), TypeError)
++})

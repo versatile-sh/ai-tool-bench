@@ -19,6 +19,14 @@ var (
 	fileName  = regexp.MustCompile(`^\w[\w.-]*$`)
 )
 
+const (
+	mostUnchanged = 0.05
+	mostQuestions = 10
+	longestShort  = 40
+)
+
+var askedMore = []string{"graphify-sessions", "work-esbuild-paste", "work-esbuild-repo"}
+
 func (c Case) check() error {
 	if c.ID != filepath.Base(c.Dir) {
 		return errors.New("id must equal the folder name")
@@ -40,7 +48,13 @@ func (c Case) check() error {
 			return fmt.Errorf("missing %q", required.key)
 		}
 	}
-	return errors.Join(c.checkHarness(), c.checkInputs(), c.checkArms(), c.checkMetrics(), c.checkSource(), c.checkItems(), c.checkFamilies(), c.checkOverhead(), c.checkClaims(), c.checkPromises())
+	if len(c.Short) > longestShort {
+		return fmt.Errorf("short names the jobs in a table, so it has at most %d characters, got %d", longestShort, len(c.Short))
+	}
+	if c.SmallestChange < 0 || c.SmallestChange > mostUnchanged {
+		return fmt.Errorf("smallest_change is a share from 0 to %.2f of the value without the tool, got %g", mostUnchanged, c.SmallestChange)
+	}
+	return errors.Join(c.checkHarness(), c.checkInputs(), c.checkArms(), c.checkMetrics(), c.checkSource(), c.checkItems(), c.checkAnswers(), c.checkFamilies(), c.checkOverhead(), c.checkClaims(), c.checkPromises())
 }
 
 func (c Case) checkHarness() error {
@@ -67,11 +81,18 @@ func (c Case) checkHarness() error {
 }
 
 func (c Case) checkInputs() error {
-	for _, e := range c.Inputs {
+	for i, e := range c.Inputs {
 		name, spec := e.Key, e.Value
 		switch {
 		case !inputName.MatchString(name):
 			return fmt.Errorf("input %q: use small letters, digits and _, because the name becomes a variable", name)
+		case spec.Kind == Made:
+			if err := checkMade(name, spec, c.Inputs[:i]); err != nil {
+				return err
+			}
+			continue
+		case spec.From != nil || spec.Run != "":
+			return fmt.Errorf("%s: only an input of the kind %s has from and run", name, Made)
 		case spec.URL == "":
 			return fmt.Errorf("%s: missing url", name)
 		}
@@ -91,6 +112,18 @@ func (c Case) checkInputs() error {
 	return nil
 }
 
+func checkMade(name string, spec result.Input, before result.Ordered[result.Input]) error {
+	if spec.URL != "" || spec.Commit != "" || spec.SHA256 != "" || spec.Depth != 0 || strings.TrimSpace(spec.Run) == "" || len(spec.From) == 0 {
+		return fmt.Errorf("%s: an input of the kind %s needs from and run, and only them", name, Made)
+	}
+	for _, source := range spec.From {
+		if _, known := before.Get(source); !known {
+			return fmt.Errorf("%s: it is made from %q, which is not an input above it", name, source)
+		}
+	}
+	return nil
+}
+
 func (c Case) checkArms() error {
 	names := map[string]bool{}
 	baselines := 0
@@ -104,6 +137,9 @@ func (c Case) checkArms() error {
 		if u := a.ToolRuns; u != nil && (a.Role == Baseline || u.Used < 0 || u.Of < 1 || u.Used > u.Of || u.Where == "") {
 			return fmt.Errorf("%s: tool_runs belongs to a tool and needs used, of and where", a.Name)
 		}
+		if err := c.checkTool(a); err != nil {
+			return err
+		}
 		if !fileName.MatchString(a.Name) || names[a.Name] {
 			return fmt.Errorf("arm %q: a name is unique and has no spaces", a.Name)
 		}
@@ -115,6 +151,9 @@ func (c Case) checkArms() error {
 		default:
 			return fmt.Errorf("%s: unknown arm role %q", a.Name, a.Role)
 		}
+	}
+	if c.Function != "" && slices.ContainsFunc(c.Arms, func(a result.Arm) bool { return a.Role == "candidate" && a.Tool == nil }) {
+		return errors.New("a case about one function names the tool of each candidate")
 	}
 	if baselines != 1 {
 		return fmt.Errorf("%d baseline arms, one is needed", baselines)
@@ -133,6 +172,27 @@ func (c Case) checkArms() error {
 		seen[key] = true
 	}
 	return c.checkMain()
+}
+
+func (c Case) checkTool(a result.Arm) error {
+	if a.Plain != "" && (a.Tool != nil || a.Role != "control") {
+		return fmt.Errorf("%s: a plain way is a control and has no tool", a.Name)
+	}
+	if a.Sentence != "" && (a.Tool != nil || a.Plain != "" || a.Role != "control" || c.Source.Evidence != Recorded) {
+		return fmt.Errorf("%s: a sentence for the instructions is a control of a recording and has no tool", a.Name)
+	}
+	if a.Asks != "" && (a.Tool == nil || c.Function != "" || c.Source.Evidence != Recorded) {
+		return fmt.Errorf("%s: only the tool of a recording without a function can ask something of the whole job", a.Name)
+	}
+	if a.Tool == nil {
+		return nil
+	}
+	_, known := c.Inputs.Get(a.Tool.Input)
+	known = known || a.Tool.Input == "" && c.Source.Evidence == Recorded
+	if a.Role == Baseline || a.Tool.Name == "" || a.Tool.Version == "" || !known {
+		return fmt.Errorf("%s: a tool needs name, version and the input that holds it, which only a recording leaves out; the baseline has none", a.Name)
+	}
+	return nil
 }
 
 func (c Case) checkMain() error {
@@ -182,6 +242,29 @@ func (c Case) checkMetrics() error {
 	if c.Metrics[0].YesNo {
 		return errors.New("the first metric is the saving, so it cannot be a yes or no")
 	}
+	return c.checkQuestions()
+}
+
+func (c Case) checkQuestions() error {
+	if !c.Metrics[0].Asked() {
+		return errors.New("the first metric is the saving, so it is always a question")
+	}
+	first := slices.IndexFunc(c.Metrics, func(m result.Metric) bool { return m.YesNo })
+	if first >= 0 && !c.Metrics[first].Asked() {
+		return fmt.Errorf("metric %q: the first yes or no says whether quality held, so it is always a question", c.Metrics[first].Name)
+	}
+	asked := 0
+	for _, m := range c.Metrics {
+		if m.Question != nil && c.Source.RunField == "" {
+			return fmt.Errorf("metric %q: only a recording with a run_field corrects all of its metrics, so only there can one be left out", m.Name)
+		}
+		if m.Asked() {
+			asked++
+		}
+	}
+	if c.Source.RunField != "" && asked > mostQuestions && !slices.Contains(askedMore, c.ID) {
+		return fmt.Errorf("a recording asks %d questions at most and this one asks %d: say question = false at each metric that is only shown", mostQuestions, asked)
+	}
 	return nil
 }
 
@@ -218,6 +301,8 @@ func (c Case) checkSource() error {
 		return errors.New("source.file is missing")
 	case s.ArmField == "" || s.IDField == "":
 		return errors.New("a list of sessions needs id_field and arm_field")
+	case s.FirstPart && s.RunField == "":
+		return errors.New("only a recording with a run_field has a first part")
 	}
 	return nil
 }

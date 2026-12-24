@@ -1,0 +1,464 @@
+diff --git a/decode.go b/decode.go
+index 3fa516c..e26db55 100644
+--- a/decode.go
++++ b/decode.go
+@@ -134,27 +134,9 @@ var (
+ 
+ // Decode TOML data in to the pointer `v`.
+ func (dec *Decoder) Decode(v any) (MetaData, error) {
+-	rv := reflect.ValueOf(v)
+-	if rv.Kind() != reflect.Ptr {
+-		s := "%q"
+-		if reflect.TypeOf(v) == nil {
+-			s = "%v"
+-		}
+-
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to non-pointer "+s, reflect.TypeOf(v))
+-	}
+-	if rv.IsNil() {
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to nil value of %q", reflect.TypeOf(v))
+-	}
+-
+-	// Check if this is a supported type: struct, map, any, or something that
+-	// implements UnmarshalTOML or UnmarshalText.
+-	rv = indirect(rv)
+-	rt := rv.Type()
+-	if rv.Kind() != reflect.Struct && rv.Kind() != reflect.Map &&
+-		!(rv.Kind() == reflect.Interface && rv.NumMethod() == 0) &&
+-		!rt.Implements(unmarshalToml) && !rt.Implements(unmarshalText) {
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to type %s", rt)
++	rv, err := decodeTarget(v)
++	if err != nil {
++		return MetaData{}, err
+ 	}
+ 
+ 	// TODO: parser should read from io.Reader? Or at the very least, make it
+@@ -180,6 +162,33 @@ func (dec *Decoder) Decode(v any) (MetaData, error) {
+ 	return md, md.unify(p.mapping, rv)
+ }
+ 
++// decodeTarget checks that v can be decoded in to, and resolves pointers.
++func decodeTarget(v any) (reflect.Value, error) {
++	rv := reflect.ValueOf(v)
++	if rv.Kind() != reflect.Ptr {
++		s := "%q"
++		if reflect.TypeOf(v) == nil {
++			s = "%v"
++		}
++
++		return reflect.Value{}, fmt.Errorf("toml: cannot decode to non-pointer "+s, reflect.TypeOf(v))
++	}
++	if rv.IsNil() {
++		return reflect.Value{}, fmt.Errorf("toml: cannot decode to nil value of %q", reflect.TypeOf(v))
++	}
++
++	// Check if this is a supported type: struct, map, any, or something that
++	// implements UnmarshalTOML or UnmarshalText.
++	rv = indirect(rv)
++	rt := rv.Type()
++	if rv.Kind() != reflect.Struct && rv.Kind() != reflect.Map &&
++		!(rv.Kind() == reflect.Interface && rv.NumMethod() == 0) &&
++		!rt.Implements(unmarshalToml) && !rt.Implements(unmarshalText) {
++		return reflect.Value{}, fmt.Errorf("toml: cannot decode to type %s", rt)
++	}
++	return rv, nil
++}
++
+ // PrimitiveDecode is just like the other Decode* functions, except it decodes a
+ // TOML value that has already been parsed. Valid primitive values can *only* be
+ // obtained from values filled by the decoder functions, including this method.
+diff --git a/include.go b/include.go
+new file mode 100644
+index 0000000..da6ba86
+--- /dev/null
++++ b/include.go
+@@ -0,0 +1,276 @@
++package toml
++
++import (
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"strings"
++)
++
++const (
++	includeKey      = "include"
++	maxIncludeFiles = 100
++)
++
++// DecodeFileIncludes is like [DecodeFile], but also reads the files listed in a
++// top-level "include" key:
++//
++//	include = ["defaults.toml", "conf.d/db.toml"]
++//
++// The files are merged before decoding them in to v:
++//
++//   - The including file wins over the files it includes, and later entries in
++//     the include list win over earlier ones.
++//   - Tables are merged key by key. All other values, including arrays and
++//     arrays of tables, are replaced as a whole.
++//   - It is an error if keys in two files differ only in case.
++//
++// Included files may include other files. Paths are relative to the directory
++// of the file that includes them. They must be relative, and must resolve
++// (after following symlinks) to a regular file inside the directory of path.
++// Include cycles are an error, and at most 100 files are read.
++//
++// The "include" key itself is not decoded, and is not listed in the MetaData.
++func DecodeFileIncludes(path string, v any) (MetaData, error) {
++	rv, err := decodeTarget(v)
++	if err != nil {
++		return MetaData{}, err
++	}
++
++	root, err := filepath.EvalSymlinks(filepath.Dir(path))
++	if err != nil {
++		return MetaData{}, err
++	}
++	root, err = filepath.Abs(root)
++	if err != nil {
++		return MetaData{}, err
++	}
++
++	l := includeLoader{root: root, open: make(map[string]bool)}
++	doc, err := l.load(path)
++	if err != nil {
++		return MetaData{}, err
++	}
++
++	md := MetaData{
++		mapping: doc.mapping,
++		keyInfo: doc.keyInfo,
++		keys:    doc.keys,
++		decoded: make(map[string]struct{}, len(doc.keys)),
++	}
++	// Positions refer to different files, so only set the data (used to show
++	// the source in errors) if there is just one.
++	if l.count == 1 {
++		md.data = doc.file.data
++	}
++
++	err = md.unify(doc.mapping, rv)
++	if err != nil && l.count > 1 {
++		// md.context is still set to the key that failed.
++		key := md.context.String()
++		if f, ok := doc.origin[key]; ok {
++			var pErr ParseError
++			if errors.As(err, &pErr) {
++				pErr.input = string(f.data)
++				pErr.Position = md.keyInfo[key].pos.withCol(pErr.input)
++				err = pErr
++			}
++			err = fmt.Errorf("%s: %w", f.path, err)
++		}
++	}
++	return md, err
++}
++
++type (
++	includeFile struct {
++		path string
++		data []byte
++	}
++	// includeDoc is a file merged with everything it includes.
++	includeDoc struct {
++		file    *includeFile // The file itself.
++		mapping map[string]any
++		keyInfo map[string]keyInfo
++		keys    []Key
++		origin  map[string]*includeFile // Key → file its value came from.
++	}
++	includeLoader struct {
++		root  string
++		open  map[string]bool // Files currently being loaded, to detect cycles.
++		count int
++	}
++)
++
++func (l *includeLoader) load(path string) (*includeDoc, error) {
++	resolved, err := filepath.EvalSymlinks(path)
++	if err != nil {
++		return nil, err
++	}
++	resolved, err = filepath.Abs(resolved)
++	if err != nil {
++		return nil, err
++	}
++	// The main file is given by the caller; only restrict included files.
++	if l.count > 0 {
++		rel, err := filepath.Rel(l.root, resolved)
++		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
++			return nil, fmt.Errorf("toml: included file %q is outside of %q", path, l.root)
++		}
++		info, err := os.Stat(resolved)
++		if err != nil {
++			return nil, err
++		}
++		if !info.Mode().IsRegular() {
++			return nil, fmt.Errorf("toml: included file %q is not a regular file", path)
++		}
++	}
++	if l.open[resolved] {
++		return nil, fmt.Errorf("toml: include cycle at %q", path)
++	}
++	if l.count >= maxIncludeFiles {
++		return nil, fmt.Errorf("toml: more than %d files included", maxIncludeFiles)
++	}
++	l.count++
++	l.open[resolved] = true
++	defer delete(l.open, resolved)
++
++	data, err := os.ReadFile(resolved)
++	if err != nil {
++		return nil, err
++	}
++	p, err := parse(string(data))
++	if err != nil {
++		return nil, fmt.Errorf("%s: %w", path, err)
++	}
++
++	file := &includeFile{path: path, data: data}
++	own := &includeDoc{
++		file:    file,
++		mapping: p.mapping,
++		keyInfo: p.keyInfo,
++		keys:    make([]Key, 0, len(p.ordered)),
++		origin:  make(map[string]*includeFile, len(p.ordered)),
++	}
++	for _, k := range p.ordered {
++		if k[0] != includeKey {
++			own.keys = append(own.keys, k)
++			// Also record parents, which may be implicit tables.
++			for i := 1; i <= len(k); i++ {
++				own.origin[k[:i].String()] = file
++			}
++		}
++	}
++
++	inc, ok := p.mapping[includeKey]
++	if !ok {
++		return own, nil
++	}
++	delete(p.mapping, includeKey)
++	delete(p.keyInfo, includeKey)
++
++	list, ok := inc.([]any)
++	if !ok {
++		return nil, fmt.Errorf("toml: %s: %q must be an array of strings", path, includeKey)
++	}
++	merged := &includeDoc{
++		mapping: make(map[string]any),
++		keyInfo: make(map[string]keyInfo),
++		origin:  make(map[string]*includeFile),
++	}
++	for _, e := range list {
++		name, ok := e.(string)
++		if !ok {
++			return nil, fmt.Errorf("toml: %s: %q must be an array of strings", path, includeKey)
++		}
++		if name == "" || filepath.IsAbs(name) {
++			return nil, fmt.Errorf("toml: %s: include path %q must be relative", path, name)
++		}
++		sub, err := l.load(filepath.Join(filepath.Dir(path), name))
++		if err != nil {
++			return nil, fmt.Errorf("toml: %s: include %q: %w", path, name, err)
++		}
++		if err := merged.merge(sub); err != nil {
++			return nil, fmt.Errorf("toml: %s: include %q: %w", path, name, err)
++		}
++	}
++	if err := merged.merge(own); err != nil {
++		return nil, fmt.Errorf("toml: %s: %w", path, err)
++	}
++	merged.file = file
++	return merged, nil
++}
++
++// merge over in to doc; values in over take precedence.
++func (doc *includeDoc) merge(over *includeDoc) error {
++	var (
++		replaced []Key
++		tables   = make(map[string]bool) // Tables present in both.
++	)
++	var mergeTable func(dst, src map[string]any, context Key) error
++	mergeTable = func(dst, src map[string]any, context Key) error {
++		for k, v := range src {
++			key := context.add(k)
++			old, ok := dst[k]
++			if !ok {
++				for other := range dst {
++					if _, inSrc := src[other]; !inSrc && strings.EqualFold(k, other) {
++						return fmt.Errorf("key %q differs only in case from %q in an included file",
++							key, context.add(other))
++					}
++				}
++				dst[k] = v
++				continue
++			}
++
++			oldTable, ok1 := old.(map[string]any)
++			newTable, ok2 := v.(map[string]any)
++			if ok1 && ok2 {
++				tables[key.String()] = true
++				if err := mergeTable(oldTable, newTable, key); err != nil {
++					return err
++				}
++				continue
++			}
++			replaced = append(replaced, key)
++			dst[k] = v
++		}
++		return nil
++	}
++	if err := mergeTable(doc.mapping, over.mapping, nil); err != nil {
++		return err
++	}
++
++	isReplaced := func(k Key) bool {
++		for _, r := range replaced {
++			if len(k) >= len(r) && k[:len(r)].String() == r.String() {
++				return true
++			}
++		}
++		return false
++	}
++	keys, seen := make([]Key, 0, len(doc.keys)+len(over.keys)), make(map[string]bool)
++	for _, k := range doc.keys {
++		if isReplaced(k) {
++			delete(doc.keyInfo, k.String())
++			delete(doc.origin, k.String())
++			continue
++		}
++		keys = append(keys, k)
++		seen[k.String()] = true
++	}
++	for _, k := range over.keys {
++		if s := k.String(); !tables[s] || !seen[s] {
++			keys = append(keys, k)
++		}
++	}
++	doc.keys = keys
++
++	for k, v := range over.keyInfo {
++		doc.keyInfo[k] = v
++	}
++	for k, v := range over.origin {
++		doc.origin[k] = v
++	}
++	return nil
++}
+diff --git a/include_test.go b/include_test.go
+new file mode 100644
+index 0000000..2521182
+--- /dev/null
++++ b/include_test.go
+@@ -0,0 +1,107 @@
++package toml
++
++import (
++	"errors"
++	"os"
++	"path/filepath"
++	"reflect"
++	"strings"
++	"testing"
++	"time"
++)
++
++func writeFiles(t *testing.T, files map[string]string) string {
++	t.Helper()
++	dir := t.TempDir()
++	for name, data := range files {
++		path := filepath.Join(dir, name)
++		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	return dir
++}
++
++func TestDecodeFileIncludes(t *testing.T) {
++	dir := writeFiles(t, map[string]string{
++		"main.toml":  "include = ['a.toml', 'sub/b.toml']\nname = 'main'\nlist = [1]\n[db]\nport = 1\n",
++		"a.toml":     "name = 'a'\nx = 'a'\ny = 'a'\nlist = [2, 3]\n[db]\nport = 2\nhost = 'a'\n",
++		"sub/b.toml": "include = ['c.toml']\ny = 'b'\n[[srv]]\nn = 1\n[[srv]]\nn = 2\n",
++		"sub/c.toml": "y = 'c'\nz = 'c'\n",
++	})
++
++	var have map[string]any
++	md, err := DecodeFileIncludes(filepath.Join(dir, "main.toml"), &have)
++	if err != nil {
++		t.Fatal(err)
++	}
++	want := map[string]any{
++		"name": "main", "x": "a", "y": "b", "z": "c", "list": []any{int64(1)},
++		"db":  map[string]any{"port": int64(1), "host": "a"},
++		"srv": []map[string]any{{"n": int64(1)}, {"n": int64(2)}},
++	}
++	if !reflect.DeepEqual(have, want) {
++		t.Errorf("\nhave: %#v\nwant: %#v", have, want)
++	}
++	if md.IsDefined("include") || md.Type("db", "host") != "String" {
++		t.Error("wrong metadata")
++	}
++
++	var s struct{ Name string }
++	md, err = DecodeFileIncludes(filepath.Join(dir, "main.toml"), &s)
++	if err != nil {
++		t.Fatal(err)
++	}
++	haveKeys := make([]string, 0)
++	for _, k := range md.Undecoded() {
++		haveKeys = append(haveKeys, k.String())
++	}
++	wantKeys := "x db db.host z y srv srv.n srv srv.n list db.port"
++	if h := strings.Join(haveKeys, " "); h != wantKeys {
++		t.Errorf("\nhave: %s\nwant: %s", h, wantKeys)
++	}
++}
++
++func TestDecodeFileIncludesError(t *testing.T) {
++	outside := writeFiles(t, map[string]string{"secret.toml": "a = 1"})
++	tests := []struct {
++		main, inc, want string
++	}{
++		{"include = 'a.toml'", "", "array of strings"},
++		{"include = [1]", "", "array of strings"},
++		{"include = ['nope.toml']", "", "no such file"},
++		{"include = ['/etc/passwd']", "", "must be relative"},
++		{"include = ['link.toml']", "", "outside of"},
++		{"include = ['.']", "", "not a regular file"},
++		{"include = ['main.toml']", "", "include cycle"},
++		{"include = ['a.toml']", "include = ['main.toml']", "include cycle"},
++		{"include = ['a.toml']", "x = ", "a.toml: toml: line 1"},
++		{"include = ['a.toml']\nName = 'x'", "name = 'y'", "differs only in case"},
++		{"include = ['a.toml']", "\n\nname = 1", "a.toml: toml: line 3"},
++		{"include = ['a.toml']", "\n\n\n\ntimeout = 'x'", "a.toml: toml: line 5"},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.want, func(t *testing.T) {
++			dir := writeFiles(t, map[string]string{"main.toml": tt.main, "a.toml": tt.inc})
++			if err := os.Symlink(filepath.Join(outside, "secret.toml"), filepath.Join(dir, "link.toml")); err != nil {
++				t.Fatal(err)
++			}
++			var s struct {
++				Name    string
++				Timeout time.Duration
++			}
++			_, err := DecodeFileIncludes(filepath.Join(dir, "main.toml"), &s)
++			if err == nil || !strings.Contains(err.Error(), tt.want) {
++				t.Fatalf("wrong error: %v", err)
++			}
++			var pErr ParseError
++			if errors.As(err, &pErr) {
++				_ = pErr.ErrorWithUsage() // Must not panic.
++			}
++		})
++	}
++}

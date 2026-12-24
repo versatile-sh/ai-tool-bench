@@ -4,6 +4,7 @@ package sandbox
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -12,7 +13,9 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/clock"
@@ -27,7 +30,6 @@ const (
 	platform       = "linux/amd64"
 	resident       = "1000:1000"
 	defaultTimeout = 120 * time.Second
-	removeTimeout  = 120 * time.Second
 	started        = "\x01aibench started\n"
 
 	exitTimeout = 124
@@ -51,10 +53,14 @@ type Box struct {
 	Env map[string]string
 	// PassEnv names host variables to hand over, so that a secret value never appears in a command line.
 	PassEnv []string
+	// Stdin is read by the command of Stream; an open pipe lets the caller answer what the command prints.
+	Stdin *os.File
 	// Network opens the network; only recorded sessions need it.
 	Network bool
 	// Timeout stops the command; zero means two minutes.
 	Timeout time.Duration
+	// Processors belong to this container alone; without them it waits for the next free place of Pin.
+	Processors []string
 }
 
 var slots = numbered(runtime.NumCPU() / 2)
@@ -62,6 +68,38 @@ var slots = numbered(runtime.NumCPU() / 2)
 // Limit sets how many containers the whole program runs at once; call it before the first one starts.
 func Limit(jobs int) {
 	slots = numbered(jobs)
+}
+
+var (
+	pinned []string
+	share  = 2
+)
+
+// Pin gives every later container one or two processors of this list, in its order, such as 0,8,1,9.
+// An empty list means the processors of the whole host.
+func Pin(list string, each int) error {
+	pinned, share = nil, 2
+	if each != 1 && each != 2 {
+		return fmt.Errorf("a container gets one or two processors, not %d", each)
+	}
+	share = each
+	if list == "" {
+		return nil
+	}
+	names := strings.Split(list, ",")
+	seen := map[int]bool{}
+	for _, name := range names {
+		n, err := strconv.Atoi(name)
+		if err != nil || n < 0 || !exists(n) || seen[n] {
+			return fmt.Errorf("%q is no list of different processors such as 0,8,1,9", list)
+		}
+		seen[n] = true
+	}
+	if len(names)%each != 0 {
+		return fmt.Errorf("%q has no pair for the last processor", list)
+	}
+	pinned = names
+	return nil
 }
 
 func numbered(jobs int) chan int {
@@ -72,15 +110,23 @@ func numbered(jobs int) chan int {
 	return free
 }
 
+var ready struct {
+	sync.Mutex
+	image bool
+}
+
 // Prepare downloads the image once, by digest, so every machine runs the same programs.
+// Every Box asks for it by itself; a program calls it earlier when nothing may wait for the download later.
 func Prepare(ctx context.Context) error {
-	if exec.CommandContext(ctx, "docker", "image", "inspect", Image).Run() == nil {
-		return nil
+	ready.Lock()
+	defer ready.Unlock()
+	if !ready.image && exec.CommandContext(ctx, "docker", "image", "inspect", Image).Run() != nil {
+		out, err := exec.CommandContext(ctx, "docker", "pull", "-q", "--platform", platform, Image).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("docker is needed and could not get the image: %w: %s", err, head(out))
+		}
 	}
-	out, err := exec.CommandContext(ctx, "docker", "pull", "-q", "--platform", platform, Image).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("docker is needed and could not get the image: %w: %s", err, head(out))
-	}
+	ready.image = true
 	return nil
 }
 
@@ -100,7 +146,11 @@ func (b Box) Stream(ctx context.Context, command string, line func(at time.Durat
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() { done <- timed(reader, line) }()
-	code, err = b.start(ctx, "printf '"+started+"'\nexec 2>/dev/null\n"+command, nil, writer)
+	var stdin io.Reader
+	if b.Stdin != nil {
+		stdin = b.Stdin
+	}
+	code, err = b.start(ctx, "printf '"+started+"'\nexec 2>/dev/null\n"+command, stdin, writer)
 	return code, errors.Join(err, writer.Close(), <-done)
 }
 
@@ -131,20 +181,27 @@ func (b Box) start(ctx context.Context, script string, stdin io.Reader, stdout i
 	if err != nil {
 		return 0, err
 	}
+	if err := Prepare(ctx); err != nil {
+		return 0, cmp.Or(ctx.Err(), err)
+	}
 	limit := b.Timeout
 	if limit <= 0 {
 		limit = defaultTimeout
 	}
 	args = append(args, "timeout", "-k", "5", fmt.Sprintf("%.3f", limit.Seconds()), "sh", "-c", script)
 
-	queue := slots
-	select {
-	case slot := <-queue:
-		defer func() { queue <- slot }()
-		args = append(append([]string{"run"}, processors(slot, runtime.NumCPU())...), args...)
-	case <-ctx.Done():
-		return 0, ctx.Err()
+	place := []string{"--cpuset-cpus", strings.Join(b.Processors, ",")}
+	if len(b.Processors) == 0 {
+		queue := slots
+		select {
+		case slot := <-queue:
+			defer func() { queue <- slot }()
+			place = processors(slot, usable())
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		}
 	}
+	args = append(append([]string{"run"}, place...), args...)
 	var problems bytes.Buffer
 	cmd := exec.CommandContext(ctx, "docker", args...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &problems
@@ -175,7 +232,7 @@ func (b Box) start(ctx context.Context, script string, stdin io.Reader, stdout i
 }
 
 func remove(ctx context.Context, name string) error {
-	ctx, cancel := context.WithTimeout(ctx, removeTimeout)
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return exec.CommandContext(ctx, "docker", "rm", "-f", name).Run()
 }
@@ -185,12 +242,16 @@ func head(raw []byte) string {
 	return strings.TrimSpace(string(raw[:min(len(raw), most)]))
 }
 
-func processors(slot, all int) []string {
-	if all < 2 {
+func processors(slot int, all []string) []string {
+	names := pinned
+	if len(names) == 0 {
+		names = all[:len(all)-len(all)%share]
+	}
+	if len(names) == 0 {
 		return nil
 	}
-	first := 2 * slot % (all - all%2)
-	return []string{"--cpuset-cpus", fmt.Sprintf("%d,%d", first, first+1)}
+	first := share * slot % len(names)
+	return []string{"--cpuset-cpus", strings.Join(names[first:first+share], ",")}
 }
 
 func (b Box) user() string {

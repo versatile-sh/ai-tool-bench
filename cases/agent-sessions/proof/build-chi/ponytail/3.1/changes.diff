@@ -1,0 +1,161 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..7db3c16
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,96 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTmpl = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<meta charset="utf-8">
++<title>Files</title>
++<ul>
++{{range .}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++// DirectoryIndex serves the files under root, with an HTML list of links for
++// each folder. Dotfiles are hidden, and an index.html is listed like any other
++// file. Register it on a wildcard route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex(http.Dir("uploads")))
++func DirectoryIndex(root http.FileSystem) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches on RawPath when it is set, leaving the parameter escaped.
++		if r.URL.RawPath != "" {
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++		name = path.Clean("/" + name)
++		if strings.Contains(name, "/.") {
++			http.NotFound(w, r)
++			return
++		}
++
++		f, err := root.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++		info, err := f.Stat()
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++
++		// Uploads are untrusted: stop HTML and SVG from running scripts on this origin.
++		w.Header().Set("Content-Security-Policy", "sandbox")
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++
++		if !info.IsDir() {
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		// Relative links only resolve inside the folder if its URL ends in a slash.
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			u := url.URL{Path: path.Base(r.URL.Path) + "/", RawQuery: r.URL.RawQuery}
++			w.Header().Set("Location", u.String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		entries, err := f.Readdir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		slices.SortFunc(entries, func(a, b fs.FileInfo) int { return strings.Compare(a.Name(), b.Name()) })
++
++		type link struct{ Href, Name string }
++		var links []link
++		for _, e := range entries {
++			n := e.Name()
++			if strings.HasPrefix(n, ".") {
++				continue
++			}
++			if e.IsDir() {
++				n += "/"
++			}
++			links = append(links, link{(&url.URL{Path: n}).String(), n})
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTmpl.Execute(w, links)
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..ce47ffc
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,53 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	dir := t.TempDir()
++	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	for _, n := range []string{"a #1.txt", "a(1).txt", "index.html", ".env", "sub/b.txt"} {
++		if err := os.WriteFile(filepath.Join(dir, n), []byte("data"), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(http.Dir(dir)))
++
++	tests := []struct {
++		path, want string
++		code       int
++	}{
++		{"/files/", `href="a%20%231.txt"`, 200},
++		{"/files/", `href="sub/"`, 200},
++		{"/files/", `href="index.html"`, 200},
++		{"/files/sub/", `href="b.txt"`, 200},
++		{"/files/sub", "", 301},
++		{"/files/sub/b.txt", "data", 200},
++		{"/files/a%20%231.txt", "data", 200},
++		{"/files/a%281%29.txt", "data", 200},
++		{"/files/index.html", "data", 200},
++		{"/files/.env", "", 404},
++		{"/files/..%2f..%2fetc/passwd", "", 404},
++		{"/files/missing", "", 404},
++	}
++	for _, tt := range tests {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest("GET", tt.path, nil))
++		body := w.Body.String()
++		if w.Code != tt.code || !strings.Contains(body, tt.want) || strings.Contains(body, ".env") {
++			t.Errorf("%s: got %d %q", tt.path, w.Code, body)
++		}
++	}
++}

@@ -18,16 +18,16 @@
 | **What keeps the sides apart** | one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it |
 | **Who measured** | this benchmark; you can run it yourself |
 | **Measured without an interest in the result** | yes: measured by this benchmark |
-| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#three-kinds-of-evidence) |
+| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
 | **Limits** | Seven sites built by seven different generators, one family each, so the result speaks for documentation sites and not for one of them. Python 3.13.7 library documentation (Sphinx): every fifth page, by name, between 1,500 and 30,000 characters of HTML, chosen first. The other six were added after that run, by a rule written before any of their results: the gh-pages branch of httpx (MkDocs Material, BSD-3-Clause), bytes (rustdoc, MIT), Guice (Javadoc of the newest release folder, Apache-2.0), Jest (Docusaurus, MIT), Jekyll (Jekyll, MIT) and the Rust API Guidelines (mdBook, MIT or Apache-2.0) at a fixed commit; of the pages that name their generator, are not a redirect or a 404 page and have 1,500 to 100,000 characters, seven evenly spaced by path. A Doxygen site (cereal) had no page that met the rule. These are documentation pages; a commercial page with scripts and adverts may behave differently. Checked: titles, the first plain words of each paragraph, external links and, for Python, the documented names; code examples and tables are not. A text is compared up to its first HTML entity, backtick or parenthesis, because the converter writes those in another way without losing them. The converter is run with its defaults and keeps the navigation of the page. |
 
 ## Scoreboard
 
 | Side | Quality | tokens | tokens, typical change | tokens_cl100k | tokens_cl100k, typical change | bytes | bytes, typical change |
 |---|---|---|---|---|---|---|---|
-| raw (the reference) | information still visible: 1,690 of 1,690 (100.0%) | 495,775 | the reference | 493,380 | the reference | 1,700,471 | the reference |
-| strip-tags | information still visible: 1,097 of 1,690 (64.9%) | 74,363 | -86.2% (-87.5% to -82.6%) | 74,515 | -86.0% (-87.3% to -82.4%) | 319,485 | -83.0% (-84.6% to -73.3%) |
-| html2markdown | information still visible: 1,671 of 1,690 (98.9%) | 140,176 | -74.6% (-80.9% to -68.1%) | 140,483 | -74.5% (-80.7% to -67.9%) | 530,503 | -72.8% (-78.1% to -64.9%) |
+| raw (the reference) | information still visible: 1,705 of 1,705 (100.0%) | 495,775 | the reference | 493,380 | the reference | 1,700,471 | the reference |
+| strip-tags | information still visible: 1,097 of 1,705 (64.3%) | 74,363 | -86.2% (-87.5% to -82.6%) | 74,515 | -86.0% (-87.3% to -82.4%) | 319,485 | -83.0% (-84.6% to -73.3%) |
+| html2markdown | information still visible: 1,685 of 1,705 (98.8%) | 140,176 | -74.6% (-80.9% to -68.1%) | 140,483 | -74.5% (-80.7% to -67.9%) | 530,503 | -72.8% (-78.1% to -64.9%) |
 
 Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, raw. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
@@ -35,9 +35,9 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 - **Quality** is how often the job was still done right, or how much of the original information is still there. A saving is good only when quality held.
 - **Held** means that a loss of quality of 10 points or more is excluded, or that nothing is missing where everything was counted. **Not proven** means that the runs are too few to exclude that loss, even when none of them failed.
-- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
+- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. When some examples stayed the same, the verdict speaks only about the others and says how many did not change. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
 - **Typical change** is the geometric mean of the changes, in which every item weighs the same and halving and doubling cancel out: -20% means that a typical item became one fifth smaller.
-- **95% interval** is the range in which the typical change stays in 95 of 100 new random draws of the same items: a wide range means an unsure answer.
+- **95% interval** is the range that the data leave open for the typical change. If the whole test were repeated many times with other examples of the same kind, about 95 of 100 such ranges should hold the true change. Where a few examples change far more than the others, it is fewer. A wide range means an unsure answer.
 - **Too few to tell** means fewer than 6 independent items: even if all of them got better, luck alone does that too often. Items that resemble each other, such as three searches in the same project, count as one.
 - **Solid** means that the answer about the saving stayed the same when any single item was removed, when the random draws changed, when a second test was used, when a second token counter was used and when all questions of the test were asked at once, and that the items with a quality check give the same answer as the others. A solid "not proven" only means that these data never give a clear answer.
 - **Fragile** means that at least one of these attempts changed the answer, so do not rely on it alone.
@@ -52,7 +52,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- information still visible: 1,671 of 1,690 (98.9%), against 1,690 of 1,690 (100.0%); difference -1.1 points, everything counted: worse
+- information still visible: 1,685 of 1,705 (98.8%), against 1,705 of 1,705 (100.0%); difference -1.2 points, everything counted: worse
 
 **Evidence for the thesis**
 
@@ -76,7 +76,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at -68.1%).
 
-**What this test could have seen on tokens:** a real change of -43.0% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -43.0% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ### html2markdown vs strip-tags
 
@@ -86,7 +86,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- information still visible: 1,671 of 1,690 (98.9%), against 1,097 of 1,690 (64.9%); difference +34.0 points, everything counted: worse
+- information still visible: 1,685 of 1,705 (98.8%), against 1,097 of 1,705 (64.3%); difference +34.5 points, everything counted: worse
 
 **Evidence for the thesis**
 
@@ -110,7 +110,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at +43.8%).
 
-**What this test could have seen on tokens:** a real change of -40.6% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -40.6% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ### strip-tags vs raw
 
@@ -120,7 +120,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- information still visible: 1,097 of 1,690 (64.9%), against 1,690 of 1,690 (100.0%); difference -35.1 points, everything counted: worse
+- information still visible: 1,097 of 1,705 (64.3%), against 1,705 of 1,705 (100.0%); difference -35.7 points, everything counted: worse
 
 **Evidence for the thesis**
 
@@ -144,15 +144,15 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at -82.6%).
 
-**What this test could have seen on tokens:** a real change of -27.8% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -27.8% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ## Quality in numbers
 
 | Comparison | What was checked | Right before | Right after | Difference | Better / worse / equal | Coin test | Verdict |
 |---|---|---|---|---|---|---|---|
-| html2markdown vs raw | information still visible | 1,690 of 1,690 (100.0%) | 1,671 of 1,690 (98.9%) | -1.1 points, everything counted | 0 / 19 / 1,671 | everything counted | **worse** |
-| html2markdown vs strip-tags | information still visible | 1,097 of 1,690 (64.9%) | 1,671 of 1,690 (98.9%) | +34.0 points, everything counted | 582 / 8 / 1,100 | everything counted | **worse** |
-| strip-tags vs raw | information still visible | 1,690 of 1,690 (100.0%) | 1,097 of 1,690 (64.9%) | -35.1 points, everything counted | 0 / 593 / 1,097 | everything counted | **worse** |
+| html2markdown vs raw | information still visible | 1,705 of 1,705 (100.0%) | 1,685 of 1,705 (98.8%) | -1.2 points, everything counted | 0 / 20 / 1,685 | everything counted | **worse** |
+| html2markdown vs strip-tags | information still visible | 1,097 of 1,705 (64.3%) | 1,685 of 1,705 (98.8%) | +34.5 points, everything counted | 596 / 8 / 1,101 | everything counted | **worse** |
+| strip-tags vs raw | information still visible | 1,705 of 1,705 (100.0%) | 1,097 of 1,705 (64.3%) | -35.7 points, everything counted | 0 / 608 / 1,097 | everything counted | **worse** |
 
 Before is the side named second in the comparison, after is the side named first. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck.
 
@@ -215,7 +215,7 @@ Before is the side named second in the comparison, after is the side named first
 | `guice_2` | [3,474](evidence/html-to-markdown/guice_2.raw.txt) | [517](evidence/html-to-markdown/guice_2.strip-tags.txt) | [1,008](evidence/html-to-markdown/guice_2.html2markdown.txt) | 2 of 2 | 1 of 2 | 2 of 2 |
 | `guice_3` | [2,220](evidence/html-to-markdown/guice_3.raw.txt) | [270](evidence/html-to-markdown/guice_3.strip-tags.txt) | [498](evidence/html-to-markdown/guice_3.html2markdown.txt) | 2 of 2 | 1 of 2 | 2 of 2 |
 | `guice_4` | [2,489](evidence/html-to-markdown/guice_4.raw.txt) | [280](evidence/html-to-markdown/guice_4.strip-tags.txt) | [512](evidence/html-to-markdown/guice_4.html2markdown.txt) | 10 of 10 | 3 of 10 | 4 of 10 |
-| `guice_5` | [1,962](evidence/html-to-markdown/guice_5.raw.txt) | [247](evidence/html-to-markdown/guice_5.strip-tags.txt) | [389](evidence/html-to-markdown/guice_5.html2markdown.txt) | 8 of 8 | 2 of 8 | 3 of 8 |
+| `guice_5` | [1,962](evidence/html-to-markdown/guice_5.raw.txt) | [247](evidence/html-to-markdown/guice_5.strip-tags.txt) | [389](evidence/html-to-markdown/guice_5.html2markdown.txt) | 9 of 9 | 2 of 9 | 3 of 9 |
 | `guice_6` | [2,186](evidence/html-to-markdown/guice_6.raw.txt) | [340](evidence/html-to-markdown/guice_6.strip-tags.txt) | [558](evidence/html-to-markdown/guice_6.html2markdown.txt) | 3 of 3 | 2 of 3 | 3 of 3 |
 | `guice_7` | [2,086](evidence/html-to-markdown/guice_7.raw.txt) | [236](evidence/html-to-markdown/guice_7.strip-tags.txt) | [441](evidence/html-to-markdown/guice_7.html2markdown.txt) | 2 of 2 | 1 of 2 | 2 of 2 |
 | `jest_1` | [13,442](evidence/html-to-markdown/jest_1.raw.txt) | [2,825](evidence/html-to-markdown/jest_1.strip-tags.txt) | [4,059](evidence/html-to-markdown/jest_1.html2markdown.txt) | 53 of 53 | 46 of 53 | 53 of 53 |
@@ -227,7 +227,7 @@ Before is the side named second in the comparison, after is the side named first
 | `jest_7` | [5,125](evidence/html-to-markdown/jest_7.raw.txt) | [568](evidence/html-to-markdown/jest_7.strip-tags.txt) | [1,698](evidence/html-to-markdown/jest_7.html2markdown.txt) | 22 of 22 | 8 of 22 | 22 of 22 |
 | `jekyll_1` | [5,040](evidence/html-to-markdown/jekyll_1.raw.txt) | [922](evidence/html-to-markdown/jekyll_1.strip-tags.txt) | [1,264](evidence/html-to-markdown/jekyll_1.html2markdown.txt) | 26 of 26 | 16 of 26 | 26 of 26 |
 | `jekyll_2` | [10,460](evidence/html-to-markdown/jekyll_2.raw.txt) | [2,708](evidence/html-to-markdown/jekyll_2.strip-tags.txt) | [3,128](evidence/html-to-markdown/jekyll_2.html2markdown.txt) | 130 of 130 | 119 of 130 | 130 of 130 |
-| `jekyll_3` | [5,809](evidence/html-to-markdown/jekyll_3.raw.txt) | [1,593](evidence/html-to-markdown/jekyll_3.strip-tags.txt) | [2,352](evidence/html-to-markdown/jekyll_3.html2markdown.txt) | 50 of 50 | 26 of 50 | 50 of 50 |
+| `jekyll_3` | [5,809](evidence/html-to-markdown/jekyll_3.raw.txt) | [1,593](evidence/html-to-markdown/jekyll_3.strip-tags.txt) | [2,352](evidence/html-to-markdown/jekyll_3.html2markdown.txt) | 64 of 64 | 26 of 64 | 64 of 64 |
 | `jekyll_4` | [3,734](evidence/html-to-markdown/jekyll_4.raw.txt) | [442](evidence/html-to-markdown/jekyll_4.strip-tags.txt) | [751](evidence/html-to-markdown/jekyll_4.html2markdown.txt) | 13 of 13 | 6 of 13 | 13 of 13 |
 | `jekyll_5` | [3,534](evidence/html-to-markdown/jekyll_5.raw.txt) | [358](evidence/html-to-markdown/jekyll_5.strip-tags.txt) | [630](evidence/html-to-markdown/jekyll_5.html2markdown.txt) | 10 of 10 | 4 of 10 | 10 of 10 |
 | `jekyll_6` | [5,301](evidence/html-to-markdown/jekyll_6.raw.txt) | [1,011](evidence/html-to-markdown/jekyll_6.strip-tags.txt) | [1,650](evidence/html-to-markdown/jekyll_6.html2markdown.txt) | 41 of 41 | 17 of 41 | 41 of 41 |

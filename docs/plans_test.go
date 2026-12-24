@@ -1,0 +1,144 @@
+package docs
+
+import (
+	"fmt"
+	"io/fs"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/BurntSushi/toml"
+
+	"github.com/versatile-sh/ai-tool-bench/internal/result"
+)
+
+var casesOfPlan = map[string][]string{
+	"sessions/README.md":                     {"sessions/case.toml"},
+	"sessions/graphify.md":                   {"sessions/graphify-case.toml"},
+	"sessions/reading/README.md":             {"sessions/reading/cases/*.toml"},
+	"sessions/rewrite/README.md":             {"sessions/rewrite-*-case.toml", "sessions/rewrite/cases/*/case.toml"},
+	"sessions/skills/blast-radius/README.md": {"sessions/skills/blast-radius/case.toml"},
+	"sessions/skills/unslop/README.md":       {"sessions/skills/unslop/case.toml"},
+}
+
+var listed = regexp.MustCompile(`(?s)<!-- table: (published) -->\n(.*?)\n?<!-- /table -->`)
+
+type asked struct{ ID, Text string }
+
+type rawRecording struct {
+	Tasks map[string]struct {
+		Requests []asked
+	}
+	Sessions []struct {
+		Arm       string
+		ToolCalls int `json:"tool_calls"`
+	}
+}
+
+func resultsOf(t *testing.T, page string, cases []string) string {
+	t.Helper()
+	var ids, lines []string
+	for _, pattern := range cases {
+		files, err := filepath.Glob(filepath.Join(root(t), pattern))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s: no case file: %v", pattern, err)
+		}
+		for _, file := range files {
+			var is struct{ ID string }
+			if _, err := toml.DecodeFile(file, &is); err != nil || is.ID == "" {
+				t.Fatalf("%s: %q, %v", file, is.ID, err)
+			}
+			ids = append(ids, is.ID)
+		}
+	}
+	var index result.Index
+	load(t, "results/index.json", &index)
+	for _, c := range index.Cases {
+		if slices.Contains(ids, c.ID) {
+			line := fmt.Sprintf("- [%s](%sresults/%s.md)", c.Title, strings.Repeat("../", strings.Count(page, "/")), c.ID)
+			if c.Harness.Provisional != "" {
+				line += ", " + c.Harness.Provisional
+			}
+			lines = append(lines, line)
+		}
+	}
+	if lines == nil {
+		return "Nothing."
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestTheResultsOfThePagesWithAPlanAreNamed(t *testing.T) {
+	for page, cases := range casesOfPlan {
+		filled(t, []string{page}, listed, "<!-- table: %s -->\n", "\n<!-- /table -->", map[string]func(*testing.T) string{
+			"published": func(t *testing.T) string { t.Helper(); return resultsOf(t, page, cases) },
+		})
+	}
+}
+
+func rawRecordings(t *testing.T) map[string]rawRecording {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(root(t), "cases/*/recording.json"))
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no published recording: %v", err)
+	}
+	all := map[string]rawRecording{}
+	for _, file := range files {
+		var is rawRecording
+		name := filepath.Base(filepath.Dir(file))
+		load(t, path.Join("cases", name, "recording.json"), &is)
+		all[name] = is
+	}
+	return all
+}
+
+func TestEveryRequestIsTheOneThatWasRecorded(t *testing.T) {
+	now := map[string][]asked{}
+	err := filepath.WalkDir(filepath.Join(root(t), "sessions"), func(file string, d fs.DirEntry, err error) error {
+		if err != nil || d.Name() != "requests.toml" {
+			return err
+		}
+		var is struct{ Request []asked }
+		_, err = toml.DecodeFile(file, &is)
+		job := filepath.Base(filepath.Dir(file))
+		for _, one := range is.Request {
+			now[job] = append(now[job], asked{one.ID, strings.TrimSpace(one.Text)})
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, is := range rawRecordings(t) {
+		for job, was := range is.Tasks {
+			if len(was.Requests) == 0 {
+				t.Errorf("%s: the recording does not hold the requests of %s", name, job)
+			}
+			for _, one := range was.Requests {
+				if !slices.Contains(now[job], asked{one.ID, strings.TrimSpace(one.Text)}) {
+					t.Errorf("%s: request %s of %s was recorded with another text", name, one.ID, job)
+				}
+			}
+		}
+	}
+}
+
+func TestNobodyAnsweredWithoutALookIntoTheFolder(t *testing.T) {
+	const page = "sessions/reading/README.md"
+	all := rawRecordings(t)
+	for _, name := range []string{"work-ast-grep-repo", "work-yek-repo"} {
+		called, sessions := 0, 0
+		for _, one := range all[name].Sessions {
+			if one.Arm == "agent-alone" {
+				sessions++
+				called += min(1, one.ToolCalls)
+			}
+		}
+		if said := fmt.Sprintf("all %d sessions of the side `agent-alone` called a tool", sessions); called != sessions || !strings.Contains(text(t, page), said) {
+			t.Errorf("%s: %d of %d sessions of agent-alone called a tool, and %s says something else", name, called, sessions, page)
+		}
+	}
+}

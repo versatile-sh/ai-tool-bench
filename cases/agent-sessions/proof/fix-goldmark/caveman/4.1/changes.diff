@@ -1,0 +1,71 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..fd2568d 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -245,3 +245,24 @@ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	}
+ 
+ }
++
++func TestDangerousURLs(t *testing.T) {
++	markdown := New()
++	for _, c := range []struct{ source, expected string }{
++		{`[a](jav&#97;script:alert(1))`, `<p><a href="">a</a></p>`},
++		{`[a](javascript&colon;alert(1))`, `<p><a href="">a</a></p>`},
++		{`[a](javascript\:alert(1))`, `<p><a href="">a</a></p>`},
++		{`![a](jav&#x61;script:alert(1))`, `<p><img src="" alt="a"></p>`},
++		{`<javascript:alert(1)>`, `<p><a href="">javascript:alert(1)</a></p>`},
++		{`[a](https://example.com/?q=1&amp;r=2)`, `<p><a href="https://example.com/?q=1&amp;r=2">a</a></p>`},
++		{`<https://example.com/>`, `<p><a href="https://example.com/">https://example.com/</a></p>`},
++	} {
++		var b bytes.Buffer
++		if err := markdown.Convert([]byte(c.source), &b); err != nil {
++			t.Fatal(err)
++		}
++		if actual := strings.TrimSpace(b.String()); actual != c.expected {
++			t.Errorf("%s: got %s, want %s", c.source, actual, c.expected)
++		}
++	}
++}
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..c0aa15a 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -511,7 +511,10 @@ func (r *Renderer) renderAutoLink(
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	dest := util.URLEscape(url, false)
++	if r.Unsafe || !IsDangerousURL(dest) {
++		_, _ = w.Write(util.EscapeHTML(dest))
++	}
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,8 +584,10 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		// Check the resolved URL: references such as &#97; are decoded by URLEscape.
++		dest := util.URLEscape(n.Destination, true)
++		if r.Unsafe || !IsDangerousURL(dest) {
++			_, _ = w.Write(util.EscapeHTML(dest))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +614,10 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	// Check the resolved URL: references such as &#97; are decoded by URLEscape.
++	dest := util.URLEscape(n.Destination, true)
++	if r.Unsafe || !IsDangerousURL(dest) {
++		_, _ = w.Write(util.EscapeHTML(dest))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)

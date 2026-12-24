@@ -1,0 +1,39 @@
+diff --git a/engine/src/main/java/com/arcadedb/engine/PaginatedComponent.java b/engine/src/main/java/com/arcadedb/engine/PaginatedComponent.java
+index be00369d4b..1038fbcdb8 100644
+--- a/engine/src/main/java/com/arcadedb/engine/PaginatedComponent.java
++++ b/engine/src/main/java/com/arcadedb/engine/PaginatedComponent.java
+@@ -24,0 +25 @@ import com.arcadedb.log.LogManager;
++import com.arcadedb.utility.FailPoints;
+@@ -30,0 +32 @@ import java.nio.file.FileAlreadyExistsException;
++import java.nio.file.Path;
+@@ -202,0 +205 @@ public abstract class PaginatedComponent extends Component {
++  /** Renames the component and moves its file. A failure leaves both under the former name. */
+@@ -204 +207,7 @@ public abstract class PaginatedComponent extends Component {
+-    moveComponentFile(database, file, componentName, newComponentName);
++    try {
++      moveComponentFile(database, file, componentName, newComponentName);
++    } catch (final IOException | RuntimeException e) {
++      // The former name, unless the file could not go back to it: the component follows its file either way (issue #15871)
++      componentName = file.getComponentName();
++      throw e;
++    }
+@@ -210,0 +220,2 @@ public abstract class PaginatedComponent extends Component {
++   * <p>
++   * A failure after the move takes the file back (issue #15871). When it cannot go back, the file manager knows it by the name it has.
+@@ -220,0 +232,4 @@ public abstract class PaginatedComponent extends Component {
++    // LISTED BEFORE IT MOVES (ISSUE #15775): THE SCHEMA ON DISK NAMES THE FILE BY ITS OLD NAME UNTIL THE RENAME IS SAVED, AND THE OPEN
++    // THAT FOLLOWS A CRASH IN BETWEEN MOVES IT BACK
++    final Path formerPath = Path.of(file.getFilePath());
++    database.getSchema().getEmbedded().journalFileRename(formerPath, formerPath.resolveSibling(file.fileNameOfComponent(newComponentName)));
+@@ -223,0 +239,11 @@ public abstract class PaginatedComponent extends Component {
++    try {
++      FailPoints.hit(FailPoints.TYPE_RENAME_AFTER_FILE_MOVED);
++    } catch (final RuntimeException e) {
++      try {
++        file.renameComponent(componentName);
++      } catch (final IOException | RuntimeException moveBack) {
++        e.addSuppressed(moveBack);
++        database.getFileManager().renameFile(componentName, file.getComponentName());
++      }
++      throw e;
++    }

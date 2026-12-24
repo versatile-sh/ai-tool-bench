@@ -1,0 +1,270 @@
+diff --git a/README.md b/README.md
+index b34f61d..63670be 100644
+--- a/README.md
++++ b/README.md
+@@ -1,28 +1,24 @@
+ # tide
+ 
+-Welcome to `tide`, a comprehensive Go package that unlocks the potential of tide tables! Whether you are building a tool for sailors or simply exploring the intricate rhythm of the sea, `tide` offers a robust foundation — so you can focus on what truly matters.
++`tide` is a Go package that reads the tide table of a harbour. It answers three questions:
+ 
+-## Why tide?
++- When is the next high or low water?
++- How high is the water at a given time?
++- During which parts of a day is there enough water for your boat?
+ 
+-The package answers three crucial questions about a harbour:
++It uses only the standard library and needs Go 1.22 or newer.
+ 
+-- **When?** The next high or low water.
+-- **How high?** The height of the water at any time within the table.
+-- **How long?** The spans of a day in which the water is high enough for your boat.
++## Not for navigation
+ 
+-It is lightweight, too: `tide` relies on nothing but the standard library, ensuring seamless integration into any project. It needs Go 1.22 or newer.
++**Do not use this package for navigation.** It only knows what is in the table. Wind and air pressure can shift the water by more than half a metre, so check an official forecast.
+ 
+-## A Pressing Word of Caution
+-
+-**Do not use this package for navigation.** It only knows what is in the table. Wind and air pressure can shift the water by more than half a metre, underscoring the enduring importance of an official forecast.
+-
+-## Getting Started
++## Getting started
+ 
+ ```sh
+ go get example.org/tide
+ ```
+ 
+-The package expects a text file. The first line showcases the name of the harbour; the others hold one event each:
++The package expects a text file. The first line is the name of the harbour. Each of the other lines holds one event:
+ 
+ ```text
+ Saltby
+@@ -31,7 +27,7 @@ Saltby
+ 2026-03-05 16:36 H 3.70
+ ```
+ 
+-Notably, the times have to be in UTC, and the heights are in metres above chart datum. Next, delve into the code:
++The times must be in UTC, and the heights are in metres above chart datum. Then read the file and query the table:
+ 
+ ```go
+ table, err := tide.Parse(file)
+@@ -40,16 +36,19 @@ height, err := table.Height(time.Now())
+ spans, err := table.Above(2.1, from, from.Add(24*time.Hour))
+ ```
+ 
+-A `Table` never changes, enabling several goroutines to use it at the same time.
++A `Table` does not change after `Parse`, so several goroutines can use it at the same time.
++
++## Errors
+ 
+-## Handling Errors
++The package defines two errors, and you can test for both with `errors.Is`:
+ 
+-Two errors play a pivotal role in the package. `tide.ErrFormat` means that a line of the file is wrong, and its message meticulously names the number of that line. `tide.ErrRange` means that you asked for a time outside the table. Both can seamlessly be tested with `errors.Is`.
++- `tide.ErrFormat` means that `Parse` rejected the file. For a bad line, the message contains the line number.
++- `tide.ErrRange` means that the answer is outside the table.
+ 
+ ## Accuracy
+ 
+-Between two events, `Height` follows a cosine curve. In March 2025, we compared it with the gauge in Saltby for 30 days, yielding impressive results: the average difference was 0.08 metres, and the largest one was 0.23 metres. Harbours with a double high water, however, pose a formidable challenge: there, the curve is wrong.
++Between two events, `Height` follows a cosine curve. In March 2025, we compared it with the gauge in Saltby for 30 days. The average difference was 0.08 metres, and the largest was 0.23 metres. The curve is wrong for harbours with a double high water.
+ 
+-## Join the Journey
++## Contributing
+ 
+-Contributions are not just welcome, they are celebrated! Please open an issue before you send a large change. We typically answer within a week. The code is available under the MIT licence, fostering collaboration without barriers.
++Please open an issue before you send a large change. We usually answer within a week. The code is available under the MIT licence.
+diff --git a/height.go b/height.go
+index 006239b..9640344 100644
+--- a/height.go
++++ b/height.go
+@@ -6,22 +6,21 @@ import (
+ 	"time"
+ )
+ 
+-// step is the pivotal parameter of Above. A smaller one would yield more exact spans, but it would also
+-// necessitate more work: with one minute, a whole day involves around 1,440 calls of Height.
++// step is the sampling interval of Above. A smaller step gives more exact spans but needs more calls of
++// Height. With one minute, a whole day takes about 1,440 calls.
+ const step = time.Minute
+ 
+-// Height reveals how high the water is at the given time, in metres. Between two events it follows half a
+-// cosine wave, a robust approach that captures the intricate rhythm of the sea: slow at the start, swift in
+-// the middle, and slow at the end. At the time of an event it returns exactly the height in the table.
++// Height returns the height of the water at the given time, in metres. Between two events it follows half a
++// cosine wave, so the water moves slowly near each event and fastest halfway between them. At the time of an
++// event, Height returns the height in the table.
+ //
+-// Compared with the gauge in Saltby, the results exhibited a commendable accuracy: within 30 days, the
+-// largest difference was 0.23 metres. It is important to note, however, that the curve is wrong for harbours
+-// with a double high water, where the tide exhibits a more nuanced behaviour.
++// In 30 days of comparison with the gauge in Saltby, the largest difference was 0.23 metres. The curve is
++// wrong for harbours with a double high water.
+ //
+-// Height returns ErrRange before the first and after the last event.
++// Height returns ErrRange before the first event and after the last one.
+ func (t *Table) Height(at time.Time) (float64, error) {
+ 	i := sort.Search(len(t.events), func(i int) bool { return t.events[i].At.After(at) })
+-	// This pivotal check also covers the last event, which has no successor to form a curve with.
++	// This check comes first because the last event has no following event to form a curve with.
+ 	if i > 0 && at.Equal(t.events[i-1].At) {
+ 		return t.events[i-1].Metres, nil
+ 	}
+@@ -31,25 +30,24 @@ func (t *Table) Height(at time.Time) (float64, error) {
+ 	return between(t.events[i-1], t.events[i], at), nil
+ }
+ 
+-// between harnesses the power of the cosine: part runs from 0 at the first event to 1 at the second one.
++// between computes the cosine curve. part runs from 0 at event a to 1 at event b.
+ func between(a, b Event, at time.Time) float64 {
+ 	part := float64(at.Sub(a.At)) / float64(b.At.Sub(a.At))
+ 	return (a.Metres+b.Metres)/2 + (a.Metres-b.Metres)/2*math.Cos(math.Pi*part)
+ }
+ 
+-// Span is a stretch of time, encompassing both From and To.
++// Span is a period of time that includes both From and To.
+ type Span struct {
+ 	From, To time.Time
+ }
+ 
+-// Above pinpoints the spans between from and to in which the water is at least the given number of metres
+-// high, unlocking the answer to the age-old question of every skipper: when can I leave?
++// Above returns the spans between from and to in which the water is at least the given number of metres high.
++// A skipper can use it to see when there is enough water to leave.
+ //
+-// Above looks at the water once a minute, beginning at from. Consequently, a span can begin up to one minute
+-// too late and end up to one minute too early, but never the other way round — a deliberate choice that puts
+-// safety first.
++// Above checks the height once a minute, starting at from. A span can therefore begin up to one minute late
++// and end up to one minute early. It does not begin early or end late, which is the safer error for a boat.
+ //
+-// If the water never gets that high, the list is empty, not nil. Above returns ErrRange if from or to lies
++// If the water never gets that high, the list is empty, not nil. Above returns ErrRange if from or to is
+ // outside the table.
+ func (t *Table) Above(metres float64, from, to time.Time) ([]Span, error) {
+ 	for _, end := range []time.Time{from, to} {
+@@ -66,7 +64,7 @@ func (t *Table) Above(metres float64, from, to time.Time) ([]Span, error) {
+ 		if height < metres {
+ 			continue
+ 		}
+-		// Notably, a span only grows when the minute before was high enough as well.
++		// Extend the last span only if the previous sample was also high enough.
+ 		if n := len(spans); n > 0 && spans[n-1].To.Equal(at.Add(-step)) {
+ 			spans[n-1].To = at
+ 		} else {
+diff --git a/tide.go b/tide.go
+index 9b4c48e..ade1ded 100644
+--- a/tide.go
++++ b/tide.go
+@@ -1,10 +1,10 @@
+-// Package tide offers a comprehensive and seamless way to work with the tide table of a harbour. It reads
+-// the table, finds the next high or low water, and reveals how high the water is in between.
++// Package tide reads the tide table of a harbour, finds the next high or low water, and computes the height
++// of the water between them.
+ //
+-// All times are in UTC, and all heights are in metres above chart datum, ensuring clarity across borders.
++// All times are in UTC, and all heights are in metres above chart datum.
+ //
+-// It is crucial to note that this package must not be used for navigation. It knows nothing about wind and
+-// air pressure, which can shift the water by more than half a metre.
++// Do not use this package for navigation. It ignores wind and air pressure, which can shift the water by more
++// than half a metre.
+ package tide
+ 
+ import (
+@@ -18,53 +18,52 @@ import (
+ 	"time"
+ )
+ 
+-// Kind encapsulates the fundamental distinction between high and low water.
++// Kind says whether an event is high or low water.
+ type Kind int
+ 
+-// These constants stand at the heart of every tide table.
++// The two kinds of event.
+ const (
+-	// Low is low water, serving as the counterpart of High. In a file it is an L.
++	// Low is low water. In a file it is an L.
+ 	Low Kind = iota
+-	// High is high water, the pivotal moment of every tide. In a file it is an H.
++	// High is high water. In a file it is an H.
+ 	High
+ )
+ 
+-// Event is one entry of a table, seamlessly combining a time, a height in metres and a kind. The height is
+-// negative when the water falls below chart datum.
++// Event is one entry of a table: a time, a height in metres and a kind. The height is negative when the water
++// is below chart datum.
+ type Event struct {
+ 	At     time.Time
+ 	Metres float64
+ 	Kind   Kind
+ }
+ 
+-// Table holds the events of one harbour. It never changes after Parse, enabling several goroutines to use it
+-// at the same time without a lock.
++// Table holds the events of one harbour. It does not change after Parse, so several goroutines can use it at
++// the same time without a lock.
+ type Table struct {
+ 	harbour string
+ 	events  []Event
+ }
+ 
+ var (
+-	// ErrFormat signals that a line could not be read. The message contains the number of the line, offering
+-	// invaluable insights when a file is broken.
++	// ErrFormat means that Parse rejected the table. For a bad line, the message contains the line number.
+ 	ErrFormat = errors.New("tide: bad line")
+-	// ErrRange signals that the answer lies outside the table. Notably, this package never guesses what
+-	// happens before the first or after the last event.
++	// ErrRange means that the answer is outside the table. The package does not estimate anything before the
++	// first event or after the last one.
+ 	ErrRange = errors.New("tide: outside the table")
+ )
+ 
+ const layout = "2006-01-02 15:04"
+ 
+-// Parse meticulously reads a table. The first line is the name of the harbour. Each of the other lines
+-// describes one event with a date, a time, H or L, and a height:
++// Parse reads a table. The first line is the name of the harbour. Each of the other lines describes one event
++// with a date, a time, H or L, and a height:
+ //
+ //	2026-03-05 04:12 H 3.84
+ //
+-// Empty lines and lines that begin with # are gracefully skipped.
++// Parse skips empty lines and lines that begin with #.
+ //
+-// It is imperative that the events are in the order of their time and that high and low water alternate;
+-// otherwise, Parse returns ErrFormat. A table needs at least two events. Parse employs a bufio.Scanner, so a
+-// line of more than 64 KB leads to bufio.ErrTooLong.
++// The events must be in time order, and high and low water must alternate. A table needs at least two events.
++// Otherwise, Parse returns ErrFormat. Parse uses a bufio.Scanner, so a line of more than 64 KB returns
++// bufio.ErrTooLong.
+ func Parse(r io.Reader) (*Table, error) {
+ 	t := &Table{}
+ 	lines := bufio.NewScanner(r)
+@@ -77,7 +76,7 @@ func Parse(r io.Reader) (*Table, error) {
+ 		default:
+ 			e, err := event(line)
+ 			if err == nil && len(t.events) > 0 {
+-				// This crucial check upholds the order on which the binary search in Next and Height relies.
++				// The binary searches in Next and Height need the events in this order.
+ 				err = follows(t.events[len(t.events)-1], e)
+ 			}
+ 			if err != nil {
+@@ -130,10 +129,11 @@ func follows(last, next Event) error {
+ // Harbour returns the name in the first line of the file.
+ func (t *Table) Harbour() string { return t.harbour }
+ 
+-// Next unveils the first event of a kind after the given time. An event at exactly that time does not count.
++// Next returns the first event of the given kind after the given time. An event at exactly that time does not
++// count.
+ //
+-// Thanks to a binary search, the lookup remains swift even for the table of a whole year, which comprises
+-// around 1,410 events. Next returns ErrRange when no event of this kind follows.
++// Next uses a binary search to find the starting point. A table for a whole year has about 1,410 events. Next
++// returns ErrRange when no event of this kind follows.
+ func (t *Table) Next(kind Kind, after time.Time) (Event, error) {
+ 	i := sort.Search(len(t.events), func(i int) bool { return t.events[i].At.After(after) })
+ 	for ; i < len(t.events); i++ {

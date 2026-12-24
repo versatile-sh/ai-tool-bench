@@ -19,6 +19,10 @@ lefthook install
 
 `go run ./cmd/aibench selftest` breaks the engine on purpose and checks that the tests notice. Run it when you change the engine.
 
+GitHub runs the same tests in parts that take about the same time, for example `go run ./cmd/aibench test --part 3/12`. The times are in [internal/suite/times.tsv](internal/suite/times.tsv). A new test needs no line there: it counts as a slow one. When a part becomes too long, a test says so. Then name more parts in [verify.yml](.github/workflows/verify.yml), or take over the times of a run on GitHub: save its log with `gh run view <number> --log > run.log`, and run `go run ./cmd/aibench test run.log`.
+
+Each part starts on a computer that has never seen this repository. So a test gets what it needs by itself: `sandbox.Box` gets the container image, and `inputs.Fetch` gets the downloads. A test that cannot run is skipped with its reason. The subtests of a slow test can have lines of their own in the list of times, and then they run on several computers. So no test may add up what its subtests found. Each subtest judges alone.
+
 To write a case, see [Add a case](docs/ADD-A-CASE.md).
 
 ## Pull requests

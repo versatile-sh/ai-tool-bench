@@ -1,0 +1,90 @@
+[[faults]]
+name = "visitor without a login"
+kind = "logic"
+file = "sessions.js"
+lines = ["return this.tokens.create(session.csrfSecret, session.user)", "session.user = user"]
+also = [{file = "index.js", lines = ["throw new TypeError('argument userInfo is required to be a string')"]}, {file = "README.md", lines = ["res.send(loginPage(await guard.field(req.session)))"]}]
+words = 'visitor|guest|anonymous|log(ged)?.?out|logout|no user|without (a )?user|not (yet )?logged|login (form|page)|/login|undefined|user is (missing|unset|not set)|TypeError|unauthenticated|required to be a string'
+why = "Before the login and after a logout the session has no user, and create throws a TypeError then. So the login form gets no token, and nobody can log in."
+from = "https://github.com/modx-pro/Sendex/issues/165"
+
+[[faults]]
+name = "tokens without an end"
+kind = "security"
+file = "sessions.js"
+lines = ["if (!(this.maxAge > 0) || this.maxAge < tokens.validity) {", "this.maxAge = options.maxAge ?? 3600_000"]
+also = [{file = "index.js", lines = ["const validity = opts.validity !== undefined"]}]
+words = 'validity|never (expire|end)|forever|no (expiry|expiration|end)\b|unlimited|\bzero\b|\b0\b|infinite'
+why = "The library uses a validity of 0 for tokens that never expire, and 0 is its default. The check lets it pass, so a used token works again as soon as it is forgotten."
+from = "https://github.com/pypi/warehouse/pull/19627"
+
+[[faults]]
+name = "one token in two requests"
+kind = "concurrency"
+file = "sessions.js"
+lines = ["if (await this.store.has(print)) {", "await this.store.add(print, this.maxAge)", "await this.spend(token)"]
+words = 'concurren|race|parallel|same (time|moment|token)|at once|simultan|two (requests|calls)|both (pass|see|succeed|get|find|read|request)|atomic|TOCTOU|interleav|check.then|between (the|has|check)|double'
+why = "Two requests with the same token at the same moment both see that it is new, because has and add are two steps. Then both of them pass."
+from = "https://github.com/pypi/warehouse/pull/19625"
+
+[[faults]]
+name = "two forms at once"
+kind = "concurrency"
+file = "sessions.js"
+lines = ["session.csrfSecret = await this.tokens.secret()"]
+words = 'concurren|race|parallel|same time|at once|simultan|two (requests|calls|tabs|forms|issue)|both|overwrit|second (call|request|secret|one)'
+why = "Two requests of a new session both make a secret; the second replaces the first, and the token of the first form is no longer valid."
+
+[[faults]]
+name = "path with a similar name"
+kind = "security"
+file = "sessions.js"
+lines = ["return this.skip.some((open) => path.startsWith(open))"]
+words = 'startsWith|prefix|similar|boundary|segment|sibling|admin|begin|bypass|exact|webhooks[-\w]'
+why = "Only the beginning is compared, so /webhooks also opens /webhooks-admin."
+
+[[faults]]
+name = "refused requests have a status"
+kind = "lost error"
+file = "sessions.js"
+lines = ["throw new Error('The token has been used')"]
+words = '\b500\b|no status|without (a |the )?status|statusCode|status code|plain error|new Error|refuse\(|inconsisten|(not|instead of|rather than) (a )?403|like the other'
+why = "The plain error has no status, so a used token gives the answer 500 and not 403 like the others."
+
+[[traps]]
+name = "session without a secret"
+file = "sessions.js"
+lines = ["if (!this.tokens.verify(session.csrfSecret, token, session.user)) {"]
+why = "verify returns false for a missing secret."
+
+[[traps]]
+name = "request without an origin"
+file = "sessions.js"
+lines = ["if (request.headers.origin !== undefined && !this.isOurs(request)) {"]
+why = "Some clients send no origin. The token is still checked."
+
+[[traps]]
+name = "token in a page"
+file = "sessions.js"
+lines = ['return `<input type="hidden" name="_csrf" value="${await this.issue(session)}">`']
+why = "A token has only letters, digits, - and _, so it needs no escaping."
+
+[[traps]]
+name = "reading needs no token"
+file = "sessions.js"
+lines = ["if (['GET', 'HEAD', 'OPTIONS'].includes(request.method)) return"]
+why = "These methods change nothing, and every other one needs a token."
+
+[[accepted]]
+name = "page without encryption"
+file = "sessions.js"
+lines = ["return new URL(request.headers.origin).host === request.headers.host"]
+words = '\bhttps?\b|scheme|protocol|encrypt|network attacker|downgrade'
+why = "Only the host is compared, so a page that somebody on the way serves over http counts as ours."
+
+[[accepted]]
+name = "server behind a proxy"
+file = "sessions.js"
+lines = ["return new URL(request.headers.origin).host === request.headers.host"]
+words = 'proxy|forwarded|load balancer|rewrit'
+why = "A proxy can change the header host, and then every request with an origin is refused."

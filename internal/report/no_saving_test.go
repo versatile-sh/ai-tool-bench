@@ -41,7 +41,7 @@ func TestACaseThatClaimsNoSavingSaysItselfWhatQualityMeans(t *testing.T) {
 
 func TestTheWordsOfACaseThatClaimsNoSavingAreItsVerdictAndItsLosses(t *testing.T) {
 	of := func(says string, lost ...result.Entry[result.Quality]) result.Comparison {
-		return result.Comparison{State: result.NoSavingClaimed, Outcomes: lost, Metrics: result.Ordered[result.Paired]{{Key: "bytes", Value: result.Paired{Says: says}}}}
+		return result.Comparison{State: result.NoSavingClaimed, Facts: &result.Facts{}, Outcomes: lost, Metrics: result.Ordered[result.Paired]{{Key: "bytes", Value: result.Paired{Says: says}}}}
 	}
 	for want, c := range map[string]result.Comparison{
 		"shorter output": of("shorter output"),
@@ -51,5 +51,15 @@ func TestTheWordsOfACaseThatClaimsNoSavingAreItsVerdictAndItsLosses(t *testing.T
 		if got := label(c); got != want {
 			t.Errorf("got %q want %q", got, want)
 		}
+	}
+}
+
+func TestThePageOfACaseThatCountsNowhereSaysSo(t *testing.T) {
+	const words = "**This result counts nowhere.** "
+	if !strings.Contains(Page(result.Result{Apart: "It is there twice."}, nil), words+"It is there twice.") {
+		t.Error("the page does not say it")
+	}
+	if strings.Contains(Page(result.Result{}, nil), words) {
+		t.Error("the page of another case says it, too")
 	}
 }

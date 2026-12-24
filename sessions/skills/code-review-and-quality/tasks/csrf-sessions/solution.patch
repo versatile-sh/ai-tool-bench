@@ -1,0 +1,97 @@
+diff --git a/sessions.js b/sessions.js
+index 0ef0fd7..6857a67 100644
+--- a/sessions.js
++++ b/sessions.js
+@@ -6,8 +6,7 @@ const crypto = require('node:crypto')
+  * Where the used tokens are remembered.
+  *
+  * @typedef {object} Store
+- * @property {(key: string) => Promise<boolean>} has
+- * @property {(key: string, maxAge: number) => Promise<void>} add Remembers a key for so many milliseconds.
++ * @property {(key: string, maxAge: number) => Promise<boolean>} add Remembers a key for so many milliseconds. The answer is false when it is there already.
+  */
+ 
+ /**
+@@ -33,14 +32,20 @@ class SessionTokens {
+     if (!(this.maxAge > 0) || this.maxAge < tokens.validity) {
+       throw new TypeError('option maxAge must be positive and at least the validity of the tokens')
+     }
++    // A validity of 0 means that a token never ends, but a used one is forgotten after maxAge.
++    if (tokens.validity === 0) {
++      throw new TypeError('the tokens need a validity, because used tokens are forgotten after a while')
++    }
+   }
+ 
+   /** Gives the session a secret when it has none, and returns a new token for a form. */
+   async issue (session) {
+     if (!session.csrfSecret) {
+-      session.csrfSecret = await this.tokens.secret()
++      const secret = await this.tokens.secret()
++      // Another request of the same session can have been faster.
++      session.csrfSecret ??= secret
+     }
+-    return this.tokens.create(session.csrfSecret, session.user)
++    return this.tokens.create(session.csrfSecret, userOf(session))
+   }
+ 
+   /** A hidden field with a new token, ready for the HTML of a form. */
+@@ -58,14 +63,15 @@ class SessionTokens {
+     }
+ 
+     const token = request.headers['x-csrf-token'] ?? request.body?._csrf
+-    if (!this.tokens.verify(session.csrfSecret, token, session.user)) {
++    if (!this.tokens.verify(session.csrfSecret, token, userOf(session))) {
+       throw refuse('The token is not valid')
+     }
+     await this.spend(token)
+   }
+ 
++  /** A part of a path counts only as a whole, so /webhooks does not open /webhooks-admin. */
+   isSkipped (path) {
+-    return this.skip.some((open) => path.startsWith(open))
++    return this.skip.some((open) => path === open || path.startsWith(open + '/'))
+   }
+ 
+   isOurs (request) {
+@@ -81,10 +87,10 @@ class SessionTokens {
+   async spend (token) {
+     // The fingerprint is short, and a copy of the store does not show the tokens.
+     const print = crypto.createHash('sha256').update(token).digest('base64url')
+-    if (await this.store.has(print)) {
+-      throw new Error('The token has been used')
++    // One step and not two, because the same token can come in two requests at the same moment.
++    if (!await this.store.add(print, this.maxAge)) {
++      throw refuse('The token has been used')
+     }
+-    await this.store.add(print, this.maxAge)
+   }
+ 
+   /** After a login or a logout the old tokens must not work any more. */
+@@ -102,20 +108,23 @@ class MemoryStore {
+     this.keys = new Map()
+   }
+ 
+-  async has (key) {
+-    return this.keys.get(key) > this.now()
+-  }
+-
+   async add (key, maxAge) {
+     const now = this.now()
+     for (const [old, until] of this.keys) {
+       if (until > now) break
+       this.keys.delete(old)
+     }
++    if (this.keys.has(key)) return false
+     this.keys.set(key, now + maxAge)
++    return true
+   }
+ }
+ 
++/** The tokens want a text that is not empty, but a visitor has no user before the login. */
++function userOf (session) {
++  return session.user === undefined ? 'visitor' : `user ${session.user}`
++}
++
+ function refuse (message) {
+   return Object.assign(new Error(message), { statusCode: 403 })
+ }

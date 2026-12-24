@@ -1,0 +1,67 @@
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..c2a39b7 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,23 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const word = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Strings are indexed in UTF-16 units, don't cut a surrogate pair
++            // in two.  Take it whole if the line would otherwise stay empty.
++            if (word.codePointAt(end - 1) > 0xffff) {
++                end -= 1
++                if (end === 0) {
++                    if (cur_line.length > 0) return
++                    end = 2
++                }
++            }
++
++            cur_line.push(word.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = word.slice(end)
++            // a character taken whole can be all that was left of the word
++            if (end === word.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..963cfbd 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -6,6 +6,7 @@
+ const assert = require('assert')
+ const { describe, it } = require('node:test')
+ const argparse = require('../')
++const textwrap = require('../lib/textwrap')
+ 
+ 
+ // Number conversion: CPython calls the int() / float() builtins, the port
+@@ -81,3 +82,24 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Strings: JS indexes them in UTF-16 units, Python in code points, so a naive
++// slice can cut a character in two.
++
++describe('help wrapping', () => {
++    it('does not split surrogate pairs in long words', () => {
++        const emoji = '😀'.repeat(40)
++
++        for (let width = 1; width <= 12; width++) {
++            const lines = textwrap.wrap(`ab ${emoji}`, { width })
++
++            assert(lines.every(line => line.isWellFormed()))
++            assert.strictEqual(lines.join('').replace(/ /g, ''), `ab${emoji}`)
++        }
++    })
++
++    it('adds no empty lines when a character is wider than the line', () => {
++        assert.deepStrictEqual(textwrap.wrap('😀 a 😀', { width: 1 }), ['😀', 'a', '😀'])
++    })
++})

@@ -8,7 +8,7 @@ import (
 )
 
 func TestOneRightResultTakesAllKindsOfTokensOfAWholeJob(t *testing.T) {
-	bench := &Bench{Case: manifest.Case{Harness: result.Harness{Board: wholeJobs}}}
+	bench := &Bench{Case: manifest.Case{Harness: result.Harness{Board: result.WholeJobs}}}
 	item := result.Item{ID: "a"}
 	for i, name := range tokenKind {
 		bench.Metrics = append(bench.Metrics, result.Metric{Name: name})

@@ -12,6 +12,8 @@ const partMissing = "a part is missing: "
 var (
 	prices = [][]string{{"cost"}, {"cost in dollars"}}
 	times  = [][]string{{"latency in ms"}, {"total time in ms"}}
+
+	withTheModel = [][]string{{"time waiting for the model in ms"}}
 )
 
 func (a *auditor) weighted(shown node, one *shownVerdict) {
@@ -41,7 +43,7 @@ func (a *auditor) weighted(shown node, one *shownVerdict) {
 	for field, logs := range map[string][]float64{
 		"attempts_pct": all.Attempts, "price_pct": all.Price, "time_pct": all.Time, "change_pct": all.Together,
 	} {
-		a.report.number(shown.at(field), stats.Round(stats.Typical(logs), 1))
+		a.report.rounded(shown.at(field), stats.Typical(logs), 1)
 	}
 	a.interval(shown, all.Together)
 }
@@ -50,7 +52,7 @@ func (a *auditor) wholeJobs(one *shownVerdict) ([]stats.WholeJob, string) {
 	if slices.ContainsFunc(one.checks, func(check check) bool { return check.word == worse }) {
 		return nil, "loses quality"
 	}
-	check, price, time := a.firstCheck(), a.firstMeasured(prices), a.firstMeasured(times)
+	check, price, time := a.firstCheck(), a.firstMeasured(prices), a.firstMeasured(withTheModel)
 	switch {
 	case check == "":
 		return nil, partMissing + "quality"

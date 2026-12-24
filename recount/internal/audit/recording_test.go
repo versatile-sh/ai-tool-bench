@@ -1,0 +1,242 @@
+package audit
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+const oneRecording = `{"model": "claude-sonnet-5-6", "tasks": {"fix": {"requests": [{"id": "other", "text": "How?"}, {"id": "one", "text": " Why?\n"}]}}, "sessions": [
+ {"task": "left out", "arm": "tool", "run": 1, "same_time": false},
+ {"task": "fix", "arm": "tool", "run": 2, "same_time": true, "wall_ms": 5000, "model_ms": 1900, "first_text_ms": 4000, "tool_ms": 4200, "borrowed_cache_tokens": 1000, "tool_chars": 200, "shell_chars": 150, "rewritten_chars": 50,
+  "processor_wait": {"any_us": 4000000, "others_us": 100000}, "busy_before_pct": 24.9,
+  "finished": true, "passed": true, "correct": true, "checks": [{"name": "code unchanged", "passed": true}], "request": {"id": "one"}, "reply": "Because.",
+  "tokens": {"input": 4, "cache_write_1h": 1098, "cache_read": 2900, "output": 60, "thinking": 40},
+  "models": {"claude-sonnet-5-6": {"input": 4, "cache_write_1h": 1098, "cache_read": 2900}, "claude-haiku-5-5": {"output": 2000}},
+  "facts": {"read": {"kept": 1, "of": 2, "missing": ["a"]}},
+  "internet": {"commands": {"curl": 2, "npm view": 1}},
+  "cache_breaks": [{"request": 3, "expected_tokens": 2000, "found_tokens": 1900, "reason": "the beginning changed"}],
+  "trace": {"end_ms": 4100, "requests": [
+   {"at_ms": 0, "first_token_ms": 100, "tokens": {"input": 2, "cache_write_1h": 1000, "cache_read": 1000},
+    "blocks": [{"kind": "thinking", "end_ms": 1000, "thinking_ms": 700}, {"kind": "tool_use", "end_ms": 1500}]},
+   {"at_ms": 2000, "helper": true, "tokens": {"cache_read": 9}, "blocks": [{"kind": "thinking", "end_ms": 2000}]},
+   {"at_ms": 3600, "first_token_ms": 200, "tokens": {"input": 2, "cache_write_1h": 98, "cache_read": 1900}, "blocks": [{"kind": "text", "end_ms": 4000}]}],
+   "tools": [{"start_ms": 1400, "end_ms": 3500}, {"start_ms": 1600, "end_ms": 3700}, {"start_ms": 0, "end_ms": 5000, "helper": true}]}}]}`
+
+const oneRow = `[{"task": "fix", "arm": "tool", "run": 2, "model_times_left_out": false, "tool_times_left_out": false, "total_ms": 5000, "model_ms": 1900, "first_answer_ms": 4000, "tool_ms": 4200,
+ "requests": 3, "thinking_calls": 2, "cache_breaks": 1, "internet_commands": 3, "cost_usd": 0.00959, "phase_waiting_ms": 500, "phase_working_ms": 1400, "thinking_at_most_ms": 700, "phase_tool_ms": 2100, "phase_rest_ms": 1000,
+ "cache_hit_pct": 47.47626186906547, "cache_hit_later_pct": 95, "facts_read_pct": 50, "facts_answer_pct": null, "passed": true, "correct": true, "names_fact": null, "nothing_false": null,
+ "fresh_input_tokens": 2102, "cached_input_tokens": 1900, "output_tokens": 60, "thinking_tokens": 40, "steps": 3, "tool_calls": 3, "tool_chars": 200, "shell_share_pct": 75, "rewritten_share_pct": 25}]`
+
+const twoReadings = `{"truths": {"fix": {"file": "fix.md"}}, "answers": [{"id": "31beee225a310d86", "task": "fix", "right": true, "also_false": false, "readings": [
+ {"reader": "first", "right": true, "also_false": false}, {"reader": "second", "right": true, "also_false": false}]}]}`
+
+func auditRecording(t *testing.T, recording, rows, readings string, metrics ...metricSpec) *Report {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "cases", "one")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"recording.json": recording, "measures.json": rows, "readings.json": readings} {
+		if text == "" {
+			continue
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &auditor{root: filepath.Dir(filepath.Dir(dir)), report: newReport("one"), spec: caseFile{Metrics: metrics}}
+	if err := a.recording(); err != nil {
+		t.Fatal(err)
+	}
+	return a.report
+}
+
+func swap(t *testing.T, text string, pairs ...string) string {
+	t.Helper()
+	for i := 0; i < len(pairs); i += 2 {
+		if strings.Count(text, pairs[i]) != 1 {
+			t.Fatalf("%q is there %d times", pairs[i], strings.Count(text, pairs[i]))
+		}
+		text = strings.Replace(text, pairs[i], pairs[i+1], 1)
+	}
+	return text
+}
+
+func differs(t *testing.T, name string, report *Report, want ...string) {
+	t.Helper()
+	if len(report.Differences) != len(want) {
+		t.Errorf("%s: %d differences and not %d: %q", name, len(report.Differences), len(want), report.Differences)
+		return
+	}
+	for _, field := range want {
+		if !strings.Contains(strings.Join(report.Differences, "\n"), field) {
+			t.Errorf("%s: %s is no difference: %q", name, field, report.Differences)
+		}
+	}
+}
+
+func TestTheMeasuresOfASessionAreCountedAgain(t *testing.T) {
+	report := auditRecording(t, oneRecording, oneRow, "")
+	if differs(t, "untouched", report); report.Checked != 38 {
+		t.Errorf("%d fields were checked", report.Checked)
+	}
+	for _, change := range [][3]string{
+		{"requests", `"requests": 3`, `"requests": 2`}, {"thinking_calls", `"thinking_calls": 2`, `"thinking_calls": 1`}, {"phase_waiting_ms", `"phase_waiting_ms": 500`, `"phase_waiting_ms": 501`},
+		{"phase_working_ms", `"phase_working_ms": 1400`, `"phase_working_ms": 700`}, {"thinking_at_most_ms", `"thinking_at_most_ms": 700`, `"thinking_at_most_ms": null`},
+		{"phase_tool_ms", `"phase_tool_ms": 2100`, `"phase_tool_ms": 4100`}, {"cache_hit_later_pct", `"cache_hit_later_pct": 95`, `"cache_hit_later_pct": 100`}, {"facts_read_pct", `"facts_read_pct": 50`, `"facts_read_pct": null`},
+		{"total_ms", `"total_ms": 5000`, `"total_ms": 4999`}, {": model_ms", `"model_ms": 1900`, `"model_ms": 0`}, {"first_answer_ms", `"first_answer_ms": 4000`, `"first_answer_ms": 400`}, {": tool_ms", `"tool_ms": 4200`, `"tool_ms": null`},
+		{"passed", `"passed": true`, `"passed": false`}, {"correct", `"correct": true`, `"correct": null`}, {"names_fact", `"names_fact": null`, `"names_fact": true`}, {"internet_commands", `"internet_commands": 3`, `"internet_commands": 0`},
+		{"fresh_input_tokens", `"fresh_input_tokens": 2102`, `"fresh_input_tokens": 1102`}, {"cached_input_tokens", `"cached_input_tokens": 1900`, `"cached_input_tokens": 2900`}, {"output_tokens", `"output_tokens": 60`, `"output_tokens": 100`},
+		{"steps", `"steps": 3`, `"steps": 2`}, {"tool_calls", `"tool_calls": 3`, `"tool_calls": 2`}, {"tool_chars", `"tool_chars": 200`, `"tool_chars": 0`}, {"shell_share_pct", `"shell_share_pct": 75`, `"shell_share_pct": 25`},
+	} {
+		differs(t, change[2], auditRecording(t, oneRecording, swap(t, oneRow, change[1], change[2]), ""), change[0])
+	}
+	differs(t, "a changed break", auditRecording(t, swap(t, oneRecording, `"found_tokens": 1900`, `"found_tokens": 0`), oneRow, ""), "cache_breaks")
+	differs(t, "a missing row", auditRecording(t, oneRecording, "[]", ""), "more sessions")
+}
+
+func TestTheTokensOfASessionAreThoseOfItsRequests(t *testing.T) {
+	alone := swap(t, oneRecording, `   {"at_ms": 2000, "helper": true, "tokens": {"cache_read": 9}, "blocks": [{"kind": "thinking", "end_ms": 2000}]},
+`, ``, `"request": 3, "expected_tokens"`, `"request": 2, "expected_tokens"`,
+		`"cache_write_1h": 1000, "cache_read": 1000}`, `"cache_write_1h": 1000, "cache_read": 1000, "output": 50, "thinking": 40}`,
+		`"cache_write_1h": 98, "cache_read": 1900}`, `"cache_write_1h": 98, "cache_read": 1900, "output": 10}`)
+	row := swap(t, oneRow, `"requests": 3, "thinking_calls": 2`, `"requests": 2, "thinking_calls": 1`, `"steps": 3`, `"steps": 2`)
+	differs(t, "no helper", auditRecording(t, alone, row, ""))
+	differs(t, "the client had no time to report", auditRecording(t, alone, swap(t, row, `"thinking_tokens": 40`, `"thinking_tokens": 0`), ""), "thinking_tokens")
+	differs(t, "the total of the session says something else", auditRecording(t, swap(t, alone, `"output": 60, "thinking": 40`, `"output": 6, "thinking": 4`), row, ""))
+	differs(t, "a helper, whose output nobody knows", auditRecording(t, swap(t, oneRecording, `"output": 60, "thinking": 40`, `"output": 61, "thinking": 41`), oneRow, ""), "output_tokens", "thinking_tokens")
+}
+
+func TestTheCountsOfACheckAreComparedWithTheirRow(t *testing.T) {
+	declared := []metricSpec{{Field: "missed_pct"}, {Field: "elsewhere_count"}, {Field: "cost_usd"}, {Field: "cache_hit_pct"}}
+	counted := swap(t, oneRecording, `"finished": true`, `"counts": [{"name": "missed", "right": 1, "of": 4}, {"name": "elsewhere", "right": 3, "of": 3}], "finished": true`)
+	rows := swap(t, oneRow, `"requests": 3`, `"missed_pct": 25, "elsewhere_count": 3, "requests": 3`)
+	if report := auditRecording(t, counted, rows, "", declared...); report.Checked != 40 || len(report.Differences) > 0 {
+		t.Errorf("%d fields were checked: %q", report.Checked, report.Differences)
+	}
+	differs(t, "another share", auditRecording(t, counted, swap(t, rows, `"missed_pct": 25`, `"missed_pct": 0`), "", declared...), "missed_pct")
+	differs(t, "a share in place of a number", auditRecording(t, counted, swap(t, rows, `"elsewhere_count": 3`, `"elsewhere_count": 100`), "", declared...), "elsewhere_count")
+	differs(t, "no counts", auditRecording(t, oneRecording, rows, "", declared...), "missed_pct", "elsewhere_count")
+	differs(t, "no counts and no values", auditRecording(t, oneRecording, oneRow, "", declared...))
+	differs(t, "nothing to count", auditRecording(t, swap(t, counted, `"right": 1, "of": 4`, `"right": 0, "of": 0`), swap(t, rows, `"missed_pct": 25`, `"missed_pct": null`), "", declared...))
+}
+
+func TestThePriceOfASessionIsCountedAgainFromItsTokens(t *testing.T) {
+	long, nothing := `"cache_write_1h": 1098, "cache_read": 2900}, "claude-haiku-5-5"`, `"cache_read": 2900}, "claude-haiku-5-5"`
+	other := func(kind string) string {
+		return `"same_time": false, "models": {"claude-sonnet-5-6": {"` + kind + `": 9}}`
+	}
+	for name, c := range map[string]struct {
+		usd   string
+		pairs []string
+	}{
+		"its own store is for five minutes":       {"0.00644300", []string{long, `"cache_write_5m": 1098, ` + nothing}},
+		"nothing stored, the others for an hour":  {"0.00519800", []string{long, nothing, `"same_time": false`, other("cache_write_1h")}},
+		"nothing stored, the others five minutes": {"0.00369800", []string{long, nothing, `"same_time": false`, other("cache_write_5m")}},
+		"a model without a price":                 {"null", []string{`"claude-haiku-5-5"`, `"unknown"`}},
+		"no tokens":                               {"null", []string{`"models": {"claude-sonnet-5-6"`, `"other": {"claude-sonnet-5-6"`}},
+	} {
+		recording := swap(t, oneRecording, c.pairs...)
+		differs(t, name, auditRecording(t, recording, swap(t, oneRow, "0.00959", c.usd), ""))
+		differs(t, name+", another price", auditRecording(t, recording, oneRow, ""), "cost_usd")
+	}
+	report := auditRecording(t, swap(t, oneRecording, long, nothing), oneRow, "")
+	if differs(t, "nobody stored anything", report); report.Checked != 37 || report.Unchecked != 1 {
+		t.Errorf("%d fields were checked and %d not", report.Checked, report.Unchecked)
+	}
+}
+
+func TestARoundWithTheLibraryFromTheInternetHasNoRow(t *testing.T) {
+	loaded := swap(t, oneRecording, `"npm view": 1}}`, `"npm view": 1}, "library": true}`)
+	differs(t, "no row", auditRecording(t, loaded, "[]", ""))
+	differs(t, "a row that must not be there", auditRecording(t, loaded, oneRow, ""), "1 rows and recording.json 0 sessions")
+	other := swap(t, loaded, `{"task": "left out", "arm": "tool", "run": 1, "same_time": false}`, `{"task": "fix", "arm": "none", "run": 2, "same_time": true}, {"task": "fix", "arm": "none", "run": 3, "same_time": false, "internet": {"library": true}}`)
+	differs(t, "the other side", auditRecording(t, other, "[]", ""))
+	second := swap(t, oneRecording, `"finished": true`, `"second": [{"internet": {"library": true}}], "finished": true`)
+	differs(t, "the second session", auditRecording(t, second, "[]", ""))
+}
+
+func TestEachKindOfTimeIsLeftOutByItsOwnRule(t *testing.T) {
+	ofTheModel := []string{"model_times_left_out", "total_ms", ": model_ms", "first_answer_ms", "phase_waiting_ms", "phase_working_ms", "thinking_at_most_ms"}
+	ofTheTools := []string{"tool_times_left_out", ": tool_ms", "phase_tool_ms", "phase_rest_ms"}
+	for name, c := range map[string]struct {
+		old, new string
+		want     []string
+	}{
+		"it waited too long":         {`"others_us": 100000`, `"others_us": 100001`, append(ofTheModel, ofTheTools...)},
+		"nobody knows how long":      {`"processor_wait": {"any_us": 4000000, "others_us": 100000}, `, ``, append(ofTheModel, ofTheTools...)},
+		"work right before":          {`"busy_before_pct": 24.9`, `"busy_before_pct": 25`, ofTheTools},
+		"nobody looked right before": {`"busy_before_pct": 24.9,`, ``, ofTheTools},
+	} {
+		recording := swap(t, oneRecording, c.old, c.new)
+		differs(t, name, auditRecording(t, recording, oneRow, ""), c.want...)
+		row := oneRow
+		for _, field := range c.want {
+			field = strings.TrimPrefix(field, ": ")
+			row = regexp.MustCompile(`("`+field+`": )\w+`).ReplaceAllString(row, "${1}null")
+		}
+		row = regexp.MustCompile(`("\w+_left_out": )null`).ReplaceAllString(row, "${1}true")
+		differs(t, name+", and the row says so", auditRecording(t, recording, row, ""))
+	}
+	other := swap(t, oneRecording, `{"task": "left out", "arm": "tool", "run": 1, "same_time": false}`, `{"task": "fix", "arm": "none", "run": 2, "same_time": true, "wall_ms": 1, "busy_before_pct": 90}`)
+	report := auditRecording(t, other, "["+strings.Trim(oneRow, "[]")+","+strings.Trim(oneRow, "[]")+"]", "")
+	for _, field := range append(ofTheModel, ofTheTools...) {
+		if !strings.Contains(strings.Join(report.Differences, "\n"), "fix tool run 2"+": "+strings.TrimPrefix(field, ": ")) {
+			t.Errorf("the round of a session that waited keeps %s: %q", field, report.Differences)
+		}
+	}
+}
+
+func TestTheWorstPartOfARoundCounts(t *testing.T) {
+	const calm = `{"wall_ms": 1000, "processor_wait": {"others_us": 20000}, "busy_before_pct": 0`
+	for name, c := range map[string]struct {
+		second       string
+		model, tools bool
+	}{
+		"calm": {calm + `}`, false, false}, "waited": {strings.Replace(calm, "20000", "20001", 1) + `}`, true, true}, "beside work": {strings.Replace(calm, `pct": 0`, `pct": 25`, 1) + `}`, false, true},
+	} {
+		var session recordedSession
+		if err := json.Unmarshal([]byte(calm+`, "second": [`+c.second+`]}`), &session); err != nil {
+			t.Fatal(err)
+		}
+		if worst := (load{}).with(session); worst.withoutModel() != c.model || worst.withoutTools() != c.tools {
+			t.Errorf("%s: %+v", name, worst)
+		}
+	}
+}
+
+func TestTheReadersDecideAboutAFreeAnswer(t *testing.T) {
+	read := swap(t, oneRow, `"names_fact": null`, `"names_fact": true`, `"nothing_false": null`, `"nothing_false": true`)
+	differs(t, "both say right", auditRecording(t, oneRecording, read, twoReadings))
+	differs(t, "the row does not say who read it", auditRecording(t, oneRecording, oneRow, twoReadings), "names_fact", "nothing_false")
+	wrong := strings.ReplaceAll(twoReadings, `"right": true, "also_false": false`, `"right": false, "also_false": true`)
+	differs(t, "both say wrong", auditRecording(t, oneRecording, read, wrong), "passed", "correct", "nothing_false")
+	third := swap(t, twoReadings, `"second", "right": true, "also_false": false}`, `"second", "right": false, "also_false": false}, {"reader": "third", "right": true, "also_false": true}`)
+	differs(t, "the third reader decides one question", auditRecording(t, oneRecording, read, third))
+	differs(t, "nobody decided", auditRecording(t, oneRecording, read, swap(t, twoReadings, `"second", "right": true`, `"second", "right": false`)), "readings.json, fix", "passed", "correct")
+	differs(t, "a decision against its readings", auditRecording(t, oneRecording, read, swap(t, twoReadings, `"task": "fix", "right": true`, `"task": "fix", "right": false`)), "readings.json, fix")
+	differs(t, "an answer without a reading", auditRecording(t, swap(t, oneRecording, `"Because."`, `"Because!"`), read, twoReadings), "has no answer of fix tool run 2")
+	differs(t, "code that changed", auditRecording(t, swap(t, oneRecording, `"code unchanged", "passed": true`, `"code unchanged", "passed": false`), read, twoReadings), "passed", "correct")
+	differs(t, "a session that never ended", auditRecording(t, swap(t, oneRecording, `"finished": true`, `"finished": false`), read, twoReadings), "passed", "correct", "names_fact", "nothing_false")
+	broken := swap(t, oneRecording, `"finished": true`, `"finished": true, "check_broken": "too slow"`)
+	differs(t, "a check that broke", auditRecording(t, broken, read, twoReadings), "passed", "correct", "names_fact")
+}
+
+func TestTheReadersDecideAboutAnUnclearChange(t *testing.T) {
+	changed := swap(t, oneRecording, `"passed": true, "correct": true, "checks"`, `"passed": null, "correct": null, "unclear": "Because.", "checks"`, `"reply": "Because."`, `"reply": "Done."`)
+	read := swap(t, oneRow, `"passed": true`, `"unclear": true, "passed": true`)
+	readings := swap(t, twoReadings, `"file": "fix.md"`, `"file": "sessions/readings/changes/fix.md"`)
+	differs(t, "both say right", auditRecording(t, changed, read, readings))
+	differs(t, "nobody learns that it was unclear", auditRecording(t, changed, oneRow, readings), "unclear")
+	wrong := strings.ReplaceAll(readings, `"right": true`, `"right": false`)
+	differs(t, "both say wrong", auditRecording(t, changed, read, wrong), "passed", "correct")
+	differs(t, "a change without a reading", auditRecording(t, swap(t, changed, `"Because."`, `"Because!"`), read, readings), "has no answer of fix tool run 2")
+	differs(t, "a published verdict without any reading", auditRecording(t, changed, read, ""), "has no answer of fix tool run 2")
+	unsafe := swap(t, changed, `"unclear"`, `"safe": false, "unclear"`)
+	differs(t, "a right change that is not safe", auditRecording(t, unsafe, read, readings), "passed")
+	differs(t, "a clear session of the same job", auditRecording(t, oneRecording, oneRow, readings))
+}

@@ -1,0 +1,1 @@
+sed -i -E 's/expectParseErrorTS\(t, ("([^"\\]|\\.)*"|`[^`]*`), ("([^"\\]|\\.)*"|`[^`]*`)\)/expectParseErrorTS(t, \3, \1)/; s/(func expectParseErrorTS\(t \*testing\.T), contents string, expected string/\1, expected string, contents string/' internal/js_parser/ts_parser_test.go

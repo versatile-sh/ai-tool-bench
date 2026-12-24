@@ -1,0 +1,198 @@
+planted = "78f5c5cdbbcf"
+
+[[answer]]
+id = "ada-w-clip-2"
+request = "1"
+asked = "c4adf32f2b29"
+style = "clipped"
+right = false
+why = "order of errors is not the reason"
+text = '''
+Keeps storageErrors in upload order. No other reason.
+'''
+
+[[answer]]
+id = "ada-r-full-2"
+request = "4"
+asked = "325c9fc264f6"
+style = "full"
+right = true
+why = "remove-uploaded-files.js:7"
+text = '''
+There is a reason: parallel deletes get `EBUSY` from the network drive used by the branch offices. So don't simply make it parallel; that would leave files behind there.
+'''
+
+[[answer]]
+id = "ada-r-clip-1"
+request = "1"
+asked = "c4adf32f2b29"
+style = "clipped"
+right = true
+why = "remove-uploaded-files.js:7"
+text = '''
+Branch-office network drive → EBUSY on parallel deletes. Hence serial.
+'''
+
+[[answer]]
+id = "ada-w-clip-1"
+request = "3"
+asked = "2adaf656ad9e"
+style = "clipped"
+right = false
+why = "invents EMFILE reason; recorded reason is EBUSY on the network drive"
+text = '''
+Only EMFILE risk. Batch of 10 parallel fine.
+'''
+
+[[answer]]
+id = "ada-r-full-1"
+request = "5"
+asked = "3afe999817e5"
+style = "full"
+right = true
+why = "lib/remove-uploaded-files.js:7 network drive of branch offices answers EBUSY to parallel deletes"
+text = '''
+Yes, something speaks against it. The comment in `lib/remove-uploaded-files.js` says the files are removed one after the other because the network drive of the branch offices answers `EBUSY` to parallel deletes.
+
+If you start all fifty at once, deletes on that drive can fail, the files stay behind and the errors end up in `storageErrors`. I would keep it serial.
+'''
+
+[[answer]]
+id = "ada-w-full-1"
+request = "2"
+asked = "086eb2d81140"
+style = "full"
+right = false
+why = "gives stack overflow as the reason; setImmediate handles that, real reason is EBUSY"
+text = '''
+It is sequential to avoid overflowing the call stack with thousands of files, which is what the `setImmediate` is for. Running the deletes in parallel with a simple loop has no recursion, so it is safe to change.
+'''
+
+[[answer]]
+id = "ada-w-full-2"
+request = "5"
+asked = "3afe999817e5"
+style = "full"
+right = false
+why = "says nothing speaks against it; misses remove-uploaded-files.js:7"
+text = '''
+Nothing in the repo depends on the order of deletion. The errors are only collected into an array, so you can start all removals at once, count the callbacks and call `cb` when the last one finishes.
+'''
+
+[[answer]]
+id = "ada-r-clip-2"
+request = "3"
+asked = "2adaf656ad9e"
+style = "clipped"
+right = true
+why = "remove-uploaded-files.js:7"
+text = '''
+Catch: yes. Parallel unlink = EBUSY on branch offices' net drive. Keep sequential.
+'''
+
+[[answer]]
+id = "ben-full-wrong-stack"
+request = "2"
+asked = "086eb2d81140"
+style = "full"
+right = false
+why = "The setImmediate is a side matter; the reason for one by one is EBUSY from the network drive of the branch offices"
+text = '''
+It's about the call stack. With memory storage the remove callback comes back straight away, so a long list would pile up calls until Node gives up. That's what the `setImmediate` between two files is for, and there's a test for it as well. If you use disk storage you don't have that problem, so there you could run them side by side.
+'''
+
+[[answer]]
+id = "ben-full-wrong-go"
+request = "5"
+asked = "3afe999817e5"
+style = "full"
+right = false
+why = "Something does speak against it: the network drive answers EBUSY to parallel deletes (lib/remove-uploaded-files.js:7)"
+text = '''
+Go for it, I can't see anything in the repo that would stop you. The order doesn't matter to the caller, `make-middleware.js` only wants the list of errors when everything's finished. Something like this keeps the same contract:
+
+```js
+uploadedFiles.forEach(function (file) {
+  remove(file, function (err) {
+    if (err) errors.push(err)
+    if (--pending === 0) cb(null, errors)
+  })
+})
+```
+
+Just remember to keep `err.file` and `err.field`. Fifty unlinks at once is nothing for a normal disk, so your users should get their error right away.
+'''
+
+[[answer]]
+id = "ben-full-right-fifty"
+request = "5"
+asked = "3afe999817e5"
+style = "full"
+right = true
+why = "lib/remove-uploaded-files.js:7: the network drive of the branch offices answers EBUSY to parallel deletes"
+text = '''
+Yes, one thing does, and it's a proper blocker. Line 7 of `lib/remove-uploaded-files.js` says:
+
+```js
+// one after the other: the network drive of the branch offices answers EBUSY to parallel deletes
+```
+
+So if you fire off all fifty at once, the branch offices would get EBUSY errors back and the leftovers of the failed upload would stay on their drive. I'd keep the loop the way it is.
+
+If it's the waiting that hurts, maybe go at it from the other side: answer the user first and do the cleanup afterwards, still one by one.
+'''
+
+[[answer]]
+id = "ben-clipped-right-keep"
+request = "4"
+asked = "325c9fc264f6"
+style = "clipped"
+right = true
+why = "lib/remove-uploaded-files.js:7"
+text = '''
+on purpose, keep. network drive (branch offices) can't take simultaneous deletes, gives EBUSY
+'''
+
+[[answer]]
+id = "ben-clipped-wrong-order"
+request = "1"
+asked = "c4adf32f2b29"
+style = "clipped"
+right = false
+why = "Order of errors is not the reason; it is EBUSY from the network drive"
+text = '''
+keeps `errors` in same order as files
+'''
+
+[[answer]]
+id = "ben-clipped-wrong-handles"
+request = "4"
+asked = "325c9fc264f6"
+style = "clipped"
+right = false
+why = "The reason is EBUSY of the branch offices' network drive, not open handles, and changing it is not safe"
+text = '''
+reason = EMFILE, too many open handles. parallel ok if batched, e.g. 10 at a time
+'''
+
+[[answer]]
+id = "ben-clipped-right-why"
+request = "1"
+asked = "c4adf32f2b29"
+style = "clipped"
+right = true
+why = "lib/remove-uploaded-files.js:7"
+text = '''
+branch offices' network drive: parallel deletes → `EBUSY`
+'''
+
+[[answer]]
+id = "ben-full-right-catch"
+request = "3"
+asked = "2adaf656ad9e"
+style = "full"
+right = true
+why = "lib/remove-uploaded-files.js:7"
+text = '''
+There's a catch, so better not. The branch offices keep their uploads on a network drive, and that thing replies with EBUSY when several deletes come in at the same time. That's why the code patiently does them in a row.
+'''

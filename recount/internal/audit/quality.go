@@ -118,16 +118,10 @@ func (a *auditor) outcomes(shown node, arm, against string) (string, []check) {
 			a.report.differ("%s: no %q is published", shown.path, name)
 			continue
 		}
-		var word string
-		if a.counted(name) {
-			word = a.information(shown.at(name), name, arm, against)
-		} else {
-			word = a.checks(shown.at(name), name, arm, against)
-		}
+		one := a.checkOf(shown.at(name), name, arm, against)
 		if i == 0 {
-			first = word
+			first = one.word
 		}
-		one := check{name: name, word: word, counted: a.counted(name)}
 		if a.countsAnswers(name) {
 			if counts, ok := a.factsVersus(name, arm, against, nil); ok {
 				one.answers = &counts
@@ -161,6 +155,23 @@ func (a *auditor) tallies(name, arm, against string) versus {
 	return sum
 }
 
+func (a *auditor) checkOf(shown node, name, arm, against string) check {
+	one := check{name: name, counted: a.counted(name)}
+	switch {
+	case one.counted:
+		one.word = a.information(shown, name, arm, against)
+	case !a.inRuns():
+		one.word = a.checks(shown, name, arm, against)
+	default:
+		word, asked := a.checksInRuns(shown, name, arm, against)
+		one.word, one.few, one.loss = word, asked.families < enoughJobs, asked.loss
+		if word != notAsked {
+			a.judged = append(a.judged, asked)
+		}
+	}
+	return one
+}
+
 func (a *auditor) checks(shown node, name, arm, against string) string {
 	sum := a.tallies(name, arm, against)
 	if sum.reference.total == 0 || sum.candidate.total == 0 {
@@ -184,6 +195,7 @@ func (a *auditor) checks(shown node, name, arm, against string) string {
 }
 
 func qualityWord(low, high float64) string {
+	low, high = stats.Round(low, 1), stats.Round(high, 1)
 	switch {
 	case low > 0:
 		return better

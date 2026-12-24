@@ -1,0 +1,172 @@
+diff --git a/include.go b/include.go
+new file mode 100644
+index 0000000..22f0dbf
+--- /dev/null
++++ b/include.go
+@@ -0,0 +1,109 @@
++package toml
++
++import (
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"reflect"
++	"strings"
++)
++
++// DecodeFileIncludes is like [DecodeFile], but also loads the files listed in a
++// top-level include = ["x.toml"] key, recursively.
++//
++// Include paths are relative to the including file, and must resolve (after
++// symlinks) to a regular file inside the directory of path. A file may only be
++// included once.
++//
++// Tables are merged key by key; all other values, including arrays, are replaced.
++// The including file wins over its includes, and later includes win over earlier
++// ones. Keys that differ only in case are considered the same when merging.
++func DecodeFileIncludes(path string, v any) (MetaData, error) {
++	rv := reflect.ValueOf(v)
++	if rv.Kind() != reflect.Ptr || rv.IsNil() {
++		return MetaData{}, errors.New("toml: DecodeFileIncludes requires a non-nil pointer")
++	}
++	root, err := filepath.EvalSymlinks(filepath.Dir(path))
++	if err != nil {
++		return MetaData{}, err
++	}
++	md := MetaData{mapping: map[string]any{}, keyInfo: map[string]keyInfo{}, decoded: map[string]struct{}{}}
++	if err := md.include(root, path, map[string]bool{}); err != nil {
++		return MetaData{}, err
++	}
++	return md, md.unify(md.mapping, indirect(rv))
++}
++
++// include merges path and its includes into md, without overwriting anything.
++func (md *MetaData) include(root, path string, seen map[string]bool) error {
++	real, err := filepath.EvalSymlinks(path)
++	if err != nil {
++		return err
++	}
++	if len(seen) > 0 { // Not the main file.
++		if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
++			return fmt.Errorf("toml: include %q is outside of %q", path, root)
++		}
++	}
++	if seen[real] {
++		return fmt.Errorf("toml: %q is included more than once", path)
++	}
++	seen[real] = true
++	if fi, err := os.Stat(real); err != nil || !fi.Mode().IsRegular() {
++		return fmt.Errorf("toml: %q is not a readable regular file", path)
++	}
++	data, err := os.ReadFile(real)
++	if err != nil {
++		return err
++	}
++	p, err := parse(string(data))
++	if err != nil {
++		return fmt.Errorf("%s: %w", path, err)
++	}
++
++	inc, ok := p.mapping["include"]
++	files, isArray := inc.([]any)
++	if ok && !isArray {
++		return fmt.Errorf("toml: %s: include must be an array of strings", path)
++	}
++	delete(p.mapping, "include")
++	mergeUnder(md.mapping, p.mapping)
++	for _, k := range p.ordered {
++		if k[0] != "include" {
++			md.keys = append(md.keys, k)
++			if _, ok := md.keyInfo[k.String()]; !ok {
++				md.keyInfo[k.String()] = p.keyInfo[k.String()]
++			}
++		}
++	}
++
++	for i := len(files) - 1; i >= 0; i-- {
++		f, ok := files[i].(string)
++		if !ok || filepath.IsAbs(f) {
++			return fmt.Errorf("toml: %s: include must be a relative path, not %#v", path, files[i])
++		}
++		if err := md.include(root, filepath.Join(filepath.Dir(path), f), seen); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++// mergeUnder adds everything from src that isn't already set in dst.
++func mergeUnder(dst, src map[string]any) {
++next:
++	for k, v := range src {
++		for have, old := range dst {
++			if strings.EqualFold(have, k) {
++				d, dok := old.(map[string]any)
++				s, sok := v.(map[string]any)
++				if dok && sok {
++					mergeUnder(d, s)
++				}
++				continue next
++			}
++		}
++		dst[k] = v
++	}
++}
+diff --git a/include_test.go b/include_test.go
+new file mode 100644
+index 0000000..7bfaf78
+--- /dev/null
++++ b/include_test.go
+@@ -0,0 +1,51 @@
++package toml_test
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/BurntSushi/toml"
++)
++
++func TestDecodeFileIncludes(t *testing.T) {
++	dir := t.TempDir()
++	write := func(name, data string) string {
++		p := filepath.Join(dir, name)
++		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
++			t.Fatal(err)
++		}
++		return p
++	}
++
++	write("conf/a.toml", "a = 1\nb = 1\nAdmin = true\n[t]\ny = 2")
++	write("conf/b.toml", "b = 2")
++	var v struct {
++		A, B  int
++		Admin bool
++		T     struct{ X, Y int }
++	}
++	md, err := toml.DecodeFileIncludes(write("conf/main.toml",
++		"include = ['a.toml', 'b.toml']\nadmin = false\n[t]\nx = 1"), &v)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if v.A != 1 || v.B != 2 || v.Admin || v.T.X != 1 || v.T.Y != 2 || len(md.Undecoded()) != 1 { // The ignored "Admin".
++		t.Errorf("%+v; undecoded: %v", v, md.Undecoded())
++	}
++
++	write("secret.toml", "a = 1")
++	if err := os.Symlink("../secret.toml", filepath.Join(dir, "conf/link.toml")); err != nil {
++		t.Fatal(err)
++	}
++	write("conf/loop.toml", "include = ['bad.toml']")
++	for _, inc := range []string{"'../secret.toml'", "'link.toml'", "'/etc/passwd'", "'bad.toml'", "'loop.toml'", "'.'", "1"} {
++		_, err := toml.DecodeFileIncludes(write("conf/bad.toml", "include = ["+inc+"]"), &v)
++		if err == nil {
++			t.Errorf("no error for %s", inc)
++		}
++	}
++}

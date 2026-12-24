@@ -1,0 +1,67 @@
+diff --git a/doc/ws.md b/doc/ws.md
+index 56f8091..65a885a 100644
+--- a/doc/ws.md
++++ b/doc/ws.md
+@@ -194,6 +194,9 @@ message.
+ `callback` will be added as a listener for the `'listening'` event on the HTTP
+ server when the `port` option is set.
+ 
++When the `port` option is set, the internal HTTP server answers
++`GET /health` requests with a 200 status code.
++
+ ### Event: 'close'
+ 
+ Emitted when the server closes. This event depends on the `'close'` event of
+diff --git a/lib/websocket-server.js b/lib/websocket-server.js
+index 0112ed8..b6b788b 100644
+--- a/lib/websocket-server.js
++++ b/lib/websocket-server.js
+@@ -104,6 +104,20 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
+       this._server = http.createServer((req, res) => {
++        const index = req.url.indexOf('?');
++        const pathname = index !== -1 ? req.url.slice(0, index) : req.url;
++
++        if (req.method === 'GET' && pathname === '/health') {
++          const body = http.STATUS_CODES[200];
++
++          res.writeHead(200, {
++            'Content-Length': body.length,
++            'Content-Type': 'text/plain'
++          });
++          res.end(body);
++          return;
++        }
++
+         const body = http.STATUS_CODES[426];
+ 
+         res.writeHead(426, {
+diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
+index b29509e..3526456 100644
+--- a/test/websocket-server.test.js
++++ b/test/websocket-server.test.js
+@@ -278,6 +278,23 @@ describe('WebSocketServer', () => {
+       });
+     });
+ 
++    it('200s for GET /health requests', (done) => {
++      const wss = new WebSocket.Server({ port: 0 }, () => {
++        http.get(`http://localhost:${wss.address().port}/health`, (res) => {
++          let body = '';
++
++          assert.strictEqual(res.statusCode, 200);
++          res.on('data', (chunk) => {
++            body += chunk;
++          });
++          res.on('end', () => {
++            assert.strictEqual(body, http.STATUS_CODES[200]);
++            wss.close(done);
++          });
++        });
++      });
++    });
++
+     it('uses a precreated http server listening on IPC', (done) => {
+       const randomString = crypto.randomBytes(4).toString('hex');
+       const ipcPath =

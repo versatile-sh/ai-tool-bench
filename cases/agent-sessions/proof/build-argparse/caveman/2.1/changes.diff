@@ -1,0 +1,127 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..04a6fe3 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `ArgumentParser.parse_line()` to parse a string split like a shell command line.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..b356e0d 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,8 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. `parse_line()` method
++
++`parser.parse_line(line)` is not in Python. It splits a string like
++`shlex.split()` and passes the result to `parse_args()`.
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..a54e439 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -261,6 +261,7 @@ export interface ArgumentParser extends ArgumentGroup {
+ 
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+ 
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..d190dad 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -2866,6 +2866,45 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    // Not in Python: parse a single string, split like a POSIX shell
++    parse_line (line, namespace = undefined) {
++        const args = []
++        let arg // undefined between arguments, so that '' is kept
++        let quote
++        for (let i = 0; i < line.length; i++) {
++            const char = line[i]
++            if (char === quote) {
++                quote = undefined
++            } else if (char === '\\' && quote !== "'") {
++                if (++i === line.length) {
++                    const msg = 'no escaped character'
++                    if (this.exit_on_error) this.error(msg)
++                    throw new ArgumentError(undefined, msg)
++                }
++                // inside double quotes only \" and \\ are escapes
++                const keep = quote && line[i] !== quote && line[i] !== '\\'
++                arg = (arg || '') + (keep ? '\\' : '') + line[i]
++            } else if (quote) {
++                arg += char
++            } else if (char === '"' || char === "'") {
++                quote = char
++                arg = arg || ''
++            } else if (' \t\r\n'.includes(char)) {
++                if (arg !== undefined) args.push(arg)
++                arg = undefined
++            } else {
++                arg = (arg || '') + char
++            }
++        }
++        if (quote) {
++            const msg = 'no closing quotation'
++            if (this.exit_on_error) this.error(msg)
++            throw new ArgumentError(undefined, msg)
++        }
++        if (arg !== undefined) args.push(arg)
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..0b0044c
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,30 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++const { ArgumentParser, ArgumentError } = require('../')
++
++const parser = new ArgumentParser({ exit_on_error: false })
++parser.add_argument('words', { nargs: '*' })
++
++test('parse_line splits like a shell', () => {
++    const cases = [
++        ['', []],
++        ['  a \t b\n', ['a', 'b']],
++        ['"a b" \'c d\'', ['a b', 'c d']],
++        ['a"b c"d', ['ab cd']],
++        ['"" \'\'', ['', '']],
++        ['a\\ b \\"', ['a b', '"']],
++        ['"\\" \\\\ \\n"', ['" \\ \\n']],
++        ["'a\\b'", ['a\\b']]
++    ]
++    for (const [line, words] of cases) {
++        assert.deepStrictEqual(parser.parse_line(line).words, words, line)
++    }
++})
++
++test('parse_line rejects incomplete input', () => {
++    for (const line of ['"a', "don't", 'a\\']) {
++        assert.throws(() => parser.parse_line(line), ArgumentError, line)
++    }
++})

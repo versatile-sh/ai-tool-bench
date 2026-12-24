@@ -1,0 +1,53 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..683fcf5 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -330,6 +330,19 @@ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, e
+ 	return d, nil
+ }
+ 
++// amountRegexp matches dollar amounts: commas only between groups of three digits, at most two decimal places.
++var amountRegexp = regexp.MustCompile(`^-?\$?(([1-9][0-9]{0,2}(,[0-9]{3})+|[0-9]+)(\.[0-9]{1,2})?|\.[0-9]{1,2})$`)
++
++// ParseAmount returns a new Decimal from a dollar amount as typed by a person, such as " -$1,234.50 ".
++// Input that could mean a different amount, such as "1,50" or "1.234", is an error.
++func ParseAmount(s string) (Decimal, error) {
++	trimmed := strings.TrimSpace(s)
++	if !amountRegexp.MatchString(trimmed) {
++		return Decimal{}, fmt.Errorf("can't convert %q to an amount", s)
++	}
++	return NewFromString(strings.NewReplacer("$", "", ",", "").Replace(trimmed))
++}
++
+ // RequireFromString returns a new Decimal from a string representation
+ // or panics if NewFromString had returned an error.
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..13aa7f4 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,24 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestParseAmount(t *testing.T) {
++	for input, want := range map[string]string{
++		"1,234.50": "1234.5", "1234.50": "1234.5", "$1,234.50": "1234.5", " \t$1,234.50\n ": "1234.5",
++		"-1,234.50": "-1234.5", "-$1,234.50": "-1234.5", "1,234,567": "1234567", "0.05": "0.05", ".5": "0.5", "0": "0",
++	} {
++		d, err := ParseAmount(input)
++		if err != nil || d.String() != want {
++			t.Errorf("ParseAmount(%q) = %v, %v; want %s", input, d, err, want)
++		}
++	}
++
++	for _, input := range []string{
++		"", " ", "$", "-", ".", "abc", "1,50", "12,34.00", "1,2345", "0,500", "1.234", "1.234,50", "1 234",
++		"1.", "1,234,", ",123", "1e5", "+5", "--5", "$$5", "5$", "$-5", "- 5", "$ 5", "(5.00)", "USD 5", "１２",
++	} {
++		if d, err := ParseAmount(input); err == nil {
++			t.Errorf("ParseAmount(%q) = %v; want error", input, d)
++		}
++	}
++}

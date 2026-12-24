@@ -1,0 +1,40 @@
+    local gl_args=(run)
+    if [ "$config" = none ]; then
+      gl_args+=(--no-config)
+    else
+      gl_args+=(-c "$config_arg")
+    fi
+    gl_args+=(
+      "--output.json.path=$raw_json"
+      --path-mode=abs
+      --show-stats=false
+      --issues-exit-code=1
+      --max-issues-per-linter=0
+      --max-same-issues=0
+      --timeout=0
+      ./...
+    )
+    echo "bench: [$phase] golangci-lint ${gl_args[*]}"
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${limit_s}s" env "$tools/golangci-lint" "${gl_args[@]}") \
+      >"$stdout_file" 2>"$stderr_file"
+    code=$?
+    local vx_args=(-format json)
+    if [ "$config" = none ]; then
+      vx_args+=(-no-config)
+    else
+      # Measure the same configured workload even if vxlint would discover another config.
+      vx_args+=(-config "$config_arg")
+    fi
+    vx_args+=(
+      -max-issues-per-linter=0
+      -max-same-issues=0
+      -timeout=0
+      .
+    )
+    : >"$peer_log" || return 1
+    echo "bench: [$phase] vxlint ${vx_args[*]}"
+    (cd "$workdir" && "${runner[@]}" "$gnu_time" -v -o "$time_file" timeout --signal=INT --kill-after=120 "${limit_s}s" \
+      env "PATH=$peer_probe:$PATH" "VXBENCH_PEER_LOG=$peer_log" "VXBENCH_PEER_REAL=$tools/golangci-lint" \
+      "$tools/vxlint" "${vx_args[@]}") \
+      >"$raw_json" 2>"$stderr_file"
+    code=$?

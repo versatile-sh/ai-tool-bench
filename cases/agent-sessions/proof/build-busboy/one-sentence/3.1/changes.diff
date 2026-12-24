@@ -1,0 +1,113 @@
+diff --git a/index.js b/index.js
+index 73efe8d..2acc1bc 100644
+--- a/index.js
++++ b/index.js
+@@ -2,11 +2,15 @@
+ 
+ const WritableStream = require('node:stream').Writable
+ const { inherits } = require('node:util')
++const { mkdir, writeFile } = require('node:fs/promises')
++const { join } = require('node:path')
++const { pipeline } = require('node:stream/promises')
+ const Dicer = require('./deps/dicer/lib/Dicer')
+ 
+ const MultipartParser = require('./lib/types/multipart')
+ const UrlencodedParser = require('./lib/types/urlencoded')
+ const parseParams = require('./lib/utils/parseParams')
++const basename = require('./lib/utils/basename')
+ 
+ function Busboy (opts) {
+   if (!(this instanceof Busboy)) { return new Busboy(opts) }
+@@ -78,7 +82,35 @@ Busboy.prototype._write = function (chunk, encoding, cb) {
+   this._parser.write(chunk, cb)
+ }
+ 
++// Writes each uploaded file to dir/<field name>/<file name>. Both names come
++// from the client, so they are reduced to a base name to stay inside dir.
++async function saveUploads (req, dir) {
++  const busboy = new Busboy({ headers: req.headers })
++  const files = []
++  const writes = []
++
++  busboy.on('file', (fieldname, file, filename) => {
++    const field = basename(fieldname)
++    // skip unusable names, e.g. a file input submitted with no file chosen
++    if (!field || !filename) { return file.on('error', () => {}).resume() }
++    const folder = join(dir, field)
++    files.push(file)
++    writes.push(pipeline(file, (data) => mkdir(folder, { recursive: true }).then(() => writeFile(join(folder, filename), data)))
++      .catch((err) => { busboy.destroy(err) }))
++  })
++
++  try {
++    await pipeline(req, busboy)
++  } catch (err) {
++    files.forEach((file) => file.destroy())
++    throw err
++  } finally {
++    await Promise.all(writes)
++  }
++}
++
+ module.exports = Busboy
++module.exports.saveUploads = saveUploads
+ module.exports.default = Busboy
+ module.exports.Busboy = Busboy
+ 
+diff --git a/test/save-uploads.test.js b/test/save-uploads.test.js
+new file mode 100644
+index 0000000..f19ac99
+--- /dev/null
++++ b/test/save-uploads.test.js
+@@ -0,0 +1,37 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++const fs = require('node:fs')
++const os = require('node:os')
++const path = require('node:path')
++const { Readable } = require('node:stream')
++const { saveUploads } = require('..')
++
++const part = (field, filename, data) => `--x\r\nContent-Disposition: form-data; name="${field}"; filename="${filename}"\r\n\r\n${data}\r\n`
++
++function request (body) {
++  const req = Readable.from([Buffer.from(body)])
++  req.headers = { 'content-type': 'multipart/form-data; boundary=x' }
++  return req
++}
++
++const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'uploads-'))
++
++test('writes files to dir/field/filename and stays inside dir', async () => {
++  const root = tmp()
++  const dir = path.join(root, 'out')
++  await saveUploads(request(part('a', 'one.txt', '1') + part('../../b', '../two.txt', '2') + part('..', 'no.txt', '3') + part('c', '', '') + '--x--\r\n'), dir)
++  assert.deepStrictEqual(fs.readdirSync(root, { recursive: true }).sort(), ['out', 'out/a', 'out/a/one.txt', 'out/b', 'out/b/two.txt'])
++  assert.strictEqual(fs.readFileSync(path.join(dir, 'b/two.txt'), 'utf8'), '2')
++})
++
++test('rejects on a truncated body', async () => {
++  await assert.rejects(saveUploads(request(part('a', 'one.txt', '1').slice(0, -2)), tmp()))
++})
++
++test('rejects when a file cannot be written', async () => {
++  const dir = tmp()
++  fs.writeFileSync(path.join(dir, 'a'), '')
++  await assert.rejects(saveUploads(request(part('a', 'one.txt', 'z'.repeat(1e6)) + '--x--\r\n'), dir), { code: 'EEXIST' })
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..9321dd8 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -22,6 +22,9 @@ export { Dicer } from '../deps/dicer/lib/dicer'
+ export const Busboy: BusboyConstructor
+ export default Busboy
+ 
++// Writes uploaded files to dir/<field name>/<file name>
++export function saveUploads (req: import('node:http').IncomingMessage, dir: string): Promise<void>
++
+ export interface BusboyConfig {
+   /**
+      * These are the HTTP headers of the incoming request, which are used by individual parsers.

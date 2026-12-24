@@ -2,9 +2,9 @@
 package report
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
@@ -41,12 +41,15 @@ func Page(r result.Result, evidence map[string]string) string {
 	if r.NoSaving != "" {
 		p.paragraph("**This test claims no saving.** %s", r.NoSaving)
 	}
+	if r.Apart != "" {
+		p.paragraph("**This result counts nowhere.** %s", r.Apart)
+	}
 	p.harness(r)
 	p.exhibits(r, evidence)
 	p.scoreboard(r)
 	p.promises(r, evidence)
 	p.paragraph("## How to read the numbers")
-	p.WriteString(glossary + "\n")
+	p.WriteString(words(r) + "\n")
 	p.paragraph("## Verdicts and their proof")
 	named := slices.ContainsFunc(r.Comparisons, func(c result.Comparison) bool { return c.Main })
 	if named {
@@ -67,6 +70,7 @@ func Page(r result.Result, evidence map[string]string) string {
 	p.claims(r)
 	p.overhead(r)
 	p.items(r)
+	p.answers(r)
 	p.inputs(r)
 	return p.String()
 }
@@ -93,17 +97,21 @@ func (p *page) dossier(r result.Result, c result.Comparison, named bool) {
 	default:
 		lines := make([]string, len(c.Outcomes))
 		for i, o := range c.Outcomes {
-			lines[i] = fmt.Sprintf("%s: %s, against %s; difference %s: %s", o.Key, passed(o.Value.Candidate), passed(o.Value.Reference), difference(o.Value), o.Value.Verdict)
+			lines[i] = fmt.Sprintf("%s: %s, against %s; difference %s: %s%s", o.Key, passed(o.Value.Candidate), passed(o.Value.Reference), difference(o.Value), worded(o.Value), hardest(c, o.Value))
 			if o.Value.Candidate.Promise {
 				lines[i] = fmt.Sprintf("promise, %s: kept by %s commands", o.Key, passed(o.Value.Candidate))
 			}
 		}
-		p.list("Quality first", lines)
+		p.list("Quality first", append(lines, wrongs(r, c)...))
 	}
 	if apart(c) {
 		p.parts(c, metric, s)
 	}
-	if s.Effect == nil {
+	switch {
+	case s.OnlyTotals != "":
+		p.paragraph("**%s:** %s.", metric, said(s))
+		return
+	case s.Effect == nil:
 		p.paragraph("No item has a usable number on both sides, so there is no saving to report.")
 		return
 	}
@@ -117,26 +125,60 @@ func (p *page) dossier(r result.Result, c result.Comparison, named bool) {
 		p.paragraph("**What would give an answer on %s:** at least %d independent items; there are %s.", metric, stats.FewestItems, count(s.Independent))
 		return
 	}
-	flip := "an interval entirely on one side of 0% together with a coin test below 0.05"
+	p.paragraph("**What would change the answer on %s:** %s.", metric, overturning(r, c, s))
+	if !apart(c) && s.Settled != nil {
+		p.paragraph("**What this test could have seen on %s:** %s", metric, seeable(r, c, s))
+	}
+}
+
+func overturning(r result.Result, c result.Comparison, s result.Paired) string {
+	limit := "0.05"
+	if s.Checks != nil && s.Settled != nil && !s.Settled.Second {
+		limit = "0.025"
+	}
 	switch reason := lostTo(s); {
 	case apart(c):
-		flip = "the same answer from the items with and without a quality check"
-	case reason == result.LostToCounter:
-		flip = "the same answer with both token counters"
-	case reason == result.LostToQuestions:
-		flip = "a coin test below 0.05 after correction for the questions of this test (now " + probability(s.Settled.CorrectedP) + ")"
-	}
-	if proven(s.Verdict) && !apart(c) {
+		return "the same answer from the items with and without a quality check"
+	case proven(s.Verdict):
 		end := s.CI95Pct[0]
 		if s.GeomeanChangePct < 0 {
 			end = s.CI95Pct[1]
 		}
-		flip = fmt.Sprintf("an interval that reaches 0%% (it now ends at %s)", pct(end))
+		return fmt.Sprintf("an interval that reaches 0%% (it now ends at %s)", pct(end))
+	case reason == result.LostToCounter:
+		return "the same answer with both token counters"
+	case reason == result.LostToQuestions:
+		return "a coin test below " + limit + " after correction for the questions of this test (now " + probability(s.Settled.CorrectedP) + ")"
+	case reason == result.LostToFirstPart:
+		return "the same answer at the final size of the recording"
+	case s.Checks != nil && s.Checks.TookAway != "":
+		return "signed ranks below 0.05 (now " + probability(*s.Checks.SignedRankP) + ")"
+	case s.MostOnly:
+		return "an interval entirely on one side of 0%"
 	}
-	p.paragraph("**What would change the answer on %s:** %s.", metric, flip)
-	if s.VisiblePct != nil && !apart(c) {
-		p.paragraph("**What this test could have seen on %s:** a real change of %s or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so \"not proven\" does not say that there is none.", metric, pct(*s.VisiblePct))
+	return "an interval entirely on one side of 0% together with a coin test below " + limit
+}
+
+func seeable(r result.Result, c result.Comparison, s result.Paired) string {
+	level := stats.Level(r, c)
+	asked := family(s.Settled) + " at once"
+	if s.Settled.Questions == 1 {
+		asked = "one question"
 	}
+	if s.Checks != nil && !s.Settled.Second {
+		asked += " and looks at its data twice"
+	}
+	switch {
+	case level == 0:
+		return "nothing yet. A second question of a recording is answered only at its final size."
+	case s.VisiblePct == nil && s.Independent < stats.FewestFor(level):
+		return fmt.Sprintf("no change, however large. A test that asks %s needs at least %s independent items that all agree, and there are %s.", asked, count(stats.FewestFor(level)), count(s.Independent))
+	case s.VisiblePct == nil:
+		return "no change, however large, because the results of the items lie too far apart."
+	case *s.VisiblePct == 0:
+		return "any change at all, because all items gave the same change. The number holds for a test that asks " + asked + "."
+	}
+	return fmt.Sprintf("a real change of %s or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so \"not proven\" does not say that there is none. The number holds for a test that asks %s.", pct(*s.VisiblePct), asked)
 }
 
 func (p *page) parts(c result.Comparison, metric string, all result.Paired) {
@@ -180,7 +222,9 @@ func evidence(r result.Result, c result.Comparison, metric string, s result.Pair
 		*target = append(*target, fmt.Sprintf(format, args...))
 	}
 	for _, o := range c.Outcomes {
-		add(kept(o.Value), "quality, %s: %s", o.Key, o.Value.Verdict)
+		if o.Value.Verdict != result.NotAsked {
+			add(kept(o.Value), "quality, %s: %s", o.Key, worded(o.Value))
+		}
 	}
 	if len(c.Outcomes) == 0 {
 		if r.NoSaving == "" {
@@ -194,10 +238,15 @@ func evidence(r result.Result, c result.Comparison, metric string, s result.Pair
 		add(false, "the answer changes between the items with and without a quality check")
 	}
 	add(s.Verdict != worsens, "%s: typically %s; 95%% interval: %s", metric, pct(s.GeomeanChangePct), sure(s))
-	add(s.Better > s.Worse, "better in %s items, worse in %s, equal in %s; a fair coin would split %s items at least this unevenly with probability %s",
-		count(s.Better), count(s.Worse), count(s.Equal), count(s.Better+s.Worse), probability(s.SignTestP))
+	still, unchanged := "", "did not change at all"
+	if r.SmallestChange > 0 {
+		still = fmt.Sprintf(" (a change of less than %s%% counts as equal)", strconv.FormatFloat(100*r.SmallestChange, 'f', -1, 64))
+		unchanged = "changed by less than that"
+	}
+	add(s.Better > s.Worse, "better in %s items, worse in %s, equal in %s%s; a fair coin would split %s items at least this unevenly with probability %s",
+		count(s.Better), count(s.Worse), count(s.Equal), still, count(s.Better+s.Worse), probability(s.SignTestP))
 	if s.Equal > 0 && 4*s.Equal >= s.N {
-		add(false, "%s of %s items did not change at all; the median change is %s", count(s.Equal), count(s.N), pct(s.MedianChangePct))
+		add(false, "%s of %s items %s; the median change is %s", count(s.Equal), count(s.N), unchanged, pct(s.MedianChangePct))
 	}
 	if s.Dropped > 0 {
 		add(false, "%s item(s) had no usable number on both sides and were left out", count(s.Dropped))
@@ -206,7 +255,7 @@ func evidence(r result.Result, c result.Comparison, metric string, s result.Pair
 		add(*c.ExitCodesPreserved == len(r.Items), "same exit code as the original in %s of %s", count(*c.ExitCodesPreserved), count(len(r.Items)))
 	}
 	for _, m := range c.Metrics[1:] {
-		if m.Value.Effect != nil {
+		if m.Value.Effect != nil && m.Value.Verdict != result.NotAsked {
 			add(m.Value.Verdict == improves, "%s: %s (%s), %s", m.Key, pct(m.Value.GeomeanChangePct), sure(m.Value), said(m.Value))
 		}
 	}
@@ -231,15 +280,18 @@ func attempts(t *result.Stress) []string {
 
 func (p *page) quality(r result.Result) {
 	var rows [][]string
+	how := coinTest
 	for _, c := range r.Comparisons {
 		for _, o := range c.Outcomes {
 			q, coin := o.Value, "everything counted"
-			if q.SignTestP != nil {
+			if q.Pairs != nil {
+				coin, how = probability(q.Pairs.McNemarP), coinTest+coinOfPairs
+			} else if q.SignTestP != nil {
 				coin = probability(*q.SignTestP)
 			}
 			rows = append(rows, []string{
 				c.Arm + " vs " + c.Against, o.Key, passed(q.Reference), passed(q.Candidate), difference(q),
-				perItem(q), coin, "**" + q.Verdict + "**",
+				perItem(q), coin, "**" + worded(q) + "**",
 			})
 		}
 	}
@@ -250,19 +302,25 @@ func (p *page) quality(r result.Result) {
 	p.WriteString(table([]string{
 		"Comparison", "What was checked", "Right before", "Right after", "Difference", "Better / worse / equal", "Coin test", "Verdict",
 	}, rows) + "\n")
-	p.paragraph("Before is the side named second in the comparison, after is the side named first. " + coinTest)
+	p.paragraph("Before is the side named second in the comparison, after is the side named first. " + how)
 }
 
-const coinTest = "The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck."
+const (
+	coinTest    = "The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck."
+	coinOfPairs = " For right answers in a recording, it splits the pairs of sessions in which only one side was right (McNemar)."
+)
 
 func (p *page) comparisons(r result.Result) {
 	var rows [][]string
 	for _, c := range r.Comparisons {
 		for _, m := range c.Metrics {
 			s, row := m.Value, []string{c.Arm + " vs " + c.Against, m.Key}
-			if s.Effect == nil {
+			switch {
+			case s.OnlyTotals != "":
+				row = append(row, number(s.ReferenceTotal), number(s.CandidateTotal), blank, blank, mostlyNone, blank, blank, blank)
+			case s.Effect == nil:
 				row = append(row, noData, noData, noData, noData, noData, noData, noData, noData)
-			} else {
+			default:
 				row = append(row, number(s.ReferenceTotal), number(s.CandidateTotal), pct(s.TotalChangePct), pct(s.MedianChangePct),
 					pct(s.GeomeanChangePct), sure(s), split(s.Effect), probability(s.SignTestP))
 			}
@@ -281,18 +339,25 @@ func (p *page) comparisons(r result.Result) {
 
 func groupTable(c result.Comparison) string {
 	var rows [][]string
+	checks := checked(c.Groups)
 	for _, g := range c.Groups {
 		for _, m := range g.Value.Metrics {
 			s, row := m.Value, []string{g.Key, m.Key, count(m.Value.N), count(m.Value.Independent)}
-			if s.Effect == nil {
+			switch {
+			case s.OnlyTotals != "":
+				row = append(row, number(s.ReferenceTotal), number(s.CandidateTotal), blank, mostlyNone, blank)
+			case s.Effect == nil:
 				row = append(row, noData, noData, noData, noData, noData)
-			} else {
+			default:
 				row = append(row, number(s.ReferenceTotal), number(s.CandidateTotal), pct(s.TotalChangePct), pct(s.GeomeanChangePct), sure(s))
 			}
-			rows = append(rows, append(row, said(s), information(g.Value.Facts)))
+			rows = append(rows, append(append(row, said(s)), qualityOf(g.Value, checks)...))
 		}
 	}
-	return table([]string{"Group", "Measure", "Items", "Independent", "Total before", "Total after", "Total change", "Typical change", "95% interval", "This number alone", "Information still visible"}, rows)
+	if len(checks) == 0 {
+		checks = []string{"Information still visible"}
+	}
+	return table(append([]string{"Group", "Measure", "Items", "Independent", "Total before", "Total after", "Total change", "Typical change", "95% interval", "This number alone"}, checks...), rows)
 }
 
 func (p *page) claims(r result.Result) {
@@ -326,7 +391,7 @@ func (p *page) items(r result.Result) {
 		return
 	}
 	for _, spec := range r.MetricSpecs {
-		if spec.Name != "tokens_cl100k" && spec.Name != "bytes" {
+		if !spec.YesNo && spec.Name != "tokens_cl100k" && spec.Name != "bytes" {
 			p.section("Every item: "+spec.Name, itemTable(r, spec.Name))
 		}
 	}
@@ -334,7 +399,7 @@ func (p *page) items(r result.Result) {
 		p.section("Every item: "+name, outcomeTable(r, name))
 	}
 	var texts bool
-	var commands, questions [][]string
+	var commands, questions, notes [][]string
 	names := r.Items[0].Commands.Keys()
 	for _, i := range r.Items {
 		texts = texts || len(i.Texts) > 0
@@ -349,6 +414,12 @@ func (p *page) items(r result.Result) {
 		if i.Title != "" {
 			questions = append(questions, []string{"`" + i.ID + "`", cell(i.Title)})
 		}
+		if i.Note != "" {
+			notes = append(notes, []string{"`" + i.ID + "`", cell(i.Note)})
+		}
+	}
+	if one := oneNumber(r); one != "" {
+		p.WriteString("\n" + one + "The typical change comes from these numbers, and the JSON file has every run.\n")
 	}
 	if texts {
 		p.WriteString("\nEach number links to the exact text that was measured, published in full. The JSON file holds its SHA-256.\n")
@@ -361,6 +432,9 @@ func (p *page) items(r result.Result) {
 	}
 	if len(questions) > 0 {
 		p.section("Questions", table([]string{"Item", "Question"}, questions))
+	}
+	if len(notes) > 0 {
+		p.section("What the source says about an item", table([]string{"Item", "Note"}, notes))
 	}
 }
 
@@ -438,12 +512,4 @@ func withheld(id string, t result.Text) string {
 
 func whereWithheld(id string) string {
 	return fmt.Sprintf("Its size and its SHA-256 are in the JSON file, and `go run ./cmd/aibench run %s` writes it to `.cache/withheld/%s/` on your computer.", id, id)
-}
-
-func (p *page) inputs(r result.Result) {
-	rows := make([][]string, 0, len(r.Inputs))
-	for _, i := range r.Inputs {
-		rows = append(rows, []string{i.Key, i.Value.URL, "`" + cmp.Or(i.Value.Commit, i.Value.SHA256) + "`"})
-	}
-	p.section("Pinned inputs", table([]string{"Input", "Source", "Pin"}, rows))
 }

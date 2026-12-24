@@ -1,0 +1,72 @@
+diff --git i/lib/argparse.d.ts w/lib/argparse.d.ts
+index 18f3fa75c0..d1be42ec54 100644
+--- i/lib/argparse.d.ts
++++ w/lib/argparse.d.ts
+@@ -259,6 +259,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   add_mutually_exclusive_group(options?: MutuallyExclusiveGroupOptions): MutuallyExclusiveGroup
+   add_subparsers(options?: SubparserOptions): SubparsersAction
+ 
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+diff --git i/lib/argparse.js w/lib/argparse.js
+index c13f9b7de2..d665055779 100644
+--- i/lib/argparse.js
++++ w/lib/argparse.js
+@@ -2866,6 +2866,55 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    parse_line (line, namespace = undefined) {
++        // split a line as a shell does, without any expansion
++        if (typeof line !== 'string') {
++            throw new TypeError(sub('line must be a string, not %r', line))
++        }
++        const args = []
++        let word = []
++        let open = false
++        let quote = ''
++        for (let i = 0; i < line.length; i++) {
++            const c = line[i]
++            const next = line[i + 1]
++            if (quote) {
++                if (c === quote) {
++                    quote = ''
++                } else if (c === '\\' && quote === '"' && (next === '"' || next === '\\')) {
++                    word.push(next)
++                    i++
++                } else {
++                    word.push(c)
++                }
++            } else if (/\s/.test(c)) {
++                if (open) args.push(word.join(''))
++                word = []
++                open = false
++            } else {
++                open = true
++                if (c === '"' || c === "'") {
++                    quote = c
++                } else if (c !== '\\') {
++                    word.push(c)
++                } else if (next === undefined) {
++                    return this._line_error('nothing follows the last backslash')
++                } else {
++                    word.push(next)
++                    i++
++                }
++            }
++        }
++        if (quote) return this._line_error('a quote is not closed')
++        if (open) args.push(word.join(''))
++        return this.parse_args(args, namespace)
++    }
++
++    _line_error (message) {
++        if (!this.exit_on_error) throw new ArgumentError(undefined, message)
++        this.error(message)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }

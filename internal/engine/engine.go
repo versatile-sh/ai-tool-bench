@@ -29,6 +29,7 @@ type Evidence map[string]string
 type Bench struct {
 	manifest.Case
 	folders map[string]string
+	made    result.Ordered[result.Made]
 	boxes   [2]sandbox.Box
 }
 
@@ -68,7 +69,7 @@ func measured(ctx context.Context, c manifest.Case) (result.Result, Evidence, er
 	if err != nil {
 		return result.Result{}, nil, err
 	}
-	out, err := r.settle(result.Result{Items: items, Exhibits: exhibits, Overhead: overhead})
+	out, err := r.settle(result.Result{Items: items, Exhibits: exhibits, Overhead: overhead, Made: r.made})
 	return out, evidence, err
 }
 
@@ -87,6 +88,9 @@ func Settle(c manifest.Case, stored result.Result, texts Evidence) (result.Resul
 	bench := &Bench{Case: c}
 	if err := bench.recount(stored.Items, texts); err != nil {
 		return result.Result{}, fmt.Errorf("%s: %w", c.ID, err)
+	}
+	for i := range stored.Items {
+		bench.average(&stored.Items[i])
 	}
 	for i := range stored.Exhibits {
 		if _, _, err := texts.read(&stored.Exhibits[i].Text); err != nil {
@@ -108,6 +112,9 @@ func (r *Bench) recount(items []result.Item, texts Evidence) error {
 		}
 		out := row{Item: items[at]}
 		out.Family, out.Group = asked.Family, asked.Group
+		if !sameAnswers(asked.Answers, out.Answers) || !sameAnswers(asked.Neutral, out.Neutral) {
+			return fmt.Errorf("%s: its right answers changed; run the case again", asked.ID)
+		}
 		commands, whole := r.Case.Commands(asked), true
 		for _, arm := range r.Arms {
 			want, _ := commands.Get(arm.Name)
@@ -145,6 +152,9 @@ func (r *Bench) countAgain(asked manifest.Item, out *row) error {
 			return err
 		}
 	}
+	if err := r.countAnswers(asked, out); err != nil {
+		return err
+	}
 	r.judgePromises(asked, out)
 	return nil
 }
@@ -152,7 +162,7 @@ func (r *Bench) countAgain(asked manifest.Item, out *row) error {
 func unexplained(arms []result.Arm) []result.Arm {
 	arms = slices.Clone(arms)
 	for i := range arms {
-		arms[i].Why, arms[i].ToolRuns = "", nil
+		arms[i].Why, arms[i].ToolRuns, arms[i].Tool, arms[i].Plain, arms[i].Sentence, arms[i].Asks = "", nil, nil, "", "", ""
 	}
 	return arms
 }
@@ -171,12 +181,13 @@ func (r *Bench) settle(stored result.Result) (result.Result, error) {
 		return result.Result{}, err
 	}
 	out := result.Result{
-		ID: c.ID, Title: c.Title, Question: c.Question, Limits: c.Limits, NoSaving: c.NoSaving, Order: c.Order, Evidence: c.Source.Evidence,
-		Harness: c.Harness, IndependentItems: c.Independent, Warnings: r.warnings(items), Exhibits: stored.Exhibits, Arms: c.Arms, MetricSpecs: c.Metrics, Inputs: c.Inputs,
+		ID: c.ID, Title: c.Title, Short: c.Short, Question: c.Question, Limits: c.Limits, NoSaving: c.NoSaving, Apart: c.Apart, Function: c.Function, Order: c.Order, Evidence: c.Source.Evidence, FirstPart: c.Source.FirstPart, SmallestChange: c.SmallestChange,
+		Harness: c.Harness, IndependentItems: c.Independent, Warnings: r.warnings(items), Exhibits: stored.Exhibits, Arms: c.Arms, MetricSpecs: c.Metrics, AnswerChecks: c.Answers, Inputs: c.Inputs, Made: stored.Made,
 		Standings: r.standings(items), Comparisons: comparisons,
 		Overhead: stored.Overhead, Claims: claims, Promises: r.promised(items), Items: items,
 	}
 	stats.Settle(&out)
+	r.see(&out)
 	r.weigh(&out)
 	r.name(&out)
 	return out, nil
@@ -206,31 +217,14 @@ func (r *Bench) say(metrics result.Ordered[result.Paired]) {
 
 // Open downloads the inputs of a case and prepares the containers of its commands.
 func Open(ctx context.Context, c manifest.Case) (*Bench, error) {
-	first, second := make([]string, len(c.Inputs)), make([]string, len(c.Inputs))
-	all, ctx := errgroup.WithContext(ctx)
-	for i, e := range c.Inputs {
-		all.Go(func() (err error) {
-			if first[i], err = inputs.Fetch(ctx, e.Key, e.Value); err != nil {
-				return err
-			}
-			second[i], err = inputs.Twin(ctx, e.Key, e.Value)
-			return err
-		})
-	}
-	if err := all.Wait(); err != nil {
+	copies, err := inputs.All(ctx, c.Inputs)
+	if err != nil {
 		return nil, err
 	}
-	b := &Bench{Case: c, folders: named(c, first)}
-	b.boxes = [2]sandbox.Box{box(c, b.folders), box(c, named(c, second))}
-	return b, nil
-}
-
-func named(c manifest.Case, dirs []string) map[string]string {
-	folders := make(map[string]string, len(dirs))
-	for i, e := range c.Inputs {
-		folders[e.Key] = dirs[i]
-	}
-	return folders
+	return &Bench{
+		Case: c, folders: copies.First, made: copies.Made,
+		boxes: [2]sandbox.Box{box(c, copies.First), box(c, copies.Second)},
+	}, nil
 }
 
 func box(c manifest.Case, folders map[string]string) sandbox.Box {

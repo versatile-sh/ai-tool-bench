@@ -1,0 +1,177 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..7110956 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `parser.parse_line()` to parse a single string with bash-like quoting.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..1cd372d 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,15 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. `parse_line()` parses a single string
++
++Not in Python. Useful when arguments arrive as text, such as a chat message:
++
++```js
++parser.parse_line('--name "Ada L" -v') // same as parse_args(['--name', 'Ada L', '-v'])
++```
++
++Single quotes, double quotes and backslashes work as in bash. Nothing is
++expanded: `$VAR`, `$(cmd)`, `*`, `~`, `#`, `|` and `;` stay literal, and
++`$'...'` is not supported. An unterminated quote is a parser error.
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..52abee8 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -264,6 +264,8 @@ export interface ArgumentParser extends ArgumentGroup {
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+ 
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
++
+   convert_arg_line_to_args(arg_line: string): string[]
+   format_usage(): string
+   format_help(): string
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..26a2636 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -86,6 +86,7 @@ const assert = require('assert')
+ const util = require('util')
+ const fs = require('fs')
+ const sub = require('./sub')
++const split_line = require('./split_line')
+ const path = require('path')
+ const repr = util.inspect
+ 
+@@ -2866,6 +2867,22 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    // Not in Python: parse_args() for a single string, quoted as in bash
++    parse_line (line, namespace = undefined) {
++        let args
++        try {
++            args = split_line(line)
++        } catch (err) {
++            if (!(err instanceof SyntaxError)) throw err
++            if (this.exit_on_error) {
++                this.error(err.message)
++            } else {
++                throw new ArgumentError(undefined, err.message)
++            }
++        }
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/lib/split_line.js b/lib/split_line.js
+new file mode 100644
+index 0000000..1d6c080
+--- /dev/null
++++ b/lib/split_line.js
+@@ -0,0 +1,38 @@
++'use strict'
++
++// Split a string into words using bash quoting rules. No expansions.
++// A word is a run of quoted strings, escapes and ordinary characters.
++const TOKEN = /([ \t\n]+)|'([^']*)'|"((?:\\[^]|[^"\\])*)"|\\([^]?)|([^ \t\n'"\\]+)/y
++
++module.exports = function split_line (line) {
++    if (typeof line !== 'string') throw new TypeError('line must be a string')
++
++    const words = []
++    let word // undefined between words, so that '' still makes a word
++
++    TOKEN.lastIndex = 0
++    while (TOKEN.lastIndex < line.length) {
++        const match = TOKEN.exec(line)
++        // only a quote without its pair matches nothing
++        if (!match) throw new SyntaxError('no closing quotation')
++
++        const [, space, single, double, escaped, plain] = match
++        if (space !== undefined) {
++            if (word !== undefined) words.push(word)
++            word = undefined
++        } else if (escaped === '\n') {
++            // line continuation
++        } else {
++            const part = single ?? plain ??
++                // a trailing backslash is kept
++                (escaped !== undefined
++                    ? escaped || '\\'
++                    // inside double quotes only these can be escaped
++                    : double.replace(/\\([$`"\\\n])/g, (_, c) => c === '\n' ? '' : c))
++            word = (word ?? '') + part
++        }
++    }
++
++    if (word !== undefined) words.push(word)
++    return words
++}
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..2392b80
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,43 @@
++// parse_line() has no Python counterpart
++
++'use strict'
++
++const assert = require('assert')
++const { execFileSync } = require('child_process')
++const { describe, it } = require('node:test')
++const argparse = require('../')
++const split_line = require('../lib/split_line')
++
++describe('parse_line', () => {
++    const parser = argparse.ArgumentParser({ exit_on_error: false })
++    parser.add_argument('--name')
++    parser.add_argument('-v', { action: 'store_true' })
++
++    it('parses a quoted line', () => {
++        const args = parser.parse_line('--name "Ada L" -v')
++        assert.strictEqual(args.name, 'Ada L')
++        assert.strictEqual(args.v, true)
++    })
++
++    it('does not read process.argv for an empty line', () => {
++        assert.strictEqual(parser.parse_line('').v, false)
++    })
++
++    it('rejects an unterminated quote', () => {
++        for (const line of ['"a', "'a", '"a\\"', "a 'b\" c"]) {
++            assert.throws(() => parser.parse_line(line), argparse.ArgumentError)
++        }
++    })
++
++    it('splits like bash', { skip: process.platform === 'win32' }, () => {
++        const lines = [
++            '', '  a \t b  ', 'a"b c"\'d e\'f', '"" \'\' a', '--x="y z"',
++            'a\\ b \\"c\\" \\\\', '"a\\"b\\\\c\\$d\\`e\\nf"', "'a\\nb\"c'",
++            'a\\\nb', '"a\\\nb"', 'a \\\n b', 'a\\', '"multi\nline"', 'héllo "🎉 x"'
++        ]
++        for (const line of lines) {
++            const out = execFileSync('bash', ['-c', `f() { [ $# = 0 ] || printf '%s\\0' "$@"; }\nf ${line}`])
++            assert.deepStrictEqual(split_line(line), out.toString().split('\0').slice(0, -1), JSON.stringify(line))
++        }
++    })
++})

@@ -1,0 +1,60 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..6ee1b4e 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Fixed
++- Line wrapping of long words no longer splits emoji and other surrogate pairs.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..7379ad0 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,20 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut a surrogate pair (emoji etc.) in half.  If the pair
++            // doesn't fit on an empty line, keep it whole to make progress.
++            if (end > 0 && chunk.codePointAt(end - 1) > 0xffff) {
++                end = end > 1 || cur_len > 0 ? end - 1 : end + 1
++            }
++
++            if (end > 0) {
++                cur_line.push(chunk.slice(0, end))
++                reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++                if (end >= chunk.length) reversed_chunks.pop()
++            }
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_textwrap.js b/test/test_textwrap.js
+new file mode 100644
+index 0000000..ca19bf2
+--- /dev/null
++++ b/test/test_textwrap.js
+@@ -0,0 +1,11 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++const { wrap } = require('../lib/textwrap')
++
++test('wrap does not split surrogate pairs', () => {
++    assert.deepStrictEqual(wrap('ab😀cd', { width: 3 }), ['ab', '😀c', 'd'])
++    assert.deepStrictEqual(wrap('😀😀', { width: 1 }), ['😀', '😀'])
++    assert.deepStrictEqual(wrap('a 😀😀', { width: 3 }), ['a', '😀', '😀'])
++})

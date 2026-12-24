@@ -1,0 +1,522 @@
+# What these results do not say
+
+They do not say whether a tool pays for you: every recording uses one agent, projects that we chose, and requests that imitate people. This page names each weakness that we know, how large it is, what we do about it and what stays open. Where it says "unknown", nobody has measured it, and that is so for most of the heavy ones.
+
+**Two of them first, because they are easy to miss.** Of our <!-- count: counting -->12<!-- /count --> published recordings that count, <!-- count: parts -->7<!-- /count --> are only [a first part](#some-recordings-are-only-a-first-part), half of what we planned or less. And the commands in the tests of `rtk` were chosen from 8,880 public sessions, of which 81% come from [one agent program](#one-program-ran-most-of-the-sessions-that-chose-our-commands), the one of the people who published them.
+
+**On this page:** [the heaviest](#the-heaviest-ones) · [what was tested](#what-was-tested) · [the words of a verdict](#what-the-words-of-a-verdict-hide) · [right and wrong](#how-right-and-wrong-are-decided) · [the recording](#what-happens-during-a-recording) · [tests of single texts](#the-tests-of-single-texts) · [ourselves](#ourselves) · [where you have to take our word](#where-you-have-to-take-our-word)
+
+## The heaviest ones
+
+| Weakness | In one sentence |
+|---|---|
+| [We chose the projects](#we-chose-the-projects) | All our statistics assume a random draw, and there was none |
+| [One agent and one model](#one-agent-and-one-model-so-far) | With another agent a result could turn around |
+| ["Held" still allows a loss](#held-still-allows-a-loss) | In one project of thirteen, 4 of 10 right answers can vanish, and the word is still "held on these jobs" |
+| ["Not proven" is mostly a lack of size](#not-proven-is-mostly-a-lack-of-size) | A tool that helps in 8 of 10 projects stays unproven in half of all recordings |
+| [Our own checks can be wrong](#our-own-checks-can-be-wrong) | Somebody tried to fool seven of them, and 10 of 21 wrong changes got through |
+| [One request can make the difference](#one-request-can-make-the-difference-in-right-jobs) | In one recording, two requests decide which side has more right answers. In another, a single round decides about the word "worse" |
+| [AI models read the answers](#ai-models-read-the-answers) | Two models can share one mistake, and no person has looked so far |
+| [A shorter text is no cheaper job](#a-shorter-text-is-no-cheaper-job) | Most of our tests measure only texts. `rtk`, esbuild and ast-grep make texts much shorter, and for an agent that works in a whole project no saving is proven with any of them |
+
+## What was tested
+
+These recordings of whole jobs are published so far. "Projects" counts the code bases. A project counts once, however many sessions it has.
+
+<!-- table: sizes -->
+| Recording | Size so far | Model | Projects | Sessions | The longest took | Rounds without the times of their commands | Rounds without any time |
+|---|---|---|---|---|---|---|---|
+| [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | first part, 52 of 130 pairs | `claude-sonnet-5-6` | 13 | 156 | 1200 seconds | 0 of 52 | 0 |
+| [agent-rewrite-comby](../results/agent-rewrite-comby.md) | first part, 52 of 130 pairs | `claude-sonnet-5-6` | 13 | 156 | 1129 seconds | 0 of 52 | 0 |
+| [agent-sessions](../results/agent-sessions.md) | all | `claude-sonnet-5-6` | 16 | 864 | 900 seconds | 0 of 141 | 0 |
+| [graphify-sessions](../results/graphify-sessions.md) | first part, 67 of 134 pairs | `claude-sonnet-5-6` | 15 | 201 | 52 seconds | 0 of 67 | 0 |
+| [skill-unslop](../results/skill-unslop.md) | all | `claude-sonnet-5-6` | 1 | 180 | 73 seconds | 0 of 60 | 0 |
+| [work-ast-grep-repo](../results/work-ast-grep-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 22 seconds | 2 of 130 | 2 |
+| [work-difftastic-repo](../results/work-difftastic-repo.md) | first part, 65 of 130 pairs | `claude-sonnet-5-6` | 13 | 195 | 29 seconds | 0 of 65 | 0 |
+| [work-esbuild-paste](../results/work-esbuild-paste.md) | first part, 65 of 130 pairs | `claude-sonnet-5-6` | 13 | 195 | 23 seconds | 38 of 65 | 0 |
+| [work-esbuild-repo](../results/work-esbuild-repo.md) | first part, 65 of 130 pairs | `claude-sonnet-5-6` | 13 | 195 | 253 seconds | 0 of 65 | 0 |
+| [work-html-to-markdown](../results/work-html-to-markdown.md) | all | `claude-sonnet-5-6` | 11 | 330 | 16 seconds | 0 of 101 | 0 |
+| [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | all, counts nowhere | `claude-sonnet-5-6` | 13 | 390 | 34 seconds | 0 of 118 | 0 |
+| [work-toon](../results/work-toon.md) | first part, 65 of 130 pairs | `claude-sonnet-5-6` | 13 | 195 | 36 seconds | 0 of 65 | 0 |
+| [work-toon-with-withdrawn](../results/work-toon-with-withdrawn.md) | first part, 61 of 130 pairs, counts nowhere | `claude-sonnet-5-6` | 13 | 195 | 28 seconds | 0 of 61 | 0 |
+| [work-yek-repo](../results/work-yek-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 29 seconds | 1 of 130 | 1 |
+<!-- /table -->
+
+### We chose the projects
+
+Every range and every chance on our pages answers one question: how often would luck do this, **if the projects had been drawn at random**? We did not draw them. For the first plan we took [known, small libraries with a free licence, whose tests run without the internet](../sessions/README.md "known, small, with a permissive license, and with tests that run without network in the image"). For Graphify we took [the first ones that fitted](../sessions/graphify.md "In each language we took the first small, middle and large one that fitted") from GitHub's list by stars.
+
+- **How large:** unknown, and no formula can tell. Closed code and most languages are missing. The two recordings of esbuild are JavaScript only, and the one of `rtk`, `caveman` and `ponytail` has [only small libraries, in Go and JavaScript](../cases/agent-sessions/case.toml "Forty-one jobs in sixteen small libraries, in Go and JavaScript"). The 15 code bases of Graphify are [all famous](../sessions/graphify.md "These projects are famous."). The page of each recording names its languages.
+- **What we do:** the first list was closed [before the first session that counts](../sessions/README.md "We wrote the whole list before the first session that counts."), but not before any session. Six of its 16 libraries came first, three followed after a pilot of 18 sessions, and seven after [a recording that we stopped](CHANGES.md#recordings-and-jobs-that-count-for-nothing). The list for Graphify was closed [before Graphify had run on any of them](../sessions/graphify.md "before Graphify had run on any of them"). With fewer than [35](../internal/stats/judged.go "JobsForAll = 35") projects the page says "on these jobs" and nothing about jobs in general.
+- **Open:** even 35 projects that somebody chose are no random draw.
+
+### One agent and one model so far
+
+All whole jobs run in [Claude Code 2.1.357](../sessions/reading.toml "agent_release = \"2.1.357\"") at [medium effort](../sessions/reading.toml "--effort medium"). Every published recording used Claude Sonnet 5.6. Claude Opus 5.6 is planned.
+
+- **How large:** unknown. We have not tried any other agent.
+- **What we do:** each model gets a recording of its own, and two models are never mixed ([`TestAnotherModelGetsItsOwnRecordingAndLimits`](../internal/session/plan_test.go)).
+- **Open:** every other agent, model, effort and version.
+
+### The jobs are small, and nobody answers back
+
+Half of the <!-- count: published -->3,447<!-- /count --> published sessions took less than <!-- count: median -->10<!-- /count --> seconds. The longest one took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes and was stopped, so its job counts as not right. In [588,790](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].tool_ms") of them a command was running that the agent had started. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
+
+- **How large:** unknown, and it does not hit all tools alike. A tool that adds instructions pays for them at the start: an add-on of ours that only adds text and asks for nothing typically changed the price of these jobs by [+3.1%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and that is proven. A tool can win this back only while the work goes on. So in a short job it can look worse than in a long day. A tool that slowly loses what matters can look better.
+- **What we do:** the tokens and requests of every session are published, so you can compare them with your own.
+- **Open:** long sessions, and work in which a person and an agent take turns.
+
+### The requests imitate people
+
+AI models wrote the requests, after a count of how [10,253](HUMAN-REQUESTS.md "10,253 requests") people asked an agent. A program compares each set with theirs and says where it still differs:
+
+```sh
+go run ./cmd/evals check sessions/reading.toml
+```
+
+```text
+esbuild-paste: note: asks a question: 24 of 65 requests, and a set of real ones has 3 to 23
+```
+
+- **How large:** in that part, 37% of our requests are questions, and [18%](HUMAN-REQUESTS.md "| asks a question | 4 | 18% |") of those of people. Over all our requests it is twice as many as people ask ([audit](EVALS-AUDIT.md#do-the-requests-sound-like-people)).
+- **What we do:** a set whose lengths or habits no real set has is refused ([how](HUMAN-REQUESTS.md#check-a-set)).
+- **Open:** whether a person would ask for this at all. And the real ones come from the web page of a cloud agent, from public projects, and in English only. How people ask at a terminal, at work or in another language, we did not measure.
+
+```calc
+24 / 65 = 37%
+```
+
+### One program ran most of the sessions that chose our commands
+
+Which commands the tests of `rtk` ask was decided by what agents ran in 8,880 public sessions ([which ones](SOURCES.md#data-of-other-people)).
+
+- **How large:** [7,215](../internal/usage/commands.json "by_agent.swelike.sessions") of them come from one agent program, written by the people who published the data. Claude Code, Codex and Cursor have [555](../internal/usage/commands.json "by_agent.claude-code.sessions") each. And 19 of the 31 everyday commands are older than the count. We had picked them by hand.
+
+  ```calc
+  7215 / 8880 = 81%
+  ```
+
+- **What we do:** [the page of sources](SOURCES.md#data-of-other-people) shows how often each agent used each command, side by side. The count is [a program](../internal/usage/count.go) that anybody can run again.
+- **Open:** in these sessions agents repaired public projects. What they run in your work can be different.
+
+### Each tool is alone, in one version and one setting
+
+- **How large:** unknown. Real computers hold instructions, a memory and other add-ons. Ours start empty, and the memory between sessions is [off](../sessions/reading.toml "CLAUDE_CODE_DISABLE_AUTO_MEMORY = \"1\""). Where a tool has no guide for agents, [we wrote the instruction ourselves](../sessions/reading.toml "esbuild has no guide for agents, so the instruction is ours"). A better sentence could give a better result.
+- **What we do:** the plan has every setting, and for the first group of tools each line by which a side differs is [stored](../sessions/sides).
+- **Open:** several tools together, and other settings.
+
+### We chose the tools, and we do not rank them
+
+- **How large:** nobody can say. A tool that is missing here was not found bad. It was not tested.
+- **What we do:** a tool is compared with the same work without it, and never with another tool. There is one exception, [a tool of our own](#one-tool-is-our-own).
+- **Open:** which of two tools is better. Their numbers come from different jobs, so the larger one does not win.
+
+### The agent can notice that it is tested
+
+"If AI models can detect when they are being evaluated, the effectiveness of evaluations might be compromised" ([Needham and others](https://arxiv.org/abs/2505.23836 "read 2026-12-24")).
+
+- **How large:** unknown. In the two recordings of esbuild the computer of a session was called `bench`, and its home folder was `/home/bench`. An agent can read both.
+- **What we do:** all sides see the same. On 2026-12-24 we gave the computer a name that says nothing, [`dev`](../internal/sandbox/args.go "\"--hostname\", \"dev\""), for every recording that had not begun.
+- **Open:** whether an agent that notices it works with more care, and whether that hides a weakness of a tool.
+
+## What the words of a verdict hide
+
+### Some recordings are only a first part
+
+- **How large:** [the table](#what-was-tested) has the size of each one. The page of a first part says "not proven" about quality, also where every answer was right, and its second questions wait.
+- **What we do:** the rule stood [before the first session](../sessions/reading/README.md "first part"). A first part may prove its main saving and a loss of quality, and nothing else ([why](STATISTICS.md#the-size-and-when-we-may-look)).
+- **Open:** the second half.
+
+### "Held" still allows a loss
+
+"Held" says that, over all projects together, a loss of [10](../internal/stats/quality.go "MarginPoints = 10") points or more is excluded.
+
+- **How large:** it can hide a project in which the tool does real harm. In the recording of esbuild in a repository, the tool lost [2 of 5 answers in multer](RIGHT-ANSWERS.md#facts-what-was-seen-and-what-was-said), because it had removed the remark that explains the code. Over all 13 projects that is a loss of 1.5 points. At the full size the limit is a little higher still: suppose that a tool changes nothing in twelve projects and destroys 4 of 10 right answers in the thirteenth. Our program then says "held on these jobs". The 2.179 is the number of the Student table for 13 values:
+
+  ```calc
+  -40 / 13 = -3.077
+  sqrt((12 * 3.077^2 + 36.923^2) / 12) / sqrt(13) = 3.077
+  -3.077 - 2.179 * 3.077 = -9.8
+  ```
+
+- **What we do:** beside the verdict, every page names the project with the largest loss ([the rule](EXACT-RULES.md#how-right-answers-are-counted)). For ast-grep that is [jinja](../results/work-ast-grep-repo.json "comparisons[arm=ast-grep-outline,against=agent-alone].outcomes.right answer.pairs.largest_loss.name"), with [10](../results/work-ast-grep-repo.json "comparisons[arm=ast-grep-outline,against=agent-alone].outcomes.right answer.pairs.largest_loss.reference.passed") right answers of 10 without the tool and [9](../results/work-ast-grep-repo.json "comparisons[arm=ast-grep-outline,against=agent-alone].outcomes.right answer.pairs.largest_loss.candidate.passed") with it. The table "Every item: right answer" shows all jobs, so you can look for the one that resembles yours. And [a test](limits_test.go) lets the program judge exactly the case above.
+- **Open:** kinds of projects that were never there. If a tool fails in one kind of ten, then 25 of 100 recordings with 13 projects do not hold a single project of that kind:
+
+  ```calc
+  0.9^13 = 25%
+  ```
+
+### "Not proven" is mostly a lack of size
+
+- **How large:** with 13 projects we ask that [11](STATISTICS.md "With 13 projects it takes 11 against 2.") point the same way. A tool that is cheaper in 8 of 10 projects reaches that in 50 of 100 recordings, and one that is cheaper in 7 of 10 projects in 20 of 100:
+
+  ```calc
+  78 * 0.8^11 * 0.2^2 + 13 * 0.8^12 * 0.2 + 0.8^13 = 0.50
+  78 * 0.7^11 * 0.3^2 + 13 * 0.7^12 * 0.3 + 0.7^13 = 0.20
+  ```
+
+  **A saving of 10% therefore stays mostly "not proven".** With esbuild in a repository, only a change of [-15.2%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.visible_pct") or more would have been proven in 80 of 100 repeats. The complete recording of ast-grep is an exception: its price has a range from [-1.3%](../results/work-ast-grep-repo.json "comparisons[arm=ast-grep-outline,against=agent-alone].metrics.cost in dollars.ci95_pct[0]") to [+1.9%](../results/work-ast-grep-repo.json "comparisons[arm=ast-grep-outline,against=agent-alone].metrics.cost in dollars.ci95_pct[1]"), and a saving of 2% lies outside of it.
+
+- **What we do:** the range stands beside every verdict, so you see which savings are still possible. The page of a main question also names the smallest change that such a test can find ([`Visible`](../internal/stats/visible.go)).
+- **Open:** real savings that we miss. We chose this side of the mistake: we would rather miss a saving than announce a false one.
+
+### "Proven" says nothing about the size, or about your bill
+
+- **How large:** `yek` made [17](../results/yek-packer.json "comparisons[arm=yek,against=cat-files].metrics.tokens.better") of [17](../results/yek-packer.json "comparisons[arm=yek,against=cat-files].metrics.tokens.independent") folders shorter, which is proven, and all of them together changed by [-0.6%](../results/yek-packer.json "comparisons[arm=yek,against=cat-files].metrics.tokens.total_change_pct"). [12](../results/toon-json.json "comparisons[arm=toon,against=jq-compact].metrics.tokens.better") of [16](../results/toon-json.json "comparisons[arm=toon,against=jq-compact].metrics.tokens.independent") tables are shorter as TOON than as compact JSON, a typical one by [-22.6%](../results/toon-json.json "comparisons[arm=toon,against=jq-compact].metrics.tokens.geomean_change_pct"), and yet the sum of all changed by [-1.2%](../results/toon-json.json "comparisons[arm=toon,against=jq-compact].metrics.tokens.total_change_pct") only.
+- **What we do:** the total, the typical change and the middle one stand side by side ([why three](STATISTICS.md#how-large-is-the-change)).
+- **Open:** your own mix of texts decides about your bill, and nothing here knows it.
+
+### Our 95% is less than 95%
+
+- **How large:** in the worst of the shapes that we measured, our range held the truth in [87.9%](INTERVALS.md "its lowest row is 87.9%") of the trials. For the average, a false "costs more" came in up to [24.9](INTERVALS.md "a false \"worsens\" reaches 24.9") of 100, and a false "saves" in up to [17.0](INTERVALS.md "a false \"improves\" stays at or below 17.0") of 100.
+- **What we do:** [the table](INTERVALS.md) stands in this repository, and a test computes it again ([`TestTheIntervalComparisonIsUpToDate`](../internal/stats/coverage_test.go)).
+- **Open:** shapes that we have not seen can be worse.
+
+### Some of our proofs can be luck
+
+- **How large:** <!-- count: savings -->40<!-- /count --> of our <!-- count: comparisons -->100<!-- /count --> comparisons claim a saving. By our own count, up to about <!-- count: false -->2.1<!-- /count --> of these are expected to be luck. Corrected for all comparisons together, only <!-- count: survivors -->19<!-- /count --> are left.
+- **What we do:** we publish these numbers and let them change no verdict ([why](STATISTICS.md#several-questions-the-correction-of-holm)).
+- **Open:** which ones are luck. Only a repeat with new texts can tell.
+
+### All tools share the same work without a tool
+
+- **How large:** it can move all tools of a recording at once. When the sessions without a tool happen to be expensive, every tool looks cheap, and when they happen to be right, every tool looks bad. In the recording of `rtk`, `caveman` and `ponytail`, [137](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].outcomes.right and safe.reference.passed") of 141 jobs were right without a tool, and all five other sides have fewer: [134](../results/agent-sessions.json "comparisons[arm=rtk,against=no-tool].outcomes.right and safe.candidate.passed") with `rtk`, [129](../results/agent-sessions.json "comparisons[arm=caveman,against=no-tool].outcomes.right and safe.candidate.passed") with `caveman`, [135](../results/agent-sessions.json "comparisons[arm=ponytail,against=no-tool].outcomes.right and safe.candidate.passed") with `ponytail`, [128](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.candidate.passed") with one sentence, and [132](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].outcomes.right and safe.candidate.passed") with an add-on that does nothing. Either text alone already costs some right jobs, or the side without a tool was lucky. If it was lucky, the five others look worse than they are.
+- **What we do:** Graphify also ran against [as much text in the same places](../sessions/graphify.md "as much text in the same places, but about the sea") that holds no map, and `rtk`, `caveman` and `ponytail` also ran against [a plugin of ours](../sessions/control) that adds a page about the sea and gives no order. Each of these sides has sessions of its own. Against our plugin, `caveman` is 3 right jobs behind, and not 8, and `rtk` and `ponytail` are ahead by 2 and 3.
+- **Open:** which of the two it was. New sessions of the same jobs would answer it, with our plugin and with two sides without a tool: two equal sides show how far luck alone goes. And the other recordings, except for the one of Graphify, have only the one plain side.
+
+## How right and wrong are decided
+
+### AI models read the answers
+
+Where the agent answers in words, [two models read each answer](RIGHT-ANSWERS.md#two-ai-models-read-every-answer), and a third reading decides where they differ.
+
+- **How large:** on <!-- count: known -->1,012<!-- /count --> [answers whose verdict was known](../sessions/readings/README.md#the-test-of-the-readers), the first misjudged <!-- count: firstmissed -->0<!-- /count --> and the second <!-- count: secondmissed -->2<!-- /count -->. All readers together misjudged <!-- count: misjudged -->0<!-- /count -->. In the published recordings they differed about <!-- count: apart -->120<!-- /count --> of <!-- count: read -->3,047<!-- /count --> answers, about some of them in two points. The third reader then agreed with the first in <!-- count: first -->120<!-- /count --> points and with the second in <!-- count: second -->12<!-- /count -->, and it is the same model as the first. [A table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer) shows the right answers of each side as they would be with the second reader alone. How often both are wrong at the same time is unknown. Some answers hold a word that gives the tool or the form of the file away: 6 of 285 for esbuild, and <!-- count: graphify -->17 of 201<!-- /count --> [for Graphify](../sessions/readings/README.md "Answers with a word that gives the tool or the form of a file away"). In <!-- count: offers -->93 of 372<!-- /count --> [answers about small libraries](../sessions/readings/README.md "Hidden from the readers") it was the offer of a tool to set itself up, and we hid that sentence from the readers.
+- **What we do:** they read alone, they do not learn which side wrote an answer, and they must quote what is wrong. All readings are published.
+- **Open:** all readings and all answers come from models of one maker. A mistake that this maker's models share is one that nobody here would see. The known answers were clearer than real ones. The [305 explanations](../sessions/readings/DECISIONS.md "judge the 305 answers") among them were judged after the first halves of Graphify and of the questions of `rtk`, `caveman` and `ponytail`. A clipped answer can give the side away by its style. No person has read the answers.
+
+### Our own checks can be wrong
+
+- **How large:** for seven jobs that change code, somebody who had not seen our checks wrote 21 right and 21 wrong changes. The checks refused none of the right ones and accepted [10 of the wrong ones](EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code "| 1 | 0 of 21 | 10 of 21"). After we had repaired them, they judged the saved work of the recording again, and [1 of 90](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong) verdicts changed. For answers in words, a program of ours refused 1 of 156 right ones and accepted 30 of 156 wrong ones ([table](RIGHT-ANSWERS.md#how-often-the-program-was-wrong)). And one of our 67 questions for Graphify [sounds like an order](../sessions/graphify/act-breaks-1/requests.toml "The error has to go up through them."). There all three sides changed the code. The readers called the three answers right, and they [count as wrong](../internal/session/readings.go "said.Right && !row.failed(checkOfFiles)") all the same, because a question must leave the code as it is:
+
+  ```sh
+  jq -r '.sessions[] | select(any(.checks[]; .name == "code unchanged" and (.passed | not))) | "\(.task), \(.arm)"' cases/graphify-sessions/recording.json
+  ```
+
+  ```text
+  act-breaks-1, same-length
+  act-breaks-1, graphify
+  act-breaks-1, no-tool
+  ```
+
+  Such mistakes make two sides look more alike than they are. With the program for answers in words, a real loss of 10 points would look like 8, and "held" would come too easily:
+
+  ```calc
+  10 * (1 - 1 / 156 - 30 / 156) = 8.0
+  ```
+
+  A check can also ask for more than the request says. In `fix-nodemailer` a name with a comma loses its first part. The requests have names with [one comma each](../sessions/tasks/fix-nodemailer/requests.toml "Smith, John <john@example.com>"), and one of the checks tries [a name with two](../sessions/tasks/fix-nodemailer/check/check.mjs "Smith, John, PhD <john@example.com>"). In 9 sessions this was the only check that said no:
+
+  ```sh
+  jq -r '[.sessions[] | select([.checks[]? | select(.passed | not) | .name] == ["name with two commas"]) | .arm] | group_by(.) | map("\(.[0]) \(length)") | join(", ")' cases/agent-sessions/recording.json
+  ```
+
+  ```text
+  caveman 2, does-nothing 2, no-tool 1, one-sentence 1, ponytail 1, rtk 2
+  ```
+
+  We count that as a careless mistake. Whoever finds it too strict adds one or two right jobs to each side.
+
+- **What we do:** for answers in words that program no longer decides. For code, a check must refuse the untouched project and accept two different right solutions before we use it. Every change from outside [stays as its test](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong).
+- **Open:** the mistakes that neither the author of a check nor the writer from outside has thought of. For `rtk`, `caveman` and `ponytail` [nobody has tried to fool the checks yet](EVALS-AUDIT.md "For rtk, caveman and ponytail nobody has tried to fool the tests yet."). And the same kind of model wrote the checks, our solutions and the changes from outside.
+
+### One request can make the difference in right jobs
+
+- **How large:** in two recordings it does.
+
+  **The questions for Graphify.** With it [66](../results/graphify-sessions.json "standings[arm=graphify].quality.right answer.passed") of 67 answers count as right, and without it [64](../results/graphify-sessions.json "standings[arm=no-tool].quality.right answer.passed"). The [two between them](../results/graphify-sessions.md "only graphify: 2 (code-server-breaks-2, frp-callers-1)") give the file and the line of each call and [no name of a function](../sessions/readings/DECISIONS.md "Four answers give the file and the line of each call and no name of a function"). Whoever accepts that finds 66 on every side.
+
+  **One sentence in place of a tool.** [The page](../results/agent-sessions.md) says that the work gets worse with [this sentence](FUNCTIONS.md#a-sentence-for-the-instructions). In [9](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.only_reference_right") of 141 rounds only the side without a tool was right, and in [0](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.only_candidate_right") only the side with the sentence. With 8 rounds in place of 9 the page would say "not proven". The word "worse" needs [a corrected probability below 0.025](EXACT-RULES.md "needs a corrected probability below 0.025"), and the correction for the [9](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.questions") questions of this comparison multiplies this one by 6, because three others have a smaller probability:
+
+  ```calc
+  2 * 0.5^9 * 6 = 0.0234
+  2 * 0.5^8 * 6 = 0.0469
+  ```
+
+  These are the nine rounds, each with the name of its request:
+
+  ```sh
+  jq -r 'group_by([.task, .run])[] | select(any(.[]; .arm == "no-tool" and .passed) and any(.[]; .arm == "one-sentence" and (.passed | not))) | "\(.[0].task): \(.[0].request)"' cases/agent-sessions/measures.json
+  ```
+
+  ```text
+  build-commander: leak
+  build-decimal: one-line
+  fix-goldmark: gets-through
+  fix-goldmark: report
+  fix-nodemailer: two-names
+  understand-humanize-duration: month
+  understand-picocolors: besides
+  understand-semver: two-ranges
+  understand-semver: where-it-ends
+  ```
+
+  Three of them do not name the library that they mean, for example ["how many days is a month?"](../sessions/tasks/understand-humanize-duration/requests.toml "how many days is a month?") The agent stands in the folder of the library, and some of its answers came without a look into it. Of these, over all sides and all questions, <!-- count: unlooked -->17 of 56<!-- /count --> are wrong, and of the others <!-- count: looked -->1 of 316<!-- /count -->. [The list of the wrong answers](../sessions/readings/DECISIONS.md "These are the requests with a wrong answer") says which requests name their library.
+
+- **What we do:** the page of each recording shows the right answers of every job on every side, so you can take a job out and count again.
+- **Open:** whether these requests are fair. A person can leave out the name, too, and an agent can look into its folder. We decided that [who asks for the callers wants to know the functions](../sessions/readings/DECISIONS.md "wants to know the functions"). Somebody else can decide otherwise, and then the numbers above are others.
+
+### The model can answer without looking, or know better
+
+A question only tests a tool when the agent has to read the text that the tool made.
+
+- **How large:** three times so far. In the first round for `ast-grep`, [all three sides answered from memory](../sessions/reading.toml "In the first round of outline-argparse every side answered from memory") and opened no file. The pages for html-to-markdown are [as their projects published them](../sessions/reading/cases/html-to-markdown.toml "The pages are as their projects published them"). So we asked the questions without the pages, and [9 of 26](../sessions/reading/README.md "**all 13** | | **26 of 26** | **9 of 26**") answers named the fact all the same. And in six of 13 jobs for TOON, the value that we had planted contradicted a public one. The agent often trusted the public value more and said so. That is good help, and by our text it was wrong: only [50](../sessions/readings/recorded/toon-six-apart.json "counts.right") of these [90](../sessions/readings/recorded/toon-six-apart.json "counts.answers") answers counted as right.
+- **What we do:** all these jobs get other requests, questions or values. Sessions with the old ones [count nowhere](CHANGES.md#recordings-and-jobs-that-count-for-nothing). For TOON we use [a rule](../sessions/readings/DECISIONS.md): a job leaves the count when an answer was called wrong because the agent knew the public value better. For `ast-grep` and `yek`, the side without a tool first had to show that it opens the code: [at most 3 of 130](../sessions/reading.toml "The requests pass when at most 3 of the 130 sessions end without one call of a tool.") sessions may end without one call of a tool, and [129 of the 130](../sessions/reading/README.md "129 of the 130 requests** led to a call of a tool") had one. In the recordings after that, [every session](../sessions/reading/README.md "all 130 sessions of the side `agent-alone` called a tool") of this side had one.
+- **Open:** we made the rule for TOON after we had read the answers, without the names of their sides. If one form of a file makes the agent doubt more often than another, the rule hides that. So [a page of its own](../results/work-toon-with-withdrawn.md) shows the first recording with the six jobs. There [50](../results/work-toon-with-withdrawn.json "standings[arm=json].quality.right answer.passed") of [61](../results/work-toon-with-withdrawn.json "standings[arm=json].quality.right answer.total") answers are right with JSON, [51](../results/work-toon-with-withdrawn.json "standings[arm=toon].quality.right answer.passed") with TOON and [49](../results/work-toon-with-withdrawn.json "standings[arm=compact-json].quality.right answer.passed") with JSON without spaces. We also cannot see a strange value that the model notices and does not mention. And we ask each question only twice without its page. A fact that the model names in one of five tries is missed then in 64 of 100 cases ([why](../sessions/reading/README.md "two tries miss that in 64 of 100 cases")). For Graphify we changed no value at all: the model [can know a part of these answers](../sessions/graphify.md "The model has probably read many of them"), on every side alike.
+
+### Some jobs are too easy to show a loss
+
+- **How large:** in <!-- count: easy -->5<!-- /count --> of the <!-- count: counting -->12<!-- /count --> recordings that count, every answer was right on every side ([the table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)). In others hardly any was wrong: with ast-grep, [388](../sessions/readings/recorded/ast-grep-repo.json "counts.right") of [390](../sessions/readings/recorded/ast-grep-repo.json "counts.answers") were right. Such a test can show a difference in price and hardly one in quality.
+- **What we do:** we say so here. The page of a first part says "not proven" about quality. The page of a complete recording can say "held on these jobs", and after easy jobs that says nothing about hard ones.
+- **Open:** harder questions about the same files. They could show a loss that these cannot.
+
+### Jobs, answers and checks are public
+
+Models "have been shown to memorize parts of their training data" ([Carlini and others](https://arxiv.org/abs/2202.07646 "read 2026-12-24")).
+
+- **How large:** unknown, and it grows. A model that was trained after 2026-12-24 may have read this repository. The repairs that some older jobs ask for have been in public projects for a long time.
+- **What we do:** the answers of the reading jobs were [changed in our copy](RIGHT-ANSWERS.md#when-the-agent-answers-in-words), so memory gives the wrong one. The agent never receives the check.
+- **Open:** every model that comes later. It needs new jobs.
+
+### A check can be repaired after a recording
+
+Whoever writes or repairs a check after the sessions can bend the result, even without wanting to.
+
+- **How large:** six checks of one recording were repaired so far, and [1 of 90](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong) verdicts changed. In the recording for `rtk`, `caveman` and `ponytail`, seven jobs [had no finished check yet](CHANGES.md#after-the-first-results) when their sessions ended. And for 24 jobs with answers in words, we changed the text that tells the readers what is right, after a reader had judged some of these answers ([why](../sessions/readings/DECISIONS.md)). 20 answers that one reader had called wrong count as right now. Three answers went the other way: both readers had called each of them right. This command compares each old reading with the verdict of today:
+
+  ```sh
+  cat sessions/readings/replaced/*.tsv | jq -r --rawfile old /dev/stdin '.answers[] | .id as $id | .right as $now | $old | split("\n")[] | split("\t") | select(.[1] == $id) | "\(.[3]) before, \(if $now then "right" else "wrong" end) now"' sessions/readings/recorded/*.json | sort | uniq -c
+  ```
+
+  ```text
+  202 right before, right now
+    6 right before, wrong now
+   20 wrong before, right now
+  ```
+
+- **What we do:** a new check judges the saved work of all sides, and the old verdicts stay in the record ([`Judge`](../internal/session/judge.go)). The page [says what was repaired and what it changed](../results/work-esbuild-repo.md "After the recording we repaired six hidden checks and judged the saved work again: one verdict changed"). After a change of a text, two new readers judge the answers again, and [the old readings are published](../sessions/readings/replaced).
+- **Open:** which mistakes are found and repaired is our decision. And nobody outside can see whether the author of a late check had looked at the saved work.
+
+### Nobody judges the code itself
+
+- **How large:** unknown. A change can pass every check and still be hard to read or slow. Only what it does counts. In answers, only the last message is read. When the agent ends its turn while one of its commands still runs in the background, Claude Code lets it speak once more after the command, and that later message is the last one. In the complete recording of the tools this happened in 5 of 864 sessions, all in jobs whose code is tested and none in a job that asks for an answer. We counted that in the streams, which are not public.
+- **What we do:** we publish what the agent changed, so everybody can read it ([an example](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff)). Three things are missing there. In <!-- count: withheld -->29<!-- /count --> of the <!-- count: published -->3,447<!-- /count --> sessions that count, the change holds the e-mail address of a person. We keep it back, and the record of the session says so ([`TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot`](limits_test.go)). The record only names new files that `.gitignore` hides. And a change of more than 64 kB is published without a folder of new files that a tool filled. Its first line then says how many files are missing, how many bytes, and their checksum ([`shortened`](../internal/session/work.go)). That is so in all 67 sessions with Graphify, for the map that it makes ([one of them](../cases/graphify-sessions/proof/dive-breaks-1/graphify/1.1/changes.diff "Left out: 209 new files in graphify-out/, 800246 bytes of this change")).
+- **Open:** nobody has compared how the changes of the sides are written.
+
+### Facts are found by patterns
+
+In the tests of single texts, a program looks for file names, line numbers and other facts.
+
+- **How large:** one missing fact is enough for the word "worse", whether anybody needs that fact or not.
+- **What we do:** both texts are [stored](../results/evidence), and each page names what is missing.
+- **Open:** whether a missing fact harms the work. Only a recording can show that.
+
+## What happens during a recording
+
+### The commands of the agent can reach the internet
+
+The two web tools of the agent are [off](../sessions/reading.toml "--disallowedTools \"WebFetch,WebSearch\""). But a command such as `curl` or `npm install` still works. It can load the library of the job, perhaps in a version in which the work is already done. Or it can look up a value that we had changed. The program counts these commands in the streams of a recording, on all sides alike:
+
+<!-- table: internet -->
+| Recording | Sessions | Asked the internet | With these commands | Rounds left out |
+|---|---|---|---|---|
+| [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 156 | 68 | `git clone` 3, `go download` 23, `npm ci` 44, `npm install` 7, `npm pack` 1, `npx` 7 | 0 of 52 |
+| [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 156 | 69 | `git clone` 1, `go download` 23, `npm ci` 37, `npm install` 9, `npx` 7 | 0 of 52 |
+| [agent-sessions](../results/agent-sessions.md) | 864 | 72 | `curl` 1, `gh issue` 1, `gh pr` 1, `npm ci` 34, `npm install` 9, `npm pack` 6, `npm view` 1, `npx` 41 | 3 of 144 |
+| [graphify-sessions](../results/graphify-sessions.md) | 201 | 3 | `curl` 3 | 0 of 67 |
+| [skill-unslop](../results/skill-unslop.md) | 180 | 0 | none | 0 of 60 |
+| [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 390 | 0 | none | 0 of 130 |
+| [work-difftastic-repo](../results/work-difftastic-repo.md) | 195 | 2 | `go mod` 1, `npx` 1 | 0 of 65 |
+| [work-esbuild-paste](../results/work-esbuild-paste.md) | 195 | 2 | `npm install` 1, `npm pack` 2 | 0 of 65 |
+| [work-esbuild-repo](../results/work-esbuild-repo.md) | 195 | 20 | `npm ci` 2, `npm install` 2, `npx` 23 | 0 of 65 |
+| [work-html-to-markdown](../results/work-html-to-markdown.md) | 330 | 21 | `curl` 35 | 9 of 110 |
+| [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | 390 | 28 | `curl` 72 | 12 of 130 |
+| [work-toon](../results/work-toon.md) | 195 | 2 | `curl` 15 | 0 of 65 |
+| [work-toon-with-withdrawn](../results/work-toon-with-withdrawn.md) | 195 | 27 | `curl` 42, `npm view` 13, `script` 2 | 4 of 65 |
+| [work-yek-repo](../results/work-yek-repo.md) | 390 | 1 | `curl` 2, `pip download` 1 | 0 of 130 |
+<!-- /table -->
+
+- **How large:** the table shows how many sessions did it. In esbuild in a repository, loaded packages still lay in the folder at the end of 4 sessions. These were the four slowest of the 195, 1.9 to 4.2 minutes, so one download can decide a time:
+
+  ```sh
+  jq -c '[.sessions[] | select(.ignored_files // [] | index("node_modules/")) | .wall_ms] | sort' cases/work-esbuild-repo/recording.json
+  ```
+
+  ```text
+  [114092,114105,249253,252532]
+  ```
+
+  In the first recording of TOON, [27 of 195 sessions](../sessions/reading/README.md "in 27 of the 195 sessions, all sides together, it asked there about the value") asked the internet about a value in the file. They were in six jobs, and we replaced these.
+
+- **What we do:** all sides can do it, so we leave out a round on every side when one side loaded the library of its own job. The program looks for the repository of the job and for its package in everything that such a command names. The page of a recording says how many rounds it left out, and how many of these commands a side ran in a session.
+- **What this can hide:** if a shorter text lacks something, the agent may look it up on the internet, and then its round is gone. For html-to-markdown the side with the whole page did so about as often as the two others:
+
+  ```sh
+  jq -r '[.sessions[] | select(.internet.library) | .arm] | group_by(.) | map("\(.[0]) in \(length) sessions") | join(", ")' cases/work-html-to-markdown/recording.json
+  ```
+
+  ```text
+  html in 7 sessions, markdown in 6 sessions, no-tags in 8 sessions
+  ```
+
+  But both wrong answers of this recording stand in the nine rounds that are left out, one with Markdown and one without tags. With these rounds, 109 of 110 answers are right with each of the two, and all 110 with the whole page:
+
+  ```sh
+  jq -r '.answers[] | select(.right | not) | .task' sessions/readings/recorded/html-to-markdown.json
+  ```
+
+  ```text
+  docs-just-2
+  docs-just-2
+  ```
+
+- **What the count does not see:** a program that the agent wrote into a file and then ran, an address that a program puts together from pieces, and a package whose name does not end with the name of its repository. `npx` counts when it loads something, and we only know that when the command or its output says so. That `npm` looks for a newer `npm` by itself does not count.
+- **Open:** nothing prevents it. The agent needs the internet to reach its model. The streams are not public, so for these counts you have [our word](#where-you-have-to-take-our-word).
+
+### Two tools greet a new user each time
+
+Each session starts in an empty home folder, so every tool meets a new user there. [caveman](https://github.com/JuliusBrussee/caveman/blob/35c0b3066f039a5e49f07faec2585270da15e37f/src/hooks/caveman-activate.js#L455-L458 "read 2026-12-24") and [ponytail](https://github.com/DietrichGebert/ponytail/blob/4b36f09c2754e7663f93afe1ee8b79b684e59356/hooks/ponytail-activate.js#L109-L116 "read 2026-12-24") then tell the agent to offer a badge for the status line, and a small file remembers that they did. A person gets this offer once. In our recording the agent is told to make it in every session of these two tools.
+
+- **How large:** about 0.4% of the price of an average session, and at most 1.1%. Of their 288 sessions, 215 have this offer in the answer, in one or two sentences. The average session, over all sides together, costs $0.1516:
+
+  ```sh
+  jq -r '([.sessions[] | select(.reply | test("status ?line|badge"; "i")) | .arm] | group_by(.) | map("\(.[0]) \(length)") | join(", ")), ([.sessions[].list_price_alone_usd] | add / length * 10000 | round / 10000)' cases/agent-sessions/recording.json
+  ```
+
+  ```text
+  caveman 80, ponytail 135
+  0.1516
+  ```
+
+  ```calc
+  (95 * 4 + 95 * 2.9 * 0.10 + 26 * 10) / 1000000 / 0.1516 = 0.4%
+  (191 * 4 + 191 * 8 * 0.10 + 76 * 10) / 1000000 / 0.1516 = 1.1%
+  ```
+
+  The first line has 95 tokens of instruction, stored once and read 2.9 more times, and 26 tokens in the answer, at [the prices](TOKENS-AND-PRICE.md) of Claude Sonnet 5.6. The second line takes the longest instruction, the longest offer and the longest session. In the first part of the recording no session called a tool because of the offer. That is our word, because the streams are not published.
+
+  The offer also makes the answers of both tools longer. These are the lines that hold it, in an average answer:
+
+  ```sh
+  jq -r '[.sessions[] | select(.arm == "caveman" or .arm == "ponytail") | {arm, all: (.reply | length), offer: ([.reply | splits("\n")] | map(select(test("status ?line|badge"; "i")) | length) | add // 0)}] | group_by(.arm)[] | "\(.[0].arm): \(map(.offer) | add / length | round) of \(map(.all) | add / length | round) characters"' cases/agent-sessions/recording.json
+  ```
+
+  ```text
+  caveman: 60 of 750 characters
+  ponytail: 136 of 1078 characters
+  ```
+
+- **What we do:** the whole recording kept the empty home folder, so that all its pairs are of one kind. From the next plan on, the home folder holds both files.
+- **Open:** what the model thought about the offer, because we do not see that. And whether other tools do something only for a new user.
+
+### We can say little about time
+
+- **How large:** in our first recording, [38 of 65 rounds](../cases/work-esbuild-paste/case.toml "the times of commands are left out on every side in 38 of 65 rounds") lost the times of their commands, because the computer was busy with other work right before. [The table](#what-was-tested) has the others, and the rounds that lost all their times because a session had to wait too long.
+- **What we do:** the times of such a round are left out [on every side](TIME.md#why-a-busy-computer-spoils-a-time), and the page says how many are missing.
+- **Open:** two sessions can still share one core of the processor, which has two threads. Then each of them is slower, and we do not notice it.
+
+### The model can change without a word
+
+"When and how these models are updated over time is opaque" ([Chen and others](https://arxiv.org/abs/2307.09009 "read 2026-12-24")).
+
+- **How large:** unknown.
+- **What we do:** all sides of a round start together, so a change hits them alike ([`TestAllArmsStartTogetherInARandomOrderThatCanBeRepeated`](../internal/session/record_test.go)). Each session keeps the name of the model that answered.
+- **Open:** whether a result is still true today. Look at its date.
+
+### One computer, one account, a few hours, the prices of one day
+
+- **How large:** in our example [73%](TOKENS-AND-PRICE.md "stored text is 73% of the price") of the price is text that Claude Code stores in the cache. A new rule for the cache would change every price here. [With an API key](TOKENS-AND-PRICE.md#with-a-subscription-or-with-an-api-key) the prices are already others today. How far times differ from place to place, we did not measure.
+- **What we do:** tokens stand beside each price, so you can use today's prices.
+- **Open:** other places, other hours and later prices.
+
+## The tests of single texts
+
+### A shorter text is no cheaper job
+
+- **How large:** three tools show it. An outline by ast-grep typically changed the length of a file by [-91.6%](../results/ast-grep-outline.json "comparisons[arm=outline,against=raw].metrics.tokens.geomean_change_pct"), and the price of a job by [+0.3%](../results/work-ast-grep-repo.json "comparisons[arm=ast-grep-outline,against=agent-alone].metrics.cost in dollars.geomean_change_pct"). `rtk` typically changed the length of a command's output by [-62.1%](../results/rtk-scale.json "comparisons[arm=rtk,against=raw].metrics.tokens.geomean_change_pct"), from a small to a large project. In [whole jobs in small libraries](../results/agent-sessions.md) the price typically changed by [-1.0%](../results/agent-sessions.json "comparisons[arm=rtk,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and no saving is proven. esbuild typically changed the length of a JavaScript file by [-49.5%](../results/esbuild-minify.json "comparisons[arm=minify,against=raw].metrics.tokens.geomean_change_pct"). When a person pasted such files into the request, the job became cheaper, typically by [-24.7%](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.geomean_change_pct"). When the agent used the same program by itself, the price typically changed by [+0.5%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.geomean_change_pct").
+- **What we do:** each page says which [kind of evidence](METHOD.md#two-kinds-of-evidence) it has. The recordings of whole jobs exist to answer the other half.
+- **Open:** every tool that has no line in [the table of whole jobs](FINDINGS.md#whole-jobs-of-an-agent). We do not know whether a job gets cheaper or worse with it. And `rtk` in large projects, where it cuts most: its whole jobs were in small ones.
+
+### Many texts come from one project
+
+- **How large:** the commands of rtk ran in one project, [Flask](../cases/rtk-commands/case.toml "https://github.com/pallets/flask"). The folders of yek come from [Django](../cases/yek-packer/case.toml "https://github.com/django/django"), and the files of esbuild from [Express](../cases/esbuild-minify/case.toml "https://github.com/expressjs/express"). The [40](../results/difftastic-diff.json "comparisons[arm=difft-inline,against=git-diff].metrics.tokens.independent") changes that difftastic reads come from four projects and count as 40 separate values.
+- **What we do:** texts that resemble each other are joined, so three searches count once.
+- **Open:** a group of similar texts is not a project. These verdicts speak about texts like these, and not about projects in general.
+
+### The tokens are not those of Claude
+
+- **How large:** we count with a [vocabulary of OpenAI](TOKENS-AND-PRICE.md#the-tokens-of-a-single-text). The count itself can be far off. The typical change of rtk moved by less than two points between three ways to count.
+- **What we do:** a saving needs the same verdict from two vocabularies.
+- **Open:** the real count of Claude for these texts.
+
+### One verdict hangs on three tokens
+
+- **How large:** one command grew from [6,985](../results/rtk-commands.json "items[id=diff-related-files].metrics.tokens.raw") to [6,988](../results/rtk-commands.json "items[id=diff-related-files].metrics.tokens.rtk") tokens through rtk. Without these three tokens its saving on commands would count as proven ([by hand](STATISTICS.md#the-sign-test-is-the-direction-luck)).
+- **What we do:** the verdict stays, because we had seen the result first. For new tests, a change below 1% counts as none.
+- **Open:** any limit has such a case. Look at the numbers, and not only at the word.
+
+## Ourselves
+
+### We plan, test and judge ourselves
+
+- **How large:** unknown. We choose the tools, plan the jobs, record, and publish. The [second program](../recount/README.md), which computes the numbers again, is ours too. We are [not affiliated](../README.md "This project is not affiliated with any other tool that it measures.") with the tools that we measure, except for [one](#one-tool-is-our-own), but that is our own word.
+- **What we do:** the versions, the texts and the rules are public, so anybody can [repeat a test of single texts](CHECK-A-NUMBER.md) and get the same bytes. The sides, the sizes and the main questions of the first plan were written [before its first session](../sessions/README.md "were written before its first session").
+- **Open:** we know of nobody outside who has repeated a test yet. If you do, we want to know it, above all when you get another number.
+
+### One tool is our own
+
+We make `vxc`, a program that checks Go code. We compared it ourselves with golangci-lint, the program that it wants to replace.
+
+- **How large:** unknown, and nobody had a stronger wish for one of the answers. We chose the 100 projects, the machines and the rules. In the three tests of time, 31 projects were left out before the first run, and among them are [the 11 in which an earlier check had found other lists or nothing to compare](../cases/vxc-lint-cold/case.toml "these 11 are among the 31 left out here"). So the score for equal lists is better there than in all 100.
+- **What we do:** each page says that it is ours, and [one test](../results/vxc-findings.md) has all 100 projects. The raw runs are public. This command loads them again and fails when a number of ours differs ([`All`](../internal/derive/derive.go)):
+
+  ```sh
+  go run ./cmd/aibench derive # long: loads the raw runs from the internet
+  ```
+
+- **Open:** whether the raw runs are honest. Nobody else has made such a run and compared it with ours, as far as we know.
+
+### AI models wrote most of it
+
+- **How large:** models wrote the requests, the checks, the solutions, the answers from outside, the programs and these pages. The model under test comes from the same maker.
+- **What we do:** programs compare what can be compared: each request with those of people, each planted fact with its source, each number on these pages with the results. A second program computes the numbers of the results again and [names those that it cannot check](../recount/README.md#what-it-cannot-check).
+- **Open:** a mistake that all these models share would not be noticed by any of them.
+
+### Some rules were made after we had seen results
+
+- **How large:** nearly all rules for single texts changed after the first results. For the recordings a few did, and [the list](CHANGES.md#after-the-first-results) says of each one whom it helps.
+- **What we do:** [every change](CHANGES.md) has its hour and says what we knew then. For single texts, no change turned an unproven saving into a proven one. For whole jobs one correction did: [the price of TOON](CHANGES.md#a-price-that-was-too-low-on-one-side).
+- **Open:** a rule that we chose without noticing that a result had led us to it.
+
+### We stopped a recording, and took tests out
+
+- **How large:** on 2026-12-24 we stopped the first large recording after [119](../sessions/README.md "over the 119 stored sessions") sessions. Its requests sounded like no person: [the shortest had about 100 words](HUMAN-REQUESTS.md "the shortest had about 100 words"). A day before, [47 tests](CHANGES.md#tests-that-left-and-tests-that-came) that rested on numbers of other people had left.
+- **What we do:** the stopped recording is not published, and its jobs got new requests. Of the 47 tests, every one of its kind left, whatever it had said. [One list](CHANGES.md#recordings-and-jobs-that-count-for-nothing) has everything that counts for nothing.
+- **Open:** you have to take our word that no result was the reason.
+
+## Where you have to take our word
+
+A stranger can compute our numbers again [from the published records](CHECK-A-NUMBER.md). These things nobody outside can check:
+
+- that nobody looked at a side of a recording before it was complete, except for [the four times](CHANGES.md#what-somebody-saw-too-early) that we name;
+- that the published record follows from what the agent reported, because [we do not publish the whole stream](CHECK-A-NUMBER.md#the-same-way-for-a-whole-job);
+- how many sessions [asked the internet](#the-commands-of-the-agent-can-reach-the-internet);
+- that the readers of the answers did not learn the sides;
+- that we stopped a recording for the reason that we name;
+- [the hours](CHANGES.md#what-you-cannot-check-here) at which our rules changed;
+- [the older rounds](RIGHT-ANSWERS.md "For the rounds before it you have only our word") in which our checks judged answers and changes from outside;
+- that the raw runs of [our own tool](#one-tool-is-our-own) are complete;
+- that we have no tie to the makers of all other tools.
+
+---
+
+Is one missing? [Tell us](https://github.com/versatile-sh/ai-tool-bench/issues). A weakness that this page does not name is a mistake of this page.

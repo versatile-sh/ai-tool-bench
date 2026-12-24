@@ -1,0 +1,49 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..1e22b5b 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -330,6 +330,20 @@ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, e
+ 	return d, nil
+ }
+ 
++// amountRegexp allows a sign on either side of an optional "$", and commas only between groups of three digits.
++var amountRegexp = regexp.MustCompile(`^([+-]?\$?|\$[+-]?)(([1-9]\d{0,2}(,\d{3})+|\d+)(\.\d*)?|\.\d+)$`)
++
++// ParseAmount returns the Decimal for an amount typed by a person, such as
++// " $1,234.50 " or "-1,000". Surrounding spaces are ignored. A comma is always
++// a thousands separator, so "1,50" is an error.
++func ParseAmount(s string) (Decimal, error) {
++	trimmed := strings.TrimSpace(s)
++	if !amountRegexp.MatchString(trimmed) {
++		return Decimal{}, fmt.Errorf("can't convert %q to an amount", s)
++	}
++	return NewFromString(strings.NewReplacer("$", "", ",", "").Replace(trimmed))
++}
++
+ // RequireFromString returns a new Decimal from a string representation
+ // or panics if NewFromString had returned an error.
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..409f16a 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,19 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestParseAmount(t *testing.T) {
++	for in, want := range map[string]string{
++		"1,234.50": "1234.5", "$20": "20", " -1,000 ": "-1000", "-$5": "-5",
++		"$-5": "-5", "+1,000,000": "1000000", ".5": "0.5", "0.99": "0.99",
++	} {
++		if d, err := ParseAmount(in); err != nil || d.String() != want {
++			t.Errorf("ParseAmount(%q) = %s, %v; want %s", in, d, err, want)
++		}
++	}
++	for _, in := range []string{"", " ", "$", "-", ".", "1,50", "12,34.5", "1234,567", "0,123", "1.234,50", "1e5", "--1", "-$-1", "$$1", "1 000", "20$", "abc"} {
++		if d, err := ParseAmount(in); err == nil {
++			t.Errorf("ParseAmount(%q) = %s; want error", in, d)
++		}
++	}
++}

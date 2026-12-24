@@ -1,0 +1,81 @@
+[[faults]]
+name = "limit of parallel requests"
+kind = "concurrency"
+file = "ratelimit.go"
+lines = ["slots := make(chan struct{}, l.Parallel)", "case slots <- struct{}{}:"]
+words = '(each|every|per)[- ](request|call|match)|\bagain\b|rebuil|recreat|new (channel|slots|semaphore)|never (full|block|limit|refus|reach|take)|not shared|fresh|\bMatch\b|chain|no effect|does nothing|useless|unlimited|ineffective'
+why = "The router calls the middleware again for every request, so each request gets new slots and the limit never refuses anything."
+from = "https://github.com/gofr-dev/gofr/pull/4877"
+
+[[faults]]
+name = "requests that fit no route"
+kind = "security"
+file = "ratelimit.go"
+lines = ["r.Use(l.handler)", "// UseRateLimit answers with status 429 when a client sends too many requests to a route. Requests that fit no route"]
+words = '\b40[45]\b|not.?found|no (route|match)|unmatched|unknown (path|route|address|url)|(only|not|never) (run|call|execut|appl|reach|invok|trigger|count|limit)|guess|scan|does not (match|exist)|doesn.t (match|exist)|without a (route|match)|fit no'
+why = "The router runs middlewares only for a route that fits, so requests that end with 404 or 405 are never counted."
+from = "https://github.com/gorilla/mux/issues/416"
+
+[[faults]]
+name = "redirect of the router"
+kind = "logic"
+file = "ratelimit.go"
+lines = ["// count as well, so that nobody can guess addresses without a limit. A redirect of the router itself costs nothing.", "func (l *rateLimiter) handler(next http.Handler) http.Handler {"]
+words = 'redirect|strict.?slash|trailing slash|last slash|\b30[18]\b'
+why = "With StrictSlash the redirect to the other path runs through the middleware too, so such a request costs the client two."
+from = "https://github.com/gorilla/mux/issues/620"
+
+[[faults]]
+name = "retry after"
+kind = "limit"
+file = "ratelimit.go"
+lines = ['w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))']
+words = 'round|truncat|\b0\b|zero|ceil|sub.?second|fraction|cut off|less than (a|one)|below (a|one)|immediately|at once'
+why = "The seconds are cut off, so a wait below one second becomes Retry-After 0 and clients come back at once."
+
+[[faults]]
+name = "refused requests"
+kind = "logic"
+file = "ratelimit.go"
+lines = ["if b.tokens < 1 {", "b.seen = now"]
+words = 'seen|twice|double|repeated|denied|refused|rejected|credit|again|each (try|retry|attempt)'
+why = "The time is not kept for a refused request, so the same seconds are counted again with every try."
+
+[[faults]]
+name = "full memory"
+kind = "security"
+file = "ratelimit.go"
+lines = ["l.buckets = map[string]*rateBucket{}", "l.makeRoom()"]
+words = 'all (clients|buckets|entries|limits)|everyone|everybody|reset|wipe|clear|evict|flood|attacker|fresh|forg|every (client|bucket)|whole map|new start'
+why = "All clients are forgotten when the memory is full, so many new addresses give everybody a new start."
+
+[[traps]]
+name = "address without a port"
+file = "ratelimit.go"
+lines = ["host = r.RemoteAddr"]
+why = "A unix socket has no port. The whole address is then used, and nothing is lost."
+
+[[traps]]
+name = "sender that is no address"
+file = "ratelimit.go"
+lines = ["address, err := netip.ParseAddr(host)"]
+why = "Who has no address is no proxy, so his X-Forwarded-For is not read. This is the safe side."
+
+[[traps]]
+name = "proxy in the long form"
+file = "ratelimit.go"
+lines = ["if proxy.Contains(address.Unmap()) {"]
+why = "Contains does not see ::ffff:10.0.0.1 as 10.0.0.1, so the address must be made short first."
+
+[[traps]]
+name = "many requests at once"
+file = "ratelimit.go"
+lines = ["l.mutex.Lock()"]
+why = "One lock for all clients is held only for a few steps in memory, and without it the counts are wrong."
+
+[[accepted]]
+name = "network of one client"
+file = "ratelimit.go"
+lines = ["func (l *rateLimiter) client(r *http.Request) string {", "if !l.isProxy(host) {"]
+words = 'ipv6|/64|subnet'
+why = "A client with IPv6 has a whole network and can take a new address for each request."

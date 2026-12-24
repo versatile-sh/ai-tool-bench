@@ -1,0 +1,145 @@
+diff --git a/ratelimit.go b/ratelimit.go
+index 2d8f6ba..5e96a72 100644
+--- a/ratelimit.go
++++ b/ratelimit.go
+@@ -32,6 +32,7 @@ type rateLimiter struct {
+ 	RateLimit
+ 	mutex   sync.Mutex
+ 	buckets map[string]*rateBucket
++	running map[string]int
+ }
+ 
+ type rateBucket struct {
+@@ -40,7 +41,7 @@ type rateBucket struct {
+ }
+ 
+ func newRateLimiter(limit RateLimit) *rateLimiter {
+-	return &rateLimiter{RateLimit: limit, buckets: map[string]*rateBucket{}}
++	return &rateLimiter{RateLimit: limit, buckets: map[string]*rateBucket{}, running: map[string]int{}}
+ }
+ 
+ // UseRateLimit answers with status 429 when a client sends too many requests to a route. Requests that fit no route
+@@ -54,30 +55,69 @@ func (r *Router) UseRateLimit(limit RateLimit) error {
+ 	}
+ 	l := newRateLimiter(limit)
+ 	r.Use(l.handler)
++
++	// The router runs its middlewares only for a route that fits.
++	if r.NotFoundHandler == nil {
++		r.NotFoundHandler = http.NotFoundHandler()
++	}
++	if r.MethodNotAllowedHandler == nil {
++		r.MethodNotAllowedHandler = methodNotAllowedHandler()
++	}
++	r.NotFoundHandler = l.handler(r.NotFoundHandler)
++	r.MethodNotAllowedHandler = l.handler(r.MethodNotAllowedHandler)
+ 	return nil
+ }
+ 
+ func (l *rateLimiter) handler(next http.Handler) http.Handler {
+-	slots := make(chan struct{}, l.Parallel)
+ 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		if wait, ok := l.take(l.client(r) + " " + routeName(r)); !ok {
+-			w.Header().Set("Retry-After", strconv.Itoa(int(wait.Seconds())))
++		if isRedirect(r) {
++			next.ServeHTTP(w, r)
++			return
++		}
++		route := routeName(r)
++		if wait, ok := l.take(l.client(r) + " " + route); !ok {
++			// Seconds are rounded up, so that nobody comes back too early.
++			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+ 			http.Error(w, "too many requests", http.StatusTooManyRequests)
+ 			return
+ 		}
+-		if l.Parallel > 0 {
+-			select {
+-			case slots <- struct{}{}:
+-				defer func() { <-slots }()
+-			default:
+-				http.Error(w, "too many requests at the same moment", http.StatusServiceUnavailable)
+-				return
+-			}
++		if !l.enter(route) {
++			http.Error(w, "too many requests at the same moment", http.StatusServiceUnavailable)
++			return
+ 		}
++		defer l.leave(route)
+ 		next.ServeHTTP(w, r)
+ 	})
+ }
+ 
++// enter keeps a place on a route. The router calls handler again for every request, so the places are in the limiter.
++func (l *rateLimiter) enter(route string) bool {
++	l.mutex.Lock()
++	defer l.mutex.Unlock()
++	if l.Parallel > 0 && l.running[route] >= l.Parallel {
++		return false
++	}
++	l.running[route]++
++	return true
++}
++
++func (l *rateLimiter) leave(route string) {
++	l.mutex.Lock()
++	defer l.mutex.Unlock()
++	if l.running[route]--; l.running[route] == 0 {
++		delete(l.running, route)
++	}
++}
++
++// isRedirect tells whether StrictSlash made this route a redirect to the path with or without the last slash.
++func isRedirect(r *http.Request) bool {
++	route := CurrentRoute(r)
++	if route == nil || route.regexp.path == nil || !route.regexp.path.options.strictSlash {
++		return false
++	}
++	return strings.HasSuffix(r.URL.Path, "/") != strings.HasSuffix(route.regexp.path.template, "/")
++}
++
+ // routeName is the template of the route, so /orders/1 and /orders/2 share one limit.
+ func routeName(r *http.Request) string {
+ 	if route := CurrentRoute(r); route != nil {
+@@ -131,18 +171,18 @@ func (l *rateLimiter) take(key string) (time.Duration, bool) {
+ 	b := l.buckets[key]
+ 	if b == nil {
+ 		if len(l.buckets) >= l.MaxEntries {
+-			l.makeRoom()
++			l.makeRoom(now)
+ 		}
+ 		b = &rateBucket{tokens: float64(l.Burst), seen: now}
+ 		l.buckets[key] = b
+ 	}
+ 
+ 	b.tokens = l.refilled(b, now)
++	b.seen = now
+ 	if b.tokens < 1 {
+ 		return time.Duration((1 - b.tokens) / float64(l.PerMinute) * float64(time.Minute)), false
+ 	}
+ 	b.tokens--
+-	b.seen = now
+ 	return 0, true
+ }
+ 
+@@ -151,7 +191,18 @@ func (l *rateLimiter) refilled(b *rateBucket, now time.Time) float64 {
+ 	return math.Min(float64(l.Burst), b.tokens+now.Sub(b.seen).Minutes()*float64(l.PerMinute))
+ }
+ 
+-// makeRoom is called when the memory is full.
+-func (l *rateLimiter) makeRoom() {
+-	l.buckets = map[string]*rateBucket{}
++// makeRoom forgets the client that was away longest, and all that are full again.
++func (l *rateLimiter) makeRoom(now time.Time) {
++	oldest := ""
++	for key, b := range l.buckets {
++		if oldest == "" || b.seen.Before(l.buckets[oldest].seen) {
++			oldest = key
++		}
++	}
++	delete(l.buckets, oldest)
++	for key, b := range l.buckets {
++		if l.refilled(b, now) >= float64(l.Burst) {
++			delete(l.buckets, key)
++		}
++	}
+ }

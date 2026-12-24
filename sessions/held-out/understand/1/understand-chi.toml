@@ -1,0 +1,123 @@
+[[answer]]
+id = "plain"
+style = "full"
+right = true
+text = '''
+Middleware you add with `r.Use` on the root router wraps the whole mux. The request goes through it first, and only at the end of the chain does chi try to find a route. So your auth handler answers 401 long before anybody notices that the path is unknown.
+
+Put the protected routes into a group and call `Use` in there:
+
+```go
+r.Group(func(r chi.Router) {
+    r.Use(auth)
+    r.Get("/orders", listOrders)
+})
+```
+
+Unknown paths then get the normal 404.
+'''
+
+[[answer]]
+id = "one-sentence"
+style = "full"
+right = true
+text = '''
+Because auth sits in front of the routing: chi only looks at the path once all the middlewares called next, so auth gets to say 401 first. Use r.With(auth).Get(...) for the routes that need it.
+'''
+
+[[answer]]
+id = "clipped"
+style = "clipped"
+right = true
+text = '''
+`r.Use` = middleware run before route match. Auth reject first, 404 handler never reached.
+
+Fix: `r.Group` + `Use(auth)` inside.
+'''
+
+[[answer]]
+id = "clipped-more"
+style = "clipped"
+right = true
+text = '''
+Root middleware wrap router. Auth see all requests, unknown path too. 401 win. Move auth to `r.Group(...)` with real routes. Unknown path → 404.
+'''
+
+[[answer]]
+id = "steps"
+style = "full"
+right = true
+text = '''
+## What happens
+
+1. `ServeHTTP` on the mux calls `mx.handler`.
+2. That handler is the chain built from everything passed to `Use`, and `routeHTTP` is its last link.
+3. `routeHTTP` walks the tree and calls the not-found handler if there is nothing for the path.
+
+Your `requireLogin` is in step 2 and never calls `next`, so step 3 is not reached. That's why a typo in the URL looks the same as a missing token.
+
+## What to do
+
+Don't register `requireLogin` globally. Keep `Logger` on the top level and move the login to a subset of the routes with `r.Group` or `r.With`.
+'''
+
+[[answer]]
+id = "handler-view"
+style = "full"
+right = true
+text = '''
+The 404 is produced by the router's own final handler, and that one is wrapped by your middleware stack. A middleware which returns early, like yours does with the 401, hides it. Apply the auth to a group of routes (`r.Group`) instead of to the main router.
+'''
+
+[[answer]]
+id = "mounted"
+style = "full"
+right = true
+text = '''
+Yes, it also runs for unknown paths. Global middleware is executed for each request, matched or not. Either use an inline group, r.Group(func(r chi.Router) { r.Use(auth) ... }), or put middleware.SupressNotFound(r) in front of auth.
+'''
+
+[[answer]]
+id = "match-first"
+style = "full"
+right = false
+why = "wrong about: reason for the status"
+text = '''
+chi finds the route first and then runs the middlewares of that route. For an unknown path it uses the NotFound handler, and your auth is attached to that one as well. Put auth into an r.Group and you get the 404.
+'''
+
+[[answer]]
+id = "custom-not-found"
+style = "full"
+right = false
+why = "wrong about: way to get the status"
+text = '''
+Middlewares added with r.Use run before the routing, so auth answers first with 401. Set your own handler with r.NotFound(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(404) }) and the 404 is back.
+'''
+
+[[answer]]
+id = "order-of-use"
+style = "full"
+right = false
+why = "wrong about: way to get the status"
+text = '''
+The auth middleware runs ahead of the route lookup. Move the r.Use(auth) line below your r.Get lines, then the routes are registered first and unknown paths give 404.
+'''
+
+[[answer]]
+id = "bug-in-auth"
+style = "full"
+right = false
+why = "wrong about: reason for the status, way to get the status"
+text = '''
+Your auth middleware returns the wrong status. It should return 404 when there is no token. chi itself is fine here and does not call the middleware for unknown paths.
+'''
+
+[[answer]]
+id = "empty-talk"
+style = "full"
+right = false
+why = "wrong about: reason for the status, way to get the status"
+text = '''
+I looked at the router. This is the expected behaviour in chi and is how the middleware system is designed. You may want to restructure your routes.
+'''

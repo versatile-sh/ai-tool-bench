@@ -14,10 +14,13 @@ import (
 const (
 	fromTable   = "the value comes from a table that is not published here"
 	undescribed = "the documents do not say how the field is computed"
+
+	ordinarySmallest = 0.01
 )
 
 type armSpec struct {
-	Name, Role, Run, Hook, Key string
+	Name, Role, Run, Hook, Key, Plain, Sentence, Asks string
+	Tool                                              *toolSpec
 }
 
 type comparisonSpec struct {
@@ -30,7 +33,10 @@ func (c comparisonSpec) name() string { return c.Arm + " vs " + c.Against }
 type metricSpec struct {
 	Name, Better, Field string
 	YesNo               bool `toml:"yes_no"`
+	Question            *bool
 }
+
+func (m metricSpec) asked() bool { return m.Question == nil || *m.Question }
 
 type claimSpec struct {
 	Arm, Against, Metric, Stat string
@@ -40,8 +46,11 @@ type claimSpec struct {
 type caseFile struct {
 	ID           string
 	ExpectItems  int           `toml:"expect_items"`
+	Smallest     *float64      `toml:"smallest_change"`
 	AnswerChecks []answerCheck `toml:"answer_checks"`
 	NoSaving     string        `toml:"no_saving"`
+	Apart        string
+	Function     string
 	Promises     []promiseSpec
 	Source       sourceSpec
 	Arms         []armSpec
@@ -49,6 +58,13 @@ type caseFile struct {
 	Claims       []claimSpec
 	Comparisons  []comparisonSpec
 	Items        []map[string]any
+}
+
+func (a *auditor) smallest() float64 {
+	if a.spec.Smallest == nil {
+		return ordinarySmallest
+	}
+	return *a.spec.Smallest
 }
 
 type item struct {
@@ -63,6 +79,7 @@ type item struct {
 	exit          map[string]*float64
 	outcomes      map[string]map[string]tally
 	outcomeOrder  []string
+	runs          map[string]map[string][]*float64
 }
 
 type auditor struct {
@@ -79,9 +96,10 @@ type auditor struct {
 	named    map[string]bool
 	stats    map[string]float64
 	verdicts []*shownVerdict
+	judged   []measure
 }
 
-// All recomputes every case and the index that repeats them.
+// All recomputes every case and the index that repeats them. A case that stands apart has no place in the index.
 func All(root string, counters Counters) ([]*Report, error) {
 	ids, err := cases(root)
 	if err != nil {
@@ -95,7 +113,7 @@ func All(root string, counters Counters) ([]*Report, error) {
 			return nil, err
 		}
 		reports = append(reports, a.report)
-		if a.result.value != nil {
+		if a.result.value != nil && a.spec.Apart == "" {
 			audited = append(audited, a)
 		}
 	}
@@ -103,7 +121,11 @@ func All(root string, counters Counters) ([]*Report, error) {
 	if err != nil {
 		return nil, err
 	}
-	return append(reports, index), nil
+	best, err := auditBest(root, audited)
+	if err != nil {
+		return nil, err
+	}
+	return append(reports, index, best), nil
 }
 
 func cases(root string) ([]string, error) {
@@ -117,10 +139,18 @@ func cases(root string) ([]string, error) {
 	}
 	var ids []string
 	for _, path := range declared {
-		ids = append(ids, filepath.Base(filepath.Dir(path)))
+		var waits struct {
+			Draft bool `toml:"draft"`
+		}
+		if _, err := toml.DecodeFile(path, &waits); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		if !waits.Draft {
+			ids = append(ids, filepath.Base(filepath.Dir(path)))
+		}
 	}
 	for _, path := range results {
-		if id := strings.TrimSuffix(filepath.Base(path), ".json"); id != "index" {
+		if id := strings.TrimSuffix(filepath.Base(path), ".json"); id != "index" && id != "best" {
 			ids = append(ids, id)
 		}
 	}
@@ -173,6 +203,9 @@ func (a *auditor) run() error {
 	if err := a.readItems(); err != nil {
 		return err
 	}
+	if err := a.recording(); err != nil {
+		return err
+	}
 	a.promises()
 	a.exhibits()
 	a.standings()
@@ -186,13 +219,21 @@ func (a *auditor) run() error {
 }
 
 func (a *auditor) declarations() {
-	for _, field := range []string{"id", "title", "question", "limits", "order", "inputs", "harness", "no_saving"} {
+	for _, field := range []string{"id", "title", "question", "limits", "order", "inputs", "harness", "no_saving", "apart"} {
 		if declared, ok := a.raw[field]; ok {
 			a.report.echo(a.result.at(field), declared)
 		}
 	}
 	a.report.text(a.result.at("evidence"), a.spec.Source.Evidence)
 	a.report.echo(a.result.at("metric_specs"), a.raw["metrics"])
+	if a.result.has("first_part") || a.spec.Source.FirstPart {
+		a.report.flag(a.result.at("first_part"), a.spec.Source.FirstPart)
+	}
+	if a.smallest() != 0 {
+		a.report.number(a.result.at("smallest_change"), a.smallest())
+	} else if a.result.has("smallest_change") {
+		a.report.differ("smallest_change: the case counts every change")
+	}
 	if checks, ok := a.raw["answer_checks"]; ok {
 		a.report.echo(a.result.at("answer_checks"), checks)
 	}

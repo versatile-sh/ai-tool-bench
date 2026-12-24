@@ -1,0 +1,133 @@
+afa4434a74 Roberto Franchini 2026-12-23
+fix(#15871): follow-ups of the crash-atomic DROP TYPE: compaction retries, rename rollback, side files, flush wait (#15888)
+
+Fixes #15871
+
+## What changes
+
+**Page flush accounting**
+- `PageManager.waitAllPagesOfDatabaseAreFlushed` returned while the
+flush thread was still writing a copy that a synchronous write had taken
+out of the pending count. It now also waits for the batches that were in
+the pipeline at the call to end. The guarantee holds for every caller in
+the audit list of the issue, not only for the LSM compactor.
+- `waitAllPagesOfDatabaseAreWritten` and its wait for the end of a flush
+cycle (up to one second on an idle thread) are gone.
+- The deferred backlog that a resume writes on its own thread was
+already counted: its pages stay in the pending index until written, and
+a synchronous write waits for the replay before it takes a copy out.
+
+**Compaction**
+- A compaction that a commit found due, and that met a full worker queue
+or a suspended flush, was left to the next commit. The index is now
+kept, and an idle worker asks again (it polls every 500 ms). The index
+decides again whether it is due.
+- Found on the way: an LSM compaction scheduled before a backup and run
+during it kept its `COMPACTION_SCHEDULED` reservation, so the index was
+not compacted again until the database was reopened. The reservation is
+given back.
+- The deferral mark left on a thread is cleared before the early return
+for a detached sub-index.
+
+**Type rename**
+- A failure after a component file moved takes the file back. If it
+cannot go back, the component and the maps follow the file.
+- `PaginatedComponentFile.rename` moves the file back when it cannot be
+opened under the new name. Before, it stayed there.
+- The super-node stripe buckets carry the plain type name, the other
+buckets the encoded one. The list of announced moves and the check of
+the drops in the way now know both.
+
+**Side files and manifest**
+- The manifest and the ordinal map of a vector graph that is replaced
+inside a schema change are queued with the graph file.
+- An ordinal map that cannot be deleted no longer keeps the manifest on
+disk.
+- A leftover that an earlier open could not delete is retried by the
+statement that needs its name, so "retry the statement" is true without
+a reopen.
+- The WARNING for a removed manifest names the files. The error for a
+drop in the way no longer says "Cannot create" for a rename.
+
+**Backup**
+- A backup of a `READ_ONLY` open leaves out the page files of a
+published drop, on both backup paths.
+
+Javadoc of `FileManager.dropFile`, `deletePendingDrops`,
+`deleteSideFile` and `rekeyBucket` corrected.
+
+## Not changed, and why
+
+- **`PostVerifyDatabaseHandler`**: it already leaves out the files of
+published drops (since #15872). What is left is a sealed file that
+nothing on that node explains. Reporting it is right: it would also
+block a `CREATE TIMESERIES` of that name.
+- **Follower rename and an open snapshot window**: the ship fails and is
+retried, no data is at risk.
+- **Late failure of `writeSchemaFile`**: the next save publishes the
+drop. At worst one file stays until then.
+- **Sparse vector and TimeSeries compaction**: the TimeSeries one is
+retried by its periodic scheduler, the sparse one by the next flush of
+the index. An idle sparse index can keep more segments than it needs.
+- **Index still listed as `Old_0_<ts>` after a rename**: a bucket index
+keeps the name it was created with, and the crash tests of #15775 rely
+on it.
+- **PQ file of a rebuilt vector index**: still deleted at once. It is
+written again under the same path, so a queued deletion could remove the
+new one. A crash costs a retraining.
+- **Tests not reached**: the queue one is now deterministic. The two
+follower cases, the read across a `DROP INDEX` and the order of the
+directory sync are still not covered.
+
+While auditing the resume, a separate and older bug showed up, which can
+lose a committed update: #15886. It is not fixed here.
+
+## Verification
+
+Each new test was also run against the base commit. The ones for the
+flush wait, the compaction retries, the reservation, the rename
+rollback, the stripe buckets, the queued side files, the leftover retry
+and the `READ_ONLY` backup fail there. The ordinal map test and the
+reworked flush queue test pass there too: the first guards the new code
+path, the second only removes the dependency on timing.
+
+- engine (`engine`, `schema`, `index`, `database` packages, super-node
+tests; without the `slow`, `vector` and `benchmark` lanes): 11141 run, 0
+failures, 4 skipped
+- integration (backup and restore): 158 run, 0 failures
+- ha-raft (rename, follower, compaction, sealed store, verify, snapshot
+tests): 220 run, 0 failures
+
+No change to the replication protocol.
+
+diff --git a/engine/src/main/java/com/arcadedb/engine/PaginatedComponent.java b/engine/src/main/java/com/arcadedb/engine/PaginatedComponent.java
+index 0d1937267d..1038fbcdb8 100644
+--- a/engine/src/main/java/com/arcadedb/engine/PaginatedComponent.java
++++ b/engine/src/main/java/com/arcadedb/engine/PaginatedComponent.java
+@@ -204,0 +205 @@ public abstract class PaginatedComponent extends Component {
++  /** Renames the component and moves its file. A failure leaves both under the former name. */
+@@ -206 +207,7 @@ public abstract class PaginatedComponent extends Component {
+-    moveComponentFile(database, file, componentName, newComponentName);
++    try {
++      moveComponentFile(database, file, componentName, newComponentName);
++    } catch (final IOException | RuntimeException e) {
++      // The former name, unless the file could not go back to it: the component follows its file either way (issue #15871)
++      componentName = file.getComponentName();
++      throw e;
++    }
+@@ -212,0 +220,2 @@ public abstract class PaginatedComponent extends Component {
++   * <p>
++   * A failure after the move takes the file back (issue #15871). When it cannot go back, the file manager knows it by the name it has.
+@@ -230 +239,11 @@ public abstract class PaginatedComponent extends Component {
+-    FailPoints.hit(FailPoints.TYPE_RENAME_AFTER_FILE_MOVED);
++    try {
++      FailPoints.hit(FailPoints.TYPE_RENAME_AFTER_FILE_MOVED);
++    } catch (final RuntimeException e) {
++      try {
++        file.renameComponent(componentName);
++      } catch (final IOException | RuntimeException moveBack) {
++        e.addSuppressed(moveBack);
++        database.getFileManager().renameFile(componentName, file.getComponentName());
++      }
++      throw e;
++    }

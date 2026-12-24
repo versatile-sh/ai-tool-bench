@@ -1,0 +1,569 @@
+diff --git a/src/parser/constructor.ts b/src/parser/constructor.ts
+index 5bfa791..39aa9e3 100644
+--- a/src/parser/constructor.ts
++++ b/src/parser/constructor.ts
+@@ -140,7 +140,7 @@ function eventPosition (event: Event) {
+   return 0
+ }
+ 
+-function throwError (state: ConstructorState, message: string): never {
++function throwError (message: string, state: ConstructorState): never {
+   YAMLException.throwAt(state.source, state.position, message, state.filename)
+ }
+ 
+@@ -183,7 +183,7 @@ function constructScalar (
+       const result = scalarTag.resolve(source, true, tagName)
+ 
+       if (result === NOT_RESOLVED) {
+-        throwError(state, `cannot resolve a node with !<${tagName}> explicit tag`)
++        throwError(`cannot resolve a node with !<${tagName}> explicit tag`, state)
+       }
+ 
+       return { value: result, tag: scalarTag }
+@@ -198,7 +198,7 @@ function constructScalar (
+ 
+     if (collectionTagDef) {
+       if (source !== '') {
+-        throwError(state, `cannot resolve a node with !<${tagName}> explicit tag`)
++        throwError(`cannot resolve a node with !<${tagName}> explicit tag`, state)
+       }
+ 
+       const carrier = collectionTagDef.create(tagName)
+@@ -208,7 +208,7 @@ function constructScalar (
+       return { value, tag: collectionTagDef }
+     }
+ 
+-    throwError(state, `unknown scalar tag !<${tagName}>`)
++    throwError(`unknown scalar tag !<${tagName}>`, state)
+   }
+ 
+   if (event.style === SCALAR_STYLE.PLAIN) {
+@@ -242,7 +242,7 @@ function chargeMergeWork (state: ConstructorState) {
+   state.totalMergeKeys++
+ 
+   if (state.maxTotalMergeKeys !== -1 && state.totalMergeKeys > state.maxTotalMergeKeys) {
+-    throwError(state, `merge keys exceeded maxTotalMergeKeys (${state.maxTotalMergeKeys})`)
++    throwError(`merge keys exceeded maxTotalMergeKeys (${state.maxTotalMergeKeys})`, state)
+   }
+ }
+ 
+@@ -258,7 +258,7 @@ function mergeKeys (state: ConstructorState, frame: MappingFrame, source: unknow
+     if (frame.tag.has(frame.value, sourceKey)) continue
+ 
+     const err = frame.tag.addPair(frame.value, sourceKey, sourceTag.get(source, sourceKey))
+-    if (err) throwError(state, err)
++    if (err) throwError(err, state)
+ 
+     frame.overridable ??= new Set()
+     frame.overridable.add(sourceKey)
+@@ -278,18 +278,18 @@ function mergeSource (state: ConstructorState, frame: MappingFrame, source: unkn
+     // The current merge budget is sufficient; this hard cap only further limits
+     // the attack vector, so there is no reason to expose it as a public option.
+     if (source.length > 100) {
+-      throwError(state, 'abnormal merge sequence size')
++      throwError('abnormal merge sequence size', state)
+     }
+ 
+     for (const element of source) {
+       const elementTag = state.nodeTags.get(element)
+       if (!elementTag) {
+-        throwError(state, 'cannot merge mappings; the provided source object is unacceptable')
++        throwError('cannot merge mappings; the provided source object is unacceptable', state)
+       }
+       mergeKeys(state, frame, element, elementTag)
+     }
+   } else {
+-    throwError(state, 'cannot merge mappings; the provided source object is unacceptable')
++    throwError('cannot merge mappings; the provided source object is unacceptable', state)
+   }
+ }
+ 
+@@ -303,11 +303,11 @@ function addMappingValue (state: ConstructorState, frame: MappingFrame, key: unk
+   }
+ 
+   if (!state.json && frame.tag.has(frame.value, key) && !frame.overridable?.has(key)) {
+-    throwError(state, 'duplicated mapping key')
++    throwError('duplicated mapping key', state)
+   }
+ 
+   const err = frame.tag.addPair(frame.value, key, value)
+-  if (err) throwError(state, err)
++  if (err) throwError(err, state)
+   frame.overridable?.delete(key)
+ }
+ 
+@@ -322,7 +322,7 @@ function addValue (state: ConstructorState, value: unknown, tag: AnyTag) {
+     // way to tell what built it.
+     if (isMappingTag(tag)) state.nodeTags.set(value, tag)
+     const err = frame.tag.addItem(frame.value, value, frame.index++)
+-    if (err) throwError(state, err)
++    if (err) throwError(err, state)
+   } else if (frame.hasKey) {
+     const key = frame.key
+     frame.key = undefined
+@@ -404,7 +404,7 @@ function constructFromEvents (events: Event[], options: ConstructorOptions): unk
+       case EVENT_ID.SEQUENCE: {
+         const tagName = collectionTagName(state, event, 'tag:yaml.org,2002:seq')
+         const tag = state.schema.lookupSequenceTag(tagName)
+-        if (!tag) throwError(state, `unknown sequence tag !<${tagName}>`)
++        if (!tag) throwError(`unknown sequence tag !<${tagName}>`, state)
+ 
+         const value = tag.create(tagName)
+         const anchor = storeAnchor(state, event, value, tag, tag.carrierIsResult)
+@@ -418,7 +418,7 @@ function constructFromEvents (events: Event[], options: ConstructorOptions): unk
+       case EVENT_ID.MAPPING: {
+         const tagName = collectionTagName(state, event, 'tag:yaml.org,2002:map')
+         const tag = state.schema.lookupMappingTag(tagName)
+-        if (!tag) throwError(state, `unknown mapping tag !<${tagName}>`)
++        if (!tag) throwError(`unknown mapping tag !<${tagName}>`, state)
+ 
+         const value = tag.create(tagName)
+         const anchor = storeAnchor(state, event, value, tag, tag.carrierIsResult)
+@@ -439,16 +439,16 @@ function constructFromEvents (events: Event[], options: ConstructorOptions): unk
+ 
+       case EVENT_ID.ALIAS: {
+         if (state.maxAliases !== -1 && ++state.aliasCount > state.maxAliases) {
+-          throwError(state, `aliases exceeded maxAliases (${state.maxAliases})`)
++          throwError(`aliases exceeded maxAliases (${state.maxAliases})`, state)
+         }
+ 
+         const name = state.source.slice(event.anchorStart, event.anchorEnd)
+         const anchor = state.anchors.get(name)
+         if (!anchor) {
+-          throwError(state, `unidentified alias "${name}"`)
++          throwError(`unidentified alias "${name}"`, state)
+         }
+         if (!anchor.isValueFinal) {
+-          throwError(state, `recursive alias "${name}" is not supported for tag ${anchor.tag.tagName} because it uses finalize()`)
++          throwError(`recursive alias "${name}" is not supported for tag ${anchor.tag.tagName} because it uses finalize()`, state)
+         }
+         addValue(state, anchor.value, anchor.tag)
+         break
+@@ -459,7 +459,7 @@ function constructFromEvents (events: Event[], options: ConstructorOptions): unk
+ 
+         if (frame.kind === 'mapping' && frame.hasKey) {
+           state.position = frame.keyPosition
+-          throwError(state, 'incomplete mapping pair in event stream')
++          throwError('incomplete mapping pair in event stream', state)
+         }
+ 
+         if (frame.kind === 'document') {
+diff --git a/src/parser/parser.ts b/src/parser/parser.ts
+index a3e22c2..cfb58f1 100644
+--- a/src/parser/parser.ts
++++ b/src/parser/parser.ts
+@@ -246,7 +246,7 @@ function restoreState (state: ParserState, snapshot: ParserSnapshot) {
+   state.events.length = snapshot.eventsLength
+ }
+ 
+-function throwError (state: ParserState, message: string): never {
++function throwError (message: string, state: ParserState): never {
+   YAMLException.throwAt(state.input.slice(0, state.length), state.position, message, state.filename)
+ }
+ 
+@@ -423,13 +423,13 @@ function checkPrintable (state: ParserState, start: number, end: number) {
+     // The lone low surrogate alternative also matches the preceding character,
+     // so the offending character is always the last one in the match.
+     state.position = start + match.index + match[0].length - 1
+-    throwError(state, 'the stream contains non-printable characters')
++    throwError('the stream contains non-printable characters', state)
+   }
+ }
+ 
+ function readTagProperty (state: ParserState, props: NodeProperties, inFlow: boolean) {
+   if (state.input.charCodeAt(state.position) !== 0x21/* ! */) return false
+-  if (props.tagStart !== NO_RANGE) throwError(state, 'duplication of a tag property')
++  if (props.tagStart !== NO_RANGE) throwError('duplication of a tag property', state)
+ 
+   const start = state.position
+   let isVerbatim = false
+@@ -451,7 +451,7 @@ function readTagProperty (state: ParserState, props: NodeProperties, inFlow: boo
+ 
+   if (isVerbatim) {
+     while (ch !== 0 && ch !== 0x3E/* > */) ch = state.input.charCodeAt(++state.position)
+-    if (ch !== 0x3E/* > */) throwError(state, 'unexpected end of the stream within a verbatim tag')
++    if (ch !== 0x3E/* > */) throwError('unexpected end of the stream within a verbatim tag', state)
+     tagName = state.input.slice(suffixStart, state.position)
+     state.position++
+   } else {
+@@ -459,11 +459,11 @@ function readTagProperty (state: ParserState, props: NodeProperties, inFlow: boo
+       if (ch === 0x21/* ! */) {
+         if (!isNamed) {
+           tagHandle = state.input.slice(suffixStart - 1, state.position + 1)
+-          if (!PATTERN_TAG_HANDLE.test(tagHandle)) throwError(state, 'named tag handle cannot contain such characters')
++          if (!PATTERN_TAG_HANDLE.test(tagHandle)) throwError('named tag handle cannot contain such characters', state)
+           isNamed = true
+           suffixStart = state.position + 1
+         } else {
+-          throwError(state, 'tag suffix cannot contain exclamation marks')
++          throwError('tag suffix cannot contain exclamation marks', state)
+         }
+       }
+ 
+@@ -471,15 +471,15 @@ function readTagProperty (state: ParserState, props: NodeProperties, inFlow: boo
+     }
+ 
+     tagName = state.input.slice(suffixStart, state.position)
+-    if (PATTERN_FLOW_INDICATORS.test(tagName)) throwError(state, 'tag suffix cannot contain flow indicator characters')
++    if (PATTERN_FLOW_INDICATORS.test(tagName)) throwError('tag suffix cannot contain flow indicator characters', state)
+   }
+ 
+   if (tagName && !(isVerbatim ? PATTERN_TAG_URI.test(tagName) : PATTERN_TAG_SUFFIX.test(tagName))) {
+-    throwError(state, `tag name cannot contain such characters: ${tagName}`)
++    throwError(`tag name cannot contain such characters: ${tagName}`, state)
+   }
+ 
+   if (!isVerbatim && tagHandle !== '!' && tagHandle !== '!!' && !HAS_OWN.call(state.tagHandlers, tagHandle)) {
+-    throwError(state, `undeclared tag handle "${tagHandle}"`)
++    throwError(`undeclared tag handle "${tagHandle}"`, state)
+   }
+ 
+   props.tagStart = start
+@@ -489,7 +489,7 @@ function readTagProperty (state: ParserState, props: NodeProperties, inFlow: boo
+ 
+ function readAnchorProperty (state: ParserState, props: NodeProperties) {
+   if (state.input.charCodeAt(state.position) !== 0x26/* & */) return false
+-  if (props.anchorStart !== NO_RANGE) throwError(state, 'duplication of an anchor property')
++  if (props.anchorStart !== NO_RANGE) throwError('duplication of an anchor property', state)
+ 
+   state.position++
+   const start = state.position
+@@ -498,7 +498,7 @@ function readAnchorProperty (state: ParserState, props: NodeProperties) {
+     state.position++
+   }
+ 
+-  if (state.position === start) throwError(state, 'name of an anchor node must contain at least one character')
++  if (state.position === start) throwError('name of an anchor node must contain at least one character', state)
+ 
+   props.anchorStart = start
+   props.anchorEnd = state.position
+@@ -508,7 +508,7 @@ function readAnchorProperty (state: ParserState, props: NodeProperties) {
+ function readAlias (state: ParserState, props: NodeProperties) {
+   if (state.input.charCodeAt(state.position) !== 0x2A/* * */) return false
+   if (props.anchorStart !== NO_RANGE || props.tagStart !== NO_RANGE) {
+-    throwError(state, 'alias node should not have any properties')
++    throwError('alias node should not have any properties', state)
+   }
+ 
+   state.position++
+@@ -518,7 +518,7 @@ function readAlias (state: ParserState, props: NodeProperties) {
+     state.position++
+   }
+ 
+-  if (state.position === start) throwError(state, 'name of an alias node must contain at least one character')
++  if (state.position === start) throwError('name of an alias node must contain at least one character', state)
+ 
+   addAliasEvent(state, start, state.position)
+   return true
+@@ -528,7 +528,7 @@ function readFlowScalarBreak (state: ParserState, nodeIndent: number) {
+   skipSeparationSpace(state, false)
+ 
+   if (state.lineIndent < nodeIndent) {
+-    throwError(state, 'deficient indentation')
++    throwError('deficient indentation', state)
+   }
+ }
+ 
+@@ -561,15 +561,15 @@ function readSingleQuotedScalar (state: ParserState, nodeIndent: number, props:
+       simple = false
+       readFlowScalarBreak(state, nodeIndent)
+     } else if (state.position === state.lineStart && testDocumentSeparator(state)) {
+-      throwError(state, 'unexpected end of the document within a single quoted scalar')
++      throwError('unexpected end of the document within a single quoted scalar', state)
+     } else if (ch !== 0x09/* Tab */ && ch < 0x20) {
+-      throwError(state, 'expected valid JSON character')
++      throwError('expected valid JSON character', state)
+     } else {
+       state.position++
+     }
+   }
+ 
+-  throwError(state, 'unexpected end of the stream within a single quoted scalar')
++  throwError('unexpected end of the stream within a single quoted scalar', state)
+ }
+ 
+ function readDoubleQuotedScalar (state: ParserState, nodeIndent: number, props: NodeProperties) {
+@@ -604,20 +604,20 @@ function readDoubleQuotedScalar (state: ParserState, nodeIndent: number, props:
+         let hexLength = escapedHexLen(escaped)
+         let codePoint = 0
+ 
+-        if (hexLength === 0) throwError(state, 'unknown escape sequence')
++        if (hexLength === 0) throwError('unknown escape sequence', state)
+ 
+         while (hexLength-- > 0) {
+           state.position++
+           const digit = fromHexCode(state.input.charCodeAt(state.position))
+           if (digit < 0) {
+-            throwError(state, 'expected hexadecimal character')
++            throwError('expected hexadecimal character', state)
+           }
+           // Avoid signed 32-bit overflow for eight-digit escapes.
+           codePoint = codePoint * 16 + digit
+         }
+         if (codePoint > 0x10FFFF) {
+           state.position = escapeStart
+-          throwError(state, 'expected a valid Unicode code point')
++          throwError('expected a valid Unicode code point', state)
+         }
+         state.position++
+       }
+@@ -625,15 +625,15 @@ function readDoubleQuotedScalar (state: ParserState, nodeIndent: number, props:
+       simple = false
+       readFlowScalarBreak(state, nodeIndent)
+     } else if (state.position === state.lineStart && testDocumentSeparator(state)) {
+-      throwError(state, 'unexpected end of the document within a double quoted scalar')
++      throwError('unexpected end of the document within a double quoted scalar', state)
+     } else if (ch !== 0x09/* Tab */ && ch < 0x20) {
+-      throwError(state, 'expected valid JSON character')
++      throwError('expected valid JSON character', state)
+     } else {
+       state.position++
+     }
+   }
+ 
+-  throwError(state, 'unexpected end of the stream within a double quoted scalar')
++  throwError('unexpected end of the stream within a double quoted scalar', state)
+ }
+ 
+ function readBlockScalar (state: ParserState, parentIndent: number, props: NodeProperties) {
+@@ -652,14 +652,14 @@ function readBlockScalar (state: ParserState, parentIndent: number, props: NodeP
+     const digit = fromDecimalCode(current)
+ 
+     if (current === 0x2B/* + */ || current === 0x2D/* - */) {
+-      if (chomping !== CHOMPING_MODE.CLIP) throwError(state, 'repeat of a chomping mode identifier')
++      if (chomping !== CHOMPING_MODE.CLIP) throwError('repeat of a chomping mode identifier', state)
+       chomping = current === 0x2B/* + */ ? CHOMPING_MODE.KEEP : CHOMPING_MODE.STRIP
+       state.position++
+     } else if (digit >= 0) {
+       if (digit === 0) {
+-        throwError(state, 'bad explicit indentation width of a block scalar; it cannot be less than one')
++        throwError('bad explicit indentation width of a block scalar; it cannot be less than one', state)
+       }
+-      if (detectedIndent) throwError(state, 'repeat of an indentation width identifier')
++      if (detectedIndent) throwError('repeat of an indentation width identifier', state)
+       indent = parentIndent + digit - 1
+       detectedIndent = true
+       state.position++
+@@ -678,7 +678,7 @@ function readBlockScalar (state: ParserState, parentIndent: number, props: NodeP
+   if (isEol(state.input.charCodeAt(state.position))) {
+     consumeLineBreak(state)
+   } else if (state.input.charCodeAt(state.position) !== 0) {
+-    throwError(state, 'a line break is expected')
++    throwError('a line break is expected', state)
+   }
+ 
+   let contentIndent = detectedIndent ? indent : -1
+@@ -716,11 +716,11 @@ function readBlockScalar (state: ParserState, parentIndent: number, props: NodeP
+     if (!detectedIndent && contentIndent === -1 && !isEol(first)) {
+       if (first === 0x09/* Tab */ && column < parentIndent) {
+         state.position = linePosition + column
+-        throwError(state, 'tab characters must not be used in indentation')
++        throwError('tab characters must not be used in indentation', state)
+       }
+       if (column >= parentIndent && column < maxLeadingIndent) {
+         state.position = linePosition + column
+-        throwError(state, 'bad indentation of a mapping entry')
++        throwError('bad indentation of a mapping entry', state)
+       }
+     }
+ 
+@@ -902,7 +902,7 @@ function skipFlowSeparationSpace (state: ParserState, nodeIndent: number) {
+ 
+   if ((state.line > startLine && state.lineIndent < nodeIndent) ||
+       (state.firstTabInLine !== -1 && state.lineIndent < nodeIndent)) {
+-    throwError(state, 'deficient indentation')
++    throwError('deficient indentation', state)
+   }
+ }
+ 
+@@ -934,9 +934,9 @@ function readFlowCollection (state: ParserState, nodeIndent: number, props: Node
+       addPopEvent(state)
+       return true
+     } else if (!readNext) {
+-      throwError(state, 'missed comma between flow collection entries')
++      throwError('missed comma between flow collection entries', state)
+     } else if (ch === 0x2C/* , */) {
+-      throwError(state, "expected the node content, but found ','")
++      throwError("expected the node content, but found ','", state)
+     }
+ 
+     let isPair = false
+@@ -993,7 +993,7 @@ function readFlowCollection (state: ParserState, nodeIndent: number, props: Node
+     }
+   }
+ 
+-  throwError(state, 'unexpected end of the stream within a flow collection')
++  throwError('unexpected end of the stream within a flow collection', state)
+ }
+ 
+ function readBlockSequence (state: ParserState, nodeIndent: number, props: NodeProperties) {
+@@ -1006,7 +1006,7 @@ function readBlockSequence (state: ParserState, nodeIndent: number, props: NodeP
+   while (state.input.charCodeAt(state.position) === 0x2D/* - */ && isWsOrEolOrEnd(state.input.charCodeAt(state.position + 1))) {
+     if (state.firstTabInLine !== -1) {
+       state.position = state.firstTabInLine
+-      throwError(state, 'tab characters must not be used in indentation')
++      throwError('tab characters must not be used in indentation', state)
+     }
+ 
+     const entryLine = state.line
+@@ -1016,7 +1016,7 @@ function readBlockSequence (state: ParserState, nodeIndent: number, props: NodeP
+     if (state.firstTabInLine !== -1 &&
+         state.input.charCodeAt(state.position) === 0x2D/* - */ &&
+         isWsOrEolOrEnd(state.input.charCodeAt(state.position + 1))) {
+-      throwError(state, 'bad indentation of a sequence entry')
++      throwError('bad indentation of a sequence entry', state)
+     }
+ 
+     if (hadBreak && state.lineIndent <= nodeIndent) {
+@@ -1028,11 +1028,11 @@ function readBlockSequence (state: ParserState, nodeIndent: number, props: NodeP
+     skipSeparationSpace(state, true)
+ 
+     if (state.lineIndent < nodeIndent || state.position >= state.length) break
+-    if (state.lineIndent > nodeIndent) throwError(state, 'bad indentation of a sequence entry')
++    if (state.lineIndent > nodeIndent) throwError('bad indentation of a sequence entry', state)
+     if (state.line === entryLine &&
+         state.input.charCodeAt(state.position) === 0x2D/* - */ &&
+         isWsOrEolOrEnd(state.input.charCodeAt(state.position + 1))) {
+-      throwError(state, 'bad indentation of a sequence entry')
++      throwError('bad indentation of a sequence entry', state)
+     }
+   }
+ 
+@@ -1053,7 +1053,7 @@ function readBlockMapping (state: ParserState, nodeIndent: number, flowIndent: n
+   while (ch !== 0) {
+     if (!atExplicitKey && state.firstTabInLine !== -1) {
+       state.position = state.firstTabInLine
+-      throwError(state, 'tab characters must not be used in indentation')
++      throwError('tab characters must not be used in indentation', state)
+     }
+ 
+     const following = state.input.charCodeAt(state.position + 1)
+@@ -1105,7 +1105,7 @@ function readBlockMapping (state: ParserState, nodeIndent: number, flowIndent: n
+           ch = state.input.charCodeAt(++state.position)
+ 
+           if (!isWsOrEolOrEnd(ch)) {
+-            throwError(state, 'a whitespace character is expected after the key-value separator within a block mapping')
++            throwError('a whitespace character is expected after the key-value separator within a block mapping', state)
+           }
+ 
+           if (!mappingOpened) {
+@@ -1127,7 +1127,7 @@ function readBlockMapping (state: ParserState, nodeIndent: number, flowIndent: n
+           atExplicitKey = false
+           pendingExplicitKey = false
+         } else if (detected) {
+-          throwError(state, "expected ':' after a mapping key")
++          throwError("expected ':' after a mapping key", state)
+         } else {
+           // Not a mapping. If outer properties are pending, roll back so the
+           // caller re-reads this node with them attached (events are append-only).
+@@ -1138,7 +1138,7 @@ function readBlockMapping (state: ParserState, nodeIndent: number, flowIndent: n
+           return true
+         }
+       } else if (detected) {
+-        throwError(state, 'can not read a block mapping entry; a multiline key may not be an implicit key')
++        throwError('can not read a block mapping entry; a multiline key may not be an implicit key', state)
+       } else {
+         if (props.anchorStart !== NO_RANGE || props.tagStart !== NO_RANGE) {
+           restoreState(state, beforeKey)
+@@ -1163,7 +1163,7 @@ function readBlockMapping (state: ParserState, nodeIndent: number, flowIndent: n
+     ch = state.input.charCodeAt(state.position)
+ 
+     if ((state.line === entryLine || state.lineIndent > nodeIndent) && ch !== 0) {
+-      throwError(state, 'bad indentation of a mapping entry')
++      throwError('bad indentation of a mapping entry', state)
+     } else if (state.lineIndent < nodeIndent) {
+       break
+     }
+@@ -1184,7 +1184,7 @@ function parseNode (
+   allowPropertyMapping = true
+ ): boolean {
+   if (state.depth >= state.maxDepth) {
+-    throwError(state, `nesting exceeded maxDepth (${state.maxDepth})`)
++    throwError(`nesting exceeded maxDepth (${state.maxDepth})`, state)
+   }
+ 
+   state.depth++
+@@ -1344,7 +1344,7 @@ function readDirective (state: ParserState) {
+   const name = state.input.slice(nameStart, state.position)
+   const args: string[] = []
+ 
+-  if (name.length === 0) throwError(state, 'directive name must not be less than one character in length')
++  if (name.length === 0) throwError('directive name must not be less than one character in length', state)
+ 
+   while (state.input.charCodeAt(state.position) !== 0 && !isEol(state.input.charCodeAt(state.position))) {
+     while (isWhiteSpace(state.input.charCodeAt(state.position))) state.position++
+@@ -1358,21 +1358,21 @@ function readDirective (state: ParserState) {
+   if (isEol(state.input.charCodeAt(state.position))) consumeLineBreak(state)
+ 
+   if (name === 'YAML') {
+-    if (state.directives.some(directive => directive.kind === 'yaml')) throwError(state, 'duplication of %YAML directive')
+-    if (args.length !== 1) throwError(state, 'YAML directive accepts exactly one argument')
++    if (state.directives.some(directive => directive.kind === 'yaml')) throwError('duplication of %YAML directive', state)
++    if (args.length !== 1) throwError('YAML directive accepts exactly one argument', state)
+ 
+     const match = /^([0-9]+)\.([0-9]+)$/.exec(args[0])
+-    if (match === null) throwError(state, 'ill-formed argument of the YAML directive')
+-    if (parseInt(match[1], 10) !== 1) throwError(state, 'unacceptable YAML version of the document')
++    if (match === null) throwError('ill-formed argument of the YAML directive', state)
++    if (parseInt(match[1], 10) !== 1) throwError('unacceptable YAML version of the document', state)
+ 
+     state.directives.push({ kind: 'yaml', version: args[0] })
+   } else if (name === 'TAG') {
+-    if (args.length !== 2) throwError(state, 'TAG directive accepts exactly two arguments')
++    if (args.length !== 2) throwError('TAG directive accepts exactly two arguments', state)
+ 
+     const [handle, prefix] = args
+-    if (!PATTERN_TAG_HANDLE.test(handle)) throwError(state, 'ill-formed tag handle (first argument) of the TAG directive')
+-    if (HAS_OWN.call(state.tagHandlers, handle)) throwError(state, `there is a previously declared suffix for "${handle}" tag handle`)
+-    if (!PATTERN_TAG_PREFIX.test(prefix)) throwError(state, 'ill-formed tag prefix (second argument) of the TAG directive')
++    if (!PATTERN_TAG_HANDLE.test(handle)) throwError('ill-formed tag handle (first argument) of the TAG directive', state)
++    if (HAS_OWN.call(state.tagHandlers, handle)) throwError(`there is a previously declared suffix for "${handle}" tag handle`, state)
++    if (!PATTERN_TAG_PREFIX.test(prefix)) throwError('ill-formed tag prefix (second argument) of the TAG directive', state)
+ 
+     state.tagHandlers[handle] = prefix
+     state.directives.push({ kind: 'tag', handle, prefix })
+@@ -1408,7 +1408,7 @@ function readDocument (state: ParserState) {
+     skipSeparationSpace(state, true)
+     allowCompact = state.line > markerLine
+   } else if (hasDirectives) {
+-    throwError(state, 'directives end mark is expected')
++    throwError('directives end mark is expected', state)
+   }
+ 
+   const documentEventIndex = state.events.length
+@@ -1420,7 +1420,7 @@ function readDocument (state: ParserState) {
+     state.position += 3
+     skipSeparationSpace(state, true)
+     if (state.line === markerLine && state.position < state.length) {
+-      throwError(state, 'end of the stream or a document separator is expected')
++      throwError('end of the stream or a document separator is expected', state)
+     }
+     return
+   }
+@@ -1438,7 +1438,7 @@ function readDocument (state: ParserState) {
+       state.position += 3
+       skipSeparationSpace(state, true)
+       if (state.line === markerLine && state.position < state.length) {
+-        throwError(state, 'end of the stream or a document separator is expected')
++        throwError('end of the stream or a document separator is expected', state)
+       }
+     }
+   }
+@@ -1451,7 +1451,7 @@ function readDocument (state: ParserState) {
+   if (!explicitEnd &&
+       state.position < state.length &&
+       !testDocumentBoundary(state)) {
+-    throwError(state, 'end of the stream or a document separator is expected')
++    throwError('end of the stream or a document separator is expected', state)
+   }
+ }
+ 
+@@ -1491,7 +1491,7 @@ function parseEvents (input: string, options: ParserOptions): Event[] {
+       // Internal progress guard: if readDocument() ever returns without
+       // consuming input, stop here instead of looping forever.
+       /* c8 ignore next */
+-      throwError(state, 'can not read a document')
++      throwError('can not read a document', state)
+     }
+   }
+ 

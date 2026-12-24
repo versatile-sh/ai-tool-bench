@@ -1,0 +1,59 @@
+diff --git a/lib/esm/ejs.js b/lib/esm/ejs.js
+index dad77e3..5c17052 100644
+--- a/lib/esm/ejs.js
++++ b/lib/esm/ejs.js
+@@ -723,6 +723,8 @@ Template.prototype = {
+ 
+   generateSource: function () {
+     let opts = this.opts;
++    // Kept for line numbers in errors, as rmWhitespace can remove lines
++    let originalText = this.templateText;
+ 
+     if (opts.rmWhitespace) {
+       // Have to use two separate replace here as `^` and `$` operators don't
+@@ -756,7 +758,19 @@ Template.prototype = {
+           && line.indexOf(tags.literalOpen) !== 0) { // and is not escaped
+           closing = matches[index + 2];
+           if (!(closing == tags.close || closing == tags.closeTrim || closing == tags.closeSlurp)) {
+-            throw new Error('Could not find matching close tag for "' + line + '".');
++            // Find the same open tag in the original text, counting
++            // earlier occurrences of it among the parsed parts
++            let nth = matches.slice(0, index).filter(function (m) {
++              return m === line;
++            }).length;
++            let pat = new RegExp(self.regex.source, 'g');
++            let found = pat.exec(originalText);
++            while (found[0] !== line || nth--) {
++              found = pat.exec(originalText);
++            }
++            let lineNumber = originalText.slice(0, found.index).split('\n').length;
++            throw new Error('Could not find matching close tag for "' + line + '".' +
++              ' Open tag is on line ' + lineNumber + '.');
+           }
+         }
+         self.scanLine(line);
+diff --git a/test/ejs.js b/test/ejs.js
+index 9a9fefa..ebb8984 100755
+--- a/test/ejs.js
++++ b/test/ejs.js
+@@ -753,6 +753,20 @@ suite('<%-', function () {
+   });
+ });
+ 
++suite('missing close tag errors', function () {
++  test('report the line of the open tag', function () {
++    assert.throws(function () {
++      ejs.compile('<% a %>\n\n<%- name ->\n');
++    }, /Could not find matching close tag for "<%-"\. Open tag is on line 3\./);
++  });
++
++  test('report the original line with rmWhitespace', function () {
++    assert.throws(function () {
++      ejs.compile('<%% x\n\n\n<% a %>\n\n  <% b', {rmWhitespace: true});
++    }, /Open tag is on line 6\./);
++  });
++});
++
+ suite('%>', function () {
+   test('produce newlines', function () {
+     assert.equal(ejs.render(fixture('newlines.ejs'), {users: users}),

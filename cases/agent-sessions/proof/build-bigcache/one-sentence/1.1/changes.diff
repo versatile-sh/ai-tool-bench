@@ -1,0 +1,131 @@
+diff --git a/persist.go b/persist.go
+new file mode 100644
+index 0000000..a704dac
+--- /dev/null
++++ b/persist.go
+@@ -0,0 +1,74 @@
++package bigcache
++
++import (
++	"cmp"
++	"encoding/binary"
++	"encoding/gob"
++	"errors"
++	"os"
++	"path/filepath"
++	"slices"
++)
++
++// SaveFile writes all entries, with their original timestamps, to path.
++// The file is readable only by its owner and is replaced atomically.
++func (c *BigCache) SaveFile(path string) error {
++	var entries [][]byte
++	for _, s := range c.shards {
++		s.lock.RLock()
++		for _, index := range s.hashmap {
++			entry, err := s.entries.Get(int(index))
++			if err != nil {
++				s.lock.RUnlock()
++				return err
++			}
++			entries = append(entries, slices.Clone(entry))
++		}
++		s.lock.RUnlock()
++	}
++
++	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(f.Name()) // no-op after a successful rename
++	if err := errors.Join(gob.NewEncoder(f).Encode(entries), f.Sync(), f.Close()); err != nil {
++		return err
++	}
++	return os.Rename(f.Name(), path)
++}
++
++// LoadFile replaces the cache contents with the unexpired entries saved by SaveFile.
++// Entries keep their original timestamps. Call it before the cache is in use.
++func (c *BigCache) LoadFile(path string) error {
++	f, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	var entries [][]byte
++	if err := gob.NewDecoder(f).Decode(&entries); err != nil {
++		return err
++	}
++	// Eviction stops at the first unexpired entry, so insert oldest first.
++	slices.SortFunc(entries, func(a, b []byte) int { return cmp.Compare(readTimestampFromEntry(a), readTimestampFromEntry(b)) })
++
++	c.Reset()
++	now := uint64(c.clock.Epoch())
++	for _, entry := range entries {
++		// The hasher may differ from the one used when saving.
++		hash := c.hash.Sum64(readKeyFromEntry(entry))
++		binary.LittleEndian.PutUint64(entry[timestampSizeInBytes:], hash)
++		s := c.getShard(hash)
++		if s.isExpired(entry, now) {
++			continue
++		}
++		s.lock.Lock()
++		err := s.setWrappedEntryWithoutLock(now, entry, hash)
++		s.lock.Unlock()
++		if err != nil {
++			return err
++		}
++	}
++	return nil
++}
+diff --git a/persist_test.go b/persist_test.go
+new file mode 100644
+index 0000000..0a00958
+--- /dev/null
++++ b/persist_test.go
+@@ -0,0 +1,45 @@
++package bigcache
++
++import (
++	"context"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func TestSaveAndLoadFileKeepsExpiry(t *testing.T) {
++	t.Parallel()
++
++	// given
++	clock := &mockedClock{value: 0}
++	config := Config{Shards: 4, LifeWindow: 10 * time.Second, MaxEntriesInWindow: 10, MaxEntrySize: 64}
++	cache, _ := newBigCache(context.Background(), config, clock)
++	cache.Set("expired", []byte("a"))
++	clock.set(5)
++	cache.Set("older", []byte("b"))
++	clock.set(8)
++	cache.Set("newer", []byte("c"))
++	path := filepath.Join(t.TempDir(), "cache")
++	noError(t, cache.SaveFile(path))
++
++	// when: restart with a different shard count
++	clock.set(12)
++	config.Shards = 1
++	restored, _ := newBigCache(context.Background(), config, clock)
++	noError(t, restored.LoadFile(path))
++
++	// then
++	assertEqual(t, 2, restored.Len())
++	value, err := restored.Get("older")
++	noError(t, err)
++	assertEqual(t, []byte("b"), value)
++
++	// when: the original life window of "older" ends
++	restored.cleanUp(15)
++
++	// then
++	_, err = restored.Get("older")
++	assertEqual(t, ErrEntryNotFound, err)
++	_, err = restored.Get("newer")
++	noError(t, err)
++}
