@@ -13,13 +13,15 @@ import (
 
 const systemPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
+var proxies = []string{"HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY"}
+
 func (b Box) args(name string) ([]string, error) {
 	args := []string{
 		"--rm", "-i", "--init", "--pull", "never", "--platform", platform, "--name", name,
 		"--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"--hostname", "bench", "--user", b.user(), "--log-driver", "none",
+		"--hostname", "dev", "--user", b.user(), "--log-driver", "none",
 		"--memory", "2g", "--cpus", "2", "--pids-limit", "256",
-		"--tmpfs", "/home/bench:mode=1777", "--tmpfs", "/tmp:mode=1777",
+		"--tmpfs", "/home/dev:mode=1777", "--tmpfs", "/tmp:mode=1777",
 	}
 	if !b.Network {
 		args = append(args, "--network", "none")
@@ -65,7 +67,7 @@ func (b Box) workdir() string {
 
 func (b Box) env() map[string]string {
 	env := map[string]string{
-		"HOME":                "/home/bench",
+		"HOME":                "/home/dev",
 		"PATH":                strings.Join(append(slices.Clone(b.Path), systemPath), ":"),
 		"LC_ALL":              "C.UTF-8",
 		"TZ":                  "UTC",
@@ -76,6 +78,9 @@ func (b Box) env() map[string]string {
 		"GIT_CONFIG_COUNT":    "1",
 		"GIT_CONFIG_KEY_0":    "safe.directory",
 		"GIT_CONFIG_VALUE_0":  "*",
+	}
+	for _, name := range proxies {
+		env[name], env[strings.ToLower(name)] = "", ""
 	}
 	for input := range b.Inputs {
 		env["INPUT_"+strings.ToUpper(input)] = "/inputs/" + input
