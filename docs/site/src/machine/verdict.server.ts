@@ -1,0 +1,147 @@
+import { briefScoreOf, type Brief } from '../../app/components/score/data.server.ts'
+import {
+  capital,
+  headlineOf,
+  isOpen,
+  isSmall,
+  sentence,
+  sentenceOf,
+} from '../../app/components/score/words.ts'
+import { timesOf } from '../../app/components/vxc/bars.tsx'
+import { races, type Race } from '../../app/components/vxc/data.server.ts'
+import { findingsAnswer } from '../../app/components/vxc/findings-answer.ts'
+import { RIVAL, TASK } from '../../app/components/vxc/words.ts'
+import { evalOf } from '../data/evals.server.ts'
+import { decisionWords, firstPartWords, type FirstPart } from '../data/first-part.ts'
+import type { Pays } from '../data/scorecard.ts'
+import type { Words } from '../data/status.ts'
+import { int } from '../format.ts'
+import type { LanguageId } from '../languages.ts'
+import { both } from './say.ts'
+
+export type VerdictId =
+  | 'yes'
+  | 'catch'
+  | 'no'
+  | 'unproven'
+  | 'almost-none'
+  | 'compared'
+  | 'self-check'
+  | 'never-used'
+  | 'no-result'
+
+/** What a test answers, in the word and the sentence of its page; `first_part` while the recording goes on. */
+export type Verdict = { id: VerdictId; word: Words; sentence: Words; first_part?: FirstPart }
+
+/** What each verdict claims, for a reader who sees only its name. */
+export const VERDICTS: Record<VerdictId, Words> = {
+  yes: {
+    en: 'It saves in most examples, nothing that the test looks for is lost, and no simpler way does as well.',
+    'pt-br':
+      'Economiza na maioria dos exemplos, nada do que o teste procura se perde, e nenhum jeito mais simples faz igual.',
+  },
+  catch: {
+    en: 'It saves in most examples, but something is lost, a simpler way does about as well, or it is too early to say whether the work stays as good.',
+    'pt-br':
+      'Economiza na maioria dos exemplos, mas algo se perde, um jeito mais simples faz quase igual, ou é cedo para dizer se o trabalho segue igual.',
+  },
+  no: {
+    en: 'It makes things worse in most examples: more to read, or a more expensive job.',
+    'pt-br': 'Piora na maioria dos exemplos: mais para ler, ou uma tarefa mais cara.',
+  },
+  unproven: {
+    en: 'The difference may be chance. Nothing is claimed, neither good nor bad.',
+    'pt-br': 'A diferença pode ser acaso. Nada é afirmado, nem bom nem ruim.',
+  },
+  'almost-none': {
+    en: 'The change is under 1%, too small to matter.',
+    'pt-br': 'A mudança é menor que 1%, pequena demais para importar.',
+  },
+  compared: {
+    en: 'The test compares what two programs report. It claims no saving.',
+    'pt-br': 'O teste compara o que dois programas relatam. Não afirma economia.',
+  },
+  'self-check': {
+    en: 'The test checks our own measuring with tools whose result is known in advance. It judges no product.',
+    'pt-br':
+      'O teste confere a nossa própria medição com ferramentas de resultado conhecido. Não julga nenhum produto.',
+  },
+  'never-used': {
+    en: 'The tool was installed and no run used it. The test shows what installing it costs, and nothing about the tool.',
+    'pt-br':
+      'A ferramenta foi instalada e nenhuma execução a usou. O teste mostra o custo de instalar, e nada sobre a ferramenta.',
+  },
+  'no-result': {
+    en: 'Not measured yet. That is no judgement of the tool.',
+    'pt-br': 'Ainda não medido. Isso não é um julgamento da ferramenta.',
+  },
+}
+
+const PAYS: Record<Pays, VerdictId> = { yes: 'yes', catch: 'catch', no: 'no', unproven: 'unproven' }
+
+const raceSentence = (language: LanguageId, { id, time, memory, rows }: Race): string => {
+  const [fast, small] = [timesOf(language, time.values), timesOf(language, memory.values)]
+  const all = int(language, rows.length)
+  const same = int(language, rows.filter((row) => row.same).length)
+  return language === 'en'
+    ? `${TASK[id].en}: vxc is ${fast} as fast as ${RIVAL} and needs ${small} less memory, on average over ${all} repositories. Both report the same in ${same} of them.`
+    : `${TASK[id]['pt-br']}: o vxc é ${fast} mais rápido que o ${RIVAL} e usa ${small} menos memória, na média de ${all} repositórios. Os dois relatam o mesmo em ${same} deles.`
+}
+
+function ofVxc(test: string): Verdict | undefined {
+  const race = races().find(({ id }) => test === `vxc-lint-${id}`)
+  if (race)
+    return {
+      id: race.time.verdict === 'improves' ? 'yes' : 'unproven',
+      word: both(
+        (language) =>
+          `${timesOf(language, race.time.values)} ${language === 'en' ? 'as fast' : 'mais rápido'}`,
+      ),
+      sentence: both((language) => raceSentence(language, race)),
+    }
+  const found = findingsAnswer(test)
+  return found && { id: 'compared', word: found.word, sentence: found.sentence }
+}
+
+const FACTS: Words = { en: 'facts', 'pt-br': 'fatos' }
+
+const NO_ANSWER: Record<'self-check' | 'no-result', Words> = {
+  'self-check': { en: 'Check of our own measuring', 'pt-br': 'Conferência da nossa medição' },
+  'no-result': { en: 'No result yet', 'pt-br': 'Ainda não há resultado' },
+}
+
+/** What a score answers: nothing about a tool that no run used, and how far a first part is. */
+function answerFrom({ answer, task, unused, first }: Brief): Verdict | undefined {
+  if (unused)
+    return {
+      id: 'never-used',
+      word: { en: 'No result about the tool', 'pt-br': 'Sem resultado sobre a ferramenta' },
+      sentence: unused,
+    }
+  if (!answer) return undefined
+  const kept = task?.kept ?? FACTS
+  return Object.assign(
+    {
+      id: isOpen(answer) ? 'unproven' : isSmall(answer) ? 'almost-none' : PAYS[answer.pays],
+      word: headlineOf(answer),
+      sentence: both((language) =>
+        [
+          sentence(sentenceOf(language, answer, kept[language])),
+          first && `${capital((isOpen(answer) ? decisionWords : firstPartWords)(language, first))}.`,
+        ]
+          .filter(Boolean)
+          .join(' '),
+      ),
+    },
+    first && { first_part: first },
+  )
+}
+
+/** The answer of one test, as its page gives it. */
+export function verdictOf(test: string, tool: string): Verdict {
+  const own = tool === 'vxc' ? ofVxc(test) : undefined
+  if (own) return own
+  const id = evalOf(test, tool)?.section === 'instrument' ? 'self-check' : 'no-result'
+  const score = id === 'no-result' ? briefScoreOf(test, tool) : undefined
+  return (score && answerFrom(score)) ?? { id, word: NO_ANSWER[id], sentence: VERDICTS[id] }
+}
