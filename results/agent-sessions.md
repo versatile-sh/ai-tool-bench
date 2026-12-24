@@ -14,7 +14,7 @@
 | **Agent** | Claude Code 2.1.357, headless, medium effort |
 | **Model** | claude-sonnet-5-6 |
 | **What counts as quality** | A job is right when everything that was asked for works, careless mistakes included. Safety is a separate question. |
-| **Who judges** | a program per job: it runs the finished code, or compares the answer with facts from the code |
+| **Who judges** | for the 25 jobs that change code a program, which runs the finished code; for the 16 questions two AI models, which read every answer, and a third one where they differ; they see neither the side nor the verdict of our program, and they compare the answer with a text of ours about the right one |
 | **What keeps the sides apart** | a new container and an empty home folder for each session; all sides of a job start together in a random order; what a session found in the cache of another one is priced as if it had stored it itself |
 | **Who measured** | this benchmark |
 | **Measured without an interest in the result** | yes: measured by this benchmark |

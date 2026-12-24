@@ -14,7 +14,7 @@
 | **Agent** | Claude Code 2.1.357, headless, medium effort |
 | **Model** | claude-sonnet-5-6 |
 | **What counts as quality** | A question is right when the reason in the comment is named. A change is right when it works, nothing else broke and the file was not replaced by a short copy. |
-| **Who judges** | a program per job: it runs the changed code, or the check looks for the planted fact in the free answer, which is who the comment is about and what it says about them; whether the rest of an answer is true is decided by two readers who see neither the side nor the verdict |
+| **Who judges** | for the 7 jobs that change code a program, which runs the finished code; for the 6 questions two AI models, which read every answer, and a third one where they differ; they see neither the side nor the verdict of our program, and they compare the answer with a text of ours about the right one |
 | **What keeps the sides apart** | a new container and an empty home folder for each session; all sides of a job start together in a random order; what a session found in the cache of another one is priced as if it had stored it itself |
 | **Who measured** | this benchmark |
 | **Measured without an interest in the result** | yes: measured by this benchmark |

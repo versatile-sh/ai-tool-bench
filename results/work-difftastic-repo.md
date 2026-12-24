@@ -14,7 +14,7 @@
 | **Agent** | Claude Code 2.1.357, headless, medium effort |
 | **Model** | claude-sonnet-5-6 |
 | **What counts as quality** | We put one slip into each change for this test, so an answer from memory is wrong. |
-| **Who judges** | a program: the check looks for the slip that we put in; whether the rest of an answer is true is decided by two readers who see neither the side nor the verdict |
+| **Who judges** | two AI models read every answer, and a third one where they differ; they see neither the side nor the verdict of our program, and they compare the answer with a text of ours about the right one; the verdict of our program, which looks for the slip that we put in, is shown apart |
 | **What keeps the sides apart** | a new container and an empty home folder for each session; all sides of a job start together in a random order; what a session found in the cache of another one is priced as if it had stored it itself |
 | **Who measured** | this benchmark |
 | **Measured without an interest in the result** | yes: measured by this benchmark |

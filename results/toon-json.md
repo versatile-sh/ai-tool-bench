@@ -13,13 +13,13 @@
 | **Runs** | 3 per item and side; one different byte stops the case |
 | **Agent** | none: the tool runs directly, so no model can blur the result |
 | **Model** | none |
-| **What counts as quality** | Values still visible. Whether a model reads the notation correctly is in toon-accuracy, not here. |
+| **What counts as quality** | Values still visible. Whether a model reads the notation correctly is in the test with pasted data, not here. |
 | **Who judges** | a program: it looks for every string, key and longer number of the original in the rewritten text |
 | **What keeps the sides apart** | one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it |
 | **Who measured** | this benchmark; you can run it yourself |
 | **Measured without an interest in the result** | yes: measured by this benchmark |
 | **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
-| **Limits** | Every .json file of vega-datasets between 1,500 and 30,000 characters; the files were made by the Vega project and its sources, not by TOON. Each data set is one family; the two London borough files share their source and count once. All sit in one repository, so the result speaks for data of this sort. Values are searched as text: strings of four or more characters, decimals and whole numbers of three digits or more. yq writes very small decimals in exponent form, which counts as not visible although the value is the same. Trailing zeros of decimals are not counted: TOON writes 12.50 as 12.5, which is the same number. A short value, or the structure that ties a value to its key, is not checked. Decoding each TOON output gave back a JSON value equal to the original for all files (checked by hand, not by this case). It does not measure whether a model reads TOON correctly; see toon-accuracy. |
+| **Limits** | Every .json file of vega-datasets between 1,500 and 30,000 characters; the files were made by the Vega project and its sources, not by TOON. Each data set is one family; the two London borough files share their source and count once. All sit in one repository, so the result speaks for data of this sort. Values are searched as text: strings of four or more characters, decimals and whole numbers of three digits or more. yq writes very small decimals in exponent form, which counts as not visible although the value is the same. Trailing zeros of decimals are not counted: TOON writes 12.50 as 12.5, which is the same number. A short value, or the structure that ties a value to its key, is not checked. Decoding each TOON output gave back a JSON value equal to the original for all files (checked by hand, not by this case). It does not measure whether a model reads TOON correctly; see the test with pasted data. |
 
 ## Scoreboard
 

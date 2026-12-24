@@ -444,6 +444,35 @@ func telltales(name string) func(*testing.T) string {
 	}
 }
 
+// A page names who decided what is right: AI models for each job whose answers they read, and a program for the others.
+func TestEveryPageNamesWhoDecidedWhatIsRight(t *testing.T) {
+	read := published(t)
+	files, err := filepath.Glob(filepath.Join(root(t), "cases", "*", session.RecordingFile))
+	if err != nil || len(files) < len(read) {
+		t.Fatalf("%d recordings, %v", len(files), err)
+	}
+	for _, file := range files {
+		name, answers := filepath.Base(filepath.Dir(file)), 0
+		var is struct{ Tasks map[string]any }
+		load(t, "cases/"+name+"/"+session.RecordingFile, &is)
+		for job := range is.Tasks {
+			if strings.HasPrefix(read[name].Truths[job].File, session.TruthFolder+"/") {
+				answers++
+			}
+		}
+		says := "a program"
+		if answers == len(is.Tasks) {
+			says = "two AI models read every answer, and a third one where they differ; "
+		} else if answers > 0 {
+			says = fmt.Sprintf("for the %d jobs that change code a program, which runs the finished code; for the %d questions two AI models, which read every answer, and a third one where they differ; ", len(is.Tasks)-answers, answers)
+		}
+		var page struct{ Harness struct{ Judge string } }
+		if load(t, "results/"+name+".json", &page); !strings.HasPrefix(page.Harness.Judge, says) {
+			t.Errorf("readers had %d of the %d jobs of %s, and its page says that this decides: %q", answers, len(is.Tasks), name, page.Harness.Judge)
+		}
+	}
+}
+
 type explained struct {
 	job, asked string
 	// looked means that the agent called a tool at least once before it answered.

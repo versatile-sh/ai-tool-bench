@@ -14,7 +14,7 @@
 | **Agent** | Claude Code 2.1.357, headless, medium effort |
 | **Model** | claude-sonnet-5-6 |
 | **What counts as quality** | The pages are as their projects published them, so an answer could come from memory. That was tested first: asked without the page, twice for each job, the model named the fact in 0 of 22 answers. Seven earlier questions did not pass this test and were replaced. |
-| **Who judges** | a program: it reads the free answer and looks for the right value and for near misses |
+| **Who judges** | two AI models read every answer, and a third one where they differ; they see neither the side nor the verdict of our program, and they compare the answer with a text of ours about the right one; the verdict of our program, which looks for the right value and for near misses, is shown apart |
 | **What keeps the sides apart** | a new container and an empty home folder for each session; all sides of a job start together in a random order; what a session found in the cache of another one is priced as if it had stored it itself |
 | **Who measured** | this benchmark |
 | **Measured without an interest in the result** | yes: measured by this benchmark |
