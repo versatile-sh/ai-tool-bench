@@ -43,9 +43,9 @@ So that it does not happen again, [the guide for new jobs](../../docs/REQUESTS-A
 
 **What we do.** Two new readings of these jobs with the new texts. What the readers said with the old ones counts nowhere, but [it is published](replaced/graphify.tsv).
 
-**What came out.** With the old texts the first reader had called 15 of 15 answers right, and the second one 3 of 9. With the new texts both call all 18 right.
+**What came out.** With the old texts the first reader had called 15 of 15 answers right, and the second one 3 of 9. With the new texts both call all 36 right, those of the second half of the recording as well.
 
-**What stayed.** Whoever asks for the callers, or for what calls something, wants to know the functions. Four answers give the file and the line of each call and no name of a function, two for `code-server-breaks-2` and two for `frp-callers-1`. Both readers call them wrong, and they are the only wrong ones of the [201 different answers](recorded/graphify.json). Somebody who accepts the place there as well finds no wrong answer at all.
+**What stayed.** Whoever asks for the callers, or for what calls something, wants to know the functions. Four answers give the file and the line of each call and no name of a function, two for `code-server-breaks-2` and two for `frp-callers-1`. Both readers call them wrong. So they do with two answers for `tailwindcss-callers-1` from the second half, of which one names one of the two functions and the other none. These six are the only wrong ones of the [402 different answers](recorded/graphify.json). Somebody who accepts the place there as well finds no wrong answer at all.
 
 **The other tools.** Then we looked at the truths of difftastic and of the questions of rtk, caveman and ponytail in the same way, before anybody had read an answer to them. One of them got such a sentence, [diff-fd](truth/diff-fd.md).
 

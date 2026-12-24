@@ -664,13 +664,13 @@ func TestTheReplacedReadingsAreCounted(t *testing.T) {
 	}
 	for _, want := range []string{
 		fmt.Sprintf("the first reader had called %d of %d answers right, and the second one %d of %d. With the new texts both call all %d right", right["first"], all["first"], right["second"], all["second"], again),
-		fmt.Sprintf("the only wrong ones of the [%d different answers]", len(answers)),
+		fmt.Sprintf("the only wrong ones of the [%d different answers](recorded/graphify.json)", len(answers)),
 	} {
 		if !strings.Contains(text(t, decided), want) {
 			t.Errorf("the page has to say %q", want)
 		}
 	}
-	if !maps.Equal(wrong, map[string]int{"code-server-breaks-2": 2, "frp-callers-1": 2}) {
+	if !maps.Equal(wrong, map[string]int{"code-server-breaks-2": 2, "frp-callers-1": 2, "tailwindcss-callers-1": 2}) {
 		t.Errorf("the wrong answers belong to %v", wrong)
 	}
 }
