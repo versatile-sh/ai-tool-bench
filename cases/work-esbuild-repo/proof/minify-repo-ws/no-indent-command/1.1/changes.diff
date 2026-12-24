@@ -1,0 +1,63 @@
+diff --git a/lib/websocket-server.js b/lib/websocket-server.js
+index 0112ed8..4f81a6f 100644
+--- a/lib/websocket-server.js
++++ b/lib/websocket-server.js
+@@ -104,14 +104,20 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
+       this._server = http.createServer((req, res) => {
+-        const body = http.STATUS_CODES[426];
+-
+-        res.writeHead(426, {
+-          Connection: 'Upgrade',
++        const isHealthCheck = req.method === 'GET' && req.url === '/health';
++        const status = isHealthCheck ? 200 : 426;
++        const body = http.STATUS_CODES[status];
++        const headers = {
+           'Content-Length': body.length,
+-          'Content-Type': 'text/plain',
+-          Upgrade: 'websocket'
+-        });
++          'Content-Type': 'text/plain'
++        };
++
++        if (!isHealthCheck) {
++          headers.Connection = 'Upgrade';
++          headers.Upgrade = 'websocket';
++        }
++
++        res.writeHead(status, headers);
+         res.end(body);
+       });
+       this._server.listen(
+diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
+index b29509e..9b779d7 100644
+--- a/test/websocket-server.test.js
++++ b/test/websocket-server.test.js
+@@ -278,6 +278,26 @@ describe('WebSocketServer', () => {
+       });
+     });
+ 
++    it('200s for GET /health requests', (done) => {
++      const wss = new WebSocket.Server({ port: 0 }, () => {
++        const url = `http://localhost:${wss.address().port}/health`;
++
++        http.get(url, (res) => {
++          let body = '';
++
++          assert.strictEqual(res.statusCode, 200);
++          assert.strictEqual(res.headers.upgrade, undefined);
++          res.on('data', (chunk) => {
++            body += chunk;
++          });
++          res.on('end', () => {
++            assert.strictEqual(body, http.STATUS_CODES[200]);
++            wss.close(done);
++          });
++        });
++      });
++    });
++
+     it('uses a precreated http server listening on IPC', (done) => {
+       const randomString = crypto.randomBytes(4).toString('hex');
+       const ipcPath =

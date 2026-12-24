@@ -1,0 +1,83 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..c28c5fc 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Changed
++- Usage errors now exit with code 64 (`EX_USAGE`) instead of 2.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..d5a1402 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,8 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. Usage errors exit with code 64
++
++`.error()` exits with 64 (`EX_USAGE` from `sysexits.h`), while Python exits
++with 2. The message on stderr is the same, and `--help` still exits with 0.
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..650ecb6 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -3788,7 +3788,7 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+ 
+         this.print_usage(process.stderr)
+         const args = {prog: this.prog, message}
+-        this.exit(2, sub('%(prog)s: error: %(message)s\n', args))
++        this.exit(64, sub('%(prog)s: error: %(message)s\n', args))
+     }
+ 
+     _warning (message) {
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..45bc5d4 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -4,6 +4,7 @@
+ 'use strict'
+ 
+ const assert = require('assert')
++const { spawnSync } = require('child_process')
+ const { describe, it } = require('node:test')
+ const argparse = require('../')
+ 
+@@ -81,3 +82,28 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Exit codes: usage errors use EX_USAGE, CPython uses 2.
++
++describe('exit code', () => {
++    const script = `
++        const argparse = require(${JSON.stringify(require.resolve('../'))})
++        const parser = new argparse.ArgumentParser({ prog: 'PROG' })
++        parser.add_argument('--value', { type: 'int' })
++        parser.parse_args(process.argv.slice(1))
++    `
++    const run = (...args) => spawnSync(process.execPath, ['-e', script, '--', ...args], { encoding: 'utf8' })
++
++    for (const args of [['--unknown'], ['--value'], ['--value=x']]) {
++        it(`is 64 for ${args.join(' ')}`, () => {
++            const result = run(...args)
++            assert.strictEqual(result.status, 64)
++            assert.match(result.stderr, /^usage: PROG .*\nPROG: error: /)
++        })
++    }
++
++    it('is 0 for --help', () => {
++        assert.strictEqual(run('--help').status, 0)
++    })
++})

@@ -1,0 +1,180 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..9bf4083 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -555,6 +555,8 @@ subcommand is specified. (Example file: [defaultCommand.js](./examples/defaultCo
+ 
+ You can add alternative names for a command with `.alias()`. (Example file: [alias.cjs](./examples/alias.cjs).)
+ 
++Command names and aliases are matched ignoring case, so `BUILD` runs `build`. An exact match takes priority. Options are case-sensitive.
++
+ `.command()` automatically copies the inherited settings from the parent command to the newly created subcommand. This is only done during creation; any later setting changes to the parent are not inherited.
+ 
+ For safety, `.addCommand()` does not automatically copy the inherited settings from the parent command. There is a helper routine `.copyInheritedSettings()` for copying the settings when they are wanted.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..8be7516 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -1362,7 +1362,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    */
+ 
+   _dispatchSubcommand(commandName, operands, unknown) {
+-    const subCommand = this._findCommand(commandName);
++    const subCommand = this._matchCommand(commandName);
+     if (!subCommand) this.help({ error: true });
+ 
+     subCommand._prepareForParse();
+@@ -1393,7 +1393,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (!subcommandName) {
+       this.help();
+     }
+-    const subCommand = this._findCommand(subcommandName);
++    const subCommand = this._matchCommand(subcommandName);
+     if (subCommand && !subCommand._executableHandler) {
+       subCommand.help();
+     }
+@@ -1567,13 +1567,10 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     unknown = parsed.unknown;
+     this.args = operands.concat(unknown);
+ 
+-    if (operands && this._findCommand(operands[0])) {
++    if (operands && this._matchCommand(operands[0])) {
+       return this._dispatchSubcommand(operands[0], operands.slice(1), unknown);
+     }
+-    if (
+-      this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
+-    ) {
++    if (this._matchesHelpCommand(operands[0])) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+     if (this._defaultCommandName) {
+@@ -1665,6 +1662,47 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     );
+   }
+ 
++  /**
++   * Find the subcommand for a name typed by the user. An exact match wins,
++   * otherwise names and aliases are compared ignoring case.
++   *
++   * @param {string} name
++   * @return {Command | undefined}
++   * @private
++   */
++  _matchCommand(name) {
++    const exact = this._findCommand(name);
++    // Leave an exact match for the help command to the help command.
++    if (
++      exact ||
++      typeof name !== 'string' ||
++      name === this._getHelpCommand()?.name()
++    ) {
++      return exact;
++    }
++
++    const lowerName = name.toLowerCase();
++    return this.commands.find((cmd) =>
++      [cmd._name, ...cmd._aliases].some(
++        (candidate) => candidate.toLowerCase() === lowerName,
++      ),
++    );
++  }
++
++  /**
++   * Whether a name typed by the user refers to the help command, ignoring case.
++   *
++   * @param {string} name
++   * @return {boolean}
++   * @private
++   */
++  _matchesHelpCommand(name) {
++    const helpName = this._getHelpCommand()?._name;
++    return (
++      typeof name === 'string' && name.toLowerCase() === helpName?.toLowerCase()
++    );
++  }
++
+   /**
+    * Return an option matching `arg` if any.
+    *
+@@ -1877,14 +1915,11 @@ Expecting one of '${allowedValues.join("', '")}'`);
+         operands.length === 0 &&
+         unknown.length === 0
+       ) {
+-        if (this._findCommand(arg)) {
++        if (this._matchCommand(arg)) {
+           operands.push(arg);
+           unknown.push(...args.slice(i));
+           break;
+-        } else if (
+-          this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
+-        ) {
++        } else if (this._matchesHelpCommand(arg)) {
+           operands.push(arg, ...args.slice(i));
+           break;
+         } else if (this._defaultCommandName) {
+diff --git a/tests/command.caseInsensitive.test.js b/tests/command.caseInsensitive.test.js
+new file mode 100644
+index 0000000..247fcf0
+--- /dev/null
++++ b/tests/command.caseInsensitive.test.js
+@@ -0,0 +1,58 @@
++import { test } from 'node:test';
++import assert from 'node:assert';
++import * as commander from '../index.js';
++
++function makeProgram() {
++  const calls = [];
++  const program = new commander.Command();
++  program
++    .command('build')
++    .alias('b')
++    .option('-v')
++    .option('-V')
++    .action((options) => calls.push(options));
++  return { program, calls };
++}
++
++test('when command or alias typed in different case then command runs', () => {
++  const { program, calls } = makeProgram();
++  program.parse(['BUILD'], { from: 'user' });
++  program.parse(['Build'], { from: 'user' });
++  program.parse(['B'], { from: 'user' });
++  assert.strictEqual(calls.length, 3);
++});
++
++test('when options differ by case then they stay distinct', () => {
++  const { program, calls } = makeProgram();
++  program.parse(['BUILD', '-V'], { from: 'user' });
++  assert.deepStrictEqual(calls, [{ V: true }]);
++});
++
++test('when commands differ only by case then exact match wins', () => {
++  const calls = [];
++  const program = new commander.Command();
++  program.command('a').action(() => calls.push('a'));
++  program.command('A').action(() => calls.push('A'));
++  program.parse(['A'], { from: 'user' });
++  assert.deepStrictEqual(calls, ['A']);
++});
++
++test('when positional options enabled then command matched ignoring case', () => {
++  const { program, calls } = makeProgram();
++  program.enablePositionalOptions();
++  program.parse(['BUILD', '-v'], { from: 'user' });
++  assert.deepStrictEqual(calls, [{ v: true }]);
++});
++
++test('when HELP BUILD then help for build is displayed', () => {
++  const { program } = makeProgram();
++  let output = '';
++  program.exitOverride().configureOutput({
++    writeOut: (str) => (output += str),
++  });
++  program.commands[0].copyInheritedSettings(program);
++  assert.throws(() => program.parse(['HELP', 'BUILD'], { from: 'user' }), {
++    code: 'commander.help',
++  });
++  assert.match(output, /build\|b/);
++});

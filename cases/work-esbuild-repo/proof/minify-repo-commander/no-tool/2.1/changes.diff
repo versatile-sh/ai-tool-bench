@@ -1,0 +1,147 @@
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..249bca8 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -466,7 +466,7 @@ export class Command extends EventEmitter {
+       this._addImplicitHelpCommand ??
+       (this.commands.length &&
+         !this._actionHandler &&
+-        !this._findCommand('help'));
++        !this._findCommandExact('help'));
+ 
+     if (hasImplicitHelpCommand) {
+       if (this._helpCommand === undefined) {
+@@ -648,10 +648,10 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     const alreadyUsed = knownBy(command).find((name) =>
+-      this._findCommand(name),
++      this._findCommandExact(name),
+     );
+     if (alreadyUsed) {
+-      const existingCmd = knownBy(this._findCommand(alreadyUsed)).join('|');
++      const existingCmd = knownBy(this._findCommandExact(alreadyUsed)).join('|');
+       const newCmd = knownBy(command).join('|');
+       throw new Error(
+         `cannot add command '${newCmd}' as already have command '${existingCmd}'`,
+@@ -1570,10 +1570,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (operands && this._findCommand(operands[0])) {
+       return this._dispatchSubcommand(operands[0], operands.slice(1), unknown);
+     }
+-    if (
+-      this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
+-    ) {
++    if (this._isHelpCommandName(operands[0])) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+     if (this._defaultCommandName) {
+@@ -1660,11 +1657,43 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    */
+   _findCommand(name) {
+     if (!name) return undefined;
++    const exactMatch = this._findCommandExact(name);
++    if (exactMatch) return exactMatch;
++
++    // Ignore case, unless that would be ambiguous.
++    if (typeof name !== 'string') return undefined;
++    const lowerName = name.toLowerCase();
++    const matches = this.commands.filter((cmd) =>
++      [cmd._name, ...cmd._aliases].some(
++        (known) => known.toLowerCase() === lowerName,
++      ),
++    );
++    return matches.length === 1 ? matches[0] : undefined;
++  }
++
++  /**
++   * Find matching command, case-sensitive.
++   *
++   * @private
++   */
++  _findCommandExact(name) {
+     return this.commands.find(
+       (cmd) => cmd._name === name || cmd._aliases.includes(name),
+     );
+   }
+ 
++  /**
++   * Whether `name` refers to the help command, ignoring case.
++   *
++   * @private
++   */
++  _isHelpCommandName(name) {
++    const helpName = this._getHelpCommand()?.name();
++    return (
++      typeof name === 'string' && helpName?.toLowerCase() === name.toLowerCase()
++    );
++  }
++
+   /**
+    * Return an option matching `arg` if any.
+    *
+@@ -1882,8 +1911,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           unknown.push(...args.slice(i));
+           break;
+         } else if (
+-          this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          this._isHelpCommandName(arg)
+         ) {
+           operands.push(arg, ...args.slice(i));
+           break;
+@@ -2276,7 +2304,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+ 
+     if (alias === command._name)
+       throw new Error("Command alias can't be the same as its name");
+-    const matchingCommand = this.parent?._findCommand(alias);
++    const matchingCommand = this.parent?._findCommandExact(alias);
+     if (matchingCommand) {
+       // c.f. _registerCommand
+       const existingCmd = [matchingCommand.name()]
+diff --git a/tests/command.caseInsensitive.test.js b/tests/command.caseInsensitive.test.js
+new file mode 100644
+index 0000000..747afe4
+--- /dev/null
++++ b/tests/command.caseInsensitive.test.js
+@@ -0,0 +1,40 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import * as commander from '../index.js';
++
++function makeProgram(calls) {
++  const program = new commander.Command();
++  program.exitOverride().configureOutput({ writeOut: () => {} });
++  program
++    .command('deploy')
++    .alias('ship')
++    .action(() => calls.push('deploy'));
++  return program;
++}
++
++for (const word of ['Deploy', 'DEPLOY', 'Ship']) {
++  test(`when user types ${word} then deploy is run`, () => {
++    const calls = [];
++    makeProgram(calls).parse([word], { from: 'user' });
++    assert.deepEqual(calls, ['deploy']);
++  });
++}
++
++test('when user types HELP Deploy then help is displayed', () => {
++  assert.throws(
++    () => makeProgram([]).parse(['HELP', 'Deploy'], { from: 'user' }),
++    { code: 'commander.help' },
++  );
++});
++
++test('when commands differ only by case then exact match wins', () => {
++  const calls = [];
++  const program = makeProgram(calls);
++  program.command('Deploy').action(() => calls.push('Deploy'));
++  program.parse(['Deploy'], { from: 'user' });
++  program.parse(['deploy'], { from: 'user' });
++  assert.deepEqual(calls, ['Deploy', 'deploy']);
++  assert.throws(() => program.parse(['DEPLOY'], { from: 'user' }), {
++    code: 'commander.unknownCommand',
++  });
++});

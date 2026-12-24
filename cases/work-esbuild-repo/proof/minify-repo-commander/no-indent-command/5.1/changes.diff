@@ -1,0 +1,185 @@
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..27ca28f 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -455,6 +455,20 @@ export class Command extends EventEmitter {
+     return this;
+   }
+ 
++  /**
++   * Check for the name of the help command, ignoring case.
++   *
++   * @private
++   * @return {boolean}
++   */
++  _isHelpCommandName(name) {
++    const helpCommand = this._getHelpCommand();
++    return (
++      !!helpCommand &&
++      String(name).toLowerCase() === helpCommand.name().toLowerCase()
++    );
++  }
++
+   /**
+    * Lazy create help command.
+    *
+@@ -648,10 +662,12 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     const alreadyUsed = knownBy(command).find((name) =>
+-      this._findCommand(name),
++      this._findCommandExact(name),
+     );
+     if (alreadyUsed) {
+-      const existingCmd = knownBy(this._findCommand(alreadyUsed)).join('|');
++      const existingCmd = knownBy(this._findCommandExact(alreadyUsed)).join(
++        '|',
++      );
+       const newCmd = knownBy(command).join('|');
+       throw new Error(
+         `cannot add command '${newCmd}' as already have command '${existingCmd}'`,
+@@ -1570,10 +1586,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (operands && this._findCommand(operands[0])) {
+       return this._dispatchSubcommand(operands[0], operands.slice(1), unknown);
+     }
+-    if (
+-      this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
+-    ) {
++    if (this._isHelpCommandName(operands[0])) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+     if (this._defaultCommandName) {
+@@ -1653,12 +1666,31 @@ Expecting one of '${allowedValues.join("', '")}'`);
+   }
+ 
+   /**
+-   * Find matching command.
++   * Find matching command, ignoring case. An exact match takes priority.
+    *
+    * @private
+    * @return {Command | undefined}
+    */
+   _findCommand(name) {
++    // parse() may be given values which are not strings, like numbers.
++    if (!name || typeof name !== 'string') return undefined;
++    const lowerName = name.toLowerCase();
++    const matches = (candidate) => candidate.toLowerCase() === lowerName;
++    return (
++      this._findCommandExact(name) ??
++      this.commands.find(
++        (cmd) => matches(cmd._name) || cmd._aliases.some(matches),
++      )
++    );
++  }
++
++  /**
++   * Find command with matching name or alias, including case.
++   *
++   * @private
++   * @return {Command | undefined}
++   */
++  _findCommandExact(name) {
+     if (!name) return undefined;
+     return this.commands.find(
+       (cmd) => cmd._name === name || cmd._aliases.includes(name),
+@@ -1881,10 +1913,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           operands.push(arg);
+           unknown.push(...args.slice(i));
+           break;
+-        } else if (
+-          this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
+-        ) {
++        } else if (this._isHelpCommandName(arg)) {
+           operands.push(arg, ...args.slice(i));
+           break;
+         } else if (this._defaultCommandName) {
+@@ -2276,7 +2305,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+ 
+     if (alias === command._name)
+       throw new Error("Command alias can't be the same as its name");
+-    const matchingCommand = this.parent?._findCommand(alias);
++    const matchingCommand = this.parent?._findCommandExact(alias);
+     if (matchingCommand) {
+       // c.f. _registerCommand
+       const existingCmd = [matchingCommand.name()]
+diff --git a/tests/command.ignoreCase.test.js b/tests/command.ignoreCase.test.js
+new file mode 100644
+index 0000000..12305bb
+--- /dev/null
++++ b/tests/command.ignoreCase.test.js
+@@ -0,0 +1,73 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Command } from '../index.js';
++
++function makeProgram(calls) {
++  const program = new Command().exitOverride().configureOutput({
++    writeOut: () => {},
++    writeErr: () => {},
++  });
++  program
++    .command('build')
++    .alias('b')
++    .option('-v, --verbose')
++    .option('-V, --very')
++    .action((options) => calls.push(options));
++  return program;
++}
++
++for (const name of ['build', 'Build', 'BUILD', 'b', 'B']) {
++  test(`when command is typed as ${name} then command runs`, () => {
++    const calls = [];
++    makeProgram(calls).parse([name], { from: 'user' });
++    assert.equal(calls.length, 1);
++  });
++}
++
++test('when option case differs then options stay distinct', () => {
++  const calls = [];
++  makeProgram(calls).parse(['Build', '-V'], { from: 'user' });
++  assert.deepEqual(calls, [{ very: true }]);
++});
++
++test('when long option has wrong case then error', () => {
++  assert.throws(
++    () => makeProgram([]).parse(['Build', '--Verbose'], { from: 'user' }),
++    { code: 'commander.unknownOption' },
++  );
++});
++
++test('when command is unknown then same error', () => {
++  assert.throws(() => makeProgram([]).parse(['Biuld'], { from: 'user' }), {
++    code: 'commander.unknownCommand',
++    message: "error: unknown command 'Biuld'\n(Did you mean build?)",
++  });
++});
++
++test('when commands differ only by case then exact match wins', () => {
++  const calls = [];
++  const program = new Command();
++  program.command('list').action(() => calls.push('list'));
++  program.command('List').action(() => calls.push('List'));
++  program.parse(['List'], { from: 'user' });
++  program.parse(['list'], { from: 'user' });
++  assert.deepEqual(calls, ['List', 'list']);
++});
++
++for (const args of [
++  ['Help', 'Build'],
++  ['HELP', 'B'],
++]) {
++  test(`when ${args.join(' ')} then help for command`, () => {
++    assert.throws(() => makeProgram([]).parse(args, { from: 'user' }), {
++      code: 'commander.help',
++    });
++  });
++}
++
++test('when positional options and command case differs then command runs', () => {
++  const calls = [];
++  const program = makeProgram(calls).enablePositionalOptions();
++  program.parse(['Build', '-v'], { from: 'user' });
++  assert.deepEqual(calls, [{ verbose: true }]);
++});

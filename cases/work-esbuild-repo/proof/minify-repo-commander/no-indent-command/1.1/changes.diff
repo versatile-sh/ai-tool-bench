@@ -1,0 +1,115 @@
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..adf3a68 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -1570,10 +1570,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (operands && this._findCommand(operands[0])) {
+       return this._dispatchSubcommand(operands[0], operands.slice(1), unknown);
+     }
+-    if (
+-      this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
+-    ) {
++    if (this._isHelpCommandName(operands[0])) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+     if (this._defaultCommandName) {
+@@ -1659,9 +1656,28 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    * @return {Command | undefined}
+    */
+   _findCommand(name) {
+-    if (!name) return undefined;
+-    return this.commands.find(
+-      (cmd) => cmd._name === name || cmd._aliases.includes(name),
++    if (typeof name !== 'string') return undefined; // parse() may be passed non-strings
++    const lowerName = name.toLowerCase();
++    return this.commands.find((cmd) =>
++      [cmd._name, ...cmd._aliases].some(
++        (candidate) => candidate.toLowerCase() === lowerName,
++      ),
++    );
++  }
++
++  /**
++   * Check for the help command, ignoring case like other command names.
++   *
++   * @param {string} name
++   * @return {boolean}
++   * @private
++   */
++  _isHelpCommandName(name) {
++    const helpCommand = this._getHelpCommand();
++    return (
++      !!helpCommand &&
++      typeof name === 'string' &&
++      helpCommand.name().toLowerCase() === name.toLowerCase()
+     );
+   }
+ 
+@@ -1881,10 +1897,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           operands.push(arg);
+           unknown.push(...args.slice(i));
+           break;
+-        } else if (
+-          this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
+-        ) {
++        } else if (this._isHelpCommandName(arg)) {
+           operands.push(arg, ...args.slice(i));
+           break;
+         } else if (this._defaultCommandName) {
+diff --git a/tests/command.caseInsensitive.test.js b/tests/command.caseInsensitive.test.js
+new file mode 100644
+index 0000000..0be3072
+--- /dev/null
++++ b/tests/command.caseInsensitive.test.js
+@@ -0,0 +1,49 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Command } from '../index.js';
++
++function makeProgram() {
++  const calls = [];
++  const program = new Command();
++  program.exitOverride().configureOutput({
++    writeOut: () => {},
++    writeErr: () => {},
++  });
++  program
++    .command('build')
++    .alias('compile')
++    .action(() => calls.push('build'));
++  return { program, calls };
++}
++
++for (const name of ['build', 'Build', 'BUILD', 'Compile']) {
++  test(`when command is ${name} then build runs`, () => {
++    const { program, calls } = makeProgram();
++    program.parse([name], { from: 'user' });
++    assert.deepEqual(calls, ['build']);
++  });
++}
++
++for (const args of [
++  ['Help'],
++  ['HELP', 'Build'],
++]) {
++  test(`when args are ${args.join(' ')} then help is displayed`, () => {
++    const { program } = makeProgram();
++    assert.throws(() => program.parse(args, { from: 'user' }), {
++      code: 'commander.help',
++    });
++  });
++}
++
++test('when positional options enabled then Build runs', () => {
++  const { program, calls } = makeProgram();
++  program.enablePositionalOptions();
++  program.parse(['Build'], { from: 'user' });
++  assert.deepEqual(calls, ['build']);
++});
++
++test('when add command differing only in case then throw', () => {
++  const { program } = makeProgram();
++  assert.throws(() => program.command('Build'), /already have command/);
++});

@@ -1,0 +1,47 @@
+diff --git a/lib/esm/ejs.js b/lib/esm/ejs.js
+index dad77e3..9e68004 100644
+--- a/lib/esm/ejs.js
++++ b/lib/esm/ejs.js
+@@ -723,6 +723,8 @@ Template.prototype = {
+ 
+   generateSource: function () {
+     let opts = this.opts;
++    // Kept for error messages: the steps below can remove lines
++    let originalText = this.templateText;
+ 
+     if (opts.rmWhitespace) {
+       // Have to use two separate replace here as `^` and `$` operators don't
+@@ -756,7 +758,11 @@ Template.prototype = {
+           && line.indexOf(tags.literalOpen) !== 0) { // and is not escaped
+           closing = matches[index + 2];
+           if (!(closing == tags.close || closing == tags.closeTrim || closing == tags.closeSlurp)) {
+-            throw new Error('Could not find matching close tag for "' + line + '".');
++            // Find the same open delimiter in the original text to get its line
++            let tagCount = matches.slice(0, index).join('').split(tags.eval).length;
++            let textBefore = originalText.split(tags.eval).slice(0, tagCount).join(tags.eval);
++            throw new Error('Could not find matching close tag for "' + line + '".' +
++              ' The open tag is on line ' + (countNewlines(textBefore) + 1) + '.');
+           }
+         }
+         self.scanLine(line);
+diff --git a/test/ejs.js b/test/ejs.js
+index 9a9fefa..f15b621 100755
+--- a/test/ejs.js
++++ b/test/ejs.js
+@@ -751,6 +751,16 @@ suite('<%-', function () {
+       assert.ok(err.message.indexOf('Could not find matching close tag for') > -1);
+     }
+   });
++
++  test('report the line of the open tag if no close tag is found', function () {
++    let message = /Could not find matching close tag for "<%-"\. The open tag is on line 4\./;
++    let template = '<% let a = 1; %>\n\n<%% literal\n<%- name ->\n\n';
++    [{}, {compileDebug: false}, {rmWhitespace: true}].forEach(function (opts) {
++      assert.throws(function () {
++        ejs.compile(template, opts);
++      }, message);
++    });
++  });
+ });
+ 
+ suite('%>', function () {

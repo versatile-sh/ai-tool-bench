@@ -1,0 +1,84 @@
+diff --git a/README.md b/README.md
+index 58ef778..b888747 100644
+--- a/README.md
++++ b/README.md
+@@ -245,7 +245,7 @@ Busboy methods
+ 
+       * **fileSize** - _integer_ - For multipart forms, the max file size (in bytes) (Default: Infinity).
+ 
+-      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: Infinity).
++      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: 10).
+ 
+       * **parts** - _integer_ - For multipart forms, the max number of parts (fields + files) (Default: Infinity).
+ 
+diff --git a/lib/types/multipart.js b/lib/types/multipart.js
+index f4397c8..fb33fdd 100644
+--- a/lib/types/multipart.js
++++ b/lib/types/multipart.js
+@@ -55,7 +55,7 @@ function Multipart (boy, cfg) {
+ 
+   const fieldSizeLimit = getLimit(limits, 'fieldSize', 1 * 1024 * 1024)
+   const fileSizeLimit = getLimit(limits, 'fileSize', Infinity)
+-  const filesLimit = getLimit(limits, 'files', Infinity)
++  const filesLimit = getLimit(limits, 'files', 10)
+   const fieldsLimit = getLimit(limits, 'fields', Infinity)
+   const partsLimit = getLimit(limits, 'parts', Infinity)
+   const headerPairsLimit = getLimit(limits, 'headerPairs', 2000)
+diff --git a/test/types-multipart-default-files-limit.test.js b/test/types-multipart-default-files-limit.test.js
+new file mode 100644
+index 0000000..25a4635
+--- /dev/null
++++ b/test/types-multipart-default-files-limit.test.js
+@@ -0,0 +1,39 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++
++const Busboy = require('..')
++
++function upload (count, limits) {
++  return new Promise((resolve, reject) => {
++    const busboy = new Busboy({
++      headers: { 'content-type': 'multipart/form-data; boundary=x' },
++      limits
++    })
++    let files = 0
++    let filesLimit = 0
++
++    busboy.on('file', (name, stream) => {
++      ++files
++      stream.resume()
++    })
++    busboy.on('filesLimit', () => ++filesLimit)
++    busboy.on('error', reject)
++    busboy.on('finish', () => resolve({ files, filesLimit }))
++
++    const part = '--x\r\nContent-Disposition: form-data; name="f"; filename="f.txt"\r\n\r\na\r\n'
++    busboy.end(part.repeat(count) + '--x--')
++  })
++}
++
++test('limits files to 10 when the option is not set', async () => {
++  assert.deepStrictEqual(await upload(10), { files: 10, filesLimit: 0 })
++  assert.deepStrictEqual(await upload(11), { files: 10, filesLimit: 1 })
++  assert.deepStrictEqual(await upload(11, {}), { files: 10, filesLimit: 1 })
++})
++
++test('uses the files option when it is set', async () => {
++  assert.deepStrictEqual(await upload(11, { files: 11 }), { files: 11, filesLimit: 0 })
++  assert.deepStrictEqual(await upload(11, { files: Infinity }), { files: 11, filesLimit: 0 })
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..d51d575 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -84,7 +84,7 @@ export interface BusboyConfig {
+       fileSize?: number | undefined;
+       /**
+          * For multipart forms, the max number of file fields
+-         * @default Infinity
++         * @default 10
+          */
+       files?: number | undefined;
+       /**

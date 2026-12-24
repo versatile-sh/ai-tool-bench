@@ -1,0 +1,123 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..8afed25 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -555,6 +555,8 @@ subcommand is specified. (Example file: [defaultCommand.js](./examples/defaultCo
+ 
+ You can add alternative names for a command with `.alias()`. (Example file: [alias.cjs](./examples/alias.cjs).)
+ 
++Command names and aliases are matched without regard to case, so `program Build` runs the `build` command.
++
+ `.command()` automatically copies the inherited settings from the parent command to the newly created subcommand. This is only done during creation; any later setting changes to the parent are not inherited.
+ 
+ For safety, `.addCommand()` does not automatically copy the inherited settings from the parent command. There is a helper routine `.copyInheritedSettings()` for copying the settings when they are wanted.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..29cab9b 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -1572,7 +1572,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     }
+     if (
+       this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
++      this._isSameCommandName(operands[0], this._getHelpCommand().name())
+     ) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+@@ -1652,6 +1652,16 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     }
+   }
+ 
++  /**
++   * Compare command names, ignoring case.
++   *
++   * @private
++   * @return {boolean}
++   */
++  _isSameCommandName(a, b) {
++    return a?.toLowerCase() === b?.toLowerCase();
++  }
++
+   /**
+    * Find matching command.
+    *
+@@ -1661,7 +1671,10 @@ Expecting one of '${allowedValues.join("', '")}'`);
+   _findCommand(name) {
+     if (!name) return undefined;
+     return this.commands.find(
+-      (cmd) => cmd._name === name || cmd._aliases.includes(name),
++      (cmd) =>
++        [cmd._name, ...cmd._aliases].some((candidate) =>
++          this._isSameCommandName(candidate, name),
++        ),
+     );
+   }
+ 
+@@ -1883,7 +1896,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           break;
+         } else if (
+           this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          this._isSameCommandName(arg, this._getHelpCommand().name())
+         ) {
+           operands.push(arg, ...args.slice(i));
+           break;
+@@ -2274,7 +2287,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       command = this.commands[this.commands.length - 1];
+     }
+ 
+-    if (alias === command._name)
++    if (this._isSameCommandName(alias, command._name))
+       throw new Error("Command alias can't be the same as its name");
+     const matchingCommand = this.parent?._findCommand(alias);
+     if (matchingCommand) {
+diff --git a/tests/command.caseInsensitive.test.js b/tests/command.caseInsensitive.test.js
+new file mode 100644
+index 0000000..bfcd849
+--- /dev/null
++++ b/tests/command.caseInsensitive.test.js
+@@ -0,0 +1,44 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Command } from '../index.js';
++
++function makeProgram() {
++  const calls = [];
++  const program = new Command();
++  program
++    .command('build')
++    .alias('compile')
++    .argument('[target]')
++    .action((target) => calls.push(target));
++  return { program, calls };
++}
++
++for (const name of ['Build', 'BUILD', 'Compile']) {
++  test(`when command is ${name} then build runs and argument case is kept`, () => {
++    const { program, calls } = makeProgram();
++    program.parse([name, 'Web'], { from: 'user' });
++    assert.deepEqual(calls, ['Web']);
++  });
++}
++
++test('when positional options enabled then Build runs build', () => {
++  const { program, calls } = makeProgram();
++  program.enablePositionalOptions().parse(['Build', 'x'], { from: 'user' });
++  assert.deepEqual(calls, ['x']);
++});
++
++test('when HELP Build then help for build is shown', () => {
++  const { program } = makeProgram();
++  let output = '';
++  const build = program.commands[0];
++  build.exitOverride().configureOutput({ writeOut: (s) => (output += s) });
++  assert.throws(() => program.parse(['HELP', 'Build'], { from: 'user' }), {
++    code: 'commander.help',
++  });
++  assert.match(output, /build\|compile/);
++});
++
++test('when add command differing only by case then throw', () => {
++  const { program } = makeProgram();
++  assert.throws(() => program.command('Build'), /already have command/);
++});

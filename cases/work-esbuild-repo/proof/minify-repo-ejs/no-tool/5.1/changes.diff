@@ -1,0 +1,74 @@
+diff --git a/lib/esm/ejs.js b/lib/esm/ejs.js
+index dad77e3..f187cea 100644
+--- a/lib/esm/ejs.js
++++ b/lib/esm/ejs.js
+@@ -723,6 +723,8 @@ Template.prototype = {
+ 
+   generateSource: function () {
+     let opts = this.opts;
++    // Kept for error messages, as rmWhitespace removes lines
++    let originalText = this.templateText;
+ 
+     if (opts.rmWhitespace) {
+       // Have to use two separate replace here as `^` and `$` operators don't
+@@ -756,7 +758,12 @@ Template.prototype = {
+           && line.indexOf(tags.literalOpen) !== 0) { // and is not escaped
+           closing = matches[index + 2];
+           if (!(closing == tags.close || closing == tags.closeTrim || closing == tags.closeSlurp)) {
+-            throw new Error('Could not find matching close tag for "' + line + '".');
++            // Which occurrence of this tag it is, to find it in the original text
++            let occurrence = matches.slice(0, index).filter(function (m) {
++              return m === line;
++            }).length;
++            throw new Error('Could not find matching close tag for "' + line + '"' +
++              ' on line ' + self.findTagLine(originalText, line, occurrence) + '.');
+           }
+         }
+         self.scanLine(line);
+@@ -765,6 +772,23 @@ Template.prototype = {
+ 
+   },
+ 
++  findTagLine: function (text, tag, occurrence) {
++    let pat = new RegExp(this.regex.source, 'g');
++    let result = pat.exec(text);
++
++    while (result) {
++      if (result[0] === tag) {
++        if (!occurrence) {
++          break;
++        }
++        occurrence--;
++      }
++      result = pat.exec(text);
++    }
++
++    return countNewlines(text.slice(0, result.index)) + 1;
++  },
++
+   parseTemplateText: function () {
+     let str = this.templateText;
+     let pat = this.regex;
+diff --git a/test/ejs.js b/test/ejs.js
+index 9a9fefa..0736171 100755
+--- a/test/ejs.js
++++ b/test/ejs.js
+@@ -751,6 +751,18 @@ suite('<%-', function () {
+       assert.ok(err.message.indexOf('Could not find matching close tag for') > -1);
+     }
+   });
++
++  test('give the line of the tag that is not closed', function () {
++    assert.throws(function () {
++      ejs.compile('<%= a %>\n<p>\n  <%= b\n</p>\n<%= c %>');
++    }, /Could not find matching close tag for "<%=" on line 3\./);
++  });
++
++  test('give the line as written when rmWhitespace is set', function () {
++    assert.throws(function () {
++      ejs.compile('<%= a %>\n\n\n  <%_ b\n', {rmWhitespace: true});
++    }, /Could not find matching close tag for "<%_" on line 4\./);
++  });
+ });
+ 
+ suite('%>', function () {
