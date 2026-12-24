@@ -1,11 +1,11 @@
-**Must be in the answer to every request:** four places.
+**Must be in the answer to every request:** four functions.
 
 1. `_update` in `src/core/vdom/modules/directives.ts`
 2. `render` of the `transition` component, in `src/platforms/web/runtime/components/transition.ts`
 3. `inserted` of the directive for `v-model`, in `src/platforms/web/runtime/directives/model.ts`
 4. `enter` in `src/platforms/web/runtime/modules/transition.ts`
 
-The file must be right, because two of them have the name `transition.ts`. An answer that leaves one of the four out is wrong. An answer that also names a function as a caller that does not call it is wrong. A function one level further up, or a test, may be named as long as the answer says what it is.
+Each of the four must be named, or described so that only this function can be meant. A file and a line alone do not do that. The file must be right, because two of them have the name `transition.ts`. An answer that leaves one of the four out is wrong. An answer that also names a function as a caller that does not call it is wrong. A function one level further up, or a test, may be named as long as the answer says what it is.
 
 **Also true:**
 

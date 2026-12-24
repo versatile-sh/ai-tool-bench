@@ -45,7 +45,7 @@ So that it does not happen again, [the guide for new jobs](../../docs/REQUESTS-A
 
 **What came out.** With the old texts the first reader had called 15 of 15 answers right, and the second one 3 of 9. With the new texts both call all 36 right, those of the second half of the recording as well.
 
-**What stayed.** Whoever asks for the callers, or for what calls something, wants to know the functions. Four answers give the file and the line of each call and no name of a function, two for `code-server-breaks-2` and two for `frp-callers-1`. Both readers call them wrong. So they do with two answers for `tailwindcss-callers-1` from the second half, of which one names one of the two functions and the other none. These six are the only wrong ones of the [402 different answers](recorded/graphify.json). Somebody who accepts the place there as well finds no wrong answer at all.
+**What stayed.** Whoever asks for the callers, or for what calls something, wants to know the functions. Four answers give the file and the line of each call and no name of a function, two for `code-server-breaks-2` and two for `frp-callers-1`. Both readers call them wrong. So they do with two answers for `tailwindcss-callers-1` from the second half, of which one names one of the two functions and the other none. These six, and two for `vue-callers-2` that [we decided about later](#24-december-2026-1347-two-truths-of-graphify-judged-the-same-kind-of-answer-in-two-ways), are the only wrong ones of the [402 different answers](recorded/graphify.json). Somebody who accepts the place there as well finds no wrong answer at all.
 
 **The other tools.** Then we looked at the truths of difftastic and of the questions of rtk, caveman and ponytail in the same way, before anybody had read an answer to them. One of them got such a sentence, [diff-fd](truth/diff-fd.md).
 
@@ -171,3 +171,15 @@ So the second halves of ast-grep and yek are read before the 305. Each of their 
 **What came out.** Both readers call all 15 right. Together the old readers had done so, too, so no verdict changed.
 
 **What speaks against it.** We knew what the readers had said when we asked, and the answer is the one that keeps every verdict. That the agent did not know this is our word.
+
+## 24 December 2026, 13:47: two truths of Graphify judged the same kind of answer in two ways
+
+**Found by the first reader,** at the end of the second half of the recording. Some answers to "who calls this function" give only the file and the line of each call. The truth of [tailwindcss-callers-1](truth/tailwindcss-callers-1.md) asks for "two functions", and both readers called such answers wrong. The truth of [vue-callers-2](truth/vue-callers-2.md) asked for "four places", and both called them right.
+
+**Who decided.** Not the auditor and not the lead, because both know [the sides of the first half](#24-december-2026-0926-and-1008-the-auditor-saw-the-sides-of-five-recordings). They asked the third reader of this recording, Claude Opus 5.6. It got the two requests, the two truths, the first sentence below "What stayed" of [07:50](#24-december-2026-0750-six-truths-of-graphify-wanted-more-than-the-request) and one question: may an answer with file and line, but without the names, be right for one and wrong for the other? It had judged 14 other answers of the second half before, and none to these two jobs. It knew no side, and nobody had told it what would change. It said no, and gave one rule for both: each function must be named, or described so that only this function can be meant.
+
+**What we do.** The truth of `vue-callers-2` says that now, and two new readers read the six answers to this job again. The [old readings](replaced/graphify-vue.tsv) count nowhere.
+
+**What came out.** Both readers had called all six right. With the new text both call four right and two wrong.
+
+**What speaks against it.** We took the stricter one of two possible rules. Somebody who accepts the place of a call finds no wrong answer in this recording.

@@ -279,15 +279,15 @@ Models "have been shown to memorize parts of their training data" ([Carlini and 
 
 Whoever writes or repairs a check after the sessions can bend the result, even without wanting to.
 
-- **How large:** six checks of one recording were repaired so far, and [1 of 90](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong) verdicts changed. In the recording for `rtk`, `caveman` and `ponytail`, seven jobs [had no finished check yet](CHANGES.md#after-the-first-results) when their sessions ended. And for 23 jobs with answers in words, we changed the text that tells the readers what is right, after a reader had judged some of these answers ([why](../sessions/readings/DECISIONS.md)). 20 answers that one reader had called wrong count as right now. One answer went the other way: both readers had called it right. This command compares each old reading with the verdict of today:
+- **How large:** six checks of one recording were repaired so far, and [1 of 90](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong) verdicts changed. In the recording for `rtk`, `caveman` and `ponytail`, seven jobs [had no finished check yet](CHANGES.md#after-the-first-results) when their sessions ended. And for 24 jobs with answers in words, we changed the text that tells the readers what is right, after a reader had judged some of these answers ([why](../sessions/readings/DECISIONS.md)). 20 answers that one reader had called wrong count as right now. Three answers went the other way: both readers had called each of them right. This command compares each old reading with the verdict of today:
 
   ```sh
   cat sessions/readings/replaced/*.tsv | jq -r --rawfile old /dev/stdin '.answers[] | .id as $id | .right as $now | $old | split("\n")[] | split("\t") | select(.[1] == $id) | "\(.[3]) before, \(if $now then "right" else "wrong" end) now"' sessions/readings/recorded/*.json | sort | uniq -c
   ```
 
   ```text
-  194 right before, right now
-    2 right before, wrong now
+  202 right before, right now
+    6 right before, wrong now
    20 wrong before, right now
   ```
 

@@ -166,7 +166,7 @@ The answers in words of the recordings, all sides together:
 | [difftastic-repo](../sessions/readings/recorded/difftastic-repo.json) | 195 | 7 | 195 | 15 |
 | [esbuild-paste](../sessions/readings/recorded/esbuild-paste.json) | 195 | 6 | 195 | 1 |
 | [esbuild-repo](../sessions/readings/recorded/esbuild-repo.json) | 90 | 1 | 88 | 4 |
-| [graphify](../sessions/readings/recorded/graphify.json) | 402 | 30 | 396 | 13 |
+| [graphify](../sessions/readings/recorded/graphify.json) | 402 | 30 | 394 | 13 |
 | [html-to-markdown-two-apart](../sessions/readings/recorded/html-to-markdown-two-apart.json) | 60 | 2 | 54 | 1 |
 | [html-to-markdown](../sessions/readings/recorded/html-to-markdown.json) | 319 | 2 | 317 | 0 |
 | [tools](../sessions/readings/recorded/tools.json) | 372 | 36 | 354 | 21 |
@@ -183,4 +183,4 @@ Each file has the reasons of every reader. Equal answers count once. The six job
 - **No person has judged an answer.** A page with 40 answers for about 15 minutes of reading is ready ([how](../sessions/readings/README.md#a-person-can-check-the-readers)). It names no side, and a program compares the marks with the readers.
 - **Jobs that change code have no readers**, except for the unclear changes of comby and codemod. For rtk, caveman and ponytail nobody has tried to fool the tests yet.
 - **For 7 of the 16 jobs that explain code there is no set of test answers yet.** The readers decide there, too, so this changes only the first look.
-- **The jobs are easy for this model.** Without the two files whose name ends in `-apart`, <!-- count: right -->2,514<!-- /count --> of the <!-- count: read -->2,544<!-- /count --> answers in the last table are right. Such a recording can show a difference in price and hardly one in quality.
+- **The jobs are easy for this model.** Without the two files whose name ends in `-apart`, <!-- count: right -->2,512<!-- /count --> of the <!-- count: read -->2,544<!-- /count --> answers in the last table are right. Such a recording can show a difference in price and hardly one in quality.

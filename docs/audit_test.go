@@ -670,8 +670,31 @@ func TestTheReplacedReadingsAreCounted(t *testing.T) {
 			t.Errorf("the page has to say %q", want)
 		}
 	}
-	if !maps.Equal(wrong, map[string]int{"code-server-breaks-2": 2, "frp-callers-1": 2, "tailwindcss-callers-1": 2}) {
+	if !maps.Equal(wrong, map[string]int{"code-server-breaks-2": 2, "frp-callers-1": 2, "tailwindcss-callers-1": 2, "vue-callers-2": 2}) {
 		t.Errorf("the wrong answers belong to %v", wrong)
+	}
+}
+
+func TestTheReplacedReadingsOfOneMoreJobOfGraphifyAreCounted(t *testing.T) {
+	before, right := map[string]int{}, 0
+	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/replaced/graphify-vue.tsv")), "\n")[1:] {
+		if parts := strings.Split(line, "\t"); parts[0] == "vue-callers-2" && parts[3] == "right" {
+			before[parts[1]]++
+			right++
+		}
+	}
+	now := map[bool]int{}
+	for _, one := range readingsOf(t, "graphify").Answers {
+		if before[one.ID] != 2 {
+			continue
+		}
+		if now[one.Right]++; one.Readings[0].Right != one.Readings[1].Right {
+			t.Errorf("the readers differ about %s", one.ID)
+		}
+	}
+	const want = "Both readers had called all six right. With the new text both call four right and two wrong."
+	if len(before) != 6 || right != 12 || now[true] != 4 || now[false] != 2 || !strings.Contains(text(t, decided), want) {
+		t.Errorf("%d answers with %d right readings before, now %v, and the page has to say %q", len(before), right, now, want)
 	}
 }
 
