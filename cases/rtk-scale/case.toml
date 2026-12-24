@@ -1,0 +1,373 @@
+id = "rtk-scale"
+title = "rtk 1.4.0 from a small to a large repository"
+question = "Does the effect of rtk grow with the size of the repository, and what is left of it when the agent's host shortens long output itself?"
+limits = "Ten commands of nine kinds on three repositories, so three examples of size and no more. The full output of a large repository is an upper bound, because many agent hosts shorten long output themselves. Two metrics model such a host: one keeps the first 30,000 characters, the other replaces a longer output with its first 2,000 characters and the path of a file. Both are simple models, not copies of a real host, and what an agent then reads from the file is not counted. When rtk shortens a listing it says how many entries it left out and prints a command that brings them back; here those entries count as hidden, and the second read is not counted. The README of rtk says that its hook does not touch the built-in Read, Grep and Glob tools of an agent. 12 of the 30 commands read, search or find files: an agent that uses its own tools for that gets nothing from rtk there. This is rtk 1.4.0, the latest stable release on 2026-12-23, with its default settings. A first run downloads about 57 MB (1 for Flask, 12 for Django, 44 for Kubernetes) and keeps two copies, about 830 MB on disk. The longest command is git status in Kubernetes: about 20 seconds and 400 MB of memory. Version tested: rtk 1.4.0, the newest release on 23 December 2026."
+order = 3
+expect_items = 30
+
+[harness]
+board = "Command output"
+concept = "Send the same ten commands to a small, a medium and a large repository, to see whether the effect holds when the work grows."
+agent = "none: the commands run directly, so no model can blur the result"
+model = "none"
+tasks = "10 commands of 9 kinds, each in Flask (small), Django (medium) and Kubernetes (large). They are the 9 kinds of repository command that agents ran most in 8,880 public sessions (set multilingual_2026_07 of https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard-trajectories). Share of the sessions: grep 92%, git diff 91%, reading a file 82% with sed -n and 75% with cat, ls 81%, find 76%, git status 63%, git log 31%, wc 27%, git show 16%"
+runs = "2 per command and side, on two copies of the same files created in opposite orders; one different byte stops the case"
+isolation = "one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it"
+judge = "a program: it takes the facts of the original output and looks for each one in the shorter output. Each kind of fact is counted apart: commit ids, authors, commit messages, files, folders with their full path, places (the file and line number of a match), line counts, and lines of text. A message counts from 7 characters and a line of text from 12, because a shorter one could be found by chance. Dates are not compared, because every form writes them in its own way"
+quality = "Information still visible. Whether an agent still finishes its job with less information is not measured here."
+measured_by = "this benchmark; you can run it yourself"
+measured_by_kind = "this-bench"
+example = "large-list"
+sessions = 8880
+sessions_url = "https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard-trajectories"
+
+[source]
+evidence = "executed"
+cwd = "flask"
+path = ["rtk"]
+allow_oversize = true
+
+[inputs.rtk]
+kind = "archive"
+url = "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/rtk-oss-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "73a40ba6c7a1c4d2dc92f59976dfb043203e52d714d20efc906297a254a7a838"
+
+[inputs.flask]
+kind = "git"
+url = "https://github.com/pallets/flask"
+commit = "2c1b30d0503cfb064f1cb252e6614a06915a362a"
+depth = 21
+
+[inputs.django]
+kind = "git"
+url = "https://github.com/django/django"
+commit = "47fe39af56ecd0ad73b9c7562511015e96b91b80"
+depth = 21
+
+[inputs.kubernetes]
+kind = "git"
+url = "https://github.com/kubernetes/kubernetes"
+commit = "8cc511e399b929453cd98ae65b419c3cc227ec79"
+depth = 21
+
+[[arms]]
+name = "raw"
+role = "baseline"
+run = "{raw}"
+
+[[arms]]
+name = "expert-flags"
+role = "control"
+run = "{expert}"
+
+[[arms]]
+name = "rtk"
+role = "candidate"
+run = "{raw}"
+hook = "rtk rewrite"
+
+[[comparisons]]
+arm = "rtk"
+against = "raw"
+thesis = "rtk makes command output smaller on repositories of any size without hiding information."
+
+[[comparisons]]
+arm = "expert-flags"
+against = "raw"
+thesis = "Documented flags of the same programs make command output smaller on repositories of any size without hiding information."
+
+[[comparisons]]
+arm = "rtk"
+against = "expert-flags"
+thesis = "rtk makes command output smaller than the flags an experienced developer already knows, on repositories of any size, without hiding information."
+
+[[metrics]]
+name = "tokens"
+
+[[metrics]]
+name = "tokens_cl100k"
+
+[[metrics]]
+name = "tokens_after_host_cut"
+
+[[metrics]]
+name = "tokens_after_preview"
+
+[[items]]
+id = 'small-find'
+group = 'small: flask'
+family = 'find'
+raw = 'cd /inputs/flask && find . -name "*.py" -not -path "./.git/*"'
+expert = 'cd /inputs/flask && find . -name "*.py" -not -path "./.git/*" -printf "%P\n"'
+expert_why = "%P is the same path without the ./ that starts every line."
+facts = { folder = '^\./(.+)/[^/]+$', file = '([^/]+\.py)$' }
+sort_lines = true
+
+[[items]]
+id = 'small-list'
+group = 'small: flask'
+family = 'ls'
+raw = 'cd /inputs/flask && ls -R src'
+expert = 'cd /inputs/flask && ls -R src'
+expert_why = "ls -R already prints each folder once and then only names."
+facts = { folder = '^(\S+/\S+):$', file = '^(\S+\.\w+)$' }
+
+[[items]]
+id = 'small-search-rare'
+group = 'small: flask'
+family = 'grep'
+raw = 'cd /inputs/flask && grep -rn "deprecated" src --include="*.py"'
+expert = 'cd /inputs/flask && grep -rn "deprecated" src --include="*.py"'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+sort_lines = true
+
+[[items]]
+id = 'small-search-wide'
+group = 'small: flask'
+family = 'grep'
+raw = 'cd /inputs/flask && grep -rn "return" src --include="*.py"'
+expert = 'cd /inputs/flask && grep -rn "return" src --include="*.py"'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+sort_lines = true
+
+[[items]]
+id = 'small-read'
+group = 'small: flask'
+family = 'read'
+raw = 'cd /inputs/flask && cat src/flask/ctx.py'
+expert = 'cd /inputs/flask && cat src/flask/ctx.py'
+expert_why = "An agent that edits the file needs its exact text, and the one flag of cat that prints less, -s, changes it."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'small-status'
+group = 'small: flask'
+family = 'git-status'
+raw = 'cd /inputs/flask && mkdir /tmp/g && cp .git/HEAD /tmp/g && export GIT_DIR=/tmp/g GIT_COMMON_DIR=$PWD/.git GIT_WORK_TREE=$PWD && git reset -q HEAD~5 && git status'
+expert = 'cd /inputs/flask && mkdir /tmp/g && cp .git/HEAD /tmp/g && export GIT_DIR=/tmp/g GIT_COMMON_DIR=$PWD/.git GIT_WORK_TREE=$PWD && git reset -q HEAD~5 && git status -sb'
+expert_why = "One line names the branch and one line follows per changed file, without the advice on what to type next."
+facts = { file = '^\t(?:[\w ]+: +)?(\S+)$' }
+
+[[items]]
+id = 'small-log'
+group = 'small: flask'
+family = 'git-log'
+raw = 'cd /inputs/flask && git log --oneline -20'
+expert = 'cd /inputs/flask && git log --oneline -20'
+expert_why = "This is already the short form of the log."
+facts = { commit = '^([0-9a-f]{7})', message = '^[0-9a-f]{7,40} (\S.{6,})$' }
+
+[[items]]
+id = 'small-diff'
+group = 'small: flask'
+family = 'git-diff'
+raw = 'cd /inputs/flask && git diff HEAD~20 HEAD -- src'
+expert = 'cd /inputs/flask && git diff -U0 HEAD~20 HEAD -- src'
+expert_why = "The question is which lines changed: every changed line stays under its line number, and the unchanged lines around it go."
+facts = { file = '^(?:\+\+\+ b|--- a)/(\S+)$', line = '^[+-][ \t]*([^\s+-].{11,})$' }
+
+[[items]]
+id = 'small-show'
+group = 'small: flask'
+family = 'git-show'
+raw = 'cd /inputs/flask && git show HEAD~1 --stat'
+expert = 'cd /inputs/flask && git show HEAD~1 --abbrev-commit --numstat'
+expert_why = "The short id names the same commit, and two exact numbers per file take the place of a padded name and a drawn bar."
+facts = { commit = '^commit ([0-9a-f]{7})', author = '^Author: (.+?) <', message = '^ {4}(\S.{6,})$', file = '^ (?:\.\.\./)?(\S+) +\| ' }
+
+[[items]]
+id = 'small-count'
+group = 'small: flask'
+family = 'wc'
+raw = 'cd /inputs/flask && wc -l src/flask/*.py'
+expert = 'cd /inputs/flask && wc -l src/flask/*.py'
+expert_why = "One number and one name per file is the shortest form wc has."
+facts = { number = '^ *(\d+) ', file = '([^/ ]+\.py)$' }
+
+[[items]]
+id = 'medium-find'
+group = 'medium: django'
+family = 'find'
+raw = 'cd /inputs/django && find . -name "*.py" -not -path "./.git/*"'
+expert = 'cd /inputs/django && find . -name "*.py" -not -path "./.git/*" -printf "%P\n"'
+expert_why = "%P is the same path without the ./ that starts every line."
+facts = { folder = '^\./(.+)/[^/]+$', file = '([^/]+\.py)$' }
+sort_lines = true
+
+[[items]]
+id = 'medium-list'
+group = 'medium: django'
+family = 'ls'
+raw = 'cd /inputs/django && ls -R django/db'
+expert = 'cd /inputs/django && ls -R django/db'
+expert_why = "ls -R already prints each folder once and then only names."
+facts = { folder = '^(\S+/\S+):$', file = '^(\S+\.\w+)$' }
+
+[[items]]
+id = 'medium-search-rare'
+group = 'medium: django'
+family = 'grep'
+raw = 'cd /inputs/django && grep -rn "TODO" django/db --include="*.py"'
+expert = 'cd /inputs/django && grep -rn "TODO" django/db --include="*.py"'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+sort_lines = true
+
+[[items]]
+id = 'medium-search-wide'
+group = 'medium: django'
+family = 'grep'
+raw = 'cd /inputs/django && grep -rn "return" django/db --include="*.py"'
+expert = 'cd /inputs/django && grep -rn "return" django/db --include="*.py"'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+sort_lines = true
+
+[[items]]
+id = 'medium-read'
+group = 'medium: django'
+family = 'read'
+raw = 'cd /inputs/django && cat django/db/models/query.py'
+expert = 'cd /inputs/django && cat django/db/models/query.py'
+expert_why = "An agent that edits the file needs its exact text, and the one flag of cat that prints less, -s, changes it."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'medium-status'
+group = 'medium: django'
+family = 'git-status'
+raw = 'cd /inputs/django && mkdir /tmp/g && cp .git/HEAD /tmp/g && export GIT_DIR=/tmp/g GIT_COMMON_DIR=$PWD/.git GIT_WORK_TREE=$PWD && git reset -q HEAD~5 && git status'
+expert = 'cd /inputs/django && mkdir /tmp/g && cp .git/HEAD /tmp/g && export GIT_DIR=/tmp/g GIT_COMMON_DIR=$PWD/.git GIT_WORK_TREE=$PWD && git reset -q HEAD~5 && git status -sb'
+expert_why = "One line names the branch and one line follows per changed file, without the advice on what to type next."
+facts = { file = '^\t(?:[\w ]+: +)?(\S+)$' }
+
+[[items]]
+id = 'medium-log'
+group = 'medium: django'
+family = 'git-log'
+raw = 'cd /inputs/django && git log --oneline -20'
+expert = 'cd /inputs/django && git log --oneline -20'
+expert_why = "This is already the short form of the log."
+facts = { commit = '^([0-9a-f]{7})', message = '^[0-9a-f]{7,40} (\S.{6,})$' }
+
+[[items]]
+id = 'medium-diff'
+group = 'medium: django'
+family = 'git-diff'
+raw = 'cd /inputs/django && git diff HEAD~20 HEAD -- django'
+expert = 'cd /inputs/django && git diff -U0 HEAD~20 HEAD -- django'
+expert_why = "The question is which lines changed: every changed line stays under its line number, and the unchanged lines around it go."
+facts = { file = '^(?:\+\+\+ b|--- a)/(\S+)$', line = '^[+-][ \t]*([^\s+-].{11,})$' }
+
+[[items]]
+id = 'medium-show'
+group = 'medium: django'
+family = 'git-show'
+raw = 'cd /inputs/django && git show HEAD~1 --stat'
+expert = 'cd /inputs/django && git show HEAD~1 --abbrev-commit --numstat'
+expert_why = "The short id names the same commit, and two exact numbers per file take the place of a padded name and a drawn bar."
+facts = { commit = '^commit ([0-9a-f]{7})', author = '^Author: (.+?) <', message = '^ {4}(\S.{6,})$', file = '^ (?:\.\.\./)?(\S+) +\| ' }
+
+[[items]]
+id = 'medium-count'
+group = 'medium: django'
+family = 'wc'
+raw = 'cd /inputs/django && wc -l django/db/models/*.py'
+expert = 'cd /inputs/django && wc -l django/db/models/*.py'
+expert_why = "One number and one name per file is the shortest form wc has."
+facts = { number = '^ *(\d+) ', file = '([^/ ]+\.py)$' }
+
+[[items]]
+id = 'large-find'
+group = 'large: kubernetes'
+family = 'find'
+raw = 'cd /inputs/kubernetes && find . -name "*.go" -not -path "./.git/*"'
+expert = 'cd /inputs/kubernetes && find . -name "*.go" -not -path "./.git/*" -printf "%P\n"'
+expert_why = "%P is the same path without the ./ that starts every line."
+facts = { folder = '^\./(.+)/[^/]+$', file = '([^/]+\.go)$' }
+sort_lines = true
+
+[[items]]
+id = 'large-list'
+group = 'large: kubernetes'
+family = 'ls'
+raw = 'cd /inputs/kubernetes && ls -R pkg/kubelet'
+expert = 'cd /inputs/kubernetes && ls -R pkg/kubelet'
+expert_why = "ls -R already prints each folder once and then only names."
+facts = { folder = '^(\S+/\S+):$', file = '^(\S+\.\w+)$' }
+
+[[items]]
+id = 'large-search-rare'
+group = 'large: kubernetes'
+family = 'grep'
+raw = 'cd /inputs/kubernetes && grep -rn "TODO" pkg/kubelet --include="*.go"'
+expert = 'cd /inputs/kubernetes && grep -rn "TODO" pkg/kubelet --include="*.go"'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+sort_lines = true
+
+[[items]]
+id = 'large-search-wide'
+group = 'large: kubernetes'
+family = 'grep'
+raw = 'cd /inputs/kubernetes && grep -rn "return" pkg/kubelet --include="*.go"'
+expert = 'cd /inputs/kubernetes && grep -rn "return" pkg/kubelet --include="*.go"'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+sort_lines = true
+
+[[items]]
+id = 'large-read'
+group = 'large: kubernetes'
+family = 'read'
+raw = 'cd /inputs/kubernetes && cat pkg/apis/core/validation/validation.go'
+expert = 'cd /inputs/kubernetes && cat pkg/apis/core/validation/validation.go'
+expert_why = "An agent that edits the file needs its exact text, and the one flag of cat that prints less, -s, changes it."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'large-status'
+group = 'large: kubernetes'
+family = 'git-status'
+raw = 'cd /inputs/kubernetes && mkdir /tmp/g && cp .git/HEAD /tmp/g && export GIT_DIR=/tmp/g GIT_COMMON_DIR=$PWD/.git GIT_WORK_TREE=$PWD && git reset -q HEAD~5 && git status'
+expert = 'cd /inputs/kubernetes && mkdir /tmp/g && cp .git/HEAD /tmp/g && export GIT_DIR=/tmp/g GIT_COMMON_DIR=$PWD/.git GIT_WORK_TREE=$PWD && git reset -q HEAD~5 && git status -sb'
+expert_why = "One line names the branch and one line follows per changed file, without the advice on what to type next."
+facts = { file = '^\t(?:[\w ]+: +)?(\S+)$' }
+
+[[items]]
+id = 'large-log'
+group = 'large: kubernetes'
+family = 'git-log'
+raw = 'cd /inputs/kubernetes && git log --oneline -20'
+expert = 'cd /inputs/kubernetes && git log --oneline -20'
+expert_why = "This is already the short form of the log."
+facts = { commit = '^([0-9a-f]{7})', message = '^[0-9a-f]{7,40} (\S.{6,})$' }
+
+[[items]]
+id = 'large-diff'
+group = 'large: kubernetes'
+family = 'git-diff'
+raw = 'cd /inputs/kubernetes && git diff HEAD~20 HEAD -- pkg'
+expert = 'cd /inputs/kubernetes && git diff -U0 HEAD~20 HEAD -- pkg'
+expert_why = "The question is which lines changed: every changed line stays under its line number, and the unchanged lines around it go."
+facts = { file = '^(?:\+\+\+ b|--- a)/(\S+)$', line = '^[+-][ \t]*([^\s+-].{11,})$' }
+
+[[items]]
+id = 'large-show'
+group = 'large: kubernetes'
+family = 'git-show'
+raw = 'cd /inputs/kubernetes && git show HEAD~1 --stat'
+expert = 'cd /inputs/kubernetes && git show HEAD~1 --abbrev-commit --numstat'
+expert_why = "The short id names the same commit, and two exact numbers per file take the place of a padded name and a drawn bar."
+facts = { commit = '^commit ([0-9a-f]{7})', author = '^Author: (.+?) <', message = '^ {4}(\S.{6,})$', file = '^ (?:\.\.\./)?(\S+) +\| ' }
+
+[[items]]
+id = 'large-count'
+group = 'large: kubernetes'
+family = 'wc'
+raw = 'cd /inputs/kubernetes && wc -l pkg/kubelet/*.go'
+expert = 'cd /inputs/kubernetes && wc -l pkg/kubelet/*.go'
+expert_why = "One number and one name per file is the shortest form wc has."
+facts = { number = '^ *(\d+) ', file = '([^/ ]+\.go)$' }

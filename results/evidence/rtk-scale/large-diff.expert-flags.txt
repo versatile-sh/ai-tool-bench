@@ -1,0 +1,1050 @@
+diff --git a/pkg/apis/batch/validation/validation.go b/pkg/apis/batch/validation/validation.go
+index 5203c837ec..17ffbbe4b4 100644
+--- a/pkg/apis/batch/validation/validation.go
++++ b/pkg/apis/batch/validation/validation.go
+@@ -915,0 +916,9 @@ func IsConditionTrue(list []batch.JobCondition, cType batch.JobConditionType) bo
++func IsConditionFalse(list []batch.JobCondition, cType batch.JobConditionType) bool {
++	for _, c := range list {
++		if c.Type == cType && c.Status == api.ConditionFalse {
++			return true
++		}
++	}
++	return false
++}
++
+diff --git a/pkg/apis/certificates/v1beta1/defaults_test.go b/pkg/apis/certificates/v1beta1/defaults_test.go
+index fcfeef26ed..b2bf13f6fd 100644
+--- a/pkg/apis/certificates/v1beta1/defaults_test.go
++++ b/pkg/apis/certificates/v1beta1/defaults_test.go
+@@ -89 +89 @@ func TestIsKubeletServingCSR(t *testing.T) {
+-			req:    newCSR(kubeletServerPEMOptions, pemOptions{emailAddresses: []string{"something"}}),
++			req:    newCSR(kubeletServerPEMOptions, pemOptions{emailAddresses: []string{"something@example.com"}}),
+@@ -134 +134 @@ func TestIsKubeletClientCSR(t *testing.T) {
+-			req:    newCSR(kubeletClientPEMOptions, pemOptions{emailAddresses: []string{"something"}}),
++			req:    newCSR(kubeletClientPEMOptions, pemOptions{emailAddresses: []string{"something@example.com"}}),
+@@ -329 +329 @@ func TestSetDefaults_CertificateSigningRequestSpec_KubeletServing(t *testing.T)
+-				Request:  csrWithOpts(kubeletServerPEMOptions, pemOptions{emailAddresses: []string{"something"}}),
++				Request:  csrWithOpts(kubeletServerPEMOptions, pemOptions{emailAddresses: []string{"something@example.com"}}),
+diff --git a/pkg/controller/controller_utils.go b/pkg/controller/controller_utils.go
+index c847ad4f22..c6c3b31f0d 100644
+--- a/pkg/controller/controller_utils.go
++++ b/pkg/controller/controller_utils.go
+@@ -92,6 +92,3 @@ const (
+-	// OrphanPodIndexKey is used to index all Orphan pods to this key
+-	OrphanPodIndexKey = "_ORPHAN_POD"
+-
+-	// podControllerUIDIndex is the name for the Pod store's index function,
+-	// which is to index by pods's controllerUID.
+-	PodControllerUIDIndex = "podControllerUID"
++	// PodControllerIndex is the name for the Pod store's index function,
++	// which indexes by the key returned from PodControllerIndexKey.
++	PodControllerIndex = "podController"
+@@ -1142,3 +1139,7 @@ func AddPodNodeNameIndexer(podInformer cache.SharedIndexInformer) error {
+-// OrphanPodIndexKeyForNamespace returns the orphan pod index key for a specific namespace.
+-func OrphanPodIndexKeyForNamespace(namespace string) string {
+-	return OrphanPodIndexKey + "/" + namespace
++// PodControllerIndexKey returns the index key to locate pods with the specified controller ownerReference.
++// If ownerReference is nil, the returned key locates pods in the namespace without a controller ownerReference.
++func PodControllerIndexKey(namespace string, ownerReference *metav1.OwnerReference) string {
++	if ownerReference == nil {
++		return namespace
++	}
++	return namespace + "/" + ownerReference.Kind + "/" + ownerReference.Name + "/" + string(ownerReference.UID)
+@@ -1147 +1148 @@ func OrphanPodIndexKeyForNamespace(namespace string) string {
+-// AddPodControllerUIDIndexer adds an indexer for Pod's controllerRef.UID to the given PodInformer.
++// AddPodControllerIndexer adds an indexer for Pod's controllerRef.UID to the given PodInformer.
+@@ -1149,2 +1150,2 @@ func OrphanPodIndexKeyForNamespace(namespace string) string {
+-func AddPodControllerUIDIndexer(podInformer cache.SharedIndexInformer) error {
+-	if _, exists := podInformer.GetIndexer().GetIndexers()[PodControllerUIDIndex]; exists {
++func AddPodControllerIndexer(podInformer cache.SharedIndexInformer) error {
++	if _, exists := podInformer.GetIndexer().GetIndexers()[PodControllerIndex]; exists {
+@@ -1155 +1156 @@ func AddPodControllerUIDIndexer(podInformer cache.SharedIndexInformer) error {
+-		PodControllerUIDIndex: func(obj interface{}) ([]string, error) {
++		PodControllerIndex: func(obj interface{}) ([]string, error) {
+@@ -1160,7 +1161,3 @@ func AddPodControllerUIDIndexer(podInformer cache.SharedIndexInformer) error {
+-			// Get the ControllerRef of the Pod to check if it's managed by a controller
+-			if ref := metav1.GetControllerOf(pod); ref != nil {
+-				return []string{string(ref.UID)}, nil
+-			}
+-			// If the Pod has no controller (i.e., it's orphaned), index it with the OrphanPodIndexKeyForNamespace
+-			// This helps identify orphan pods for reconciliation and adoption by controllers
+-			return []string{OrphanPodIndexKeyForNamespace(pod.Namespace)}, nil
++			// Get the ControllerRef of the Pod to check if it's managed by a controller.
++			// Index with a non-nil controller (indicating an owned pod) or a nil controller (indicating an orphan pod).
++			return []string{PodControllerIndexKey(pod.Namespace, metav1.GetControllerOf(pod))}, nil
+@@ -1172 +1169 @@ func AddPodControllerUIDIndexer(podInformer cache.SharedIndexInformer) error {
+-func FilterPodsByOwner(podIndexer cache.Indexer, owner *metav1.ObjectMeta) ([]*v1.Pod, error) {
++func FilterPodsByOwner(podIndexer cache.Indexer, owner *metav1.ObjectMeta, ownerKind string, includeOrphanedPods bool) ([]*v1.Pod, error) {
+@@ -1174,5 +1171,21 @@ func FilterPodsByOwner(podIndexer cache.Indexer, owner *metav1.ObjectMeta) ([]*v
+-	// Iterate over two keys:
+-	// - the UID of the owner, which identifies Pods that are controlled by the owner
+-	// - the OrphanPodIndexKey, which identifies orphaned Pods in the owner's namespace and might be adopted by the owner later
+-	for _, key := range []string{string(owner.UID), OrphanPodIndexKeyForNamespace(owner.Namespace)} {
+-		pods, err := podIndexer.ByIndex(PodControllerUIDIndex, key)
++
++	if len(owner.Namespace) == 0 {
++		return nil, fmt.Errorf("no owner namespace provided")
++	}
++	if len(owner.Name) == 0 {
++		return nil, fmt.Errorf("no owner name provided")
++	}
++	if len(owner.UID) == 0 {
++		return nil, fmt.Errorf("no owner uid provided")
++	}
++	if len(ownerKind) == 0 {
++		return nil, fmt.Errorf("no owner kind provided")
++	}
++	// Always include the owner key, which identifies Pods that are controlled by the owner
++	keys := []string{PodControllerIndexKey(owner.Namespace, &metav1.OwnerReference{Name: owner.Name, Kind: ownerKind, UID: owner.UID})}
++	if includeOrphanedPods {
++		// Optionally include the unowned key, which identifies orphaned Pods in the owner's namespace and might be adopted by the owner later
++		keys = append(keys, PodControllerIndexKey(owner.Namespace, nil))
++	}
++	for _, key := range keys {
++		pods, err := podIndexer.ByIndex(PodControllerIndex, key)
+diff --git a/pkg/controller/controller_utils_test.go b/pkg/controller/controller_utils_test.go
+index 819d44be1e..20fb805641 100644
+--- a/pkg/controller/controller_utils_test.go
++++ b/pkg/controller/controller_utils_test.go
+@@ -1614,0 +1615,2 @@ func TestFilterPodsByOwner(t *testing.T) {
++	ownerKind := "OwnerKind"
++	ownerName := "ownerName"
+@@ -1616,0 +1619 @@ func TestFilterPodsByOwner(t *testing.T) {
++		ownedOnly    bool
+@@ -1622,0 +1626 @@ func TestFilterPodsByOwner(t *testing.T) {
++				Name:      ownerName,
+@@ -1627,0 +1632,2 @@ func TestFilterPodsByOwner(t *testing.T) {
++					Kind:       ownerKind,
++					Name:       ownerName,
+@@ -1631,0 +1638,2 @@ func TestFilterPodsByOwner(t *testing.T) {
++					Kind:       ownerKind,
++					Name:       ownerName,
+@@ -1635,0 +1644,2 @@ func TestFilterPodsByOwner(t *testing.T) {
++					Kind:       ownerKind,
++					Name:       ownerName,
+@@ -1643,0 +1654,2 @@ func TestFilterPodsByOwner(t *testing.T) {
++				Name:      ownerName,
++				UID:       "abc",
+@@ -1653,0 +1666 @@ func TestFilterPodsByOwner(t *testing.T) {
++				Name:      ownerName,
+@@ -1660,0 +1674,2 @@ func TestFilterPodsByOwner(t *testing.T) {
++					Kind:       ownerKind,
++					Name:       ownerName,
+@@ -1665,0 +1681,49 @@ func TestFilterPodsByOwner(t *testing.T) {
++		"exclude orphan pods, pods in mismatched ns,uid,kind,name,controller": {
++			owner: &metav1.ObjectMeta{
++				Namespace: "ns1",
++				Name:      ownerName,
++				UID:       "abc",
++			},
++			allPods: []*v1.Pod{
++				newPod("a", "ns1", nil),
++				newPod("other-ns-orphan", "ns2", nil),
++				newPod("other-ns-owned", "ns2", &metav1.OwnerReference{
++					UID:        "abc",
++					Kind:       ownerKind,
++					Name:       ownerName,
++					Controller: ptr.To(true),
++				}),
++				newPod("c", "ns1", &metav1.OwnerReference{
++					UID:        "abc",
++					Kind:       ownerKind,
++					Name:       ownerName,
++					Controller: ptr.To(true),
++				}),
++				newPod("other-uid", "ns1", &metav1.OwnerReference{
++					UID:        "other-uid",
++					Kind:       ownerKind,
++					Name:       ownerName,
++					Controller: ptr.To(true),
++				}),
++				newPod("other-kind", "ns1", &metav1.OwnerReference{
++					UID:        "abc",
++					Kind:       "OtherKind",
++					Name:       ownerName,
++					Controller: ptr.To(true),
++				}),
++				newPod("other-name", "ns1", &metav1.OwnerReference{
++					UID:        "abc",
++					Kind:       ownerKind,
++					Name:       "otherName",
++					Controller: ptr.To(true),
++				}),
++				newPod("non-controller", "ns1", &metav1.OwnerReference{
++					UID:        "abc",
++					Kind:       ownerKind,
++					Name:       ownerName,
++					Controller: ptr.To(false),
++				}),
++			},
++			ownedOnly:    true,
++			wantPodsKeys: sets.New("ns1/c"),
++		},
+@@ -1673 +1737 @@ func TestFilterPodsByOwner(t *testing.T) {
+-			err := AddPodControllerUIDIndexer(podInformer.Informer())
++			err := AddPodControllerIndexer(podInformer.Informer())
+@@ -1683 +1747,4 @@ func TestFilterPodsByOwner(t *testing.T) {
+-			gotPods, _ := FilterPodsByOwner(podIndexer, tc.owner)
++			gotPods, err := FilterPodsByOwner(podIndexer, tc.owner, ownerKind, !tc.ownedOnly)
++			if err != nil {
++				t.Fatal(err)
++			}
+diff --git a/pkg/controller/daemon/daemon_controller.go b/pkg/controller/daemon/daemon_controller.go
+index 1a370a2050..3041f5ab93 100644
+--- a/pkg/controller/daemon/daemon_controller.go
++++ b/pkg/controller/daemon/daemon_controller.go
+@@ -220 +220 @@ func NewDaemonSetsController(
+-	controller.AddPodControllerUIDIndexer(podInformer.Informer())
++	controller.AddPodControllerIndexer(podInformer.Informer())
+@@ -702 +702 @@ func (dsc *DaemonSetsController) getDaemonPods(ctx context.Context, ds *apps.Dae
+-	pods, err := controller.FilterPodsByOwner(dsc.podIndexer, &ds.ObjectMeta)
++	pods, err := controller.FilterPodsByOwner(dsc.podIndexer, &ds.ObjectMeta, "DaemonSet", true)
+diff --git a/pkg/controller/history/controller_history.go b/pkg/controller/history/controller_history.go
+index 19ae0999af..9f4f82223a 100644
+--- a/pkg/controller/history/controller_history.go
++++ b/pkg/controller/history/controller_history.go
+@@ -114 +113,0 @@ func EqualRevision(lhs *apps.ControllerRevision, rhs *apps.ControllerRevision) b
+-	var lhsHash, rhsHash *uint32
+@@ -118,17 +116,0 @@ func EqualRevision(lhs *apps.ControllerRevision, rhs *apps.ControllerRevision) b
+-	if hs, found := lhs.Labels[ControllerRevisionHashLabel]; found {
+-		hash, err := strconv.ParseInt(hs, 10, 32)
+-		if err == nil {
+-			lhsHash = new(uint32)
+-			*lhsHash = uint32(hash)
+-		}
+-	}
+-	if hs, found := rhs.Labels[ControllerRevisionHashLabel]; found {
+-		hash, err := strconv.ParseInt(hs, 10, 32)
+-		if err == nil {
+-			rhsHash = new(uint32)
+-			*rhsHash = uint32(hash)
+-		}
+-	}
+-	if lhsHash != nil && rhsHash != nil && *lhsHash != *rhsHash {
+-		return false
+-	}
+diff --git a/pkg/controller/job/job_controller.go b/pkg/controller/job/job_controller.go
+index 6a74ee0bd5..4de4bdc302 100644
+--- a/pkg/controller/job/job_controller.go
++++ b/pkg/controller/job/job_controller.go
+@@ -229 +229 @@ func newControllerWithClock(ctx context.Context, podInformer coreinformers.PodIn
+-	err := controller.AddPodControllerUIDIndexer(podInformer.Informer())
++	err := controller.AddPodControllerIndexer(podInformer.Informer())
+@@ -772 +772 @@ func (jm *Controller) getPodsForJob(ctx context.Context, j *batch.Job) ([]*v1.Po
+-	pods, err := controller.FilterPodsByOwner(jm.podIndexer, &j.ObjectMeta)
++	pods, err := controller.FilterPodsByOwner(jm.podIndexer, &j.ObjectMeta, "Job", true)
+diff --git a/pkg/controller/job/job_controller_test.go b/pkg/controller/job/job_controller_test.go
+index 891feef67a..b2970f9414 100644
+--- a/pkg/controller/job/job_controller_test.go
++++ b/pkg/controller/job/job_controller_test.go
+@@ -30,0 +31 @@ import (
++
+@@ -2951,0 +2953 @@ func TestSyncJobWhenManagedBy(t *testing.T) {
++			UID:       "foobaruid",
+diff --git a/pkg/controller/replicaset/replica_set.go b/pkg/controller/replicaset/replica_set.go
+index 8934bd4605..204f4c46a6 100644
+--- a/pkg/controller/replicaset/replica_set.go
++++ b/pkg/controller/replicaset/replica_set.go
+@@ -223 +223 @@ func NewBaseController(logger klog.Logger, rsInformer appsinformers.ReplicaSetIn
+-	controller.AddPodControllerUIDIndexer(podInformer.Informer()) //nolint:errcheck
++	controller.AddPodControllerIndexer(podInformer.Informer()) //nolint:errcheck
+@@ -731 +731 @@ func (rsc *ReplicaSetController) syncReplicaSet(ctx context.Context, key string)
+-	allRSPods, err := controller.FilterPodsByOwner(rsc.podIndexer, &rs.ObjectMeta)
++	allRSPods, err := controller.FilterPodsByOwner(rsc.podIndexer, &rs.ObjectMeta, rsc.Kind, true)
+diff --git a/pkg/controller/statefulset/stateful_set.go b/pkg/controller/statefulset/stateful_set.go
+index 36e49ca084..007766df25 100644
+--- a/pkg/controller/statefulset/stateful_set.go
++++ b/pkg/controller/statefulset/stateful_set.go
+@@ -134 +134 @@ func NewStatefulSetController(
+-	controller.AddPodControllerUIDIndexer(podInformer.Informer())
++	controller.AddPodControllerIndexer(podInformer.Informer())
+@@ -315 +315 @@ func (ssc *StatefulSetController) getPodsForStatefulSet(ctx context.Context, set
+-	podsForSts, err := controller.FilterPodsByOwner(ssc.podIndexer, &set.ObjectMeta)
++	podsForSts, err := controller.FilterPodsByOwner(ssc.podIndexer, &set.ObjectMeta, "StatefulSet", true)
+diff --git a/pkg/controller/statefulset/stateful_set_compatibility_test.go b/pkg/controller/statefulset/stateful_set_compatibility_test.go
+new file mode 100644
+index 0000000000..ce3d3dcb1b
+--- /dev/null
++++ b/pkg/controller/statefulset/stateful_set_compatibility_test.go
+@@ -0,0 +1,149 @@
++/*
++Copyright 2025 The Kubernetes Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    http://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++*/
++
++package statefulset
++
++import (
++	"os"
++	"reflect"
++	"testing"
++
++	"github.com/google/go-cmp/cmp"
++	"sigs.k8s.io/json"
++
++	appsv1 "k8s.io/api/apps/v1"
++	"k8s.io/apimachinery/pkg/runtime"
++	"k8s.io/client-go/kubernetes/fake"
++	"k8s.io/kubernetes/pkg/api/legacyscheme"
++)
++
++func TestStatefulSetCompatibility(t *testing.T) {
++	set133 := &appsv1.StatefulSet{}
++	set134 := &appsv1.StatefulSet{}
++	rev133 := &appsv1.ControllerRevision{}
++	rev134 := &appsv1.ControllerRevision{}
++	load(t, "compatibility_set_1.33.0.json", set133)
++	load(t, "compatibility_set_1.34.0.json", set134)
++	load(t, "compatibility_revision_1.33.0.json", rev133)
++	load(t, "compatibility_revision_1.34.0.json", rev134)
++
++	testcases := []struct {
++		name      string
++		set       *appsv1.StatefulSet
++		revisions []*appsv1.ControllerRevision
++	}{
++		{
++			name:      "1.33 set, 1.33 rev",
++			set:       set133.DeepCopy(),
++			revisions: []*appsv1.ControllerRevision{rev133.DeepCopy()},
++		},
++		{
++			name:      "1.34 set, 1.34 rev",
++			set:       set134.DeepCopy(),
++			revisions: []*appsv1.ControllerRevision{rev134.DeepCopy()},
++		},
++		{
++			name:      "1.34 set, 1.33+1.34 rev",
++			set:       set134.DeepCopy(),
++			revisions: []*appsv1.ControllerRevision{rev133.DeepCopy(), rev134.DeepCopy()},
++		},
++	}
++
++	for _, tc := range testcases {
++		t.Run(tc.name, func(t *testing.T) {
++			latestRev := tc.revisions[len(tc.revisions)-1]
++			client := fake.NewClientset(tc.set)
++			_, _, ssc := setupController(client)
++			currentRev, updateRev, _, err := ssc.(*defaultStatefulSetControl).getStatefulSetRevisions(tc.set, tc.revisions)
++			if err != nil {
++				t.Fatal(err)
++			}
++			if !reflect.DeepEqual(currentRev, latestRev) {
++				t.Fatalf("expected no change from latestRev, got %s", cmp.Diff(latestRev, currentRev))
++			}
++			if !reflect.DeepEqual(updateRev, latestRev) {
++				t.Fatalf("expected no change from latestRev, got %s", cmp.Diff(latestRev, updateRev))
++			}
++		})
++	}
++}
++
++func BenchmarkStatefulSetCompatibility(b *testing.B) {
++	set133 := &appsv1.StatefulSet{}
++	set134 := &appsv1.StatefulSet{}
++	rev133 := &appsv1.ControllerRevision{}
++	rev134 := &appsv1.ControllerRevision{}
++	load(b, "compatibility_set_1.33.0.json", set133)
++	load(b, "compatibility_set_1.34.0.json", set134)
++	load(b, "compatibility_revision_1.33.0.json", rev133)
++	load(b, "compatibility_revision_1.34.0.json", rev134)
++
++	testcases := []struct {
++		name      string
++		set       *appsv1.StatefulSet
++		revisions []*appsv1.ControllerRevision
++	}{
++		{
++			name:      "1.33 set, 1.33 rev",
++			set:       set133.DeepCopy(),
++			revisions: []*appsv1.ControllerRevision{rev133.DeepCopy()},
++		},
++		{
++			name:      "1.34 set, 1.34 rev",
++			set:       set134.DeepCopy(),
++			revisions: []*appsv1.ControllerRevision{rev134.DeepCopy()},
++		},
++		{
++			name:      "1.34 set, 1.33+1.34 rev",
++			set:       set134.DeepCopy(),
++			revisions: []*appsv1.ControllerRevision{rev133.DeepCopy(), rev134.DeepCopy()},
++		},
++	}
++
++	for _, tc := range testcases {
++		b.Run(tc.name, func(b *testing.B) {
++			latestRev := tc.revisions[len(tc.revisions)-1]
++			client := fake.NewClientset(tc.set)
++			_, _, ssc := setupController(client)
++			for i := 0; i < b.N; i++ {
++				currentRev, updateRev, _, err := ssc.(*defaultStatefulSetControl).getStatefulSetRevisions(tc.set, tc.revisions)
++				if err != nil {
++					b.Fatal(err)
++				}
++				if !reflect.DeepEqual(currentRev, latestRev) {
++					b.Fatalf("expected no change from latestRev, got %s", cmp.Diff(latestRev, currentRev))
++				}
++				if !reflect.DeepEqual(updateRev, latestRev) {
++					b.Fatalf("expected no change from latestRev, got %s", cmp.Diff(latestRev, updateRev))
++				}
++			}
++		})
++	}
++}
++
++func load(t testing.TB, filename string, object runtime.Object) {
++	data, err := os.ReadFile("testdata/" + filename)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if strictErrs, err := json.UnmarshalStrict(data, object); err != nil {
++		t.Fatal(err)
++	} else if len(strictErrs) > 0 {
++		t.Fatal(strictErrs)
++	}
++	// apply defaulting just as if it was read from etcd
++	legacyscheme.Scheme.Default(object)
++}
+diff --git a/pkg/controller/statefulset/stateful_set_control.go b/pkg/controller/statefulset/stateful_set_control.go
+index 7d4f4990ba..78dd40081e 100644
+--- a/pkg/controller/statefulset/stateful_set_control.go
++++ b/pkg/controller/statefulset/stateful_set_control.go
+@@ -23,0 +24,3 @@ import (
++	"k8s.io/klog/v2"
++	"k8s.io/utils/lru"
++
+@@ -27,0 +31 @@ import (
++	"k8s.io/apimachinery/pkg/types"
+@@ -30 +34 @@ import (
+-	"k8s.io/klog/v2"
++	"k8s.io/kubernetes/pkg/api/legacyscheme"
+@@ -64 +68 @@ func NewDefaultStatefulSetControl(
+-	return &defaultStatefulSetControl{podControl, statusUpdater, controllerHistory}
++	return &defaultStatefulSetControl{podControl, statusUpdater, controllerHistory, lru.New(maxRevisionEqualityCacheEntries)}
+@@ -70,0 +75,2 @@ type defaultStatefulSetControl struct {
++
++	revisionEqualityCache *lru.Cache
+@@ -209,0 +216,43 @@ func (ssc *defaultStatefulSetControl) truncateHistory(
++// maxRevisionEqualityCacheEntries is the size of the memory cache for equal set/controllerrevisions.
++// Allowing up to 10,000 entries takes ~1MB. Each entry consumes up to ~111 bytes:
++// - 40 bytes for the cache key (revisionEqualityKey{})
++// - 16 for the cache value (interface{} --> struct{}{})
++// - 36 bytes for the setUID string
++// - 19 bytes for the revisionResourceVersion string
++const maxRevisionEqualityCacheEntries = 10_000
++
++// revisionEqualityKey is the cache key for remembering a particular revision RV
++// is equal to the revision that results from a particular set UID at a particular set generation.
++type revisionEqualityKey struct {
++	setUID                  types.UID
++	setGeneration           int64
++	revisionResourceVersion string
++}
++
++// setMatchesLatestExistingRevision returns true if the set/proposedRevision already matches what would be produced from restoring latestExistingRevision.
++func setMatchesLatestExistingRevision(set *apps.StatefulSet, proposedRevision *apps.ControllerRevision, latestExistingRevision *apps.ControllerRevision, memory *lru.Cache) bool {
++	if !utilfeature.DefaultFeatureGate.Enabled(features.StatefulSetSemanticRevisionComparison) {
++		return false
++	}
++	equalityCacheKey := revisionEqualityKey{setUID: set.UID, setGeneration: set.Generation, revisionResourceVersion: latestExistingRevision.ResourceVersion}
++	if _, ok := memory.Get(equalityCacheKey); ok {
++		return true
++	}
++	// see if reverting to the latest existing revision would produce the same thing as proposedRevision
++	latestSet, err := ApplyRevision(set, latestExistingRevision)
++	if err != nil {
++		return false
++	}
++	legacyscheme.Scheme.Default(latestSet)
++	reconstructedLatestRevision, err := newRevision(latestSet, -1, nil)
++	if err != nil {
++		return false
++	}
++	// if they match, cache this combination of set(uid,generation)+revision(resourceVersion) to minimize expensive comparisons in steady state
++	if history.EqualRevision(proposedRevision, reconstructedLatestRevision) {
++		memory.Add(equalityCacheKey, struct{}{})
++		return true
++	}
++	return false
++}
++
+@@ -252,0 +302,3 @@ func (ssc *defaultStatefulSetControl) getStatefulSetRevisions(
++	} else if revisionCount > 0 && setMatchesLatestExistingRevision(set, updateRevision, revisions[revisionCount-1], ssc.revisionEqualityCache) {
++		// the update revision has not changed
++		updateRevision = revisions[revisionCount-1]
+diff --git a/pkg/controller/statefulset/stateful_set_control_test.go b/pkg/controller/statefulset/stateful_set_control_test.go
+index 897ec9c297..a1c6356f52 100644
+--- a/pkg/controller/statefulset/stateful_set_control_test.go
++++ b/pkg/controller/statefulset/stateful_set_control_test.go
+@@ -33,0 +34 @@ import (
++	"k8s.io/utils/lru"
+@@ -886 +887 @@ func TestStatefulSetControl_getSetRevisions(t *testing.T) {
+-		ssc := defaultStatefulSetControl{spc, ssu, history.NewFakeHistory(informerFactory.Apps().V1().ControllerRevisions())}
++		ssc := defaultStatefulSetControl{spc, ssu, history.NewFakeHistory(informerFactory.Apps().V1().ControllerRevisions()), lru.New(maxRevisionEqualityCacheEntries)}
+diff --git a/pkg/controller/statefulset/testdata/compatibility_revision_1.33.0.json b/pkg/controller/statefulset/testdata/compatibility_revision_1.33.0.json
+new file mode 100644
+index 0000000000..0b874adf4c
+--- /dev/null
++++ b/pkg/controller/statefulset/testdata/compatibility_revision_1.33.0.json
+@@ -0,0 +1,25 @@
++{
++  "apiVersion":"apps/v1",
++  "kind":"ControllerRevision",
++  "metadata":{
++    "creationTimestamp":"2025-10-31T18:19:02Z",
++    "labels":{
++      "app":"foo",
++      "controller.kubernetes.io/hash":"c77f6d978"
++    },
++    "name":"test-c77f6d978",
++    "namespace":"default",
++    "ownerReferences":[{
++      "apiVersion":"apps/v1",
++      "blockOwnerDeletion":true,
++      "controller":true,
++      "kind":"StatefulSet",
++      "name":"test",
++      "uid":"ec335e25-1045-4216-8634-50cfbe05f3d6"
++    }],
++    "resourceVersion":"2209",
++    "uid":"af6e1945-ed14-4d1a-b420-813aa683a0fd"
++  },
++  "data":{"spec":{"template":{"$patch":"replace","metadata":{"annotations":{"test":"value"},"creationTimestamp":null,"labels":{"app":"foo"}},"spec":{"containers":[{"image":"test","imagePullPolicy":"Always","name":"test","resources":{},"terminationMessagePath":"/dev/termination-log","terminationMessagePolicy":"File"}],"dnsPolicy":"ClusterFirst","restartPolicy":"Always","schedulerName":"default-scheduler","securityContext":{},"terminationGracePeriodSeconds":30}}}},
++  "revision":1
++}
+diff --git a/pkg/controller/statefulset/testdata/compatibility_revision_1.34.0.json b/pkg/controller/statefulset/testdata/compatibility_revision_1.34.0.json
+new file mode 100644
+index 0000000000..085eea4da0
+--- /dev/null
++++ b/pkg/controller/statefulset/testdata/compatibility_revision_1.34.0.json
+@@ -0,0 +1,25 @@
++{
++  "apiVersion":"apps/v1",
++  "kind":"ControllerRevision",
++  "metadata":{
++    "creationTimestamp":"2025-11-03T19:46:23Z",
++    "labels":{
++      "app":"foo",
++      "controller.kubernetes.io/hash":"776999688b"
++    },
++    "name":"test-776999688b",
++    "namespace":"default",
++    "ownerReferences":[{
++      "apiVersion":"apps/v1",
++      "blockOwnerDeletion":true,
++      "controller":true,
++      "kind":"StatefulSet",
++      "name":"test",
++      "uid":"ec335e25-1045-4216-8634-50cfbe05f3d6"
++    }],
++    "resourceVersion":"16318",
++    "uid":"47df387b-5f17-40b6-9964-4c43cf6ad5d1"
++  },
++  "data":{"spec":{"template":{"$patch":"replace","metadata":{"annotations":{"test":"value"},"labels":{"app":"foo"}},"spec":{"containers":[{"image":"test","imagePullPolicy":"Always","name":"test","resources":{},"terminationMessagePath":"/dev/termination-log","terminationMessagePolicy":"File"}],"dnsPolicy":"ClusterFirst","restartPolicy":"Always","schedulerName":"default-scheduler","securityContext":{},"terminationGracePeriodSeconds":30}}}},
++  "revision":2
++}
+diff --git a/pkg/controller/statefulset/testdata/compatibility_set_1.33.0.json b/pkg/controller/statefulset/testdata/compatibility_set_1.33.0.json
+new file mode 100644
+index 0000000000..e263ffad12
+--- /dev/null
++++ b/pkg/controller/statefulset/testdata/compatibility_set_1.33.0.json
+@@ -0,0 +1,104 @@
++{
++  "apiVersion": "apps/v1",
++  "kind": "StatefulSet",
++  "metadata": {
++    "creationTimestamp": "2025-10-31T18:19:02Z",
++    "generation": 1,
++    "labels": {
++      "sslabel": "value"
++    },
++    "name": "test",
++    "namespace": "default",
++    "resourceVersion": "2219",
++    "uid": "ec335e25-1045-4216-8634-50cfbe05f3d6"
++  },
++  "spec": {
++    "persistentVolumeClaimRetentionPolicy": {
++      "whenDeleted": "Retain",
++      "whenScaled": "Retain"
++    },
++    "podManagementPolicy": "OrderedReady",
++    "replicas": 1,
++    "revisionHistoryLimit": 10,
++    "selector": {
++      "matchLabels": {
++        "app": "foo"
++      }
++    },
++    "serviceName": "",
++    "template": {
++      "metadata": {
++        "annotations": {
++          "test": "value"
++        },
++        "creationTimestamp": null,
++        "labels": {
++          "app": "foo"
++        }
++      },
++      "spec": {
++        "containers": [
++          {
++            "image": "test",
++            "imagePullPolicy": "Always",
++            "name": "test",
++            "resources": {},
++            "terminationMessagePath": "/dev/termination-log",
++            "terminationMessagePolicy": "File"
++          }
++        ],
++        "dnsPolicy": "ClusterFirst",
++        "restartPolicy": "Always",
++        "schedulerName": "default-scheduler",
++        "securityContext": {},
++        "terminationGracePeriodSeconds": 30
++      }
++    },
++    "updateStrategy": {
++      "rollingUpdate": {
++        "partition": 0
++      },
++      "type": "RollingUpdate"
++    },
++    "volumeClaimTemplates": [
++      {
++        "apiVersion": "v1",
++        "kind": "PersistentVolumeClaim",
++        "metadata": {
++          "annotations": {
++            "key": "value"
++          },
++          "creationTimestamp": null,
++          "labels": {
++            "key": "value"
++          },
++          "name": "test"
++        },
++        "spec": {
++          "accessModes": [
++            "ReadWriteOnce"
++          ],
++          "resources": {
++            "requests": {
++              "storage": "1Gi"
++            }
++          },
++          "volumeMode": "Filesystem"
++        },
++        "status": {
++          "phase": "Pending"
++        }
++      }
++    ]
++  },
++  "status": {
++    "availableReplicas": 1,
++    "collisionCount": 0,
++    "currentReplicas": 1,
++    "currentRevision": "test-c77f6d978",
++    "observedGeneration": 1,
++    "replicas": 1,
++    "updateRevision": "test-c77f6d978",
++    "updatedReplicas": 1
++  }
++}
+\ No newline at end of file
+diff --git a/pkg/controller/statefulset/testdata/compatibility_set_1.34.0.json b/pkg/controller/statefulset/testdata/compatibility_set_1.34.0.json
+new file mode 100644
+index 0000000000..45a3fc56ec
+--- /dev/null
++++ b/pkg/controller/statefulset/testdata/compatibility_set_1.34.0.json
+@@ -0,0 +1,102 @@
++{
++  "apiVersion": "apps/v1",
++  "kind": "StatefulSet",
++  "metadata": {
++    "creationTimestamp": "2025-10-31T18:19:02Z",
++    "generation": 1,
++    "labels": {
++      "sslabel": "value"
++    },
++    "name": "test",
++    "namespace": "default",
++    "resourceVersion": "16319",
++    "uid": "ec335e25-1045-4216-8634-50cfbe05f3d6"
++  },
++  "spec": {
++    "persistentVolumeClaimRetentionPolicy": {
++      "whenDeleted": "Retain",
++      "whenScaled": "Retain"
++    },
++    "podManagementPolicy": "OrderedReady",
++    "replicas": 1,
++    "revisionHistoryLimit": 10,
++    "selector": {
++      "matchLabels": {
++        "app": "foo"
++      }
++    },
++    "serviceName": "",
++    "template": {
++      "metadata": {
++        "annotations": {
++          "test": "value"
++        },
++        "labels": {
++          "app": "foo"
++        }
++      },
++      "spec": {
++        "containers": [
++          {
++            "image": "test",
++            "imagePullPolicy": "Always",
++            "name": "test",
++            "resources": {},
++            "terminationMessagePath": "/dev/termination-log",
++            "terminationMessagePolicy": "File"
++          }
++        ],
++        "dnsPolicy": "ClusterFirst",
++        "restartPolicy": "Always",
++        "schedulerName": "default-scheduler",
++        "securityContext": {},
++        "terminationGracePeriodSeconds": 30
++      }
++    },
++    "updateStrategy": {
++      "rollingUpdate": {
++        "partition": 0
++      },
++      "type": "RollingUpdate"
++    },
++    "volumeClaimTemplates": [
++      {
++        "apiVersion": "v1",
++        "kind": "PersistentVolumeClaim",
++        "metadata": {
++          "annotations": {
++            "key": "value"
++          },
++          "labels": {
++            "key": "value"
++          },
++          "name": "test"
++        },
++        "spec": {
++          "accessModes": [
++            "ReadWriteOnce"
++          ],
++          "resources": {
++            "requests": {
++              "storage": "1Gi"
++            }
++          },
++          "volumeMode": "Filesystem"
++        },
++        "status": {
++          "phase": "Pending"
++        }
++      }
++    ]
++  },
++  "status": {
++    "availableReplicas": 1,
++    "collisionCount": 0,
++    "currentReplicas": 1,
++    "currentRevision": "test-776999688b",
++    "observedGeneration": 1,
++    "replicas": 1,
++    "updateRevision": "test-776999688b",
++    "updatedReplicas": 1
++  }
++}
+\ No newline at end of file
+diff --git a/pkg/features/kube_features.go b/pkg/features/kube_features.go
+index e9f0b2031d..d5515d0d84 100644
+--- a/pkg/features/kube_features.go
++++ b/pkg/features/kube_features.go
+@@ -943,0 +944,6 @@ const (
++	// owner: @liggitt
++	//
++	// Mitigates spurious statefulset rollouts due to controller revision comparison mismatches
++	// which are not semantically significant (e.g. serialization differences or missing defaulted fields).
++	StatefulSetSemanticRevisionComparison = "StatefulSetSemanticRevisionComparison"
++
+@@ -1757,0 +1764,6 @@ var defaultVersionedKubernetesFeatureGates = map[featuregate.Feature]featuregate
++	StatefulSetSemanticRevisionComparison: {
++		// This is a mitigation for a 1.34 regression due to serialization differences that cannot be feature-gated,
++		// so this mitigation should not auto-disable even if emulating versions prior to 1.34 with --emulation-version.
++		{Version: version.MustParse("1.0"), Default: true, PreRelease: featuregate.Beta},
++	},
++
+diff --git a/pkg/kubelet/prober/worker.go b/pkg/kubelet/prober/worker.go
+index 8578c415d4..60461165bd 100644
+--- a/pkg/kubelet/prober/worker.go
++++ b/pkg/kubelet/prober/worker.go
+@@ -85,0 +86,10 @@ type worker struct {
++// isInitContainer checks if the worker's container is in the pod's init containers
++func (w *worker) isInitContainer() bool {
++	for _, initContainer := range w.pod.Spec.InitContainers {
++		if initContainer.Name == w.container.Name {
++			return true
++		}
++	}
++	return false
++}
++
+@@ -255,0 +266,4 @@ func (w *worker) doProbe(ctx context.Context) (keepGoing bool) {
++
++		isRestartableInitContainer := w.isInitContainer() &&
++			w.container.RestartPolicy != nil && *w.container.RestartPolicy == v1.ContainerRestartPolicyAlways
++
+@@ -261 +275,2 @@ func (w *worker) doProbe(ctx context.Context) (keepGoing bool) {
+-			w.pod.Spec.RestartPolicy != v1.RestartPolicyNever
++			w.pod.Spec.RestartPolicy != v1.RestartPolicyNever ||
++			isRestartableInitContainer
+diff --git a/pkg/kubelet/prober/worker_test.go b/pkg/kubelet/prober/worker_test.go
+index ec8f8673ec..946f183528 100644
+--- a/pkg/kubelet/prober/worker_test.go
++++ b/pkg/kubelet/prober/worker_test.go
+@@ -39,0 +40,19 @@ func init() {
++// newTestWorkerWithRestartableInitContainer creates a test worker with an init container setup
++func newTestWorkerWithRestartableInitContainer(m *manager, probeType probeType) *worker {
++	pod := getTestPod()
++
++	// Set up init container with restart policy
++	initContainer := pod.Spec.Containers[0]
++	initContainer.Name = testContainerName
++	restartPolicy := v1.ContainerRestartPolicyAlways
++	initContainer.RestartPolicy = &restartPolicy
++
++	// Move container to init containers and add a regular container
++	pod.Spec.InitContainers = []v1.Container{initContainer}
++	pod.Spec.Containers = []v1.Container{{
++		Name: "main-container",
++	}}
++
++	return newWorker(m, probeType, pod, initContainer)
++}
++
+@@ -532,0 +552,66 @@ func TestResultRunOnStartupCheckFailure(t *testing.T) {
++func TestDoProbe_TerminatedRestartableInitContainerWithRestartPolicyNever(t *testing.T) {
++	logger, ctx := ktesting.NewTestContext(t)
++	m := newTestManager()
++
++	// Test restartable init container (sidecar) behavior
++	w := newTestWorkerWithRestartableInitContainer(m, startup)
++
++	// Set pod restart policy to Never
++	w.pod.Spec.RestartPolicy = v1.RestartPolicyNever
++
++	// Create terminated status for init container
++	terminatedStatus := getTestRunningStatus()
++	terminatedStatus.InitContainerStatuses = []v1.ContainerStatus{{
++		Name:        testContainerName,
++		ContainerID: "test://test_container_id",
++		State: v1.ContainerState{
++			Terminated: &v1.ContainerStateTerminated{
++				StartedAt: metav1.Now(),
++			},
++		},
++	}}
++	terminatedStatus.ContainerStatuses[0].State.Running = nil
++
++	m.statusManager.SetPodStatus(logger, w.pod, terminatedStatus)
++
++	// Test: Terminated restartable init container with restartPolicy=Always should continue probing
++	// even when pod has restartPolicy=Never
++	if !w.doProbe(ctx) {
++		t.Error("Expected to continue probing for terminated restartable init container with pod restart policy Never")
++	}
++
++	// Verify result is set to Failure for terminated container
++	expectResult(t, w, results.Failure, "restartable init container with pod restart policy Never")
++}
++
++func TestDoProbe_TerminatedContainerWithRestartPolicyNever(t *testing.T) {
++	logger, ctx := ktesting.NewTestContext(t)
++	m := newTestManager()
++
++	// Test that regular containers (without RestartPolicy) still work as before
++	w := newTestWorker(m, startup, v1.Probe{})
++
++	// Regular container without explicit restart policy
++	w.container.RestartPolicy = nil
++
++	// Set pod restart policy to Never
++	w.pod.Spec.RestartPolicy = v1.RestartPolicyNever
++
++	// Create terminated status
++	terminatedStatus := getTestRunningStatus()
++	terminatedStatus.ContainerStatuses[0].State.Running = nil
++	terminatedStatus.ContainerStatuses[0].State.Terminated = &v1.ContainerStateTerminated{
++		StartedAt: metav1.Now(),
++	}
++
++	m.statusManager.SetPodStatus(logger, w.pod, terminatedStatus)
++
++	// Should stop probing (existing behavior preserved)
++	if w.doProbe(ctx) {
++		t.Error("Expected to stop probing for regular container with pod RestartPolicy=Never")
++	}
++
++	// Verify result is set to Failure for terminated container
++	expectResult(t, w, results.Failure, "regular container with pod restart policy Never")
++}
++
+diff --git a/pkg/proxy/winkernel/proxier.go b/pkg/proxy/winkernel/proxier.go
+index 141741c266..ad3bd26fd6 100644
+--- a/pkg/proxy/winkernel/proxier.go
++++ b/pkg/proxy/winkernel/proxier.go
+@@ -408 +408 @@ func (proxier *Proxier) endpointsMapChange(oldEndpointsMap, newEndpointsMap prox
+-	clear(proxier.terminatedEndpoints)
++
+@@ -1235,0 +1236,3 @@ func (proxier *Proxier) syncProxyRules() (retryError error) {
++	// Clear terminated endpoints map
++	clear(proxier.terminatedEndpoints)
++
+@@ -1787 +1789,0 @@ func (proxier *Proxier) syncProxyRules() (retryError error) {
+-				klog.V(3).InfoS("Deleting unreferenced remote endpoint", "hnsID", epToDelete.hnsID, "IP", epToDelete.ip)
+@@ -1790,0 +1793,2 @@ func (proxier *Proxier) syncProxyRules() (retryError error) {
++				} else {
++					klog.V(3).InfoS("Deleting unreferenced remote endpoint succeeded", "hnsID", epToDelete.hnsID, "IP", epToDelete.ip)
+diff --git a/pkg/registry/batch/job/strategy.go b/pkg/registry/batch/job/strategy.go
+index 8bde82debf..23f343e754 100644
+--- a/pkg/registry/batch/job/strategy.go
++++ b/pkg/registry/batch/job/strategy.go
+@@ -382,0 +383,5 @@ func getStatusValidationOptions(newJob, oldJob *batch.Job) batchvalidation.JobSt
++		// Detect job resume via condition changes (JobSuspended: True -> False)
++		// This handles the case where the controller updates status after the user has already
++		// changed spec.suspend=false, which is the scenario from https://github.com/kubernetes/kubernetes/issues/134521
++		isJobResuming := batchvalidation.IsConditionTrue(oldJob.Status.Conditions, batch.JobSuspended) &&
++			batchvalidation.IsConditionFalse(newJob.Status.Conditions, batch.JobSuspended)
+@@ -400 +405 @@ func getStatusValidationOptions(newJob, oldJob *batch.Job) batchvalidation.JobSt
+-			RejectStartTimeUpdateForUnsuspendedJob:       isStartTimeChanged,
++			RejectStartTimeUpdateForUnsuspendedJob:       isStartTimeChanged && !isJobResuming,
+diff --git a/pkg/registry/batch/job/strategy_test.go b/pkg/registry/batch/job/strategy_test.go
+index 1997106a2d..58b4a54044 100644
+--- a/pkg/registry/batch/job/strategy_test.go
++++ b/pkg/registry/batch/job/strategy_test.go
+@@ -2561,0 +2562,27 @@ func TestStatusStrategy_ValidateUpdate(t *testing.T) {
++		"verify startTime can be updated when resuming job (JobSuspended: True -> False)": {
++			enableJobManagedBy: true,
++			job: &batch.Job{
++				ObjectMeta: validObjectMeta,
++				Status: batch.JobStatus{
++					StartTime: &now,
++					Conditions: []batch.JobCondition{
++						{
++							Type:   batch.JobSuspended,
++							Status: api.ConditionTrue,
++						},
++					},
++				},
++			},
++			newJob: &batch.Job{
++				ObjectMeta: validObjectMeta,
++				Status: batch.JobStatus{
++					StartTime: &nowPlusMinute,
++					Conditions: []batch.JobCondition{
++						{
++							Type:   batch.JobSuspended,
++							Status: api.ConditionFalse,
++						},
++					},
++				},
++			},
++		},
+diff --git a/pkg/scheduler/framework/plugins/tainttoleration/taint_toleration.go b/pkg/scheduler/framework/plugins/tainttoleration/taint_toleration.go
+index 9e75df58db..48b9f2fc86 100644
+--- a/pkg/scheduler/framework/plugins/tainttoleration/taint_toleration.go
++++ b/pkg/scheduler/framework/plugins/tainttoleration/taint_toleration.go
+@@ -119,2 +119,2 @@ func (pl *TaintToleration) Filter(ctx context.Context, state fwk.CycleState, pod
+-	errReason := fmt.Sprintf("node(s) had untolerated taint {%s: %s}", taint.Key, taint.Value)
+-	return fwk.NewStatus(fwk.UnschedulableAndUnresolvable, errReason)
++	klog.FromContext(ctx).V(4).Info("node had untolerated taints", "node", klog.KObj(node), "pod", klog.KObj(pod), "untoleratedTaint", taint)
++	return fwk.NewStatus(fwk.UnschedulableAndUnresolvable, "node(s) had untolerated taint(s)")
+diff --git a/pkg/scheduler/framework/plugins/tainttoleration/taint_toleration_test.go b/pkg/scheduler/framework/plugins/tainttoleration/taint_toleration_test.go
+index 058a0ef17b..3af361cc7b 100644
+--- a/pkg/scheduler/framework/plugins/tainttoleration/taint_toleration_test.go
++++ b/pkg/scheduler/framework/plugins/tainttoleration/taint_toleration_test.go
+@@ -286 +286 @@ func TestTaintTolerationFilter(t *testing.T) {
+-				"node(s) had untolerated taint {dedicated: user1}"),
++				"node(s) had untolerated taint(s)"),
+@@ -298 +298 @@ func TestTaintTolerationFilter(t *testing.T) {
+-				"node(s) had untolerated taint {dedicated: user1}"),
++				"node(s) had untolerated taint(s)"),
+@@ -322 +322 @@ func TestTaintTolerationFilter(t *testing.T) {
+-				"node(s) had untolerated taint {foo: bar}"),
++				"node(s) had untolerated taint(s)"),
+diff --git a/pkg/volume/csi/csi_attacher.go b/pkg/volume/csi/csi_attacher.go
+index 314fe68a85..c4fd435064 100644
+--- a/pkg/volume/csi/csi_attacher.go
++++ b/pkg/volume/csi/csi_attacher.go
+@@ -255 +255 @@ func (c *csiAttacher) GetDeviceMountPath(spec *volume.Spec) (string, error) {
+-	klog.V(4).Info(log("attacher.GetDeviceMountPath(%v)", spec))
++	klog.V(4).Info(log("attacher.GetDeviceMountPath for volume(%s)", spec.Name()))
+diff --git a/pkg/volume/plugins.go b/pkg/volume/plugins.go
+index a6426cbd9d..24b661493f 100644
+--- a/pkg/volume/plugins.go
++++ b/pkg/volume/plugins.go
+@@ -1000 +1000 @@ func NewPersistentVolumeRecyclerPodTemplate() *v1.Pod {
+-					Image:   "registry.k8s.io/build-image/debian-base:bookworm-v1.0.4",
++					Image:   "registry.k8s.io/build-image/debian-base:bookworm-v1.0.6",
+diff --git a/pkg/volume/portworx/portworx.go b/pkg/volume/portworx/portworx.go
+index c41f06b3a0..f8d4c348c4 100644
+--- a/pkg/volume/portworx/portworx.go
++++ b/pkg/volume/portworx/portworx.go
+@@ -311,2 +311,3 @@ func (b *portworxVolumeMounter) SetUpAt(dir string, mounterArgs volume.MounterAr
+-		klog.Errorf("Cannot validate mountpoint: %s", dir)
+-		return err
++		// don't log error details from client calls in events
++		klog.V(4).Infof("Cannot validate mountpoint %s: %v", dir, err)
++		return fmt.Errorf("failed to validate mountpoint: see kube-controller-manager.log for details")
+@@ -322 +323,3 @@ func (b *portworxVolumeMounter) SetUpAt(dir string, mounterArgs volume.MounterAr
+-		return err
++		// don't log error details from client calls in events
++		klog.V(4).Infof("Failed to attach volume %s: %v", b.volumeID, err)
++		return fmt.Errorf("failed to attach volume: see kube-controller-manager.log for details")
+@@ -332 +335,3 @@ func (b *portworxVolumeMounter) SetUpAt(dir string, mounterArgs volume.MounterAr
+-		return err
++		// don't log error details from client calls in events
++		klog.V(4).Infof("Failed to mount volume %s: %v", b.volumeID, err)
++		return fmt.Errorf("failed to mount volume: see kube-controller-manager.log for details")
+@@ -365 +370,3 @@ func (c *portworxVolumeUnmounter) TearDownAt(dir string) error {
+-		return err
++		// don't log error details from client calls in events
++		klog.V(4).Infof("Failed to unmount volume %s: %v", c.volumeID, err)
++		return fmt.Errorf("failed to unmount volume: see kube-controller-manager.log for details")
+@@ -370 +377,3 @@ func (c *portworxVolumeUnmounter) TearDownAt(dir string) error {
+-		return err
++		// don't log error details from client calls in events
++		klog.V(4).Infof("Failed to detach volume %s: %v", c.volumeID, err)
++		return fmt.Errorf("failed to detach volume: see kube-controller-manager.log for details")
+@@ -387 +396,7 @@ func (d *portworxVolumeDeleter) Delete() error {
+-	return d.manager.DeleteVolume(d)
++	err := d.manager.DeleteVolume(d)
++	if err != nil {
++		// don't log error details from client calls in events
++		klog.V(4).Infof("Failed to delete volume %s: %v", d.volumeID, err)
++		return fmt.Errorf("failed to delete volume: see kube-controller-manager.log for details")
++	}
++	return nil
+@@ -408 +423,3 @@ func (c *portworxVolumeProvisioner) Provision(selectedNode *v1.Node, allowedTopo
+-		return nil, err
++		// don't log error details from client calls in events
++		klog.V(4).Infof("Failed to create volume: %v", err)
++		return nil, fmt.Errorf("failed to create volume: see kube-controller-manager.log for details")
