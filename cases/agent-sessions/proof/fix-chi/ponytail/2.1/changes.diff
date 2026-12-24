@@ -1,0 +1,58 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..bbbc3cf 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -264,9 +265,18 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 
+ func matchAcceptEncoding(accepted []string, encoding string) bool {
+ 	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
+-			return true
++		name, params, _ := strings.Cut(v, ";")
++		if strings.TrimSpace(name) != encoding {
++			continue
+ 		}
++		key, value, _ := strings.Cut(params, "=")
++		if strings.TrimSpace(key) == "q" {
++			// q=0 means "not acceptable" (RFC 9110 section 12.4.2).
++			if q, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && q == 0 {
++				return false
++			}
++		}
++		return true
+ 	}
+ 	return false
+ }
+diff --git a/middleware/compress_test.go b/middleware/compress_test.go
+index d3851fe..c440c82 100644
+--- a/middleware/compress_test.go
++++ b/middleware/compress_test.go
+@@ -393,3 +393,20 @@ func decodeResponseBody(t *testing.T, resp *http.Response) string {
+ 
+ 	return string(respBody)
+ }
++
++func TestMatchAcceptEncoding(t *testing.T) {
++	for header, want := range map[string]bool{
++		"gzip":              true,
++		"br, gzip ; q=0.5":  true,
++		"gzip;q=0.001":      true,
++		"gzip;q=0":          false,
++		"gzip; q=0.000, br": false,
++		"gzip ; q = 0":      false,
++		"x-gzip-foo":        false,
++		"":                  false,
++	} {
++		if got := matchAcceptEncoding(strings.Split(header, ","), "gzip"); got != want {
++			t.Errorf("Accept-Encoding %q: got %v, want %v", header, got, want)
++		}
++	}
++}

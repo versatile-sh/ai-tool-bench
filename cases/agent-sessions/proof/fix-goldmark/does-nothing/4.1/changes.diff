@@ -1,0 +1,53 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..1807fa4 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -245,3 +245,20 @@ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	}
+ 
+ }
++
++func TestDangerousURLsHiddenByReferences(t *testing.T) {
++	markdown := New()
++	for i, c := range []struct{ source, expected string }{
++		{`[a](jav&#97;script:alert(1))`, `<p><a href="">a</a></p>`},
++		{`[a](&#x6A;avascript:alert(1))`, `<p><a href="">a</a></p>`},
++		{`[a](javascript&colon;alert(1))`, `<p><a href="">a</a></p>`},
++		{`![a](jav&#97;script:alert(1))`, `<p><img src="" alt="a"></p>`},
++		{`[a](http://example.com/?a=1&amp;b=2)`, `<p><a href="http://example.com/?a=1&amp;b=2">a</a></p>`},
++	} {
++		testutil.DoTestCase(markdown, testutil.MarkdownTestCase{
++			No:       i,
++			Markdown: c.source,
++			Expected: c.expected + "\n",
++		}, t)
++	}
++}
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..b85c44d 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -581,8 +581,9 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		// Check the resolved URL: references like &#97; can hide a scheme.
++		if u := util.URLEscape(n.Destination, true); r.Unsafe || !IsDangerousURL(u) {
++			_, _ = w.Write(util.EscapeHTML(u))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +610,9 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	// Check the resolved URL: references like &#97; can hide a scheme.
++	if u := util.URLEscape(n.Destination, true); r.Unsafe || !IsDangerousURL(u) {
++		_, _ = w.Write(util.EscapeHTML(u))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)

@@ -1,0 +1,88 @@
+diff --git a/amount_test.go b/amount_test.go
+new file mode 100644
+index 0000000..d214e96
+--- /dev/null
++++ b/amount_test.go
+@@ -0,0 +1,46 @@
++package decimal
++
++import (
++	"strings"
++	"testing"
++)
++
++func TestParseAmount(t *testing.T) {
++	valid := map[string]string{
++		"1,234.50":      "1234.5",
++		"1234.50":       "1234.5",
++		"$1,234.50":     "1234.5",
++		"  $1,234.50\t": "1234.5",
++		"-1,234.50":     "-1234.5",
++		"-$1,234.50":    "-1234.5",
++		"$-1,234.50":    "-1234.5",
++		"1,000,000":     "1000000",
++		"1,234":         "1234",
++		"0":             "0",
++		"007":           "7",
++		"0.05":          "0.05",
++		".5":            "0.5",
++	}
++	for input, want := range valid {
++		d, err := ParseAmount(input)
++		if err != nil {
++			t.Errorf("ParseAmount(%q): unexpected error: %v", input, err)
++		} else if d.String() != want {
++			t.Errorf("ParseAmount(%q) = %s, want %s", input, d, want)
++		}
++	}
++
++	invalid := []string{
++		"", " ", "$", "-", ".", "abc",
++		"1,50", "1.234,50", "1.234", "1.234.567", "0,500", "01,234",
++		"12,34", "1,23,456", "1234,567", "1,2345", ",123", "1,234,", "1.5,000",
++		"1 234", "$ 5", "5$", "$$5", "--5", "-$-5", "+5", "5-", "(5.00)", "5.",
++		"1e3", "0x10", "1_000", "NaN", "USD 5", "5\n6", "１２", "−5",
++		strings.Repeat("9", maxAmountLength+1),
++	}
++	for _, input := range invalid {
++		if d, err := ParseAmount(input); err == nil {
++			t.Errorf("ParseAmount(%q) = %s, want error", input, d)
++		}
++	}
++}
+diff --git a/decimal.go b/decimal.go
+index b1aa884..b088956 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -330,6 +330,31 @@ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, e
+ 	return d, nil
+ }
+ 
++// amountRegexp matches the amounts accepted by ParseAmount: an optional minus sign and dollar sign,
++// then digits which are either not grouped or grouped by commas in threes, then at most two decimals.
++var amountRegexp = regexp.MustCompile(`^(-\$?|\$-?)?(([1-9][0-9]{0,2}(,[0-9]{3})+|[0-9]+)(\.[0-9]{1,2})?|\.[0-9]{1,2})$`)
++
++// maxAmountLength is the length of the longest input ParseAmount accepts, not counting outer spaces.
++const maxAmountLength = 32
++
++// ParseAmount returns a new Decimal from an amount of money as typed by a person, such as "$1,234.50".
++//
++// Leading and trailing white space is ignored. A minus sign and a dollar sign may precede the number.
++// Commas are accepted only as thousands separators and the point is the decimal separator, with at
++// most two digits after it. Anything else returns an error rather than a guess at what was meant,
++// so "1,50", "1.234,50" and "1.234" are all rejected.
++//
++// Example:
++//
++//	d, err := ParseAmount(" -$1,234.50 ")
++func ParseAmount(s string) (Decimal, error) {
++	amount := strings.TrimSpace(s)
++	if len(amount) > maxAmountLength || !amountRegexp.MatchString(amount) {
++		return Decimal{}, fmt.Errorf("can't parse %q as an amount", s)
++	}
++	return NewFromString(strings.NewReplacer("$", "", ",", "").Replace(amount))
++}
++
+ // RequireFromString returns a new Decimal from a string representation
+ // or panics if NewFromString had returned an error.
+ //

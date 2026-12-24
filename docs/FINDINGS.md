@@ -27,9 +27,9 @@ The same agent did the same jobs at the same time, with the tool and without it.
 |---|---|---|---|---|---|
 | [The same change in many places, with and without codemod](../results/agent-rewrite-codemod.md) | `codemod` | +3.8% (-7.1% to +9.3%) | -7.2% (-27.4% to +12.9%) | 49 and 46 of 52 | first part, 52 of 130 pairs |
 | [The same change in many places, with and without comby](../results/agent-rewrite-comby.md) | `comby` | **+15.5%** (+5.2% to +29.3%) | -4.0% (-29.5% to +20.3%) | 51 and 49 of 52 | first part, 52 of 130 pairs |
-| [Whole jobs with and without a tool](../results/agent-sessions.md) | `rtk` | +1.9% (-1.7% to +6.6%) | +4.5% (-3.6% to +17.7%) | 38 and 40 of 41 | first part, 41 of 144 pairs |
-| [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +2.7% (-6.4% to +7.3%) | -16.7% (-31.1% to -8.0%) | 38 and 40 of 41 | first part, 41 of 144 pairs |
-| [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.1% (-5.5% to +3.6%) | -9.2% (-20.0% to +0.5%) | 41 and 40 of 41 | first part, 41 of 144 pairs |
+| [Whole jobs with and without a tool](../results/agent-sessions.md) | `rtk` | -1.0% (-2.7% to +1.8%) | -3.7% (-10.8% to +2.1%) | 134 and 137 of 141 | all |
+| [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +3.4% (+0.9% to +5.8%) | -19.9% (-28.4% to -14.6%) | 129 and 137 of 141 | all |
+| [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.4% (-4.9% to +1.6%) | -9.7% (-19.0% to +3.5%) | 135 and 137 of 141 | all |
 | [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | **-13.7%** (-20.2% to -7.4%) | -5.4% (-16.6% to +10.1%) | 66 and 64 of 67 | first part, 67 of 134 pairs |
 | [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | +5.8% (+0.9% to +9.5%) | +3.4% (-7.6% to +12.2%) | 11 and 12 of 12 | first part, 12 of 60 pairs |
 | [Working with the ast-grep outline in a repository](../results/work-ast-grep-repo.md) | `ast-grep` | +0.3% (-1.3% to +1.9%) | +0.6% (-3.2% to +4.2%) | 129 and 130 of 130 | all |

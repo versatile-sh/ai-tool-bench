@@ -274,7 +274,7 @@ Our function [`MannWhitney`](../internal/stats/ranks.go) exists for data without
 15 * 2 * 1 / 2^13 = 0.0037
 ```
 
-**What it does not cover: the other tests of this benchmark.** Of <!-- count: comparisons -->100<!-- /count --> comparisons, <!-- count: savings -->38<!-- /count --> show a saving. Corrected for all of them together, <!-- count: survivors -->18<!-- /count --> are left. We publish this number and let it change no verdict. Otherwise a tool would lose its proof because somebody added another tool.
+**What it does not cover: the other tests of this benchmark.** Of <!-- count: comparisons -->100<!-- /count --> comparisons, <!-- count: savings -->40<!-- /count --> show a saving. Corrected for all of them together, <!-- count: survivors -->19<!-- /count --> are left. We publish this number and let it change no verdict. Otherwise a tool would lose its proof because somebody added another tool.
 
 **Functions** [`Holm`](../internal/stats/significance.go), [`Settle`](../internal/stats/settle.go), **tests** [`TestSettleCorrectsForTheQuestionsOfOneCase`](../internal/stats/settle_test.go), [`TestMainQuestionsAreCorrectedApart`](../internal/stats/settle_test.go).
 

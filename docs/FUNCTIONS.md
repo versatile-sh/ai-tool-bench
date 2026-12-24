@@ -51,7 +51,7 @@ None of the tools that we tested makes the other files shorter without a loss: e
 
 ## What a whole job can save at most
 
-**In usual jobs, all ways without a loss together can lower the price by <!-- count: most -->2.0%<!-- /count --> at most.** A recording cannot see that little. In the same recording an add-on that does nothing moved the price by [+2.9%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.total_change_pct"), and that was not proven either. So no test with whole jobs can prove these ways one by one, and hardly all of them together. It would need about <!-- count: needed -->130<!-- /count --> projects, where this one has [16](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.independent").
+**In usual jobs, all ways without a loss together can lower the price by <!-- count: most -->2.0%<!-- /count --> at most.** A recording cannot see that little. In the same recording an add-on that does nothing moved the price by [+2.9%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.total_change_pct"), and that was not proven either. So no test with whole jobs can prove these ways one by one, and hardly all of them together. It would need about <!-- count: needed -->17<!-- /count --> projects, where this one has [16](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.independent").
 
 The table counts the sessions without a tool in the first part of `agent-sessions`.
 

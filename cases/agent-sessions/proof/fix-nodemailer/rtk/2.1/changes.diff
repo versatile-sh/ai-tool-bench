@@ -1,0 +1,106 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..27c8887 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,42 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Rejoins display names that contain an unquoted comma, eg. 'Doe, Jane <jane@example.com>'.
++ * A part made of plain words only (no "@", quotes, brackets or other operators) that is
++ * followed by a comma and 'Name <address>' is treated as the start of that name.
++ *
++ * @param {Array} parts Token lists of single addresses, with the delimiter that ended each
++ * @return {Array} Token lists
++ */
++function _joinCommaNames(parts) {
++    let result = [];
++
++    // walk backwards so that names with several commas are collected as well
++    for (let i = parts.length - 1; i >= 0; i--) {
++        let { tokens, delimiter } = parts[i];
++        let next = result[0];
++
++        if (
++            delimiter === ',' &&
++            tokens.length === 1 &&
++            tokens[0].type === 'text' &&
++            !tokens[0].value.includes('@') &&
++            next &&
++            next.length > 1 &&
++            next[0].type === 'text' &&
++            !next[0].value.includes('@') &&
++            next[1].value === '<'
++        ) {
++            next[0].value = `${tokens[0].value}, ${next[0].value}`;
++        } else {
++            result.unshift(tokens);
++        }
++    }
++
++    return result;
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -335,24 +371,23 @@ function addressparser(str, options) {
+     let tokenizer = new Tokenizer(str);
+     let tokens = tokenizer.tokenize();
+ 
+-    let addresses = [];
++    let parts = [];
+     let address = [];
+     let parsedAddresses = [];
+ 
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
++            // empty parts are kept here, so that names are never joined across them
++            parts.push({ tokens: address, delimiter: token.value });
+             address = [];
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    parts.push({ tokens: address, delimiter: '' });
++
++    let addresses = _joinCommaNames(parts).filter(part => part.length);
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..676c84c 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -910,3 +910,23 @@ describe('#addressparser', () => {
+         });
+     });
+ });
++
++describe('#addressparser names with unquoted commas', () => {
++    const parse = require('../../lib/addressparser');
++
++    it('should keep the whole name for each address', () => {
++        assert.deepStrictEqual(parse('Costa, Rui <rui@example.com>, Silva, Ana <ana@example.com>'), [
++            { address: 'rui@example.com', name: 'Costa, Rui' },
++            { address: 'ana@example.com', name: 'Silva, Ana' }
++        ]);
++    });
++
++    it('should keep names inside a group', () => {
++        assert.deepStrictEqual(parse('Team: Costa, Rui <rui@example.com>;')[0].group, [{ address: 'rui@example.com', name: 'Costa, Rui' }]);
++    });
++
++    it('should not join addresses or semicolon separated parts', () => {
++        assert.strictEqual(parse('a@example.com, Rui <rui@example.com>').length, 2);
++        assert.strictEqual(parse('Costa; Rui <rui@example.com>').length, 2);
++    });
++});

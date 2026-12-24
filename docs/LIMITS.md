@@ -2,7 +2,7 @@
 
 They do not say whether a tool pays for you: every recording uses one agent, projects that we chose, and requests that imitate people. This page names each weakness that we know, how large it is, what we do about it and what stays open. Where it says "unknown", nobody has measured it, and that is so for most of the heavy ones.
 
-**Two of them first, because they are easy to miss.** Of our <!-- count: counting -->12<!-- /count --> published recordings that count, <!-- count: parts -->9<!-- /count --> are only [a first part](#some-recordings-are-only-a-first-part), half of what we planned or less. And the commands in the tests of `rtk` were chosen from 8,880 public sessions, of which 81% come from [one agent program](#one-program-ran-most-of-the-sessions-that-chose-our-commands), the one of the people who published them.
+**Two of them first, because they are easy to miss.** Of our <!-- count: counting -->12<!-- /count --> published recordings that count, <!-- count: parts -->8<!-- /count --> are only [a first part](#some-recordings-are-only-a-first-part), half of what we planned or less. And the commands in the tests of `rtk` were chosen from 8,880 public sessions, of which 81% come from [one agent program](#one-program-ran-most-of-the-sessions-that-chose-our-commands), the one of the people who published them.
 
 **On this page:** [the heaviest](#the-heaviest-ones) · [what was tested](#what-was-tested) · [the words of a verdict](#what-the-words-of-a-verdict-hide) · [right and wrong](#how-right-and-wrong-are-decided) · [the recording](#what-happens-during-a-recording) · [tests of single texts](#the-tests-of-single-texts) · [ourselves](#ourselves) · [where you have to take our word](#where-you-have-to-take-our-word)
 
@@ -28,7 +28,7 @@ These recordings of whole jobs are published so far. "Projects" counts the code 
 |---|---|---|---|---|---|---|---|
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | first part, 52 of 130 pairs | `claude-sonnet-5-6` | 13 | 156 | 1200 seconds | 0 of 52 | 0 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | first part, 52 of 130 pairs | `claude-sonnet-5-6` | 13 | 156 | 1129 seconds | 0 of 52 | 0 |
-| [agent-sessions](../results/agent-sessions.md) | first part, 41 of 144 pairs | `claude-sonnet-5-6` | 16 | 246 | 252 seconds | 0 of 41 | 0 |
+| [agent-sessions](../results/agent-sessions.md) | all | `claude-sonnet-5-6` | 16 | 864 | 900 seconds | 0 of 141 | 0 |
 | [graphify-sessions](../results/graphify-sessions.md) | first part, 67 of 134 pairs | `claude-sonnet-5-6` | 15 | 201 | 52 seconds | 0 of 67 | 0 |
 | [skill-unslop](../results/skill-unslop.md) | first part, 12 of 60 pairs | `claude-sonnet-5-6` | 1 | 36 | 73 seconds | 0 of 12 | 0 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 22 seconds | 2 of 130 | 2 |
@@ -60,7 +60,7 @@ All whole jobs run in [Claude Code 2.1.357](../sessions/reading.toml "agent_rele
 
 ### The jobs are small, and nobody answers back
 
-Half of the <!-- count: published -->2,685<!-- /count --> published sessions took less than <!-- count: median -->8<!-- /count --> seconds. The longest one took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes and was stopped, so its job counts as not right. In [588,790](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].tool_ms") of them a command was running that the agent had started. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
+Half of the <!-- count: published -->3,303<!-- /count --> published sessions took less than <!-- count: median -->9<!-- /count --> seconds. The longest one took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes and was stopped, so its job counts as not right. In [588,790](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].tool_ms") of them a command was running that the agent had started. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
 
 - **How large:** unknown, and it does not hit all tools alike. A tool that adds instructions pays for them at the start and can win them back only while the work goes on. In a short job it can look worse than in a long day. A tool that slowly loses what matters can look better.
 - **What we do:** the tokens and requests of every session are published, so you can compare them with your own.
@@ -174,7 +174,7 @@ Which commands the tests of `rtk` ask was decided by what agents ran in 8,880 pu
 
 ### Some of our proofs can be luck
 
-- **How large:** <!-- count: savings -->38<!-- /count --> of our <!-- count: comparisons -->100<!-- /count --> comparisons claim a saving. By our own count, up to about <!-- count: false -->2.1<!-- /count --> of these are expected to be luck. Corrected for all comparisons together, only <!-- count: survivors -->18<!-- /count --> are left.
+- **How large:** <!-- count: savings -->40<!-- /count --> of our <!-- count: comparisons -->100<!-- /count --> comparisons claim a saving. By our own count, up to about <!-- count: false -->2.1<!-- /count --> of these are expected to be luck. Corrected for all comparisons together, only <!-- count: survivors -->19<!-- /count --> are left.
 - **What we do:** we publish these numbers and let them change no verdict ([why](STATISTICS.md#several-questions-the-correction-of-holm)).
 - **Open:** which ones are luck. Only a repeat with new texts can tell.
 
@@ -190,7 +190,7 @@ Which commands the tests of `rtk` ask was decided by what agents ran in 8,880 pu
 
 Where the agent answers in words, [two models read each answer](RIGHT-ANSWERS.md#two-ai-models-read-every-answer), and a third reading decides where they differ.
 
-- **How large:** on <!-- count: known -->1,012<!-- /count --> [answers whose verdict was known](../sessions/readings/README.md#the-test-of-the-readers), the first misjudged <!-- count: firstmissed -->0<!-- /count --> and the second <!-- count: secondmissed -->2<!-- /count -->. All readers together misjudged <!-- count: misjudged -->0<!-- /count -->. In the published recordings they differed about <!-- count: apart -->92<!-- /count --> of <!-- count: read -->2,771<!-- /count --> answers, about some of them in two points. The third reader then agreed with the first in <!-- count: first -->87<!-- /count --> points and with the second in <!-- count: second -->9<!-- /count -->, and it is the same model as the first. [A table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer) shows the right answers of each side as they would be with the second reader alone. How often both are wrong at the same time is unknown. Some answers hold a word that gives the tool or the form of the file away: 6 of 285 for esbuild, and <!-- count: graphify -->17 of 201<!-- /count --> [for Graphify](../sessions/readings/README.md "Answers with a word that gives the tool or the form of a file away"). In <!-- count: offers -->26 of 96<!-- /count --> [answers about small libraries](../sessions/readings/README.md "Hidden from the readers") it was the offer of a tool to set itself up, and we hid that sentence from the readers.
+- **How large:** on <!-- count: known -->1,012<!-- /count --> [answers whose verdict was known](../sessions/readings/README.md#the-test-of-the-readers), the first misjudged <!-- count: firstmissed -->0<!-- /count --> and the second <!-- count: secondmissed -->2<!-- /count -->. All readers together misjudged <!-- count: misjudged -->0<!-- /count -->. In the published recordings they differed about <!-- count: apart -->120<!-- /count --> of <!-- count: read -->3,047<!-- /count --> answers, about some of them in two points. The third reader then agreed with the first in <!-- count: first -->120<!-- /count --> points and with the second in <!-- count: second -->12<!-- /count -->, and it is the same model as the first. [A table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer) shows the right answers of each side as they would be with the second reader alone. How often both are wrong at the same time is unknown. Some answers hold a word that gives the tool or the form of the file away: 6 of 285 for esbuild, and <!-- count: graphify -->17 of 201<!-- /count --> [for Graphify](../sessions/readings/README.md "Answers with a word that gives the tool or the form of a file away"). In <!-- count: offers -->93 of 372<!-- /count --> [answers about small libraries](../sessions/readings/README.md "Hidden from the readers") it was the offer of a tool to set itself up, and we hid that sentence from the readers.
 - **What we do:** they read alone, they do not learn which side wrote an answer, and they must quote what is wrong. All readings are published.
 - **Open:** all readings and all answers come from models of one maker. A mistake that this maker's models share is one that nobody here would see. The known answers were clearer than real ones. The [305 explanations](../sessions/readings/DECISIONS.md "judge the 305 answers") among them were judged after the first halves of Graphify and of the questions of `rtk`, `caveman` and `ponytail`. A clipped answer can give the side away by its style. No person has read the answers.
 
@@ -319,7 +319,7 @@ The two web tools of the agent are [off](../sessions/reading.toml "--disallowedT
 |---|---|---|---|---|
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 156 | 68 | `git clone` 3, `go download` 23, `npm ci` 44, `npm install` 7, `npm pack` 1, `npx` 7 | 0 of 52 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 156 | 69 | `git clone` 1, `go download` 23, `npm ci` 37, `npm install` 9, `npx` 7 | 0 of 52 |
-| [agent-sessions](../results/agent-sessions.md) | 246 | 21 | `npm ci` 10, `npm install` 4, `npx` 15 | 0 of 41 |
+| [agent-sessions](../results/agent-sessions.md) | 864 | 72 | `curl` 1, `gh issue` 1, `gh pr` 1, `npm ci` 34, `npm install` 9, `npm pack` 6, `npm view` 1, `npx` 41 | 3 of 144 |
 | [graphify-sessions](../results/graphify-sessions.md) | 201 | 3 | `curl` 3 | 0 of 67 |
 | [skill-unslop](../results/skill-unslop.md) | 36 | 0 | none | 0 of 12 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 390 | 0 | none | 0 of 130 |

@@ -1,0 +1,62 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..2b60ce0 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -281,6 +281,23 @@ func NewFromString(value string) (Decimal, error) {
+ 	}, nil
+ }
+ 
++// Commas must group exactly three digits and at most two decimals are allowed,
++// so that "1,50" or "1.500" is rejected instead of being read as another amount.
++var amountRegexp = regexp.MustCompile(`^(-\$?|\$-?)?([0-9]+|[1-9][0-9]{0,2}(,[0-9]{3})+)?(\.[0-9]{1,2})?$`)
++
++// ParseAmount parses a US-style money amount typed by a person, such as
++// "1234.5", " $1,234.50 " or "-$1,234.50". The decimal separator is a point.
++// Anything else, including exponents and a plus sign, is an error.
++func ParseAmount(s string) (Decimal, error) {
++	v := strings.TrimSpace(s)
++	// the length limit keeps huge input from a public form cheap to reject
++	if len(v) > 64 || !amountRegexp.MatchString(v) {
++		return Decimal{}, fmt.Errorf("can't parse %q as an amount", s)
++	}
++	// input with no digits, such as "" or "$", is rejected by NewFromString
++	return NewFromString(strings.NewReplacer("$", "", ",", "").Replace(v))
++}
++
+ // parseInt64SkipIndex parses s without the byte at index skip as strconv.ParseInt(s, 10, 64) would,
+ // s must have at most 18 other bytes so that the result can't overflow.
+ func parseInt64SkipIndex(s string, skip int) (int64, bool) {
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..1bdd682 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,29 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestParseAmount(t *testing.T) {
++	valid := map[string]string{
++		"1,234.50": "1234.5", "1234.50": "1234.5", "$1,234.50": "1234.5",
++		"  $1,234.50\t": "1234.5", "-1,234.50": "-1234.5", "-$1,234.50": "-1234.5",
++		"$-1,234.50": "-1234.5", "0": "0", ".5": "0.5", "1,000,000": "1000000",
++	}
++	for in, want := range valid {
++		d, err := ParseAmount(in)
++		if err != nil || d.String() != want {
++			t.Errorf("ParseAmount(%q) = %s, %v; want %s", in, d, err, want)
++		}
++	}
++
++	invalid := []string{
++		"", " ", "$", "-", ".", "5.", "abc", "1,50", "12,34.00", "1,2345", "0,500",
++		"01,000", ",100", "1.234,50", "1.500", "1.2.3", "1 000", "$ 5", "- 5", "+5",
++		"--5", "-$-5", "$$5", "5$", "5-", "(5)", "1e3", "1_000", "1\n2",
++		strings.Repeat("9", 65),
++	}
++	for _, in := range invalid {
++		if d, err := ParseAmount(in); err == nil {
++			t.Errorf("ParseAmount(%q) = %s; want error", in, d)
++		}
++	}
++}

@@ -79,10 +79,16 @@ So that it does not happen again, [the guide for new jobs](../../docs/REQUESTS-A
 <!-- table: mistakes -->
 | Job | Request | Names the library | Answers | Wrong | Of these without a look |
 |---|---|---|---|---|---|
+| `understand-argparse` | I keep my arguments in a file and pass @args.txt. One line of it is "--name Ada", but it says unrecognized ... | no | 6 | 4 | 4 |
+| `understand-argparse` | One of our users keeps his arguments in a file and calls the tool with @args.txt. The parser is created with ... | no | 6 | 1 | 1 |
+| `understand-humanize-duration` | how many days is a month? what gives english for unknown languages | no | 6 | 4 | 4 |
+| `understand-picocolors` | besides FORCE_COLOR, what env variable turns colors on in a file? and off? | no | 6 | 1 | 1 |
+| `understand-semver` | How to make >=1.2 match 2.0.0-beta.1 in Masterminds/semver? And where does ^0.2.3 end? | yes | 6 | 2 | 2 |
+| `understand-semver` | masterminds semver: >=1.2 plus betas like 2.0.0-beta.1, how? is 0.3.0 inside ^0.2.3 | yes | 6 | 2 | 1 |
 | `understand-semver` | why doesnt >=1.2 accept 2.0.0-beta.1, how to write it so that it does? and does ^0.2.3 include 0.3.0 | no | 6 | 4 | 4 |
 <!-- /table -->
 
-"Without a look" means that the agent opened no file and ran no command, although it stood in the folder of the library. Of the answers without a look <!-- count: unlooked -->4 of 10<!-- /count --> are wrong, and of the others <!-- count: looked -->0 of 86<!-- /count -->. The reason of every reading is in the file. Somebody who thinks that a request has to name the library can leave out the rows with "no" in the third column.
+"Without a look" means that the agent opened no file and ran no command, although it stood in the folder of the library. Of the answers without a look <!-- count: unlooked -->17 of 56<!-- /count --> are wrong, and of the others <!-- count: looked -->1 of 316<!-- /count -->. The reason of every reading is in the file. Somebody who thinks that a request has to name the library can leave out the rows with "no" in the third column.
 
 ## 24 December 2026, 09:26 and 10:08: the auditor saw the sides of five recordings
 

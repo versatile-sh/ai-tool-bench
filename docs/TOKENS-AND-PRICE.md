@@ -110,9 +110,9 @@ We record with a subscription. So the published price has the store of one hour,
 |---|---|---|---|
 | [The same change in many places, with and without codemod](../results/agent-rewrite-codemod.md) | `codemod` | +3.8% | +4.5% |
 | [The same change in many places, with and without comby](../results/agent-rewrite-comby.md) | `comby` | +15.5% | +17.7% |
-| [Whole jobs with and without a tool](../results/agent-sessions.md) | `rtk` | +1.9% | +2.2% |
-| [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +2.7% | +0.9% |
-| [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.1% | -2.3% |
+| [Whole jobs with and without a tool](../results/agent-sessions.md) | `rtk` | -1.0% | -1.1% |
+| [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +3.4% | +1.5% |
+| [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.4% | -2.6% |
 | [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | -13.7% | -14.5% |
 | [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | +5.8% | +5.6% |
 | [Working with the ast-grep outline in a repository](../results/work-ast-grep-repo.md) | `ast-grep` | +0.3% | +0.4% |
@@ -124,7 +124,7 @@ We record with a subscription. So the published price has the store of one hour,
 | [Asking about a folder that yek packed into one text](../results/work-yek-repo.md) | `yek` | +82.1% | +75.2% |
 <!-- /table -->
 
-The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->8<!-- /count --> of the <!-- count: published -->2,685<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
+The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->11<!-- /count --> of the <!-- count: published -->3,303<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
 
 **Nobody got a bill for these amounts.** With a subscription a person uses up a limit. We found no page of the maker that says how this limit weighs the kinds of tokens.
 
@@ -135,7 +135,7 @@ Most tools of this benchmark make shorter what an agent reads. This table shows 
 <!-- table: parts -->
 | Recording | Jobs | Sessions | The agent read | The model wrote | The beginning | Reasoning |
 |---|---|---|---|---|---|---|
-| `agent-sessions` | repairs, features and questions, for no command in particular | 41 | 40% | 26% | 23% | 11% |
+| `agent-sessions` | repairs, features and questions, for no command in particular | 141 | 39% | 25% | 23% | 12% |
 | `work-difftastic-repo` | made for `git diff` | 65 | 34% | 16% | 43% | 7% |
 | `work-esbuild-repo` | made for reading JavaScript | 65 | 40% | 21% | 31% | 7% |
 | `work-ast-grep-repo` | made for finding definitions | 130 | 41% | 19% | 33% | 6% |

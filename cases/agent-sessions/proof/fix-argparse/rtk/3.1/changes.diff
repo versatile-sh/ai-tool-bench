@@ -1,0 +1,77 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..ef3c6bd 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Fixed
++- Don't split emoji and other surrogate pairs when wrapping long words in help.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..3bda561 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,17 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++            // Unlike Python, js strings are UTF-16, don't cut a surrogate
++            // pair in half.  An empty line takes the whole pair even if it
++            // doesn't fit, so that every pass makes progress.
++            if (chunk.codePointAt(end - 1) > 0xFFFF) {
++                end = end > 1 || cur_line.length ? end - 1 : 2
++            }
++            cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++            if (end >= chunk.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..4e97f4b 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -6,6 +6,7 @@
+ const assert = require('assert')
+ const { describe, it } = require('node:test')
+ const argparse = require('../')
++const textwrap = require('../lib/textwrap')
+ 
+ 
+ // Number conversion: CPython calls the int() / float() builtins, the port
+@@ -81,3 +82,24 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Line wrapping: Python strings are sequences of code points, js strings are
++// UTF-16, so a long word must not be cut inside a surrogate pair.
++
++describe('wrapping long words keeps surrogate pairs whole', () => {
++    const word = 'a' + '😀'.repeat(40)
++
++    for (let width = 1; width <= 12; width++) {
++        it(`width ${width}`, () => {
++            const lines = textwrap.wrap(`${word} b ${word}`, { width })
++
++            for (const line of lines) {
++                assert.ok(line.isWellFormed(), JSON.stringify(line))
++                // a single pair can't be narrower than 2
++                assert.ok(line.length <= Math.max(width, 2), JSON.stringify(line))
++            }
++            assert.strictEqual(lines.join('').replace(/ /g, ''), `${word}b${word}`)
++        })
++    }
++})

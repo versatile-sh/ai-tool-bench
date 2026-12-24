@@ -7,7 +7,7 @@
 **Published so far:**
 
 <!-- table: published -->
-- [Whole jobs with and without a tool](../results/agent-sessions.md), first part, 41 of 144 pairs
+- [Whole jobs with and without a tool](../results/agent-sessions.md)
 <!-- /table -->
 
 The sides, the sizes and the rules of this plan were written first, so that no result could shape them. Jobs, requests and checks changed after that. [The list of changes](../docs/CHANGES.md) says when, and what we knew then.

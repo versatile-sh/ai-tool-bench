@@ -1,0 +1,274 @@
+diff --git a/persist.go b/persist.go
+new file mode 100644
+index 0000000..c065630
+--- /dev/null
++++ b/persist.go
+@@ -0,0 +1,176 @@
++package bigcache
++
++import (
++	"bufio"
++	"cmp"
++	"encoding/gob"
++	"errors"
++	"fmt"
++	"io"
++	"os"
++	"path/filepath"
++	"slices"
++)
++
++const saveFileVersion = 1
++
++type saveHeader struct {
++	Version    int
++	LifeWindow uint64
++	Count      int
++}
++
++type savedEntry struct {
++	Timestamp uint64
++	Key       string
++	Value     []byte
++}
++
++// SaveFile writes all entries, with their write times, to path. The file is
++// readable by its owner only and replaces any existing file atomically.
++//
++// Call it after the application has stopped changing the cache. Changes made
++// during or after the save may be missing from the file, so an entry deleted
++// then would come back on load.
++func (c *BigCache) SaveFile(path string) (err error) {
++	var wrapped [][]byte
++	for _, shard := range c.shards {
++		wrapped = shard.appendWrappedEntries(wrapped)
++	}
++
++	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if err != nil {
++			_ = f.Close()
++			_ = os.Remove(f.Name())
++		}
++	}()
++
++	w := bufio.NewWriter(f)
++	enc := gob.NewEncoder(w)
++	if err = enc.Encode(saveHeader{saveFileVersion, c.lifeWindow, len(wrapped)}); err != nil {
++		return err
++	}
++	for _, e := range wrapped {
++		if err = enc.Encode(savedEntry{readTimestampFromEntry(e), readKeyFromEntry(e), readEntry(e)}); err != nil {
++			return err
++		}
++	}
++	if err = w.Flush(); err != nil {
++		return err
++	}
++	if err = f.Sync(); err != nil {
++		return err
++	}
++	if err = f.Close(); err != nil {
++		return err
++	}
++	return os.Rename(f.Name(), path)
++}
++
++// LoadFile loads entries written by SaveFile. Call it on a new cache, before
++// using it. Each entry keeps its write time, so it expires no later than it
++// would have in the cache that saved it, and expired entries are skipped.
++//
++// The file is removed once it has been read, so that a later restart cannot
++// bring back entries deleted after this load. If there is no file, the error
++// matches fs.ErrNotExist.
++func (c *BigCache) LoadFile(path string) error {
++	entries, savedLifeWindow, err := readSaveFile(path)
++	if err != nil {
++		return err
++	}
++
++	// If LifeWindow has grown, move write times back to keep the old deadlines.
++	if c.lifeWindow > savedLifeWindow {
++		shift := c.lifeWindow - savedLifeWindow
++		for i := range entries {
++			entries[i].Timestamp -= min(shift, entries[i].Timestamp)
++		}
++	}
++
++	// Eviction stops at the first unexpired entry, so queue the oldest first.
++	slices.SortStableFunc(entries, func(a, b savedEntry) int {
++		return cmp.Compare(a.Timestamp, b.Timestamp)
++	})
++
++	for _, shard := range c.shards {
++		shard.lock.Lock()
++		defer shard.lock.Unlock()
++	}
++	for _, shard := range c.shards {
++		if len(shard.hashmap) != 0 {
++			return errors.New("LoadFile requires an empty cache")
++		}
++		// Drop leftovers of deleted entries, which would block eviction.
++		shard.entries.Reset()
++	}
++
++	if err := os.Remove(path); err != nil {
++		return err
++	}
++
++	now := uint64(c.clock.Epoch())
++	dropped := 0
++	var buffer []byte
++	for _, e := range entries {
++		hashedKey := c.hash.Sum64(e.Key)
++		shard := c.getShard(hashedKey)
++		w := wrapEntry(e.Timestamp, hashedKey, e.Key, e.Value, &buffer)
++		if shard.isExpired(w, now) {
++			continue
++		}
++		if shard.setWrappedEntryWithoutLock(now, w, hashedKey) != nil {
++			dropped++
++		}
++	}
++	if dropped > 0 {
++		return fmt.Errorf("%d entries are bigger than max shard size and were not loaded", dropped)
++	}
++	return nil
++}
++
++func readSaveFile(path string) ([]savedEntry, uint64, error) {
++	f, err := os.Open(path)
++	if err != nil {
++		return nil, 0, err
++	}
++	defer f.Close()
++
++	dec := gob.NewDecoder(bufio.NewReader(f))
++	var header saveHeader
++	if err := dec.Decode(&header); err != nil {
++		return nil, 0, fmt.Errorf("reading %s: %w", path, err)
++	}
++	if header.Version != saveFileVersion {
++		return nil, 0, fmt.Errorf("reading %s: unsupported version %d", path, header.Version)
++	}
++
++	var entries []savedEntry
++	for i := 0; i < header.Count; i++ {
++		var e savedEntry
++		if err := dec.Decode(&e); err != nil {
++			if err == io.EOF {
++				err = io.ErrUnexpectedEOF
++			}
++			return nil, 0, fmt.Errorf("reading %s: %w", path, err)
++		}
++		entries = append(entries, e)
++	}
++	return entries, header.LifeWindow, nil
++}
++
++func (s *cacheShard) appendWrappedEntries(dst [][]byte) [][]byte {
++	s.lock.RLock()
++	defer s.lock.RUnlock()
++
++	for _, index := range s.hashmap {
++		if wrapped, err := s.entries.Get(int(index)); err == nil {
++			dst = append(dst, slices.Clone(wrapped))
++		}
++	}
++	return dst
++}
+diff --git a/persist_test.go b/persist_test.go
+new file mode 100644
+index 0000000..c865279
+--- /dev/null
++++ b/persist_test.go
+@@ -0,0 +1,86 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"io/fs"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func persistCache(t *testing.T, life time.Duration, shards int, clock clock) *BigCache {
++	t.Helper()
++	c, err := newBigCache(context.Background(), Config{Shards: shards, LifeWindow: life, MaxEntrySize: 64}, clock)
++	noError(t, err)
++	return c
++}
++
++func TestSaveLoadFileKeepsExpiry(t *testing.T) {
++	clock := &mockedClock{value: 100}
++	path := filepath.Join(t.TempDir(), "cache")
++	old := persistCache(t, 10*time.Second, 4, clock)
++	noError(t, old.Set("expired", []byte("a")))
++	clock.set(105)
++	noError(t, old.Set("older", []byte("b")))
++	noError(t, old.Set("deleted", []byte("c")))
++	noError(t, old.Delete("deleted"))
++	clock.set(108)
++	noError(t, old.Set("newer", []byte("d")))
++	noError(t, old.SaveFile(path))
++
++	clock.set(111)
++	c := persistCache(t, 10*time.Second, 1, clock)
++	noError(t, c.LoadFile(path))
++	assertEqual(t, 2, c.Len())
++	value, err := c.Get("older")
++	noError(t, err)
++	assertEqual(t, []byte("b"), value)
++
++	c.cleanUp(115)
++	_, err = c.Get("older")
++	assertEqual(t, ErrEntryNotFound, err)
++	_, err = c.Get("newer")
++	noError(t, err)
++}
++
++func TestLoadFileWithLongerLifeWindow(t *testing.T) {
++	clock := &mockedClock{value: 100}
++	path := filepath.Join(t.TempDir(), "cache")
++	old := persistCache(t, 10*time.Second, 1, clock)
++	noError(t, old.Set("key", []byte("v")))
++	noError(t, old.SaveFile(path))
++
++	c := persistCache(t, time.Minute, 1, clock)
++	noError(t, c.LoadFile(path))
++	c.cleanUp(109)
++	assertEqual(t, 1, c.Len())
++	c.cleanUp(110)
++	assertEqual(t, 0, c.Len())
++}
++
++func TestLoadFileErrors(t *testing.T) {
++	clock := &mockedClock{value: 100}
++	path := filepath.Join(t.TempDir(), "cache")
++	c := persistCache(t, time.Minute, 1, clock)
++	assertEqual(t, true, errors.Is(c.LoadFile(path), fs.ErrNotExist))
++
++	noError(t, c.Set("key", []byte("v")))
++	noError(t, c.SaveFile(path))
++	if c.LoadFile(path) == nil {
++		t.Fatal("loaded into a non-empty cache")
++	}
++	info, err := os.Stat(path)
++	noError(t, err)
++	noError(t, os.Truncate(path, info.Size()-1))
++	noError(t, c.Reset())
++	if c.LoadFile(path) == nil {
++		t.Fatal("loaded a truncated file")
++	}
++	assertEqual(t, 0, c.Len())
++
++	noError(t, c.SaveFile(path))
++	noError(t, c.LoadFile(path))
++	assertEqual(t, true, errors.Is(c.LoadFile(path), fs.ErrNotExist))
++}

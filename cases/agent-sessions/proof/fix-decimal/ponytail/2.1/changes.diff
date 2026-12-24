@@ -1,0 +1,42 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..51b0bef 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -203,6 +203,8 @@ func NewFromBigRat(value *big.Rat, precision int32) Decimal {
+ func NewFromString(value string) (Decimal, error) {
+ 	originalInput := value
+ 	var exp int64
++	// spreadsheets and typeset text use U+2212 as the minus sign
++	value = strings.ReplaceAll(value, "\u2212", "-")
+ 
+ 	// Check if number is using scientific notation and find dots
+ 	eIndex := -1
+@@ -322,6 +324,8 @@ func parseInt64SkipIndex(s string, skip int) (int64, bool) {
+ //	r3 := regexp.MustCompile("[USD\\s]")
+ //	d3, err := NewFromFormattedString("5000 USD", r3)
+ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, error) {
++	// before the regexp, so that a pattern like [^0-9.-] can't silently drop the sign
++	value = strings.ReplaceAll(value, "\u2212", "-")
+ 	parsedValue := replRegexp.ReplaceAllString(value, "")
+ 	d, err := NewFromString(parsedValue)
+ 	if err != nil {
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..bce318d 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,15 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestNewFromStringUnicodeMinus(t *testing.T) {
++	for in, want := range map[string]string{"\u221212.50": "-12.5", "1.5e\u22122": "0.015"} {
++		if d, err := NewFromString(in); err != nil || d.String() != want {
++			t.Errorf("NewFromString(%q) = %v, %v; want %s", in, d, err, want)
++		}
++	}
++	d, err := NewFromFormattedString("$\u221212.50", regexp.MustCompile(`[^0-9.-]`))
++	if err != nil || d.String() != "-12.5" {
++		t.Errorf("NewFromFormattedString = %v, %v; want -12.5", d, err)
++	}
++}

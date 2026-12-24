@@ -1,0 +1,50 @@
+diff --git a/parser.go b/parser.go
+index 5a912a6..09348d6 100644
+--- a/parser.go
++++ b/parser.go
+@@ -192,7 +192,11 @@ func (p *Parser) ParseUnverified(tokenString string, claims Claims) (token *Toke
+ 		return token, parts, newError("signing method (alg) is unspecified", ErrTokenUnverifiable)
+ 	}
+ 
+-	// Parse token signature
++	// Parse token signature. The base64 decoder silently skips CR and LF, so
++	// reject them here to prevent altered tokens from passing verification.
++	if strings.ContainsAny(parts[2], "\r\n") {
++		return token, parts, newError("signature contains a newline character", ErrTokenMalformed)
++	}
+ 	token.Signature, err = p.DecodeSegment(parts[2])
+ 	if err != nil {
+ 		return token, parts, newError("could not base64 decode signature", ErrTokenMalformed, err)
+diff --git a/parser_test.go b/parser_test.go
+index 7435606..c7859a7 100644
+--- a/parser_test.go
++++ b/parser_test.go
+@@ -889,3 +889,28 @@ func benchmarkSigning(b *testing.B, method jwt.SigningMethod, key any) {
+ 		}
+ 	})
+ }
++
++func TestParser_NewlineInSignature(t *testing.T) {
++	key := []byte("secret")
++	valid, err := jwt.New(jwt.SigningMethodHS256).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keyFunc := func(*jwt.Token) (any, error) { return key, nil }
++	n := len(valid)
++
++	for name, tokenString := range map[string]string{
++		"trailing LF":   valid + "\n",
++		"trailing CR":   valid + "\r",
++		"trailing CRLF": valid + "\r\n",
++		"embedded LF":   valid[:n-5] + "\n" + valid[n-5:],
++		"embedded CR":   valid[:n-5] + "\r" + valid[n-5:],
++	} {
++		for _, opts := range [][]jwt.ParserOption{nil, {jwt.WithStrictDecoding()}, {jwt.WithPaddingAllowed()}} {
++			_, err := jwt.NewParser(opts...).Parse(tokenString, keyFunc)
++			if !errors.Is(err, jwt.ErrTokenMalformed) {
++				t.Errorf("%s (%d options): got %v, want ErrTokenMalformed", name, len(opts), err)
++			}
++		}
++	}
++}

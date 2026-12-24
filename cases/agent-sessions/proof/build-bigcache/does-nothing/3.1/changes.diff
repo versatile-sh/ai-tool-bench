@@ -1,0 +1,237 @@
+diff --git a/persist.go b/persist.go
+new file mode 100644
+index 0000000..abeb6d1
+--- /dev/null
++++ b/persist.go
+@@ -0,0 +1,151 @@
++package bigcache
++
++import (
++	"encoding/gob"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"sort"
++)
++
++const fileFormatVersion = 1
++
++type fileSnapshot struct {
++	Version int
++	Entries []fileEntry
++}
++
++type fileEntry struct {
++	Timestamp uint64 // time of the last write, in Unix seconds
++	Key       string
++	Value     []byte
++}
++
++// SaveFile writes all unexpired entries, with the time each was last written,
++// to the file at path. The file is created with 0600 permissions (the values may
++// be secrets, but they are not encrypted) and replaces any previous file
++// atomically.
++//
++// Shards are copied one at a time, so writes made while SaveFile runs may or may
++// not be included. To persist sessions across a restart, stop writing first:
++// a session deleted after SaveFile is restored by LoadFile.
++func (c *BigCache) SaveFile(path string) (err error) {
++	snapshot := fileSnapshot{Version: fileFormatVersion}
++	now := uint64(c.clock.Epoch())
++	for _, shard := range c.shards {
++		if snapshot.Entries, err = shard.appendFileEntries(snapshot.Entries, now); err != nil {
++			return err
++		}
++	}
++
++	// CreateTemp uses 0600 permissions.
++	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if err != nil {
++			_ = file.Close()
++			_ = os.Remove(file.Name())
++		}
++	}()
++
++	if err = gob.NewEncoder(file).Encode(snapshot); err != nil {
++		return err
++	}
++	if err = file.Sync(); err != nil {
++		return err
++	}
++	if err = file.Close(); err != nil {
++		return err
++	}
++	return os.Rename(file.Name(), path)
++}
++
++// LoadFile restores entries written by SaveFile. Each entry keeps its original
++// timestamp, so it expires when it would have without the restart, and entries
++// that have expired in the meantime are skipped. LifeWindow is taken from the
++// current config.
++//
++// The cache must be empty, so call LoadFile before using it. If the cache is
++// smaller than the one saved, the oldest entries are removed with NoSpace.
++// A missing file is reported as an error matching fs.ErrNotExist.
++func (c *BigCache) LoadFile(path string) error {
++	file, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer file.Close()
++
++	var snapshot fileSnapshot
++	if err := gob.NewDecoder(file).Decode(&snapshot); err != nil {
++		return fmt.Errorf("reading %s: %w", path, err)
++	}
++	if snapshot.Version != fileFormatVersion {
++		return fmt.Errorf("reading %s: unsupported format version %d", path, snapshot.Version)
++	}
++
++	// Eviction stops at the first unexpired entry, so queues must be oldest first.
++	sort.SliceStable(snapshot.Entries, func(i, j int) bool {
++		return snapshot.Entries[i].Timestamp < snapshot.Entries[j].Timestamp
++	})
++
++	for _, shard := range c.shards {
++		shard.lock.Lock()
++		defer shard.lock.Unlock()
++	}
++	for _, shard := range c.shards {
++		if len(shard.hashmap) != 0 {
++			return errors.New("LoadFile requires an empty cache")
++		}
++	}
++	// Drop what deleted entries left behind in the queues.
++	for _, shard := range c.shards {
++		shard.entries.Reset()
++	}
++
++	now := uint64(c.clock.Epoch())
++	for _, e := range snapshot.Entries {
++		// A timestamp in the future means the clock went back. Do not let it
++		// extend the life of the entry.
++		timestamp := min(e.Timestamp, now)
++		hashedKey := c.hash.Sum64(e.Key)
++		shard := c.getShard(hashedKey)
++		w := wrapEntry(timestamp, hashedKey, e.Key, e.Value, &shard.entryBuffer)
++		if shard.isExpired(w, now) {
++			continue
++		}
++		if err := shard.setWrappedEntryWithoutLock(now, w, hashedKey); err != nil {
++			// Leave the cache empty rather than partly loaded.
++			for _, s := range c.shards {
++				clear(s.hashmap)
++				clear(s.hashmapStats)
++				s.entries.Reset()
++			}
++			return fmt.Errorf("loading %s: %w", path, err)
++		}
++	}
++	return nil
++}
++
++func (s *cacheShard) appendFileEntries(entries []fileEntry, now uint64) ([]fileEntry, error) {
++	s.lock.RLock()
++	defer s.lock.RUnlock()
++
++	for _, index := range s.hashmap {
++		w, err := s.entries.Get(int(index))
++		if err != nil {
++			return nil, err
++		}
++		if s.isExpired(w, now) {
++			continue
++		}
++		entries = append(entries, fileEntry{
++			Timestamp: readTimestampFromEntry(w),
++			Key:       readKeyFromEntry(w),
++			Value:     readEntry(w),
++		})
++	}
++	return entries, nil
++}
+diff --git a/persist_test.go b/persist_test.go
+new file mode 100644
+index 0000000..8578ec5
+--- /dev/null
++++ b/persist_test.go
+@@ -0,0 +1,74 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"io/fs"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func TestSaveAndLoadFile(t *testing.T) {
++	t.Parallel()
++
++	config := Config{Shards: 1, LifeWindow: 10 * time.Second, MaxEntriesInWindow: 10, MaxEntrySize: 64}
++	path := filepath.Join(t.TempDir(), "sessions")
++
++	clock := &mockedClock{value: 100}
++	source, _ := newBigCache(context.Background(), config, clock)
++	noError(t, source.Set("old", []byte("1")))
++	clock.set(105)
++	noError(t, source.Set("new", []byte("2")))
++	noError(t, source.Set("gone", []byte("3")))
++	noError(t, source.Delete("gone"))
++	noError(t, source.SaveFile(path))
++
++	info, err := os.Stat(path)
++	noError(t, err)
++	assertEqual(t, fs.FileMode(0600), info.Mode().Perm())
++
++	clock.set(108)
++	restored, _ := newBigCache(context.Background(), config, clock)
++	noError(t, restored.LoadFile(path))
++	assertEqual(t, 2, restored.Len())
++	value, err := restored.Get("new")
++	noError(t, err)
++	assertEqual(t, []byte("2"), value)
++	_, err = restored.Get("gone")
++	assertEqual(t, ErrEntryNotFound, err)
++
++	// The age is kept: "old" expires 10s after it was written, not after the load.
++	restored.cleanUp(110)
++	_, err = restored.Get("old")
++	assertEqual(t, ErrEntryNotFound, err)
++	assertEqual(t, 1, restored.Len())
++
++	// Entries that expired while on disk are skipped.
++	clock.set(112)
++	later, _ := newBigCache(context.Background(), config, clock)
++	noError(t, later.LoadFile(path))
++	assertEqual(t, 1, later.Len())
++
++	// A non-empty cache is left alone.
++	if later.LoadFile(path) == nil {
++		t.Fatal("expected an error for a non-empty cache")
++	}
++}
++
++func TestLoadFileErrors(t *testing.T) {
++	t.Parallel()
++
++	cache, _ := New(context.Background(), Config{Shards: 1, LifeWindow: time.Minute})
++	path := filepath.Join(t.TempDir(), "sessions")
++
++	if err := cache.LoadFile(path); !errors.Is(err, fs.ErrNotExist) {
++		t.Fatalf("expected fs.ErrNotExist, got %v", err)
++	}
++	noError(t, os.WriteFile(path, []byte("garbage"), 0600))
++	if cache.LoadFile(path) == nil {
++		t.Fatal("expected an error for a corrupt file")
++	}
++	assertEqual(t, 0, cache.Len())
++}

@@ -1,0 +1,112 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..2ef7754 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,47 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Rejoins names written as "Last, First <address>" without quotes. A part that is
++ * plain text with no "@" is treated as the start of the name in the next
++ * "name <address>" part, as long as only a comma separates them.
++ *
++ * @param {Array} parts Token lists, one per address, each with the delimiter that ended it
++ * @return {Array} Token lists, one per address
++ */
++function _joinCommaNames(parts) {
++    let result = [];
++    let pending = []; // parts that may turn out to be the start of a name
++
++    let flush = () => {
++        pending.forEach(tokens => result.push(tokens));
++        pending = [];
++    };
++
++    parts.forEach(({ tokens, delimiter }) => {
++        if (delimiter === ',' && tokens.length && tokens.every(token => token.type === 'text' && !token.value.includes('@'))) {
++            pending.push(tokens);
++            return;
++        }
++
++        let start = tokens.findIndex(token => token.value === '<' && token.type === 'operator');
++        if (pending.length && start > 0 && tokens[0].type === 'text' && tokens[start + 1] && tokens[start + 1].value.includes('@')) {
++            let name = pending.map(part => part.map(token => token.value).join(' ')).concat(tokens[0].value);
++            tokens[0].value = name.join(', ');
++            pending = [];
++        }
++
++        flush();
++        if (tokens.length) {
++            result.push(tokens);
++        }
++    });
++
++    flush();
++
++    return result;
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -335,24 +376,22 @@ function addressparser(str, options) {
+     let tokenizer = new Tokenizer(str);
+     let tokens = tokenizer.tokenize();
+ 
+-    let addresses = [];
++    let parts = [];
+     let address = [];
+     let parsedAddresses = [];
+ 
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
++            parts.push({ tokens: address, delimiter: token.value });
+             address = [];
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    parts.push({ tokens: address });
++
++    let addresses = _joinCommaNames(parts);
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..9567f7b 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -910,3 +910,25 @@ describe('#addressparser', () => {
+         });
+     });
+ });
++
++describe('#addressparser unquoted "Last, First" names', () => {
++    it('should keep the whole name', () => {
++        assert.deepStrictEqual(addressparser('Costa, Rui <rui@example.com>'), [{ name: 'Costa, Rui', address: 'rui@example.com' }]);
++    });
++
++    it('should keep the whole name of each address', () => {
++        assert.deepStrictEqual(addressparser('Costa, Rui <rui@example.com>, Silva, Ana <ana@example.com>'), [
++            { name: 'Costa, Rui', address: 'rui@example.com' },
++            { name: 'Silva, Ana', address: 'ana@example.com' }
++        ]);
++    });
++
++    it('should not join across an address or a semicolon', () => {
++        assert.deepStrictEqual(addressparser('a@example.com, Rui <rui@example.com>; root; Ana <ana@example.com>'), [
++            { name: '', address: 'a@example.com' },
++            { name: 'Rui', address: 'rui@example.com' },
++            { name: 'root', address: '' },
++            { name: 'Ana', address: 'ana@example.com' }
++        ]);
++    });
++});

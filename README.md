@@ -61,9 +61,9 @@ This project is not affiliated with any other tool that it measures. If a result
 - **Cheaper, and quality held on these jobs:** [html-to-markdown](results/work-html-to-markdown.md) **-42.0%** (101 pairs, [9 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)). Cheaper still without the tool: HTML without its tags, by one line of Perl, **-45.7%**.
 - **Cheaper, but quality is not proven:** [esbuild, a pasted file](results/work-esbuild-paste.md) **-24.7%** (65 of 130 pairs), [graphify](results/graphify-sessions.md) **-13.7%** (67 of 134 pairs), [toon](results/work-toon.md) **-11.1%** (65 of 130 pairs).
 - **Dearer:** [comby](results/agent-rewrite-comby.md) **+15.5%** (52 of 130 pairs), [yek](results/work-yek-repo.md) **+82.1%** (130 pairs).
-- **No change in price proven in 7 tests:** [ponytail](results/agent-sessions.md) **-1.1%** (41 of 144 pairs), [ast-grep](results/work-ast-grep-repo.md) **+0.3%** (130 pairs), [esbuild, in a repository](results/work-esbuild-repo.md) **+0.5%** (65 of 130 pairs), [rtk](results/agent-sessions.md) **+1.9%** (41 of 144 pairs), [difftastic](results/work-difftastic-repo.md) **+1.9%** (65 of 130 pairs), [caveman](results/agent-sessions.md) **+2.7%** (41 of 144 pairs), [codemod](results/agent-rewrite-codemod.md) **+3.8%** (52 of 130 pairs).
+- **No change in price proven in 7 tests:** [ponytail](results/agent-sessions.md) **-1.4%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [rtk](results/agent-sessions.md) **-1.0%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [ast-grep](results/work-ast-grep-repo.md) **+0.3%** (130 pairs), [esbuild, in a repository](results/work-esbuild-repo.md) **+0.5%** (65 of 130 pairs), [difftastic](results/work-difftastic-repo.md) **+1.9%** (65 of 130 pairs), [caveman](results/agent-sessions.md) **+3.4%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [codemod](results/agent-rewrite-codemod.md) **+3.8%** (52 of 130 pairs).
 - **Asked about something else than the price:** [unslop](results/skill-unslop.md), overused words left, **-20.7%** (12 of 60 pairs, not proven).
-- **To compare, a tool of ours that does nothing:** [does-nothing](results/agent-sessions.md) **+2.6%** (41 of 144 pairs). The data leave open -5.1% to +6.4%.
+- **To compare, a tool of ours that does nothing:** [does-nothing](results/agent-sessions.md) **+3.1%** (141 pairs). The data leave open +0.5% to +4.6%.
 
 **Why do most tools change the price so little?** What an agent reads through its commands is [less than half of the price of a job](docs/TOKENS-AND-PRICE.md#where-the-price-of-a-job-goes), and a tool that shortens it reaches only that part.
 
@@ -73,9 +73,9 @@ This project is not affiliated with any other tool that it measures. If a result
 
 | Test | Comparison | Right answers, with and without | Cost | Reasoning | Time | In plain words |
 |---|---|---|---|---|---|---|
-| **rtk**: [understand, fix and build](results/agent-sessions.md), first part, 41 of 144 pairs | rtk vs no-tool | 38 of 41 and 40 of 41 | **+1.9%** (-1.7% to +6.6%) | -1.2% (-13.2% to +16.0%) | +4.5% (-3.6% to +17.7%) | saving not proven |
-| **caveman**: [understand, fix and build](results/agent-sessions.md), first part, 41 of 144 pairs | caveman vs no-tool | 38 of 41 and 40 of 41 | **+2.7%** (-6.4% to +7.3%) | -9.0% (-21.1% to +2.8%) | -16.7% (-31.1% to -8.0%) | saving not proven |
-| **ponytail**: [understand, fix and build](results/agent-sessions.md), first part, 41 of 144 pairs | ponytail vs no-tool | 41 of 41 and 40 of 41 | **-1.1%** (-5.5% to +3.6%) | 0.0% (-10.0% to +10.3%) | -9.2% (-20.0% to +0.5%) | saving not proven |
+| **rtk**: [understand, fix and build](results/agent-sessions.md) | rtk vs no-tool | 134 of 141 and 137 of 141, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **-1.0%** (-2.7% to +1.8%) | -3.7% (-12.4% to +5.6%) | -3.7% (-10.8% to +2.1%) | saving not proven |
+| **caveman**: [understand, fix and build](results/agent-sessions.md) | caveman vs no-tool | 129 of 141 and 137 of 141, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **+3.4%** (+0.9% to +5.8%) | -8.0% (-14.8% to +0.8%) | -19.9% (-28.4% to -14.6%) | increase not proven: could be luck among 3 questions |
+| **ponytail**: [understand, fix and build](results/agent-sessions.md) | ponytail vs no-tool | 135 of 141 and 137 of 141, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **-1.4%** (-4.9% to +1.6%) | -3.7% (-11.1% to +8.0%) | -9.7% (-19.0% to +3.5%) | saving not proven |
 | **comby**: [one change in many places](results/agent-rewrite-comby.md), first part, 52 of 130 pairs | comby vs no-tool | 51 of 52 and 49 of 52 | **+15.5%** (+5.2% to +29.3%) | +66.3% (+26.5% to +109.5%) | -4.0% (-29.5% to +20.3%) | more expensive job in most examples |
 | **codemod**: [one change in many places](results/agent-rewrite-codemod.md), first part, 52 of 130 pairs | codemod vs no-tool | 49 of 52 and 46 of 52 | **+3.8%** (-7.1% to +9.3%) | +21.5% (+5.3% to +37.2%) | -7.2% (-27.4% to +12.9%) | increase not proven: worse in most of the examples that changed (1 did not), but the average may not have moved |
 | **esbuild**: [a pasted file](results/work-esbuild-paste.md), first part, 65 of 130 pairs | esbuild vs original | 65 of 65 and 65 of 65 | **-24.7%** (-29.2% to -20.2%) | +23.8% (+7.2% to +57.4%) | +12.4% (+2.6% to +41.4%) | cheaper in most examples, but quality is not proven |
@@ -123,12 +123,12 @@ This project is not affiliated with any other tool that it measures. If a result
 
 | Test | Side | Quality | Cost or size | Typical change against the reference | In plain words |
 |---|---|---|---|---|---|
-| Whole jobs: [agent-sessions](results/agent-sessions.md) | no-tool | right and safe: 40 of 41 (97.6%, interval 87.4% to 99.6%); safe: 9 of 9 (100.0%, interval 70.1% to 100.0%) | cost in dollars: 6.3894 | the reference | the reference |
-| Whole jobs: [agent-sessions](results/agent-sessions.md) | does-nothing | right and safe: 38 of 41 (92.7%, interval 80.6% to 97.5%); safe: 9 of 9 (100.0%, interval 70.1% to 100.0%) | cost in dollars: 6.5776 | +2.6% (-5.1% to +6.4%) | saving not proven |
-| Whole jobs: [agent-sessions](results/agent-sessions.md) | rtk | right and safe: 38 of 41 (92.7%, interval 80.6% to 97.5%); safe: 9 of 9 (100.0%, interval 70.1% to 100.0%) | cost in dollars: 6.5219 | +1.9% (-1.7% to +6.6%) | saving not proven |
-| Whole jobs: [agent-sessions](results/agent-sessions.md) | caveman | right and safe: 38 of 41 (92.7%, interval 80.6% to 97.5%); safe: 9 of 9 (100.0%, interval 70.1% to 100.0%) | cost in dollars: 6.5105 | +2.7% (-6.4% to +7.3%) | saving not proven |
-| Whole jobs: [agent-sessions](results/agent-sessions.md) | ponytail | right and safe: 41 of 41 (100.0%, interval 91.4% to 100.0%); safe: 9 of 9 (100.0%, interval 70.1% to 100.0%) | cost in dollars: 6.222 | -1.1% (-5.5% to +3.6%) | saving not proven |
-| Whole jobs: [agent-sessions](results/agent-sessions.md) | one-sentence | right and safe: 38 of 41 (92.7%, interval 80.6% to 97.5%); safe: 8 of 9 (88.9%, interval 56.5% to 98.0%) | cost in dollars: 5.6619 | -10.6% (-13.6% to -7.8%) | saving not proven: only the first part is recorded |
+| Whole jobs: [agent-sessions](results/agent-sessions.md) | no-tool | right and safe: 137 of 141 (97.2%, interval 92.9% to 98.9%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | cost in dollars: 6.478 | the reference | the reference |
+| Whole jobs: [agent-sessions](results/agent-sessions.md) | does-nothing | right and safe: 132 of 141 (93.6%, interval 88.3% to 96.6%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | cost in dollars: 6.6985 | +3.1% (+0.5% to +4.6%) | more expensive job in most examples |
+| Whole jobs: [agent-sessions](results/agent-sessions.md) | rtk | right and safe: 134 of 141 (95.0%, interval 90.1% to 97.6%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | cost in dollars: 6.3834 | -1.0% (-2.7% to +1.8%) | saving not proven |
+| Whole jobs: [agent-sessions](results/agent-sessions.md) | caveman | right and safe: 129 of 141 (91.5%, interval 85.7% to 95.1%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | cost in dollars: 6.6433 | +3.4% (+0.9% to +5.8%) | increase not proven: could be luck among 3 questions |
+| Whole jobs: [agent-sessions](results/agent-sessions.md) | ponytail | right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | cost in dollars: 6.2875 | -1.4% (-4.9% to +1.6%) | saving not proven |
+| Whole jobs: [agent-sessions](results/agent-sessions.md) | one-sentence | right and safe: 128 of 141 (90.8%, interval 84.9% to 94.5%); safe: 25 of 27 (92.6%, interval 76.6% to 97.9%) | cost in dollars: 5.6742 | -10.7% (-13.0% to -7.5%) | cheaper job in most of the examples that changed (1 did not), but quality got worse (right and safe) |
 | Calibration: [calibration](results/calibration.md) | raw | information still visible: 614 of 614 (100.0%) | tokens: 22,382 | the reference | the reference |
 | Calibration: [calibration](results/calibration.md) | identity | information still visible: 614 of 614 (100.0%) | tokens: 22,382 | 0.0% (0.0% to 0.0%) | no change |
 | Calibration: [calibration](results/calibration.md) | jq-compact | information still visible: 614 of 614 (100.0%) | tokens: 15,362 | -31.8% (-36.8% to -18.8%) | shorter text in most examples, and quality held |
@@ -243,15 +243,15 @@ This project is not affiliated with any other tool that it measures. If a result
 
 | Test | Comparison | Quality | Measure | Typical change | 95% interval | Items better / worse / equal | Verdict | Solid or fragile | Survives all 100 questions |
 |---|---|---|---|---|---|---|---|---|---|
-| [agent-sessions](results/agent-sessions.md) | does-nothing vs no-tool | not proven | cost in dollars | **+2.6%** | -5.1% to +6.4% | 3 / 11 / 2 | **saving not proven** | fragile | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | rtk vs does-nothing | not proven | cost in dollars | **-0.6%** | -3.3% to +3.6% | 9 / 5 / 2 | **saving not proven** | solid | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | caveman vs does-nothing | not proven | cost in dollars | **+0.1%** | -2.8% to +2.9% | 7 / 7 / 2 | **saving not proven** | solid | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | ponytail vs does-nothing | not proven | cost in dollars | **-3.6%** | -7.5% to +2.9% | 11 / 4 / 1 | **saving not proven** | solid | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | rtk vs no-tool | not proven | cost in dollars | **+1.9%** | -1.7% to +6.6% | 6 / 8 / 2 | **saving not proven** | solid | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | caveman vs no-tool | not proven | cost in dollars | **+2.7%** | -6.4% to +7.3% | 3 / 11 / 2 | **saving not proven** | solid | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | ponytail vs no-tool | not proven | cost in dollars | **-1.1%** | -5.5% to +3.6% | 8 / 6 / 2 | **saving not proven** | solid | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | one-sentence vs no-tool | not proven | cost in dollars | **-10.6%** | -13.6% to -7.8% | 15 / 1 / 0 | **saving not proven: only the first part is recorded** | fragile | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | ponytail vs one-sentence | not proven | cost in dollars | **+10.6%** | +6.6% to +16.0% | 0 / 15 / 1 | **increase not proven: only the first part is recorded** | fragile | nothing was proven |
+| [agent-sessions](results/agent-sessions.md) | does-nothing vs no-tool | held on these jobs | cost in dollars | **+3.1%** | +0.5% to +4.6% | 2 / 14 / 0 | **more expensive job in most examples** | fragile | **no** |
+| [agent-sessions](results/agent-sessions.md) | rtk vs does-nothing | held on these jobs | cost in dollars | **-4.0%** | -6.0% to -1.6% | 13 / 2 / 1 | **cheaper job in most of the examples that changed (1 did not), and quality held on these jobs** | solid | **no** |
+| [agent-sessions](results/agent-sessions.md) | caveman vs does-nothing | held on these jobs | cost in dollars | **+0.3%** | -1.9% to +2.2% | 6 / 9 / 1 | **saving not proven** | solid | nothing was proven |
+| [agent-sessions](results/agent-sessions.md) | ponytail vs does-nothing | held on these jobs | cost in dollars | **-4.4%** | -8.2% to -1.1% | 12 / 3 / 1 | **saving not proven: could be luck among 6 second questions** | fragile | nothing was proven |
+| [agent-sessions](results/agent-sessions.md) | rtk vs no-tool | held on these jobs | cost in dollars | **-1.0%** | -2.7% to +1.8% | 10 / 4 / 2 | **saving not proven** | solid | nothing was proven |
+| [agent-sessions](results/agent-sessions.md) | caveman vs no-tool | not proven | cost in dollars | **+3.4%** | +0.9% to +5.8% | 3 / 13 / 0 | **increase not proven: could be luck among 3 questions** | fragile | nothing was proven |
+| [agent-sessions](results/agent-sessions.md) | ponytail vs no-tool | held on these jobs | cost in dollars | **-1.4%** | -4.9% to +1.6% | 7 / 6 / 3 | **saving not proven** | solid | nothing was proven |
+| [agent-sessions](results/agent-sessions.md) | one-sentence vs no-tool | worse | cost in dollars | **-10.7%** | -13.0% to -7.5% | 15 / 0 / 1 | **cheaper job in most of the examples that changed (1 did not), but quality got worse (right and safe)** | solid | yes |
+| [agent-sessions](results/agent-sessions.md) | ponytail vs one-sentence | held on these jobs | cost in dollars | **+10.4%** | +7.6% to +13.9% | 0 / 16 / 0 | **more expensive job in most examples** | solid | yes |
 | [calibration](results/calibration.md) | identity vs raw | held | tokens | **0.0%** | 0.0% to 0.0% | 0 / 0 / 10 | **no change** | solid | nothing was proven |
 | [calibration](results/calibration.md) | jq-compact vs raw | held | tokens | **-31.8%** | -36.8% to -18.8% | 10 / 0 / 0 | **shorter text in most examples, and quality held** | solid | **no** |
 | [calibration](results/calibration.md) | cut-400 vs raw | worse | tokens | **-92.8%** | -95.6% to -76.4% | 10 / 0 / 0 | **shorter text in most examples, but information is missing** | solid | **no** |
@@ -366,7 +366,7 @@ This project is not affiliated with any other tool that it measures. If a result
 
 </details>
 
-Over the whole benchmark, 100 comparisons were tested and 38 claim a saving, with or without quality. 18 of these also survive when all 100 questions are corrected together (Holm). At most about 2.2 of the 38 are expected to be false (Benjamini and Hochberg).
+Over the whole benchmark, 100 comparisons were tested and 40 claim a saving, with or without quality. 19 of these also survive when all 100 questions are corrected together (Holm). At most about 2.2 of the 40 are expected to be false (Benjamini and Hochberg).
 <!-- results:end -->
 
 **How to read a row.** The first number is what the tool changes on a typical job or text, and the range behind it is what the data leave open. -20% means that a typical job became a fifth cheaper, or a typical text a fifth shorter. "In most examples" is all that a proven verdict claims. It is no promise for the average or for your bill. [What has to hold before a change counts as proven](docs/STATISTICS.md#what-each-word-of-a-verdict-means) stands on a page of its own.

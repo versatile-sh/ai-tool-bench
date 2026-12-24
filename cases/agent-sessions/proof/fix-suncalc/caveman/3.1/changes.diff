@@ -1,0 +1,41 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..3c8a86d 100644
+--- a/index.js
++++ b/index.js
+@@ -147,7 +147,8 @@ function solarTransit(dt, lw) {
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // negated so that NaN inputs return here too: the loop below never exits on them
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN; // sun stays above / below this altitude all half day
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+@@ -216,8 +217,8 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+     // solar days run up to ~30 s longer than 24 h, so a civil day can miss a nadir by seconds; keep
+     // this solar day's one then
+     const result = {
+-        solarNoon: fromJulian(dt + J2000),
+-        nadir: fromJulian((next && dt2 - 0.5 < end ? dt2 : dt) - 0.5 + J2000)
++        solarNoon: isNaN(dt) ? null : fromJulian(dt + J2000),
++        nadir: isNaN(dt) ? null : fromJulian((next && dt2 - 0.5 < end ? dt2 : dt) - 0.5 + J2000)
+     };
+ 
+     for (const [angle, riseName, setName] of times) {
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..10ae020 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -300,3 +300,11 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++// empty coordinate fields reach getTimes as NaN: it must return, with null for every time
++test('getTimes returns null for every time when coordinates are NaN', () => {
++    const r = SunCalc.getTimes(new Date('2026-06-21T12:00:00Z'), NaN, NaN);
++    for (const name of ['solarNoon', 'nadir', ...SunCalc.times.flatMap(([, rise, set]) => [rise, set])]) {
++        assert.equal(r[name], null, name);
++    }
++});

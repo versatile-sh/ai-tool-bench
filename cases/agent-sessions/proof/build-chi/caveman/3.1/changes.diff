@@ -1,0 +1,201 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..aa9096f
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,122 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"mime"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTmpl = template.Must(template.New("index").Parse(`<!doctype html>
++<meta charset="utf-8">
++<ul>
++{{range .}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++type directoryIndexEntry struct{ Name, Href string }
++
++// DirectoryIndex is a handler that lists the folder root as HTML links,
++// including subfolders, and serves the listed files. Mount it on a wildcard
++// route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Files are sent as attachments, so that uploaded HTML or SVG does not run in
++// the site's origin. Dotfiles, symlinks in listings and other non-regular files
++// are not listed. Paths cannot escape root.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi routes on RawPath when it is set, leaving the parameter escaped.
++		if r.URL.RawPath != "" {
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++		isDirURL := name == "" || strings.HasSuffix(name, "/")
++		name = strings.TrimSuffix(name, "/")
++		if name == "" {
++			name = "."
++		} else if !fs.ValidPath(name) || strings.HasPrefix(name, ".") || strings.Contains(name, "/.") {
++			http.NotFound(w, r)
++			return
++		}
++
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer dir.Close()
++
++		// Stat before Open: opening a named pipe would block.
++		info, err := dir.Stat(name)
++		if err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
++			http.NotFound(w, r)
++			return
++		}
++		// Relative links only resolve correctly if folder URLs end in a slash.
++		if info.IsDir() && !strings.HasSuffix(r.URL.Path, "/") {
++			w.Header().Set("Location", (&url.URL{Path: path.Base(r.URL.Path) + "/"}).String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++		if !info.IsDir() && isDirURL {
++			http.NotFound(w, r)
++			return
++		}
++
++		f, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++		if !info.IsDir() {
++			disposition := mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()})
++			if disposition == "" {
++				disposition = "attachment"
++			}
++			w.Header().Set("Content-Disposition", disposition)
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		files, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		// File.ReadDir returns entries in directory order.
++		slices.SortFunc(files, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
++
++		var entries []directoryIndexEntry
++		if name != "." {
++			entries = append(entries, directoryIndexEntry{"../", "../"})
++		}
++		for _, file := range files {
++			n := file.Name()
++			if strings.HasPrefix(n, ".") || !(file.IsDir() || file.Type().IsRegular()) {
++				continue
++			}
++			if file.IsDir() {
++				n += "/"
++			}
++			entries = append(entries, directoryIndexEntry{n, (&url.URL{Path: n}).String()})
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTmpl.Execute(w, entries)
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..2cf5b4a
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,67 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	base := t.TempDir()
++	root := filepath.Join(base, "uploads")
++	if err := os.MkdirAll(filepath.Join(root, "sub dir"), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	for name, body := range map[string]string{
++		"../secret":         "secret",
++		".env":              "secret",
++		"index.html":        "<script></script>",
++		"sub dir/a #1?.txt": "nested",
++		"sub dir/100%.txt":  "percent",
++	} {
++		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := os.Symlink("../secret", filepath.Join(root, "link")); err != nil {
++		t.Fatal(err)
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++
++	get := func(target string) *httptest.ResponseRecorder {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
++		return w
++	}
++	check := func(target string, status int, contains string) {
++		t.Helper()
++		w := get(target)
++		if w.Code != status || !strings.Contains(w.Body.String(), contains) {
++			t.Errorf("%s: got %d %q", target, w.Code, w.Body.String())
++		}
++	}
++
++	check("/files/", 200, `<a href="sub%20dir/">sub dir/</a>`)
++	check("/files/sub%20dir/", 200, `href="a%20%231%3F.txt"`)
++	check("/files/sub%20dir/a%20%231%3F.txt", 200, "nested")
++	check("/files/sub%20dir/100%25.txt", 200, "percent")
++	check("/files/sub%20dir", 301, "")
++	for _, target := range []string{"/files/.env", "/files/link", "/files/../secret", "/files/%2e%2e%2fsecret", "/files/nope"} {
++		check(target, 404, "")
++	}
++
++	index := get("/files/").Body.String()
++	if strings.Contains(index, ".env") || strings.Contains(index, `"link"`) {
++		t.Errorf("hidden entries listed: %s", index)
++	}
++	if got := get("/files/index.html").Header().Get("Content-Disposition"); !strings.HasPrefix(got, "attachment") {
++		t.Errorf("Content-Disposition = %q", got)
++	}
++}

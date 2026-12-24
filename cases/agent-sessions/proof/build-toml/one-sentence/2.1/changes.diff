@@ -1,0 +1,306 @@
+diff --git a/decode.go b/decode.go
+index 3fa516c..5637ec8 100644
+--- a/decode.go
++++ b/decode.go
+@@ -134,29 +134,10 @@ var (
+ 
+ // Decode TOML data in to the pointer `v`.
+ func (dec *Decoder) Decode(v any) (MetaData, error) {
+-	rv := reflect.ValueOf(v)
+-	if rv.Kind() != reflect.Ptr {
+-		s := "%q"
+-		if reflect.TypeOf(v) == nil {
+-			s = "%v"
+-		}
+-
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to non-pointer "+s, reflect.TypeOf(v))
+-	}
+-	if rv.IsNil() {
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to nil value of %q", reflect.TypeOf(v))
+-	}
+-
+-	// Check if this is a supported type: struct, map, any, or something that
+-	// implements UnmarshalTOML or UnmarshalText.
+-	rv = indirect(rv)
+-	rt := rv.Type()
+-	if rv.Kind() != reflect.Struct && rv.Kind() != reflect.Map &&
+-		!(rv.Kind() == reflect.Interface && rv.NumMethod() == 0) &&
+-		!rt.Implements(unmarshalToml) && !rt.Implements(unmarshalText) {
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to type %s", rt)
++	rv, err := target(v)
++	if err != nil {
++		return MetaData{}, err
+ 	}
+-
+ 	// TODO: parser should read from io.Reader? Or at the very least, make it
+ 	// read from []byte rather than string
+ 	data, err := io.ReadAll(dec.r)
+@@ -180,6 +161,42 @@ func (dec *Decoder) Decode(v any) (MetaData, error) {
+ 	return md, md.unify(p.mapping, rv)
+ }
+ 
++// target checks that v can be decoded in to.
++func target(v any) (reflect.Value, error) {
++	rv := reflect.ValueOf(v)
++	if rv.Kind() != reflect.Ptr {
++		s := "%q"
++		if reflect.TypeOf(v) == nil {
++			s = "%v"
++		}
++
++		return reflect.Value{}, fmt.Errorf("toml: cannot decode to non-pointer "+s, reflect.TypeOf(v))
++	}
++	if rv.IsNil() {
++		return reflect.Value{}, fmt.Errorf("toml: cannot decode to nil value of %q", reflect.TypeOf(v))
++	}
++
++	// Check if this is a supported type: struct, map, any, or something that
++	// implements UnmarshalTOML or UnmarshalText.
++	rv = indirect(rv)
++	rt := rv.Type()
++	if rv.Kind() != reflect.Struct && rv.Kind() != reflect.Map &&
++		!(rv.Kind() == reflect.Interface && rv.NumMethod() == 0) &&
++		!rt.Implements(unmarshalToml) && !rt.Implements(unmarshalText) {
++		return reflect.Value{}, fmt.Errorf("toml: cannot decode to type %s", rt)
++	}
++	return rv, nil
++}
++
++// decode the already parsed data in to v.
++func (md *MetaData) decode(v any) error {
++	rv, err := target(v)
++	if err != nil {
++		return err
++	}
++	return md.unify(md.mapping, rv)
++}
++
+ // PrimitiveDecode is just like the other Decode* functions, except it decodes a
+ // TOML value that has already been parsed. Valid primitive values can *only* be
+ // obtained from values filled by the decoder functions, including this method.
+@@ -563,9 +580,12 @@ func (md *MetaData) badtype(dst string, data any) error {
+ 
+ func (md *MetaData) parseErr(err error) error {
+ 	k := md.context.String()
+-	d := string(md.data)
++	d, msg := string(md.data), err.Error()
++	if ki := md.keyInfo[k]; ki.file != "" {
++		d, msg = string(ki.data), ki.file+": "+msg
++	}
+ 	return ParseError{
+-		Message:  err.Error(),
++		Message:  msg,
+ 		err:      err,
+ 		LastKey:  k,
+ 		Position: md.keyInfo[k].pos.withCol(d),
+@@ -578,9 +598,12 @@ func (md *MetaData) e(format string, args ...any) error {
+ 	f := "toml: "
+ 	if len(md.context) > 0 {
+ 		f = fmt.Sprintf("toml: (last key %q): ", md.context)
+-		p := md.keyInfo[md.context.String()].pos
+-		if p.Line > 0 {
+-			f = fmt.Sprintf("toml: line %d (last key %q): ", p.Line, md.context)
++		ki := md.keyInfo[md.context.String()]
++		if ki.pos.Line > 0 {
++			f = fmt.Sprintf("toml: line %d (last key %q): ", ki.pos.Line, md.context)
++		}
++		if ki.file != "" {
++			f += strings.ReplaceAll(ki.file, "%", "%%") + ": "
+ 		}
+ 	}
+ 	return fmt.Errorf(f+format, args...)
+diff --git a/include.go b/include.go
+new file mode 100644
+index 0000000..526cd99
+--- /dev/null
++++ b/include.go
+@@ -0,0 +1,113 @@
++package toml
++
++import (
++	"fmt"
++	"io"
++	"os"
++	"path/filepath"
++	"strings"
++)
++
++// Maximum size of an included file; they're not trusted.
++const maxIncludeSize = 1 << 20
++
++// DecodeFileIncludes is like [DecodeFile], but also reads the files listed in
++// the top-level "include" key of the file at path. Relative names are resolved
++// from the directory of path.
++//
++// Tables are merged key by key; for everything else (including arrays) one value
++// replaces the other. The file at path wins over included files, and later
++// includes win over earlier ones. Keys are compared case-insensitively, as when
++// decoding in to a struct.
++//
++// Included files may be untrusted: their "include" keys are not followed, and
++// they're limited to 1MB. They can set any key that the file at path doesn't.
++func DecodeFileIncludes(path string, v any) (MetaData, error) {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return MetaData{}, err
++	}
++	var main map[string]any
++	md, err := Decode(string(data), &main)
++	if err != nil {
++		return md, err
++	}
++	var includes []string
++	if err := md.unify(md.mapping["include"], rvalue(&includes)); err != nil {
++		return md, fmt.Errorf("toml: include: %w", err)
++	}
++
++	for i := len(includes) - 1; i >= 0; i-- { // Highest priority first.
++		name := includes[i]
++		if !filepath.IsAbs(name) {
++			name = filepath.Join(filepath.Dir(path), name)
++		}
++		if err := md.include(name); err != nil {
++			return md, fmt.Errorf("toml: include %q: %w", includes[i], err)
++		}
++	}
++
++	md.decoded = map[string]struct{}{"include": {}}
++	md.context = nil
++	return md, md.decode(v)
++}
++
++// include adds everything from the file which isn't already set.
++func (md *MetaData) include(path string) error {
++	fp, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer fp.Close()
++	data, err := io.ReadAll(io.LimitReader(fp, maxIncludeSize+1))
++	if err != nil {
++		return err
++	}
++	if len(data) > maxIncludeSize {
++		return fmt.Errorf("file is larger than %d bytes", maxIncludeSize)
++	}
++	p, err := parse(string(data))
++	if err != nil {
++		return err
++	}
++
++	added := make(map[string]Key) // Key in this file → key in the result.
++	mergeTables(md.mapping, p.mapping, nil, nil, added)
++	for _, k := range p.ordered {
++		for i := 1; i <= len(k); i++ {
++			if to, ok := added[k[:i].String()]; ok {
++				key := append(append(Key{}, to...), k[i:]...)
++				info := p.keyInfo[k.String()]
++				info.file, info.data = path, data
++				md.keys = append(md.keys, key)
++				md.keyInfo[key.String()] = info
++				break
++			}
++		}
++	}
++	return nil
++}
++
++func mergeTables(dst, src map[string]any, dstKey, srcKey Key, added map[string]Key) {
++	for k, v := range src {
++		match, found := k, false
++		for d := range dst {
++			if strings.EqualFold(d, k) {
++				match, found = d, true
++				if d == k {
++					break
++				}
++			}
++		}
++		to, from := append(append(Key{}, dstKey...), match), append(append(Key{}, srcKey...), k)
++		if !found {
++			dst[k], added[from.String()] = v, to
++			continue
++		}
++		dstTable, ok1 := dst[match].(map[string]any)
++		srcTable, ok2 := v.(map[string]any)
++		if ok1 && ok2 {
++			mergeTables(dstTable, srcTable, to, from, added)
++		}
++	}
++}
+diff --git a/include_test.go b/include_test.go
+new file mode 100644
+index 0000000..f423170
+--- /dev/null
++++ b/include_test.go
+@@ -0,0 +1,57 @@
++package toml
++
++import (
++	"errors"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestDecodeFileIncludes(t *testing.T) {
++	dir := t.TempDir()
++	write := func(name, data string) string {
++		p := filepath.Join(dir, name)
++		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
++			t.Fatal(err)
++		}
++		return p
++	}
++	main := write("main.toml", "include = ['a.toml', 'b.toml']\nname = 'main'\n[limits]\nmax = 1")
++	write("a.toml", "x = 'a'\ny = 'a'")
++	write("b.toml", "include = ['nope']\nNAME = 'b'\ny = 'b'\n[LIMITS]\nMAX = 99\nmin = 2")
++
++	var s struct {
++		Name, X, Y string
++		Limits     struct{ Max, Min int8 }
++	}
++	md, err := DecodeFileIncludes(main, &s)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if s.Name != "main" || s.X != "a" || s.Y != "b" || s.Limits.Max != 1 || s.Limits.Min != 2 {
++		t.Errorf("%+v", s)
++	}
++	if u := md.Undecoded(); len(u) != 0 {
++		t.Errorf("undecoded: %v", u)
++	}
++
++	write("b.toml", "\n\n\n\n\n\n[limits]\nmin = 300")
++	_, err = DecodeFileIncludes(main, &s)
++	var pErr ParseError
++	if !errors.As(err, &pErr) || !strings.Contains(err.Error(), "b.toml") ||
++		!strings.Contains(pErr.ErrorWithPosition(), "min = 300") {
++		t.Errorf("%v", err)
++	}
++
++	write("b.toml", strings.Repeat("#", maxIncludeSize+1))
++	if _, err = DecodeFileIncludes(main, &s); err == nil {
++		t.Error("no error for large file")
++	}
++
++	// Deeply nested values must not crash.
++	write("b.toml", "z = "+strings.Repeat("[", 500_000)+strings.Repeat("]", 500_000))
++	if _, err = DecodeFileIncludes(main, &s); err != nil {
++		t.Error(err)
++	}
++}
+diff --git a/parse.go b/parse.go
+index e3ea8a9..d8cf7a6 100644
+--- a/parse.go
++++ b/parse.go
+@@ -29,6 +29,8 @@ type parser struct {
+ type keyInfo struct {
+ 	pos      Position
+ 	tomlType tomlType
++	file     string // Set for keys from included files.
++	data     []byte // Contents of file; for errors.
+ }
+ 
+ func parse(data string) (p *parser, err error) {

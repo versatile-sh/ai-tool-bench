@@ -1,0 +1,94 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..f5f554d 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,27 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Checks if a comma split a display name in two, as in "Last, First <address>".
++ * A lone word without "@" is not a deliverable address, so it is safe to rejoin.
++ *
++ * @param {Array} [previous] Tokens before the comma
++ * @param {Array} current Tokens after the comma
++ * @return {Boolean} True if the previous tokens belong to the current display name
++ */
++function _isLastName(previous, current) {
++    let isPlainName = token => token.type === 'text' && !token.value.includes('@');
++
++    return Boolean(
++        previous &&
++        previous.length === 1 &&
++        isPlainName(previous[0]) &&
++        isPlainName(current[0]) &&
++        current[1] &&
++        current[1].value === '<'
++    );
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -339,20 +360,32 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let separator = '';
++
++    let pushAddress = () => {
++        if (!address.length) {
++            return;
++        }
++        let previous = addresses[addresses.length - 1];
++        if (separator === ',' && _isLastName(previous, address)) {
++            // unquoted "Last, First <address>"
++            address[0].value = previous[0].value + ', ' + address[0].value;
++            addresses.pop();
++        }
++        addresses.push(address);
++    };
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
++            pushAddress();
+             address = [];
++            separator = token.value;
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    pushAddress();
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..e4f381b 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,18 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should keep last names in unquoted "Last, First <address>" lists', () => {
++        assert.deepStrictEqual(addressparser('Lind, Eva <eva@example.com>, Novak, Petr <petr@example.com>'), [
++            { address: 'eva@example.com', name: 'Lind, Eva' },
++            { address: 'petr@example.com', name: 'Novak, Petr' }
++        ]);
++    });
++
++    it('should not join a complete address to the following name', () => {
++        assert.deepStrictEqual(addressparser('a@example.com, Eva <eva@example.com>'), [
++            { address: 'a@example.com', name: '' },
++            { address: 'eva@example.com', name: 'Eva' }
++        ]);
++    });
+ });

@@ -102,7 +102,7 @@ Nothing is planted in the jobs that explain code, so their patterns look for the
 |---|---|---|
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 0 of 0 | 0 of 0 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 0 of 0 | 0 of 0 |
-| [agent-sessions](../results/agent-sessions.md) | 2 of 92 | 4 of 4 |
+| [agent-sessions](../results/agent-sessions.md) | 13 of 354 | 10 of 18 |
 | [graphify-sessions](../results/graphify-sessions.md) | 31 of 197 | 3 of 4 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 5 of 388 | 2 of 2 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | 16 of 195 | 0 of 0 |
@@ -113,7 +113,7 @@ Nothing is planted in the jobs that explain code, so their patterns look for the
 | [work-toon](../results/work-toon.md) | 0 of 191 | 0 of 0 |
 | [work-toon-with-withdrawn](../results/work-toon-with-withdrawn.md) | 0 of 151 | 29 of 40 |
 | [work-yek-repo](../results/work-yek-repo.md) | 0 of 390 | 0 of 0 |
-| Together | 59 of 2575 | 48 of 62 |
+| Together | 70 of 2837 | 54 of 76 |
 <!-- /table -->
 
 Most recorded answers are right, so here a pattern does more harm by refusing a right one. Without readers, each refused one would have counted as wrong.

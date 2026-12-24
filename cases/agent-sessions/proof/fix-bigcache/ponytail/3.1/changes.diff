@@ -1,0 +1,121 @@
+diff --git a/bigcache.go b/bigcache.go
+index c820be3..bcc2a16 100644
+--- a/bigcache.go
++++ b/bigcache.go
+@@ -3,6 +3,7 @@ package bigcache
+ import (
+ 	"context"
+ 	"errors"
++	"math"
+ 	"sync"
+ 	"time"
+ )
+@@ -157,6 +158,9 @@ func (c *BigCache) GetWithInfo(key string) ([]byte, Response, error) {
+ 
+ // Set saves entry under the key
+ func (c *BigCache) Set(key string, entry []byte) error {
++	if len(key) > math.MaxUint16 {
++		return ErrKeyTooLong
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.set(key, hashedKey, entry)
+@@ -166,6 +170,9 @@ func (c *BigCache) Set(key string, entry []byte) error {
+ // it will set the key (same behaviour as Set()). With Append() you can
+ // concatenate multiple entries under the same key in a lock-optimized way.
+ func (c *BigCache) Append(key string, entry []byte) error {
++	if len(key) > math.MaxUint16 {
++		return ErrKeyTooLong
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.append(key, hashedKey, entry)
+diff --git a/encoding.go b/encoding.go
+index 8d231ae..44da618 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -2,6 +2,7 @@ package bigcache
+ 
+ import (
+ 	"encoding/binary"
++	"errors"
+ )
+ 
+ const (
+@@ -11,6 +12,9 @@ const (
+ 	headersSizeInBytes   = timestampSizeInBytes + hashSizeInBytes + keySizeInBytes // Number of bytes used for all headers
+ )
+ 
++// ErrKeyTooLong is returned by Set and Append for keys longer than 65535 bytes.
++var ErrKeyTooLong = errors.New("key is longer than 65535 bytes")
++
+ func wrapEntry(timestamp uint64, hash uint64, key string, entry []byte, buffer *[]byte) []byte {
+ 	keyLength := len(key)
+ 	blobLength := len(entry) + headersSizeInBytes + keyLength
+@@ -45,10 +49,11 @@ func appendToWrappedEntry(timestamp uint64, wrappedEntry []byte, entry []byte, b
+ }
+ 
+ func readEntry(data []byte) []byte {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	// int, not uint16: adding the header size would wrap for keys near 64 KiB
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	// copy on read
+-	dst := make([]byte, len(data)-int(headersSizeInBytes+length))
++	dst := make([]byte, len(data)-(headersSizeInBytes+length))
+ 	copy(dst, data[headersSizeInBytes+length:])
+ 
+ 	return dst
+@@ -59,7 +64,7 @@ func readTimestampFromEntry(data []byte) uint64 {
+ }
+ 
+ func readKeyFromEntry(data []byte) string {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	// copy on read
+ 	dst := make([]byte, length)
+@@ -69,7 +74,7 @@ func readKeyFromEntry(data []byte) string {
+ }
+ 
+ func compareKeyFromEntry(data []byte, key string) bool {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	return bytesToString(data[headersSizeInBytes:headersSizeInBytes+length]) == key
+ }
+diff --git a/encoding_test.go b/encoding_test.go
+index 626386b..697ecfa 100644
+--- a/encoding_test.go
++++ b/encoding_test.go
+@@ -1,6 +1,8 @@
+ package bigcache
+ 
+ import (
++	"context"
++	"strings"
+ 	"testing"
+ 	"time"
+ )
+@@ -42,3 +44,21 @@ func TestAllocateBiggerBuffer(t *testing.T) {
+ 	assertEqual(t, data, readEntry(wrapped))
+ 	assertEqual(t, 2+headersSizeInBytes, len(buffer))
+ }
++
++func TestLongKeys(t *testing.T) {
++	cache, _ := New(context.Background(), DefaultConfig(time.Minute))
++	defer cache.Close()
++
++	for _, length := range []int{65517, 65518, 65535} {
++		key := strings.Repeat("k", length)
++		noError(t, cache.Set(key, []byte("a")))
++		noError(t, cache.Append(key, []byte("b")))
++		value, err := cache.Get(key)
++		noError(t, err)
++		assertEqual(t, []byte("ab"), value)
++	}
++
++	tooLong := strings.Repeat("k", 65536)
++	assertEqual(t, ErrKeyTooLong, cache.Set(tooLong, []byte("a")))
++	assertEqual(t, ErrKeyTooLong, cache.Append(tooLong, []byte("a")))
++}

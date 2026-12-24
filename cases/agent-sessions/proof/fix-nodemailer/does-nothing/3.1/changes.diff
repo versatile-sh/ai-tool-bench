@@ -1,0 +1,49 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..e6e82cf 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -339,9 +339,13 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    // Display name parts preceding an unquoted comma, eg. "Smith, John <john@example.com>"
++    let isNamePart = list => list.length === 1 && list[0].type === 'text' && !list[0].value.includes('@');
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
++                address.separator = token.value;
+                 addresses.push(address);
+             }
+             address = [];
+@@ -354,6 +358,16 @@ function addressparser(str, options) {
+         addresses.push(address);
+     }
+ 
++    // Strictly these are separate (address-less) entries, but the intent is a single
++    // "Last, First <address>" mailbox, so rejoin them. Walk backwards to handle several commas.
++    for (let i = addresses.length - 2; i >= 0; i--) {
++        let next = addresses[i + 1];
++        if (addresses[i].separator === ',' && isNamePart(addresses[i]) && next[0].type === 'text' && next[1] && next[1].value === '<') {
++            next[0].value = addresses[i][0].value + ', ' + next[0].value;
++            addresses.splice(i, 1);
++        }
++    }
++
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..fc42afb 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -910,3 +910,9 @@ describe('#addressparser', () => {
+         });
+     });
+ });
++
++describe('addressparser unquoted comma in display name', () => {
++    it('should keep the last name in "Last, First <address>"', () => {
++        assert.deepStrictEqual(addressparser('Smith, John <john@example.com>'), [{ address: 'john@example.com', name: 'Smith, John' }]);
++    });
++});

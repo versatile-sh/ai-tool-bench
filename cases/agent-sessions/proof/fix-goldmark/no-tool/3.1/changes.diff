@@ -1,0 +1,75 @@
+diff --git a/options_test.go b/options_test.go
+index 9607eb3..79cd080 100644
+--- a/options_test.go
++++ b/options_test.go
+@@ -1,6 +1,7 @@
+ package goldmark_test
+ 
+ import (
++	"bytes"
+ 	"testing"
+ 
+ 	. "github.com/yuin/goldmark"
+@@ -17,3 +18,24 @@ func TestAttributeAndAutoHeadingID(t *testing.T) {
+ 	)
+ 	testutil.DoTestCaseFile(markdown, "_test/options.txt", t, testutil.ParseCliCaseArg()...)
+ }
++
++func TestDangerousURLs(t *testing.T) {
++	cases := []struct{ source, expected string }{
++		{"[x](&#x6A;avascript:alert(1))", "<p><a href=\"\">x</a></p>\n"},
++		{"[x](javascript&colon;alert(1))", "<p><a href=\"\">x</a></p>\n"},
++		{"[x](javascript\\:alert(1))", "<p><a href=\"\">x</a></p>\n"},
++		{"![x](&#106;avascript:alert(1))", "<p><img src=\"\" alt=\"x\"></p>\n"},
++		{"<javascript:alert(1)>", "<p><a href=\"\">javascript:alert(1)</a></p>\n"},
++		{"[x](/a?b=1&amp;c=2)", "<p><a href=\"/a?b=1&amp;c=2\">x</a></p>\n"},
++		{"[x](&amp;#x6A;avascript:alert(1))", "<p><a href=\"&amp;#x6A;avascript:alert(1)\">x</a></p>\n"},
++	}
++	for _, c := range cases {
++		var b bytes.Buffer
++		if err := Convert([]byte(c.source), &b); err != nil {
++			t.Fatal(err)
++		}
++		if b.String() != c.expected {
++			t.Errorf("%q: got %q, want %q", c.source, b.String(), c.expected)
++		}
++	}
++}
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..3ff7b6b 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -511,7 +511,9 @@ func (r *Renderer) renderAutoLink(
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	if dest := util.URLEscape(url, false); r.Unsafe || !IsDangerousURL(dest) {
++		_, _ = w.Write(util.EscapeHTML(dest))
++	}
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,8 +583,9 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		// Check the URL after references and escapes have been resolved.
++		if url := util.URLEscape(n.Destination, true); r.Unsafe || !IsDangerousURL(url) {
++			_, _ = w.Write(util.EscapeHTML(url))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +612,8 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	if url := util.URLEscape(n.Destination, true); r.Unsafe || !IsDangerousURL(url) {
++		_, _ = w.Write(util.EscapeHTML(url))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)

@@ -1,0 +1,77 @@
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..e76b88a 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -511,7 +511,9 @@ func (r *Renderer) renderAutoLink(
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	if r.Unsafe || !IsDangerousURL(url) {
++		_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	}
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,8 +583,10 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		// Check the resolved URL: references and escapes can hide the scheme.
++		destination := util.URLEscape(n.Destination, true)
++		if r.Unsafe || !IsDangerousURL(destination) {
++			_, _ = w.Write(util.EscapeHTML(destination))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +613,9 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	destination := util.URLEscape(n.Destination, true)
++	if r.Unsafe || !IsDangerousURL(destination) {
++		_, _ = w.Write(util.EscapeHTML(destination))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)
+diff --git a/security_url_test.go b/security_url_test.go
+new file mode 100644
+index 0000000..1ca8554
+--- /dev/null
++++ b/security_url_test.go
+@@ -0,0 +1,31 @@
++package goldmark_test
++
++import (
++	"bytes"
++	"testing"
++
++	"github.com/yuin/goldmark"
++)
++
++func TestDangerousURLs(t *testing.T) {
++	cases := map[string]string{
++		`[x](&#x6A;avascript:alert(1))`:           "<p><a href=\"\">x</a></p>\n",
++		`[x](&#106;avascript:alert(1))`:           "<p><a href=\"\">x</a></p>\n",
++		`[x](javascript&colon;alert(1))`:          "<p><a href=\"\">x</a></p>\n",
++		`[x](javascript\:alert(1))`:               "<p><a href=\"\">x</a></p>\n",
++		"[x][a]\n\n[a]: &#x6A;avascript:alert(1)": "<p><a href=\"\">x</a></p>\n",
++		`![x](&#x6A;avascript:alert(1))`:          "<p><img src=\"\" alt=\"x\"></p>\n",
++		`<javascript:alert(1)>`:                   "<p><a href=\"\">javascript:alert(1)</a></p>\n",
++		`[x](/a?b=1&amp;c=2)`:                     "<p><a href=\"/a?b=1&amp;c=2\">x</a></p>\n",
++		`[x](/a?b=1&c=2)`:                         "<p><a href=\"/a?b=1&amp;c=2\">x</a></p>\n",
++	}
++	for source, expected := range cases {
++		var b bytes.Buffer
++		if err := goldmark.Convert([]byte(source), &b); err != nil {
++			t.Fatal(err)
++		}
++		if b.String() != expected {
++			t.Errorf("%q: got %q, want %q", source, b.String(), expected)
++		}
++	}
++}

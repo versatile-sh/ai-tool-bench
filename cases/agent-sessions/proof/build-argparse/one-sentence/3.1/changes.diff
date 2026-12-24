@@ -1,0 +1,76 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..727db49 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `parse_line()` to parse a single string with bash-like quoting.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..cc5df14 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -260,6 +260,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   add_subparsers(options?: SubparserOptions): SubparsersAction
+ 
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..8b84404 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -2866,6 +2866,20 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    // Not in python: split a string with bash quoting rules (no expansions), then parse_args()
++    parse_line (line, namespace = undefined) {
++        const word = /(?:[^ \t\n'"\\]|\\[^]|'[^']*'|"(?:\\[^]|[^"\\])*")+/g
++        if (line.replace(word, '').trim()) {
++            const msg = 'unterminated quote or escape'
++            if (this.exit_on_error) this.error(msg)
++            throw new ArgumentError(undefined, msg)
++        }
++        const unquote = (_, esc, single, double) => esc ?? single ?? double?.replace(/\\\n|\\([$`"\\])/g, '$1') ?? ''
++        const args = (line.match(word) || []).filter(w => !/^(\\\n)+$/.test(w))
++            .map(w => w.replace(/\\\n|\\([^])|'([^']*)'|"((?:\\[^]|[^"\\])*)"/g, unquote))
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/test/test_argparse.js b/test/test_argparse.js
+index f85e640..55bfe9c 100644
+--- a/test/test_argparse.js
++++ b/test/test_argparse.js
+@@ -7961,3 +7961,18 @@ VV VV VV
+         assert(!demo_parser.format_help().includes('\x1b['))
+     }
+ }).run()
++
++;(new class TestParseLine extends TestCase {
++    test_bash_quoting () {
++        const parser = argparse.ArgumentParser({ exit_on_error: false })
++        parser.add_argument('words', { nargs: '*' })
++        const line = String.raw` "Ada L" a\ b 'c\d' "e\"\f" g'h'"i" '' $X #j `
++        this.assertEqual(parser.parse_line(line).words,
++            ['Ada L', 'a b', 'c\\d', 'e"\\f', 'ghi', '', '$X', '#j'])
++        this.assertEqual(parser.parse_line('a \\\n b').words, ['a', 'b'])
++        this.assertEqual(parser.parse_line('').words, [])
++        for (const bad of ['"a', "a 'b", 'a\\']) {
++            this.assertRaises(argparse.ArgumentError, () => parser.parse_line(bad))
++        }
++    }
++}).run()

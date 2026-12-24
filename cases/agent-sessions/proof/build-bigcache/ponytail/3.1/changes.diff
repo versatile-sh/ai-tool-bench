@@ -1,0 +1,160 @@
+diff --git a/persist.go b/persist.go
+new file mode 100644
+index 0000000..18946a0
+--- /dev/null
++++ b/persist.go
+@@ -0,0 +1,93 @@
++package bigcache
++
++import (
++	"encoding/gob"
++	"errors"
++	"os"
++	"path/filepath"
++	"sort"
++)
++
++type savedEntry struct {
++	Timestamp uint64
++	Key       string
++	Value     []byte
++}
++
++// SaveFile writes all entries, with the time each was stored, to path.
++// The file is replaced atomically and is readable by its owner only. It is not encrypted.
++// Writes made while SaveFile runs may or may not be included.
++func (c *BigCache) SaveFile(path string) (err error) {
++	var saved []savedEntry
++	for _, shard := range c.shards {
++		shard.lock.RLock()
++		for _, index := range shard.hashmap {
++			w, err := shard.entries.Get(int(index))
++			if err != nil {
++				shard.lock.RUnlock()
++				return err
++			}
++			saved = append(saved, savedEntry{readTimestampFromEntry(w), readKeyFromEntry(w), readEntry(w)})
++		}
++		shard.lock.RUnlock()
++	}
++	// eviction stops at the first unexpired entry, so LoadFile must insert oldest first
++	sort.Slice(saved, func(i, j int) bool { return saved[i].Timestamp < saved[j].Timestamp })
++
++	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp*") // mode 0600
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if err != nil {
++			f.Close()
++			os.Remove(f.Name())
++		}
++	}()
++	if err = gob.NewEncoder(f).Encode(saved); err != nil {
++		return err
++	}
++	if err = f.Sync(); err != nil {
++		return err
++	}
++	if err = f.Close(); err != nil {
++		return err
++	}
++	return os.Rename(f.Name(), path)
++}
++
++// LoadFile restores entries written by SaveFile. They keep their original age,
++// and those older than LifeWindow are skipped. The cache must be empty, so call it
++// before the cache is in use. Load only files you trust.
++func (c *BigCache) LoadFile(path string) error {
++	if c.Len() != 0 {
++		return errors.New("LoadFile requires an empty cache")
++	}
++	f, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++
++	// decode everything first, so a damaged file loads nothing
++	var saved []savedEntry
++	if err := gob.NewDecoder(f).Decode(&saved); err != nil {
++		return err
++	}
++
++	now := uint64(c.clock.Epoch())
++	for _, e := range saved {
++		hashedKey := c.hash.Sum64(e.Key)
++		shard := c.getShard(hashedKey)
++		shard.lock.Lock()
++		w := wrapEntry(e.Timestamp, hashedKey, e.Key, e.Value, &shard.entryBuffer)
++		if !shard.isExpired(w, now) {
++			err = shard.setWrappedEntryWithoutLock(now, w, hashedKey)
++		}
++		shard.lock.Unlock()
++		if err != nil {
++			return err
++		}
++	}
++	return nil
++}
+diff --git a/persist_test.go b/persist_test.go
+new file mode 100644
+index 0000000..8ef3b4c
+--- /dev/null
++++ b/persist_test.go
+@@ -0,0 +1,55 @@
++package bigcache
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func TestSaveAndLoadFileKeepAge(t *testing.T) {
++	t.Parallel()
++
++	clock := &mockedClock{value: 100}
++	config := DefaultConfig(10 * time.Second)
++	config.CleanWindow = 0
++	config.Shards = 1
++	path := filepath.Join(t.TempDir(), "sessions")
++
++	src, _ := newBigCache(context.Background(), config, clock)
++	src.Set("old", []byte("1"))
++	clock.set(105)
++	src.Set("new", []byte("2"))
++	src.Set("gone", []byte("3"))
++	src.Delete("gone")
++	noError(t, src.SaveFile(path))
++
++	info, err := os.Stat(path)
++	noError(t, err)
++	assertEqual(t, os.FileMode(0600), info.Mode().Perm())
++
++	clock.set(111) // "old" is now past LifeWindow
++	dst, _ := newBigCache(context.Background(), config, clock)
++	noError(t, dst.LoadFile(path))
++	assertEqual(t, 1, dst.Len())
++	value, err := dst.Get("new")
++	noError(t, err)
++	assertEqual(t, []byte("2"), value)
++
++	clock.set(115) // age counts from the original Set, not from LoadFile
++	_, resp, err := dst.GetWithInfo("new")
++	noError(t, err)
++	assertEqual(t, Expired, resp.EntryStatus)
++
++	if dst.LoadFile(path) == nil {
++		t.Error("expected error for non-empty cache")
++	}
++
++	noError(t, os.Truncate(path, info.Size()-1))
++	empty, _ := newBigCache(context.Background(), config, clock)
++	if empty.LoadFile(path) == nil {
++		t.Error("expected error for truncated file")
++	}
++	assertEqual(t, 0, empty.Len())
++}

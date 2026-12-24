@@ -43,7 +43,7 @@ Answers with a word that gives the tool or the form of a file away, all sides to
 <!-- table: naming -->
 | Published recording | Words | Answers with one of them | Hidden from the readers |
 |---|---|---|---|
-| [agent-sessions](../../results/agent-sessions.md) | `caveman` `ponytail` `\.claude/settings` | 26 of 96 | yes |
+| [agent-sessions](../../results/agent-sessions.md) | `caveman` `ponytail` `\.claude/settings` | 93 of 372 | yes |
 | [graphify-sessions](../../results/graphify-sessions.md) | `graphify` | 17 of 201 | no |
 | [work-ast-grep-repo](../../results/work-ast-grep-repo.md) | `ast-grep` `\bsg\b` | 0 of 390 | no |
 | [work-difftastic-repo](../../results/work-difftastic-repo.md) | `difft` | 0 of 195 | no |

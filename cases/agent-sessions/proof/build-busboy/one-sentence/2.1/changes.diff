@@ -1,0 +1,166 @@
+diff --git a/README.md b/README.md
+index 58ef778..0c4e4d5 100644
+--- a/README.md
++++ b/README.md
+@@ -175,6 +175,17 @@ http.createServer(function(req, res) {
+ // Done parsing form!
+ ```
+ 
++Saving uploads
++==============
++
++`saveUploads(req, dir)` saves every file of a multipart request to `dir/<input name>/<file name>`, creating folders as needed. Text fields are ignored. Existing files are overwritten and no size or count limits are applied. The promise resolves once all files are written. It rejects on a failed or incomplete upload, which can leave partial files behind.
++
++```js
++const { saveUploads } = require('@fastify/busboy')
++
++await saveUploads(req, '/srv/uploads')
++```
++
+ API
+ ===
+ 
+diff --git a/index.js b/index.js
+index 73efe8d..c499b46 100644
+--- a/index.js
++++ b/index.js
+@@ -83,3 +83,5 @@ module.exports.default = Busboy
+ module.exports.Busboy = Busboy
+ 
+ module.exports.Dicer = Dicer
++
++module.exports.saveUploads = require('./lib/saveUploads')
+diff --git a/lib/saveUploads.js b/lib/saveUploads.js
+new file mode 100644
+index 0000000..477e1dc
+--- /dev/null
++++ b/lib/saveUploads.js
+@@ -0,0 +1,37 @@
++'use strict'
++
++const { createWriteStream } = require('node:fs')
++const { mkdir } = require('node:fs/promises')
++const { join } = require('node:path')
++const { pipeline } = require('node:stream/promises')
++
++const Busboy = require('..')
++const basename = require('./utils/basename')
++
++module.exports = async function saveUploads (req, dir) {
++  const busboy = new Busboy({ headers: req.headers })
++  const files = []
++  const saves = []
++
++  busboy.on('file', (fieldname, file, filename) => {
++    files.push(file)
++    // an empty file input has no filename
++    if (!filename) return file.resume()
++    // the field name comes from the client and must not lead out of dir
++    if (!fieldname || basename(fieldname) !== fieldname) return busboy.destroy(new Error('Invalid field name.'))
++
++    saves.push(pipeline(file, async (source) => {
++      await mkdir(join(dir, fieldname), { recursive: true })
++      await pipeline(source, createWriteStream(join(dir, fieldname, filename)))
++    }).catch((err) => { busboy.destroy(err) }))
++  })
++
++  try {
++    await pipeline(req, busboy)
++    await Promise.all(saves)
++  } catch (err) {
++    files.forEach((file) => file.destroy())
++    await Promise.all(saves)
++    throw err
++  }
++}
+diff --git a/test/save-uploads.test.js b/test/save-uploads.test.js
+new file mode 100644
+index 0000000..20a7e2f
+--- /dev/null
++++ b/test/save-uploads.test.js
+@@ -0,0 +1,72 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++const fs = require('node:fs')
++const http = require('node:http')
++const os = require('node:os')
++const path = require('node:path')
++
++const { saveUploads } = require('..')
++
++const part = (name, filename, data) => `--X\r\nContent-Disposition: form-data; name="${name}"${filename === undefined ? '' : `; filename="${filename}"`}\r\n\r\n${data}\r\n`
++
++async function upload (t, body, { abort, dir } = {}) {
++  dir ??= fs.mkdtempSync(path.join(os.tmpdir(), 'save-uploads-'))
++  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
++  let done
++  const result = new Promise((resolve) => { done = resolve })
++  const server = http.createServer((req, res) => {
++    saveUploads(req, dir).then(() => done(), done).finally(() => res.end())
++  })
++  t.after(() => server.close())
++  await new Promise((resolve) => server.listen(0, resolve))
++  const client = http.request({ port: server.address().port, method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=X' } })
++  client.on('error', () => {})
++  client.on('response', (res) => res.resume())
++  if (abort) {
++    client.write(body)
++    setTimeout(() => client.destroy(), 100)
++  } else {
++    client.end(body)
++  }
++  return { dir, err: await result }
++}
++
++test('saves files into a folder per field and ignores other fields', async (t) => {
++  const big = 'a'.repeat(5 * 1024 * 1024)
++  const { dir, err } = await upload(t, part('note', undefined, 'hi') + part('application', 'cv.pdf', big) + part('photo', '../../me.jpg', 'me') + part('empty', '', '') + '--X--\r\n')
++  assert.ifError(err)
++  assert.strictEqual(fs.readFileSync(path.join(dir, 'application', 'cv.pdf'), 'utf8'), big)
++  assert.strictEqual(fs.readFileSync(path.join(dir, 'photo', 'me.jpg'), 'utf8'), 'me')
++  assert.deepStrictEqual(fs.readdirSync(dir).sort(), ['application', 'photo'])
++})
++
++for (const name of ['', '.', '..', '../x', 'a/b', 'a\\b']) {
++  test(`rejects the field name ${JSON.stringify(name)}`, async (t) => {
++    const { dir, err } = await upload(t, part(name, 'cv.pdf', 'x') + '--X--\r\n')
++    assert.strictEqual(err.message, 'Invalid field name.')
++    assert.deepStrictEqual(fs.readdirSync(dir), [])
++  })
++}
++
++test('rejects when a file cannot be written', async (t) => {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'save-uploads-'))
++  fs.writeFileSync(path.join(dir, 'application'), '')
++  const { err } = await upload(t, part('application', 'cv.pdf', 'a'.repeat(1024 * 1024)) + '--X--\r\n', { dir })
++  assert.strictEqual(err.code, 'EEXIST')
++})
++
++test('rejects a body that ends too early', async (t) => {
++  const { err } = await upload(t, part('application', 'cv.pdf', 'x'))
++  assert.match(err.message, /Unexpected end/)
++})
++
++test('rejects when the client aborts', async (t) => {
++  const { err } = await upload(t, part('application', 'cv.pdf', 'x'), { abort: true })
++  assert.ok(err)
++})
++
++test('rejects a request that is not a form', async () => {
++  await assert.rejects(saveUploads({ headers: {} }, os.tmpdir()), /Content-Type/)
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..9ac196c 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -22,6 +22,8 @@ export { Dicer } from '../deps/dicer/lib/dicer'
+ export const Busboy: BusboyConstructor
+ export default Busboy
+ 
++export function saveUploads (req: http.IncomingMessage, dir: string): Promise<void>
++
+ export interface BusboyConfig {
+   /**
+      * These are the HTTP headers of the incoming request, which are used by individual parsers.
