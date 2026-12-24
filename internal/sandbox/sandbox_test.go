@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"os/exec"
@@ -266,14 +267,17 @@ func TestACancelledRunLeavesNothingBehind(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	began := time.Now()
-	const mark = "echo cancelled-by-the-test"
+	mark := "echo cancelled-" + rand.Text()
 	_, err := Box{}.Stream(ctx, mark+"; sleep 60", func(time.Duration, []byte) { cancel() })
 	if err == nil || time.Since(began) > 30*time.Second {
 		t.Errorf("not cancelled: %v after %s", err, time.Since(began))
 	}
 	running, err := exec.CommandContext(t.Context(), "docker", "ps", "--no-trunc", "--format", "{{.Command}}").Output()
-	if err != nil || strings.Contains(string(running), mark) {
-		t.Errorf("the container is still there: %v\n%s", err, running)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(running), mark) {
+		t.Errorf("the container of %q is still there", mark)
 	}
 }
 
