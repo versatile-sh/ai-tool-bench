@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -182,8 +181,7 @@ func TestTheJudgeOfASkillTellsRightFromWrong(t *testing.T) {
 func proveJudge(t *testing.T, p *Plan) {
 	t.Helper()
 	r := &Recorder{Plan: p, Engine: Containers, Fetch: inputs.Fetch, temp: t.TempDir(), inputs: map[string]string{}, seeds: map[string]start{}}
-	var lock sync.Mutex
-	fields := map[string]bool{}
+	fields := counted(t, p)
 	t.Run("tasks", func(t *testing.T) {
 		for _, task := range p.Queue {
 			t.Run(task.ID, func(t *testing.T) {
@@ -209,14 +207,16 @@ func proveJudge(t *testing.T, p *Plan) {
 					kind, _, _ := strings.Cut(name, "-")
 					tried[kind]++
 					problems, counts := doubts(kind, task, said[name])
+					row := Measures{}
+					row.count(counts)
+					for _, field := range fields {
+						if _, there := row.Counts[field]; !there {
+							problems = append(problems, fmt.Sprintf("the case compares %q, and no row would have it", field))
+						}
+					}
 					if len(problems) > 0 {
 						t.Errorf("%s: %s\n%s", name, strings.Join(problems, "; "), said[name])
 					}
-					lock.Lock()
-					for _, c := range counts {
-						fields[c.Name+"_pct"] = true
-					}
-					lock.Unlock()
 				}
 				if tried["right"] < 2 || tried["wrong"] < 2 {
 					t.Errorf("two right and two wrong answers prove a judge, here are %v", tried)
@@ -224,22 +224,27 @@ func proveJudge(t *testing.T, p *Plan) {
 			})
 		}
 	})
-	parts := p.Parts
+}
+
+func counted(t *testing.T, p *Plan) []string {
+	t.Helper()
+	parts, row, fields := p.Parts, asJSON(t, Measures{}), []string{}
 	if len(parts) == 0 {
 		parts = []Part{{}}
 	}
-	row := asJSON(t, Measures{})
 	for _, part := range parts {
-		var c struct {
-			Metrics []struct{ Name, Field string }
-		}
+		var c struct{ Metrics []struct{ Field string } }
 		if _, err := toml.DecodeFile(Declared(filepath.Join(p.Dir, "plan.toml"), part.Name), &c); err != nil {
 			t.Fatal(err)
 		}
 		for _, metric := range c.Metrics {
-			if !fields[metric.Field] && !strings.Contains(row, `"`+metric.Field+`":`) {
-				t.Errorf("no row has the field %q, so %q would have no value", metric.Field, metric.Name)
+			if !strings.Contains(row, `"`+metric.Field+`":`) {
+				fields = append(fields, metric.Field)
 			}
 		}
 	}
+	if len(fields) == 0 {
+		t.Error("the case compares nothing that the judge counts")
+	}
+	return fields
 }

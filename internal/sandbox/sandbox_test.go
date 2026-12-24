@@ -23,6 +23,44 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func TestAContainerGetsItsImageByItself(t *testing.T) {
+	const look, get = "image inspect " + Image, "pull -q --platform " + platform + " " + Image
+	for name, c := range map[string]struct {
+		program string
+		fine    bool
+		want    []string
+	}{
+		"the image is there":     {"exit 0", true, []string{look, "run", "run"}},
+		"the image is not there": {"[ $1 != image ]", true, []string{look, get, "run", "run"}},
+		"nobody can get it":      {"echo no such host >&2; exit 1", false, []string{look, get, look, get}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			folder := t.TempDir()
+			program := "#!/bin/sh\necho $1 $2 $3 $4 $5 >>" + folder + "/asked\n" + c.program + "\n"
+			if err := os.WriteFile(filepath.Join(folder, "docker"), []byte(program), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", folder+":"+os.Getenv("PATH"))
+			defer func(before bool) { ready.image = before }(ready.image)
+			ready.image = false
+			for range 2 {
+				_, _, err := Box{}.Run(t.Context(), "true", "")
+				if (err == nil) != c.fine || err != nil && !strings.Contains(err.Error(), "could not get the image: exit status 1: no such host") {
+					t.Errorf("got %v", err)
+				}
+			}
+			raw, err := os.ReadFile(filepath.Join(folder, "asked"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			asked := strings.Split(strings.TrimSpace(string(raw)), "\n")
+			if !slices.EqualFunc(asked, c.want, strings.HasPrefix) {
+				t.Errorf("docker was asked for %q", asked)
+			}
+		})
+	}
+}
+
 func box(t *testing.T) Box {
 	t.Helper()
 	folder := t.TempDir()

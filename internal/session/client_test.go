@@ -71,7 +71,8 @@ func realClient(t *testing.T, p *Plan, script fakemodel.Script, extra map[string
 			t.Fatal(err)
 		}
 	}
-	if err := os.Link(binary, filepath.Join(fake, "fakemodel")); err != nil {
+	program, err := os.ReadFile(binary)
+	if err := errors.Join(err, os.WriteFile(filepath.Join(fake, "fakemodel"), program, 0o755)); err != nil {
 		t.Fatal(err)
 	}
 	p.AgentInputs = append(p.AgentInputs, "fake")

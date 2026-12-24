@@ -34,7 +34,7 @@ func TestContainersGetCoresOfTheirOwn(t *testing.T) {
 		}
 	}
 	if runtime.GOOS != "linux" {
-		return
+		t.Skip("only Linux says which processors this program may use")
 	}
 	for each := 1; each <= 2; each++ {
 		names := strings.Split(WholeCores(each), ",")

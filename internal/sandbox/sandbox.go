@@ -4,6 +4,7 @@ package sandbox
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/clock"
@@ -108,15 +110,23 @@ func numbered(jobs int) chan int {
 	return free
 }
 
+var ready struct {
+	sync.Mutex
+	image bool
+}
+
 // Prepare downloads the image once, by digest, so every machine runs the same programs.
+// Every Box asks for it by itself; a program calls it earlier when nothing may wait for the download later.
 func Prepare(ctx context.Context) error {
-	if exec.CommandContext(ctx, "docker", "image", "inspect", Image).Run() == nil {
-		return nil
+	ready.Lock()
+	defer ready.Unlock()
+	if !ready.image && exec.CommandContext(ctx, "docker", "image", "inspect", Image).Run() != nil {
+		out, err := exec.CommandContext(ctx, "docker", "pull", "-q", "--platform", platform, Image).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("docker is needed and could not get the image: %w: %s", err, head(out))
+		}
 	}
-	out, err := exec.CommandContext(ctx, "docker", "pull", "-q", "--platform", platform, Image).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("docker is needed and could not get the image: %w: %s", err, head(out))
-	}
+	ready.image = true
 	return nil
 }
 
@@ -170,6 +180,9 @@ func (b Box) start(ctx context.Context, script string, stdin io.Reader, stdout i
 	args, err := b.args(name)
 	if err != nil {
 		return 0, err
+	}
+	if err := Prepare(ctx); err != nil {
+		return 0, cmp.Or(ctx.Err(), err)
 	}
 	limit := b.Timeout
 	if limit <= 0 {

@@ -20,7 +20,7 @@ These things are proven without a model, by the tests in [`reading_test.go`](../
 
 | What | Test |
 |---|---|
-| The check of each of the 19 questions takes our right answers and refuses our wrong ones | `TestEveryAnswerComesFromTheSourceAndNearMissesAreRefused` |
+| The check of each of the 82 questions takes our right answers and refuses our wrong ones, with [9 known mistakes](#how-we-chose-the-13-changes) | `TestEveryAnswerComesFromTheSourceAndNearMissesAreRefused` |
 | The check of each of the 7 changes takes two different right solutions. It refuses the untouched code, a careless change, and a file that was replaced by its short copy | `TestEveryChangeIsCheckedByWhatItDoes` |
 | No side receives an old form of a planted fact | `TestAPlantedFactIsTheOnlyTruthThatASideReceives` |
 | Every listed fact stands in the source | `TestEveryFactOfAReadingJobStandsInItsSource` |
@@ -129,7 +129,9 @@ The choice is in favor of difftastic. When a line only moves to another indentat
 
 **The slip.** We put one mistake into the lines that a change moves, for example a lost name or another number, and the requests ask for it. The state before it is in the last commit. Some projects tell it in a document, a comment or a test, too, such as the documentation of flask. Whoever reviews a change has that at hand, and it is the same on all three sides.
 
-**The checks of these reviews know no old values.** A review names both, the value before and the one now, in any order. So an answer passes when it names the lost word and says that it is still there. The readers decide.
+**Most checks of these reviews know no old values.** A review names both, the value before and the one now, in any order. So an answer passes when it names the lost word and says that it is still there. The readers decide.
+
+**The checks refuse some right answers.** In `diff-fd`, `diff-pluggy` and `diff-requests` the old value counts as a near miss, so "[An OSError became a ValueError.](tasks/diff-requests/proof.json "right[3]")" is refused. In six other jobs a name that is still there counts as one when it comes first. Each of these nine jobs lists one such answer under `known`, with the reason, and the test fails when the check learns it. We found this after the first part was published, and we changed no check: the readers decide about every recorded answer. The line "answer names the fact" in the result can be too low because of it.
 
 ## The pages of html-to-markdown
 

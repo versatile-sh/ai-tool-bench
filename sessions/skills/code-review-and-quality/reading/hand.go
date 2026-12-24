@@ -83,8 +83,10 @@ func fill(ctx context.Context, into, library, job string, lines []line, more fun
 		return err
 	}
 	box := sandbox.Box{Work: after, Workdir: "/work", Inputs: map[string]string{"job": change}, Timeout: 5 * time.Minute}
-	if text, code, err := box.Run(ctx, "git apply /inputs/job/start.patch", ""); err != nil || code != 0 {
-		return errors.Join(err, fmt.Errorf("the change does not fit: %s", text))
+	if text, code, err := box.Run(ctx, "git apply /inputs/job/start.patch", ""); err != nil {
+		return err
+	} else if code != 0 {
+		return fmt.Errorf("the change does not fit: %s", text)
 	}
 	var list strings.Builder
 	for _, one := range lines {

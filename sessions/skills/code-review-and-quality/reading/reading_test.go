@@ -315,6 +315,15 @@ func TestWeKnowTheAnswerOf132Lines(t *testing.T) {
 	}
 }
 
+func TestAComputerWithoutDockerIsNoChangeThatDoesNotFit(t *testing.T) {
+	job := save(t, t.TempDir(), map[string]string{"start.patch": "", "check/facts.toml": facts})
+	t.Setenv("PATH", t.TempDir())
+	err := fill(t.Context(), filepath.Join(t.TempDir(), "a"), t.TempDir(), job, nil, nil)
+	if err == nil || strings.Contains(err.Error(), "does not fit") || !strings.Contains(err.Error(), "docker") {
+		t.Errorf("a reader is told %v", err)
+	}
+}
+
 func TestAReaderCanTryWhatALineSays(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs the libraries and containers")

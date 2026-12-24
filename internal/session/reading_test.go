@@ -79,8 +79,9 @@ type proof struct {
 		Why   string `json:"why"`
 		Times int    `json:"times"`
 	} `json:"kept"`
-	Right []string `json:"right"`
-	Wrong []string `json:"wrong"`
+	Right []string          `json:"right"`
+	Wrong []string          `json:"wrong"`
+	Known map[string]string `json:"known"`
 }
 
 func proofOf(t *testing.T, task Task) (is proof) {
@@ -239,15 +240,26 @@ func says(t *testing.T, task Task, replies []string) string {
 func TestEveryAnswerComesFromTheSourceAndNearMissesAreRefused(t *testing.T) {
 	t.Parallel()
 	p := sessionPlan(t, "reading.toml")
-	for _, task := range p.Queue {
-		if !task.has("proof.json") {
-			continue
+	asked := slices.DeleteFunc(slices.Clone(p.Queue), func(task Task) bool { return !task.has("proof.json") })
+	page, err := os.ReadFile("../../sessions/reading/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mistakes := 0
+	for _, task := range asked {
+		mistakes += len(proofOf(t, task).Known)
+	}
+	for _, want := range []string{fmt.Sprintf("The check of each of the %d questions", len(asked)), fmt.Sprintf("[%d known mistakes]", mistakes)} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("README.md does not say %q", want)
 		}
+	}
+	for _, task := range asked {
 		t.Run(task.ID, func(t *testing.T) {
 			t.Parallel()
 			is := proofOf(t, task)
 			if len(is.Right) < 3 || len(is.Wrong) < 4 {
-				t.Fatalf("%d right and %d wrong answers", len(is.Right), len(is.Wrong))
+				t.Errorf("%d right and %d wrong answers are too few", len(is.Right), len(is.Wrong))
 			}
 			find := regexp.MustCompile(is.From.Find)
 			for name, want := range map[string]*string{fetched(t, p, task.Repo): is.From.Was, filepath.Join(started(t, p, task, startPatch), "repo"): &is.From.Is} {
@@ -262,11 +274,24 @@ func TestEveryAnswerComesFromTheSourceAndNearMissesAreRefused(t *testing.T) {
 					t.Errorf("%s has %q, want %q", is.From.File, got, *want)
 				}
 			}
-			if got, want := says(t, task, is.Right), strings.TrimSpace(strings.Repeat("yes ", len(is.Right))); got != want {
-				t.Errorf("right answers give %s", got)
+			said, known := strings.Fields(says(t, task, slices.Concat(is.Right, is.Wrong))), 0
+			if len(said) != len(is.Right)+len(is.Wrong) {
+				t.Fatalf("%d right and %d wrong answers give %v", len(is.Right), len(is.Wrong), said)
 			}
-			if got, want := says(t, task, is.Wrong), strings.TrimSpace(strings.Repeat("no ", len(is.Wrong))); got != want {
-				t.Errorf("wrong answers give %s", got)
+			for i, answer := range slices.Concat(is.Right, is.Wrong) {
+				why, mistaken := is.Known[answer]
+				if mistaken {
+					known++
+				}
+				switch right := i < len(is.Right); {
+				case (said[i] == "yes") != right && !mistaken:
+					t.Errorf("the check says %s to %q", said[i], answer)
+				case (said[i] == "yes") == right && mistaken:
+					t.Errorf("the check judges %q as we do now, so it is no known mistake any more: %s", answer, why)
+				}
+			}
+			if known != len(is.Known) {
+				t.Errorf("%d answers are known mistakes of the check, and %d of them are in no list", len(is.Known), len(is.Known)-known)
 			}
 			if task.has("truth.mjs") {
 				truth := func(patches ...string) string {
