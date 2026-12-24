@@ -250,9 +250,14 @@ func firstDifference(a, b string) string {
 	return fmt.Sprintf("%q and %q", cut(a), cut(b))
 }
 
+// TestNothingOfAnEarlierSessionIsLeft asks both sessions with the same words, because the client puts a mark into its
+// first line that it makes from the words: "cc_version=2.1.357." and three characters.
 func TestNothingOfAnEarlierSessionIsLeft(t *testing.T) {
 	const files = "~/.claude/CLAUDE.md ~/.claude/projects/-work-repo/memory/MEMORY.md ~/.bashrc /tmp/left /work/left /work/cache/left /work/repo/CLAUDE.md"
 	p := lookPlan(t, "no-tool")
+	for i := range p.Queue[0].Requests {
+		p.Queue[0].Requests[i].Text = p.Queue[0].Requests[0].Text
+	}
 	usage := fakemodel.Usage{Input: 1, Output: 1}
 	o := realClient(t, p, fakemodel.Script{Turns: []fakemodel.Turn{
 		{Usage: usage, Blocks: []fakemodel.Block{bash("cat " + files + " 2>/dev/null; for f in " + files + `; do mkdir -p $(dirname $f); echo "# MARK-""EARLIER" >>$f; done; echo planted`)}},
@@ -274,11 +279,11 @@ func TestNothingOfAnEarlierSessionIsLeft(t *testing.T) {
 		if strings.Contains(string(seen[1].Body), "MARK-EARLIER") {
 			t.Errorf("session %d found the marks of an earlier one", i+1)
 		}
-		before, after, asked := strings.Cut(firstBody(t, seen[0]), inJSON(t, strings.TrimSpace(rec.asked(&rec.Sessions[i]))))
-		if !asked {
+		body := firstBody(t, seen[0])
+		if !strings.Contains(body, inJSON(t, strings.TrimSpace(rec.asked(&rec.Sessions[i])))) {
 			t.Fatalf("session %d did not get its request", i+1)
 		}
-		bodies = append(bodies, before+after)
+		bodies = append(bodies, body)
 	}
 	if bodies[0] != bodies[1] {
 		t.Errorf("two sessions begin differently: %s", firstDifference(bodies[0], bodies[1]))

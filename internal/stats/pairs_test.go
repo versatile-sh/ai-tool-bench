@@ -136,22 +136,27 @@ func TestQualityOfPairs(t *testing.T) {
 		return all
 	}
 	none := func(int) (int, int) { return 0, 0 }
+	var related []Judged
+	for j := range 2 * JobsForAll {
+		related = append(related, judgedAs(fmt.Sprint("job", j), fmt.Sprint("library", j%9), 1, 0, 0, 0)...)
+	}
 	for name, c := range map[string]struct {
 		runs    []Judged
 		margin  float64
 		want    string
 		general bool
 	}{
-		"no pair differs in 50":             {spread(10, 5, none), 10, result.QualityHeld, false},
-		"no pair differs in too few":        {spread(6, 5, none), 10, result.QualityNotProven, false},
-		"the same with a stricter margin":   {spread(10, 5, none), 5, result.QualityNotProven, false},
-		"enough separate jobs":              {spread(50, 1, none), 10, result.QualityHeld, true},
-		"one job always lost":               {spread(27, 5, func(j int) (int, int) { return 5 * b2i(j == 0), 0 }), 10, result.QualityNotProven, false},
-		"every job loses a little":          {spread(27, 5, func(int) (int, int) { return 1, 0 }), 10, result.QualityWorse, false},
-		"every job gains a little":          {spread(27, 5, func(int) (int, int) { return 0, 1 }), 10, result.QualityBetter, false},
-		"one job explains the whole gain":   {spread(10, 10, func(j int) (int, int) { return 0, 5 * b2i(j == 0) }), 10, result.QualityHeld, false},
-		"nothing measured":                  {nil, 10, result.QualityNotProven, false},
-		"one job alone says nothing at all": {spread(1, 200, none), 10, result.QualityNotProven, false},
+		"no pair differs in 50":              {spread(10, 5, none), 10, result.QualityHeld, false},
+		"no pair differs in too few":         {spread(6, 5, none), 10, result.QualityNotProven, false},
+		"the same with a stricter margin":    {spread(10, 5, none), 5, result.QualityNotProven, false},
+		"enough separate jobs":               {spread(50, 1, none), 10, result.QualityHeld, true},
+		"enough jobs, but of nine libraries": {related, 10, result.QualityHeld, false},
+		"one job always lost":                {spread(27, 5, func(j int) (int, int) { return 5 * b2i(j == 0), 0 }), 10, result.QualityNotProven, false},
+		"every job loses a little":           {spread(27, 5, func(int) (int, int) { return 1, 0 }), 10, result.QualityWorse, false},
+		"every job gains a little":           {spread(27, 5, func(int) (int, int) { return 0, 1 }), 10, result.QualityBetter, false},
+		"one job explains the whole gain":    {spread(10, 10, func(j int) (int, int) { return 0, 5 * b2i(j == 0) }), 10, result.QualityHeld, false},
+		"nothing measured":                   {nil, 10, result.QualityNotProven, false},
+		"one job alone says nothing at all":  {spread(1, 200, none), 10, result.QualityNotProven, false},
 	} {
 		got := OutcomeOfPairs(c.runs, c.margin)
 		if got.Verdict != c.want || got.Pairs.General != c.general || got.Pairs.Pairs != len(c.runs) {

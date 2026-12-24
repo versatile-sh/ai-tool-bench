@@ -40,16 +40,16 @@ type Break struct {
 
 func (b Break) compiled() bool { return filepath.Ext(b.File) == ".go" }
 
-// Run prints one line per break of one part and counts the breaks that the tests noticed.
+// Run prints one line per break of one part, and returns how many it tried and the names of those that no test noticed.
 // It returns an error when the tests already fail without any break.
-func Run(ctx context.Context, root string, own part.Part, jobs int, out io.Writer) (attempted, caught int, err error) {
+func Run(ctx context.Context, root string, own part.Part, jobs int, out io.Writer) (attempted int, missed []string, err error) {
 	breaks, err := load(files)
 	if err != nil {
-		return 0, 0, err
+		return 0, nil, err
 	}
 	breaks = part.Pick(own, breaks)
-	caught, err = check(ctx, root, breaks, jobs, out)
-	return len(breaks), caught, err
+	missed, err = check(ctx, root, breaks, jobs, out)
+	return len(breaks), missed, err
 }
 
 func load(from embed.FS) ([]Break, error) {
@@ -106,7 +106,7 @@ func relied(root string, breaks []Break) []passing {
 	return all
 }
 
-func check(ctx context.Context, root string, breaks []Break, jobs int, out io.Writer) (caught int, err error) {
+func check(ctx context.Context, root string, breaks []Break, jobs int, out io.Writer) (missed []string, err error) {
 	group, inner := errgroup.WithContext(ctx)
 	group.SetLimit(max(1, jobs))
 	for _, first := range relied(root, breaks) {
@@ -115,21 +115,27 @@ func check(ctx context.Context, root string, breaks []Break, jobs int, out io.Wr
 		})
 	}
 	if err := group.Wait(); err != nil {
-		return 0, err
+		return nil, err
 	}
 	var lock sync.Mutex
 	done, said := make([]string, len(breaks)), 0
 	tell := func(i int, problem error) {
 		lock.Lock()
 		defer lock.Unlock()
-		if problem == nil {
-			caught++
-			done[i] = "caught"
-		} else {
+		done[i] = "caught"
+		if problem != nil {
 			done[i] = problem.Error()
 		}
 		for ; said < len(breaks) && done[said] != ""; said++ {
-			fmt.Fprintf(out, "%s  %s\n", done[said], breaks[said].What)
+			name := breaks[said].What
+			verdict, more, found := strings.Cut(done[said], "\n")
+			fmt.Fprintf(out, "%s  %s\n", verdict, name)
+			if found {
+				fmt.Fprintf(out, "    %s\n", strings.ReplaceAll(strings.TrimSpace(more), "\n", "\n    "))
+			}
+			if verdict != "caught" {
+				missed = append(missed, name)
+			}
 		}
 	}
 	group, inner = errgroup.WithContext(ctx)
@@ -145,10 +151,10 @@ func check(ctx context.Context, root string, breaks []Break, jobs int, out io.Wr
 		})
 	}
 	if err := group.Wait(); err != nil {
-		return 0, err
+		return nil, err
 	}
-	fmt.Fprintf(out, "%d of %d breaks caught\n", caught, len(breaks))
-	return caught, nil
+	fmt.Fprintf(out, "%d of %d breaks caught\n", len(breaks)-len(missed), len(breaks))
+	return missed, nil
 }
 
 func (p passing) check(ctx context.Context, root string) error {
@@ -261,7 +267,7 @@ func judge(output string, passed bool) error {
 	case strings.Contains(output, "panic: test timed out"):
 		return errors.New("REFUSED (the tests ran out of time, which proves nothing; use fewer jobs)")
 	case strings.Contains(output, "[build failed]") || !strings.Contains(output, "FAIL"):
-		return fmt.Errorf("REFUSED (the broken program does not build: %.300s)", output)
+		return fmt.Errorf("REFUSED (the broken program does not build)\n%.600s", output)
 	}
 	return nil
 }

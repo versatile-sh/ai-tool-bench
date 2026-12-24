@@ -165,15 +165,15 @@ func asked(ctx context.Context, root string, names []string, jobs int) error {
 }
 
 func tested(ctx context.Context, root string, jobs int, own part.Part) error {
-	attempted, caught, err := selftest.Run(ctx, root, own, jobs, os.Stdout)
+	attempted, missed, err := selftest.Run(ctx, root, own, jobs, os.Stdout)
 	if err != nil {
 		return err
 	}
 	if !own.Whole() {
-		return missed(attempted, caught)
+		return allCaught(missed)
 	}
 	raw, err := result.JSON(result.Selftest{
-		Command: "go run ./cmd/aibench selftest", Date: time.Now().UTC().Format(time.DateOnly), Attempted: attempted, Caught: caught,
+		Command: "go run ./cmd/aibench selftest", Date: time.Now().UTC().Format(time.DateOnly), Attempted: attempted, Caught: attempted - len(missed),
 	})
 	if err != nil {
 		return err
@@ -181,12 +181,12 @@ func tested(ctx context.Context, root string, jobs int, own part.Part) error {
 	if err := os.WriteFile(filepath.Join(root, selftestFile), raw, 0o644); err != nil {
 		return err
 	}
-	return missed(attempted, caught)
+	return allCaught(missed)
 }
 
-func missed(attempted, caught int) error {
-	if caught < attempted {
-		return fmt.Errorf("%d breaks were not caught", attempted-caught)
+func allCaught(missed []string) error {
+	if len(missed) > 0 {
+		return fmt.Errorf("%d breaks were not caught: %s", len(missed), strings.Join(missed, "; "))
 	}
 	return nil
 }

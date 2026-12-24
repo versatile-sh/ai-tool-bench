@@ -117,9 +117,12 @@ func rehearse(t *testing.T, p *session.Plan, script fakemodel.Script) (*session.
 			return code, err
 		},
 	}
-	rec, err := r.Record(t.Context())
-	if err != nil {
+	if _, err := r.Record(t.Context()); err != nil {
 		t.Fatalf("%v\n%s", err, log)
+	}
+	rec, err := p.Read(r.Out)
+	if err != nil {
+		t.Fatal(err)
 	}
 	return rec, asked
 }
@@ -181,9 +184,15 @@ func TestTheAgentCanAskTheMapAndTheControlAddsAsMuchText(t *testing.T) {
 			t.Errorf("place %d: the control adds %d tokens and Graphify adds %d", i, added, wanted)
 		}
 	}
-	for _, row := range rec.Measures() {
-		if timed := row.ModelMS != nil && row.TotalMS != nil && row.PhaseWorkingMS != nil; row.CostUSD == nil || timed == row.ModelTimesLeftOut || row.Steps != 4 || row.ToolCalls != 3 {
-			t.Errorf("a measure is missing: %+v", row)
+	for _, waited := range []int64{0, time.Hour.Microseconds()} {
+		for i := range rec.Sessions {
+			rec.Sessions[i].Wait = &session.Wait{OthersUS: waited, AnyUS: waited}
+		}
+		for _, row := range rec.Measures() {
+			timed := row.ModelMS != nil && row.TotalMS != nil && row.PhaseWorkingMS != nil
+			if row.ModelTimesLeftOut != (waited > 0) || timed == row.ModelTimesLeftOut || row.CostUSD == nil || row.Steps != 4 || row.ToolCalls != 3 {
+				t.Errorf("after a wait of %d ms a measure is missing: %+v", waited/1000, row)
+			}
 		}
 	}
 }

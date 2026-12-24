@@ -37,16 +37,16 @@ const half = "package demo\n\n// Unused is not tested.\nfunc Unused() int { retu
 func TestABreakIsCaughtSurvivesOrIsRefused(t *testing.T) {
 	for name, c := range map[string]struct{ old, new, want string }{
 		"caught":            {"n / 2", "n / 3", "caught  x\n1 of 1 breaks caught"},
-		"survives":          {"return 1", "return 2", "SURVIVED  x\n0 of 1 breaks caught"},
-		"text is missing":   {"n / 9", "n", "REFUSED (the text to break appears 0 times)"},
-		"text is ambiguous": {"func", "fun", "REFUSED (the text to break appears 2 times)"},
-		"does not compile":  {"n / 2", "n / ", "REFUSED (the broken program does not build"},
+		"survives":          {"return 1", "return 2", "SURVIVED  x\n0 of 1 breaks caught\n"},
+		"text is missing":   {"n / 9", "n", "REFUSED (the text to break appears 0 times)  x\n"},
+		"text is ambiguous": {"func", "fun", "REFUSED (the text to break appears 2 times)  x\n"},
+		"does not compile":  {"n / 2", "n / ", "REFUSED (the broken program does not build)  x\n    # example.com/demo"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root := demo(t, half)
 			var out strings.Builder
-			caught, err := check(t.Context(), root, []Break{{What: "x", File: "half.go", Old: c.old, New: c.new, Packages: []string{"."}}}, 1, &out)
-			if !strings.Contains(out.String(), c.want) || err != nil || (caught == 1) != (name == "caught") {
+			missed, err := check(t.Context(), root, []Break{{What: "x", File: "half.go", Old: c.old, New: c.new, Packages: []string{"."}}}, 1, &out)
+			if !strings.HasPrefix(out.String(), c.want) || err != nil || slices.Equal(missed, []string{"x"}) == (name == "caught") {
 				t.Errorf("got %v and %s", err, out.String())
 			}
 			if raw, _ := os.ReadFile(filepath.Join(root, "half.go")); string(raw) != half {
@@ -106,7 +106,7 @@ func TestAProgramWithItsOwnModuleIsBrokenThere(t *testing.T) {
 		{What: "x", File: "half.go", Old: "n / 2", New: "n / 3", Packages: []string{"."}},
 		{What: "y", File: "second/deep/half.go", Old: "n / 2", New: "n / 4", Packages: []string{"./deep"}},
 	}
-	if caught, err := check(t.Context(), root, breaks, 1, &out); caught != 2 || err != nil {
+	if missed, err := check(t.Context(), root, breaks, 1, &out); missed != nil || err != nil {
 		t.Errorf("got %v and %s", err, out.String())
 	}
 }
