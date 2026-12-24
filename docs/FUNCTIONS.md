@@ -51,27 +51,27 @@ None of the tools that we tested makes the other files shorter without a loss: e
 
 ## What a whole job can save at most
 
-**In usual jobs, all ways without a loss together can lower the price by <!-- count: most -->2.0%<!-- /count --> at most.** A recording cannot see that little. In the same recording an add-on that does nothing moved the price by [+2.9%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.total_change_pct"), and that was not proven either. So no test with whole jobs can prove these ways one by one, and hardly all of them together. It would need about <!-- count: needed -->17<!-- /count --> projects, where this one has [16](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.independent").
+**In usual jobs, all ways without a loss together can lower the price by <!-- count: most -->2.2%<!-- /count --> at most.** A recording cannot see that little. In the same recording an add-on that does nothing moved the price by [+2.9%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.total_change_pct"), and that was not proven either. So no test with whole jobs can prove these ways one by one, and hardly all of them together. It would need about <!-- count: needed -->14<!-- /count --> projects, where this one has [16](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.independent").
 
 The table counts the sessions without a tool in the first part of `agent-sessions`.
 
 <!-- table: ceiling -->
 | Command | Calls in one job | Share of the price, at most | The shorter way | Calls that it would change | Most that can be saved |
 |---|---|---|---|---|---|
-| `cat` | 1.78 | 21.8% | none without a loss |  | 0% |
-| `sed`, `head`, `tail` | 0.95 | 14.8% | none without a loss |  | 0% |
-| `grep` | 1.76 | 5.9% | `git grep -n --heading` | 1.15 | 1.90% |
-| `ls` | 0.39 | 5.8% | `ls -R` | 0.00 | 0.00% |
-| `git diff` | 0.54 | 0.5% | `git diff -U0` | 0.54 | 0.08% |
-| `diff` | 0.02 | 0.1% | none without a loss |  | 0% |
-| `wc` | 0.07 | 0.1% | `wc -l < file` | 0.07 | 0.05% |
+| `cat` | 1.73 | 21.7% | none without a loss |  | 0% |
+| `sed`, `head`, `tail` | 1.01 | 14.4% | none without a loss |  | 0% |
+| `grep` | 1.78 | 6.3% | `git grep -n --heading` | 1.14 | 2.06% |
+| `ls` | 0.40 | 5.3% | `ls -R` | 0.00 | 0.00% |
+| `git diff` | 0.47 | 0.5% | `git diff -U0` | 0.47 | 0.09% |
+| `wc` | 0.06 | 0.1% | `wc -l < file` | 0.06 | 0.04% |
+| `diff` | 0.01 | 0.0% | none without a loss |  | 0% |
+| `git status` | 0.36 | 0.0% | `git status -sb` | 0.00 | 0.00% |
 | `find` | 0.00 | 0.0% | `find -printf` | 0.00 | 0.00% |
 | `git branch` | 0.00 | 0.0% | none without a loss |  | 0% |
-| `git log` | 0.07 | 0.0% | `git log --format` | 0.00 | 0.00% |
-| `git show` | 0.02 | 0.0% | `git show -U0 --format` | 0.00 | 0.00% |
-| `git status` | 0.39 | 0.0% | `git status -sb` | 0.00 | 0.00% |
+| `git log` | 0.05 | 0.0% | `git log --format` | 0.00 | 0.00% |
+| `git show` | 0.01 | 0.0% | `git show -U0 --format` | 0.00 | 0.00% |
 | `jq` | 0.00 | 0.0% | `jq -c` | 0.00 | 0.00% |
-| **All together** | | | | | **2.0%** |
+| **All together** | | | | | **2.2%** |
 <!-- /table -->
 
 Most of what an agent reads are files, through `cat` and `sed`. For them we know no shorter way that keeps every fact. Only reading fewer lines would help, and that is a choice of the agent, not of a command.
@@ -81,7 +81,7 @@ In jobs that are made for one command, its share is larger. There a test has a b
 <!-- table: ceilings -->
 | Recording | Jobs | Sessions | Everything the agent read | Most that all ways can save |
 |---|---|---|---|---|
-| `agent-sessions` | repairs, features and questions, for no command in particular | 41 | 40% of the price | 2.0% |
+| `agent-sessions` | repairs, features and questions, for no command in particular | 141 | 39% of the price | 2.2% |
 | `work-difftastic-repo` | made for `git diff` | 65 | 34% of the price | 5.3% |
 | `work-esbuild-repo` | made for reading JavaScript | 65 | 40% of the price | 4.5% |
 | `work-ast-grep-repo` | made for finding definitions | 130 | 41% of the price | 6.6% |
@@ -102,24 +102,24 @@ The counts of each session are in [commands.json](commands.json), made by `go ru
 
 A program can call these ways by itself, after a command ran, and give Claude the shorter text. It must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
 
-We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->845<!-- /count --> sessions with <!-- count: actlines -->1,681<!-- /count --> lines of shell. Only <!-- count: alonelines -->92<!-- /count --> of the lines are one simple command.
+We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->945<!-- /count --> sessions with <!-- count: actlines -->2,024<!-- /count --> lines of shell. Only <!-- count: alonelines -->105<!-- /count --> of the lines are one simple command.
 
 <!-- table: acts -->
 | Command | Sessions where the wrapper acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |
 |---|---|---|---|---|---|
-| `wc -l FILE` | 0 | 0 | 13 | 1,989 | 3 |
-| `git status` | 0 | 0 | 0 | 0 | 115 |
+| `wc -l FILE` | 0 | 0 | 19 | 4,044 | 3 |
+| `git status` | 0 | 0 | 0 | 0 | 146 |
 | `git show` | 0 | 0 | 17 | 19,198 | 2 |
-| `git log` | 0 | 0 | 11 | 5,694 | 55 |
-| `grep -rn WORD FOLDER` | 1 | 302 | 514 | 815,324 | 0 |
+| `git log` | 0 | 0 | 11 | 5,694 | 59 |
+| `grep -rn WORD FOLDER` | 1 | 302 | 597 | 925,680 | 0 |
 | `find FOLDER -name NAME` | 0 | 0 | 26 | 24,186 | 0 |
 | `ls -R FOLDER` | 0 | 0 | 1 | 583 | 0 |
-| `cat FILE.json` | 0 | 0 | 58 | 63,375 | 0 |
-| `git diff` (could be luck) | 17 | 16,010 | 210 | 134,648 | 31 |
+| `cat FILE.json` | 0 | 0 | 73 | 84,084 | 0 |
+| `git diff` (could be luck) | 17 | 16,010 | 249 | 139,281 | 31 |
 | `cat FILE.html` (leaves something out) | 0 | 0 | 0 | 0 | 0 |
 <!-- /table -->
 
-- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->198 of 198<!-- /count --> calls, `git log` in <!-- count: shortlog -->62 of 73<!-- /count -->.
+- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->233 of 233<!-- /count --> calls, `git log` in <!-- count: shortlog -->66 of 77<!-- /count -->.
 - **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`grep -rn WORD FOLDER` in 1 of 67 sessions of `graphify-sessions`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
 - A way that is not proven on its command got further: <!-- count: bestwaiting -->`git diff` in 17 of 65 sessions of `work-difftastic-repo`<!-- /count -->, in jobs that are made for this command.
 
