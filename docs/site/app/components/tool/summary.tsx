@@ -2,10 +2,10 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { int } from '../../../src/format.ts'
 import { displayTool, modelName } from '../bench.tsx'
-import { State } from '../../kit/index.tsx'
 import { asideOf } from '../results/words.ts'
 import { Finding, lower } from '../score/answer.tsx'
-import { headlineOf, sentenceOf, shareOf, stateOf } from '../score/words.ts'
+import { sentenceOf } from '../score/words.ts'
+import { Stated } from '../score/stated.tsx'
 import { TestAnswer } from '../score/test-answer.tsx'
 import { useLanguage } from '../use-language.ts'
 import { Commands } from './commands.tsx'
@@ -64,11 +64,8 @@ function Also({ tests }: { tests: Lead[] }) {
     const said = sentenceOf(language, answer, task.kept[language])
     return (
       <p className="t-also" key={id}>
-        <a href={`#${id}`}>{brief.name[language]}</a>:{' '}
-        <State is={stateOf(answer)} share={shareOf(language, answer)}>
-          {headlineOf(answer)[language]}
-        </State>
-        , <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />
+        <a href={`#${id}`}>{brief.name[language]}</a>: <Stated answer={answer} />,{' '}
+        <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />
       </p>
     )
   })

@@ -70,7 +70,9 @@ export function SamplePair({
       <Half
         side={own}
         label={name}
-        delta={hidden && delta && <State is={delta.tone ?? 'same'}>{delta.said}</State>}
+        delta={
+          hidden && delta && (delta.tone ? <State is={delta.tone}>{delta.said}</State> : <b>{delta.said}</b>)
+        }
         facts={
           gone === undefined ? undefined : (
             <State is={gone > 0 ? 'bad' : 'good'}>

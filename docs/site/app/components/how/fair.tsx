@@ -99,7 +99,7 @@ function Tally({ results }: { results: FairData['results'] }) {
   const { t, language } = useLanguage()
   const parts = [
     { id: 'less', tone: 'good', count: results.saved, name: t('used less', 'gastou menos') },
-    { id: 'open', tone: 'unknown', count: results.open, name: t('no proof', 'sem prova') },
+    { id: 'open', tone: 'even', count: results.open, name: t('no proof', 'sem prova') },
     { id: 'more', tone: 'bad', count: results.cost, name: t('used more', 'gastou mais') },
   ]
   return (

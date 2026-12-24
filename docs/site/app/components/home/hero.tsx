@@ -1,21 +1,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { LITTLE } from '../../../src/data/loss.ts'
 import { Mark } from '../../kit/state.tsx'
 import { displayTool } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Reading } from './data.server.ts'
 import { Dial } from './dial.tsx'
-import { isOpen, shareOf } from '../score/words.ts'
+import { shareOf } from '../score/words.ts'
 import { Shown } from './reading.tsx'
 
 /** The question of the page, one dial that answers it for the tool that the visitor picks, and the ways on. */
 export function Hero({ tools }: { tools: Reading[] }) {
   const { t, language, path } = useLanguage()
-  const first =
-    tools.find(
-      ({ answer }) => answer.pays !== 'unproven' && answer.change < 0 && (answer.loss ?? 0) < LITTLE,
-    ) ?? tools[0]
+  const first = tools.find(({ tone }) => tone === 'good') ?? tools[0]
   const [picked, setPicked] = useState(first?.tool)
   const reading = tools.find(({ tool }) => tool === picked) ?? first
   if (!reading) return null
@@ -57,9 +53,9 @@ export function Hero({ tools }: { tools: Reading[] }) {
       <div className="hf-stage">
         <Dial
           change={reading.answer.change}
-          proven={reading.answer.pays !== 'unproven' && !isOpen(reading.answer)}
+          proven={reading.tone === 'good' || reading.tone === 'bad'}
           price={reading.answer.main === 'price'}
-          tone={reading.figure}
+          tone={reading.tone}
         />
         <Shown reading={reading} />
       </div>

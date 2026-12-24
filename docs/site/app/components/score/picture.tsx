@@ -1,15 +1,15 @@
 import { isFilled, type Filled, type Scorecard } from '../../../src/data/scorecard.ts'
+import { toneOfRow } from '../../../src/data/tone.ts'
 import { whenSeen, type Tone } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
 import { useLanguage } from '../use-language.ts'
-import { COLOURS, rowTone, valueOf } from './words.ts'
+import { valueOf } from './words.ts'
 
-/** Two equal sides have no colour; a proven difference has the colour of its number, else it is not proven. */
+/** Two equal sides have no colour, nor has a gain of a side whose work got worse. */
 const toneOf = (row: Filled): Tone | undefined => {
   const [without, own] = row.sides
   if (without.value === own.value) return undefined
-  const mark = rowTone(row)
-  return mark ? COLOURS[mark] : 'unknown'
+  return toneOfRow(row) ?? (row.proven && row.doubt ? undefined : 'even')
 }
 
 const KEEPS = new Set<Filled['id']>(['factsRead', 'factsAnswer', 'right'])
@@ -29,7 +29,7 @@ export function Picture({ card, main, name, note }: Drawn) {
   if (!row) return null
   const longest = Math.max(row.sides[0].value, row.sides[1].value) || 1
   const tone = toneOf(row)
-  const lost = tone === 'unknown' ? 0 : lostOf(row)
+  const lost = tone === 'even' ? 0 : lostOf(row)
   return (
     <div className="s-picture-box">
       <dl className="s-picture">

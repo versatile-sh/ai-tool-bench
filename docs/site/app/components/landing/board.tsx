@@ -20,6 +20,9 @@ const GAP = 10
 /** Heights in pixels of the flat ruler at a root size of 16 px; landing.css gives the parts the same ones. */
 const TALL = { label: 72, drop: 56, ruler: 14, middle: 130, under: 40 }
 
+/** One row of a label and the room above it; a label without the last row lets its line begin higher. */
+const ROW = 23
+
 const ZERO_LINE = TALL.label + TALL.drop + TALL.ruler / 2
 
 const UNDER_TOP = TALL.label + TALL.drop + TALL.middle + TALL.under
@@ -96,8 +99,8 @@ export function endsOf(changes: number[]): [from: number, to: number] {
 }
 
 /** The line from a label to its point, in the box of the leaders. */
-function leader(side: Spot['side'], label: number, at: number): string {
-  const [start, end] = side === 'top' ? [TALL.label, ZERO_LINE] : [UNDER_TOP, ZERO_LINE]
+function leader(side: Spot['side'], label: number, at: number, rows: 2 | 3): string {
+  const [start, end] = side === 'top' ? [TALL.label - (3 - rows) * ROW, ZERO_LINE] : [UNDER_TOP, ZERO_LINE]
   const middle = (start + end) / 2
   return `M${label} ${start}C${label} ${middle} ${at} ${middle} ${at} ${end}`
 }
@@ -199,13 +202,13 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
         <ul className="lp-pins">
           <li className="lp-leaders" aria-hidden="true">
             <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" focusable="false">
-              {ranked.map(({ tool }, index) => {
+              {ranked.map(({ tool, catch: caught }, index) => {
                 const { label = 0, side = 'top' } = spots[index] ?? {}
                 return (
                   <path
                     key={tool}
                     data-picked={pick.picked === tool || undefined}
-                    d={leader(side, label, ats[index] ?? 0)}
+                    d={leader(side, label, ats[index] ?? 0, caught ? 3 : 2)}
                     vectorEffect="non-scaling-stroke"
                   />
                 )

@@ -1,11 +1,12 @@
 import { isSlight } from '../../../src/data/duel.ts'
 import type { Proof } from '../../../src/data/proofs.ts'
 import { isFilled, type Filled, type MeasureId, type Row } from '../../../src/data/scorecard.ts'
+import { toneOfRow } from '../../../src/data/tone.ts'
 import { decimal, int, percent } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import type { Tone } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
-import { COLOURS, differenceOf, judgementOf, rowTone, valueOf } from './words.ts'
+import { differenceOf, judgementOf, valueOf } from './words.ts'
 
 /** What a whole job is compared by, without, with and the difference. */
 export type JobColumn = 'price' | 'right' | 'wait' | 'total' | 'reasoned' | 'requests'
@@ -33,7 +34,7 @@ export type Told = {
   facts: boolean
   /** No difference is coloured, because the agent never used the tool. */
   quiet: boolean
-  /** The quality of the whole test is not held, so no gain of a job is simply good. */
+  /** The work of the whole test got worse, so no gain of a job is shown as one. */
   doubt: boolean
 }
 
@@ -69,7 +70,7 @@ const priceIn = (language: LanguageId, value: number): string => decimal(languag
 
 const tenths = (gap: number): number => Math.round(gap * 10) / 10
 
-/** What one job says; a gain where fewer runs came out right, or where the quality of the test is not held, is no simple gain. */
+/** What one job says; a gain where fewer runs came out right, or where the work of the test got worse, has no colour. */
 export function jobOf(
   language: LanguageId,
   column: JobColumn,
@@ -79,7 +80,9 @@ export function jobOf(
   const said = saidOf(language, column, proof)
   const [without, own] = proof.right ?? []
   const fewer = without !== undefined && own !== undefined && own.passed < without.passed
-  return said?.tone === 'good' && column !== 'right' && (doubt || fewer) ? { ...said, tone: 'mid' } : said
+  return said?.tone === 'good' && column !== 'right' && (doubt || fewer)
+    ? { ...said, tone: undefined, sure: true }
+    : said
 }
 
 function saidOf(language: LanguageId, column: JobColumn, proof: Proof): Said | undefined {
@@ -123,13 +126,13 @@ export function averageOf(
   const [without, own] = row.sides.map((side) =>
     column === 'price' ? priceIn(language, side.value) : valueOf(language, row.id, side),
   )
-  const mark = rowTone(row)
+  const tone = toneOfRow(row)
   const said = {
     without: without!,
     own: own!,
     difference: gapOf(language, column, row),
-    tone: mark && COLOURS[mark],
-    judged: mark && judgementOf(language, row),
+    tone,
+    judged: tone && judgementOf(language, row),
   }
   return Object.assign(said, !said.tone && (row.proven || row.unasked) && { sure: true })
 }

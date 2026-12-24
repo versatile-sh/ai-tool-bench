@@ -456,8 +456,7 @@ function briefOf(meta: Eval, entry: Case): Brief {
   if (unused) card.rows = card.rows.map((row) => ('mark' in row ? { ...row, proven: false } : row))
   const findings = findingsAnswer(entry.id)
   const answer = findings ? undefined : answerOf(card, simpler, first)
-  if (answer?.pays === 'no' && answer.change > 0 && DEARER_BECAUSE[meta.id])
-    answer.because = DEARER_BECAUSE[meta.id]
+  if (answer?.proven && answer.change > 0 && DEARER_BECAUSE[meta.id]) answer.because = DEARER_BECAUSE[meta.id]
   if (answer && leftOutOf(meta.id, entry, card)) answer.leftOut = LEFT_OUT[meta.id]?.said
   const drift = model && answer ? idleOf(entry, sides) : undefined
   const idle = drift?.proven || (answer && isOpen(answer)) ? drift : undefined

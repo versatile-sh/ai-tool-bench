@@ -41,7 +41,7 @@ import { quoted } from './markdown.ts'
 import { MEANINGS } from './meanings.ts'
 import { full } from './origin.ts'
 import { readerOf, type Reader } from './reader.ts'
-import { isAbsent, type Absent } from './say.ts'
+import { both, isAbsent, type Absent } from './say.ts'
 import type { Simpler } from './simpler.server.ts'
 import { skillFacts, skillTest } from './skill.server.ts'
 import { jobLines, modelOf } from './summary.server.ts'
@@ -337,8 +337,14 @@ const OPEN_MEANING: Words = {
     'Só a primeira parte foi gravada e ela ainda não prova nada. Isso não é um resultado ruim: decidimos quando todos os pares chegarem.',
 }
 
+const COLOURS: Words = both((language) =>
+  Object.values(MEANINGS.tones)
+    .map((words) => words[language])
+    .join(' '),
+)
+
 const meanings = ({ language, say }: Reader): string[] => {
-  const { yes, catch: caught, no, unproven, 'almost-none': almost, 'never-used': unused } = MEANINGS.verdicts
+  const { yes, no, unproven, 'almost-none': almost, 'never-used': unused } = MEANINGS.verdicts
   const answers = evalList().map(({ id, tool }) => verdictOf(id, tool))
   const used = new Set(answers.map(({ id }) => id))
   const begun = answers.some(({ first_part: first }) => first)
@@ -356,9 +362,9 @@ const meanings = ({ language, say }: Reader): string[] => {
   } = MEANINGS.fields
   const lines: [string, Words | undefined][] = [
     [say('Yes', 'Sim'), yes],
-    [say('With a catch', 'Com ressalva'), caught],
     [say('No', 'Não'), no],
     [say('Not proven', 'Não comprovado'), unproven],
+    [say('Colours of the pages', 'Cores das páginas'), COLOURS],
     [say('No verdict', 'Sem veredito'), silent],
     [say('No clear saving so far', 'Sem economia clara até agora'), open('No clear saving so far')],
     [say('No clear difference so far', 'Sem diferença clara até agora'), open('No clear difference so far')],

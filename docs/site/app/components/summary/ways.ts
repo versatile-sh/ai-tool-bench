@@ -1,7 +1,6 @@
 import type { Case, Comparison, Paired, Quality } from '../../../src/data/model.ts'
 import type { Words } from '../../../src/data/status.ts'
-
-export type Tone = 'good' | 'bad' | 'mid'
+import type { Tone } from '../../../src/data/tone.ts'
 
 /** What a way is: nothing installed, the tool, a simpler way, or something idle that only shows how much is chance. */
 export type Role = 'nothing' | 'tool' | 'simpler' | 'idle'
@@ -62,8 +61,8 @@ export type Asked = {
   time?: string
   /** The check that says whether a job came out right. */
   check?: string
-  /** The colour that the page of the test gives a side; none while nothing is proven. */
-  toneOf: (arm: string) => Tone | undefined
+  /** The colour that the page of the test gives a side. */
+  toneOf: (arm: string) => Tone
 }
 
 const between = ({ comparisons }: Pick<Case, 'comparisons'>, arm: string, against: string) =>
@@ -104,12 +103,7 @@ function wayOf(
     arm,
     share,
     change: share - 100,
-    tone:
-      side === 'reference'
-        ? undefined
-        : asked.toneOf(arm) === 'good' && !holds(check)
-          ? 'mid'
-          : asked.toneOf(arm),
+    tone: side === 'reference' ? undefined : asked.toneOf(arm),
     each: own,
     right: right && { passed: right.passed, total: right.total },
     ...(worse && { fewer: check.reference.passed - check.candidate.passed }),

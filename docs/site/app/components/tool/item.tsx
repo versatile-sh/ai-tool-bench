@@ -1,6 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { duel, isSlight } from '../../../src/data/duel.ts'
+import { isSmallLoss } from '../../../src/data/loss.ts'
 import type { Side } from '../../../src/data/item.server.ts'
 import { testPath } from '../../../src/data/paths.ts'
 import { int, percent } from '../../../src/format.ts'
@@ -75,7 +76,7 @@ function Sizes({ view, arm }: { view: ToolItem['view']; arm: Arm }) {
         better={pair.marks[0] === 'better' ? 'without' : pair.marks[1] === 'better' ? 'with' : 'same'}
         difference={first > 0 ? percent(language, 100 * (second / first - 1)) : pair.note}
         chance={pair.small}
-        doubt={(arm.hiddenCount ?? 0) > 0}
+        doubt={!isSmallLoss((arm.hiddenCount ?? 0) / (view.wanted || 1))}
         note={pair.marks[0] === 'equal' ? pair.note : undefined}
         share={sharesOf(first, second)}
         best={best}

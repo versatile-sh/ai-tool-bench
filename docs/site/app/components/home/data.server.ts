@@ -2,13 +2,13 @@ import { recordedOf } from '../../../src/data/recorded.ts'
 import { caseOf, dataVersion } from '../../../src/data/store.server.ts'
 import type { Answer, MeasureId, Scorecard } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
+import { toneOf, type Tone } from '../../../src/data/tone.ts'
 import { suites } from '../../../src/suites.ts'
-import type { Tone } from '../../kit/state.tsx'
 import { lensExample } from '../lens/data.server.ts'
 import { people } from '../people/data.server.ts'
 import { entries, waiting } from '../results/list.server.ts'
 import { briefScoreOf } from '../score/data.server.ts'
-import { COLOURS, headlineOf, stateOf, toneOf } from '../score/words.ts'
+import { answerWords } from '../score/words.ts'
 import { select } from '../select/data.server.ts'
 import { races } from '../vxc/data.server.ts'
 
@@ -16,8 +16,6 @@ import { races } from '../vxc/data.server.ts'
 export type Reading = {
   tool: string
   tone: Tone
-  /** The colour of the main number itself: proven better or worse, else that of the verdict. */
-  figure: Tone
   word: Words
   answer: Answer
   /** The score of the test, with the two measures that the home draws. */
@@ -44,14 +42,12 @@ function testedOf(): Reading[] {
       const answer = score?.answer
       if (!answer || !score.task) return []
       const measures = DRAWN[score.card.model ? 'model' : 'text']
-      const moved = toneOf(answer)
       return [
         {
           tool: entry.tool,
           test: entry.test,
-          tone: stateOf(answer),
-          figure: moved ? COLOURS[moved] : stateOf(answer),
-          word: headlineOf(answer),
+          tone: toneOf(answer).tone,
+          word: answerWords(answer),
           answer,
           card: {
             model: score.card.model,
@@ -70,15 +66,7 @@ function testedOf(): Reading[] {
 
 /** How many tools stand under each verdict; `awaited` counts the ones with no result yet. */
 export function countsOf(tested: Reading[], awaited: number): Record<Tone, number> {
-  const counts: Record<Tone, number> = {
-    good: 0,
-    even: 0,
-    bad: 0,
-    mid: 0,
-    same: 0,
-    unknown: 0,
-    none: awaited,
-  }
+  const counts: Record<Tone, number> = { good: 0, even: 0, bad: 0, none: awaited }
   for (const { tone } of tested) counts[tone] += 1
   return counts
 }

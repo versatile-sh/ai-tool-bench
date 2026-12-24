@@ -94,11 +94,10 @@ describe('the list of the texts', () => {
     expect(toneIn(job('a', 4, 4.01), 'skill', 'lower')).toBeUndefined()
   })
 
-  test('is a catch where the skill has fewer right tries in the same job', () => {
+  test('has no colour where the skill has fewer right tries in the same job', () => {
     const [alone, skill] = [{ ...PASS }, { ...PASS, passed: 40 }]
     const missed: Job = { ...job('a', 4, 3), passed: { alone, sentence: alone, skill } }
-    expect(toneIn(missed, 'skill', 'lower')).toBe('mid')
-    expect(toneIn(missed, 'sentence', 'lower')).not.toBe('mid')
+    expect(toneIn(missed, 'skill', 'lower')).toBeUndefined()
   })
 
   test('calls only everything 100% and only nothing 0%', () => {

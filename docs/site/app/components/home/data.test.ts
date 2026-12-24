@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
+import { toneOf } from '../../../src/data/tone.ts'
 import { entries } from '../results/list.server.ts'
 import { briefScoreOf } from '../score/data.server.ts'
-import { stateOf } from '../score/words.ts'
 import { countsOf, homeData } from './data.server.ts'
 
 describe('the home', () => {
@@ -11,7 +11,7 @@ describe('the home', () => {
     for (const { tool, tone, answer } of tools) {
       const entry = entries().find((one) => one.tool === tool)!
       const site = briefScoreOf(entry.test, tool)!.answer!
-      expect([tone, answer]).toEqual([stateOf(site), site])
+      expect([tone, answer]).toEqual([toneOf(site).tone, site])
     }
   })
 

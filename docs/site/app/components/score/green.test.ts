@@ -1,16 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 import { evalList, type Eval } from '../../../src/data/evals.server.ts'
+import { isSmallLoss } from '../../../src/data/loss.ts'
+import { lostIn } from '../../../src/data/proofs.ts'
 import { report } from '../../../src/data/report.server.ts'
 import { caseOf } from '../../../src/data/store.server.ts'
 import { isFilled } from '../../../src/data/scorecard.ts'
+import { toneOf, toneOfProof, toneOfRow } from '../../../src/data/tone.ts'
 import { suiteById, suites } from '../../../src/suites.ts'
 import { choiceRows } from '../best/data.server.ts'
 import { homeData } from '../home/data.server.ts'
+import { landingData } from '../landing/data.server.ts'
 import { digestOf } from '../summary/data.server.ts'
 import { scoreOf } from './data.server.ts'
 import { jobOf } from './job-cells.tsx'
-import { toneOfChange } from './proofs.tsx'
-import { rowTone, stateOf, toneOf } from './words.ts'
 
 const CHECKS = new Set(['right', 'factsRead', 'factsAnswer'])
 
@@ -41,10 +43,11 @@ describe('green in every published test', () => {
     expect(tests.length).toBeGreaterThan(doubtful.length)
   })
 
-  test('never stands on the answer while the quality is not held', () => {
-    const green = doubtful.filter(
-      ({ score: { answer } }) => answer && (toneOf(answer) === 'better' || stateOf(answer) === 'good'),
-    )
+  test('says that there is a catch while the quality is not held', () => {
+    const green = doubtful.filter(({ score: { answer } }) => {
+      const { tone, catch: caught } = toneOf(answer)
+      return tone === 'good' && !caught
+    })
     expect(green.map(({ name }) => name)).toEqual([])
   })
 
@@ -52,20 +55,20 @@ describe('green in every published test', () => {
     const worse = tests.filter(({ score: { answer } }) => answer?.spoiled || answer?.fewer)
     const green = worse.flatMap(({ name, score }) =>
       score.card.rows.flatMap((row) =>
-        isFilled(row) && !CHECKS.has(row.id) && rowTone(row) === 'better' ? [`${name} ${row.id}`] : [],
+        isFilled(row) && !CHECKS.has(row.id) && toneOfRow(row) === 'good' ? [`${name} ${row.id}`] : [],
       ),
     )
     expect(green).toEqual([])
   })
 
-  test('never stands on an example that lost something or got fewer right answers', () => {
-    const green = tests.flatMap(({ name, score, held }) =>
+  test('never stands on an example that lost more than a small part or got fewer right answers', () => {
+    const green = tests.flatMap(({ name, score }) =>
       score.proofs.flatMap((proof) => {
         const [without, own] = proof.right ?? []
         const fewer = without && own ? own.passed < without.passed : false
-        const doubt = score.card.model ? fewer || !held : (proof.lost?.length ?? 0) > 0
-        const tone = score.card.model ? jobOf('en', 'price', proof, !held)?.tone : toneOfChange(proof)
-        return doubt && tone === 'good' ? [`${name} ${proof.id}`] : []
+        const worse = score.card.model ? fewer : !isSmallLoss(lostIn(proof))
+        const tone = score.card.model ? jobOf('en', 'price', proof, false)?.tone : toneOfProof(proof)
+        return worse && tone === 'good' ? [`${name} ${proof.id}`] : []
       }),
     )
     expect(green).toEqual([])
@@ -78,19 +81,22 @@ const heldOf = (id: string, tool?: string, arm?: string): boolean =>
   )
 
 describe('green on the pages that sum the tests up', () => {
-  test('never stands on the home page while the quality is not held', () => {
-    const green = homeData().tools.filter(
-      (one) => (one.figure === 'good' || one.tone === 'good') && !heldOf(one.test, one.tool),
+  test('has a badge on the first page while the quality is not held', () => {
+    const tested = new Map(homeData().tools.map(({ tool, test: id }) => [tool, id]))
+    const green = landingData().tools.filter(
+      (one) => one.tone === 'good' && !one.catch && !heldOf(tested.get(one.tool) ?? '', one.tool),
     )
     expect(green.map(({ tool }) => tool)).toEqual([])
   })
 
-  test('never stands in a summary while the quality is not held', () => {
+  test('has a catch in a summary while the quality is not held', () => {
     const green = suites.flatMap((suite) =>
       Object.keys(suite.tools).flatMap((tool) => {
         const digest = digestOf(suite.id, tool)
         return (digest?.texts ?? []).flatMap((text) =>
-          text.tone === 'good' && !heldOf(text.id, tool) ? [`${tool}/${text.id}`] : [],
+          text.tone === 'good' && !toneOf(text.answer).catch && !heldOf(text.id, tool)
+            ? [`${tool}/${text.id}`]
+            : [],
         )
       }),
     )

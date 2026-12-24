@@ -47,9 +47,7 @@ function Half({ row }: { row: NumberRow }) {
   ))
 }
 
-type State = 'better' | 'mid' | 'worse'
-
-/** Both values, and on the side with the tool what changed; a change that may be chance has no colour, and a gain in doubt is one whose quality is not held. */
+/** Both values, and on the side with the tool what changed. A change that may be chance has no colour, nor has a gain in doubt: the work of that side got worse. */
 function Both({ row, stat, doubt }: { row: NumberRow; stat: Stat; doubt?: boolean }) {
   const { language } = useLanguage()
   const [before, after] = [statOf(row.before, stat, row.better), statOf(row.after, stat, row.better)]
@@ -59,8 +57,7 @@ function Both({ row, stat, doubt }: { row: NumberRow; stat: Stat; doubt?: boolea
       ? `+${amounts(language, row.metric, [after])[0] ?? ''}`
       : percent(language, (after / before - 1) * 100)
   const decided = row.verdict === 'improves' || row.verdict === 'worsens'
-  const state: State | undefined =
-    !decided || marks[1] === 'equal' ? undefined : doubt && marks[1] === 'better' ? 'mid' : marks[1]
+  const state = decided && !(doubt && marks[1] === 'better') ? marks[1] : undefined
   return texts.map((text, index) => (
     <dd key={index} data-side={index === 0 ? 'without' : 'with'}>
       {text}
@@ -93,7 +90,11 @@ function Row({ row, test, head, named }: { row: NumberRow; test: TestRow; head: 
         {STATS.map(([stat, name]) => (
           <div key={stat}>
             <dt>{t(...name)}</dt>
-            {stat === 'half' ? <Half row={row} /> : <Both row={row} stat={stat} doubt={test.answer?.doubt} />}
+            {stat === 'half' ? (
+              <Half row={row} />
+            ) : (
+              <Both row={row} stat={stat} doubt={test.answer?.spoiled ?? test.answer?.fewer} />
+            )}
           </div>
         ))}
       </dl>

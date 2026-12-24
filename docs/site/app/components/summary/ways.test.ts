@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import type { Comparison, Quality, Verdict } from '../../../src/data/model.ts'
-import { waysOf, type Tone } from './ways.ts'
+import type { Tone } from '../../../src/data/tone.ts'
+import { waysOf } from './ways.ts'
 
 const quality = (passed: number, verdict: Quality['verdict'] = 'held'): Quality => ({
   name: 'right answer',
@@ -37,7 +38,7 @@ const read = (comparisons: Comparison[], tones: Record<string, Tone> = {}) =>
       metric: 'price',
       time: 'wait',
       check: 'right answer',
-      toneOf: (arm) => tones[arm],
+      toneOf: (arm) => tones[arm] ?? 'none',
     },
   )
 
@@ -62,7 +63,7 @@ describe('the ways of one recording', () => {
       ['own', 75, 'tool'],
       ['no-tool', 100, 'nothing'],
     ])
-    expect(list.map(({ tone }) => tone)).toEqual([undefined, 'good', undefined])
+    expect(list.map(({ tone }) => tone)).toEqual(['none', 'good', undefined])
   })
 
   test('say for each one what a job takes, how many came out right and the wait', () => {
@@ -80,18 +81,13 @@ describe('the ways of one recording', () => {
   })
 
   describe('that are cheaper', () => {
-    test('are good when the quality held', () => {
+    test('have the colour that the page of the test gives them', () => {
       expect(cheaper('held')).toMatchObject({ tone: 'good' })
-      expect(cheaper('held')?.fewer).toBeUndefined()
     })
 
-    test('are a catch when they are proven to be right less often, with how many fewer', () => {
-      expect(cheaper('worse')).toMatchObject({ tone: 'mid', fewer: 6 })
-    })
-
-    test('are a catch as well while the quality is not proven', () => {
-      expect(cheaper('not proven')).toMatchObject({ tone: 'mid' })
-      expect(cheaper('not proven')?.fewer).toBeUndefined()
+    test('say how many fewer came out right only where that is proven', () => {
+      expect(cheaper('worse')).toMatchObject({ fewer: 6 })
+      expect([cheaper('held')?.fewer, cheaper('not proven')?.fewer]).toEqual([undefined, undefined])
     })
   })
 

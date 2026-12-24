@@ -2,7 +2,7 @@ import { answerOfSide } from '../../app/components/score/data.server.ts'
 import { headlineOf, isSmall, sentence, sentenceOf } from '../../app/components/score/words.ts'
 import { COUNTED } from '../data/answers.ts'
 import { labelOf } from '../data/labels.ts'
-import { shareLost } from '../data/loss.ts'
+import { isSmallLoss, shareLost } from '../data/loss.ts'
 import type { Comparison, Verdict } from '../data/model.ts'
 import { IDLE } from '../data/notes.ts'
 import { typed } from '../data/proofs.ts'
@@ -82,13 +82,14 @@ function ofText({ meta }: Known, { change, loss, verdict }: Way, counts: Counts)
   const proven = verdict !== 'not proven'
   const lost = loss > 0
   const answer: Answer = {
-    pays: proven ? (lost ? 'catch' : 'yes') : 'unproven',
     main: 'read',
     change,
     proven,
     failed: false,
     lost,
     loss,
+    ...(lost && { doubt: true }),
+    ...(!isSmallLoss(loss) && { spoiled: true }),
   }
   return (language) =>
     [

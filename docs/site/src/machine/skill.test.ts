@@ -89,7 +89,7 @@ const lost = (skillTries: number, alone: number, of: number) => [
 const SHOWN: [string, Result][] = [
   ['a gain', result('better')],
   ['a loss', result('worse', { failures: lost(12, 0, 60) })],
-  ['a gain with a catch', result('caught', { failures: lost(12, 3, 60) })],
+  ['a gain with more mistakes', result('caught', { failures: lost(12, 3, 60) })],
   ['no difference', result('same')],
   ['nothing proven', result('open', { failures: lost(1, 0, 12) })],
   ['a first part', result('open', { first: { pairs: 12, of: 60 } })],

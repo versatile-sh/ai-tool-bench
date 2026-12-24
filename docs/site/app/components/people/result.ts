@@ -1,6 +1,6 @@
 import type { FirstPart } from '../../../src/data/first-part.ts'
 import type { Comparison, Pass, Verdict } from '../../../src/data/model.ts'
-import type { Tone } from '../../kit/index.tsx'
+import type { Tone } from '../../../src/data/tone.ts'
 
 /** The three sides of a test of a skill, in the order in which they are read. */
 export const SIDES = ['alone', 'sentence', 'skill'] as const
@@ -15,9 +15,9 @@ export type Finding = 'better' | 'worse' | 'same' | 'caught' | 'open'
 export const TONES: Record<Finding, Tone> = {
   better: 'good',
   worse: 'bad',
-  same: 'same',
-  caught: 'mid',
-  open: 'unknown',
+  same: 'even',
+  caught: 'bad',
+  open: 'even',
 }
 
 /** The jobs that a page promised to ask for before the first session, where that is more than the engine asks. */
@@ -116,12 +116,12 @@ const share = (one: { passed: number; total: number } | undefined): number =>
 export const missedIn = ({ passed }: Job, side: SideId): number =>
   Math.max(0, share(passed.alone) - share(passed[side]))
 
-/** The colour of one side of a job against Claude alone; a gain with fewer right tries is a catch. */
-export function toneIn(job: Job, side: SideId, better: Measure['better']): Tone | undefined {
+/** The colour of one side of a job against Claude alone; a gain with fewer right tries has none. */
+export function toneIn(job: Job, side: SideId, better: Measure['better']): 'good' | 'bad' | undefined {
   const gap = job.values[side] - job.values.alone
   if (side === 'alone' || Math.abs(gap) < 0.05) return undefined
   if (gap < 0 !== (better === 'lower')) return 'bad'
-  return missedIn(job, side) > 0 ? 'mid' : 'good'
+  return missedIn(job, side) > 0 ? undefined : 'good'
 }
 
 /** The example that the plan named before the recording first, then the jobs in which the skill changed the most. */

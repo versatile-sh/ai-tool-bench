@@ -13,6 +13,7 @@ import {
 import { resultOf } from '../../app/components/people/result.server.ts'
 import {
   SIDES,
+  TONES,
   type Failure,
   type Finding,
   type Measure,
@@ -20,10 +21,10 @@ import {
   type SideId,
 } from '../../app/components/people/result.ts'
 import { capital } from '../../app/components/score/words.ts'
-import type { Tone } from '../../app/kit/index.tsx'
 import { decisionWords, firstPartWords } from '../data/first-part.ts'
 import { MEASURES } from '../data/measures.ts'
 import type { Words } from '../data/status.ts'
+import type { Tone } from '../data/tone.ts'
 import { int } from '../format.ts'
 import { readerOf, type Reader } from './reader.ts'
 import { both } from './say.ts'
@@ -32,7 +33,7 @@ import type { Verdict, VerdictId } from './verdict.server.ts'
 /** What was found about a skill, by the names that the answers of the tools have. */
 const IDS: Record<Finding, VerdictId> = {
   better: 'yes',
-  caught: 'catch',
+  caught: 'no',
   worse: 'no',
   same: 'almost-none',
   open: 'unproven',
@@ -63,6 +64,7 @@ export function skillAnswer(name: string, result: Result): Verdict {
   return Object.assign(
     {
       id: IDS[findings.skill],
+      tone: TONES[findings.skill],
       word: verdictOf(findings.skill, first !== undefined),
       sentence: both((language) =>
         [saidOf(readerOf(language), name, result), first && `${capital(mark(language, first))}.`]

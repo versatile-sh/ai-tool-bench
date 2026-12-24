@@ -13,7 +13,7 @@ export function Shown({ reading }: { reading: Reading }) {
   const { tool, tone, word, answer, kept, href } = reading
   const said = shortOf(language, answer, kept[language])
   const open = isOpen(answer)
-  const proven = answer.pays !== 'unproven' && !open
+  const proven = tone === 'good' || tone === 'bad'
   return (
     <div className="hf-reading" aria-live="polite">
       <p className="hf-value" data-tone={proven ? undefined : tone} data-word={!proven || undefined}>

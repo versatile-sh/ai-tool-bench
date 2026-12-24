@@ -8,17 +8,15 @@ import { entries } from '../results/list.server.ts'
 import { leadOf, type Voice } from '../results/words.ts'
 import { briefScoreOf } from './data.server.ts'
 import { averageOf, jobOf } from './job-cells.tsx'
-import { toneOfChange } from './proofs.tsx'
-import { headlineOf, lossWords, rowTone, sentence, sentenceOf, shortOf, toneOf } from './words.ts'
+import { answerWords, headlineOf, lossWords, sentence, sentenceOf, shortOf } from './words.ts'
 
 const saving = (change: number, loss: number): Answer => ({
-  pays: 'catch',
   main: 'read',
   change,
   proven: true,
   failed: false,
   lost: loss > 0,
-  ...(loss > 0 && { loss }),
+  ...(loss > 0 && { loss, doubt: true, spoiled: loss > 0.1 }),
 })
 
 const said = (change: number, loss: number, kept: string): string =>
@@ -70,63 +68,21 @@ describe('one job', () => {
     expect([toneOfJob([4, 4], false), toneOfJob([4, 5], false)]).toEqual(['good', 'good'])
   })
 
-  test('is a catch when fewer runs come out right, or when the test does not hold its quality', () => {
-    expect([toneOfJob([4, 3], false), toneOfJob([4, 4], true)]).toEqual(['mid', 'mid'])
-  })
-})
-
-describe('one text', () => {
-  test('is a gain only when nothing of it is lost', () => {
-    const lost: Proof['lost'] = [['names', 2, 9]]
-    expect([
-      toneOfChange({ change: -40 }),
-      toneOfChange({ change: -40, lost: [] }),
-      toneOfChange({ change: -40, lost }),
-      toneOfChange({ change: 40, lost }),
-      toneOfChange({ change: -0.4, lost }),
-    ]).toEqual(['good', 'good', 'mid', 'bad', undefined])
+  test('has no colour when fewer runs come out right, or when the work of the test got worse', () => {
+    expect([toneOfJob([4, 3], false), toneOfJob([4, 4], true)]).toEqual([undefined, undefined])
   })
 })
 
 describe('the answer of a test', () => {
-  test('keeps the verdict of a change of one per cent or more', () => {
-    expect(headlineOf(saving(-1, 0.25)).en).toBe('With a catch')
+  test('is a yes with a catch while a small part is lost, and a no when more is gone', () => {
+    expect(answerWords(saving(-1, 0.05)).en).toBe('Yes, with a catch')
+    expect(answerWords(saving(-1, 0.25)).en).toBe('No')
     expect(said(-30, 0.25, 'names')).toBe('30% less to read, but 1 in 4 names are lost.')
   })
 
   test('says that almost nothing changes below one per cent', () => {
     expect(headlineOf(saving(-0.6, 0.0006)).en).toBe('Almost no change')
     expect(said(-0.6, 0.0006, 'lines')).toBe('0.6% less to read, and almost all lines stay.')
-  })
-
-  test('gives no colour below one per cent', () => {
-    expect([toneOf(saving(-0.6, 0)), toneOf(saving(0.9, 0)), toneOf(saving(-1, 0))]).toEqual([
-      undefined,
-      undefined,
-      'better',
-    ])
-    const row: Filled = {
-      id: 'factsRead',
-      sides: [{ value: 4819 }, { value: 4816 }],
-      mark: 'worse',
-      proven: true,
-    }
-    expect(rowTone(row)).toBeUndefined()
-    expect(rowTone({ ...row, sides: [{ value: 695 }, { value: 641 }] })).toBe('worse')
-  })
-
-  test('is green only while the quality is held', () => {
-    const doubtful: Answer = { ...saving(-26, 0), doubt: true }
-    expect([toneOf(saving(-26, 0)), toneOf(doubtful), toneOf({ ...doubtful, change: 26 })]).toEqual([
-      'better',
-      'mid',
-      'worse',
-    ])
-    expect([
-      rowTone(reasoned([400, 300], true)),
-      rowTone({ ...reasoned([400, 300], true), doubt: true }),
-    ]).toEqual(['better', 'mid'])
-    expect(rowTone({ ...reasoned([300, 400], true), doubt: true })).toBe('worse')
   })
 
   test('words a loss by its size', () => {

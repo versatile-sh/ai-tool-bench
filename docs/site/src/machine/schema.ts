@@ -27,17 +27,7 @@ function shape(description: string, fields: Record<string, Schema>): Schema {
   }
 }
 
-const VERDICTS = [
-  'yes',
-  'catch',
-  'no',
-  'unproven',
-  'almost-none',
-  'compared',
-  'self-check',
-  'never-used',
-  'no-result',
-]
+const VERDICTS = ['yes', 'no', 'unproven', 'almost-none', 'compared', 'self-check', 'never-used', 'no-result']
 const STATES = [
   'saves-quality-held',
   'saves-quality-lost',
@@ -80,6 +70,11 @@ const firstPart = shape('Only while the recording goes on. The answer can still 
 const answer = (more: Record<string, Schema> = {}): Schema =>
   shape('What the test answers, in the words of its page.', {
     id: one(VERDICTS, 'The verdict. `meanings.verdicts` of the index says what each one claims.'),
+    'tone?': one(
+      ['good', 'even', 'bad', 'none'],
+      'The colour of the answer on the pages: green, yellow, red or grey. `meanings.tones` of the index explains it. Absent where the test judges no tool.',
+    ),
+    'with_a_catch?': yes('Only beside `good`: whether something small stands against it.'),
     word: ref('words'),
     sentence: ref('words'),
     'first_part?': firstPart,
@@ -574,7 +569,7 @@ const FILES: Record<string, Schema> = {
         ),
         answer: or(
           ref('verdict'),
-          'What its test answers: `yes` when the skill helps, `catch` when it helps and a check of the work fails more often, `no` when it is worse, `almost-none` when nothing changes, `unproven` when the difference may be chance.',
+          'What its test answers: `yes` when the skill helps, `no` when it is worse or a check of the work fails more often, `almost-none` when nothing changes, `unproven` when the difference may be chance.',
         ),
         tests: list(
           text('The id of a test.'),

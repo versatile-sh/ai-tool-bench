@@ -8,10 +8,9 @@ import {
   type Filled,
   type Measured,
 } from './scorecard.ts'
-import { toneOf, toneOfRow } from './tone.ts'
+import { toneOf, toneOfProof, toneOfRow } from './tone.ts'
 
 const answer = (change: number, more: Partial<Answer> = {}): Answer => ({
-  pays: 'unproven',
   main: 'price',
   change,
   proven: true,
@@ -67,16 +66,42 @@ const row = (without: number, own: number, more: Partial<Filled> = {}): Filled =
   ...more,
 })
 
+const facts = (without: number, own: number) => toneOfRow(row(without, own, { mark: 'worse' }))
+
 describe('the colour of one measure', () => {
   test('is green for a proven gain and red for a proven loss', () => {
     expect(toneOfRow(row(0.2, 0.1))).toBe('good')
     expect(toneOfRow(row(0.1, 0.2))).toBe('bad')
   })
 
+  test('follows the same border for the facts of a text', () => {
+    expect([facts(4819, 4816), facts(695, 641)]).toEqual([undefined, 'bad'])
+  })
+
   test('is missing for chance, for a trifle and for a gain of a side whose work got worse', () => {
     expect(toneOfRow(row(0.2, 0.1, { proven: false }))).toBeUndefined()
     expect(toneOfRow(row(1000, 991))).toBeUndefined()
     expect(toneOfRow(row(0.2, 0.1, { doubt: true }))).toBeUndefined()
+  })
+})
+
+const text = (change: number, own: number) =>
+  toneOfProof({
+    id: 'text',
+    job: 'text',
+    value: [100, 100 + change],
+    change,
+    kept: [20, own],
+    wanted: 20,
+  })
+
+describe('the colour of one example', () => {
+  test('is green while no more than a small part of a shorter text is lost', () => {
+    expect([text(-40, 20), text(-40, 19), text(-40, 15)]).toEqual(['good', 'good', undefined])
+  })
+
+  test('is red for a longer text and missing for a trifle', () => {
+    expect([text(40, 15), text(-0.4, 15)]).toEqual(['bad', undefined])
   })
 })
 

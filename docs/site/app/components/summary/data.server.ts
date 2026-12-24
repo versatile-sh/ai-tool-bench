@@ -1,5 +1,6 @@
 import { choiceTable } from '../../../src/data/choices.server.ts'
 import { NAMED_LOSS, type Choice } from '../../../src/data/choices.ts'
+import { isSlight } from '../../../src/data/duel.ts'
 import { evalOf } from '../../../src/data/evals.server.ts'
 import type { FirstPart } from '../../../src/data/first-part.ts'
 import { labelOf } from '../../../src/data/labels.ts'
@@ -9,6 +10,7 @@ import { report } from '../../../src/data/report.server.ts'
 import { METRICS, type Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { caseOf } from '../../../src/data/store.server.ts'
+import { toneOf, type Tone } from '../../../src/data/tone.ts'
 import { timeOf } from '../../../src/data/time.ts'
 import { mainMetric } from '../../../src/data/tools.ts'
 import { JOBS } from '../../../src/i18n/asked.ts'
@@ -17,11 +19,10 @@ import type { Painted } from '../../kit/painted.ts'
 import { HOW_WORDS, lostParts } from '../best/words.ts'
 import { entries } from '../results/list.server.ts'
 import { answerOfSide, briefScoreOf, scoreOf } from '../score/data.server.ts'
-import { COLOURS, toneOf } from '../score/words.ts'
 import { toolHead, type TestRow, type ToolHead } from '../tool/data.server.ts'
 import { adviceOf, type Advice, type Fact } from './advice.ts'
 import { extremes, stripOf, type Point, type Strip } from './strip.ts'
-import { NOTHING, WAY_NAMES, waysOf, type Tone, type Way } from './ways.ts'
+import { NOTHING, WAY_NAMES, waysOf, type Way } from './ways.ts'
 
 /** A test as the summary names it, with the place where all of it stands. */
 type Place = { id: string; name: Words; href: string }
@@ -82,16 +83,9 @@ const both = (say: (language: 'en' | 'pt-br') => string): Words => ({ en: say('e
 
 const FACTS: Words = { en: 'facts', 'pt-br': 'fatos' }
 
-const toneIn = (answer: Answer | undefined): Tone | undefined => {
-  const tone = answer && toneOf(answer)
-  return tone && COLOURS[tone]
-}
-
 /** Which way the number went, whatever became of the quality: the advice says that in words of its own. */
-const wayOf = (answer: Answer): Fact['tone'] => {
-  const tone = toneOf(answer)
-  return tone && (tone === 'worse' ? 'bad' : 'good')
-}
+const wayOf = ({ proven, change }: Answer): Fact['tone'] =>
+  !proven || isSlight(change) ? undefined : change > 0 ? 'bad' : 'good'
 
 type Test = { row: TestRow; entry: Case; place: Place }
 
@@ -123,7 +117,8 @@ function sideOf({ row, entry, place }: Test, { tool, name }: ToolHead, suite: Su
     metric,
     time: time?.metric,
     check: main.lines[0]?.qualityName,
-    toneOf: (arm) => toneIn(arm === main.arm ? briefScoreOf(row.id, tool)?.answer : answerOfSide(meta, arm)),
+    toneOf: (arm) =>
+      toneOf(arm === main.arm ? briefScoreOf(row.id, tool)?.answer : answerOfSide(meta, arm)).tone,
   })
   if (list.length < 2) return []
   const nameOf = ({ arm, role }: Way): Words =>
@@ -171,7 +166,7 @@ function jobsOf(test: Test, tool: string, sides: Side[]): Jobs[] {
       ...saidOf(test, tool),
       strip,
       typical,
-      tone: own ? own.tone : toneIn(score.answer),
+      tone: own?.tone ?? toneOf(score.answer).tone,
       count: points.length,
       model: meta.model && modelName(meta.model),
       ends: extremes(points),
@@ -190,14 +185,14 @@ function textOf(test: Test, tool: string): Text[] {
       ...said,
       ...(command && { command }),
       change,
-      tone: toneIn(answer),
+      tone: toneOf(answer).tone,
       lost,
     },
   ]
 }
 
-/** Shorter with nothing lost first, then shorter with a loss, then what did not get shorter. */
-const rankOf = ({ tone }: Text): number => (tone === 'good' ? 0 : tone === 'mid' ? 1 : 2)
+/** Shorter with nothing lost first, then shorter with a small loss, then the rest. */
+const rankOf = ({ tone, lost }: Text): number => (tone === 'good' ? (lost > 0 ? 1 : 0) : 2)
 
 const bestFirst = (texts: Text[]): Text[] =>
   texts.toSorted((a, b) => rankOf(a) - rankOf(b) || (rankOf(a) === 1 ? a.lost - b.lost : a.change - b.change))

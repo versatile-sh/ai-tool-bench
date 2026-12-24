@@ -5,7 +5,8 @@ import { Icon } from '../bench.tsx'
 import { kindOf, type Kind } from '../outcome.ts'
 import { vars } from '../../kit/vars.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { headlineOf, toneOf } from '../score/words.ts'
+import { toneOf, type Tone } from '../../../src/data/tone.ts'
+import { answerWords } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Section, TestRow, ToolHead } from './data.server.ts'
 import { CommandLine } from '../../kit/code.tsx'
@@ -27,9 +28,9 @@ function showStart() {
 }
 
 /** The change and its colour as the answer of the test has them, or as its two main numbers do. */
-function changeOf(row: TestRow, language: LanguageId): { change: number; tone?: string } | undefined {
+function changeOf(row: TestRow, language: LanguageId): { change: number; tone?: Tone } | undefined {
   if (row.word) return undefined
-  if (row.answer) return { change: row.answer.change, tone: toneOf(row.answer) }
+  if (row.answer) return { change: row.answer.change, tone: toneOf(row.answer).tone }
   const metric = row.line?.measures[row.deciding]
   if (row.before === undefined || !metric) return undefined
   const pair = duel(
@@ -40,7 +41,7 @@ function changeOf(row: TestRow, language: LanguageId): { change: number; tone?: 
   )
   return {
     change: 100 * (metric.value / (row.before || 1) - 1),
-    tone: pair.chance || pair.small ? undefined : pair.marks[1],
+    tone: pair.chance || pair.small ? 'even' : pair.marks[1] === 'worse' ? 'bad' : 'good',
   }
 }
 
@@ -52,7 +53,7 @@ function Change({ row }: { row: TestRow }) {
     maximumFractionDigits: Math.abs(shown.change) < 10 ? 1 : 0,
     signDisplay: 'exceptZero',
   }).format(shown.change)
-  return <b data-state={row.unused ? undefined : shown.tone}>{text}%</b>
+  return <b data-tone={row.unused ? undefined : shown.tone}>{text}%</b>
 }
 
 function Row({ row, to, opened }: { row: TestRow; to: string; opened: boolean }) {
@@ -75,7 +76,7 @@ function Row({ row, to, opened }: { row: TestRow; to: string; opened: boolean })
             : row.unused
               ? t('Never used', 'Nunca usado')
               : row.answer
-                ? headlineOf(row.answer)[language]
+                ? answerWords(row.answer)[language]
                 : t(...SHORT[kindOf(row.line, row.deciding)])}
         </small>
       </Link>

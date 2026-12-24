@@ -1,11 +1,12 @@
 import type { Proof } from '../../../src/data/proofs.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { isFilled, type Filled, type Row } from '../../../src/data/scorecard.ts'
+import { toneOfRow } from '../../../src/data/tone.ts'
 import { int, percent } from '../../../src/format.ts'
 import { State } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
 import { AverageCells, averageOf, type Told } from './job-cells.tsx'
-import { COLOURS, judgementOf, rowTone, valueOf } from './words.ts'
+import { judgementOf, valueOf } from './words.ts'
 
 type Averaged = {
   rows: Row[]
@@ -52,7 +53,7 @@ function Read({ rows, lost }: Pick<Averaged, 'rows' | 'lost'>) {
   const row = filled(rows, 'read')
   if (!row) return null
   const [without, own] = row.sides
-  const mark = rowTone(row)
+  const tone = toneOfRow(row)
   return (
     <>
       <span data-cell="without">
@@ -63,9 +64,9 @@ function Read({ rows, lost }: Pick<Averaged, 'rows' | 'lost'>) {
         <i>{t('with ', 'com ')}</i>
         {valueOf(language, 'read', own)}
       </span>
-      <b data-cell="change" data-tone={mark && COLOURS[mark]}>
+      <b data-cell="change" data-tone={tone}>
         {percent(language, 100 * (own.value / (without.value || 1) - 1))}
-        {mark && <i>{` ${judgementOf(language, row)}`}</i>}
+        {tone && <i>{` ${judgementOf(language, row)}`}</i>}
       </b>
       {lost && <Lost row={filled(rows, 'factsRead')} />}
     </>

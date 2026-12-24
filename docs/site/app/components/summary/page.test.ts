@@ -27,7 +27,6 @@ setDefaultTimeout(300_000)
 const same = (text: string) => ({ en: text, 'pt-br': text })
 
 const answer = (more: Partial<Answer> = {}): Answer => ({
-  pays: 'yes',
   main: 'price',
   change: -20,
   proven: true,
@@ -154,7 +153,7 @@ describe('the summary of a tool', () => {
   })
 
   test('says beside a cheaper way how many fewer came out right', () => {
-    const cheap = way('A short sentence', 80, { tone: 'mid', right: { passed: 6, total: 10 }, fewer: 3 })
+    const cheap = way('A short sentence', 80, { tone: 'bad', right: { passed: 6, total: 10 }, fewer: 3 })
     const of = digest({
       answers: [said('one')],
       sides: [side('one', { list: [cheap, way('Nothing installed', 100, { role: 'nothing' })] })],
@@ -200,14 +199,14 @@ describe('the summary of a tool', () => {
 
   test('says how far a first part is', () => {
     const first = { pairs: 5, of: 10 }
-    const open = answer({ pays: 'unproven', proven: false, change: 2, early: first })
+    const open = answer({ proven: false, change: 2, early: first })
     const page = read(digest({ answers: [said('one', { answer: open, first })], advice: { early: first } }))
     expect(page).toContain('we decide at 10 pairs, 5 so far')
     expect(page).toContain('Too early to say: 5 of 10 pairs recorded.')
   })
 
-  test('gives a shorter text that loses something no green', () => {
-    const page = html(digest({ texts: [text('one', { tone: 'mid', lost: 0.25 })] }))
+  test('marks what a shorter text loses, red where it is more than a small part', () => {
+    const page = html(digest({ texts: [text('one', { tone: 'bad', lost: 0.25 })] }))
     expect(page).toContain('loses 1 in 4 names')
     expect(page).not.toContain('data-tone="good"')
   })
@@ -248,10 +247,11 @@ describe('the summary of every tool with a result', () => {
     }
   })
 
-  test.each(known)('$tool gives a colour only to what is proven', ({ head, found }) => {
+  test.each(known)('$tool is green or red only where that is proven', ({ head, found }) => {
     for (const { id, tone } of [...found.jobs, ...found.texts, ...found.commands]) {
-      const proven = head.tests.find((one) => one.id === id)?.answer?.proven
-      if (tone) expect(proven).toBe(true)
+      const { proven, spoiled } = head.tests.find((one) => one.id === id)?.answer ?? {}
+      if (tone === 'good') expect([id, proven]).toEqual([id, true])
+      if (tone === 'bad') expect([id, [proven, spoiled].includes(true)]).toEqual([id, true])
     }
   })
 

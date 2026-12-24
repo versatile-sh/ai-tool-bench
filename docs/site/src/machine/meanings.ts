@@ -1,5 +1,6 @@
 import type { QualityVerdict, Silence, State, Verdict } from '../data/model.ts'
 import type { Words } from '../data/status.ts'
+import { TONE_MEANINGS } from '../data/tone.ts'
 import { VERDICTS } from './verdict.server.ts'
 
 const STATES: Record<State, Words> = {
@@ -165,6 +166,7 @@ const FIELDS: Record<string, Words> = {
 /** What every word in the files for programs means. */
 export const MEANINGS = {
   verdicts: VERDICTS,
+  tones: TONE_MEANINGS,
   states: STATES,
   measure_verdicts: MEASURED,
   check_verdicts: CHECKED,

@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
-import { unchangedWords, unnumberedWords, untimedWords } from '../../../src/data/counted.ts'
+import { unchangedWords, unnumberedWords } from '../../../src/data/counted.ts'
 import { isSlight } from '../../../src/data/duel.ts'
 import {
   firstSort,
@@ -12,33 +12,25 @@ import {
   type Proof,
 } from '../../../src/data/proofs.ts'
 import { int, percent } from '../../../src/format.ts'
-import { isFilled, type MeasureId, type Row } from '../../../src/data/scorecard.ts'
+import { isFilled, type Row } from '../../../src/data/scorecard.ts'
 import { JOBS, KINDS } from '../../../src/i18n/asked.ts'
-import { CommandLine, easeHeight, Fold, glide, State, type Tone } from '../../kit/index.tsx'
+import { CommandLine, Fold, glide, State, type Tone } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
-import type { LensExample } from '../lens/data.server.ts'
-import { Lens } from '../lens/lens.tsx'
 import { displayTool } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
-import type { Example, Sample, Score } from './data.server.ts'
+import type { Example, Score } from './data.server.ts'
 import { Average } from './average.tsx'
 import { ColumnHead, SortChoice, useAsked, type Sorting } from './heads.tsx'
 import { averageOf, JobCells, nameOf, widthOf, type JobColumn, type Told } from './job-cells.tsx'
-import { SamplePair } from './sample.tsx'
-import { NAMES, valueOf } from './words.ts'
+import { Jobs } from './jobs.tsx'
+import { Outputs, usePair } from './opened.tsx'
+import { valueOf } from './words.ts'
 
 /** So many changed examples are on screen at once, on a wide page and on a phone; the others open on demand. */
 const FIRST = { wide: 8, narrow: 5 }
 
 /** The heads under which examples that came out the same are folded away; under another one they would hide. */
 const FOLDING = new Set<Column>(['price', 'change', 'lost'])
-
-type Both = Sample & { lens?: LensExample }
-
-type Opened = Both | 'loading' | 'failed'
-
-const isSample = (value: unknown): value is Both =>
-  typeof value === 'object' && value !== null && 'without' in value && 'with' in value
 
 /** Less is good and more is bad; a difference under one per cent is neither, and less with a loss is a catch. */
 export const toneOfChange = ({ change, lost = [] }: Pick<Proof, 'change' | 'lost'>): Tone | undefined =>
@@ -88,102 +80,6 @@ function Lost({ proof, columns }: { proof: Proof; columns: Columns }) {
   )
 }
 
-const IN_ROW = new Set<MeasureId>(['reasoned', 'requests'])
-
-/** How the job was asked, in the words of a person, and the measures that its row has no column for. */
-function Job({ proof, name }: { proof: Proof; name: string }) {
-  const { t, language } = useLanguage()
-  const more = proof.measures?.filter(({ id }) => !IN_ROW.has(id)) ?? []
-  return (
-    <>
-      {proof.untimed && <p className="s-untimed">{untimedWords(language, proof.untimed)}</p>}
-      {proof.asked && (
-        <figure className="s-chat">
-          <figcaption>
-            {proof.asked.all.length > 1
-              ? t(
-                  `As a person asked it, in ${int(language, proof.asked.all.length)} ways`,
-                  `Como uma pessoa pediu, de ${int(language, proof.asked.all.length)} jeitos`,
-                )
-              : t('As a person asked it', 'Como uma pessoa pediu')}
-          </figcaption>
-          {proof.asked.all.map((text) => (
-            <blockquote key={text} lang="en">
-              {text}
-            </blockquote>
-          ))}
-        </figure>
-      )}
-      {more.length > 0 && (
-        <table className="s-job">
-          <thead>
-            <tr>
-              <td />
-              <th scope="col">{t('Without', 'Sem')}</th>
-              <th scope="col">{name}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {more.map(({ id, value: [without, own] }) => (
-              <tr key={id}>
-                <th scope="row">{NAMES[id][language]}</th>
-                <td>{valueOf(language, id, { value: without })}</td>
-                <td>{valueOf(language, id, { value: own })}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </>
-  )
-}
-
-function Outputs({ proof, pair, name, kept }: { proof: Proof; pair?: Opened; name: string; kept: string }) {
-  const { t, language, path } = useLanguage()
-  const hidden = typeof pair === 'object' && Boolean(pair.without.withheld ?? pair.with.withheld)
-  return (
-    <div className="s-opened" ref={easeHeight}>
-      <Job proof={proof} name={name} />
-      {pair === 'loading' && <p className="s-wait">{t('Reading both outputs…', 'Lendo as duas saídas…')}</p>}
-      {pair === 'failed' && (
-        <p className="s-wait">{t('They could not be read here.', 'Não deu para ler aqui.')}</p>
-      )}
-      {typeof pair === 'object' && pair.lens && <Lens example={pair.lens} />}
-      {typeof pair === 'object' && !pair.lens && (
-        <>
-          {pair.without.command && (
-            <dl className="s-commands">
-              <div>
-                <dt>{t('Without', 'Sem')}</dt>
-                <dd>
-                  <CommandLine of={pair.without.command} />
-                </dd>
-              </div>
-              <div>
-                <dt>{name}</dt>
-                <dd>{pair.with.command && <CommandLine of={pair.with.command} />}</dd>
-              </div>
-            </dl>
-          )}
-          <SamplePair
-            sample={pair}
-            name={name}
-            kept={kept}
-            delta={{ said: percent(language, proof.change), tone: toneOfChange(proof) }}
-          />
-        </>
-      )}
-      {proof.href && !(typeof pair === 'object' && pair.lens) && (
-        <Link className="s-whole" to={path(proof.href)}>
-          {hidden
-            ? t('The exact record', 'O registro exato')
-            : t('Both whole outputs', 'As duas saídas inteiras')}
-        </Link>
-      )}
-    </div>
-  )
-}
-
 function titleOf(proof: Proof, language: ReturnType<typeof useLanguage>['language']): string {
   const asks = proof.asks === undefined ? undefined : JOBS[proof.asks]?.[language]
   return asks ? `${asks} · ${proof.job}` : proof.job
@@ -202,22 +98,7 @@ function Line({
 }) {
   const { t, language } = useLanguage()
   const { pathname } = useLocation()
-  const [pair, setPair] = useState<Opened>()
-  const load = (): void => {
-    if (!proof.pair || (pair && pair !== 'failed')) return
-    setPair('loading')
-    void fetch(proof.pair)
-      .then((response) => response.json())
-      .then((body: unknown) => setPair(isSample(body) ? body : 'failed'))
-      .catch(() => setPair('failed'))
-  }
-  const opened = ({ target }: Event): void => {
-    if (target instanceof HTMLDetailsElement && target.open) load()
-  }
-  const listen = (node: HTMLLIElement | null): (() => void) | undefined => {
-    node?.addEventListener('toggle', opened, true)
-    return node ? () => node.removeEventListener('toggle', opened, true) : undefined
-  }
+  const { pair, load, listen } = usePair(proof)
   const [without, own] = proof.value.map((value) => valueOf(language, columns.main, { value }))
   const title = titleOf(proof, language)
   const tone = toneOfChange(proof)
@@ -263,7 +144,7 @@ function Line({
           )
         }
       >
-        <Outputs proof={proof} pair={pair} name={name} kept={columns.noun} />
+        <Outputs proof={proof} pair={pair} name={name} kept={columns.noun} tone={toneOfChange(proof)} />
       </Fold>
     </li>
   )
@@ -468,13 +349,34 @@ export function ProofList({
   const changed = all.filter((proof) => !folded.includes(proof))
   const count = int(language, proofs.length)
   const kind = task?.items[language] ?? t('examples', 'exemplos')
+  const chance = columns.job && (
+    <Chance proofs={proofs} rows={rows} job={columns.job} early={Boolean(score.first)} />
+  )
+  if (columns.job)
+    return (
+      <Jobs
+        id={table}
+        order={key}
+        sideKey={sideKey}
+        sides={beside.length > 0 ? sides.map((side) => ({ ...side, current: side.arm === other?.arm })) : []}
+        proofs={all}
+        rows={rows}
+        told={columns.job}
+        sorting={sorting}
+        name={shownName}
+        kept={columns.noun}
+        heading={
+          beside.length > 0
+            ? `${count} ${kind}`
+            : t(`${count} ${kind}, without and with ${name}`, `${count} ${kind}, sem e com ${name}`)
+        }
+        chance={chance}
+        each={each && <CommandLine of={each} />}
+        unnumbered={items > proofs.length ? unnumberedWords(language, items - proofs.length) : undefined}
+      />
+    )
   return (
-    <section
-      id={table}
-      className="s-proofs"
-      data-jobs={card.model || undefined}
-      style={vars({ '--cols': widths.filter(Boolean).join(' ') })}
-    >
+    <section id={table} className="s-proofs" style={vars({ '--cols': widths.filter(Boolean).join(' ') })}>
       <header>
         <h3>
           {beside.length > 0
@@ -514,7 +416,7 @@ export function ProofList({
           {t('The same command in every row:', 'O mesmo comando em cada linha:')} <CommandLine of={each} />
         </p>
       )}
-      {columns.job && <Chance proofs={proofs} rows={rows} job={columns.job} early={Boolean(score.first)} />}
+      {chance}
       <Head columns={columns} sorting={sorting} />
       <Average rows={rows} proofs={proofs} kind={kind} job={columns.job} lost={columns.lost} />
       <Key columns={columns} />

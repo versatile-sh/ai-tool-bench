@@ -4,21 +4,13 @@ import { percent } from '../../../src/format.ts'
 import { Badge, State, Words } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
+import { toneOf } from '../../../src/data/tone.ts'
 import type { Asked, Score } from './data.server.ts'
 import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
 import { typicalWords } from '../../../src/data/typical.ts'
 import { TYPICAL } from '../../../src/i18n/asked.ts'
-import {
-  COLOURS,
-  headlineOf,
-  isOpen,
-  isSmall,
-  sentenceOf,
-  shareOf,
-  stateOf,
-  toneOf,
-  type Said,
-} from './words.ts'
+import { isOpen, isSmall, sentenceOf, type Said } from './words.ts'
+import { Stated } from './stated.tsx'
 
 type Language = ReturnType<typeof useLanguage>
 
@@ -110,13 +102,12 @@ export const lower = (text: string): string => text.charAt(0).toLowerCase() + te
 
 /** What an answer says after its verdict: the number in the colour of its state, the bad news in red. */
 export function Finding({ answer, said }: { answer: Answer; said: Said }) {
-  const tone = toneOf(answer)
-  const number = tone ? COLOURS[tone] : stateOf(answer)
+  const { tone } = toneOf(answer)
   const [start, end] = said.bad ? said.after.split(said.bad) : [said.after]
   return (
     <>
       {said.before}
-      <Words is={number}>{said.figure}</Words>
+      <Words is={tone}>{said.figure}</Words>
       {start}
       {said.bad && <Words is="bad">{said.bad}</Words>}
       {end}
@@ -132,7 +123,7 @@ export function Verdict({ score }: { score: Score }) {
     return (
       <div className="s-head">
         <p className="s-verdict">
-          <State is={findings.same ? 'good' : 'mid'}>{findings.word[language]}</State>
+          <State is={findings.same ? 'good' : 'even'}>{findings.word[language]}</State>
         </p>
         <p className="s-typical">{findings.sentence[language]}</p>
       </div>
@@ -152,10 +143,7 @@ export function Verdict({ score }: { score: Score }) {
   return (
     <div className="s-head">
       <p className="s-verdict">
-        <State is={stateOf(answer)} share={shareOf(language, answer)}>
-          {headlineOf(answer)[language]}
-        </State>
-        : <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />
+        <Stated answer={answer} />: <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />
         {first && <Badge>{(isOpen(answer) ? decisionWords : firstPartWords)(language, first)}</Badge>}
       </p>
       {answer.because && <p className="s-because">{answer.because[language]}</p>}

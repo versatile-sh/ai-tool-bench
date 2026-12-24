@@ -1,20 +1,22 @@
 import { Fragment, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
+import { isSmallLoss } from '../../../src/data/loss.ts'
+import type { Tone } from '../../../src/data/tone.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { Badge, CommandLine, Mark, State, Words as Coloured, whenSeen } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
 import { Gauge } from '../gauge.tsx'
 import { Finding, lower } from '../score/answer.tsx'
-import { headlineOf, isOpen, lossWords, sentenceOf, shareOf, stateOf } from '../score/words.ts'
+import { isOpen, lossWords, sentenceOf } from '../score/words.ts'
+import { Stated } from '../score/stated.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Advice } from './advice.ts'
 import type { Digest, Jobs, NamedWay, Said, Side, Text } from './data.server.ts'
 import { endsOf, FEW } from './ends.ts'
 import type { Point } from './strip.ts'
 import { Tile } from './tile.tsx'
-import type { Tone } from './ways.ts'
 import {
   eachWords,
   earlyWords,
@@ -52,10 +54,8 @@ function Answer({ said, name }: { said: Said; name?: string }) {
   return (
     <p>
       {label}
-      <State is={stateOf(answer)} share={shareOf(language, answer)}>
-        {headlineOf(answer)[language]}
-        <span className="y-colon">:</span>
-      </State>{' '}
+      <Stated answer={answer} />
+      <span className="y-colon">:</span>{' '}
       <Finding answer={answer} said={{ ...words, before: lower(words.before) }} />
       {first && <Badge>{(isOpen(answer) ? decisionWords : firstPartWords)(language, first)}</Badge>}
       {answer.because && <small>{answer.because[language]}</small>}
@@ -106,7 +106,7 @@ function Row({
         {facts}
         {missing && (
           <p className="y-missing">
-            <Mark is="mid" />
+            <Mark is="even" />
             <span>
               {t('Missing:', 'Faltam:')} {missing}
             </span>
@@ -163,7 +163,7 @@ function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: nu
           {way.note && <small>{way.note[language]}</small>}
           {role === 'idle' && (
             <small>
-              {tone
+              {tone === 'good' || tone === 'bad'
                 ? t('what the text of an add-on costs by itself', 'quanto custa só o texto de um complemento')
                 : t('shows how much is chance', 'mostra quanto é acaso')}
             </small>
@@ -233,7 +233,7 @@ function Ways({
           </span>
         )}
         {!side.winner && (
-          <State is="unknown">
+          <State is="even">
             {side.open
               ? t('No clear winner yet', 'Ainda sem vencedor claro')
               : t('No clear winner', 'Sem vencedor claro')}
@@ -262,7 +262,8 @@ function End({ point, label }: { point: Point; label: string }) {
 function StripRow({ jobs }: { jobs: Jobs }) {
   const { t, language, path } = useLanguage()
   const { strip, tone, typical, count, ends } = jobs
-  const proven = (change: number) => (change < 0 === (tone !== 'bad') ? tone : undefined)
+  const proven = (change: number) =>
+    (tone === 'good' && change < 0) || (tone === 'bad' && change > 0) ? tone : undefined
   const typicalSaid =
     typical === undefined
       ? undefined
@@ -319,7 +320,7 @@ function TextRow({ text, place }: { text: Text; place?: string }) {
   const { t, language, path } = useLanguage()
   const { change, tone, lost, command } = text
   const loss = lossWords(language, lost, text.kept[language])
-  const state = lost === 0 ? 'good' : loss.mild ? 'mid' : 'bad'
+  const state = lost === 0 ? 'good' : isSmallLoss(lost) ? 'even' : 'bad'
   const most = Math.max(100, 100 + change)
   return (
     <Row
@@ -426,7 +427,7 @@ function When({ advice, name }: { advice: Advice; name: string }) {
         {use && (
           <li data-tone={use.first ? undefined : 'good'}>
             {use.first ? (
-              <Mark is="unknown" share={{ part: use.first.pairs / use.first.of }} />
+              <Mark is="even" share={{ part: use.first.pairs / use.first.of }} />
             ) : (
               <Mark is="good" />
             )}
@@ -437,7 +438,7 @@ function When({ advice, name }: { advice: Advice; name: string }) {
         )}
         {open && (
           <li>
-            <Mark is="unknown" />
+            <Mark is="even" />
             <p>
               <Sentence parts={openParts(language, open)} />
             </p>
@@ -453,7 +454,7 @@ function When({ advice, name }: { advice: Advice; name: string }) {
         )}
         {early && (
           <li>
-            <Mark is="unknown" share={{ part: early.pairs / early.of }} />
+            <Mark is="even" share={{ part: early.pairs / early.of }} />
             <p>{earlyWords(language, early)}</p>
           </li>
         )}

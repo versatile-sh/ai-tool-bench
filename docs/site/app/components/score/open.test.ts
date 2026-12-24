@@ -1,11 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import type { Answer } from '../../../src/data/scorecard.ts'
-import { headlineOf, sentenceOf, stateOf } from './words.ts'
+import { toneOf } from '../../../src/data/tone.ts'
+import { answerWords, headlineOf, sentenceOf } from './words.ts'
 
 const early = { pairs: 41, of: 144 }
 
 const answer = (part: Partial<Answer>): Answer => ({
-  pays: 'unproven',
   main: 'price',
   change: 2,
   proven: false,
@@ -16,15 +16,15 @@ const answer = (part: Partial<Answer>): Answer => ({
 
 describe('headlineOf', () => {
   describe('when a first part proves nothing', () => {
-    test('says that no saving is clear so far, in the colour of no answer', () => {
+    test('says that no saving is clear so far, in yellow', () => {
       expect(headlineOf(answer({ early })).en).toBe('No clear saving so far')
-      expect(stateOf(answer({ early }))).toBe('unknown')
+      expect(toneOf(answer({ early })).tone).toBe('even')
     })
   })
 
   describe('when a first part moves almost nothing', () => {
     test('says that no saving is clear so far', () => {
-      const small = answer({ early, change: 0.1, pays: 'no', proven: true })
+      const small = answer({ early, change: 0.1, proven: true })
 
       expect(headlineOf(small).en).toBe('No clear saving so far')
     })
@@ -38,7 +38,7 @@ describe('headlineOf', () => {
 
   describe('when a first part proves its main number', () => {
     test('keeps its verdict', () => {
-      expect(headlineOf(answer({ early, pays: 'catch', change: -25, proven: true })).en).toBe('With a catch')
+      expect(headlineOf(answer({ early, change: -25, proven: true })).en).toBe('Yes')
     })
   })
 
@@ -49,30 +49,33 @@ describe('headlineOf', () => {
   })
 })
 
-describe('stateOf', () => {
-  describe('when a whole recording moves almost nothing', () => {
-    test('is the same as before, not a catch', () => {
-      expect(stateOf(answer({ change: -0.6, pays: 'yes', proven: true }))).toBe('same')
-      expect(stateOf(answer({ change: 0.2 }))).toBe('same')
+describe('answerWords', () => {
+  const saving = { change: -25, proven: true }
+
+  test('says the catch behind a yes, where no badge can stand beside it', () => {
+    expect(answerWords(answer(saving)).en).toBe('Yes')
+    expect(answerWords(answer({ ...saving, doubt: true }))).toEqual({
+      en: 'Yes, with a catch',
+      'pt-br': 'Sim, com ressalva',
     })
   })
 
-  describe('when almost nothing moves and something is lost', () => {
-    test('stays a catch', () => {
-      expect(stateOf(answer({ change: -0.6, lost: true, pays: 'catch' }))).toBe('mid')
-    })
+  test('says that almost nothing changes, also where something is lost', () => {
+    expect(answerWords(answer({ change: -0.6, proven: true, lost: true, doubt: true })).en).toBe(
+      'Almost no change',
+    )
   })
 
-  describe('when almost nothing moves and a simpler way does better', () => {
-    test('stays a catch', () => {
-      const simpler = { name: { en: 'one sentence', 'pt-br': 'uma frase' }, more: true }
-      expect(stateOf(answer({ change: -0.6, pays: 'catch', simpler }))).toBe('mid')
-    })
+  test('is a no where a saving goes with fewer right answers', () => {
+    expect(answerWords(answer({ ...saving, fewer: true, doubt: true })).en).toBe('No')
+    expect(sentenceOf('en', answer({ ...saving, fewer: true, doubt: true }), 'facts').after).toBe(
+      ' cheaper, but fewer jobs came out right.',
+    )
   })
 })
 
 describe('sentenceOf', () => {
-  const saving = answer({ change: -42, pays: 'yes', proven: true })
+  const saving = answer({ change: -42, proven: true })
 
   describe('when quality held on the recorded jobs only', () => {
     test('says it of these jobs', () => {

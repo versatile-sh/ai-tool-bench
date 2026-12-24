@@ -23,7 +23,7 @@ const TONES: Record<QualityVerdict, Tone> = {
   held: 'good',
   better: 'good',
   worse: 'bad',
-  'not proven': 'unknown',
+  'not proven': 'even',
 }
 
 const toneOf = ({ after }: Check): Tone => (after ? TONES[after.verdict ?? 'not proven'] : 'none')

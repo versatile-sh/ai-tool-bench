@@ -1,4 +1,6 @@
 import { isSlight } from './duel.ts'
+import { isSmallLoss } from './loss.ts'
+import { lostIn, type Proof } from './proofs.ts'
 import type { Answer, Filled } from './scorecard.ts'
 import type { Words } from './status.ts'
 
@@ -34,6 +36,13 @@ export function toneOfRow({
   if (without.value && isSlight(100 * (own.value / without.value - 1))) return undefined
   if (mark === 'worse') return 'bad'
   return doubt ? undefined : 'good'
+}
+
+/** The colour of one example: less is green while no more than a small part of it is lost, and more is red. */
+export function toneOfProof(proof: Proof): 'good' | 'bad' | undefined {
+  if (isSlight(proof.change)) return undefined
+  if (proof.change > 0) return 'bad'
+  return isSmallLoss(lostIn(proof)) ? 'good' : undefined
 }
 
 /** Beside a green result, on a yellow badge. */

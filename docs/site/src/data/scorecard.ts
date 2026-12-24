@@ -342,7 +342,8 @@ export type Simpler = { name: { en: string; 'pt-br': string }; more: boolean }
 
 /** What a test answers: the change of its main number in per cent, below zero when the tool saves. Its colour is `toneOf`. */
 export type Answer = {
-  pays: Pays
+  /** An older name, until /best has moved to `toneOf`. */
+  pays?: Pays
   main: 'read' | 'price'
   /** Why it costs more, in plain words, where the test has such a reason. */
   because?: Words

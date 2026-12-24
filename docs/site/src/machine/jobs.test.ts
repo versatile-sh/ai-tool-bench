@@ -394,12 +394,14 @@ describe('the first part of a recording', () => {
   beforeAll(begin)
   afterAll(end)
 
-  test('says how far it is and never that the work stays as good', () => {
+  test('says how far it is and that fewer jobs came out right', () => {
     expect(file('caveman')['answer']).toMatchObject({
       sentence: {
-        en: expect.stringMatching(/25% cheaper, but more jobs may fail\. We decide at 135 pairs, 50 so far\.$/),
+        en: expect.stringMatching(
+          /25% cheaper, but fewer jobs came out right\. First part, 50 of 135 pairs\.$/,
+        ),
         'pt-br': expect.stringMatching(
-          /25% mais barat[ao], mas pode haver mais falhas\. Decidimos com 135 pares, já temos 50\.$/,
+          /25% mais barat[ao], mas menos tarefas deram certo\. Primeira parte, 50 de 135 pares\.$/,
         ),
       },
       first_part: { pairs: 50, of: 135 },
@@ -424,9 +426,9 @@ describe('the first part of a recording', () => {
             not_counted: { 'pt-br': 'o tempo para montar o mapa' },
             facts: { not_measured: { en: expect.stringContaining('An AI works in this test itself') } },
             why: {
-              en: 'No clear saving so far: 50 of 135 pairs recorded. Not counted: the time to build the map.',
+              en: '25% cheaper so far, but only a first part is recorded, 50 of 135 pairs. Not counted: the time to build the map.',
               'pt-br':
-                'Sem economia clara até agora: 50 de 135 pares gravados. Fora da conta: o tempo para montar o mapa.',
+                '25% mais barato até agora, mas só uma primeira parte está gravada, 50 de 135 pares. Fora da conta: o tempo para montar o mapa.',
             },
             kinds: [
               { name: { 'pt-br': 'quem chama' }, state: 'off', typical_change_pct: { not_measured: {} } },

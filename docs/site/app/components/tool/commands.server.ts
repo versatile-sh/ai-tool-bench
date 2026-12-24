@@ -8,7 +8,7 @@ import type { Suite } from '../../../src/suites.ts'
 import { paint } from '../../kit/paint.server.ts'
 import type { Painted } from '../../kit/painted.ts'
 import { answerOfSide, briefScoreOf } from '../score/data.server.ts'
-import { toneOf, type Moved } from '../score/words.ts'
+import { toneOf, type Tone } from '../../../src/data/tone.ts'
 
 /** The side of a test of one command where an experienced developer adds the options the command already has. */
 const FLAGS = 'expert-flags'
@@ -19,11 +19,11 @@ export type CommandRow = {
   command: Painted
   sides: Filled['sides']
   change: number
-  tone?: Moved
+  tone: Tone
   helps: boolean
   lost: { count: number; of: number }
   kept: Words
-  flag?: { command: Painted; change: number; tone?: Moved }
+  flag?: { command: Painted; change: number; tone: Tone }
   /** Whether the test had a side with an option of the command; without one nothing can be said about options. */
   tried: boolean
 }
@@ -40,7 +40,7 @@ function flagRow(suite: Suite, entry: Case, base: string): CommandRow['flag'] {
   const answer = meta?.suite === suite.id ? answerOfSide(meta, FLAGS) : undefined
   const flag = flagOf(entry.items, base, FLAGS)
   if (!answer || answer.lost || !flag || answer.change >= 0) return undefined
-  return { command: paint(flag, 'shell'), change: answer.change, tone: toneOf(answer) }
+  return { command: paint(flag, 'shell'), change: answer.change, tone: toneOf(answer).tone }
 }
 
 function rowOf(suite: Suite, entry: Case): CommandRow | undefined {
@@ -60,7 +60,7 @@ function rowOf(suite: Suite, entry: Case): CommandRow | undefined {
     command,
     sides: read.sides,
     change,
-    tone: toneOf(score.answer),
+    tone: toneOf(score.answer).tone,
     helps: proven && change < 0 && lost.count === 0,
     lost,
     kept,

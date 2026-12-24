@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link, NavLink } from 'react-router'
+import { Link, NavLink, type To } from 'react-router'
 import { vars } from './vars.ts'
 import './kit.css'
 import { Mark, type Tone } from './state.tsx'
@@ -99,9 +99,9 @@ type DuelProps = {
 
 const SIDES = ['without', 'with'] as const
 const DUEL_STATES = { with: 'better', without: 'worse', same: 'same' } as const
-const DUEL_MARKS = { better: 'good', mid: 'mid', worse: 'bad', same: 'none' } as const
+const DUEL_MARKS = { better: 'good', worse: 'bad', same: undefined } as const
 
-/** One measure without and with a tool. Mark and difference stand on the side of the tool; `doubt` is a gain that something else pays for. */
+/** One measure without and with a tool. Mark and difference stand on the side of the tool; `doubt` is a gain that something else pays for, so it has no colour. */
 export function Duel({
   label,
   names,
@@ -122,28 +122,28 @@ export function Duel({
         <p className="k-missing">{missing}</p>
       </div>
     )
-  const result = chance ? 'unknown' : DUEL_MARKS[doubt && better === 'with' ? 'mid' : DUEL_STATES[better]]
+  const paid = doubt && better === 'with'
+  const result = chance ? 'even' : paid ? undefined : DUEL_MARKS[DUEL_STATES[better]]
   return (
     <div className="k-cell k-duel" data-chance={chance || undefined}>
       <p className="k-label">{label}</p>
-      <dl data-tone={result === 'none' ? undefined : result}>
+      <dl data-tone={result}>
         {SIDES.map((side, index) => {
-          const found = side === 'with' ? DUEL_STATES[better] : 'same'
-          const state = found === 'better' && doubt ? 'mid' : found
-          const mark = chance ? 'unknown' : DUEL_MARKS[state]
+          const moved = side === 'with' && better !== 'same'
+          const state = moved && !paid ? DUEL_STATES[better] : 'same'
           return (
             <div key={side} data-side={side} data-state={state}>
               <dt>{names[index]}</dt>
               <dd>
                 <b>{values[index]}</b>
-                {state !== 'same' && (
+                {moved && result && (
                   <span
-                    {...(mark === 'good' ? { role: 'img', 'aria-label': best } : { 'aria-hidden': true })}
+                    {...(result === 'good' ? { role: 'img', 'aria-label': best } : { 'aria-hidden': true })}
                   >
-                    <Mark is={mark} />
+                    <Mark is={result} />
                   </span>
                 )}
-                {state !== 'same' && difference && <small>{difference}</small>}
+                {moved && difference && <small>{difference}</small>}
               </dd>
               {share && (
                 <i aria-hidden="true">
@@ -163,7 +163,9 @@ export function Duel({
   )
 }
 
-export type Tab = { to: string; label: ReactNode; count?: number | string; end?: boolean; current?: boolean }
+export type Tab = { to: To; label: ReactNode; count?: number | string; end?: boolean; current?: boolean }
+
+const keyOf = (to: To): string => (typeof to === 'string' ? to : `${to.pathname ?? ''}${to.search ?? ''}`)
 
 /** The tabs of a page. Each one is a link with its own address, chosen by it or by `current`; the actions of the page stand at the end of the row. */
 export function Tabs({ items, label, actions }: { items: Tab[]; label: string; actions?: ReactNode }) {
@@ -178,12 +180,12 @@ export function Tabs({ items, label, actions }: { items: Tab[]; label: string; a
             </>
           )
           return current === undefined ? (
-            <NavLink key={to} to={to} end={end} prefetch="intent" preventScrollReset viewTransition>
+            <NavLink key={keyOf(to)} to={to} end={end} prefetch="intent" preventScrollReset viewTransition>
               {inside}
             </NavLink>
           ) : (
             <Link
-              key={to}
+              key={keyOf(to)}
               to={to}
               aria-current={current ? 'page' : undefined}
               prefetch="intent"

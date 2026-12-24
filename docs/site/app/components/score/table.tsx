@@ -1,8 +1,9 @@
 import { COUNTED } from '../../../src/data/answers.ts'
 import { isFilled, stretches, type Filled, type MeasureId } from '../../../src/data/scorecard.ts'
+import { toneOfRow } from '../../../src/data/tone.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Score } from './data.server.ts'
-import { differenceOf, judgementOf, NAMES, partOf, reasonOf, rowTone, UNITS, valueOf } from './words.ts'
+import { differenceOf, judgementOf, NAMES, partOf, reasonOf, UNITS, valueOf } from './words.ts'
 
 type Language = ReturnType<typeof useLanguage>
 
@@ -46,7 +47,7 @@ function Line({ row, score, names, label }: LineProps) {
           </td>
         )
       })}
-      <td data-mark={rowTone(row)}>
+      <td data-tone={toneOfRow(row)}>
         <b>{differenceOf(language, row)}</b>
         <small>{judgementOf(language, row)}</small>
       </td>

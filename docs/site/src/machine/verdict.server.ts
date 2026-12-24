@@ -1,7 +1,7 @@
 import { briefScoreOf, type Brief } from '../../app/components/score/data.server.ts'
 import {
+  answerWords,
   capital,
-  headlineOf,
   isOpen,
   isSmall,
   sentence,
@@ -13,15 +13,15 @@ import { findingsAnswer } from '../../app/components/vxc/findings-answer.ts'
 import { RIVAL, TASK } from '../../app/components/vxc/words.ts'
 import { evalOf } from '../data/evals.server.ts'
 import { decisionWords, firstPartWords, type FirstPart } from '../data/first-part.ts'
-import type { Pays } from '../data/scorecard.ts'
 import type { Words } from '../data/status.ts'
+import { toneOf, type Tone, type Toned } from '../data/tone.ts'
+import type { Answer } from '../data/scorecard.ts'
 import { int } from '../format.ts'
 import type { LanguageId } from '../languages.ts'
 import { both } from './say.ts'
 
 export type VerdictId =
   | 'yes'
-  | 'catch'
   | 'no'
   | 'unproven'
   | 'almost-none'
@@ -30,24 +30,30 @@ export type VerdictId =
   | 'never-used'
   | 'no-result'
 
-/** What a test answers, in the word and the sentence of its page; `first_part` while the recording goes on. */
-export type Verdict = { id: VerdictId; word: Words; sentence: Words; first_part?: FirstPart }
+/**
+ * What a test answers, in the word and the sentence of its page; `first_part` while the recording goes on. A test
+ * that judges no tool has no colour.
+ */
+export type Verdict = {
+  id: VerdictId
+  tone?: Tone
+  with_a_catch?: boolean
+  word: Words
+  sentence: Words
+  first_part?: FirstPart
+}
 
 /** What each verdict claims, for a reader who sees only its name. */
 export const VERDICTS: Record<VerdictId, Words> = {
   yes: {
-    en: 'It saves in most examples, nothing that the test looks for is lost, and no simpler way does as well.',
+    en: 'It saves in most examples, and the work stays as good. With a catch, something small is lost, a simpler way does about as well, or it is not proven yet that the work stays as good.',
     'pt-br':
-      'Economiza na maioria dos exemplos, nada do que o teste procura se perde, e nenhum jeito mais simples faz igual.',
-  },
-  catch: {
-    en: 'It saves in most examples, but something is lost, a simpler way does about as well, or it is too early to say whether the work stays as good.',
-    'pt-br':
-      'Economiza na maioria dos exemplos, mas algo se perde, um jeito mais simples faz quase igual, ou é cedo para dizer se o trabalho segue igual.',
+      'Economiza na maioria dos exemplos, e o trabalho continua tão bom. Com ressalva, algo pequeno se perde, um jeito mais simples faz quase igual, ou ainda não está provado que o trabalho continua tão bom.',
   },
   no: {
-    en: 'It makes things worse in most examples: more to read, or a more expensive job.',
-    'pt-br': 'Piora na maioria dos exemplos: mais para ler, ou uma tarefa mais cara.',
+    en: 'It makes things worse: more to read or a more expensive job in most examples, fewer right answers, or more than a tenth of the facts is lost.',
+    'pt-br':
+      'Piora: mais para ler ou uma tarefa mais cara na maioria dos exemplos, menos respostas certas, ou mais de um décimo dos fatos se perde.',
   },
   unproven: {
     en: 'The difference may be chance. Nothing is claimed, neither good nor bad.',
@@ -77,7 +83,11 @@ export const VERDICTS: Record<VerdictId, Words> = {
   },
 }
 
-const PAYS: Record<Pays, VerdictId> = { yes: 'yes', catch: 'catch', no: 'no', unproven: 'unproven' }
+const idOf = (answer: Answer, { tone }: Toned): VerdictId => {
+  if (tone === 'good') return 'yes'
+  if (tone === 'bad') return 'no'
+  return isSmall(answer) && !isOpen(answer) ? 'almost-none' : 'unproven'
+}
 
 const raceSentence = (language: LanguageId, { id, time, memory, rows }: Race): string => {
   const [fast, small] = [timesOf(language, time.values), timesOf(language, memory.values)]
@@ -92,7 +102,9 @@ function ofVxc(test: string): Verdict | undefined {
   const race = races().find(({ id }) => test === `vxc-lint-${id}`)
   if (race)
     return {
-      id: race.time.verdict === 'improves' ? 'yes' : 'unproven',
+      ...(race.time.verdict === 'improves'
+        ? { id: 'yes', tone: 'good', with_a_catch: false }
+        : { id: 'unproven', tone: 'even' }),
       word: both(
         (language) =>
           `${timesOf(language, race.time.values)} ${language === 'en' ? 'as fast' : 'mais rápido'}`,
@@ -120,10 +132,13 @@ function answerFrom({ answer, task, unused, first }: Brief): Verdict | undefined
     }
   if (!answer) return undefined
   const kept = task?.kept ?? FACTS
+  const toned = toneOf(answer)
   return Object.assign(
     {
-      id: isOpen(answer) ? 'unproven' : isSmall(answer) ? 'almost-none' : PAYS[answer.pays],
-      word: headlineOf(answer),
+      id: idOf(answer, toned),
+      tone: toned.tone,
+      ...(toned.tone === 'good' && { with_a_catch: toned.catch }),
+      word: answerWords(answer),
       sentence: both((language) =>
         [
           sentence(sentenceOf(language, answer, kept[language])),
@@ -143,5 +158,12 @@ export function verdictOf(test: string, tool: string): Verdict {
   if (own) return own
   const id = evalOf(test, tool)?.section === 'instrument' ? 'self-check' : 'no-result'
   const score = id === 'no-result' ? briefScoreOf(test, tool) : undefined
-  return (score && answerFrom(score)) ?? { id, word: NO_ANSWER[id], sentence: VERDICTS[id] }
+  return (
+    (score && answerFrom(score)) ?? {
+      id,
+      ...(id === 'no-result' && { tone: 'none' }),
+      word: NO_ANSWER[id],
+      sentence: VERDICTS[id],
+    }
+  )
 }

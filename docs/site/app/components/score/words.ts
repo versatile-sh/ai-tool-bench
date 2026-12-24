@@ -4,16 +4,16 @@ import type {
   Filled,
   MeasureId,
   Missing,
-  Pays,
   Phase,
   Taken,
 } from '../../../src/data/scorecard.ts'
-import type { Share, Tone } from '../../kit/state.tsx'
+import type { Share } from '../../kit/state.tsx'
 import { mostOnlyWords } from '../../../src/data/answers.ts'
 import { isSlight } from '../../../src/data/duel.ts'
 import { recordedWords } from '../../../src/data/first-part.ts'
 import { lossOf } from '../../../src/data/loss.ts'
 import type { Words } from '../../../src/data/status.ts'
+import { toneOf, WITH_CATCH } from '../../../src/data/tone.ts'
 import { SIMPLER } from '../results/kinds.ts'
 import { decimal, int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
@@ -166,14 +166,18 @@ export function judgementOf(language: LanguageId, { mark, proven, unasked }: Fil
   return JUDGED[proven ? mark : unasked ? 'silent' : 'chance'][language]
 }
 
-export const PAYS: Record<Pays, Words> = {
-  yes: { en: 'Yes', 'pt-br': 'Sim' },
-  catch: { en: 'With a catch', 'pt-br': 'Com ressalva' },
-  no: { en: 'No', 'pt-br': 'Não' },
-  unproven: { en: 'Not proven', 'pt-br': 'Não comprovado' },
+/** Whether a tool pays off; what stands beside a yes with a catch is a badge of its own. */
+const PAYS: Record<'good' | 'bad' | 'even', Words> = {
+  good: { en: 'Yes', 'pt-br': 'Sim' },
+  bad: { en: 'No', 'pt-br': 'Não' },
+  even: { en: 'Not proven', 'pt-br': 'Não comprovado' },
 }
 
 const FACTS: Words = { en: 'facts', 'pt-br': 'fatos' }
+
+/** The work got worse beyond chance, or it did and the test cannot tell whether that is chance. */
+const FAILING: Words = { en: 'more jobs fail', 'pt-br': 'mais tarefas falham' }
+const FEWER_RIGHT: Words = { en: 'fewer jobs came out right', 'pt-br': 'menos tarefas deram certo' }
 
 /** A loss in words: inside a sentence and in a short list; `mild` when almost all is still there. */
 export type Lossy = { said: string; short: string; mild: boolean }
@@ -223,14 +227,24 @@ const NO_DIFFERENCE: Words = { en: 'No clear difference so far', 'pt-br': 'Sem d
 
 /** A first part of a recording that proves nothing, or almost nothing: the answer is not in yet. */
 export const isOpen = (answer: Answer): boolean =>
-  answer.early !== undefined && (answer.pays === 'unproven' || isSmall(answer))
+  answer.early !== undefined && toneOf(answer).tone === 'even'
 
 /** What a first part says so far: that no saving is clear, or no difference where the question is no price. */
 const openWords = ({ main }: Answer): Words => (main === 'price' ? NO_SAVING : NO_DIFFERENCE)
 
 /** The words above the number: the verdict, what is known so far, or that the number is too small. */
-export const headlineOf = (answer: Answer): Words =>
-  isOpen(answer) ? openWords(answer) : isSmall(answer) ? ALMOST : PAYS[answer.pays]
+export function headlineOf(answer: Answer): Words {
+  const { tone } = toneOf(answer)
+  if (tone === 'good' || tone === 'bad') return PAYS[tone]
+  return isOpen(answer) ? openWords(answer) : isSmall(answer) ? ALMOST : PAYS.even
+}
+
+/** The same words with the catch behind a yes, where no badge can stand beside it. */
+export function answerWords(answer: Answer): Words {
+  const said = headlineOf(answer)
+  if (!toneOf(answer).catch) return said
+  return { en: `${said.en}, ${WITH_CATCH.en}`, 'pt-br': `${said['pt-br']}, ${WITH_CATCH['pt-br']}` }
+}
 
 /** How much of a test is recorded, for the ring of a state that is not clear; a complete one fills it. */
 export const shareOf = (language: LanguageId, { early }: Answer): Share =>
@@ -259,26 +273,33 @@ function simplerOf(language: LanguageId, { simpler }: Answer): string {
   return simpler.more ? ` ${capital(name)} encurta mais.` : ` Não está provado que ganha de ${name}.`
 }
 
-const STATES: Record<Pays, Tone> = { yes: 'good', catch: 'mid', no: 'bad', unproven: 'unknown' }
-
-/** Something is lost or a simpler way does better, which a change too small to see does not undo. */
-const hasCatch = ({ lost, simpler }: Answer): boolean => lost || simpler?.more === true
-
-const smallState = (answer: Answer): Tone => (hasCatch(answer) ? 'mid' : 'same')
-
-/** The state of an answer, for its colour: good, with a catch, bad, the same as before or not known. */
-export const stateOf = (answer: Answer): Tone =>
-  isOpen(answer) ? 'unknown' : isSmall(answer) ? smallState(answer) : STATES[answer.pays]
-
 /** Why a number that is not proven stands beside no verdict, as a clause after a comma. */
 const doubtOf = (language: LanguageId, { conflict, mostOnly }: Answer, chance: Words): string => {
   if (conflict) return CONFLICTS[conflict][language]
   return mostOnly ? mostOnlyWords(mostOnly.way, mostOnly.unchanged)[language] : chance[language]
 }
 
+/** What became of the work beside a proven change of the price, and the bad news in it. */
+function workOf(language: LanguageId, answer: Answer): { rest: string; bad?: string } {
+  const { change, failed, fewer, lost, loss = 0, doubt, simpler, onTheseJobs } = answer
+  const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
+  const down = change < 0
+  const gone = lost ? lossWords(language, loss, FACTS[language]).said : undefined
+  const bad = failed ? FAILING[language] : fewer && down ? FEWER_RIGHT[language] : gone
+  if (bad) return { rest: t(`, but ${bad}.`, `, mas ${bad}.`), bad }
+  if (!down) return { rest: '.' }
+  if (doubt) return { rest: t(', but more jobs may fail.', ', mas pode haver mais falhas.') }
+  if (simpler) return { rest: '.' }
+  return {
+    rest: onTheseJobs
+      ? t(', and these jobs still pass.', ', e estas tarefas continuam passando.')
+      : t(' and still passes.', ' e continua passando.'),
+  }
+}
+
 /** What a test answers, with its one number and what gets lost. */
 export function sentenceOf(language: LanguageId, answer: Answer, kept: string): Said {
-  const { main, change, proven, failed, lost, loss = 0, pays, onTheseJobs } = answer
+  const { main, change, proven, failed, lost, loss = 0 } = answer
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const figure = share(language, change)
   const down = change < 0
@@ -295,33 +316,18 @@ export function sentenceOf(language: LanguageId, answer: Answer, kept: string): 
       }
     if (!proven) {
       const why = doubtOf(language, answer, { en: 'that may be chance', 'pt-br': 'pode ser acaso' })
+      const and = failed ? FAILING[language] : undefined
+      const more = and ? t(`, and ${and}`, `, e ${and}`) : ''
       return {
         before: t('Each job is ', 'Cada tarefa fica '),
         figure,
         after: answer.mostOnly
-          ? ` ${way}. ${capital(why)}.`
-          : t(` ${way}, but ${why}.`, ` ${way}, mas ${why}.`),
+          ? ` ${way}. ${capital(why)}${more}.`
+          : t(` ${way}, but ${why}${more}.`, ` ${way}, mas ${why}${more}.`),
+        ...(and && { bad: and }),
       }
     }
-    const rest = failed
-      ? t(', but more jobs fail.', ', mas mais tarefas falham.')
-      : lost
-        ? t(
-            `, but ${lossWords(language, loss, FACTS.en).said}.`,
-            `, mas ${lossWords(language, loss, FACTS['pt-br']).said}.`,
-          )
-        : pays === 'unproven'
-          ? t(', but more jobs may fail.', ', mas pode haver mais falhas.')
-          : pays !== 'yes'
-            ? '.'
-            : onTheseJobs
-              ? t(', and these jobs still pass.', ', e estas tarefas continuam passando.')
-              : t(' and still passes.', ' e continua passando.')
-    const bad = failed
-      ? t('more jobs fail', 'mais tarefas falham')
-      : lost
-        ? lossWords(language, loss, FACTS[language]).said
-        : undefined
+    const { rest, bad } = workOf(language, answer)
     return {
       before: t('Each job is ', 'Cada tarefa fica '),
       figure,
@@ -347,23 +353,15 @@ export function sentenceOf(language: LanguageId, answer: Answer, kept: string): 
   return { before: '', figure, after: ` ${way}${rest}${simplerOf(language, answer)}`, ...(bad && { bad }) }
 }
 
-/** What a proven difference is: a gain, a gain whose quality is not held, or a loss. */
-export type Moved = 'better' | 'mid' | 'worse'
-
+/** Older names, until /best has moved to `toneOf` of src/data/tone.ts. */
 export const COLOURS = { better: 'good', mid: 'mid', worse: 'bad' } as const
 
-/** The colour of the one number: only a proven difference that is not tiny has one, and green needs the quality held. */
-export const toneOf = (answer: Answer): Moved | undefined => {
+const movedOf = (answer: Answer): keyof typeof COLOURS | undefined => {
   if (!answer.proven || isSmall(answer)) return undefined
   return answer.change > 0 ? 'worse' : answer.doubt ? 'mid' : 'better'
 }
 
-/** The colour of a row of the measures, by the same rule. */
-export const rowTone = ({ proven, mark, doubt, sides: [without, own] }: Filled): Moved | undefined => {
-  if (!proven || mark === 'same') return undefined
-  if (without.value && isSlight(100 * (own.value / without.value - 1))) return undefined
-  return mark === 'better' && doubt ? 'mid' : mark
-}
+export { movedOf as toneOf }
 
 /** What has to be said beside the number of an answer: the doubt, the loss and the simpler way. */
 export function notesOf(
@@ -371,7 +369,7 @@ export function notesOf(
   answer: Answer,
   kept: string,
 ): { notes: string[]; bad?: string } {
-  const { main, proven, failed, lost, loss = 0, pays, simpler, onTheseJobs } = answer
+  const { main, change, proven, failed, fewer, lost, loss = 0, doubt, simpler, onTheseJobs } = answer
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const name = simpler && (SIMPLER[simpler.name.en]?.[language] ?? `“${simpler.name[language]}”`)
   const chance = doubtOf(language, answer, { en: 'may be chance', 'pt-br': 'pode ser acaso' })
@@ -379,16 +377,20 @@ export function notesOf(
     ? t('nothing lost on these jobs', 'nada se perde nestas tarefas')
     : t('nothing lost', 'nada se perde')
   const gone = lossWords(language, loss, main === 'price' ? FACTS[language] : kept)
-  const failing = t('more jobs fail', 'mais tarefas falham')
-  const bad = failed ? failing : lost && !gone.mild ? gone.short : undefined
+  const failing = failed
+    ? FAILING[language]
+    : fewer && proven && change < 0
+      ? FEWER_RIGHT[language]
+      : undefined
+  const bad = failing ?? (lost && !gone.mild ? gone.short : undefined)
   const notes = [
     !proven && chance,
     answer.waiting && t('too early to say about quality', 'cedo para falar da qualidade'),
-    failed && failing,
+    failing,
     !failed && lost && gone.short,
     !lost && name && simpler.more && t(`${name} shortens more`, `${name} encurta mais`),
     !lost && name && !simpler.more && t(`not proven better than ${name}`, `sem prova de ganhar de ${name}`),
-    proven && pays === 'yes' && nothing,
+    proven && change < 0 && !doubt && !simpler && nothing,
   ].filter((note): note is string => Boolean(note))
   return { notes, ...(bad && { bad }) }
 }

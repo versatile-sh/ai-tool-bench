@@ -23,7 +23,7 @@ function Range({ change, scale }: { change: Change; scale: Scale }) {
   }
   const verdict =
     change.verdict === 'improves' || change.verdict === 'worsens' ? words[change.verdict] : undefined
-  const tone = change.verdict === 'improves' ? 'good' : change.verdict === 'worsens' ? 'bad' : 'unknown'
+  const tone = change.verdict === 'improves' ? 'good' : change.verdict === 'worsens' ? 'bad' : 'even'
   return (
     <li className="how-range" data-tone={tone}>
       <p>

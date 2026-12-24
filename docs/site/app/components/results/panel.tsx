@@ -7,7 +7,8 @@ import { METRICS, type MeasureId as MeasureName } from '../../../src/data/scorec
 import type { Brief } from '../score/data.server.ts'
 import { Finding } from '../score/answer.tsx'
 import { Picture } from '../score/picture.tsx'
-import { headlineOf, isOpen, NAMES, shareOf, shortOf, stateOf } from '../score/words.ts'
+import { isOpen, NAMES, shortOf } from '../score/words.ts'
+import { Stated } from '../score/stated.tsx'
 import { useLanguage } from '../use-language.ts'
 import { LABELS, WAITED, type MeasureId } from './kinds.ts'
 import type { Entry, Waiting } from './list.server.ts'
@@ -173,9 +174,7 @@ function Answer({ entry: { main }, score }: { entry: Entry; score: Brief }) {
       {answer && said ? (
         <>
           <strong>
-            <State is={stateOf(answer)} share={shareOf(language, answer)}>
-              {headlineOf(answer)[language]}
-            </State>
+            <Stated answer={answer} />
           </strong>
           <p>
             <Finding answer={answer} said={said} />

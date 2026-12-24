@@ -1,11 +1,8 @@
 import { Link } from 'react-router'
 import { int, percent } from '../../../src/format.ts'
-import { CommandLine, State, type Tone } from '../../kit/index.tsx'
-import { COLOURS } from '../score/words.ts'
+import { CommandLine, State } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { CommandRow } from './commands.server.ts'
-
-const toneOf = (tone: CommandRow['tone']): Tone | undefined => tone && COLOURS[tone]
 
 /** What a plain option of the command reaches without losing anything, or why there is nothing to say. */
 function Option({ row }: { row: CommandRow }) {
@@ -16,7 +13,7 @@ function Option({ row }: { row: CommandRow }) {
       {row.flag ? (
         <>
           <CommandLine of={row.flag.command} prompt={false} />{' '}
-          <b data-tone={toneOf(row.flag.tone)}>{percent(language, row.flag.change)}</b>
+          <b data-tone={row.flag.tone}>{percent(language, row.flag.change)}</b>
         </>
       ) : (
         <span className="t-none">
@@ -45,7 +42,7 @@ function Row({ row, to, name, options }: { row: CommandRow; to: string; name: st
           <i>{t(`with ${name} `, `com ${name} `)}</i>
           {int(language, own.value)}
         </span>
-        <b data-cell="change" data-tone={toneOf(row.tone)}>
+        <b data-cell="change" data-tone={row.tone}>
           {percent(language, row.change)}
         </b>
         <span data-cell="lost">

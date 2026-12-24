@@ -14,7 +14,7 @@ const VERDICTS: Record<Finding, Words> = {
   better: { en: 'It helps', 'pt-br': 'Ajuda' },
   worse: { en: 'Worse', 'pt-br': 'Piora' },
   same: { en: 'No difference', 'pt-br': 'Não muda nada' },
-  caught: { en: 'With a catch', 'pt-br': 'Com ressalva' },
+  caught: { en: 'More mistakes', 'pt-br': 'Mais erros' },
   open: { en: 'Not proven', 'pt-br': 'Não comprovado' },
 }
 

@@ -147,7 +147,7 @@ function Judged({ text }: { text: Text }) {
         </State>
       )}
       {removed && left !== undefined && (
-        <State is={left > 0 ? 'mid' : 'good'}>
+        <State is={left > 0 ? 'even' : 'good'}>
           {t(
             `${countWords(language, { right: left, of: removed.of })} overused words left`,
             `sobram ${countWords(language, { right: left, of: removed.of })} palavras batidas`,
