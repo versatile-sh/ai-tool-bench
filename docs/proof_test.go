@@ -179,16 +179,16 @@ func holds(t *testing.T, page string, r reference, tools []string) (proof bool, 
 		target, _, _ := strings.Cut(r.address, "#")
 		file := filepath.Join(filepath.Dir(page), target)
 		if filepath.Ext(file) != ".json" {
-			if !strings.Contains(squeeze(text(t, file)), squeeze(r.say)) {
+			if !strings.Contains(once(squeezedOf, file, func() string { return squeeze(text(t, file)) }), squeeze(r.say)) {
 				return true, fmt.Sprintf("%s does not say %q", file, r.say)
 			}
 			return true, ""
 		}
-		var value any
-		if err := json.Unmarshal([]byte(text(t, file)), &value); err != nil {
-			return true, err.Error()
-		}
-		if value, err := find(value, r.say); err != nil || !fits(r.text, value) {
+		all := once(valuesOf, file, func() (is any) {
+			load(t, file, &is)
+			return is
+		})
+		if value, err := find(all, r.say); err != nil || !fits(r.text, value) {
 			return true, fmt.Sprintf("%q, but %s has %v (%v)", r.text, file, value, err)
 		}
 		return true, ""

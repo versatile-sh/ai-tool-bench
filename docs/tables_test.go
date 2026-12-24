@@ -431,7 +431,17 @@ type recorded struct {
 	both, same, less int
 }
 
+var keptRecordings []recorded
+
 func everyRecording(t *testing.T) []recorded {
+	t.Helper()
+	if keptRecordings == nil {
+		keptRecordings = loadRecordings(t)
+	}
+	return keptRecordings
+}
+
+func loadRecordings(t *testing.T) []recorded {
 	t.Helper()
 	files, err := filepath.Glob(filepath.Join(root(t), "cases", "*", session.RecordingFile))
 	if err != nil || len(files) == 0 {

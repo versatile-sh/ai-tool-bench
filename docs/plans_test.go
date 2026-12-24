@@ -128,9 +128,10 @@ func TestEveryRequestIsTheOneThatWasRecorded(t *testing.T) {
 
 func TestNobodyAnsweredWithoutALookIntoTheFolder(t *testing.T) {
 	const page = "sessions/reading/README.md"
+	all := rawRecordings(t)
 	for _, name := range []string{"work-ast-grep-repo", "work-yek-repo"} {
 		called, sessions := 0, 0
-		for _, one := range rawRecordings(t)[name].Sessions {
+		for _, one := range all[name].Sessions {
 			if one.Arm == "agent-alone" {
 				sessions++
 				called += min(1, one.ToolCalls)

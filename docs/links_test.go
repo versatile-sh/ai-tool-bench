@@ -95,6 +95,16 @@ func text(t *testing.T, name string) string {
 	return string(raw)
 }
 
+var anchorsOf, squeezedOf, valuesOf = map[string]map[string]bool{}, map[string]string{}, map[string]any{}
+
+func once[T any](kept map[string]T, file string, compute func() T) T {
+	if got, ok := kept[file]; ok && !*update {
+		return got
+	}
+	kept[file] = compute()
+	return kept[file]
+}
+
 func markdown(t *testing.T) []string {
 	t.Helper()
 	raw, err := exec.CommandContext(t.Context(), "git", "-C", root(t), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.md").Output()
@@ -128,7 +138,7 @@ func TestEveryLinkInsideTheRepositoryLeadsSomewhere(t *testing.T) {
 				t.Errorf("%s:%d: %s does not exist", page, r.line, to)
 				continue
 			}
-			if place != "" && filepath.Ext(to) == ".md" && !anchors(text(t, to))[place] {
+			if place != "" && filepath.Ext(to) == ".md" && !once(anchorsOf, to, func() map[string]bool { return anchors(text(t, to)) })[place] {
 				t.Errorf("%s:%d: %s has no heading #%s", page, r.line, to, place)
 			}
 		}
