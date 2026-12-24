@@ -60,6 +60,8 @@ type Best struct {
 	Plain []Choice `json:"plain,omitempty"`
 	// Sentences are texts for the personal instructions. Only whole jobs can prove one; all else is as for a tool.
 	Sentences []Choice `json:"sentences,omitempty"`
+	// Pasted are ways to shorten a text that a person hands over. The whole job with that text decides, and not the single text.
+	Pasted []Choice `json:"pasted,omitempty"`
 }
 
 // Choice is one tool in one test, compared with the side without a tool; a missing number is null.
@@ -73,7 +75,9 @@ type Choice struct {
 	// Sentence is the text of a choice about the instructions, word for word as it was recorded.
 	Sentence string `json:"sentence,omitempty"`
 	// Asks says in plain words what an add-on asks the agent to do; such a choice has a tool and no function.
-	Asks        string `json:"asks,omitempty"`
+	Asks string `json:"asks,omitempty"`
+	// Pasted names the test and the side that measured on single texts what this way leaves out.
+	Pasted      string `json:"pasted,omitempty"`
 	Tool        string `json:"tool,omitempty"`
 	ToolVersion string `json:"tool_version,omitempty"`
 	Input       string `json:"input,omitempty"`
@@ -87,6 +91,8 @@ type Choice struct {
 	Against   string      `json:"against"`
 	ChangePct *float64    `json:"change_pct"`
 	CI95Pct   *[2]float64 `json:"ci95_pct"`
+	// TotalChangePct compares the sums over all items of the test, where a long one weighs more. No state rests on it.
+	TotalChangePct *float64 `json:"total_change_pct"`
 	// CorrectedP is the coin test of the weakest comparison that the choice rests on, corrected for all questions of the file.
 	CorrectedP *float64 `json:"corrected_p"`
 	State      string   `json:"state"`
@@ -129,7 +135,9 @@ type Saving struct {
 	Metric    string      `json:"metric"`
 	ChangePct float64     `json:"change_pct"`
 	CI95Pct   *[2]float64 `json:"ci95_pct"`
-	Examples  int         `json:"examples"`
+	// TotalChangePct compares the sums over all jobs.
+	TotalChangePct float64 `json:"total_change_pct"`
+	Examples       int     `json:"examples"`
 	// Title is that of the recording. It says how the agent came to the text, for example that the page was pasted.
 	Title string `json:"title"`
 	Jobs  string `json:"jobs"`

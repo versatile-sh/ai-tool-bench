@@ -38,7 +38,7 @@ type row struct {
 func Make(results []result.Result) (result.Best, error) {
 	var rows []*row
 	for i := range results {
-		rows = append(rows, rowsOf(&results[i])...)
+		rows = append(rows, rowsOf(results, &results[i])...)
 	}
 	var chances []float64
 	var asked []*row
@@ -74,6 +74,8 @@ func Make(results []result.Result) (result.Best, error) {
 			untimed++
 		}
 		switch {
+		case r.Pasted != "":
+			out.Pasted = append(out.Pasted, r.Choice)
 		case r.Sentence != "":
 			out.Sentences = append(out.Sentences, r.Choice)
 		case r.Plain != "":
@@ -95,14 +97,14 @@ func Make(results []result.Result) (result.Best, error) {
 	return out, err
 }
 
-func rowsOf(of *result.Result) []*row {
+func rowsOf(results []result.Result, of *result.Result) []*row {
 	if of.NoSaving != "" {
 		return nil
 	}
 	reference := baseline(*of)
 	var rows []*row
 	for _, arm := range of.Arms {
-		if !wholeJob(arm) && (of.Function == "" && (arm.Tool == nil || arm.Tool.Input == "") || arm.Tool == nil && arm.Plain == "") {
+		if !wholeJob(arm) && arm.Pasted == "" && (of.Function == "" && (arm.Tool == nil || arm.Tool.Input == "") || arm.Tool == nil && arm.Plain == "") {
 			continue
 		}
 		is := result.Tool{}
@@ -112,16 +114,25 @@ func rowsOf(of *result.Result) []*row {
 		c, _ := compared(*of, arm.Name, reference)
 		metric, read, _ := stats.Deciding(c)
 		one := &row{of: of, arm: arm, against: c, Choice: result.Choice{
-			Test: of.ID, Function: of.Function, Side: arm.Name, Plain: arm.Plain, Sentence: arm.Sentence, Asks: arm.Asks, Tool: is.Name, ToolVersion: is.Version, Input: is.Input,
+			Test: of.ID, Function: of.Function, Side: arm.Name, Plain: arm.Plain, Sentence: arm.Sentence, Asks: arm.Asks, Pasted: arm.Pasted, Tool: is.Name, ToolVersion: is.Version, Input: is.Input,
 			ToolHash: hashOf(*of, is), Families: families(*of), Examples: read.Independent, Against: reference,
 			Metric: metric, NotCounted: is.NotCounted, Kinds: kinds(*of, c, metric),
 		}}
 		if read.Effect != nil {
-			one.ChangePct, one.CI95Pct = &read.GeomeanChangePct, read.CI95Pct
+			one.ChangePct, one.CI95Pct, one.TotalChangePct = &read.GeomeanChangePct, read.CI95Pct, &read.TotalChangePct
 		}
 		one.chance, one.asked = stats.Chance(c)
-		one.asked = one.asked && (of.Function != "" || wholeJob(arm))
-		for _, other := range one.simpler() {
+		one.asked = one.asked && (of.Function != "" || wholeJob(arm) || arm.Pasted != "")
+		if arm.Pasted != "" {
+			one.Function = "a pasted text"
+		}
+		if single, side, found := textOf(results, arm); found {
+			one.Function = single.Function + ", pasted"
+			if side.Tool != nil {
+				one.ToolHash = hashOf(*single, *side.Tool)
+			}
+		}
+		for _, other := range one.simpler(results) {
 			beaten, _ := compared(*of, arm.Name, other)
 			p, tested := stats.Chance(beaten)
 			if one.asked && tested {
@@ -159,7 +170,7 @@ func (r *row) judge(results []result.Result, rows []*row, questions int) (reason
 	if stress := r.against.Metrics[0].Value.Stress; stress == nil || !stress.Robust {
 		return result.Fragile, "One example more or less changes the answer."
 	}
-	for _, other := range r.simpler() {
+	for _, other := range r.simpler(results) {
 		if beaten, _ := compared(*r.of, r.Side, other); beaten.State != result.SavesQualityHeld {
 			r.Behind = other
 			return result.SimplerWay, "It is not proven to be better than the simple way " + other + "."
@@ -174,6 +185,8 @@ func (r *row) judge(results []result.Result, rows []*row, questions int) (reason
 	switch {
 	case r.Check != "":
 		return result.LosesJobs, "In whole jobs with Claude it loses (" + r.Check + ")."
+	case r.Pasted != "":
+		return r.handedOver(results)
 	case r.WholeJobs == "":
 		return result.Candidate, saving + ". " + needs(r.arm, begun)
 	default:
@@ -195,7 +208,7 @@ func needs(arm result.Arm, begun string) string {
 	return "Missing: a test in which Claude does whole jobs with " + name + "."
 }
 
-func (r *row) simpler() []string {
+func (r *row) simpler(results []result.Result) []string {
 	if wholeJob(r.arm) {
 		return nil
 	}
@@ -205,7 +218,7 @@ func (r *row) simpler() []string {
 			continue
 		}
 		c, _ := compared(*r.of, arm.Name, r.Against)
-		if arm.Name == doesNothing || c.State == result.SavesQualityHeld && lossless(c) {
+		if arm.Name == doesNothing || c.State == result.SavesQualityHeld && lossless(c) && keepsAll(results, arm) {
 			names = append(names, arm.Name)
 		}
 	}
@@ -274,7 +287,9 @@ func wholeJobs(results []result.Result, way result.Arm) (test, begun, lost strin
 		if lost := loss(c); lost != "" {
 			return r.ID, "", lost
 		}
-		if !r.FirstPart && answers(c) {
+		if way.Pasted == "" && pastes(r, way) {
+			begun = "The test " + r.ID + " is about text that a person pastes, and says nothing about the command."
+		} else if !r.FirstPart && answers(c) {
 			test = r.ID
 		} else if r.FirstPart {
 			begun = "Of the test " + r.ID + " only the first part is recorded, and it shows no proven loss."

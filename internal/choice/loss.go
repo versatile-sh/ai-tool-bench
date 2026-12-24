@@ -15,7 +15,7 @@ func (r *row) accept(results []result.Result) bool {
 	if parts == nil || wholeJob(r.arm) {
 		return false
 	}
-	if test, _, lost := wholeJobs(results, r.arm); test == "" || lost != "" {
+	if _, _, lost := wholeJobs(results, r.arm); lost != "" {
 		return false
 	}
 	for of, c := range recorded(results, r.arm) {
@@ -28,7 +28,9 @@ func (r *row) accept(results []result.Result) bool {
 }
 
 func (r *row) only(rows []*row) bool {
-	return !slices.ContainsFunc(rows, func(other *row) bool { return other != r && other.Function != "" && sameWay(other.arm, r.arm) })
+	return !slices.ContainsFunc(rows, func(other *row) bool {
+		return other != r && other.Function != "" && other.Pasted == "" && sameWay(other.arm, r.arm)
+	})
 }
 
 func (r *row) offer() string {
@@ -44,7 +46,7 @@ func cheaper(r *result.Result, c result.Comparison) *result.Saving {
 	}
 	return &result.Saving{
 		Test: r.ID, Title: r.Title, Jobs: r.Harness.Tasks,
-		Metric: dollars, ChangePct: price.GeomeanChangePct, CI95Pct: price.CI95Pct, Examples: price.Independent,
+		Metric: dollars, ChangePct: price.GeomeanChangePct, CI95Pct: price.CI95Pct, TotalChangePct: price.TotalChangePct, Examples: price.Independent,
 	}
 }
 

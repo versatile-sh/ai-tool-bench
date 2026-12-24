@@ -95,7 +95,7 @@ func TestANamedLossSaysWhatIsMissingAndForWhichJobsItIsCheaper(t *testing.T) {
 	if got.State != result.NamedLoss || got.Loss.Words != missing || len(got.Loss.Parts) != 2 || got.WholeJobs != "jobs" || got.CorrectedP == nil {
 		t.Fatalf("got %+v", got)
 	}
-	if s := got.Saving; s.Test != "jobs" || s.Jobs != asked || s.Metric != dollars || s.Examples != 12 || s.ChangePct > -30 || s.CI95Pct == nil {
+	if s := got.Saving; s.Test != "jobs" || s.Jobs != asked || s.Metric != dollars || s.Examples != 12 || s.ChangePct > -30 || s.CI95Pct == nil || s.TotalChangePct > -30 || got.TotalChangePct == nil {
 		t.Errorf("got %+v", s)
 	}
 	want := "Won with a named loss: " + missing + ". Whole jobs with Claude cost 40.0% less in 12 independent examples, and their quality held. That is recorded for these jobs only: " + asked + ". The recording is \"the page is pasted\"."

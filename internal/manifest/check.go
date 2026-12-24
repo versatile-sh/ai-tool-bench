@@ -184,6 +184,12 @@ func (c Case) checkTool(a result.Arm) error {
 	if a.Asks != "" && (a.Tool == nil || c.Function != "" || c.Source.Evidence != Recorded) {
 		return fmt.Errorf("%s: only the tool of a recording without a function can ask something of the whole job", a.Name)
 	}
+	if a.Pasted != "" {
+		test, side, both := strings.Cut(a.Pasted, "/")
+		if a.Tool == nil && a.Plain == "" || a.Asks != "" || c.Function != "" || c.Source.Evidence != Recorded || !both || test == "" || side == "" {
+			return fmt.Errorf("%s: pasted names a test and its side, as test/side, on a tool or a plain way of a recording without a function", a.Name)
+		}
+	}
 	if a.Tool == nil {
 		return nil
 	}
