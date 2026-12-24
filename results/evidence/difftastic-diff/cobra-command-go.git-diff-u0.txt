@@ -1,0 +1,358 @@
+diff --git a/command.go b/command.go
+index 4cd712bcbb..c05fed45ae 100644
+--- a/command.go
++++ b/command.go
+@@ -35,0 +36,3 @@ const (
++
++	helpFlagName    = "help"
++	helpCommandName = "help"
+@@ -39 +42 @@ const (
+-type FParseErrWhitelist flag.ParseErrorsWhitelist
++type FParseErrWhitelist flag.ParseErrorsAllowlist
+@@ -83 +86 @@ type Command struct {
+-	ValidArgs []string
++	ValidArgs []Completion
+@@ -87 +90 @@ type Command struct {
+-	ValidArgsFunction func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective)
++	ValidArgsFunction CompletionFunc
+@@ -171 +174 @@ type Command struct {
+-	usageTemplate string
++	usageTemplate *tmplFunc
+@@ -176 +179 @@ type Command struct {
+-	helpTemplate string
++	helpTemplate *tmplFunc
+@@ -189 +192 @@ type Command struct {
+-	versionTemplate string
++	versionTemplate *tmplFunc
+@@ -316 +319,5 @@ func (c *Command) SetUsageTemplate(s string) {
+-	c.usageTemplate = s
++	if s == "" {
++		c.usageTemplate = nil
++		return
++	}
++	c.usageTemplate = tmpl(s)
+@@ -352 +359,5 @@ func (c *Command) SetHelpTemplate(s string) {
+-	c.helpTemplate = s
++	if s == "" {
++		c.helpTemplate = nil
++		return
++	}
++	c.helpTemplate = tmpl(s)
+@@ -357 +368,5 @@ func (c *Command) SetVersionTemplate(s string) {
+-	c.versionTemplate = s
++	if s == "" {
++		c.versionTemplate = nil
++		return
++	}
++	c.versionTemplate = tmpl(s)
+@@ -438 +453,2 @@ func (c *Command) UsageFunc() (f func(*Command) error) {
+-		err := tmpl(c.OutOrStderr(), c.UsageTemplate(), c)
++		fn := c.getUsageTemplateFunc()
++		err := fn(c.OutOrStderr(), c)
+@@ -445,0 +462,13 @@ func (c *Command) UsageFunc() (f func(*Command) error) {
++// getUsageTemplateFunc returns the usage template function for the command
++// going up the command tree if necessary.
++func (c *Command) getUsageTemplateFunc() func(w io.Writer, data interface{}) error {
++	if c.usageTemplate != nil {
++		return c.usageTemplate.fn
++	}
++
++	if c.HasParent() {
++		return c.parent.getUsageTemplateFunc()
++	}
++	return defaultUsageFunc
++}
++
+@@ -463,0 +493 @@ func (c *Command) HelpFunc() func(*Command, []string) {
++		fn := c.getHelpTemplateFunc()
+@@ -466 +496 @@ func (c *Command) HelpFunc() func(*Command, []string) {
+-		err := tmpl(c.OutOrStdout(), c.HelpTemplate(), c)
++		err := fn(c.OutOrStdout(), c)
+@@ -472,0 +503,14 @@ func (c *Command) HelpFunc() func(*Command, []string) {
++// getHelpTemplateFunc returns the help template function for the command
++// going up the command tree if necessary.
++func (c *Command) getHelpTemplateFunc() func(w io.Writer, data interface{}) error {
++	if c.helpTemplate != nil {
++		return c.helpTemplate.fn
++	}
++
++	if c.HasParent() {
++		return c.parent.getHelpTemplateFunc()
++	}
++
++	return defaultHelpFunc
++}
++
+@@ -516 +560 @@ func (c *Command) FlagErrorFunc() (f func(*Command, error) error) {
+-var minUsagePadding = 25
++const minUsagePadding = 25
+@@ -526 +570 @@ func (c *Command) UsagePadding() int {
+-var minCommandPathPadding = 11
++const minCommandPathPadding = 11
+@@ -536 +580 @@ func (c *Command) CommandPathPadding() int {
+-var minNamePadding = 11
++const minNamePadding = 11
+@@ -546,0 +591 @@ func (c *Command) NamePadding() int {
++// This function is kept for backwards-compatibility reasons.
+@@ -548,2 +593,2 @@ func (c *Command) UsageTemplate() string {
+-	if c.usageTemplate != "" {
+-		return c.usageTemplate
++	if c.usageTemplate != nil {
++		return c.usageTemplate.tmpl
+@@ -555,30 +600 @@ func (c *Command) UsageTemplate() string {
+-	return `Usage:{{if .Runnable}}
+-  {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
+-  {{.CommandPath}} [command]{{end}}{{if gt (len .Aliases) 0}}
+-
+-Aliases:
+-  {{.NameAndAliases}}{{end}}{{if .HasExample}}
+-
+-Examples:
+-{{.Example}}{{end}}{{if .HasAvailableSubCommands}}{{$cmds := .Commands}}{{if eq (len .Groups) 0}}
+-
+-Available Commands:{{range $cmds}}{{if (or .IsAvailableCommand (eq .Name "help"))}}
+-  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{else}}{{range $group := .Groups}}
+-
+-{{.Title}}{{range $cmds}}{{if (and (eq .GroupID $group.ID) (or .IsAvailableCommand (eq .Name "help")))}}
+-  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{end}}{{if not .AllChildCommandsHaveGroup}}
+-
+-Additional Commands:{{range $cmds}}{{if (and (eq .GroupID "") (or .IsAvailableCommand (eq .Name "help")))}}
+-  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
+-
+-Flags:
+-{{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
+-
+-Global Flags:
+-{{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasHelpSubCommands}}
+-
+-Additional help topics:{{range .Commands}}{{if .IsAdditionalHelpTopicCommand}}
+-  {{rpad .CommandPath .CommandPathPadding}} {{.Short}}{{end}}{{end}}{{end}}{{if .HasAvailableSubCommands}}
+-
+-Use "{{.CommandPath}} [command] --help" for more information about a command.{{end}}
+-`
++	return defaultUsageTemplate
+@@ -587,0 +604 @@ Use "{{.CommandPath}} [command] --help" for more information about a command.{{e
++// This function is kept for backwards-compatibility reasons.
+@@ -589,2 +606,2 @@ func (c *Command) HelpTemplate() string {
+-	if c.helpTemplate != "" {
+-		return c.helpTemplate
++	if c.helpTemplate != nil {
++		return c.helpTemplate.tmpl
+@@ -596,3 +613 @@ func (c *Command) HelpTemplate() string {
+-	return `{{with (or .Long .Short)}}{{. | trimTrailingWhitespaces}}
+-
+-{{end}}{{if or .Runnable .HasSubCommands}}{{.UsageString}}{{end}}`
++	return defaultHelpTemplate
+@@ -601,0 +617 @@ func (c *Command) HelpTemplate() string {
++// This function is kept for backwards-compatibility reasons.
+@@ -603,2 +619,2 @@ func (c *Command) VersionTemplate() string {
+-	if c.versionTemplate != "" {
+-		return c.versionTemplate
++	if c.versionTemplate != nil {
++		return c.versionTemplate.tmpl
+@@ -610,2 +626,14 @@ func (c *Command) VersionTemplate() string {
+-	return `{{with .DisplayName}}{{printf "%s " .}}{{end}}{{printf "version %s" .Version}}
+-`
++	return defaultVersionTemplate
++}
++
++// getVersionTemplateFunc returns the version template function for the command
++// going up the command tree if necessary.
++func (c *Command) getVersionTemplateFunc() func(w io.Writer, data interface{}) error {
++	if c.versionTemplate != nil {
++		return c.versionTemplate.fn
++	}
++
++	if c.HasParent() {
++		return c.parent.getVersionTemplateFunc()
++	}
++	return defaultVersionFunc
+@@ -898 +926 @@ func (c *Command) execute(a []string) (err error) {
+-	helpVal, err := c.Flags().GetBool("help")
++	helpVal, err := c.Flags().GetBool(helpFlagName)
+@@ -918 +946,2 @@ func (c *Command) execute(a []string) (err error) {
+-			err := tmpl(c.OutOrStdout(), c.VersionTemplate(), c)
++			fn := c.getVersionTemplateFunc()
++			err := fn(c.OutOrStdout(), c)
+@@ -1072,6 +1100,0 @@ func (c *Command) ExecuteC() (cmd *Command, err error) {
+-	// initialize completion at the last point to allow for user overriding
+-	c.InitDefaultCompletionCmd()
+-
+-	// Now that all commands have been created, let's make sure all groups
+-	// are properly created also
+-	c.checkCommandGroups()
+@@ -1086 +1109 @@ func (c *Command) ExecuteC() (cmd *Command, err error) {
+-	// initialize the hidden command to be used for shell completion
++	// initialize the __complete command to be used for shell completion
+@@ -1088,0 +1112,7 @@ func (c *Command) ExecuteC() (cmd *Command, err error) {
++	// initialize the default completion command
++	c.InitDefaultCompletionCmd(args...)
++
++	// Now that all commands have been created, let's make sure all groups
++	// are properly created also
++	c.checkCommandGroups()
++
+@@ -1191 +1221 @@ func (c *Command) InitDefaultHelpFlag() {
+-	if c.Flags().Lookup("help") == nil {
++	if c.Flags().Lookup(helpFlagName) == nil {
+@@ -1199,2 +1229,2 @@ func (c *Command) InitDefaultHelpFlag() {
+-		c.Flags().BoolP("help", "h", false, usage)
+-		_ = c.Flags().SetAnnotation("help", FlagSetByCobraAnnotation, []string{"true"})
++		c.Flags().BoolP(helpFlagName, "h", false, usage)
++		_ = c.Flags().SetAnnotation(helpFlagName, FlagSetByCobraAnnotation, []string{"true"})
+@@ -1244,2 +1274,2 @@ Simply type ` + c.DisplayName() + ` help [path to command] for full details.`,
+-			ValidArgsFunction: func(c *Command, args []string, toComplete string) ([]string, ShellCompDirective) {
+-				var completions []string
++			ValidArgsFunction: func(c *Command, args []string, toComplete string) ([]Completion, ShellCompDirective) {
++				var completions []Completion
+@@ -1257 +1287 @@ Simply type ` + c.DisplayName() + ` help [path to command] for full details.`,
+-							completions = append(completions, fmt.Sprintf("%s\t%s", subCmd.Name(), subCmd.Short))
++							completions = append(completions, CompletionWithDesc(subCmd.Name(), subCmd.Short))
+@@ -1268,0 +1299,5 @@ Simply type ` + c.DisplayName() + ` help [path to command] for full details.`,
++					// FLow the context down to be used in help text
++					if cmd.ctx == nil {
++						cmd.ctx = c.ctx
++					}
++
+@@ -1845 +1880 @@ func (c *Command) ParseFlags(args []string) error {
+-	c.Flags().ParseErrorsWhitelist = flag.ParseErrorsWhitelist(c.FParseErrWhitelist)
++	c.Flags().ParseErrorsAllowlist = flag.ParseErrorsAllowlist(c.FParseErrWhitelist)
+@@ -1899,0 +1935,138 @@ func commandNameMatches(s string, t string) bool {
++
++// tmplFunc holds a template and a function that will execute said template.
++type tmplFunc struct {
++	tmpl string
++	fn   func(io.Writer, interface{}) error
++}
++
++const defaultUsageTemplate = `Usage:{{if .Runnable}}
++  {{.UseLine}}{{end}}{{if .HasAvailableSubCommands}}
++  {{.CommandPath}} [command]{{end}}{{if gt (len .Aliases) 0}}
++
++Aliases:
++  {{.NameAndAliases}}{{end}}{{if .HasExample}}
++
++Examples:
++{{.Example}}{{end}}{{if .HasAvailableSubCommands}}{{$cmds := .Commands}}{{if eq (len .Groups) 0}}
++
++Available Commands:{{range $cmds}}{{if (or .IsAvailableCommand (eq .Name "help"))}}
++  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{else}}{{range $group := .Groups}}
++
++{{.Title}}{{range $cmds}}{{if (and (eq .GroupID $group.ID) (or .IsAvailableCommand (eq .Name "help")))}}
++  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{end}}{{if not .AllChildCommandsHaveGroup}}
++
++Additional Commands:{{range $cmds}}{{if (and (eq .GroupID "") (or .IsAvailableCommand (eq .Name "help")))}}
++  {{rpad .Name .NamePadding }} {{.Short}}{{end}}{{end}}{{end}}{{end}}{{end}}{{if .HasAvailableLocalFlags}}
++
++Flags:
++{{.LocalFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasAvailableInheritedFlags}}
++
++Global Flags:
++{{.InheritedFlags.FlagUsages | trimTrailingWhitespaces}}{{end}}{{if .HasHelpSubCommands}}
++
++Additional help topics:{{range .Commands}}{{if .IsAdditionalHelpTopicCommand}}
++  {{rpad .CommandPath .CommandPathPadding}} {{.Short}}{{end}}{{end}}{{end}}{{if .HasAvailableSubCommands}}
++
++Use "{{.CommandPath}} [command] --help" for more information about a command.{{end}}
++`
++
++// defaultUsageFunc is equivalent to executing defaultUsageTemplate. The two should be changed in sync.
++func defaultUsageFunc(w io.Writer, in interface{}) error {
++	c := in.(*Command)
++	fmt.Fprint(w, "Usage:")
++	if c.Runnable() {
++		fmt.Fprintf(w, "\n  %s", c.UseLine())
++	}
++	if c.HasAvailableSubCommands() {
++		fmt.Fprintf(w, "\n  %s [command]", c.CommandPath())
++	}
++	if len(c.Aliases) > 0 {
++		fmt.Fprintf(w, "\n\nAliases:\n")
++		fmt.Fprintf(w, "  %s", c.NameAndAliases())
++	}
++	if c.HasExample() {
++		fmt.Fprintf(w, "\n\nExamples:\n")
++		fmt.Fprintf(w, "%s", c.Example)
++	}
++	if c.HasAvailableSubCommands() {
++		cmds := c.Commands()
++		if len(c.Groups()) == 0 {
++			fmt.Fprintf(w, "\n\nAvailable Commands:")
++			for _, subcmd := range cmds {
++				if subcmd.IsAvailableCommand() || subcmd.Name() == helpCommandName {
++					fmt.Fprintf(w, "\n  %s %s", rpad(subcmd.Name(), subcmd.NamePadding()), subcmd.Short)
++				}
++			}
++		} else {
++			for _, group := range c.Groups() {
++				fmt.Fprintf(w, "\n\n%s", group.Title)
++				for _, subcmd := range cmds {
++					if subcmd.GroupID == group.ID && (subcmd.IsAvailableCommand() || subcmd.Name() == helpCommandName) {
++						fmt.Fprintf(w, "\n  %s %s", rpad(subcmd.Name(), subcmd.NamePadding()), subcmd.Short)
++					}
++				}
++			}
++			if !c.AllChildCommandsHaveGroup() {
++				fmt.Fprintf(w, "\n\nAdditional Commands:")
++				for _, subcmd := range cmds {
++					if subcmd.GroupID == "" && (subcmd.IsAvailableCommand() || subcmd.Name() == helpCommandName) {
++						fmt.Fprintf(w, "\n  %s %s", rpad(subcmd.Name(), subcmd.NamePadding()), subcmd.Short)
++					}
++				}
++			}
++		}
++	}
++	if c.HasAvailableLocalFlags() {
++		fmt.Fprintf(w, "\n\nFlags:\n")
++		fmt.Fprint(w, trimRightSpace(c.LocalFlags().FlagUsages()))
++	}
++	if c.HasAvailableInheritedFlags() {
++		fmt.Fprintf(w, "\n\nGlobal Flags:\n")
++		fmt.Fprint(w, trimRightSpace(c.InheritedFlags().FlagUsages()))
++	}
++	if c.HasHelpSubCommands() {
++		fmt.Fprintf(w, "\n\nAdditional help topics:")
++		for _, subcmd := range c.Commands() {
++			if subcmd.IsAdditionalHelpTopicCommand() {
++				fmt.Fprintf(w, "\n  %s %s", rpad(subcmd.CommandPath(), subcmd.CommandPathPadding()), subcmd.Short)
++			}
++		}
++	}
++	if c.HasAvailableSubCommands() {
++		fmt.Fprintf(w, "\n\nUse \"%s [command] --help\" for more information about a command.", c.CommandPath())
++	}
++	fmt.Fprintln(w)
++	return nil
++}
++
++const defaultHelpTemplate = `{{with (or .Long .Short)}}{{. | trimTrailingWhitespaces}}
++
++{{end}}{{if or .Runnable .HasSubCommands}}{{.UsageString}}{{end}}`
++
++// defaultHelpFunc is equivalent to executing defaultHelpTemplate. The two should be changed in sync.
++func defaultHelpFunc(w io.Writer, in interface{}) error {
++	c := in.(*Command)
++	usage := c.Long
++	if usage == "" {
++		usage = c.Short
++	}
++	usage = trimRightSpace(usage)
++	if usage != "" {
++		fmt.Fprintln(w, usage)
++		fmt.Fprintln(w)
++	}
++	if c.Runnable() || c.HasSubCommands() {
++		fmt.Fprint(w, c.UsageString())
++	}
++	return nil
++}
++
++const defaultVersionTemplate = `{{with .DisplayName}}{{printf "%s " .}}{{end}}{{printf "version %s" .Version}}
++`
++
++// defaultVersionFunc is equivalent to executing defaultVersionTemplate. The two should be changed in sync.
++func defaultVersionFunc(w io.Writer, in interface{}) error {
++	c := in.(*Command)
++	_, err := fmt.Fprintf(w, "%s version %s\n", c.DisplayName(), c.Version)
++	return err
++}

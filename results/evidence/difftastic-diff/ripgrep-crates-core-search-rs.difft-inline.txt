@@ -1,0 +1,54 @@
+crates/core/search.rs --- 1/2 --- Rust
+260            } else if self.should_preprocess(path) {
+261                self.search_preprocessor(path)
+262            } else if self.should_decompress(path) {
+263                self.search_decompress(path)
+264            } else {
+   264         } else if self.decomp_builder.is_some() {
+   265             self.search_decompress_by_magic(path)
+   266         } else {
+   267             self.search_path(path)
+   268         }
+   269     }
+   270 
+
+crates/core/search.rs --- 2/2 --- Rust
+337            close_result?;
+338            Ok(search_result)
+339        }
+   343     /// Inspect a file whose extension did not match a decompression rule,
+   344     /// then search either decompressed data or the original data. This makes
+   345     /// `-z` pay for one small header read in this bucket, but it never causes
+   346     /// a second `File::open`. Unmatched files use the same buffered
+   347     /// `Read`-based path as compressed and preprocessed input instead of the
+   348     /// mmap fast path. Files with recognized extensions remain unaffected.
+   349     fn search_decompress_by_magic(
+   350         &mut self,
+   351         path: &Path,
+   352     ) -> io::Result<SearchResult> {
+   353         let Some(ref decomp_builder) = self.decomp_builder else {
+   354             return self.search_path(path);
+   355         };
+   356         let Some(mut rdr) = decomp_builder.build_by_magic(path).map_err(|err| {
+   357             io::Error::new(
+   358                 io::ErrorKind::Other,
+   359                 format!(
+   360                     "decompression reader could not be built for '{}': {err}",
+   361                     path.display(),
+   362                 ),
+   363             )
+   364         })?
+   365         else {
+   366             return self.search_path(path);
+   367         };
+   368         let result = self.search_reader(path, &mut rdr);
+   369         let close_result = rdr.close();
+   370         let search_result = result?;
+   371         close_result?;
+   372         Ok(search_result)
+   373     }
+   374 
+   375     /// Search the contents of the given file path.
+   376     fn search_path(&mut self, path: &Path) -> io::Result<SearchResult> {
+   377         use self::PatternMatcher::*;
+

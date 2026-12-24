@@ -1,0 +1,83 @@
+diff --git a/crates/ignore/src/gitignore.rs b/crates/ignore/src/gitignore.rs
+index 1612111c2d..81b3159cef 100644
+--- a/crates/ignore/src/gitignore.rs
++++ b/crates/ignore/src/gitignore.rs
+@@ -335,0 +336,28 @@ impl Gitignore {
++fn trim_trailing_unescaped_spaces(line: &str) -> &str {
++    let bytes = line.as_bytes();
++    let mut last_space = None;
++    let mut i = 0;
++    while i < bytes.len() {
++        match bytes[i] {
++            b'\\' => {
++                if i + 1 >= bytes.len() {
++                    return line;
++                }
++                i += 2;
++                last_space = None;
++            }
++            b' ' => {
++                if last_space.is_none() {
++                    last_space = Some(i);
++                }
++                i += 1;
++            }
++            _ => {
++                last_space = None;
++                i += 1;
++            }
++        }
++    }
++    &line[..last_space.unwrap_or(line.len())]
++}
++
+@@ -490,2 +517,0 @@ impl GitignoreBuilder {
+-        #![allow(deprecated)]
+-
+@@ -495,3 +521 @@ impl GitignoreBuilder {
+-        if !line.ends_with("\\ ") {
+-            line = line.trim_right();
+-        }
++        line = trim_trailing_unescaped_spaces(line);
+@@ -525,0 +550,7 @@ impl GitignoreBuilder {
++        // A negation marker (or slash) with nothing after it leaves no pattern
++        // behind. Git treats such a line as a no-op (gitignore(5)); if we keep
++        // it, it compiles to a glob matching everything (e.g., "**/" for a
++        // bare "!"), which re-includes the entire subtree.
++        if line.is_empty() {
++            return Ok(self);
++        }
+@@ -889,0 +921,10 @@ mod tests {
++    // A bare "!" leaves no pattern behind, the way git treats it. Git allows
++    // a negation marker with nothing after it, but that means the line is a
++    // no-op (gitignore(5)): it neither ignores nor re-includes anything.
++    // Previously, ripgrep compiled a bare "!" into a "**/" whitelist that
++    // matched everything, re-including the whole subtree.
++    ignored!(ig_bare_negation_after_ignore, ROOT, ".venv\n!", "a/.venv");
++    ignored!(ig_bare_negation_cancels_ignore, ROOT, "*.tmp\n!", "a/x.tmp");
++    ignored!(ig_ignore_after_bare_negation, ROOT, "!\n*.tmp", "a/x.tmp");
++    not_ignored!(ig_bare_negation_only, ROOT, "!", "a/x.tmp");
++
+@@ -914,0 +956,22 @@ mod tests {
++    #[test]
++    fn trailing_spaces_after_escaped_space() {
++        let gi = gi_from_str(ROOT, "foo\\   ");
++        assert!(gi.matched("foo ", false).is_ignore());
++        assert!(!gi.matched("foo", false).is_ignore());
++        assert!(!gi.matched("foo  ", false).is_ignore());
++    }
++
++    #[test]
++    fn trailing_unescaped_spaces() {
++        let gi = gi_from_str(ROOT, "foo  ");
++        assert!(gi.matched("foo", false).is_ignore());
++        assert!(!gi.matched("foo ", false).is_ignore());
++    }
++
++    #[test]
++    fn trailing_escaped_space() {
++        let gi = gi_from_str(ROOT, "foo\\ ");
++        assert!(gi.matched("foo ", false).is_ignore());
++        assert!(!gi.matched("foo", false).is_ignore());
++    }
++

@@ -1,0 +1,320 @@
+.github/workflows/release.yml --- 1/11 --- YAML
+  5      push:
+  6        tags:
+  7        - "[0-9]+.[0-9]+.[0-9]+"
+  8    
+  9    # We need this to be able to create releases.
+     8   workflow_dispatch:
+     9     inputs:
+    10       version:
+    11         description: 'Release version'
+    12         required: true
+    13         type: string
+    14 
+    15 # We need this to be able to create releases.
+    16 permissions:
+    17   contents: write
+    18   id-token: write # for build provenance signing
+    19   attestations: write # to record the attestation
+
+.github/workflows/release.yml --- 2/11 --- YAML
+ 22        steps:
+ 23          - uses: actions/checkout@v7
+ 24          - name: Get the release version from the tag
+ 25            if: env.VERSION == ''
+ 26            run: echo "VERSION=${{ github.ref_name }}" >> $GITHUB_ENV
+    32         run: echo "VERSION=${{ inputs.version || github.ref_name }}" >> $GITHUB_ENV
+    33       - name: Show the version
+    34         run: |
+    35           echo "version is: $VERSION"
+    36       - name: Check that tag version and Cargo.toml version are the same
+    37         shell: bash
+    38         if: inputs.version == ''
+    39         run: |
+    40           if ! grep -q "version = \"$VERSION\"" Cargo.toml; then
+    41             echo "version does not match Cargo.toml" >&2
+    42             exit 1
+
+.github/workflows/release.yml --- 3/11 --- YAML
+ 36              fi
+ 37          - name: Create GitHub release
+ 38            env:
+ 39              GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    47         if: inputs.version == ''
+    48         run: gh release create $VERSION --draft --verify-tag --title $VERSION
+    49       - name: Create GitHub release
+    50         env:
+    51           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    52         if: inputs.version != ''
+    53         run: gh release create $VERSION --draft --title $VERSION
+    54     outputs:
+    55       version: ${{ env.VERSION }}
+    56 
+    57   build-release:
+
+.github/workflows/release.yml --- 4/11 --- YAML
+ 55          TARGET_DIR: ./target
+ 56          # Bump this as appropriate. We pin to a version to make sure CI
+ 57          # continues to work as cross releases in the past have broken things
+ 58          # in subtle ways.
+ 59          CROSS_VERSION: v0.2.5
+    72       CROSS_VERSION: 0.2.5
+    73       # Emit backtraces on panics.
+    74       RUST_BACKTRACE: 1
+    75       # Build static releases with PCRE2.
+    76       PCRE2_SYS_STATIC: 1
+
+.github/workflows/release.yml --- 5/11 --- YAML
+ 68            - build: linux
+ 69              os: ubuntu-latest
+ 70              rust: nightly
+ 71              target: x86_64-unknown-linux-musl
+ 72              strip: x86_64-linux-musl-strip
+ 73            - build: stable-x86
+ 74              os: ubuntu-latest
+ 75              rust: stable
+ 76              target: i686-unknown-linux-gnu
+ 77              strip: x86_64-linux-gnu-strip
+ 78              qemu: i386
+ 79            - build: stable-aarch64
+ 80              os: ubuntu-latest
+ 81              rust: stable
+ 82              target: aarch64-unknown-linux-gnu
+ 83              strip: aarch64-linux-gnu-strip
+ 84              qemu: qemu-aarch64
+ 85            - build: stable-aarch64-musl
+ 86              os: ubuntu-latest
+ 87              rust: stable
+ 88              target: aarch64-unknown-linux-musl
+ 89              strip: aarch64-linux-musl-strip
+ 90              qemu: qemu-aarch64
+ 91            - build: stable-arm-gnueabihf
+ 92              os: ubuntu-latest
+ 93              rust: stable
+ 94              target: armv7-unknown-linux-gnueabihf
+ 95              strip: arm-linux-gnueabihf-strip
+ 96              qemu: qemu-arm
+ 97            - build: stable-arm-musleabihf
+ 98              os: ubuntu-latest
+ 99              rust: stable
+100              target: armv7-unknown-linux-musleabihf
+101              strip: arm-linux-musleabihf-strip
+102              qemu: qemu-arm
+103            - build: stable-arm-musleabi
+104              os: ubuntu-latest
+105              rust: stable
+106              target: armv7-unknown-linux-musleabi
+107              strip: arm-linux-musleabi-strip
+108              qemu: qemu-arm
+109            - build: stable-s390x
+110              os: ubuntu-latest
+111              rust: stable
+112              target: s390x-unknown-linux-gnu
+113              strip: s390x-linux-gnu-strip
+    85         - build: linux
+    86           os: ubuntu-latest
+    87           rust: nightly
+    88           target: x86_64-unknown-linux-gnu
+   123           qemu: qemu-s390x
+   124         - build: macos
+   125           os: macos-latest
+   126           rust: nightly
+
+.github/workflows/release.yml --- 6/11 --- YAML
+135            - build: win32-msvc
+136              os: windows-latest
+137              rust: nightly
+138              target: i686-pc-windows-msvc
+   148         - build: stable-riscv64
+   149           os: ubuntu-latest
+   150           rust: stable
+   151           target: riscv64gc-unknown-linux-gnu
+   152           qemu: qemu-riscv64
+   153 
+   154     steps:
+   155     - name: Checkout repository
+   156       uses: actions/checkout@v7
+
+.github/workflows/release.yml --- 7/11 --- YAML
+155    
+156        - name: Use Cross
+157          if: matrix.os == 'ubuntu-latest' && matrix.target != ''
+158          shell: bash
+159          run: |
+160            # In the past, new releases of 'cross' have broken CI. So for now, we
+161            # pin it. We also use their pre-compiled binary releases because cross
+162            # has over 100 dependencies and takes a bit to compile.
+163            dir="$RUNNER_TEMP/cross-download"
+164            mkdir "$dir"
+165            echo "$dir" >> $GITHUB_PATH
+166            cd "$dir"
+167            curl -LO "https://github.com/cross-rs/cross/releases/download/$CROSS_VERSION/cross-x86_64-unknown-linux-musl.tar.gz"
+168            tar xf cross-x86_64-unknown-linux-musl.tar.gz
+169            echo "CARGO=cross" >> $GITHUB_ENV
+   173       run: |
+   174         # In the past, new releases of 'cross' have broken CI. So for now, we
+   175         # pin it. We also use their pre-compiled binary releases because cross
+   176         # has over 100 dependencies and takes a bit to compile.
+   177         dir="$RUNNER_TEMP/cross-download"
+   178         mkdir "$dir"
+   179         echo "$dir" >> $GITHUB_PATH
+   180         cd "$dir"
+   181         curl -LO "https://github.com/cross-rs/cross/releases/download/v$CROSS_VERSION/cross-x86_64-unknown-linux-musl.tar.gz"
+   182         tar xf cross-x86_64-unknown-linux-musl.tar.gz
+   183         echo "CARGO=cross" >> $GITHUB_ENV
+   185     - name: Set target variables
+   186       shell: bash
+   187       run: |
+
+.github/workflows/release.yml --- 8/11 --- YAML
+191              bin="target/${{ matrix.target }}/release-lto/rg"
+192            fi
+193            echo "BIN=$bin" >> $GITHUB_ENV
+194    
+195        - name: Strip release binary (macos)
+196          if: matrix.os == 'macos-latest'
+197          shell: bash
+198          run: strip "$BIN"
+199    
+200        - name: Strip release binary (cross)
+201          if: env.CARGO == 'cross'
+202          shell: bash
+203          run: |
+204            docker run --rm -v \
+205              "$PWD/target:/target:Z" \
+206              "ghcr.io/cross-rs/${{ matrix.target }}:main" \
+207              "${{ matrix.strip }}" \
+208              "/$BIN"
+   209     - name: Determine archive name
+   210       shell: bash
+   211       run: |
+
+.github/workflows/release.yml --- 9/11 --- YAML
+223    
+224        - name: Generate man page and completions (no emulation)
+225          if: matrix.qemu == ''
+226          shell: bash
+227          run: |
+228            "$BIN" --version
+229            "$BIN" --generate complete-bash > "$ARCHIVE/complete/rg.bash"
+230            "$BIN" --generate complete-fish > "$ARCHIVE/complete/rg.fish"
+231            "$BIN" --generate complete-powershell > "$ARCHIVE/complete/_rg.ps1"
+232            "$BIN" --generate complete-zsh > "$ARCHIVE/complete/_rg"
+233            "$BIN" --generate man > "$ARCHIVE/doc/rg.1"
+234    
+235        - name: Generate man page and completions (emulation)
+236          if: matrix.qemu != ''
+237          shell: bash
+238          run: |
+239            docker run --rm -v \
+240              "$PWD/target:/target:Z" \
+241              "ghcr.io/cross-rs/${{ matrix.target }}:main" \
+242              "${{ matrix.qemu }}" "/$BIN" --version
+243            docker run --rm -v \
+244              "$PWD/target:/target:Z" \
+245              "ghcr.io/cross-rs/${{ matrix.target }}:main" \
+246              "${{ matrix.qemu }}" "/$BIN" \
+247                --generate complete-bash > "$ARCHIVE/complete/rg.bash"
+248            docker run --rm -v \
+249              "$PWD/target:/target:Z" \
+250              "ghcr.io/cross-rs/${{ matrix.target }}:main" \
+251              "${{ matrix.qemu }}" "/$BIN" \
+252                --generate complete-fish > "$ARCHIVE/complete/rg.fish"
+253            docker run --rm -v \
+254              "$PWD/target:/target:Z" \
+255              "ghcr.io/cross-rs/${{ matrix.target }}:main" \
+256              "${{ matrix.qemu }}" "/$BIN" \
+257                --generate complete-powershell > "$ARCHIVE/complete/_rg.ps1"
+258            docker run --rm -v \
+259              "$PWD/target:/target:Z" \
+260              "ghcr.io/cross-rs/${{ matrix.target }}:main" \
+261              "${{ matrix.qemu }}" "/$BIN" \
+262                --generate complete-zsh > "$ARCHIVE/complete/_rg"
+263            docker run --rm -v \
+264              "$PWD/target:/target:Z" \
+265              "ghcr.io/cross-rs/${{ matrix.target }}:main" \
+266              "${{ matrix.qemu }}" "/$BIN" \
+267                --generate man > "$ARCHIVE/doc/rg.1"
+   226       run: |
+   227         "$BIN" --version
+   228         "$BIN" --generate complete-bash > "$ARCHIVE/complete/rg.bash"
+   229         "$BIN" --generate complete-fish > "$ARCHIVE/complete/rg.fish"
+   230         "$BIN" --generate complete-nushell > "$ARCHIVE/complete/rg-completions.nu"
+   231         "$BIN" --generate complete-powershell > "$ARCHIVE/complete/_rg.ps1"
+   232         "$BIN" --generate complete-zsh > "$ARCHIVE/complete/_rg"
+   233         "$BIN" --generate man > "$ARCHIVE/doc/rg.1"
+   234 
+   235     - name: Generate man page and completions (emulation)
+   236       if: matrix.qemu != ''
+   237       shell: bash
+   238       run: |
+   239         docker run --rm -v \
+   240           "$PWD/target:/target:Z" \
+   241           "ghcr.io/cross-rs/${{ matrix.target }}:$CROSS_VERSION" \
+   242           "${{ matrix.qemu }}" "/$BIN" --version
+   243         docker run --rm -v \
+   244           "$PWD/target:/target:Z" \
+   245           "ghcr.io/cross-rs/${{ matrix.target }}:$CROSS_VERSION" \
+   246           "${{ matrix.qemu }}" "/$BIN" \
+   247             --generate complete-bash > "$ARCHIVE/complete/rg.bash"
+   248         docker run --rm -v \
+   249           "$PWD/target:/target:Z" \
+   250           "ghcr.io/cross-rs/${{ matrix.target }}:$CROSS_VERSION" \
+   251           "${{ matrix.qemu }}" "/$BIN" \
+   252             --generate complete-fish > "$ARCHIVE/complete/rg.fish"
+   253         docker run --rm -v \
+   254           "$PWD/target:/target:Z" \
+   255           "ghcr.io/cross-rs/${{ matrix.target }}:$CROSS_VERSION" \
+   256           "${{ matrix.qemu }}" "/$BIN" \
+   257             --generate complete-nushell > "$ARCHIVE/complete/rg-completions.nu"
+   258         docker run --rm -v \
+   259           "$PWD/target:/target:Z" \
+   260           "ghcr.io/cross-rs/${{ matrix.target }}:$CROSS_VERSION" \
+   261           "${{ matrix.qemu }}" "/$BIN" \
+   262             --generate complete-powershell > "$ARCHIVE/complete/_rg.ps1"
+   263         docker run --rm -v \
+   264           "$PWD/target:/target:Z" \
+   265           "ghcr.io/cross-rs/${{ matrix.target }}:$CROSS_VERSION" \
+   266           "${{ matrix.qemu }}" "/$BIN" \
+   267             --generate complete-zsh > "$ARCHIVE/complete/_rg"
+   268         docker run --rm -v \
+   269           "$PWD/target:/target:Z" \
+   270           "ghcr.io/cross-rs/${{ matrix.target }}:$CROSS_VERSION" \
+   271           "${{ matrix.qemu }}" "/$BIN" \
+   272             --generate man > "$ARCHIVE/doc/rg.1"
+   274     - name: Build archive (Windows)
+   275       shell: bash
+   276       if: startsWith(matrix.os, 'windows')
+
+.github/workflows/release.yml --- 10/11 --- YAML
+325            target: ${{ env.TARGET }}
+326    
+327        - name: Install cargo-deb
+328          shell: bash
+329          run: |
+330            cargo install cargo-deb
+   334       run: |
+   335         cargo install cargo-deb --version 3.8.0
+   337     # 'cargo deb' does not seem to provide a way to specify an asset that is
+   338     # created at build time, such as ripgrep's man page. To work around this,
+   339     # we force a debug build, copy out the man page (and shell completions)
+
+.github/workflows/release.yml --- 11/11 --- YAML
+354            "$BIN" --generate man > "$DEPLOY_DIR/rg.1"
+355    
+356        - name: Generate shell completions
+357          shell: bash
+358          run: |
+359            "$BIN" --generate complete-bash > "$DEPLOY_DIR/rg.bash"
+360            "$BIN" --generate complete-fish > "$DEPLOY_DIR/rg.fish"
+361            "$BIN" --generate complete-zsh > "$DEPLOY_DIR/_rg"
+   363       run: |
+   364         "$BIN" --generate complete-bash > "$DEPLOY_DIR/rg.bash"
+   365         "$BIN" --generate complete-fish > "$DEPLOY_DIR/rg.fish"
+   366         "$BIN" --generate complete-nushell > "$DEPLOY_DIR/rg-completions.nu"
+   367         "$BIN" --generate complete-zsh > "$DEPLOY_DIR/_rg"
+   368 
+   369     - name: Build release binary
+   370       shell: bash
+   371       run: |
+

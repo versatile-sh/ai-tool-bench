@@ -1,0 +1,106 @@
+diff --git a/crates/printer/src/util.rs b/crates/printer/src/util.rs
+index 557d18d0a3..16c0e2b1de 100644
+--- a/crates/printer/src/util.rs
++++ b/crates/printer/src/util.rs
+@@ -4 +4 @@ use {
+-    bstr::ByteVec,
++    bstr::{ByteSlice, ByteVec},
+@@ -291,0 +292 @@ pub(crate) struct PrinterPath<'a> {
++    escaped: Option<Vec<u8>>,
+@@ -304,0 +306 @@ impl<'a> PrinterPath<'a> {
++            escaped: None,
+@@ -308,0 +311,11 @@ impl<'a> PrinterPath<'a> {
++    /// Replace control characters with U+FFFD. Call after `with_separator`.
++    pub(crate) fn with_escape(mut self, yes: bool) -> PrinterPath<'a> {
++        if !yes {
++            return self;
++        }
++        if let Cow::Owned(out) = replace_controls(&self.bytes) {
++            self.escaped = Some(out);
++        }
++        self
++    }
++
+@@ -339,0 +353,5 @@ impl<'a> PrinterPath<'a> {
++    /// Return the bytes to print, escaped if `with_escape` was enabled.
++    pub(crate) fn as_display_bytes(&self) -> &[u8] {
++        self.escaped.as_deref().unwrap_or(&self.bytes)
++    }
++
+@@ -366,0 +385,19 @@ impl<'a> PrinterPath<'a> {
++/// Replace C0, DEL and C1 controls with U+FFFD.
++pub fn replace_controls(bytes: &[u8]) -> Cow<'_, [u8]> {
++    let (mut out, mut last) = (vec![], 0);
++    for (s, e, ch) in bytes.char_indices() {
++        // A lone byte in 0x80..=0x9F is a C1 control on 8-bit terminals.
++        let c1 = ch == '\u{FFFD}' && e - s == 1 && bytes[s] < 0xA0;
++        if ch.is_control() || c1 {
++            out.extend_from_slice(&bytes[last..s]);
++            out.extend_from_slice("\u{FFFD}".as_bytes());
++            last = e;
++        }
++    }
++    if out.is_empty() {
++        return Cow::Borrowed(bytes);
++    }
++    out.extend_from_slice(&bytes[last..]);
++    Cow::Owned(out)
++}
++
+@@ -476 +513 @@ pub(crate) fn find_iter_at_in_context<M, F>(
+-    mut bytes: &[u8],
++    bytes: &[u8],
+@@ -508 +545 @@ where
+-    if is_multi_line {
++    let capped = if is_multi_line {
+@@ -510 +547,3 @@ where
+-            bytes = &bytes[..range.end + MAX_LOOK_AHEAD];
++            &bytes[..range.end + MAX_LOOK_AHEAD]
++        } else {
++            bytes
+@@ -520,2 +559,3 @@ where
+-        bytes = &bytes[..m.end()];
+-    }
++        &bytes[..m.end()]
++    };
++    let mut found = false;
+@@ -523 +563 @@ where
+-        .find_iter_at(bytes, range.start, |m| {
++        .find_iter_at(capped, range.start, |m| {
+@@ -526,0 +567 @@ where
++            found = true;
+@@ -529 +570,12 @@ where
+-        .map_err(io::Error::error_message)
++        .map_err(io::Error::error_message)?;
++    if !found && is_multi_line && capped.len() < bytes.len() {
++        matcher
++            .find_iter_at(bytes, range.start, |m| {
++                if m.start() >= range.end {
++                    return false;
++                }
++                matched(m)
++            })
++            .map_err(io::Error::error_message)?;
++    }
++    Ok(())
+@@ -607,0 +660,20 @@ mod tests {
++
++    #[test]
++    fn escape_path() {
++        let esc = |b: &[u8]| {
++            let path = b.to_path().unwrap();
++            let ppath = PrinterPath::new(path).with_escape(true);
++            assert_eq!(b, ppath.as_bytes());
++            ppath.as_display_bytes().to_vec()
++        };
++        let r = "\u{FFFD}";
++        assert_eq!("a é€ 中".as_bytes(), esc("a é€ 中".as_bytes()));
++        assert_eq!(
++            format!("a{r}b{r}c{r}{r}d").as_bytes(),
++            esc(b"a\tb\nc\r\nd")
++        );
++        assert_eq!(format!("a{r}[2Kb{r}c").as_bytes(), esc(b"a\x1b[2Kb\x7fc"));
++        assert_eq!(format!("a{r}b").as_bytes(), esc("a\u{9b}b".as_bytes()));
++        #[cfg(unix)]
++        assert_eq!(b"a\xEF\xBF\xBDb\xE9".to_vec(), esc(b"a\x9bb\xe9"));
++    }

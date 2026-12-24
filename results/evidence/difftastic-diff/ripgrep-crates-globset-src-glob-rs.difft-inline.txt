@@ -1,0 +1,177 @@
+crates/globset/src/glob.rs --- 1/5 --- Rust
+1083                            assert!(!ranges.is_empty());
+1084                            in_range = true;
+1085                        }
+1086                    }
+   1087                 // Check for POSIX character class syntax: [[:name:]]
+   1088                 // We expand these directly into char ranges at parse
+   1089                 // time so that Token::Class remains unchanged.
+   1090                 '[' if !in_range && self.peek() == Some(':') => {
+   1091                     if let Some(class_ranges) = self.try_parse_posix_class() {
+   1092                         ranges.extend(class_ranges);
+   1093                         in_range = false;
+   1094                     } else {
+   1095                         // Not a valid POSIX class, treat '[' as literal
+   1096                         ranges.push(('[', '['));
+   1097                         in_range = false;
+   1098                     }
+   1099                 }
+   1100                 c => {
+   1101                     if in_range {
+   1102                         // invariant: in_range is only set when there is
+   1103                         // already at least one character seen.
+
+crates/globset/src/glob.rs --- 2/5 --- Rust
+1108            }
+1109            self.push_token(Token::Class { negated, ranges })
+1110        }
+   1125     /// Try to parse a POSIX character class like `[:space:]` inside a
+   1126     /// bracket expression. Called when we've just consumed `[` and peeked
+   1127     /// `:`. Returns the equivalent ASCII char ranges on success, or `None`
+   1128     /// if this isn't a valid POSIX class (in which case the parser state
+   1129     /// is restored).
+   1130     fn try_parse_posix_class(&mut self) -> Option<&'static [(char, char)]> {
+   1131         let saved_chars = self.chars.clone();
+   1132         let saved_prev = self.prev;
+   1133         let saved_cur = self.cur;
+   1134 
+   1135         // Consume the ':'
+   1136         if self.bump() != Some(':') {
+   1137             self.chars = saved_chars;
+   1138             self.prev = saved_prev;
+   1139             self.cur = saved_cur;
+   1140             return None;
+   1141         }
+   1142 
+   1143         // Collect the class name (only lowercase ascii)
+   1144         let mut name = String::new();
+   1145         loop {
+   1146             match self.bump() {
+   1147                 Some(':') if self.peek() == Some(']') => {
+   1148                     self.bump(); // consume ']'
+   1149                     return posix_class_ranges(&name);
+   1150                 }
+   1151                 Some(c) if c.is_ascii_lowercase() && name.len() < 8 => {
+   1152                     name.push(c);
+   1153                 }
+   1154                 _ => {
+   1155                     // Not a valid POSIX class, restore state
+   1156                     self.chars = saved_chars;
+   1157                     self.prev = saved_prev;
+   1158                     self.cur = saved_cur;
+   1159                     return None;
+   1160                 }
+   1161             }
+   1162         }
+   1163     }
+   1164 
+   1165     fn bump(&mut self) -> Option<char> {
+   1166         self.prev = self.cur;
+   1167         self.cur = self.chars.next();
+
+crates/globset/src/glob.rs --- 3/5 --- Rust
+1119            self.chars.peek().copied()
+1120        }
+1121    }
+   1176 /// Returns the ASCII char ranges for a POSIX character class name.
+   1177 /// All definitions are ASCII-only to avoid locale-dependent behavior.
+   1178 fn posix_class_ranges(name: &str) -> Option<&'static [(char, char)]> {
+   1179     Some(match name {
+   1180         "alnum" => &[('0', '9'), ('A', 'Z'), ('a', 'z')],
+   1181         "alpha" => &[('A', 'Z'), ('a', 'z')],
+   1182         "blank" => &[('\t', '\t'), (' ', ' ')],
+   1183         "cntrl" => &[('\x00', '\x1f'), ('\x7f', '\x7f')],
+   1184         "digit" => &[('0', '9')],
+   1185         "graph" => &[('!', '~')],
+   1186         "lower" => &[('a', 'z')],
+   1187         "print" => &[(' ', '~')],
+   1188         "punct" => &[('!', '/'), (':', '@'), ('[', '`'), ('{', '~')],
+   1189         "space" => &[('\t', '\r'), (' ', ' ')],
+   1190         "upper" => &[('A', 'Z')],
+   1191         "xdigit" => &[('0', '9'), ('A', 'F'), ('a', 'f')],
+   1192         _ => return None,
+   1193     })
+   1194 }
+   1195 
+   1196 #[cfg(test)]
+   1197 fn starts_with(needle: &[u8], haystack: &[u8]) -> bool {
+   1198     needle.len() <= haystack.len() && needle == &haystack[..needle.len()]
+
+crates/globset/src/glob.rs --- 4/5 --- Rust
+1325        syntax!(cls19, "[!a-z0-9]", vec![rclassn(&[('a', 'z'), ('0', '9')])]);
+1326        syntax!(cls20, "[^a]", vec![classn('a', 'a')]);
+1327        syntax!(cls21, "[^a-z]", vec![classn('a', 'z')]);
+   1402     // POSIX character classes expand into ranges
+   1403     syntax!(posix1, "[[:digit:]]", vec![rclass(&[('0', '9')])]);
+   1404     syntax!(posix2, "[[:alpha:]]", vec![rclass(&[('A', 'Z'), ('a', 'z')])]);
+   1405     syntax!(posix3, "[[:space:]]", vec![rclass(&[('\t', '\r'), (' ', ' ')])]);
+   1406     // Negated POSIX class
+   1407     syntax!(posix4, "[^[:digit:]]", vec![rclassn(&[('0', '9')])]);
+   1408     // Mixed: range + POSIX class
+   1409     syntax!(posix5, "[a-f[:digit:]]", vec![rclass(&[('a', 'f'), ('0', '9')])]);
+   1410     // Multiple POSIX classes
+   1411     syntax!(
+   1412         posix6,
+   1413         "[[:digit:][:alpha:]]",
+   1414         vec![rclass(&[('0', '9'), ('A', 'Z'), ('a', 'z')])]
+   1415     );
+   1416     // Invalid POSIX class name: consumed up to ':]', '[' pushed as
+   1417     // literal in the bracket expression, the bracket closes at next ']'.
+   1418     syntax!(posix7, "[[:bogus:]]", vec![rclass(&[('[', '[')])]);
+   1419 
+   1420     syntaxerr!(err_unclosed1, "[", ErrorKind::UnclosedClass);
+   1421     syntaxerr!(err_unclosed2, "[]", ErrorKind::UnclosedClass);
+   1422     syntaxerr!(err_unclosed3, "[!", ErrorKind::UnclosedClass);
+
+crates/globset/src/glob.rs --- 5/5 --- Rust
+1647        );
+1648        nmatches!(matchrec33, ".*/**", ".abc");
+1649        nmatches!(matchrec34, "foo/**", "foo");
+   1742     // POSIX character class matching
+   1743     matches!(posix_match1, "[[:space:]]", " ");
+   1744     matches!(posix_match2, "[[:space:]]", "\t");
+   1745     matches!(posix_match3, "[[:digit:]]", "5");
+   1746     matches!(posix_match4, "[[:digit:]]", "0");
+   1747     matches!(posix_match5, "[[:alpha:]]", "a");
+   1748     matches!(posix_match6, "[[:alpha:]]", "Z");
+   1749     matches!(posix_match7, "[[:lower:]]", "a");
+   1750     matches!(posix_match8, "[[:upper:]]", "Z");
+   1751     matches!(posix_match9, "[[:alnum:]]", "a");
+   1752     matches!(posix_match10, "[[:alnum:]]", "3");
+   1753     matches!(posix_match11, "[[:xdigit:]]", "f");
+   1754     matches!(posix_match12, "[[:xdigit:]]", "A");
+   1755     nmatches!(posix_nomatch1, "[[:space:]]", "a");
+   1756     nmatches!(posix_nomatch2, "[[:digit:]]", "x");
+   1757     nmatches!(posix_nomatch3, "[[:lower:]]", "Z");
+   1758     nmatches!(posix_nomatch4, "[[:upper:]]", "a");
+   1759     // Negated
+   1760     matches!(posix_neg1, "[^[:digit:]]", "a");
+   1761     nmatches!(posix_neg2, "[^[:digit:]]", "5");
+   1762     matches!(posix_neg3, "[![:space:]]", "x");
+   1763     nmatches!(posix_neg4, "[![:space:]]", " ");
+   1764     // Mixed with ranges
+   1765     matches!(posix_mix1, "[[:digit:]a-f]", "c");
+   1766     matches!(posix_mix2, "[[:digit:]a-f]", "7");
+   1767     nmatches!(posix_mix3, "[[:digit:]a-f]", "g");
+   1768     matches!(posix_mix4, "[a[:space:]]", " ");
+   1769     matches!(posix_mix5, "[a[:space:]]", "a");
+   1770     // In filenames (the original issue's use case)
+   1771     matches!(posix_file1, "foo[[:space:]]bar.txt", "foo bar.txt");
+   1772     matches!(posix_file2, "foo[[:space:]]bar.txt", "foo\tbar.txt");
+   1773     nmatches!(posix_file3, "foo[[:space:]]bar.txt", "fooXbar.txt");
+   1774     matches!(posix_file4, "test[[:digit:]].txt", "test9.txt");
+   1775     nmatches!(posix_file5, "test[[:digit:]].txt", "testa.txt");
+   1776     // Multiple POSIX classes
+   1777     matches!(posix_multi1, "[[:digit:][:alpha:]]", "a");
+   1778     matches!(posix_multi2, "[[:digit:][:alpha:]]", "5");
+   1779     nmatches!(posix_multi3, "[[:digit:][:alpha:]]", " ");
+   1780     // Edge: dash with POSIX class
+   1781     matches!(posix_dash1, "[-[:digit:]]", "-");
+   1782     matches!(posix_dash2, "[-[:digit:]]", "3");
+   1783     matches!(posix_dash3, "[[:digit:]-]", "8");
+   1784     matches!(posix_dash4, "[[:digit:]-]", "-");
+   1785 
+   1786     macro_rules! extract {
+   1787         ($which:ident, $name:ident, $pat:expr, $expect:expr) => {
+   1788             extract!($which, $name, $pat, $expect, Options::default());
+

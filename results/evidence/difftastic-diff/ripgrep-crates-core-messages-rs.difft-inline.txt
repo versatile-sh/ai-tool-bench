@@ -1,0 +1,99 @@
+crates/core/messages.rs --- 1/2 --- Rust
+ 14    indicating that at least one error occurred. When ripgrep exits, this flag is
+ 15    consulted to determine what the exit status ought to be.
+ 16    */
+ 17    
+ 18    use std::sync::atomic::{AtomicBool, Ordering};
+    18 use std::{
+    19     borrow::Cow,
+    20     io::IsTerminal,
+    21     path::{Path, PathBuf},
+    22     sync::atomic::{AtomicBool, Ordering},
+    23 };
+    24 
+    25 use bstr::{ByteSlice, ByteVec};
+    26 
+    27 /// When false, "messages" will not be printed.
+    28 static MESSAGES: AtomicBool = AtomicBool::new(false);
+    29 /// When false, "messages" related to ignore rules will not be printed.
+
+crates/core/messages.rs --- 2/2 --- Rust
+137    pub(crate) fn set_errored() {
+138        ERRORED.store(true, Ordering::Relaxed);
+139    }
+   148 /// Return `path` with control characters replaced if stderr is a terminal.
+   149 pub(crate) fn stderr_path(path: &Path) -> Cow<'_, Path> {
+   150     if !std::io::stderr().is_terminal() {
+   151         return Cow::Borrowed(path);
+   152     }
+   153     escape_path(path)
+   154 }
+   155 
+   156 /// Replace control characters in the paths of `err` if stderr is a terminal.
+   157 pub(crate) fn stderr_error(err: ignore::Error) -> ignore::Error {
+   158     if !std::io::stderr().is_terminal() {
+   159         return err;
+   160     }
+   161     escape_error(err)
+   162 }
+   163 
+   164 /// Replace control characters in `path` with U+FFFD.
+   165 fn escape_path(path: &Path) -> Cow<'_, Path> {
+   166     let bytes = Vec::from_path_lossy(path);
+   167     match grep::printer::replace_controls(&bytes) {
+   168         Cow::Borrowed(_) => Cow::Borrowed(path),
+   169         Cow::Owned(out) => Cow::Owned(out.to_path_lossy().into_owned()),
+   170     }
+   171 }
+   172 
+   173 /// Replace control characters in the paths of `err` with U+FFFD.
+   174 fn escape_error(err: ignore::Error) -> ignore::Error {
+   175     use ignore::Error;
+   176 
+   177     let fix = |path: PathBuf| escape_path(&path).into_owned();
+   178     let fix_err = |err: Box<Error>| Box::new(escape_error(*err));
+   179     match err {
+   180         Error::Partial(errs) => {
+   181             Error::Partial(errs.into_iter().map(escape_error).collect())
+   182         }
+   183         Error::WithLineNumber { line, err } => {
+   184             Error::WithLineNumber { line, err: fix_err(err) }
+   185         }
+   186         Error::WithPath { path, err } => {
+   187             Error::WithPath { path: fix(path), err: fix_err(err) }
+   188         }
+   189         Error::WithDepth { depth, err } => {
+   190             Error::WithDepth { depth, err: fix_err(err) }
+   191         }
+   192         Error::Loop { ancestor, child } => {
+   193             Error::Loop { ancestor: fix(ancestor), child: fix(child) }
+   194         }
+   195         err => err,
+   196     }
+   197 }
+   198 
+   199 #[cfg(test)]
+   200 mod tests {
+   201     use super::*;
+   202 
+   203     #[test]
+   204     fn escape_error_paths() {
+   205         use ignore::Error;
+   206 
+   207         let glob = Error::Glob { glob: Some("{\x1b".into()), err: "e".into() };
+   208         let err = Error::Partial(vec![
+   209             Error::WithPath { path: "a\x1b[2J".into(), err: Box::new(glob) },
+   210             Error::Loop { ancestor: "b\nc".into(), child: "d\u{9b}".into() },
+   211         ]);
+   212         let r = "\u{FFFD}";
+   213         assert_eq!(
+   214             format!(
+   215                 "a{r}[2J: error parsing glob '{{\x1b': e\n\
+   216                  File system loop found: d{r} points to an ancestor b{r}c"
+   217             ),
+   218             escape_error(err).to_string()
+   219         );
+   220         assert!(matches!(escape_path(Path::new("a é")), Cow::Borrowed(_)));
+   221     }
+   222 }
+

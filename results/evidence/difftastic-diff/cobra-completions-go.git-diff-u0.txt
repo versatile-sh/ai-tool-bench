@@ -1,0 +1,174 @@
+diff --git a/completions.go b/completions.go
+index 8fccdaf2c0..d3607c2d2f 100644
+--- a/completions.go
++++ b/completions.go
+@@ -38 +38 @@ const (
+-var flagCompletionFunctions = map[*pflag.Flag]func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective){}
++var flagCompletionFunctions = map[*pflag.Flag]CompletionFunc{}
+@@ -117,0 +118,26 @@ type CompletionOptions struct {
++	// DefaultShellCompDirective sets the ShellCompDirective that is returned
++	// if no special directive can be determined
++	DefaultShellCompDirective *ShellCompDirective
++}
++
++func (receiver *CompletionOptions) SetDefaultShellCompDirective(directive ShellCompDirective) {
++	receiver.DefaultShellCompDirective = &directive
++}
++
++// Completion is a string that can be used for completions
++//
++// two formats are supported:
++//   - the completion choice
++//   - the completion choice with a textual description (separated by a TAB).
++//
++// [CompletionWithDesc] can be used to create a completion string with a textual description.
++//
++// Note: Go type alias is used to provide a more descriptive name in the documentation, but any string can be used.
++type Completion = string
++
++// CompletionFunc is a function that provides completion results.
++type CompletionFunc = func(cmd *Command, args []string, toComplete string) ([]Completion, ShellCompDirective)
++
++// CompletionWithDesc returns a [Completion] with a description by using the TAB delimited format.
++func CompletionWithDesc(choice string, description string) Completion {
++	return choice + "\t" + description
+@@ -122 +148,4 @@ type CompletionOptions struct {
+-func NoFileCompletions(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective) {
++//
++// This method satisfies [CompletionFunc].
++// It can be used with [Command.RegisterFlagCompletionFunc] and for [Command.ValidArgsFunction].
++func NoFileCompletions(cmd *Command, args []string, toComplete string) ([]Completion, ShellCompDirective) {
+@@ -128,2 +157,5 @@ func NoFileCompletions(cmd *Command, args []string, toComplete string) ([]string
+-func FixedCompletions(choices []string, directive ShellCompDirective) func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective) {
+-	return func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective) {
++//
++// This method returns a function that satisfies [CompletionFunc]
++// It can be used with [Command.RegisterFlagCompletionFunc] and for [Command.ValidArgsFunction].
++func FixedCompletions(choices []Completion, directive ShellCompDirective) CompletionFunc {
++	return func(cmd *Command, args []string, toComplete string) ([]Completion, ShellCompDirective) {
+@@ -135 +167,4 @@ func FixedCompletions(choices []string, directive ShellCompDirective) func(cmd *
+-func (c *Command) RegisterFlagCompletionFunc(flagName string, f func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective)) error {
++//
++// You can use pre-defined completion functions such as [FixedCompletions] or [NoFileCompletions],
++// or you can define your own.
++func (c *Command) RegisterFlagCompletionFunc(flagName string, f CompletionFunc) error {
+@@ -151 +186 @@ func (c *Command) RegisterFlagCompletionFunc(flagName string, f func(cmd *Comman
+-func (c *Command) GetFlagCompletionFunc(flagName string) (func(*Command, []string, string) ([]string, ShellCompDirective), bool) {
++func (c *Command) GetFlagCompletionFunc(flagName string) (CompletionFunc, bool) {
+@@ -273 +308,9 @@ func (c *Command) initCompleteCmd(args []string) {
+-func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDirective, error) {
++// SliceValue is a reduced version of [pflag.SliceValue]. It is used to detect
++// flags that accept multiple values and therefore can provide completion
++// multiple times.
++type SliceValue interface {
++	// GetSlice returns the flag value list as an array of strings.
++	GetSlice() []string
++}
++
++func (c *Command) getCompletions(args []string) (*Command, []Completion, ShellCompDirective, error) {
+@@ -301 +344 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-		return c, []string{}, ShellCompDirectiveDefault, fmt.Errorf("unable to find a command for arguments: %v", trimmedArgs)
++		return c, []Completion{}, ShellCompDirectiveDefault, fmt.Errorf("unable to find a command for arguments: %v", trimmedArgs)
+@@ -331 +374 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-		return finalCmd, []string{}, ShellCompDirectiveDefault, fmt.Errorf("Error while parsing flags from args %v: %s", finalArgs, err.Error())
++		return finalCmd, []Completion{}, ShellCompDirectiveDefault, fmt.Errorf("Error while parsing flags from args %v: %s", finalArgs, err.Error())
+@@ -342,2 +385,2 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-		if _, ok := flagErr.(*flagCompError); !(ok && !flagCompletion) {
+-			return finalCmd, []string{}, ShellCompDirectiveDefault, flagErr
++		if _, ok := flagErr.(*flagCompError); !ok || flagCompletion {
++			return finalCmd, []Completion{}, ShellCompDirectiveDefault, flagErr
+@@ -350 +393 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-		return finalCmd, []string{}, ShellCompDirectiveNoFileComp, nil
++		return finalCmd, []Completion{}, ShellCompDirectiveNoFileComp, nil
+@@ -379 +422 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-			return finalCmd, []string{}, ShellCompDirectiveFilterDirs, nil
++			return finalCmd, []Completion{}, ShellCompDirectiveFilterDirs, nil
+@@ -383 +426 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-	var completions []string
++	var completions []Completion
+@@ -402 +445,2 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-				if !flag.Changed ||
++				_, acceptsMultiple := flag.Value.(SliceValue)
++				acceptsMultiple = acceptsMultiple ||
+@@ -405 +449,3 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-					strings.HasPrefix(flag.Value.Type(), "stringTo") {
++					strings.HasPrefix(flag.Value.Type(), "stringTo")
++
++				if !flag.Changed || acceptsMultiple {
+@@ -443,0 +490,8 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
++		// check current and parent commands for a custom DefaultShellCompDirective
++		for cmd := finalCmd; cmd != nil; cmd = cmd.parent {
++			if cmd.CompletionOptions.DefaultShellCompDirective != nil {
++				directive = *cmd.CompletionOptions.DefaultShellCompDirective
++				break
++			}
++		}
++
+@@ -466 +520 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-							completions = append(completions, fmt.Sprintf("%s\t%s", subCmd.Name(), subCmd.Short))
++							completions = append(completions, CompletionWithDesc(subCmd.Name(), subCmd.Short))
+@@ -511 +565 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-	var completionFn func(cmd *Command, args []string, toComplete string) ([]string, ShellCompDirective)
++	var completionFn CompletionFunc
+@@ -522 +576 @@ func (c *Command) getCompletions(args []string) (*Command, []string, ShellCompDi
+-		var comps []string
++		var comps []Completion
+@@ -535 +589 @@ func helpOrVersionFlagPresent(cmd *Command) bool {
+-	if helpFlag := cmd.Flags().Lookup("help"); helpFlag != nil &&
++	if helpFlag := cmd.Flags().Lookup(helpFlagName); helpFlag != nil &&
+@@ -542 +596 @@ func helpOrVersionFlagPresent(cmd *Command) bool {
+-func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []string {
++func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []Completion {
+@@ -544 +598 @@ func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []string {
+-		return []string{}
++		return []Completion{}
+@@ -547 +601 @@ func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []string {
+-	var completions []string
++	var completions []Completion
+@@ -551 +605 @@ func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []string {
+-		completions = append(completions, fmt.Sprintf("%s\t%s", flagName, flag.Usage))
++		completions = append(completions, CompletionWithDesc(flagName, flag.Usage))
+@@ -563 +617 @@ func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []string {
+-		// 	completions = append(completions, fmt.Sprintf("%s\t%s", flagName, flag.Usage))
++		// 	completions = append(completions, CompletionWithDesc(flagName, flag.Usage))
+@@ -569 +623 @@ func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []string {
+-		completions = append(completions, fmt.Sprintf("%s\t%s", flagName, flag.Usage))
++		completions = append(completions, CompletionWithDesc(flagName, flag.Usage))
+@@ -575,2 +629,2 @@ func getFlagNameCompletions(flag *pflag.Flag, toComplete string) []string {
+-func completeRequireFlags(finalCmd *Command, toComplete string) []string {
+-	var completions []string
++func completeRequireFlags(finalCmd *Command, toComplete string) []Completion {
++	var completions []Completion
+@@ -691,2 +745,2 @@ func checkIfFlagCompletion(finalCmd *Command, args []string, lastArg string) (*p
+-func (c *Command) InitDefaultCompletionCmd() {
+-	if c.CompletionOptions.DisableDefaultCmd || !c.HasSubCommands() {
++func (c *Command) InitDefaultCompletionCmd(args ...string) {
++	if c.CompletionOptions.DisableDefaultCmd {
+@@ -704,0 +759,10 @@ func (c *Command) InitDefaultCompletionCmd() {
++	// Special case to know if there are sub-commands or not.
++	hasSubCommands := false
++	for _, cmd := range c.commands {
++		if cmd.Name() != ShellCompRequestCmd && cmd.Name() != helpCommandName {
++			// We found a real sub-command (not 'help' or '__complete')
++			hasSubCommands = true
++			break
++		}
++	}
++
+@@ -717,0 +782,16 @@ See each sub-command's help for details on how to use the generated script.
++	if !hasSubCommands {
++		// If the 'completion' command will be the only sub-command,
++		// we only create it if it is actually being called.
++		// This avoids breaking programs that would suddenly find themselves with
++		// a subcommand, which would prevent them from accepting arguments.
++		// We also create the 'completion' command if the user is triggering
++		// shell completion for it (prog __complete completion '')
++		subCmd, cmdArgs, err := c.Find(args)
++		if err != nil || subCmd.Name() != compCmdName &&
++			(subCmd.Name() != ShellCompRequestCmd || len(cmdArgs) <= 1 || cmdArgs[0] != compCmdName) {
++			// The completion command is not being called or being completed so we remove it.
++			c.RemoveCommand(completionCmd)
++			return
++		}
++	}
++

@@ -1,0 +1,339 @@
+crates/cli/src/decompress.rs --- 1/9 --- Rust
+ 24    #[derive(Clone, Debug)]
+ 25    struct DecompressionCommand {
+ 26        /// The glob that matches this command.
+ 27        glob: String,
+    28     /// The magic number that identifies this compression format.
+    29     magic: Option<&'static [u8]>,
+    30     /// The command or binary name.
+    31     bin: PathBuf,
+    32     /// The arguments to invoke with the command.
+    33     args: Vec<OsString>,
+
+crates/cli/src/decompress.rs --- 2/9 --- Rust
+137            let bin = try_resolve_binary(Path::new(program.as_ref()))?;
+138            let args =
+139                args.into_iter().map(|a| a.as_ref().to_os_string()).collect();
+140            self.commands.push(DecompressionCommand { glob, bin, args });
+140            self.commands.push(DecompressionCommand { glob, bin, args });
+   144             magic: None,
+   145             bin,
+   146             args,
+   148         Ok(self)
+   149     }
+   150 }
+   151 
+
+crates/cli/src/decompress.rs --- 3/9 --- Rust
+191        pub fn has_command<P: AsRef<Path>>(&self, path: P) -> bool {
+192            self.globs.is_match(path)
+193        }
+   202     /// Returns true if and only if at least one command has a magic number.
+   203     fn has_magic_rules(&self) -> bool {
+   204         self.commands.iter().any(|cmd| cmd.magic.is_some())
+   205     }
+   206 
+   207     /// Return a pre-built command based on the given file header.
+   208     fn command_by_magic(&self, header: &[u8]) -> Option<Command> {
+   209         for decomp_cmd in &self.commands {
+   210             let Some(magic) = decomp_cmd.magic else { continue };
+   211             if header.starts_with(magic) {
+   212                 let mut cmd = Command::new(&decomp_cmd.bin);
+   213                 cmd.args(&decomp_cmd.args);
+   214                 return Some(cmd);
+   215             }
+   216         }
+   217         None
+   218     }
+   219 }
+   220 
+   221 /// Configures and builds a streaming reader for decompressing data.
+   222 #[derive(Clone, Debug, Default)]
+
+crates/cli/src/decompress.rs --- 4/9 --- Rust
+242                }
+243            }
+244        }
+   271     /// Like `build`, but only meant to be called after the caller has already
+   272     /// established that `path` does not match any extension-based rule (i.e.
+   273     /// `self.get_matcher().has_command(path)` is false). This peeks at most a
+   274     /// few bytes of the file header and, if they match a known compression
+   275     /// format magic number, returns a command-backed decompression reader.
+   276     /// Otherwise it returns a passthrough reader.
+   277     ///
+   278     /// Returns `Ok(None)` if this matcher has no magic-capable rules at all
+   279     /// (e.g. a fully custom matcher with no built-in defaults), so the caller
+   280     /// can skip this path entirely and avoid pointless I/O.
+   281     pub fn build_by_magic<P: AsRef<Path>>(
+   282         &self,
+   283         path: P,
+   284     ) -> Result<Option<DecompressionReader>, CommandError> {
+   285         if !self.matcher.has_magic_rules() {
+   286             return Ok(None);
+   287         }
+   288         let path = path.as_ref();
+   289         let mut file = File::open(path)?;
+   290         let mut header = [0; 8];
+   291         let header_len = io::Read::read(&mut file, &mut header)?;
+   292         let Some(mut cmd) =
+   293             self.matcher.command_by_magic(&header[..header_len])
+   294         else {
+   295             return Ok(Some(DecompressionReader::new_passthru_file(
+   296                 file, header, header_len,
+   297             )));
+   298         };
+   299         cmd.arg(path);
+   300 
+   301         match self.command_builder.build(&mut cmd) {
+   302             Ok(cmd_reader) => {
+   303                 Ok(Some(DecompressionReader { rdr: Ok(cmd_reader) }))
+   304             }
+   305             Err(err) => {
+   306                 log::debug!(
+   307                     "{}: error spawning command '{:?}': {} \
+   308                      (falling back to uncompressed reader)",
+   309                     path.display(),
+   310                     cmd,
+   311                     err,
+   312                 );
+   313                 Ok(Some(DecompressionReader::new_passthru_file(
+   314                     file, header, header_len,
+   315                 )))
+   316             }
+   317         }
+   318     }
+   319 
+   320     /// Set the matcher to use to look up the decompression command for each
+   321     /// file path.
+   322     ///
+
+crates/cli/src/decompress.rs --- 5/9 --- Rust
+329    /// # Ok::<(), Box<dyn std::error::Error>>(())
+330    /// ```
+331    #[derive(Debug)]
+332    pub struct DecompressionReader {
+333        rdr: Result<CommandReader, File>,
+   407     rdr: Result<CommandReader, PassthruReader>,
+   408 }
+   409 
+   410 #[derive(Debug)]
+   411 struct PassthruReader {
+   412     file: File,
+   413     header: [u8; 8],
+   414     header_len: usize,
+   415     header_pos: usize,
+   416 }
+   417 
+   418 impl io::Read for PassthruReader {
+   419     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+   420         if self.header_pos < self.header_len {
+   421             let header = &self.header[self.header_pos..self.header_len];
+   422             let len = header.len().min(buf.len());
+   423             buf[..len].copy_from_slice(&header[..len]);
+   424             self.header_pos += len;
+   425             return Ok(len);
+   426         }
+   427         self.file.read(buf)
+   428     }
+   429 }
+   430 
+   431 impl DecompressionReader {
+   432     /// Build a new streaming reader for decompressing data.
+   433     ///
+
+crates/cli/src/decompress.rs --- 6/9 --- Rust
+359        /// corresponding to the given path without doing decompression and without
+360        /// executing another process.
+361        fn new_passthru(path: &Path) -> Result<DecompressionReader, CommandError> {
+362            let file = File::open(path)?;
+363            Ok(DecompressionReader { rdr: Err(file) })
+   458         Ok(DecompressionReader::new_passthru_file(file, [0; 8], 0))
+   459     }
+   460 
+   461     /// Creates a passthru reader from an already opened file and buffered
+   462     /// header.
+   463     fn new_passthru_file(
+   464         file: File,
+   465         header: [u8; 8],
+   466         header_len: usize,
+   467     ) -> DecompressionReader {
+   468         let rdr = PassthruReader { file, header, header_len, header_pos: 0 };
+   469         DecompressionReader { rdr: Err(rdr) }
+   470     }
+   471 
+   472     /// Closes this reader, freeing any resources used by its underlying child
+   473     /// process, if one was used. If the child process exits with a nonzero
+   474     /// exit code, the returned Err value will include its stderr.
+
+crates/cli/src/decompress.rs --- 7/9 --- Rust
+487        return Err(CommandError::io(io::Error::new(io::ErrorKind::Other, msg)));
+488    }
+489    
+490    fn default_decompression_commands() -> Vec<DecompressionCommand> {
+491        const ARGS_GZIP: &[&str] = &["gzip", "-d", "-c"];
+492        const ARGS_BZIP: &[&str] = &["bzip2", "-d", "-c"];
+493        const ARGS_XZ: &[&str] = &["xz", "-d", "-c"];
+494        const ARGS_LZ4: &[&str] = &["lz4", "-d", "-c"];
+495        const ARGS_LZMA: &[&str] = &["xz", "--format=lzma", "-d", "-c"];
+496        const ARGS_BROTLI: &[&str] = &["brotli", "-d", "-c"];
+497        const ARGS_ZSTD: &[&str] = &["zstd", "-q", "-d", "-c"];
+498        const ARGS_UNCOMPRESS: &[&str] = &["uncompress", "-c"];
+499    
+500        fn add(glob: &str, args: &[&str], cmds: &mut Vec<DecompressionCommand>) {
+   597     const ARGS_GZIP: &[&str] = &["gzip", "-d", "-c", "--"];
+   598     const ARGS_BZIP: &[&str] = &["bzip2", "-d", "-c", "--"];
+   599     const ARGS_XZ: &[&str] = &["xz", "-d", "-c", "--"];
+   600     const ARGS_LZ4: &[&str] = &["lz4", "-d", "-c", "--"];
+   601     const ARGS_LZMA: &[&str] = &["xz", "--format=lzma", "-d", "-c", "--"];
+   602     const ARGS_BROTLI: &[&str] = &["brotli", "-d", "-c", "--"];
+   603     const ARGS_ZSTD: &[&str] = &["zstd", "-q", "-d", "-c", "--"];
+   604     const ARGS_UNCOMPRESS: &[&str] = &["uncompress", "-c", "--"];
+   605 
+   606     fn add(
+   607         glob: &str,
+   608         magic: Option<&'static [u8]>,
+   609         args: &[&str],
+   610         cmds: &mut Vec<DecompressionCommand>,
+   612         let bin = match resolve_binary(Path::new(args[0])) {
+   613             Ok(bin) => bin,
+   614             Err(err) => {
+   615                 log::debug!("{}", err);
+
+crates/cli/src/decompress.rs --- 8/9 --- Rust
+506                }
+507            };
+508            cmds.push(DecompressionCommand {
+509                glob: glob.to_string(),
+   621             magic,
+   622             bin,
+   623             args: args
+   624                 .iter()
+   625                 .skip(1)
+
+crates/cli/src/decompress.rs --- 9/9 --- Rust
+515                    .collect(),
+516            });
+517        }
+518        let mut cmds = vec![];
+519        add("*.gz", ARGS_GZIP, &mut cmds);
+520        add("*.tgz", ARGS_GZIP, &mut cmds);
+521        add("*.bz2", ARGS_BZIP, &mut cmds);
+522        add("*.tbz2", ARGS_BZIP, &mut cmds);
+523        add("*.xz", ARGS_XZ, &mut cmds);
+524        add("*.txz", ARGS_XZ, &mut cmds);
+525        add("*.lz4", ARGS_LZ4, &mut cmds);
+526        add("*.lzma", ARGS_LZMA, &mut cmds);
+527        add("*.br", ARGS_BROTLI, &mut cmds);
+528        add("*.zst", ARGS_ZSTD, &mut cmds);
+529        add("*.zstd", ARGS_ZSTD, &mut cmds);
+530        add("*.Z", ARGS_UNCOMPRESS, &mut cmds);
+   631     add("*.gz", Some(b"\x1F\x8B"), ARGS_GZIP, &mut cmds);
+   632     add("*.tgz", Some(b"\x1F\x8B"), ARGS_GZIP, &mut cmds);
+   633     add("*.bz2", Some(b"BZh"), ARGS_BZIP, &mut cmds);
+   634     add("*.tbz2", Some(b"BZh"), ARGS_BZIP, &mut cmds);
+   635     add("*.xz", Some(b"\xFD7zXZ\x00"), ARGS_XZ, &mut cmds);
+   636     add("*.txz", Some(b"\xFD7zXZ\x00"), ARGS_XZ, &mut cmds);
+   637     add("*.lz4", Some(b"\x04\x22\x4D\x18"), ARGS_LZ4, &mut cmds);
+   638     // Neither LZMA nor Brotli has a reliable magic number.
+   639     add("*.lzma", None, ARGS_LZMA, &mut cmds);
+   640     add("*.br", None, ARGS_BROTLI, &mut cmds);
+   641     add("*.zst", Some(b"\x28\xB5\x2F\xFD"), ARGS_ZSTD, &mut cmds);
+   642     add("*.zstd", Some(b"\x28\xB5\x2F\xFD"), ARGS_ZSTD, &mut cmds);
+   643     add("*.Z", Some(b"\x1F\x9D"), ARGS_UNCOMPRESS, &mut cmds);
+   644     cmds
+   645 }
+   646 
+   647 #[cfg(test)]
+   648 mod tests {
+   649     use super::DecompressionMatcherBuilder;
+   650 
+   651     // A binary that is virtually guaranteed to resolve on PATH for the
+   652     // platforms these tests run on. The built-in default rules cannot be used
+   653     // for asserting positive matches, because a rule is silently dropped when
+   654     // its decompression binary (e.g. `lz4`) is not installed on the test host.
+   655     #[cfg(unix)]
+   656     const PRESENT_BIN: &str = "cat";
+   657     #[cfg(windows)]
+   658     const PRESENT_BIN: &str = "cmd";
+   659 
+   660     #[test]
+   661     fn matches_associated_extensions() {
+   662         // Build a matcher (without defaults) whose globs all point at a binary
+   663         // that resolves on PATH, so matching behavior is deterministic and
+   664         // independent of which decompression tools happen to be installed.
+   665         let matcher = DecompressionMatcherBuilder::new()
+   666             .defaults(false)
+   667             .associate("*.gz", PRESENT_BIN, &[] as &[&str])
+   668             .associate("*.tar.gz", PRESENT_BIN, &[] as &[&str])
+   669             .associate("*.Z", PRESENT_BIN, &[] as &[&str])
+   670             .build()
+   671             .unwrap();
+   672 
+   673         for path in ["archive.gz", "archive.tar.gz", "archive.Z"] {
+   674             assert!(
+   675                 matcher.has_command(path),
+   676                 "expected a decompression command for {path}",
+   677             );
+   678             assert!(
+   679                 matcher.command(path).is_some(),
+   680                 "expected command() to return a command for {path}",
+   681             );
+   682         }
+   683     }
+   684 
+   685     #[test]
+   686     fn ignores_unassociated_extensions() {
+   687         let matcher = DecompressionMatcherBuilder::new()
+   688             .defaults(false)
+   689             .associate("*.gz", PRESENT_BIN, &[] as &[&str])
+   690             .build()
+   691             .unwrap();
+   692         for path in ["file.txt", "file", "archive.rar", "notes.md"] {
+   693             assert!(
+   694                 !matcher.has_command(path),
+   695                 "did not expect a decompression command for {path}",
+   696             );
+   697             assert!(matcher.command(path).is_none());
+   698         }
+   699     }
+   700 
+   701     #[test]
+   702     fn matching_uses_full_extension_not_substring() {
+   703         let matcher = DecompressionMatcherBuilder::new()
+   704             .defaults(false)
+   705             .associate("*.gz", PRESENT_BIN, &[] as &[&str])
+   706             .build()
+   707             .unwrap();
+   708         // ".gz" must be an actual extension, not merely appear in the name.
+   709         assert!(!matcher.has_command("gzip-notes.txt"));
+   710         assert!(!matcher.has_command("my.gz.backup"));
+   711     }
+   712 
+   713     #[test]
+   714     fn empty_matcher_without_defaults_matches_nothing() {
+   715         let matcher = DecompressionMatcherBuilder::new()
+   716             .defaults(false)
+   717             .build()
+   718             .unwrap();
+   719         assert!(!matcher.has_command("archive.gz"));
+   720         assert!(matcher.command("archive.gz").is_none());
+   721     }
+   722 
+   723     #[test]
+   724     fn last_matching_command_takes_precedence() {
+   725         // When two globs match the same path, command() uses the one added
+   726         // last. Both rules resolve to a present binary; the later, more
+   727         // specific rule must win.
+   728         let matcher = DecompressionMatcherBuilder::new()
+   729             .defaults(false)
+   730             .associate("*.gz", PRESENT_BIN, ["first"])
+   731             .associate("*.gz", PRESENT_BIN, ["second"])
+   732             .build()
+   733             .unwrap();
+   734         let cmd = matcher.command("archive.gz").expect("expected a command");
+   735         let args: Vec<_> =
+   736             cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+   737         assert_eq!(args, ["second"]);
+   738     }
+   739 }
+

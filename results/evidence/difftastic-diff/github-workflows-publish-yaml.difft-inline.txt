@@ -1,0 +1,126 @@
+.github/workflows/publish.yaml --- YAML
+ 1    name: Publish
+ 2    on:
+ 3      push:
+ 4        tags:
+ 5          - '*'
+ 6    jobs:
+ 7      build:
+ 8        runs-on: ubuntu-latest
+ 9        outputs:
+10          hash: ${{ steps.hash.outputs.hash }}
+11        steps:
+12          - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+13          - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+14            with:
+15              python-version: '3.x'
+16              cache: pip
+17              cache-dependency-path: requirements*/*.txt
+18          - run: pip install -r requirements/build.txt
+19          # Use the commit date instead of the current date during the build.
+20          - run: echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> $GITHUB_ENV
+21          - run: python -m build
+22          # Generate hashes used for provenance.
+23          - name: generate hash
+24            id: hash
+25            run: cd dist && echo "hash=$(sha256sum * | base64 -w0)" >> $GITHUB_OUTPUT
+26          - uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882 # v4.4.3
+27            with:
+28              path: ./dist
+29      provenance:
+30        needs: [build]
+31        permissions:
+32          actions: read
+33          id-token: write
+34          contents: write
+35        # Can't pin with hash due to how this workflow works.
+36        uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.0.0
+37        with:
+38          base64-subjects: ${{ needs.build.outputs.hash }}
+39      create-release:
+40        # Upload the sdist, wheels, and provenance to a GitHub release. They remain
+41        # available as build artifacts for a while as well.
+42        needs: [provenance]
+43        runs-on: ubuntu-latest
+44        permissions:
+45          contents: write
+46        steps:
+47          - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+48          - name: create release
+49            run: >
+50              gh release create --draft --repo ${{ github.repository }}
+51              ${{ github.ref_name }}
+52              *.intoto.jsonl/* artifact/*
+53            env:
+54              GH_TOKEN: ${{ github.token }}
+55      publish-pypi:
+56        needs: [provenance]
+57        # Wait for approval before attempting to upload to PyPI. This allows reviewing the
+58        # files in the draft release.
+59        environment:
+60          name: publish
+61          url: https://pypi.org/project/Flask/${{ github.ref_name }}
+62        runs-on: ubuntu-latest
+63        permissions:
+64          id-token: write
+65        steps:
+66          - uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+67          - uses: pypa/gh-action-pypi-publish@15c56dba361d8335944d31a2ecd17d700fc7bcbc # v1.12.2
+68            with:
+69              packages-dir: artifact/
+    4     tags: ['*']
+    5 jobs:
+    6   build:
+    7     runs-on: ubuntu-latest
+    8     outputs:
+    9       artifact-id: ${{ steps.upload-artifact.outputs.artifact-id }}
+   10     steps:
+   11       - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+   12         with:
+   13           persist-credentials: false
+   14       - uses: astral-sh/setup-uv@d9e0f98d3fc6adb07d1e3d37f3043649ddad06a1 # v6.5.0
+   15         with:
+   16           enable-cache: true
+   17           prune-cache: false
+   18       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+   19         with:
+   20           python-version-file: pyproject.toml
+   21       - run: echo "SOURCE_DATE_EPOCH=$(git log -1 --pretty=%ct)" >> $GITHUB_ENV
+   22       - run: uv build
+   23       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+   24         id: upload-artifact
+   25         with:
+   26           name: dist
+   27           path: dist/
+   28           if-no-files-found: error
+   29   create-release:
+   30     needs: [build]
+   31     runs-on: ubuntu-latest
+   32     permissions:
+   33       contents: write
+   34     steps:
+   35       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+   36         with:
+   37           artifact-ids: ${{ needs.build.outputs.artifact-id }}
+   38           path: dist/
+   39       - name: create release
+   40         run: gh release create --draft --repo ${{ github.repository }} ${{ github.ref_name }} dist/*
+   41         env:
+   42           GH_TOKEN: ${{ github.token }}
+   43   publish-pypi:
+   44     needs: [build]
+   45     environment:
+   46       name: publish
+   47       url: https://pypi.org/project/Flask/${{ github.ref_name }}
+   48     runs-on: ubuntu-latest
+   49     permissions:
+   50       id-token: write
+   51     steps:
+   52       - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0 # v5.0.0
+   53         with:
+   54           artifact-ids: ${{ needs.build.outputs.artifact-id }}
+   55           path: dist/
+   56       - uses: pypa/gh-action-pypi-publish@76f52bc884231f62b9a034ebfe128415bbaabdfc # v1.12.4
+   57         with:
+   58           packages-dir: "dist/"
+

@@ -1,0 +1,182 @@
+src/flask/helpers.py --- 1/4 --- Python
+ 12    from werkzeug.exceptions import abort as _wz_abort
+ 13    from werkzeug.utils import redirect as _wz_redirect
+ 14    from werkzeug.wrappers import Response as BaseResponse
+    16 from .globals import _cv_app
+    17 from .globals import _cv_request
+    18 from .globals import current_app
+    19 from .globals import request
+    20 from .globals import request_ctx
+
+src/flask/helpers.py --- 2/4 --- Python
+ 61    
+ 62    def stream_with_context(
+ 63        generator_or_function: t.Iterator[t.AnyStr] | t.Callable[..., t.Iterator[t.AnyStr]],
+ 64    ) -> t.Iterator[t.AnyStr] | t.Callable[[t.Iterator[t.AnyStr]], t.Iterator[t.AnyStr]]:
+ 65        """Request contexts disappear when the response is started on the server.
+ 66        This is done for efficiency reasons and to make it less likely to encounter
+ 67        memory leaks with badly written WSGI middlewares.  The downside is that if
+ 68        you are using streamed responses, the generator cannot access request bound
+ 69        information any more.
+ 70    
+ 71        This function however can help you keep the context around for longer::
+ 72    
+ 73            from flask import stream_with_context, request, Response
+ 74    
+ 75            @app.route('/stream')
+ 76            def streamed_response():
+ 77                @stream_with_context
+ 78                def generate():
+ 79                    yield 'Hello '
+ 80                    yield request.args['name']
+ 81                    yield '!'
+ 82                return Response(generate())
+ 83    
+ 84        Alternatively it can also be used around a specific generator::
+ 85    
+ 86            from flask import stream_with_context, request, Response
+ 87    
+ 88            @app.route('/stream')
+ 89            def streamed_response():
+ 90                def generate():
+ 91                    yield 'Hello '
+ 92                    yield request.args['name']
+ 93                    yield '!'
+ 94                return Response(stream_with_context(generate()))
+ 95    
+ 96        .. versionadded:: 0.9
+ 97        """
+    66     """Wrap a response generator function so that it runs inside the current
+    67     request context. This keeps :data:`request`, :data:`session`, and :data:`g`
+    68     available, even though at the point the generator runs the request context
+    69     will typically have ended.
+    70 
+    71     Use it as a decorator on a generator function:
+    72 
+    73     .. code-block:: python
+    74 
+    75         from flask import stream_with_context, request, Response
+    76 
+    77         @app.get("/stream")
+    78         def streamed_response():
+    79             @stream_with_context
+    80             def generate():
+    81                 yield "Hello "
+    82                 yield request.args["name"]
+    83                 yield "!"
+    84 
+    85             return Response(generate())
+    86 
+    87     Or use it as a wrapper around a created generator:
+    88 
+    89     .. code-block:: python
+    90 
+    91         from flask import stream_with_context, request, Response
+    92 
+    93         @app.get("/stream")
+    94         def streamed_response():
+    95             def generate():
+    96                 yield "Hello "
+    97                 yield request.args["name"]
+    98                 yield "!"
+    99 
+   100             return Response(stream_with_context(generate()))
+   101 
+   102     .. versionadded:: 0.9
+   103     """
+   104     try:
+   105         gen = iter(generator_or_function)  # type: ignore[arg-type]
+   106     except TypeError:
+   107 
+
+src/flask/helpers.py --- 3/4 --- Python
+104                return stream_with_context(gen)
+105    
+106            return update_wrapper(decorator, generator_or_function)  # type: ignore[arg-type]
+107    
+108        def generator() -> t.Iterator[t.AnyStr | None]:
+109            ctx = _cv_request.get(None)
+110            if ctx is None:
+111                raise RuntimeError(
+112                    "'stream_with_context' can only be used when a request"
+113                    " context is active, such as in a view function."
+114                )
+115            with ctx:
+116                # Dummy sentinel.  Has to be inside the context block or we're
+117                # not actually keeping the context around.
+118                yield None
+119    
+120                # The try/finally is here so that if someone passes a WSGI level
+121                # iterator in we're still running the cleanup logic.  Generators
+122                # don't need that because they are closed on their destruction
+123                # automatically.
+124                try:
+125                    yield from gen
+126                finally:
+127                    if hasattr(gen, "close"):
+128                        gen.close()
+129    
+130        # The trick is to start the generator.  Then the code execution runs until
+131        # the first dummy None is yielded at which point the context was already
+132        # pushed.  This item is discarded.  Then when the iteration continues the
+133        # real generator is executed.
+134        wrapped_g = generator()
+135        next(wrapped_g)
+136        return wrapped_g  # type: ignore[return-value]
+   114     def generator() -> t.Iterator[t.AnyStr]:
+   115         if (req_ctx := _cv_request.get(None)) is None:
+   116             raise RuntimeError(
+   117                 "'stream_with_context' can only be used when a request"
+   118                 " context is active, such as in a view function."
+   119             )
+   120 
+   121         app_ctx = _cv_app.get()
+   122         # Setup code below will run the generator to this point, so that the
+   123         # current contexts are recorded. The contexts must be pushed after,
+   124         # otherwise their ContextVar will record the wrong event loop during
+   125         # async view functions.
+   126         yield None  # type: ignore[misc]
+   127 
+   128         # Push the app context first, so that the request context does not
+   129         # automatically create and push a different app context.
+   130         with app_ctx, req_ctx:
+   131             try:
+   132                 yield from gen
+   133             finally:
+   134                 # Clean up in case the user wrapped a WSGI iterator.
+   135                 if hasattr(gen, "close"):
+   136                     gen.close()
+   137 
+   138     # Execute the generator to the sentinel value. This ensures the context is
+   139     # preserved in the generator's state. Further iteration will push the
+   140     # context and yield from the original iterator.
+   141     wrapped_g = generator()
+   142     next(wrapped_g)
+   143     return wrapped_g
+   146 def make_response(*args: t.Any) -> Response:
+   147     """Sometimes it is necessary to set additional headers in a view.  Because
+
+src/flask/helpers.py --- 4/4 --- Python
+391        kwargs.update(
+392            environ=request.environ,
+393            use_x_sendfile=current_app.config["USE_X_SENDFILE"],
+394            response_class=current_app.response_class,
+395            _root_path=current_app.root_path,  # type: ignore
+396        )
+397        return kwargs
+398    
+399    
+400    def send_file(
+401        path_or_file: os.PathLike[t.AnyStr] | str | t.BinaryIO,
+   402         _root_path=current_app.root_path,
+   403     )
+   404     return kwargs
+   405 
+   406 
+   407 def send_file(
+   408     path_or_file: os.PathLike[t.AnyStr] | str | t.IO[bytes],
+   409     mimetype: str | None = None,
+   410     as_attachment: bool = False,
+   411     download_name: str | None = None,
+   412     conditional: bool = True,
+
