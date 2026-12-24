@@ -155,7 +155,7 @@ func projects(t *testing.T) []string {
 }
 
 func ours(address string, all []string) bool {
-	if strings.HasPrefix(address, "https://github.com/versatile-sh/ai-tool-bench") {
+	if strings.HasPrefix(address, "https://github.com/versatile-sh/") {
 		return true
 	}
 	for _, one := range all {

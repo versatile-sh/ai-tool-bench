@@ -113,7 +113,7 @@ The counts of each session are in [commands.json](commands.json), made by `go ru
 
 ## How often a wrapper would act
 
-A program can call these ways by itself, after a command ran, and give Claude the shorter text. Ours is called Renketsu, and it is not published yet. Such a program must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
+A program can call these ways by itself, after a command ran, and give Claude the shorter text. Ours is called [Setsuzoku](https://github.com/versatile-sh/setsuzoku). Its code is public, and on 24 December 2026 it had no release. Such a program must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
 
 We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->1,474<!-- /count --> sessions with <!-- count: actlines -->3,369<!-- /count --> lines of shell. Only <!-- count: alonelines -->168<!-- /count --> of the lines are one simple command.
 
