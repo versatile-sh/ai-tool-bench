@@ -1,0 +1,94 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 677e4fe..ddbd2fd 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,7 +6,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
+ ## 2.5.0
+ 
+ - Fix [CVE-2026-113872](https://www.cve.org/CVERecord?id=CVE-2026-113872) ([GHSA-q7qp-rjg7-q26m](https://github.com/expressjs/multer/security/advisories/GHSA-q7qp-rjg7-q26m))
+-- Accept a field value of exactly `limits.fieldSize` bytes, so `LIMIT_FIELD_VALUE` fires only when the limit is exceeded. This also covers the default `fieldSize` of 1MB, so a 1048576 byte value is no longer rejected when you set no limits. If you set `fieldSize` one higher to work around this, you can drop the extra one ([#1481](https://github.com/expressjs/multer/pull/1481))
++- Accept a field value of exactly `limits.fieldSize` bytes, so `LIMIT_FIELD_VALUE` fires only when the limit is exceeded. This also covers the default `fieldSize` of 1.5MB, so a 1572864 byte value is no longer rejected when you set no limits. If you set `fieldSize` one higher to work around this, you can drop the extra one ([#1481](https://github.com/expressjs/multer/pull/1481))
+ - Do not add a file to the abort cleanup list when its storage engine reports an error after a `LIMIT_FILE_SIZE` abort; `DiskStorage` no longer tries to unlink an undefined path ([#1489](https://github.com/expressjs/multer/pull/1489))
+ 
+ ## 2.4.0
+diff --git a/README.md b/README.md
+index 7c473de..6bc32a0 100644
+--- a/README.md
++++ b/README.md
+@@ -304,7 +304,7 @@ The following integer values are available:
+ Key | Description | Default
+ --- | --- | ---
+ `fieldNameSize` | Max field name size | Infinity
+-`fieldSize` | Max field value size (in bytes) | 1MB
++`fieldSize` | Max field value size (in bytes) | 1.5MB
+ `fields` | Max number of non-file fields | Infinity
+ `fileSize` | For multipart forms, the max file size (in bytes) | Infinity
+ `files` | For multipart forms, the max number of file fields | Infinity
+diff --git a/index.js b/index.js
+index c246eee..e87c1ff 100644
+--- a/index.js
++++ b/index.js
+@@ -26,7 +26,7 @@ var validateLimits = require('./lib/validate-limits')
+  *
+  * @typedef {Object} Limits
+  * @property {number} [fieldNameSize=100] Max field name size in bytes
+- * @property {number} [fieldSize=1048576] Max field value size in bytes
++ * @property {number} [fieldSize=1572864] Max field value size in bytes
+  * @property {number} [fields=Infinity] Max number of non-file fields
+  * @property {number} [fileSize=Infinity] Max file size in bytes (integer or `Infinity`)
+  * @property {number} [files=Infinity] Max number of file fields
+diff --git a/lib/make-middleware.js b/lib/make-middleware.js
+index 1cce8e1..293c38b 100644
+--- a/lib/make-middleware.js
++++ b/lib/make-middleware.js
+@@ -9,10 +9,10 @@ var FileAppender = require('./file-appender')
+ var removeUploadedFiles = require('./remove-uploaded-files')
+ var validateLimits = require('./validate-limits')
+ 
+-// busboy's own default for limits.fieldSize. fileSize and parts default to
++// The default for limits.fieldSize. fileSize and parts default to
+ // Infinity, but this one is finite, so the "max allowed" adjustment below has
+ // to be made even when the caller passed no limits at all.
+-var DEFAULT_FIELD_SIZE = 1024 * 1024
++var DEFAULT_FIELD_SIZE = 1536 * 1024
+ 
+ // append-field turns a bracket group whose contents are all digits into an
+ // array index, so `a[3]` produces an array of length 4. The index itself is
+@@ -106,7 +106,7 @@ function makeMiddleware (setup) {
+     // value truncated when it reaches limits.fieldSize. Multer treats all three
+     // as "max allowed", so pass one more to busboy and let it report only once
+     // the limit is actually exceeded. fieldSize is adjusted even when the
+-    // caller set no limits, because busboy defaults it to a finite 1MB.
++    // caller set no limits, because its default is finite.
+     var fieldSize = limits && typeof limits.fieldSize === 'number'
+       ? limits.fieldSize
+       : DEFAULT_FIELD_SIZE
+diff --git a/test/error-handling.js b/test/error-handling.js
+index b721a4d..6aabb7e 100644
+--- a/test/error-handling.js
++++ b/test/error-handling.js
+@@ -250,21 +250,21 @@ describe('Error Handling', function () {
+ 
+   it('should allow a field value that is exactly at the default fieldSize limit', function (done) {
+     var form = new FormData()
+-    var value = 'a'.repeat(1024 * 1024)
++    var value = 'a'.repeat(1536 * 1024)
+     var parser = multer().none()
+ 
+     form.append('field0', value)
+ 
+     util.submitForm(parser, form, function (err, req) {
+       assert.ifError(err)
+-      assert.strictEqual(req.body.field0.length, 1024 * 1024)
++      assert.strictEqual(req.body.field0.length, 1536 * 1024)
+       done()
+     })
+   })
+ 
+   it('should reject a field value 1 byte over the default fieldSize limit', function (done) {
+     var form = new FormData()
+-    var value = 'a'.repeat(1024 * 1024 + 1)
++    var value = 'a'.repeat(1536 * 1024 + 1)
+     var parser = multer().none()
+ 
+     form.append('field0', value)
