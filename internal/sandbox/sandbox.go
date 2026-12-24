@@ -27,6 +27,7 @@ const (
 	platform       = "linux/amd64"
 	resident       = "1000:1000"
 	defaultTimeout = 120 * time.Second
+	removeTimeout  = 120 * time.Second
 	started        = "\x01aibench started\n"
 
 	exitTimeout = 124
@@ -174,7 +175,7 @@ func (b Box) start(ctx context.Context, script string, stdin io.Reader, stdout i
 }
 
 func remove(ctx context.Context, name string) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, removeTimeout)
 	defer cancel()
 	return exec.CommandContext(ctx, "docker", "rm", "-f", name).Run()
 }

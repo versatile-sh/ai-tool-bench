@@ -3,6 +3,7 @@ package sandbox
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -264,20 +265,41 @@ func TestACommandThatNeverEndsIsStopped(t *testing.T) {
 
 func TestACancelledRunLeavesNothingBehind(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	began := time.Now()
-	mark := "echo cancelled-" + rand.Text()
-	_, err := Box{}.Stream(ctx, mark+"; sleep 60", func(time.Duration, []byte) { cancel() })
-	if err == nil || time.Since(began) > 30*time.Second {
-		t.Errorf("not cancelled: %v after %s", err, time.Since(began))
-	}
-	running, err := exec.CommandContext(t.Context(), "docker", "ps", "--no-trunc", "--format", "{{.Command}}").Output()
+	cancelOne(t)
+}
+
+func TestACancelledRunWaitsForASlowDocker(t *testing.T) {
+	docker, err := exec.LookPath("docker")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(running), mark) {
-		t.Errorf("the container of %q is still there", mark)
+	slow := t.TempDir()
+	script := "#!/bin/sh\n[ \"$1\" = rm ] && sleep 12\nexec '" + docker + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(slow, "docker"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", slow+string(os.PathListSeparator)+os.Getenv("PATH"))
+	cancelOne(t)
+}
+
+func cancelOne(t *testing.T) {
+	t.Helper()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	mark := "echo cancelled-" + rand.Text()
+	_, err := Box{Timeout: time.Hour}.Stream(ctx, mark+"; sleep 3600", func(time.Duration, []byte) { cancel() })
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("not cancelled: %v", err)
+	}
+	running, err := exec.CommandContext(t.Context(), "docker", "ps", "--no-trunc", "--format", "{{.Names}} {{.Command}}").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(running)) {
+		if name, command, _ := strings.Cut(line, " "); strings.Contains(command, mark) {
+			t.Errorf("the container %s is still there", name)
+			_ = exec.CommandContext(t.Context(), "docker", "rm", "-f", name).Run()
+		}
 	}
 }
 
