@@ -12,8 +12,36 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: which files changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      site_only: ${{ steps.files.outputs.site_only }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github
+      - name: Say whether a pull request changes only the site
+        id: files
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          site_only=false
+          if [ "$EVENT" = pull_request ]; then
+            all="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            others="$(git diff --name-only --no-renames HEAD^1 HEAD -- . ':(exclude)docs/site/')"
+            echo "Changed outside docs/site: ${others:-nothing}"
+            if [ -n "$all" ] && [ -z "$others" ]; then site_only=true; fi
+          fi
+          echo "site_only=$site_only" | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: build, vet and simulations
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -29,6 +57,8 @@ jobs:
 
   test:
     name: test (${{ matrix.runner }}, part ${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -48,6 +78,8 @@ jobs:
 
   verify:
     name: verify (${{ matrix.host }}, part ${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
     runs-on: ${{ matrix.host == 'polluted host' && 'ubuntu-24.04' || matrix.host }}
     timeout-minutes: 30
     strategy:
@@ -86,6 +118,8 @@ jobs:
 
   apple-silicon-stand-in:
     name: verify (arm64 with emulation, unproven)
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     continue-on-error: true
@@ -101,6 +135,8 @@ jobs:
 
   selftest:
     name: selftest (part ${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -118,6 +154,8 @@ jobs:
           PART: ${{ matrix.part }}
 
   recount:
+    needs: changes
+    if: needs.changes.outputs.site_only != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -132,9 +170,38 @@ jobs:
           go test ./...
           go run . ..
 
+  site:
+    name: site (types, lint, format, tests, build, links)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Take the version of Bun from the image that the site runs in
+        id: bun
+        run: |
+          version="$(sed -n 's/^FROM oven\/bun:\([0-9.]*\)-.*/\1/p' docs/site/Dockerfile | sort -u)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" | tee -a "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ steps.bun.outputs.version }}
+      - name: Types, lint, format, tests, build and every link, with the results of this repository
+        working-directory: docs/site
+        run: |
+          bun install --frozen-lockfile
+          bun run check
+      - name: Every link again in the image that the site runs in
+        working-directory: docs/site
+        run: bun run check:image
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: The tests that read every file, because nothing else of the instrument runs when only the site changes
+        run: go test ./docs ./internal/repo
+
   ci-ok:
     if: always()
-    needs: [build, test, verify, selftest, recount]
+    needs: [changes, build, test, verify, selftest, recount, site]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -143,11 +210,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "::notice title=base::$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" --jq '.parents[0].sha')"
-      - name: Require success from every gating job
+      - name: Require success from every gating job, and accept a skipped one only when nothing but the site changed
         env:
+          EVENT: ${{ github.event_name }}
+          SITE_ONLY: ${{ needs.changes.outputs.site_only }}
+          CHANGES: ${{ needs.changes.result }}
+          SITE: ${{ needs.site.result }}
           BUILD: ${{ needs.build.result }}
           TESTS: ${{ needs.test.result }}
           VERIFY: ${{ needs.verify.result }}
           SELFTEST: ${{ needs.selftest.result }}
           RECOUNT: ${{ needs.recount.result }}
-        run: test "$BUILD" = success && test "$TESTS" = success && test "$VERIFY" = success && test "$SELFTEST" = success && test "$RECOUNT" = success
+        run: |
+          skips=false
+          if [ "$EVENT" = pull_request ] && [ "$SITE_ONLY" = true ]; then skips=true; fi
+          fine() { [ "$1" = success ] || { [ "$1" = skipped ] && [ "$skips" = true ]; }; }
+          [ "$CHANGES" = success ] && [ "$SITE" = success ] && fine "$BUILD" && fine "$TESTS" && fine "$VERIFY" && fine "$SELFTEST" && fine "$RECOUNT"

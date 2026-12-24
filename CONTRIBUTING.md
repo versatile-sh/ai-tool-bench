@@ -4,7 +4,7 @@ A wrong number, a tool to test or a command that does not run: [open an issue](h
 
 ## Requirements
 
-Docker, and [mise](https://mise.jdx.dev), which installs the pinned toolchain from `mise.toml`: Go, golangci-lint, `vlint` and revive. The README lint needs Node.js. Semgrep runs from `PATH`.
+Docker, and [mise](https://mise.jdx.dev), which installs the pinned toolchain from `mise.toml`: Go, golangci-lint, `vlint` and revive. The README lint needs Node.js. Semgrep runs from `PATH`. The website in `docs/site` needs [Bun](https://bun.sh), in the version that its `Dockerfile` names.
 
 ```sh
 mise install
@@ -22,6 +22,8 @@ lefthook install
 GitHub runs the same tests in parts that take about the same time, for example `go run ./cmd/aibench test --part 3/12`. The times are in [internal/suite/times.tsv](internal/suite/times.tsv). A new test needs no line there: it counts as a slow one. When a part becomes too long, a test says so. Then name more parts in [verify.yml](.github/workflows/verify.yml), or take over the times of a run on GitHub: save its log with `gh run view <number> --log > run.log`, and run `go run ./cmd/aibench test run.log`.
 
 Each part starts on a computer that has never seen this repository. So a test gets what it needs by itself: `sandbox.Box` gets the container image, and `inputs.Fetch` gets the downloads. A test that cannot run is skipped with its reason. The subtests of a slow test can have lines of their own in the list of times, and then they run on several computers. So no test may add up what its subtests found. Each subtest judges alone.
+
+When you change the website, run `bun install` and `bun run check` in `docs/site`. That is what the job `site` does on GitHub: types, lint, format, tests, build, and every link of every page with the results of this repository. It runs on every pull request, because a new result can break a page. A pull request that changes nothing outside `docs/site` skips the tests of the instrument. The first job on GitHub compares the changed files with the base and says so.
 
 To write a case, see [Add a case](docs/ADD-A-CASE.md).
 
