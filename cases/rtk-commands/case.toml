@@ -1,0 +1,327 @@
+id = "rtk-commands"
+title = "rtk 1.4.0 on everyday repository commands"
+question = "How much smaller is the output of the commands an agent runs all day, and is the information still there?"
+limits = "Measures one command output at a time. It does not measure how often an agent runs each command, nor what an agent does when information is missing. When rtk shortens a listing it says how many entries it left out and prints a command that brings them back; here those entries count as hidden, and the second read is not counted. The README of rtk says that its hook does not touch the built-in Read, Grep and Glob tools of an agent. 16 of the 31 commands read, search or find files: an agent that uses its own tools for that gets nothing from rtk there. rtk also has an optional pipeline for those tools, which is off until the user sets it up and is not measured. This is rtk 1.4.0, the latest stable release on 2026-12-23, with its default settings. Its filters for cargo test, npm test, docker and linters are not measured here; failing pytest runs are in rtk-test-output. In the public sessions that the commands come from, about one command in five sends its output to head or tail; none does here. ls -la is left out because the owners and sizes it prints depend on the computer. Version tested: rtk 1.4.0, the newest release on 23 December 2026."
+order = 2
+expect_items = 31
+
+[harness]
+board = "Command output"
+concept = "Run each command three ways (plain, with the flags an experienced developer would add, and through the tool) and compare what an agent would read."
+agent = "none: the commands run directly, so no model can blur the result"
+model = "none"
+tasks = "31 commands of 12 kinds, in the Flask repository. They are the commands that show files, folders or history and that at least 1 in 100 of 8,880 public agent sessions ran (set multilingual_2026_07 of https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard-trajectories, 4 agents and 14 models on 111 issues). Share of the sessions: grep 92%, git diff 91%, sed -n 82%, ls 81%, find 76%, cat 75%, git status 63%, head 32%, git log 31%, wc 27%, tail 17%, git show 16%, awk 5%, git branch 4%, diff 4%, nl 3%, git blame 2%. Two are left out: rg (17%), which the container does not have, and git tag (2%), because the pinned copy has no tags"
+runs = "2 per command and side, on two copies of the same files created in opposite orders; one different byte stops the case"
+isolation = "one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it"
+judge = "a program: it takes the facts of the original output and looks for each one in the shorter output. Each kind of fact is counted apart: commit ids, authors, commit messages, branches, files, folders with their full path, places (the file and line number of a match), line counts, and lines of text. A message counts from 7 characters and a line of text from 12, because a shorter one could be found by chance. Dates are not compared, because every form writes them in its own way"
+quality = "Information still visible, and the same exit code. Whether an agent still finishes its job with less information is not measured here."
+measured_by = "this benchmark; you can run it yourself"
+measured_by_kind = "this-bench"
+example = "grep-session"
+sessions = 8880
+sessions_url = "https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard-trajectories"
+
+[source]
+evidence = "executed"
+cwd = "flask"
+path = ["rtk"]
+
+[inputs.rtk]
+kind = "archive"
+url = "https://github.com/rtk-ai/rtk/releases/download/v1.4.0/rtk-oss-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "73a40ba6c7a1c4d2dc92f59976dfb043203e52d714d20efc906297a254a7a838"
+
+[inputs.flask]
+kind = "git"
+url = "https://github.com/pallets/flask"
+commit = "2c1b30d0503cfb064f1cb252e6614a06915a362a"
+depth = 60
+
+[[arms]]
+name = "raw"
+role = "baseline"
+run = "{raw}"
+
+[[arms]]
+name = "expert-flags"
+role = "control"
+run = "{expert}"
+
+[[arms]]
+name = "rtk"
+role = "candidate"
+run = "{raw}"
+hook = "rtk rewrite"
+
+[[comparisons]]
+arm = "rtk"
+against = "raw"
+thesis = "rtk makes the output of everyday commands smaller without hiding information."
+
+[[comparisons]]
+arm = "expert-flags"
+against = "raw"
+thesis = "Documented flags of the same programs make the output smaller without hiding information."
+
+[[comparisons]]
+arm = "rtk"
+against = "expert-flags"
+thesis = "rtk makes the output smaller than the flags an experienced developer already knows, without hiding information."
+
+[[metrics]]
+name = "tokens"
+
+[[metrics]]
+name = "tokens_cl100k"
+
+[[metrics]]
+name = "bytes"
+
+[[items]]
+id = 'git-log-20'
+family = 'git-log'
+raw = 'git log -n 20'
+expert = 'git log --abbrev-commit -n 20'
+expert_why = "The short id names the same commit; author, date and message all stay."
+facts = { commit = '^commit ([0-9a-f]{7})', author = '^Author: (.+?) <', message = '^ {4}(\S.{6,})$' }
+
+[[items]]
+id = 'git-log-stat-10'
+family = 'git-log'
+raw = 'git log --stat -n 10'
+expert = 'git log --abbrev-commit --numstat -n 10'
+expert_why = "The short id names the same commit, and two exact numbers per file take the place of a padded name and a drawn bar."
+facts = { commit = '^commit ([0-9a-f]{7})', author = '^Author: (.+?) <', message = '^ {4}(\S.{6,})$', file = '^ (?:\.\.\./)?(\S+) +\| ' }
+
+[[items]]
+id = 'git-log-oneline-40'
+family = 'git-log'
+raw = 'git log --oneline -n 40'
+expert = 'git log --oneline -n 40'
+expert_why = "This is already the short form of the log."
+facts = { commit = '^([0-9a-f]{7})', message = '^[0-9a-f]{7,40} (\S.{6,})$' }
+
+[[items]]
+id = 'git-diff-source'
+family = 'git-diff'
+raw = 'git diff HEAD~40 HEAD -- src'
+expert = 'git diff -U0 HEAD~40 HEAD -- src'
+expert_why = "The question is which lines changed: every changed line stays under its line number, and the unchanged lines around it go."
+facts = { file = '^(?:\+\+\+ b|--- a)/(\S+)$', line = '^[+-][ \t]*([^\s+-].{11,})$' }
+
+[[items]]
+id = 'git-diff-stat'
+family = 'git-diff'
+raw = 'git diff --stat HEAD~40 HEAD'
+expert = 'git diff --numstat HEAD~40 HEAD'
+expert_why = "Two exact numbers per file take the place of a padded name and a drawn bar, and their sum is the last line of the original."
+facts = { file = '^ (?:\.\.\./)?(\S+) +\| ' }
+
+[[items]]
+id = 'git-diff-one-file'
+family = 'git-diff'
+raw = 'git diff HEAD~40 HEAD -- src/flask/sessions.py'
+expert = 'git diff -U0 HEAD~40 HEAD -- src/flask/sessions.py'
+expert_why = "The question is which lines changed: every changed line stays under its line number, and the unchanged lines around it go."
+facts = { file = '^(?:\+\+\+ b|--- a)/(\S+)$', line = '^[+-][ \t]*([^\s+-].{11,})$' }
+
+[[items]]
+id = 'git-show-stat'
+family = 'git-show'
+raw = 'git show 9822a03515 --stat'
+expert = 'git show 9822a03515 --abbrev-commit --numstat'
+expert_why = "The short id names the same commit, and two exact numbers per file take the place of a padded name and a drawn bar."
+facts = { commit = '^commit ([0-9a-f]{7})', author = '^Author: (.+?) <', message = '^ {4}(\S.{6,})$', file = '^ (?:\.\.\./)?(\S+) +\| ' }
+
+[[items]]
+id = 'git-show-file'
+family = 'git-show'
+raw = 'git show 9822a03515 -- src/flask/helpers.py'
+expert = 'git show 9822a03515 --abbrev-commit -U0 -- src/flask/helpers.py'
+expert_why = "The short id names the same commit, every changed line stays under its line number, and the unchanged lines around it go."
+facts = { commit = '^commit ([0-9a-f]{7})', author = '^Author: (.+?) <', message = '^ {4}(\S.{6,})$', file = '^(?:\+\+\+ b|--- a)/(\S+)$', line = '^[+-][ \t]*([^\s+-].{11,})$' }
+
+[[items]]
+id = 'git-blame-range'
+family = 'git-blame'
+raw = 'git blame -L 738,798 src/flask/app.py'
+expert = 'git blame -L 738,798 src/flask/app.py'
+expert_why = "git blame already prints the short id, and its shorter forms, -s and --date=short, drop the author or the hour."
+facts = { commit = '^\^?([0-9a-f]{7})', author = '^\S+ \((.+?) +\d{4}-', line = '^.*? \d+\) +(\S.{11,})$' }
+
+[[items]]
+id = 'git-branch-all'
+family = 'git-branch'
+raw = 'git branch -a'
+expert = 'git branch -a'
+expert_why = "One line per branch is the shortest form that names them all."
+facts = { branch = '^[* ] (.+)$' }
+
+[[items]]
+id = 'git-status-changed'
+family = 'git-status'
+raw = 'mkdir /tmp/g && cp .git/HEAD /tmp/g && export GIT_DIR=/tmp/g GIT_COMMON_DIR=$PWD/.git GIT_WORK_TREE=$PWD && git reset -q HEAD~5 && git status'
+expert = 'mkdir /tmp/g && cp .git/HEAD /tmp/g && export GIT_DIR=/tmp/g GIT_COMMON_DIR=$PWD/.git GIT_WORK_TREE=$PWD && git reset -q HEAD~5 && git status -sb'
+expert_why = "One line names the branch and one line follows per changed file, without the advice on what to type next."
+facts = { file = '^\t(?:[\w ]+: +)?(\S+)$' }
+
+[[items]]
+id = 'grep-def'
+family = 'grep'
+raw = 'grep -n "def " src/flask/*.py'
+expert = 'grep -n "def " src/flask/*.py'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'grep-import'
+family = 'grep'
+raw = 'grep -n import src/flask/*.py'
+expert = 'grep -n import src/flask/*.py'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'grep-session'
+family = 'grep'
+raw = 'grep -n session src/flask/*.py tests/*.py'
+expert = 'grep -n session src/flask/*.py tests/*.py'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'grep-rare'
+family = 'grep'
+raw = 'grep -n SecureCookie src/flask/*.py'
+expert = 'grep -n SecureCookie src/flask/*.py'
+expert_why = "grep has no flag that prints a file name once; -h, -l, -c and -o are shorter but drop the file, the line number or the line."
+facts = { place = '^([\w./-]+:\d+):', line = '^[\w./-]+:\d+:[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'grep-one-file'
+family = 'grep'
+raw = 'grep -n "def " src/flask/app.py'
+expert = 'grep -n "def " src/flask/app.py'
+expert_why = "With one file grep already leaves the file name out and prints a number and a line for each match."
+facts = { place = '^(\d+):', line = '^\d+:[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'grep-files'
+family = 'grep'
+raw = 'grep -l session src/flask/*.py tests/*.py'
+expert = 'grep -l session src/flask/*.py tests/*.py'
+expert_why = "-l already prints each file name once and nothing else."
+facts = { file = '^(\S+)$' }
+
+[[items]]
+id = 'ls-dir'
+family = 'ls'
+raw = 'ls src/flask'
+expert = 'ls src/flask'
+expert_why = "ls already prints one name per line and nothing else."
+facts = { file = '^(\S+)$' }
+
+[[items]]
+id = 'ls-recursive'
+family = 'ls'
+raw = 'ls -R tests'
+expert = 'ls -R tests'
+expert_why = "ls -R already prints each folder once and then only names."
+facts = { folder = '^(\S+/\S+):$', file = '^(\S+\.\w+)$' }
+
+[[items]]
+id = 'find-python'
+family = 'find'
+raw = 'find . -name "*.py" -not -path "./.git/*"'
+expert = 'find . -name "*.py" -not -path "./.git/*" -printf "%P\n"'
+expert_why = "%P is the same path without the ./ that starts every line."
+facts = { folder = '^\./(.+)/[^/]+$', file = '([^/]+\.py)$' }
+sort_lines = true
+
+[[items]]
+id = 'read-small'
+family = 'read'
+raw = 'cat src/flask/signals.py'
+expert = 'cat src/flask/signals.py'
+expert_why = "An agent that edits the file needs its exact text, and the one flag of cat that prints less, -s, changes it."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'read-medium'
+family = 'read'
+raw = 'cat src/flask/ctx.py'
+expert = 'cat src/flask/ctx.py'
+expert_why = "An agent that edits the file needs its exact text, and the one flag of cat that prints less, -s, changes it."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'read-config'
+family = 'read'
+raw = 'cat pyproject.toml'
+expert = 'cat pyproject.toml'
+expert_why = "An agent that edits the file needs its exact text, and the one flag of cat that prints less, -s, changes it."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'read-range-61'
+family = 'read'
+raw = "sed -n '738,798p' src/flask/app.py"
+expert = "sed -n '738,798p' src/flask/app.py"
+expert_why = "sed -n prints the asked lines and nothing else."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'read-range-200'
+family = 'read'
+raw = "sed -n '1,200p' src/flask/helpers.py"
+expert = "sed -n '1,200p' src/flask/helpers.py"
+expert_why = "sed -n prints the asked lines and nothing else."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'read-range-awk'
+family = 'read'
+raw = "awk 'NR>=300 && NR<=360' src/flask/sansio/app.py"
+expert = "awk 'NR>=300 && NR<=360' src/flask/sansio/app.py"
+expert_why = "This awk program prints the asked lines and nothing else."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'read-head-100'
+family = 'read'
+raw = 'head -100 src/flask/sansio/scaffold.py'
+expert = 'head -100 src/flask/sansio/scaffold.py'
+expert_why = "head prints the asked lines and nothing else."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'read-tail-20'
+family = 'read'
+raw = 'tail -20 tests/test_basic.py'
+expert = 'tail -20 tests/test_basic.py'
+expert_why = "tail prints the asked lines and nothing else."
+facts = { line = '^[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'read-numbered'
+family = 'read'
+raw = 'nl -ba src/flask/globals.py'
+expert = 'nl -ba -w1 src/flask/globals.py'
+expert_why = "-w1 drops the spaces that pad each line number."
+facts = { line = '^ *\d+\t[ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'diff-related-files'
+family = 'diff'
+raw = 'diff src/flask/blueprints.py src/flask/sansio/blueprints.py'
+expert = 'diff src/flask/blueprints.py src/flask/sansio/blueprints.py'
+expert_why = "diff without -u already prints only the lines that differ, with no unchanged lines around them."
+facts = { line = '^[<>][ \t]*(\S.{11,})$' }
+
+[[items]]
+id = 'wc-lines'
+family = 'wc'
+raw = 'wc -l src/flask/*.py'
+expert = 'wc -l src/flask/*.py'
+expert_why = "One number and one name per file is the shortest form wc has."
+facts = { number = '^ *(\d+) ', file = '([^/ ]+\.py)$' }

@@ -1,0 +1,231 @@
+diff --git a/src/flask/__init__.py b/src/flask/__init__.py
+index e86eb43ee9..1fdc50cea1 100644
+--- a/src/flask/__init__.py
++++ b/src/flask/__init__.py
+@@ -44,0 +45 @@ from .wrappers import Response as Response
++if not t.TYPE_CHECKING:
+@@ -46,4 +47,4 @@ from .wrappers import Response as Response
+-def __getattr__(name: str) -> t.Any:
+-    if name == "__version__":
+-        import importlib.metadata
+-        import warnings
++    def __getattr__(name: str) -> t.Any:
++        if name == "__version__":
++            import importlib.metadata
++            import warnings
+@@ -51,8 +52,8 @@ def __getattr__(name: str) -> t.Any:
+-        warnings.warn(
+-            "The '__version__' attribute is deprecated and will be removed in"
+-            " Flask 3.1. Use feature detection or"
+-            " 'importlib.metadata.version(\"flask\")' instead.",
+-            DeprecationWarning,
+-            stacklevel=2,
+-        )
+-        return importlib.metadata.version("flask")
++            warnings.warn(
++                "The '__version__' attribute is deprecated and will be removed in"
++                " Flask 3.2. Use feature detection or"
++                " 'importlib.metadata.version(\"flask\")' instead.",
++                DeprecationWarning,
++                stacklevel=2,
++            )
++            return importlib.metadata.version("flask")
+@@ -60 +61 @@ def __getattr__(name: str) -> t.Any:
+-    raise AttributeError(name)
++        raise AttributeError(name)
+diff --git a/src/flask/app.py b/src/flask/app.py
+index 905b247705..1232b03dd4 100644
+--- a/src/flask/app.py
++++ b/src/flask/app.py
+@@ -268,3 +268,3 @@ class Flask(App):
+-            assert (
+-                bool(static_host) == host_matching
+-            ), "Invalid static_host/host_matching combination"
++            assert bool(static_host) == host_matching, (
++                "Invalid static_host/host_matching combination"
++            )
+@@ -1225 +1225 @@ class Flask(App):
+-                    rv,
++                    rv,  # pyright: ignore
+diff --git a/src/flask/cli.py b/src/flask/cli.py
+index dd03f3c556..ed11f256a1 100644
+--- a/src/flask/cli.py
++++ b/src/flask/cli.py
+@@ -687 +687,3 @@ class FlaskGroup(AppGroup):
+-        if not args and self.no_args_is_help:
++        if (not args and self.no_args_is_help) or (
++            len(args) == 1 and args[0] in self.get_help_option_names(ctx)
++        ):
+diff --git a/src/flask/ctx.py b/src/flask/ctx.py
+index 9b164d3907..222e818e08 100644
+--- a/src/flask/ctx.py
++++ b/src/flask/ctx.py
+@@ -190,2 +190,2 @@ def copy_current_request_context(f: F) -> F:
+-        with ctx:  # type: ignore[union-attr]
+-            return ctx.app.ensure_sync(f)(*args, **kwargs)  # type: ignore[union-attr]
++        with ctx:
++            return ctx.app.ensure_sync(f)(*args, **kwargs)
+diff --git a/src/flask/helpers.py b/src/flask/helpers.py
+index a6b7e15091..5d412c90f2 100644
+--- a/src/flask/helpers.py
++++ b/src/flask/helpers.py
+@@ -15,0 +16 @@ from werkzeug.wrappers import Response as BaseResponse
++from .globals import _cv_app
+@@ -65,5 +66,4 @@ def stream_with_context(
+-    """Request contexts disappear when the response is started on the server.
+-    This is done for efficiency reasons and to make it less likely to encounter
+-    memory leaks with badly written WSGI middlewares.  The downside is that if
+-    you are using streamed responses, the generator cannot access request bound
+-    information any more.
++    """Wrap a response generator function so that it runs inside the current
++    request context. This keeps :data:`request`, :data:`session`, and :data:`g`
++    available, even though at the point the generator runs the request context
++    will typically have ended.
+@@ -71 +71,3 @@ def stream_with_context(
+-    This function however can help you keep the context around for longer::
++    Use it as a decorator on a generator function:
++
++    .. code-block:: python
+@@ -75 +77 @@ def stream_with_context(
+-        @app.route('/stream')
++        @app.get("/stream")
+@@ -79,3 +81,4 @@ def stream_with_context(
+-                yield 'Hello '
+-                yield request.args['name']
+-                yield '!'
++                yield "Hello "
++                yield request.args["name"]
++                yield "!"
++
+@@ -84 +87,3 @@ def stream_with_context(
+-    Alternatively it can also be used around a specific generator::
++    Or use it as a wrapper around a created generator:
++
++    .. code-block:: python
+@@ -88 +93 @@ def stream_with_context(
+-        @app.route('/stream')
++        @app.get("/stream")
+@@ -91,3 +96,4 @@ def stream_with_context(
+-                yield 'Hello '
+-                yield request.args['name']
+-                yield '!'
++                yield "Hello "
++                yield request.args["name"]
++                yield "!"
++
+@@ -108,3 +114,2 @@ def stream_with_context(
+-    def generator() -> t.Iterator[t.AnyStr | None]:
+-        ctx = _cv_request.get(None)
+-        if ctx is None:
++    def generator() -> t.Iterator[t.AnyStr]:
++        if (req_ctx := _cv_request.get(None)) is None:
+@@ -115,9 +120,11 @@ def stream_with_context(
+-        with ctx:
+-            # Dummy sentinel.  Has to be inside the context block or we're
+-            # not actually keeping the context around.
+-            yield None
+-
+-            # The try/finally is here so that if someone passes a WSGI level
+-            # iterator in we're still running the cleanup logic.  Generators
+-            # don't need that because they are closed on their destruction
+-            # automatically.
++
++        app_ctx = _cv_app.get()
++        # Setup code below will run the generator to this point, so that the
++        # current contexts are recorded. The contexts must be pushed after,
++        # otherwise their ContextVar will record the wrong event loop during
++        # async view functions.
++        yield None  # type: ignore[misc]
++
++        # Push the app context first, so that the request context does not
++        # automatically create and push a different app context.
++        with app_ctx, req_ctx:
+@@ -126,0 +134 @@ def stream_with_context(
++                # Clean up in case the user wrapped a WSGI iterator.
+@@ -130,4 +138,3 @@ def stream_with_context(
+-    # The trick is to start the generator.  Then the code execution runs until
+-    # the first dummy None is yielded at which point the context was already
+-    # pushed.  This item is discarded.  Then when the iteration continues the
+-    # real generator is executed.
++    # Execute the generator to the sentinel value. This ensures the context is
++    # preserved in the generator's state. Further iteration will push the
++    # context and yield from the original iterator.
+@@ -136 +143 @@ def stream_with_context(
+-    return wrapped_g  # type: ignore[return-value]
++    return wrapped_g
+@@ -395 +402 @@ def _prepare_send_file_kwargs(**kwargs: t.Any) -> dict[str, t.Any]:
+-        _root_path=current_app.root_path,  # type: ignore
++        _root_path=current_app.root_path,
+@@ -401 +408 @@ def send_file(
+-    path_or_file: os.PathLike[t.AnyStr] | str | t.BinaryIO,
++    path_or_file: os.PathLike[t.AnyStr] | str | t.IO[bytes],
+diff --git a/src/flask/sansio/app.py b/src/flask/sansio/app.py
+index 3620171410..a2592fe4bd 100644
+--- a/src/flask/sansio/app.py
++++ b/src/flask/sansio/app.py
+@@ -426 +426 @@ class App(Scaffold):
+-    def name(self) -> str:  # type: ignore
++    def name(self) -> str:
+@@ -524 +524 @@ class App(Scaffold):
+-        """Creates the loader for the Jinja2 environment.  Can be used to
++        """Creates the loader for the Jinja environment.  Can be used to
+diff --git a/src/flask/sansio/scaffold.py b/src/flask/sansio/scaffold.py
+index 3a839f5a34..0e96f15b74 100644
+--- a/src/flask/sansio/scaffold.py
++++ b/src/flask/sansio/scaffold.py
+@@ -87 +87 @@ class Scaffold:
+-        self.static_folder = static_folder  # type: ignore
++        self.static_folder = static_folder
+diff --git a/src/flask/sessions.py b/src/flask/sessions.py
+index 375de06574..0a357d9e44 100644
+--- a/src/flask/sessions.py
++++ b/src/flask/sessions.py
+@@ -110 +110 @@ class NullSession(SecureCookieSession):
+-    __setitem__ = __delitem__ = clear = pop = popitem = update = setdefault = _fail  # type: ignore # noqa: B950
++    __setitem__ = __delitem__ = clear = pop = popitem = update = setdefault = _fail  # noqa: B950
+@@ -321 +321 @@ class SecureCookieSessionInterface(SessionInterface):
+-        keys: list[str | bytes] = [app.secret_key]
++        keys: list[str | bytes] = []
+@@ -325,0 +326 @@ class SecureCookieSessionInterface(SessionInterface):
++        keys.append(app.secret_key)  # itsdangerous expects current key at top
+diff --git a/src/flask/templating.py b/src/flask/templating.py
+index 618a3b35d0..16d480f5ae 100644
+--- a/src/flask/templating.py
++++ b/src/flask/templating.py
+@@ -40 +40 @@ class Environment(BaseEnvironment):
+-    """Works like a regular Jinja2 environment but has some additional
++    """Works like a regular Jinja environment but has some additional
+diff --git a/src/flask/testing.py b/src/flask/testing.py
+index 602b773b5b..55eb12fe75 100644
+--- a/src/flask/testing.py
++++ b/src/flask/testing.py
+@@ -12,0 +13 @@ from click.testing import CliRunner
++from click.testing import Result
+@@ -60,3 +61,3 @@ class EnvironBuilder(werkzeug.test.EnvironBuilder):
+-        ) != bool(
+-            subdomain or url_scheme
+-        ), 'Cannot pass "subdomain" or "url_scheme" with "base_url".'
++        ) != bool(subdomain or url_scheme), (
++            'Cannot pass "subdomain" or "url_scheme" with "base_url".'
++        )
+@@ -87 +88 @@ class EnvironBuilder(werkzeug.test.EnvironBuilder):
+-    def json_dumps(self, obj: t.Any, **kwargs: t.Any) -> str:  # type: ignore
++    def json_dumps(self, obj: t.Any, **kwargs: t.Any) -> str:
+@@ -242,2 +243 @@ class FlaskClient(Client):
+-        while self._new_contexts:
+-            cm = self._new_contexts.pop()
++        for cm in self._new_contexts:
+@@ -245,0 +246 @@ class FlaskClient(Client):
++        self._new_contexts.clear()
+@@ -276 +277 @@ class FlaskCliRunner(CliRunner):
+-    ) -> t.Any:
++    ) -> Result:
+diff --git a/src/flask/typing.py b/src/flask/typing.py
+index e7234e9670..6b70c40973 100644
+--- a/src/flask/typing.py
++++ b/src/flask/typing.py
+@@ -2,0 +3 @@ from __future__ import annotations
++import collections.abc as cabc
+@@ -19,0 +21,2 @@ ResponseValue = t.Union[
++    cabc.AsyncIterable[str],  # for Quart, until App is generic.
++    cabc.AsyncIterable[bytes],
