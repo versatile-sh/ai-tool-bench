@@ -125,7 +125,15 @@ export type Role = 'baseline' | 'control' | 'candidate'
 /** In how many runs the agent used the tool, and who counted; absent when nobody did. */
 export type ToolRuns = { used: number; of: number; where: string }
 
-export type Arm = { name: string; role: Role; why?: string; toolRuns?: ToolRuns; version?: string }
+export type Arm = {
+  name: string
+  role: Role
+  why?: string
+  toolRuns?: ToolRuns
+  /** The text that the tool made stood in the request of every session. */
+  pasted?: boolean
+  version?: string
+}
 
 export type Score = {
   n: number

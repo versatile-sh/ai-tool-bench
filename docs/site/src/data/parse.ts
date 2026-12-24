@@ -249,6 +249,7 @@ export function armOf(value: unknown): Arm | undefined {
         role: roleOf(raw['role']),
         why: text(raw['why']),
         toolRuns: toolRuns(raw['tool_runs']),
+        ...(text(raw['pasted']) && { pasted: true }),
         version: text(obj(raw['tool'])['version']),
       }
     : undefined

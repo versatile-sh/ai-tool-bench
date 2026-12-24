@@ -11,10 +11,6 @@ describe('the categories of a suite', () => {
       expect(listed.toSorted()).toEqual(tools.toSorted())
     })
 
-    test(`give the larger test only to tools that ${suite.id} plans to test`, () => {
-      expect(suite.pairs.larger.tools.filter((tool) => !suite.planned.includes(tool))).toEqual([])
-    })
-
     test(`await only tools of ${suite.id}`, () => {
       expect(Object.keys(suite.awaited).filter((tool) => !suite.tools[tool])).toEqual([])
     })

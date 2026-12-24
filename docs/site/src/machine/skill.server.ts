@@ -39,7 +39,8 @@ const IDS: Record<Finding, VerdictId> = {
   open: 'unproven',
 }
 
-const nameOf = (metric: string): Words =>
+/** What a measure of a skill is called on its page. */
+export const nameOf = (metric: string): Words =>
   NAMES[metric] ?? MEASURES[metric]?.name ?? { en: metric, 'pt-br': metric }
 
 /** What the number that decides says, in the words of the page of the skill. */

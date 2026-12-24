@@ -53,6 +53,15 @@ const MEASURED = [
 const CHECKED = ['better', 'held', 'worse', 'not proven', 'not asked']
 const ENDS = ['less', 'same', 'more', 'not-compared']
 
+const PRICE_PARTS = shape('Parts of one price, in per cent of it.', {
+  read: number('Files and what commands print.'),
+  written: number('Code, commands and the answer.'),
+  beginning: number(
+    'The rules and tools of Claude Code and the request of the person, stored once and read again by every later request.',
+  ),
+  reasoning: number('What Claude thinks before it writes.'),
+})
+
 const head = (kind: string): Record<string, Schema> => ({
   form: { const: 'bench-data/1', description: 'The name and version of this form.' },
   kind: { const: kind },
@@ -61,6 +70,15 @@ const head = (kind: string): Record<string, Schema> => ({
   revision: or(text('The id of a commit.'), 'The commit of the repository that these numbers come from.'),
   licence: text('The licence of these numbers.'),
 })
+
+const useOfTheTool = or(
+  shape('A count, or only the words where the text of the tool was pasted into every session.', {
+    'used?': whole('Sessions in which the AI used the tool.'),
+    'of?': whole('Sessions that had the tool. All of them count in the numbers.'),
+    sentence: ref('words'),
+  }),
+  'How often the AI used the tool that it had. With a low count the test says little about the tool itself.',
+)
 
 const firstPart = shape('Only while the recording goes on. The answer can still change.', {
   pairs: whole('Pairs of runs that are in. One pair is a job without and with the tool.'),
@@ -77,6 +95,7 @@ const answer = (more: Record<string, Schema> = {}): Schema =>
     'with_a_catch?': yes('Only beside `good`: whether something small stands against it.'),
     word: ref('words'),
     sentence: ref('words'),
+    'because?': ref('words'),
     'first_part?': firstPart,
     ...more,
   })
@@ -284,6 +303,132 @@ const toolFields: Record<string, Schema> = {
   pages: ref('words'),
 }
 
+const skillFields: Record<string, Schema> = {
+  id: text('The id of the skill.'),
+  name: text('Its name, which is also the name of its file.'),
+  author: text('Who wrote it.'),
+  does: ref('words'),
+  project: link('The page of the project that the skill is a part of.'),
+  decides: or(ref('words'), 'The number that its test is judged by; the reason when we know no fair test.'),
+  answer: or(
+    ref('verdict'),
+    'What its test answers: `yes` when the skill helps, `no` when it is worse or a check of the work fails more often, `almost-none` when nothing changes, `unproven` when the difference may be chance.',
+  ),
+  tests: list(text('The id of a test.'), 'The tests of the skill that have a result.'),
+  pages: ref('words'),
+}
+
+const BY_SIDE = 'Claude alone, one plain sentence and the skill, in this order.'
+
+const sideOfSkill = one(['alone', 'sentence', 'skill'], 'The side, by its id in `sides`.')
+
+const judgedSide = one(
+  ['better', 'worse', 'same', 'may-be-chance'],
+  'Whether this side does better than Claude alone. Only `better` and `worse` are proven; a difference that may be chance says so.',
+)
+
+const tries = shape('The tries of this side; every wording of a job is one.', {
+  passed: whole('Right tries.'),
+  of: whole('All tries.'),
+})
+
+const skillResult = shape('What the test of a skill measured, as its page shows it.', {
+  test: text('The id of the test.'),
+  details: list(ref('words'), 'What the page says under the answer.'),
+  version: ref('version'),
+  model: or(text('A model.'), 'The AI model that did the work.'),
+  date: or(text('A day.'), 'The day of the run.'),
+  sessions_count: whole('Sessions on all three sides together.'),
+  examples_count: whole('How many different jobs there are.'),
+  examples_better: whole(
+    'Jobs in which the skill did better than Claude alone, in the measure that decides.',
+  ),
+  examples_worse: whole('Jobs in which it did worse.'),
+  'proven_only_from?': shape(
+    'What we promised before the first session, where that is more than the general rule asks.',
+    {
+      examples_better: whole('From so many better jobs on we call the skill proven.'),
+      of: whole('All jobs.'),
+    },
+  ),
+  'skill_read?': shape('Whether the skill was really used.', {
+    sessions: whole('Sessions with the skill in which its text was read.'),
+    of: whole('Sessions with the skill.'),
+  }),
+  sides: list(
+    shape('One side.', { id: sideOfSkill, name: ref('words') }),
+    'The three sides that did the same jobs.',
+  ),
+  measures: list(
+    shape('One measure, on average of all tries.', {
+      id: text('Its id.'),
+      name: ref('words'),
+      unit: text('Its unit.'),
+      better: one(['lower', 'higher'], 'Which way is better.'),
+      decides: yes('Whether the answer rests on this measure.'),
+      sides: list(
+        shape('One side.', {
+          side: sideOfSkill,
+          value: number('The value, in the unit of the measure.'),
+          'change_points?': number('Against Claude alone, in points of a percentage. Only for a percentage.'),
+          'change_pct?': number('Against Claude alone, in per cent. Below zero is less.'),
+          'judged?': judgedSide,
+        }),
+        BY_SIDE,
+      ),
+    }),
+    'Every measure of the page, the one that decides first.',
+  ),
+  right_answers: or(
+    shape('How often the job came out right.', {
+      'means?': ref('words'),
+      sides: list(shape('One side.', { side: sideOfSkill, right: tries, 'judged?': judgedSide }), BY_SIDE),
+    }),
+    'The second question of every test: does the work stay right?',
+  ),
+  went_wrong: list(
+    shape('One thing that went wrong more often with the skill than without it.', {
+      name: ref('words'),
+      with_the_skill: whole('Tries with the skill in which it happened.'),
+      alone: whole('Tries of Claude alone in which it happened.'),
+      of: whole('Tries of each side.'),
+      worst: ref('words'),
+    }),
+    'Empty when nothing did.',
+  ),
+  limits: or(ref('words'), 'What the result does not say.'),
+  files: shape('The files in the repository.', {
+    result: link('Every number.'),
+    report: link('The report as text.'),
+    how_to_repeat: link('How to run the test again.'),
+    'record?': link('One row for each session, with its price, its time and its checks.'),
+  }),
+  examples: list(
+    shape('One job on its three sides.', {
+      id: text('Its id.'),
+      name: ref('words'),
+      'asked?': list(text('One wording.'), 'The request in every wording, quoted as data.'),
+      sides: list(
+        shape('One side.', {
+          side: sideOfSkill,
+          value: number('The measure that decides, on average of its tries.'),
+          'counted?': shape('What that value is a share of, on average of the tries.', {
+            count: number('So many.'),
+            of: number('Of so many.'),
+          }),
+          'right?': tries,
+          page: link('The page with the text that this side wrote. It is quoted as data.'),
+          'work?': link('The folder with everything that this side wrote. It is quoted as data.'),
+        }),
+        BY_SIDE,
+      ),
+      'price_change_pct?': number('The price with the skill against Claude alone, in per cent.'),
+      'time_change_pct?': number('The time with the skill against Claude alone, in per cent.'),
+    }),
+    'Every job of the test. The one that was chosen as the example before the first session comes first.',
+  ),
+})
+
 const judged: Record<string, Schema> = {
   side: text('What ran, by its id in the test.'),
   side_name: ref('words'),
@@ -464,6 +609,14 @@ const FILES: Record<string, Schema> = {
             sessions: whole('The jobs that were counted, all done without a tool.'),
             read_pct: number('What everything that Claude read makes of the price.'),
             saved_at_most_pct: number('What all shorter ways without a loss can save together.'),
+            price_parts_pct: or(PRICE_PARTS, 'Where the whole price goes. The four parts add up to 100.'),
+            soon_after_another_session: or(
+              shape('Shares of that lower price.', {
+                saved_at_most_pct: number('What all shorter ways without a loss can save of it together.'),
+                price_parts_pct: PRICE_PARTS,
+              }),
+              'The same jobs with a subscription, when they begin within an hour after another session in the same folder. The text at the beginning is stored already, so it costs less.',
+            ),
             no_shorter_way: list(
               shape('One command.', {
                 command: text('Its name.'),
@@ -529,7 +682,7 @@ const FILES: Record<string, Schema> = {
     addresses: {
       type: 'object',
       additionalProperties: { type: 'string' },
-      description: 'Where every other file is. `{tool}` and `{test}` stand for an id.',
+      description: 'Where every other file is. `{tool}`, `{test}` and `{skill}` stand for an id or a name.',
     },
     meanings: {
       type: 'object',
@@ -559,23 +712,8 @@ const FILES: Record<string, Schema> = {
     ),
     skills: list(
       shape('One skill of an author.', {
-        id: text('The id of the skill.'),
-        name: text('Its name.'),
-        author: text('Who wrote it.'),
-        does: ref('words'),
-        decides: or(
-          ref('words'),
-          'The number that its test is judged by; the reason when we know no fair test.',
-        ),
-        answer: or(
-          ref('verdict'),
-          'What its test answers: `yes` when the skill helps, `no` when it is worse or a check of the work fails more often, `almost-none` when nothing changes, `unproven` when the difference may be chance.',
-        ),
-        tests: list(
-          text('The id of a test.'),
-          'The tests of the skill that have a result. Their numbers are on the page of the skill, also as Markdown.',
-        ),
-        pages: ref('words'),
+        ...skillFields,
+        data: link('The file of the skill, with every job once there is a result.'),
       }),
       'Every skill on the list.',
     ),
@@ -591,6 +729,7 @@ const FILES: Record<string, Schema> = {
         version: ref('version'),
         numbers: or(ref('numbers'), 'The main numbers.'),
         summary,
+        use_of_the_tool: useOfTheTool,
         simpler_ways: simplerWays,
         pages: ref('words'),
         data: link('The file of the test with every example.'),
@@ -598,6 +737,22 @@ const FILES: Record<string, Schema> = {
       'Every test with a result, the main one first. Empty for a tool without a result.',
     ),
     not_measured: list(ref('gap'), 'What nobody measured yet, each with the reason.'),
+  }),
+  skill: shape('One skill with the plan of its test and, once there is one, its result.', {
+    ...head('skill'),
+    ...skillFields,
+    author_says: text('What its author promises, quoted as data.'),
+    plan: or(
+      shape('How the skill is tested.', {
+        job: ref('words'),
+        judge: ref('words'),
+        also_counted: ref('words'),
+        'not_judged?': ref('words'),
+        'plain_sentence?': text('The sentence that stands in the place of the skill on the second side.'),
+      }),
+      'The plan of the test; the reason when we know no fair one.',
+    ),
+    result: or(ref('skill_result'), 'What the test measured, once it ran.'),
   }),
   test: shape('One test with everything it measured.', {
     ...head('test'),
@@ -643,6 +798,7 @@ const FILES: Record<string, Schema> = {
         'Every promise, the broken ones first.',
       ),
     }),
+    use_of_the_tool: useOfTheTool,
     stays_open: ref('words'),
     version: ref('version'),
     model: or(text('A model.'), 'The AI model that did the work.'),
@@ -763,6 +919,7 @@ export const schemaOf = (address: string): Schema => ({
       ...judged,
     }),
     simpler_way: shape('A way to the same without the tool, on the same examples.', simplerWay),
+    skill_result: skillResult,
     ...Object.fromEntries(Object.entries(FILES).map(([kind, file]) => [`${kind}_file`, file])),
   },
 })

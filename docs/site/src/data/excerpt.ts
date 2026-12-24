@@ -5,7 +5,8 @@ export type Excerpt = { from: number; lines: Segment[][]; more: boolean }
 
 const CUT = '…'
 
-function shortened(line: Segment[], room: number): Segment[] {
+/** The start of a line, as far as there is room, with a sign where it was cut. */
+export function shortened(line: Segment[], room: number): Segment[] {
   const out: Segment[] = []
   let left = room
   for (const piece of line) {

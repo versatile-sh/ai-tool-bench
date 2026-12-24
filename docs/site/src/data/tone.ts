@@ -49,7 +49,7 @@ export function toneOfProof(proof: Proof): 'good' | 'bad' | undefined {
 export const WITH_CATCH: Words = { en: 'with a catch', 'pt-br': 'com ressalva' }
 
 /** What each colour says, for the pages and for programs, which see no colour. */
-export const TONE_MEANINGS: Record<Tone | 'catch', Words> = {
+export const TONE_MEANINGS: Record<Tone | 'catch' | 'job', Words> = {
   good: {
     en: 'Green: proven cheaper, or shorter to read, and the work stays as good.',
     'pt-br': 'Verde: mais barato, ou mais curto de ler, com prova, e o trabalho continua tão bom.',
@@ -64,5 +64,10 @@ export const TONE_MEANINGS: Record<Tone | 'catch', Words> = {
     en: 'With a catch: it is green, but something small is lost, a simpler way does as well, or it is not proven yet that the work stays as good.',
     'pt-br':
       'Com ressalva: é verde, mas algo pequeno se perde, um jeito mais simples faz igual, ou ainda não está provado que o trabalho continua tão bom.',
+  },
+  job: {
+    en: 'In the list of jobs a colour is about that one job: green when it got better and kept its right answers, yellow when it changed by under one per cent or lost a right answer, red when it got worse.',
+    'pt-br':
+      'Na lista de tarefas, a cor fala só daquela tarefa: verde quando melhorou e manteve as respostas certas, amarelo quando mudou menos de um por cento ou perdeu uma resposta certa, vermelho quando piorou.',
   },
 }

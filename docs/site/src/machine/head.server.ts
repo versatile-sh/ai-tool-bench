@@ -7,7 +7,7 @@ import { absent } from './say.ts'
 /** The form of the files for programs; a field that changes its meaning or goes away gives a new number. */
 export const FORM = 'bench-data/1'
 
-export type FileKind = 'index' | 'tool' | 'test' | 'best'
+export type FileKind = 'index' | 'tool' | 'test' | 'skill' | 'best'
 
 const NO_REVISION = absent(
   'This copy of the site does not know the commit it was built from.',

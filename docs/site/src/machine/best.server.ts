@@ -76,24 +76,44 @@ const NO_LIMIT = absent(
   'Ninguém contou ainda quanto uma tarefa inteira pode poupar no máximo.',
 )
 
+const NO_PARTS = absent(
+  'Nobody counted this for the recording yet.',
+  'Ninguém contou isso para esta gravação ainda.',
+)
+
 /** How much a whole job can save at most, in the sentences of the page and with every number behind them. */
 function limitOf({ usual, rows, counted }: Limit) {
-  const words = (part: 'says' | 'because' | 'follows') =>
-    both((language) => atMost(language, usual)[part].replaceAll('`', ''))
-  const says = words('says')
+  const words = (...parts: ('figure' | 'says' | 'because' | 'soon' | 'follows')[]) =>
+    both((language) => {
+      const said = atMost(language, usual)
+      return parts
+        .map((part) => said[part])
+        .filter(Boolean)
+        .join(' ')
+        .replaceAll('`', '')
+    })
   return {
-    says: both((language) => `${atMost(language, usual).figure} ${says[language]}`),
-    because: words('because'),
+    says: words('figure', 'says'),
+    because: words('because', 'soon'),
     follows: words('follows'),
-    recordings: rows.map(({ test, name, usual: unmade, sessions, read, most, without }) => ({
-      test,
-      name,
-      usual_jobs: unmade,
-      sessions,
-      read_pct: read,
-      saved_at_most_pct: most,
-      no_shorter_way: without.map(({ command, share }) => ({ command, at_most_pct: share })),
-    })),
+    recordings: rows.map(
+      ({ test, name, usual: unmade, sessions, read, most, without, parts, soonAfter }) => ({
+        test,
+        name,
+        usual_jobs: unmade,
+        sessions,
+        read_pct: read,
+        saved_at_most_pct: most,
+        price_parts_pct: parts ?? NO_PARTS,
+        soon_after_another_session: soonAfter
+          ? {
+              saved_at_most_pct: soonAfter.most,
+              price_parts_pct: soonAfter.parts,
+            }
+          : NO_PARTS,
+        no_shorter_way: without.map(({ command, share }) => ({ command, at_most_pct: share })),
+      }),
+    ),
     counted_in: counted,
   }
 }

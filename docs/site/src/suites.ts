@@ -24,13 +24,6 @@ export type CategoryEntry = {
 /** A test of ours that has no result yet, and with which model it runs. */
 export type Awaited = { model?: string }
 
-/** The size of the test with a model, fixed before any recording. A pair is one job without and with a tool. */
-export type Pairs = {
-  first: { from: number; to: number }
-  larger: { pairs: number; tools: string[] }
-  rest: number
-}
-
 /** A family of benchmarks. Adding one is adding an entry here and its result files; no page changes. */
 export type Suite = {
   id: string
@@ -50,7 +43,6 @@ export type Suite = {
   awaited: Record<string, Awaited>
   /** The tools that get a test of whole jobs with a model; a page says so until it has its result. */
   planned: string[]
-  pairs: Pairs
   /** In the order a page shows them. */
   categories: CategoryEntry[]
   evals: Record<string, Record<LanguageId, string>>
@@ -86,11 +78,6 @@ export const suites: Suite[] = [
       graphify: {},
       comby: {},
       codemod: {},
-    },
-    pairs: {
-      first: { from: 41, to: 67 },
-      larger: { pairs: 144, tools: ['rtk', 'caveman', 'ponytail'] },
-      rest: 130,
     },
     planned: [
       'rtk',
@@ -471,7 +458,6 @@ export const skillSuite: Suite = {
   own: [],
   awaited: {},
   planned: [],
-  pairs: { first: { from: 0, to: 0 }, larger: { pairs: 0, tools: [] }, rest: 60 },
   categories: [],
   tools: {
     unslop: {

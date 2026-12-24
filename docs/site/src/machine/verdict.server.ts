@@ -40,6 +40,8 @@ export type Verdict = {
   with_a_catch?: boolean
   word: Words
   sentence: Words
+  /** What its page says beside the number: why it costs more, or that the AI hardly used the tool. */
+  because?: Words
   first_part?: FirstPart
 }
 
@@ -148,6 +150,7 @@ function answerFrom({ answer, task, unused, first }: Brief): Verdict | undefined
           .join(' '),
       ),
     },
+    answer.because && { because: answer.because },
     first && { first_part: first },
   )
 }

@@ -32,10 +32,10 @@ const TABLE = tableOf(
 
 const text = (path: string): string => fileAt(path)?.body ?? ''
 
-/** What the page answers with when there is nothing to show. */
-function refused(): unknown {
+/** What the page answers with, for a part of it that is asked for. */
+function refused(part?: string): unknown {
   try {
-    return loader()
+    return loader({ params: { part } })
   } catch (thrown) {
     return thrown
   }
@@ -82,6 +82,12 @@ describe('what programs read about our own tool', () => {
     expect(pages()).toContain(PROGRAM_PAGE)
     expect(sitemap()).toContain(`<loc>${full(`/pt-br${PROGRAM_PAGE}`)}</loc>`)
     expect(dataOf(`/pt-br${PROGRAM_PAGE}`)).toBe('/data/v1/best.json')
+  })
+
+  test('has an address for each part but the first, and none for a part that does not exist', () => {
+    expect(refused()).toMatchObject({ part: undefined })
+    expect(refused('install')).toMatchObject({ part: 'install' })
+    for (const part of ['how', 'nothing']) expect(refused(part)).toMatchObject({ init: { status: 404 } })
   })
 
   test('is the same on the home and in the line about a tool', () => {

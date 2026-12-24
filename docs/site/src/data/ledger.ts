@@ -57,8 +57,10 @@ export type LedgerSide = {
   label: Record<LanguageId, string>
   role: Role
   lines: Line[]
-  runs?: number
+  /** How often each job ran on this side: the fewest and the most. */
+  runs?: [from: number, to: number]
   toolRuns?: ToolRuns
+  pasted?: boolean
   model?: string
   source: Source
   measuredBy?: string

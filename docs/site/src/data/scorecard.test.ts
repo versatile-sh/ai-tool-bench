@@ -12,6 +12,7 @@ import {
   type Compared,
   type Measured,
 } from './scorecard.ts'
+import { toneOf } from './tone.ts'
 
 type Means = Partial<Record<string, [number, number]>>
 
@@ -184,20 +185,20 @@ describe('answer', () => {
     expect(answerOf(esbuild())?.change).toBeCloseTo(-29.68, 2)
   })
 
-  test('has a catch when a text got shorter and lost something', () => {
-    expect(answerOf(esbuild())).toMatchObject({ pays: 'catch', proven: true, failed: false, lost: true })
+  test('says when a text got shorter and lost something', () => {
+    expect(answerOf(esbuild())).toMatchObject({ proven: true, failed: false, lost: true, doubt: true })
   })
 
   test('is not proven when the verdict does not say that it saves', () => {
     expect(answerOf(esbuild({ verdict: 'not proven', typical: -5 }))).toMatchObject({
-      pays: 'unproven',
+      proven: false,
       conflict: 'verdict',
     })
   })
 
   test('is not proven when the typical change goes the other way', () => {
     expect(answerOf(esbuild({ verdict: 'improves', typical: 3 }))).toMatchObject({
-      pays: 'unproven',
+      proven: false,
       conflict: 'direction',
     })
   })
@@ -264,8 +265,9 @@ describe('a simpler way', () => {
         { compared: { [METRICS.text]: { verdict: 'improves' } }, checks: { factsRead: kept(2333) } },
       ),
     )
-    expect(answerOf(card)?.pays).toBe('yes')
-    expect(answerOf(card, simpler)).toMatchObject({ pays: 'catch', simpler })
+    expect(toneOf(answerOf(card))).toEqual({ tone: 'good', catch: false })
+    expect(toneOf(answerOf(card, simpler))).toEqual({ tone: 'good', catch: true })
+    expect(answerOf(card, simpler)).toMatchObject({ simpler })
   })
 })
 
@@ -298,24 +300,23 @@ const priced = (verdict: Compared['verdict']) =>
 describe('the answer of a first part', () => {
   describe('when the saving is proven', () => {
     test('has a catch, because the quality is not proven yet', () => {
-      expect(answerOf(priced('improves'), undefined, { pairs: 41, of: 144 })).toMatchObject({
-        pays: 'catch',
-        waiting: true,
-      })
+      const answer = answerOf(priced('improves'), undefined, { pairs: 41, of: 144 })
+      expect(toneOf(answer)).toEqual({ tone: 'good', catch: true })
+      expect(answer?.waiting).toBe(true)
     })
   })
 
   describe('when the saving is not proven', () => {
     test('is not proven', () => {
       const answer = answerOf(priced('not proven'), undefined, { pairs: 41, of: 144 })
-      expect(answer?.pays).toBe('unproven')
+      expect(toneOf(answer).tone).toBe('even')
       expect(answer?.waiting).toBeUndefined()
     })
   })
 
   describe('when the recording is whole', () => {
-    test('is not proven while the quality is not', () => {
-      expect(answerOf(priced('improves'))?.pays).toBe('unproven')
+    test('has a catch while the quality is not proven', () => {
+      expect(toneOf(answerOf(priced('improves')))).toEqual({ tone: 'good', catch: true })
     })
   })
 })

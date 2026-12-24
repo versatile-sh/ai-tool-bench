@@ -1,5 +1,6 @@
 import { best, type JobRow, type Limit, type Row } from '../../app/components/best/data.server.ts'
 import { atMost, JOB_KINDS, KNOWN, knownWords, ofPrice, small } from '../../app/components/best/words.ts'
+import { inTest } from '../../app/components/next/data.server.ts'
 import { people } from '../../app/components/people/data.server.ts'
 import { NO_FAIR_TEST } from '../../app/components/people/untested.ts'
 import { told as toldOf } from '../../app/components/people/words.ts'
@@ -19,6 +20,7 @@ import {
   whereSaid,
   type Said,
 } from '../../app/components/select/words.ts'
+import { capital } from '../../app/components/score/words.ts'
 import { races } from '../../app/components/vxc/data.server.ts'
 import { TYPICAL_REPOSITORY } from '../../app/components/vxc/words.ts'
 import { evalList, evalOf } from '../data/evals.server.ts'
@@ -27,12 +29,14 @@ import { BECAUSE, STEPS, WHY } from '../../app/components/landing/program-words.
 import { REPOSITORY } from '../data/select.ts'
 import { MEASURES } from '../data/measures.ts'
 import type { Words } from '../data/status.ts'
+import { hardlyUsed } from '../data/tool-use.ts'
 import { typicalShort } from '../data/typical.ts'
 import { int, percent } from '../format.ts'
 import { TYPICAL } from '../i18n/asked.ts'
 import { localize, type LanguageId } from '../languages.ts'
+import { IN_TEST, NO_RESULT, NOW } from '../next.ts'
 import { suites } from '../suites.ts'
-import { DATA, testData, toolData } from './address.ts'
+import { DATA, skillData, testData, toolData } from './address.ts'
 import { documentPath, documents } from './docs.server.ts'
 import { examplesTable } from './examples.server.ts'
 import { heldLine, promisesOf, worstJob } from './failures.server.ts'
@@ -45,9 +49,9 @@ import { both, isAbsent, type Absent } from './say.ts'
 import type { Simpler } from './simpler.server.ts'
 import { skillFacts, skillTest } from './skill.server.ts'
 import { jobLines, modelOf } from './summary.server.ts'
-import { knownTest, testFile, type TestFile } from './test.server.ts'
+import { knownTest, testFile, type TestFile, type Usage } from './test.server.ts'
 import { toolFile, toolLine } from './tool.server.ts'
-import { verdictOf } from './verdict.server.ts'
+import { verdictOf, type Verdict } from './verdict.server.ts'
 
 const link = (name: string, address: string): string => `[${name}](${address})`
 
@@ -73,6 +77,16 @@ const answered = (language: LanguageId, { word, sentence }: { word: Words; sente
   sentence[language].startsWith(word[language])
     ? sentence[language]
     : `${word[language]}. ${sentence[language]}`
+
+/** What the page says beside the number of an answer. */
+const beside = (language: LanguageId, { because }: Verdict): string =>
+  because ? ` ${because[language]}` : ''
+
+/** How often the AI used the tool, unless the answer has said already that it hardly did. */
+const usedLines = ({ language, say }: Reader, use: Usage): string[] =>
+  isAbsent(use) || ('used' in use && hardlyUsed(use))
+    ? []
+    : [`${say('Use of the tool', 'Uso da ferramenta')}: ${use.sentence[language]}`]
 
 /** The answer of a test with the typical example said after it, where the test has one. */
 function withTypical(language: LanguageId, tool: string, test: string, said: string): string {
@@ -130,9 +144,10 @@ function toolLines(reader: Reader, { id, suite }: { id: string; suite: string })
     `${head} (${numbers})`,
     ...tests.flatMap((test) =>
       [
-        `  - ${link(test.name[language], page(pageOfTest(id, test.id)))}: ${withTypical(language, id, test.id, answered(language, test.answer))}`,
+        `  - ${link(test.name[language], page(pageOfTest(id, test.id)))}: ${withTypical(language, id, test.id, answered(language, test.answer))}${beside(language, test.answer)}`,
       ].concat(
         jobsLine(reader, id, test.id)
+          .concat(usedLines(reader, test.use_of_the_tool))
           .concat(failureLines(reader, id, test.id))
           .concat(simplerLines(reader, test.simpler_ways))
           .map((line) => `    - ${line}`),
@@ -233,12 +248,12 @@ function plainLine({ language, say }: Reader, { name, typed, kind, known, rows, 
 
 /** How much a whole job can save at most, in the words of the page and with every recording. */
 function limitLine({ language, say }: Reader, { usual, rows }: Limit): string {
-  const { figure, says, because, follows } = atMost(language, usual)
+  const { figure, says, because, soon, follows } = atMost(language, usual)
   const others = rows
     .filter((row) => !row.usual)
     .map(({ name, most }) => `${small(name[language])} ${ofPrice(language, most)}`)
   const each = others.length > 0 && `${say('In other jobs', 'Em outras tarefas')}: ${others.join(', ')}.`
-  return [figure, says, because, each, follows].filter(Boolean).join(' ')
+  return [figure, says, because, each, follows, soon].filter(Boolean).join(' ')
 }
 
 /** Which tool to use for which job today, the same rows as on its page; nothing before the benchmark has decided. */
@@ -420,6 +435,7 @@ const files = ({ language, say }: Reader): string[] => [
       : []),
     `- ${link('schema.json', full(`${DATA}/schema.json`))}: ${say('the form of every file, field by field', 'a forma de cada arquivo, campo por campo')}`,
     `- ${say('A test with every example', 'Um teste com cada exemplo')}: \`${full(testData('{tool}', '{test}'))}\`. ${say('Where we publish the record of its sessions, `files.record` leads to it.', 'Onde publicamos o registro das sessões, `files.record` leva a ele.')}`,
+    `- ${say('A skill with every job of its test', 'Uma skill com cada tarefa do seu teste')}: \`${full(skillData('{skill}'))}\`.`,
     `- ${link('llms-full.txt', full(localize(language, '/llms-full.txt')))}: ${say('every test with every example in one text', 'cada teste com cada exemplo num texto só')}`,
     `- ${say('Every page as Markdown: its address with .md at the end, or ask for `text/markdown`', 'Cada página em Markdown: o endereço dela com .md no fim, ou peça `text/markdown`')}`,
   ].join('\n'),
@@ -461,6 +477,20 @@ function skills(reader: Reader): string[] {
   ]
 }
 
+/** What is being tested now, as the pages say it. Nothing is known about it, and it is in no count. */
+function testedNow({ language, say, page }: Reader): string[] {
+  const { tools, skills: own } = inTest()
+  const state = `${capital(IN_TEST[language])}, ${NO_RESULT[language]}`
+  const lines = tools.map(({ name, version, licence, url, does, asks, due }) => {
+    const known = `- ${link(`${name} ${version}`, url)} (${licence}): ${does[language]} ${state}.`
+    const ask = `${say('We ask', 'Perguntamos')}: ${asks[language]}`
+    return [known, ask, ...(due === NO_RESULT ? [] : [`${capital(due[language])}.`])].join(' ')
+  })
+  const names = own.map(({ name, href }) => link(name, page(href))).join(', ')
+  const rest = names ? [`- ${link('Skills', page('/skills'))}: ${names}. ${state}.`] : []
+  return lines.length + rest.length > 0 ? [`## ${NOW[language]}`, lines.concat(rest).join('\n')] : []
+}
+
 const byKind = (reader: Reader): string[] =>
   kinds().flatMap(({ name, tools }) => {
     const lines = tools.flatMap((tool) => toolLines(reader, tool))
@@ -477,6 +507,7 @@ export function llms(language: LanguageId): string {
     ...choices(reader),
     ...ours(reader),
     ...byKind(reader),
+    ...testedNow(reader),
     ...skills(reader),
     ...meanings(reader),
     ...ways(reader),
@@ -532,7 +563,7 @@ function testText(reader: Reader, tool: string, test: string): string[] {
   const lines: [string, string | undefined][] = [
     [say('Question', 'Pergunta'), file.question[language]],
     [say('How', 'Como'), file.how[language]],
-    [say('Answer', 'Resposta'), answered(language, answer)],
+    [say('Answer', 'Resposta'), answered(language, answer) + beside(language, answer)],
     [say('What went wrong', 'O que deu errado'), file.went_wrong?.sentence[language]],
     [
       `${say('All examples added up', 'Todos os exemplos somados')}, ${MEASURES[measure?.measure ?? '']?.name[language].toLowerCase() ?? measure?.measure}${against}`,
@@ -568,7 +599,11 @@ function testText(reader: Reader, tool: string, test: string): string[] {
     `#### ${file.name[language]}`,
     lines
       .flatMap(([name, text]) => (text ? [`- ${name}: ${text}`] : []))
-      .concat(simplerLines(reader, file.simpler_ways).map((line) => `- ${line}`))
+      .concat(
+        usedLines(reader, file.use_of_the_tool)
+          .concat(simplerLines(reader, file.simpler_ways))
+          .map((line) => `- ${line}`),
+      )
       .concat((score ? jobLines(reader, score, true) : []).map((line) => `- ${line}`))
       .concat(
         file.promises
@@ -617,6 +652,7 @@ export function llmsFull(language: LanguageId): string {
     ...kinds().flatMap(({ name, tools }) =>
       [`## ${name[language]}`].concat(tools.flatMap((tool) => toolText(reader, tool))),
     ),
+    ...testedNow(reader),
     ...skills(reader),
     ...meanings(reader),
     ...ways(reader),
