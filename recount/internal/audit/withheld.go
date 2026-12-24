@@ -21,13 +21,17 @@ var (
 
 func namesAPerson(text string) bool {
 	for _, found := range address.FindAllStringSubmatch(text, -1) {
-		name, domain := strings.ToLower(found[1]), strings.ToLower(found[2])
-		invented := slices.ContainsFunc(exampleHosts, func(host string) bool { return domain == host || strings.HasSuffix(domain, "."+host) })
-		if !invented && domain != "users.noreply.github.com" && !slices.Contains(nobodysNames, name) {
+		if somebody(found[1], found[2]) {
 			return true
 		}
 	}
-	return false
+	return namesAPersonInPieces(text)
+}
+
+func somebody(name, domain string) bool {
+	name, domain = strings.ToLower(name), strings.ToLower(domain)
+	invented := slices.ContainsFunc(exampleHosts, func(host string) bool { return domain == host || strings.HasSuffix(domain, "."+host) })
+	return !invented && domain != "users.noreply.github.com" && !slices.Contains(nobodysNames, name)
 }
 
 func (a *auditor) withheldText(shown node) *published {
