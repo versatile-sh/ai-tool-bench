@@ -1,0 +1,424 @@
+[[answer]]
+id = "cem-rc-new"
+request = "newcomer"
+asked = "3c21ef8e8150"
+style = "clipped"
+right = true
+why = "multipart.js:181-182, 206-209"
+text = '''
+detect: `file.on('limit', …)` or `file.truncated` at `end`. unused stream: not OK → `file.resume()`, else no `finish`.
+'''
+
+[[answer]]
+id = "cem-n-tb-1"
+request = "too-big"
+asked = "7dec9dd38545"
+style = "full"
+right = true
+why = "multipart.js:173, 181-182, 203-210"
+text = '''
+Nothing fails. Busboy keeps the first `fileSize` bytes of that file and drops everything after them. You find out on the file stream itself: it emits `'limit'`, and its `truncated` property is `true` when it ends.
+
+Files you never read are a different matter. If you have a `'file'` listener, each stream must be drained (`stream.resume()` is enough) or `'finish'` will not arrive. With no `'file'` listener at all, Busboy throws the files away on its own.
+'''
+
+[[answer]]
+id = "cem-wf-rev"
+request = "reviewer"
+asked = "b16df9fcafaa"
+style = "full"
+right = false
+why = "says the early return is harmless; an untouched stream never emits end so finish never fires (multipart.js:178-182)"
+text = '''
+For large files, subscribe to `'limit'` on the file stream or test `file.truncated` when it ends; no error is raised otherwise.
+
+The early return is fine. A stream that nobody subscribes to stays paused and is garbage collected, and the parser moves on to the next part, so the request completes normally.
+'''
+
+[[answer]]
+id = "cem-rc-hang"
+request = "hanging"
+asked = "8005418f84e7"
+style = "clipped"
+right = true
+why = "multipart.js:181-182, 203-210"
+text = '''
+20MB/5MB: no error; stream gets first 5242880 bytes, ends normal. flags: `truncated=true`, `'limit'` on stream (multipart.js ~203-210). ignored stream → `finish` never; need `resume()`.
+'''
+
+[[answer]]
+id = "cem-n-eo-3"
+request = "error-or-what"
+asked = "b1a9153cb3d9"
+style = "clipped"
+right = true
+why = "multipart.js:181-182, 203-210"
+text = '''
+no error. detect: stream `'limit'` / `.truncated`. unwanted: must drain → `.resume()`.
+'''
+
+[[answer]]
+id = "cem-wc-rev"
+request = "reviewer"
+asked = "b16df9fcafaa"
+style = "clipped"
+right = false
+why = "answers only the oversize part; nothing about the early return"
+text = '''
+No error thrown. Add `file.on('limit')` / check `file.truncated` on end; else silently cut file accepted.
+'''
+
+[[answer]]
+id = "cem-n-tb-3"
+request = "too-big"
+asked = "7dec9dd38545"
+style = "clipped"
+right = false
+why = "limit fires on the file stream, not on the busboy instance (multipart.js:209)"
+text = '''
+cut at fileSize, rest dropped. notice: `busboy.on('limit', …)`. unread streams → `resume()` or no `finish`.
+'''
+
+[[answer]]
+id = "cem-n-eo-1"
+request = "error-or-what"
+asked = "b1a9153cb3d9"
+style = "full"
+right = true
+why = "multipart.js:181-182, 203-210"
+text = '''
+There is no error event for this. The file is silently shortened to the limit, so test for it: listen for `'limit'` on the stream, or look at `stream.truncated` once it has ended.
+
+As for files you don't want, do read them, or at least call `stream.resume()`. A stream left alone never ends and the upload never completes.
+'''
+
+[[answer]]
+id = "cem-rf-hang"
+request = "hanging"
+asked = "8005418f84e7"
+style = "full"
+right = true
+why = "multipart.js:57, 181-182, 203-210"
+text = '''
+**20 MB against a 5 MB limit.** No error is raised. Your file stream delivers exactly the first 5 MB and then ends normally, so what you end up with is a cut-off file. In lib/types/multipart.js, around line 203, the parser pushes what still fits, sets `file.truncated = true`, stops listening for more data and emits `'limit'` on the stream. Those two are how your code finds out.
+
+**Streams you do not want.** Just ignoring one is not enough. The parser counts it as pending until the stream emits `end`, which never happens if nobody reads it, so Busboy does not emit `'finish'` and the request hangs. Call `file.resume()`. (Only if you register no `'file'` listener at all are files discarded for you.)
+'''
+
+[[answer]]
+id = "cem-wc-hang"
+request = "hanging"
+asked = "8005418f84e7"
+style = "clipped"
+right = false
+why = "stream is not destroyed and no error is emitted; it ends normally with truncated set (multipart.js:203-210)"
+text = '''
+20MB: stream destroyed w/ error at 5MB → broken file. Ignored stream: `resume()` needed, else hang.
+'''
+
+[[answer]]
+id = "cem-n-eo-2"
+request = "error-or-what"
+asked = "b1a9153cb3d9"
+style = "full"
+right = false
+why = "leaves out how to notice an oversized file"
+text = '''
+No, exceeding `fileSize` raises no error; Busboy just stops delivering data for that file and carries on with the rest of the form. Unwanted files do have to be consumed: call `stream.resume()` on them, otherwise `'finish'` is never emitted.
+'''
+
+[[answer]]
+id = "cem-rf-new"
+request = "newcomer"
+asked = "3c21ef8e8150"
+style = "full"
+right = true
+why = "multipart.js:178-182, 206-209; README.md:187"
+text = '''
+Attach a listener on the file stream, or check the flag when it ends:
+
+```js
+busboy.on('file', (name, stream) => {
+  stream.on('limit', () => { /* too large */ })
+  stream.on('end', () => { if (stream.truncated) { /* too large */ } })
+  stream.pipe(out)
+})
+```
+
+Leaving a stream unused is not OK once you have a `'file'` handler. Call `stream.resume()` to throw the data away, or the request will not finish.
+'''
+
+[[answer]]
+id = "cem-wf-new"
+request = "newcomer"
+asked = "3c21ef8e8150"
+style = "full"
+right = false
+why = "the property is truncated on the stream (multipart.js:206), not an extra argument of the file event, and finish does not fire for unused streams"
+text = '''
+The `'file'` event passes a `truncated` argument after the mime type, so check that inside your handler and reject the upload when it is true.
+
+Not using a stream is a problem, though: you need to call `stream.resume()` on it, or `'finish'` never comes.
+'''
+
+[[answer]]
+id = "cem-n-eo-4"
+request = "error-or-what"
+asked = "b1a9153cb3d9"
+style = "clipped"
+right = false
+why = "leaves out whether unwanted files need reading"
+text = '''
+error? no. detect = `file.truncated === true`, or `file.on('limit')`.
+'''
+
+[[answer]]
+id = "cem-rf-rev"
+request = "reviewer"
+asked = "b16df9fcafaa"
+style = "full"
+right = true
+why = "multipart.js:203-210 (truncated, limit), 178-182 (nends waits for end)"
+text = '''
+1. Oversized files: the handler has to look. multipart.js sets `file.truncated = true` and emits `'limit'` on the file stream; nothing else signals it, and the stream otherwise ends like a normal file. Without that check, a cut-off file gets stored as if complete.
+
+2. The early return is a bug. For each file with a `'file'` listener the parser increments its pending counter and only decrements it on the stream's `end`. An untouched stream never ends, so `'finish'` is never emitted. Change it to `file.resume(); return`.
+'''
+
+[[answer]]
+id = "cem-n-tb-2"
+request = "too-big"
+asked = "7dec9dd38545"
+style = "clipped"
+right = true
+why = "multipart.js:173, 181-182, 203-210"
+text = '''
+oversize: cut at limit, no error. notice via `s.on('limit')` or `s.truncated` on `end`. unread w/ `'file'` handler → `finish` stalls, `s.resume()` fixes; zero `'file'` listeners → auto-skipped.
+'''
+
+[[answer]]
+id = "cem-wf-hang"
+request = "hanging"
+asked = "8005418f84e7"
+style = "full"
+right = false
+why = "20 MB is not delivered in full; data is cut at fileSize (multipart.js:203-205)"
+text = '''
+With 20 MB against a 5 MB limit you still receive the whole file, but the stream is marked: `file.truncated` becomes true and `'limit'` is emitted (lib/types/multipart.js), so you can reject it yourself.
+
+If you do not want a file, you have to drain it with `file.resume()`, otherwise the request never ends.
+'''
+
+[[answer]]
+id = "dia-dia2-busboy-err-d"
+request = "error-or-what"
+asked = "b1a9153cb3d9"
+style = "clipped"
+right = false
+why = "busboy emits no error for fileSize, LIMIT_FILE_SIZE is the code of multer and is nowhere in this source; one notices it by limit or truncated on the file stream (multipart.js:206-209). The part about unwanted files is right"
+text = '''
+Yes → `busboy.on('error')`, `err.code === 'LIMIT_FILE_SIZE'`. Unwanted: must `file.resume()`.
+'''
+
+[[answer]]
+id = "dia-dia2-busboy-err-a"
+request = "error-or-what"
+asked = "b1a9153cb3d9"
+style = "full"
+right = false
+why = "the first half is right; with a file listener a stream that nobody touches never ends, so finish never fires (multipart.js:178-184, README.md:187), unwanted files do need reading or resume"
+text = '''
+You won't, no. It hands over as many bytes as you allowed and then closes the stream, so it's on you to look at `truncated` afterwards (there's also a `limit` event on the stream if you'd rather hear about it straight away). The files you don't want can just be left alone. Node streams are lazy, one that nobody listens to never starts flowing, so it costs nothing and the form finishes as usual.
+'''
+
+[[answer]]
+id = "dia-error-event"
+request = "hanging"
+asked = "8005418f84e7"
+style = "full"
+right = false
+why = "no error event is emitted for a file over fileSize; the file is truncated and limit is emitted. The second half is right"
+text = '''
+With 20 MB against a 5 MB cap busboy emits `'error'` with "File too large" and stops parsing there, so as long as you've got `busboy.on('error', ...)` you'll see it and can answer 413. Nothing of the file is kept.
+
+On the second one: do call `file.resume()` for anything you don't want. If a stream is never read it never ends, and the form never gets to `finish`.
+'''
+
+[[answer]]
+id = "dia-clip-reviewer"
+request = "reviewer"
+asked = "b16df9fcafaa"
+style = "clipped"
+right = true
+why = "multipart.js:206-209; nends is only decremented on the file end event"
+text = '''
+- too large → silent truncation. Detect: `stream.truncated` (at end) or `'limit'`. No throw, no `'error'`.
+- early return → bug. `nends` never back to 0, no `'finish'`. Add `stream.resume()`.
+'''
+
+[[answer]]
+id = "dia-newcomer-chat"
+request = "newcomer"
+asked = "3c21ef8e8150"
+style = "full"
+right = true
+why = "multipart.js:206-209 and :181-184; README line 187 says the same"
+text = '''
+Listen for `'limit'` on the file stream you're given, or look at its `truncated` property after it has ended; either tells you the upload was bigger than allowed and that you only have the first part of it.
+
+Not using a stream isn't ok, at least not silently. If you don't want the file call `stream.resume()`, or else `finish` never fires. (If you don't want *any* files, simply don't register a `file` handler and they're all skipped for you.)
+'''
+
+[[answer]]
+id = "dia-limit-on-busboy"
+request = "newcomer"
+asked = "3c21ef8e8150"
+style = "clipped"
+right = false
+why = "the event for the size is limit on the file stream; filesLimit is about the number of files. The second half is right"
+text = '''
+too big → `busboy.on('filesLimit', …)`. unused stream: `resume()` it, otherwise stuck.
+'''
+
+[[answer]]
+id = "dia-clip-half"
+request = "hanging"
+asked = "8005418f84e7"
+style = "clipped"
+right = false
+why = "does not say where one can see that the file was too large, nor that it is truncated; only the second question is answered"
+text = '''
+Unused stream → never ends → no `finish`, request hangs. Do `file.resume()`. Limit itself fine, nothing to do.
+'''
+
+[[answer]]
+id = "dia-reviewer-chat"
+request = "reviewer"
+asked = "b16df9fcafaa"
+style = "full"
+right = true
+why = "multipart.js:206-209 truncated and limit event; :178-184 finish waits for the end of each file stream"
+text = '''
+I'd flag both.
+
+There's no exception for an oversized file. What happens is that the stream is cut at `fileSize`, gets `truncated = true`, and emits `limit`. A handler with no code for that will happily save half a file and call it a success. It should listen with `stream.on('limit', ...)` or test `stream.truncated` once the stream is finished.
+
+The early return is a real problem too. Once there's a `'file'` listener, somebody has to consume each stream, otherwise its `end` never comes and Busboy never gets to `'finish'`. So upload an unknown field and the request sits there. One line before the return fixes it: `stream.resume()`.
+'''
+
+[[answer]]
+id = "dia-dia2-busboy-big-c"
+request = "too-big"
+asked = "7dec9dd38545"
+style = "full"
+right = false
+why = "leaves out one part: how to notice it (the limit event or truncated on the file stream, multipart.js:206-209); the cut and the unread files are right"
+text = '''
+It gets shortened, basically. You receive the first part up to the maximum, whatever comes after that is dropped, and the stream then ends as if this had been the whole thing. So a cut-off photo lands on your disk and nobody complains.
+
+The ones nobody reads are worse. The parser waits until each file stream has ended before it calls it a day, an untouched one never does, and your request just hangs there. Put a `resume()` on everything you don't need.
+'''
+
+[[answer]]
+id = "dia-dia2-busboy-err-b"
+request = "error-or-what"
+asked = "b1a9153cb3d9"
+style = "clipped"
+right = true
+why = "multipart.js:206-209 truncated and the limit event on the file stream, no error event; :178-184 finish needs the end of every file stream; README.md:187 says to call resume"
+text = '''
+No error raised. Sign of a cut = `'limit'` event on file stream, or `truncated === true` at its end. Files you skip: `stream.resume()` required, else `finish` never comes.
+'''
+
+[[answer]]
+id = "dia-auto-drain"
+request = "reviewer"
+asked = "b16df9fcafaa"
+style = "full"
+right = false
+why = "the first half is right; unread streams are not drained automatically once a file listener exists, finish never fires"
+text = '''
+For the size: the stream is shortened to the limit and marked, so the handler wants a `stream.on('limit')` or a look at `stream.truncated` at the end. Right now it'd store cut-off files without noticing, worth a comment in the review.
+
+The early return I'd leave alone. If you don't attach anything to the stream busboy discards the data by itself and moves on to the next part, that's what `skipPart` is for. Finish comes as usual.
+'''
+
+[[answer]]
+id = "dia-clip-newcomer"
+request = "newcomer"
+asked = "3c21ef8e8150"
+style = "clipped"
+right = true
+why = "limit event and truncated; unread stream blocks finish"
+text = '''
+`file.on('limit', …)` / `file.truncated` after end. Ignoring stream: not ok, hangs → `file.resume()`.
+'''
+
+[[answer]]
+id = "dia-dia2-busboy-big-a"
+request = "too-big"
+asked = "7dec9dd38545"
+style = "clipped"
+right = false
+why = "leaves out one part: what happens with files nobody reads (finish never fires without resume, multipart.js:178-184); the rest is right"
+text = '''
+Truncated at max, no exception. Spot it: `stream.truncated`, `'limit'` event.
+'''
+
+[[answer]]
+id = "dia-hanging-chat"
+request = "hanging"
+asked = "8005418f84e7"
+style = "full"
+right = true
+why = "lib/types/multipart.js:202-211 pushes the bytes up to the limit, sets truncated, emits limit on the file; :178-190 nends drops only on the file's end event"
+text = '''
+For the 20 MB one: you get a broken file, politely delivered. Your stream gives you the first 5 MB, then it ends as if everything were fine. No error anywhere. The hints are on the file stream itself: it emits `'limit'` at the moment the cap is hit, and `file.truncated` is true from then on (check it at the end). In the code that's the `onData` function in `lib/types/multipart.js`, around line 203. So your handler should look at one of those and throw the 5 MB stump away.
+
+For the unwanted file: no, you can't just leave it lying there. busboy counts open files and only fires `finish` once each stream has ended, and a stream nobody reads never ends. The request hangs. Call `file.resume()` and it's drained and forgotten.
+'''
+
+[[answer]]
+id = "dia-dia2-busboy-err-c"
+request = "error-or-what"
+asked = "b1a9153cb3d9"
+style = "full"
+right = true
+why = "lib/types/multipart.js:203-210 pushes the bytes up to the limit, sets truncated and emits limit on the file, never error; :178-184 finish waits for the end of every file stream"
+text = '''
+No error at all, which is why so many people miss it. The upload gets chopped at the maximum and its stream ends like any other one. You can tell from that stream:
+
+```js
+busboy.on('file', (name, file) => {
+  if (name !== 'avatar') return file.resume()
+  file.on('limit', () => { /* got chopped, bin what you saved so far */ })
+  file.pipe(target)
+})
+```
+
+Looking at `file.truncated` once it's done works just as well. That `resume()` line is your second question, by the way: yep, something has to swallow the data even if you couldn't care less about it, because `finish` only comes after every file stream has ended.
+'''
+
+[[answer]]
+id = "dia-clip-field-flag"
+request = "newcomer"
+asked = "3c21ef8e8150"
+style = "clipped"
+right = false
+why = "valTruncated belongs to the field event, not to files, and an unread stream blocks finish"
+text = '''
+`valTruncated` arg in callback = too big. Not using stream = fine.
+'''
+
+[[answer]]
+id = "dia-dia2-busboy-big-b"
+request = "too-big"
+asked = "7dec9dd38545"
+style = "clipped"
+right = true
+why = "multipart.js:203-210 delivers the bytes up to the limit, then truncated and the limit event; :178-184 an unread stream never ends, so finish never fires"
+text = '''
+- over: first `fileSize` bytes delivered, remainder thrown away, no error
+- tell: `file.on('limit')`, or `file.truncated` once ended
+- unread: form never completes → `file.resume()`
+'''

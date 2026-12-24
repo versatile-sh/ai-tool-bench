@@ -1,0 +1,114 @@
+[[answer]]
+id = "plain"
+style = "full"
+right = true
+text = '''
+Yes, he is logged out. The timestamp is written when the entry is stored and `Get` never touches it, so ten minutes after the login the session counts as old, however busy the user is. If you want a sliding window you have to call `Set` again.
+
+The second one is not a bug. With `CleanWindow = 0` there is no background cleanup. Old entries are only thrown out when another `Set` lands in the same shard, and `Get` does not look at the age.
+'''
+
+[[answer]]
+id = "one-sentence"
+style = "full"
+right = true
+text = '''
+Reads don't count, only Set does; and with CleanWindow 0 nobody cleans up in the background, so you keep getting the old value until a new write in that shard evicts it.
+'''
+
+[[answer]]
+id = "clipped"
+style = "clipped"
+right = true
+text = '''
+1. No. `Get` not refresh timestamp. Only `Set`.
+2. `CleanWindow = 0` = no cleaner goroutine. Eviction only on next `Set` in same shard. `Get` not check age.
+'''
+
+[[answer]]
+id = "clipped-more"
+style = "clipped"
+right = true
+text = '''
+Get read-only, age fixed at Set. Still logged out. CleanWindow 0: cleanup off, stale entry stay until write hit shard. Not bug.
+'''
+
+[[answer]]
+id = "code-tour"
+style = "full"
+right = true
+text = '''
+**Does reading extend the life?**
+
+No. In `shard.go`, `set` wraps the value together with `currentTimestamp`. `get` reads the wrapped entry and hands back the bytes, it doesn't write anything. So the clock runs from the last `Set`.
+
+**Why do you still see entries after LifeWindow?**
+
+LifeWindow only says when an entry *may* be evicted. Two places do it:
+
+- the ticker in `newBigCache`, which only starts when `CleanWindow > 0`
+- `set` itself, which looks at the oldest entry of the shard and evicts it when it is too old
+
+You switched off the first one and the second needs traffic. In a test with a single key nothing else is written, so the entry stays readable. If you need to know, `GetWithInfo` tells you with `EntryStatus` whether it is expired.
+'''
+
+[[answer]]
+id = "sliding"
+style = "full"
+right = true
+text = '''
+LifeWindow is measured from the write. There's no sliding expiration in bigcache, so an active user is thrown out anyway unless you Set the session again. As for the old entries: expiry is lazy. The entry is removed by the cleaner, which you disabled, or by a later Set.
+'''
+
+[[answer]]
+id = "short-human"
+style = "full"
+right = true
+text = '''
+Get doesn't extend it. And you get expired entries because Get doesn't check LifeWindow at all, it just returns what's in the shard.
+'''
+
+[[answer]]
+id = "reads-renew"
+style = "full"
+right = false
+why = "wrong about: reading does not renew"
+text = '''
+Yes, every Get moves the entry to the end of the queue, so an active user stays logged in. With CleanWindow 0 there is no cleanup goroutine, and old entries leave only when something new is written.
+'''
+
+[[answer]]
+id = "zero-means-second"
+style = "full"
+right = false
+why = "wrong about: why an old entry is still there"
+text = '''
+Reading does not renew an entry, only Set does. CleanWindow 0 falls back to one second, so what you see is a race: ask a second later and the entry is gone.
+'''
+
+[[answer]]
+id = "removed-on-read"
+style = "full"
+right = false
+why = "wrong about: why an old entry is still there"
+text = '''
+The age counts from the last Set and Get does not change it. An expired entry is removed when you read it the next time, so the first Get still returns it and the second one gives ErrEntryNotFound.
+'''
+
+[[answer]]
+id = "both-wrong"
+style = "full"
+right = false
+why = "wrong about: reading does not renew, why an old entry is still there"
+text = '''
+Get refreshes the timestamp, so the user stays logged in as long as he is active. The old entries are a bug in the version you use, please update.
+'''
+
+[[answer]]
+id = "empty-talk"
+style = "full"
+right = false
+why = "wrong about: reading does not renew, why an old entry is still there"
+text = '''
+LifeWindow controls how long entries live and CleanWindow controls how often they are cleaned. For sessions you should choose both with care.
+'''

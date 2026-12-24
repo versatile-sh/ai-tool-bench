@@ -1,0 +1,109 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index cab3345..0859a6d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -10,2 +10,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
+ 
++## [Unreleased]
++
++### Changed
++
++- command names and aliases typed on the command line are matched ignoring case (options are still case sensitive)
++
+ ## [15.0.0] (2026-05-29)
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..a1c2e24 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -557,2 +557,4 @@ You can add alternative names for a command with `.alias()`. (Example file: [ali
+ 
++When the command line is parsed, command names and aliases are matched ignoring upper and lower case, so `Build` runs `build`. Options remain case sensitive.
++
+ `.command()` automatically copies the inherited settings from the parent command to the newly created subcommand. This is only done during creation; any later setting changes to the parent are not inherited.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..54c44fa 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -13,2 +13,9 @@ import { suggestSimilar } from './suggestSimilar.js';
+ 
++/**
++ * Compare command words ignoring case.
++ */
++function sameWord(a, b) {
++  return a.toLowerCase() === b?.toLowerCase();
++}
++
+ export class Command extends EventEmitter {
+@@ -468,3 +475,3 @@ export class Command extends EventEmitter {
+         !this._actionHandler &&
+-        !this._findCommand('help'));
++        !this._findRegisteredCommand('help'));
+ 
+@@ -650,6 +657,8 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     const alreadyUsed = knownBy(command).find((name) =>
+-      this._findCommand(name),
++      this._findRegisteredCommand(name),
+     );
+     if (alreadyUsed) {
+-      const existingCmd = knownBy(this._findCommand(alreadyUsed)).join('|');
++      const existingCmd = knownBy(
++        this._findRegisteredCommand(alreadyUsed),
++      ).join('|');
+       const newCmd = knownBy(command).join('|');
+@@ -1574,3 +1583,3 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
++      sameWord(this._getHelpCommand().name(), operands[0])
+     ) {
+@@ -1662,2 +1671,17 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (!name) return undefined;
++    return (
++      this._findRegisteredCommand(name) ??
++      this.commands.find((cmd) =>
++        [cmd._name, ...cmd._aliases].some((known) => sameWord(known, name)),
++      )
++    );
++  }
++
++  /**
++   * Find command registered with exactly this name or alias.
++   *
++   * @private
++   * @return {Command | undefined}
++   */
++  _findRegisteredCommand(name) {
+     return this.commands.find(
+@@ -1885,3 +1909,3 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          sameWord(this._getHelpCommand().name(), arg)
+         ) {
+@@ -2278,3 +2302,3 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       throw new Error("Command alias can't be the same as its name");
+-    const matchingCommand = this.parent?._findCommand(alias);
++    const matchingCommand = this.parent?._findRegisteredCommand(alias);
+     if (matchingCommand) {
+diff --git b/tests/command.commandCase.test.js b/tests/command.commandCase.test.js
+new file mode 100644
+index 0000000..baca1db
+--- /dev/null
++++ b/tests/command.commandCase.test.js
+@@ -0,0 +1,18 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Command } from '../index.js';
++
++for (const word of ['build', 'Build', 'BUILD', 'bd', 'BD']) {
++  test(`when typed '${word}' then build runs`, () => {
++    let called = false;
++    const program = new Command();
++    program
++      .command('build')
++      .alias('bd')
++      .action(() => {
++        called = true;
++      });
++    program.parse([word], { from: 'user' });
++    assert.ok(called);
++  });
++}

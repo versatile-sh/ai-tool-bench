@@ -1,0 +1,409 @@
+[[answer]]
+id = "cem-wf-two"
+request = "two-questions"
+asked = "686a46ff485c"
+style = "full"
+right = false
+why = "first part reversed: get (shard.go:61-78) does not refresh the timestamp"
+text = '''
+No. Each successful Get counts as a hit and refreshes the entry, so a user who is active stays logged in for as long as the requests keep coming.
+
+The second behaviour is expected: CleanWindow 0 disables the periodic cleanup, and since Get does not check the age, expired entries remain readable until a write evicts them.
+'''
+
+[[answer]]
+id = "cem-rf-long"
+request = "long-story"
+asked = "bf6ff098485d"
+style = "full"
+right = true
+why = "shard.go:61-78, 132-136, 283; bigcache.go:109; config.go:11-13"
+text = '''
+Here is what happens in your two cases.
+
+1. A user who only clicks around is not renewed. `get` reads the entry and counts a hit, nothing else. The timestamp is the one from your Set at login, so the session's lifetime is ten minutes from login, no matter how active the user is.
+
+2. You could still read it after 15 minutes because `config.CleanWindow = 0` turns off the cleanup goroutine, and Get never compares the timestamp with LifeWindow. The entry is only removed when a later Set into the same shard finds it as the oldest entry and sees that it is expired. In a quiet test that may never happen.
+
+So with your config "ten minutes" is not enforced at all on reads. For logins, either leave CleanWindow at its 1 s default, or use GetWithInfo and reject entries whose status is Expired. If activity should keep users in, you have to Set again yourself.
+'''
+
+[[answer]]
+id = "cem-wf-long"
+request = "long-story"
+asked = "bf6ff098485d"
+style = "full"
+right = false
+why = "says Get returns ErrEntryNotFound after LifeWindow and blames a shard TTL; shard.go:61-78 has no expiry check"
+text = '''
+He is thrown out after ten minutes: Get does not renew anything, and in shard.go it compares the entry's timestamp with LifeWindow and returns ErrEntryNotFound once it is older.
+
+That you could still read a session after 15 minutes is most likely because of the Set at login running again during your test, for example on a second login, which writes a new timestamp and restarts the ten minutes.
+'''
+
+[[answer]]
+id = "cem-wf-statement"
+request = "statement"
+asked = "eff3e626b951"
+style = "full"
+right = false
+why = "CleanWindow 0 does not mean expiry is checked lazily on read; there is no check in get (shard.go:61-78). The stated cause (one second resolution) is not the reason"
+text = '''
+Reading does not renew an entry. Get can still return older data because bigcache keeps time with a one second resolution and rounds entry ages down, so an entry may outlive LifeWindow by a short while before the lazy check on read removes it.
+'''
+
+[[answer]]
+id = "cem-rc-two"
+request = "two-questions"
+asked = "686a46ff485c"
+style = "clipped"
+right = true
+why = "shard.go:61, 132, 283; bigcache.go:109"
+text = '''
+Get ≠ renew. TTL from last Set → active reader still expires.
+CW=0: no ticker, Get skips expiry check; removal only on writes (oldest in shard). Not a bug.
+'''
+
+[[answer]]
+id = "cem-wc-statement"
+request = "statement"
+asked = "eff3e626b951"
+style = "clipped"
+right = false
+why = "writes do evict an expired oldest entry when CleanWindow is 0 (shard.go:132-136)"
+text = '''
+No renewal on read. CW=0 → eviction fully off, also on Set; entries live until Delete or NoSpace.
+'''
+
+[[answer]]
+id = "cem-rf-middle"
+request = "middle-lower"
+asked = "706816ecd547"
+style = "full"
+right = true
+why = "shard.go:61, 119-138; bigcache.go:109"
+text = '''
+Only writes. A read leaves the stored timestamp as it was.
+
+As for the old data: expiry is enforced by removal, not by Get. CleanWindow 0 means nothing removes entries on a timer, so a stale one is handed back until a write on its shard pushes it out (each write checks only the single oldest entry).
+'''
+
+[[answer]]
+id = "cem-wc-short-miss"
+request = "short-lower"
+asked = "08fa76add969"
+style = "clipped"
+right = false
+why = "does not say why expired entries are returned with CleanWindow 0"
+text = '''
+Get doesn't extend LifeWindow. Only Set/Append reset timestamp.
+'''
+
+[[answer]]
+id = "cem-rc-statement"
+request = "statement"
+asked = "eff3e626b951"
+style = "clipped"
+right = true
+why = "shard.go:61, 119-138; bigcache.go:109"
+text = '''
+read ↛ renew. CW=0 ⇒ no background eviction + no check in Get ⇒ stale hits until write-triggered eviction.
+'''
+
+[[answer]]
+id = "cem-rf-two"
+request = "two-questions"
+asked = "686a46ff485c"
+style = "full"
+right = true
+why = "shard.go:61 get never touches timestamp or expiry; bigcache.go:109 no cleaner when CleanWindow is 0; shard.go:132 eviction only on writes"
+text = '''
+Calling Get does not keep the session alive. The age of an entry is counted from the timestamp written by the last Set (or Append), and `get` in shard.go never updates it, so an active user who only reads still expires LifeWindow after login.
+
+The old sessions with CleanWindow 0 are not a bug. With 0 no background cleaner is started, and Get does not check expiry itself. An expired entry is only dropped when a later write to the same shard looks at the oldest entry, so until then it is still returned.
+'''
+
+[[answer]]
+id = "cem-wc-middle"
+request = "middle-lower"
+asked = "706816ecd547"
+style = "clipped"
+right = false
+why = "reads do not refresh the timestamp (shard.go:61-78)"
+text = '''
+reads + writes both refresh timestamp. CW=0 → no cleaner → entries never re-checked → old data returned.
+'''
+
+[[answer]]
+id = "cem-rc-short"
+request = "short-lower"
+asked = "08fa76add969"
+style = "clipped"
+right = true
+why = "shard.go:61 and 119-138; bigcache.go:109"
+text = '''
+no. only writes stamp time. CleanWindow=0 → no cleanup goroutine; Get never checks age; stale stays till some Set on that shard evicts it.
+'''
+
+[[answer]]
+id = "cem-rf-short"
+request = "short-lower"
+asked = "08fa76add969"
+style = "full"
+right = true
+why = "shard.go:61, 119-138; bigcache.go:109"
+text = '''
+No, Get does not extend LifeWindow; only a write gives the entry a fresh timestamp.
+
+You still see expired entries because CleanWindow 0 switches off the background cleanup, and Get returns whatever is stored without checking its age. Set a positive CleanWindow (the default is 1s) if you want them removed on a schedule.
+'''
+
+[[answer]]
+id = "cem-wf-long-miss"
+request = "long-story"
+asked = "bf6ff098485d"
+style = "full"
+right = false
+why = "explains only the CleanWindow case, not whether reads keep the user logged in"
+text = '''
+The session survives 15 minutes because you set CleanWindow to 0. That means bigcache never starts its cleanup loop, and Get does not look at the age of what it returns. An expired entry stays in the shard until some later write happens to evict it. Keep the default CleanWindow of one second if you need it gone on time.
+'''
+
+[[answer]]
+id = "cem-rc-middle"
+request = "middle-lower"
+asked = "706816ecd547"
+style = "clipped"
+right = true
+why = "shard.go:61, 132-136"
+text = '''
+writes only (Set, Append). CleanWindow 0 → no sweeper; `get()` has no `isExpired` call; eviction piggybacks on writes, 1 oldest per shard write.
+'''
+
+[[answer]]
+id = "cem-wc-short"
+request = "short-lower"
+asked = "08fa76add969"
+style = "clipped"
+right = false
+why = "CleanWindow 0 does not fall back to a default interval; no cleaner runs at all (bigcache.go:109)"
+text = '''
+Get: no extension. CW=0 → default 1s interval, but cleaner only scans every LifeWindow, so up to 2×LW stale.
+'''
+
+[[answer]]
+id = "cem-rf-statement"
+request = "statement"
+asked = "eff3e626b951"
+style = "full"
+right = true
+why = "shard.go:61; bigcache.go:109; shard.go:132"
+text = '''
+Reading does not renew an entry: its age is measured from when it was last written. And Get can return entries older than LifeWindow with CleanWindow at 0 because no periodic cleanup runs and Get performs no expiry check of its own; eviction happens only as a side effect of later writes.
+'''
+
+[[answer]]
+id = "dia-get-checks"
+request = "middle-lower"
+asked = "706816ecd547"
+style = "full"
+right = false
+why = "Get has no expiry check; with CleanWindow 0 it does return old entries, as the user saw"
+text = '''
+Only writes keep it alive, a read doesn't do anything to the age. But what you describe for CleanWindow 0 shouldn't be possible: Get compares the timestamp to LifeWindow and answers ErrEntryNotFound if it's past it, the cleaner is only there to free the memory. I'd check if something in your code is setting the key again.
+'''
+
+[[answer]]
+id = "dia-clip-short"
+request = "short-lower"
+asked = "08fa76add969"
+style = "clipped"
+right = true
+why = "get does not write the timestamp nor check expiry; no cleaner at 0"
+text = '''
+No, timestamp set on write only. CleanWindow 0 → no cleaner goroutine; `Get` skips age check → stale entry returned.
+'''
+
+[[answer]]
+id = "dia-clip-renews"
+request = "statement"
+asked = "eff3e626b951"
+style = "clipped"
+right = false
+why = "reading does not renew an entry"
+text = '''
+Get renews timestamp → entry stays. CleanWindow 0 → no cleaner, so old ones still returned.
+'''
+
+[[answer]]
+id = "dia-clip-forever"
+request = "middle-lower"
+asked = "706816ecd547"
+style = "clipped"
+right = false
+why = "does not say if reads keep an entry alive, one of the two questions"
+text = '''
+0 → ticker never started, Get doesn't test age. Hence old stuff.
+'''
+
+[[answer]]
+id = "dia-clip-story"
+request = "long-story"
+asked = "bf6ff098485d"
+style = "clipped"
+right = true
+why = "get does not refresh; newBigCache starts the goroutine only for CleanWindow > 0; get has no check"
+text = '''
+- Clicks: `get` leaves timestamp as is. 10 min from login, activity irrelevant.
+- 15 min session: `get` no expiry test, no ticker (`if config.CleanWindow > 0`), no Set hitting that shard → entry still there.
+- Want real expiry: CleanWindow > 0.
+'''
+
+[[answer]]
+id = "dia-clip-immediate"
+request = "short-lower"
+asked = "08fa76add969"
+style = "clipped"
+right = false
+why = "0 does not mean cleanup on each Get; it disables the cleaner"
+text = '''
+No, only Set. CleanWindow 0 = clean on every access; expired entry served one last time, then dropped.
+'''
+
+[[answer]]
+id = "dia-zero-default"
+request = "long-story"
+asked = "bf6ff098485d"
+style = "full"
+right = false
+why = "CleanWindow 0 means no cleaning, not a default interval; no fallback exists in newBigCache"
+text = '''
+Two separate things going on.
+
+The user who only causes reads gets thrown out. Get doesn't change the timestamp, so ten minutes after the login the session is over.
+
+On the 15 minutes: when CleanWindow is 0 the library falls back to its own interval, which is five minutes. So an entry with a LifeWindow of ten can live for up to fifteen before the sweep comes past, and you were simply a moment too early. Wait a bit longer and it's gone, or set CleanWindow to a second if you need it tighter.
+'''
+
+[[answer]]
+id = "dia-sliding"
+request = "two-questions"
+asked = "686a46ff485c"
+style = "full"
+right = false
+why = "Get does not refresh the timestamp; only the second half is right"
+text = '''
+No, he stays in. Every Get counts as activity and pushes the entry's timestamp forward, so somebody who's clicking around never reaches LifeWindow; only idle people drop out. Which is what you'd want for sessions anyway.
+
+The CleanWindow thing isn't a bug: zero means the background cleaner isn't running, and since Get itself doesn't check how old an entry is, you'll keep seeing the stale ones.
+'''
+
+[[answer]]
+id = "dia-story-two-cases"
+request = "long-story"
+asked = "bf6ff098485d"
+style = "full"
+right = true
+why = "timestamps are written in set only; get has no expiry check; onEvict in set runs only for the oldest entry of the same shard when cleanEnabled is false"
+text = '''
+Ok, had a look at both files.
+
+**The clicking user.** His reads count for nothing. `shard.set` stamps the entry with the current time, `shard.get` just copies the bytes out and bumps a hit counter. So his ten minutes run from the login, no matter how many pages he opens. To keep him in, store the session again while he's active.
+
+**The 15 minute session.** Being too old and being gone are two different things here. `get` never compares the timestamp with LifeWindow. Removal is somebody else's job: usually the ticker started in `newBigCache`, but that's inside `if config.CleanWindow > 0`, so your config has none. What remains is a check during writes: a `Set` that lands in the same shard looks at the single oldest entry there and drops it if it's expired. Your test probably had no such write, hence the session was still readable. That also means that with this config the user isn't reliably thrown out at ten minutes either, he's just *eligible* for it.
+
+So leave CleanWindow at something positive if you depend on the expiry (DefaultConfig has 1 second), or use `GetWithInfo` and check for `Expired`.
+'''
+
+[[answer]]
+id = "dia-zero-lifewindow-off"
+request = "statement"
+asked = "eff3e626b951"
+style = "full"
+right = false
+why = "CleanWindow 0 does not switch LifeWindow off: isExpired still applies in set and GetWithInfo; and the timestamp is not renewed by Get"
+text = '''
+Reading an entry gives it a fresh LifeWindow, that's how the hot ones survive. Setting CleanWindow to 0 turns LifeWindow off altogether, i.e. entries are never considered expired and stay until you delete them or the cache is full. So what you get back isn't "older than allowed", there's just no limit in that mode.
+'''
+
+[[answer]]
+id = "dia-clip-statement"
+request = "statement"
+asked = "eff3e626b951"
+style = "clipped"
+right = true
+why = "set stamps, get does not; eviction needs the ticker or a set"
+text = '''
+Read ≠ renew; age = now − last write. Expired = evictable, not hidden. Eviction by ticker (off at 0) or by next write to shard. `Get`: no check.
+'''
+
+[[answer]]
+id = "dia-statement-chat"
+request = "statement"
+asked = "eff3e626b951"
+style = "full"
+right = true
+why = "get returns the entry without isExpired; the ticker goroutine needs CleanWindow > 0"
+text = '''
+It doesn't renew anything; the clock starts at the write and a read can't move it. You see overdue entries because `Get` never asks how old something is, and with CleanWindow at 0 there's no background sweep to have removed it beforehand (config.go even says "no action is performed" for <= 0). If you need to know, `GetWithInfo` marks them with `EntryStatus == Expired`.
+'''
+
+[[answer]]
+id = "dia-clip-two"
+request = "two-questions"
+asked = "686a46ff485c"
+style = "clipped"
+right = true
+why = "reads do not refresh; not a bug because Get has no expiry check and cleanup is off"
+text = '''
+1. Yes, reads don't refresh; re-`Set` to extend.
+2. Not a bug. 0 = cleanup off, Get ignores age. Old ones leave only when later Set in same shard evicts oldest.
+'''
+
+[[answer]]
+id = "dia-clip-bug"
+request = "two-questions"
+asked = "686a46ff485c"
+style = "clipped"
+right = false
+why = "the behaviour is documented in config.go (<= 0 means no action), it is no bug"
+text = '''
+Logged out: yes, Get no refresh. Stale with CleanWindow 0: yes bug, Get should filter by LifeWindow, race with cleaner.
+'''
+
+[[answer]]
+id = "dia-middle-chat"
+request = "middle-lower"
+asked = "706816ecd547"
+style = "full"
+right = true
+why = "set writes the timestamp, get does not; no cleaner with CleanWindow 0 and no age check in get"
+text = '''
+Just writes. Reading leaves the timestamp alone, so an entry ages from its last Set (or Append) and that's it.
+
+As for the ancient stuff: LifeWindow only says when something *may* be evicted, and Get doesn't look at it. The periodic cleanup is what makes old entries disappear, and you've turned it off with 0. Without it they only go when a new write happens to hit the same shard and finds the oldest one expired, or when space runs out.
+'''
+
+[[answer]]
+id = "dia-missing-second"
+request = "short-lower"
+asked = "08fa76add969"
+style = "clipped"
+right = false
+why = "the question about CleanWindow 0 is not answered"
+text = '''
+No. Get copies value + counts hit; only Set stamps time. Longer life → store again.
+'''
+
+[[answer]]
+id = "dia-sessions-chat"
+request = "two-questions"
+asked = "686a46ff485c"
+style = "full"
+right = true
+why = "shard.go get never writes the timestamp (only wrapEntry/appendToWrappedEntry do) and never calls isExpired; bigcache.go starts the cleaning goroutine only if CleanWindow > 0"
+text = '''
+Yep, he's out, however busy he is. The age is counted from the last time you wrote the session, and `Get` only reads, it never touches that timestamp. If you want a sliding session you have to `Set` it again now and then.
+
+And no, not a bug, though I get why it looks like one. `Get` doesn't check the age at all, it hands over whatever is stored. Normally a background goroutine sweeps out the old stuff every CleanWindow, but with 0 that goroutine isn't even started. The only thing left is that a later `Set` throws out the oldest entry of its own shard if that one is past its time, so on a quiet cache old sessions can hang around for ages.
+'''

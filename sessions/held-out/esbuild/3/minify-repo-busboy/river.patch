@@ -1,0 +1,71 @@
+diff --git a/README.md b/README.md
+index b888747..45959f6 100644
+--- a/README.md
++++ b/README.md
+@@ -247,3 +247,3 @@ Busboy methods
+ 
+-      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: 10).
++      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: 10). Further files are skipped and `filesLimit` is emitted. Set a higher number, or `Infinity`, to accept more.
+ 
+diff --git a/lib/types/multipart.js b/lib/types/multipart.js
+index fb33fdd..95f26e5 100644
+--- a/lib/types/multipart.js
++++ b/lib/types/multipart.js
+@@ -57,3 +57,3 @@ function Multipart (boy, cfg) {
+   const fileSizeLimit = getLimit(limits, 'fileSize', Infinity)
+-  const filesLimit = getLimit(limits, 'files', 10)
++  const filesLimit = getFilesLimit(limits)
+   const fieldsLimit = getLimit(limits, 'fields', Infinity)
+@@ -304,2 +304,7 @@ Multipart.prototype.end = function () {
+ 
++// A request is capped at 10 files unless the caller gives limits.files
++function getFilesLimit (limits) {
++  return getLimit(limits, 'files', 10)
++}
++
+ function skipPart (part) {
+diff --git b/test/multipart-default-files-limit.test.js b/test/multipart-default-files-limit.test.js
+new file mode 100644
+index 0000000..78f7d43
+--- /dev/null
++++ b/test/multipart-default-files-limit.test.js
+@@ -0,0 +1,30 @@
++'use strict'
++
++const { test } = require('node:test')
++const Busboy = require('..')
++
++function countFiles (total, limits) {
++  return new Promise((resolve, reject) => {
++    const busboy = Busboy({ headers: { 'content-type': 'multipart/form-data; boundary=b' }, limits })
++    let files = 0
++    let limitHit = false
++    busboy.on('file', (name, stream) => { ++files; stream.resume() })
++    busboy.on('filesLimit', () => { limitHit = true })
++    busboy.on('error', reject)
++    busboy.on('finish', () => resolve({ files, limitHit }))
++    const part = '--b\r\nContent-Disposition: form-data; name="f"; filename="a.txt"\r\n\r\nx\r\n'
++    busboy.end(part.repeat(total) + '--b--')
++  })
++}
++
++test('limits.files defaults to 10', async (t) => {
++  t.assert.deepStrictEqual(await countFiles(10), { files: 10, limitHit: false })
++  t.assert.deepStrictEqual(await countFiles(11), { files: 10, limitHit: true })
++  t.assert.deepStrictEqual(await countFiles(11, { fileSize: 100 }), { files: 10, limitHit: true })
++})
++
++test('limits.files set by the caller wins over the default', async (t) => {
++  t.assert.deepStrictEqual(await countFiles(25, { files: 25 }), { files: 25, limitHit: false })
++  t.assert.deepStrictEqual(await countFiles(25, { files: Infinity }), { files: 25, limitHit: false })
++  t.assert.deepStrictEqual(await countFiles(3, { files: 0 }), { files: 0, limitHit: true })
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..d51d575 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -86,3 +86,3 @@ export interface BusboyConfig {
+          * For multipart forms, the max number of file fields
+-         * @default Infinity
++         * @default 10
+          */
