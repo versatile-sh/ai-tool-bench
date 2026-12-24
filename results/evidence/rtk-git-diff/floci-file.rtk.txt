@@ -1,0 +1,109 @@
+
+
+Changes:
+
+src/test/java/io/floci/aws/services/mwaa/proxy/IdentityCenterLoginTest.java
+@@ -0,0 +1,287 @@
++package io.floci.aws.services.mwaa.proxy;
++
++import io.floci.aws.core.common.docker.ContainerExec;
++import io.floci.aws.services.mwaa.proxy.IdentityCenterSignIn.DeviceCode;
++import io.floci.aws.services.mwaa.proxy.IdentityCenterSignIn.Role;
++import io.floci.aws.services.mwaa.proxy.IdentityCenterSignIn.SignInException;
++import io.floci.aws.testing.ParallelLocks;
++import io.floci.aws.testutil.FreePorts;
++import io.vertx.core.Vertx;
++import io.vertx.core.http.HttpServer;
++import org.junit.jupiter.api.AfterEach;
++import org.junit.jupiter.api.BeforeEach;
++import org.junit.jupiter.api.Test;
++import org.junit.jupiter.api.parallel.ResourceLock;
++
++import java.net.URI;
++import java.net.URLEncoder;
++import java.net.http.HttpClient;
++import java.net.http.HttpRequest;
++import java.net.http.HttpResponse;
++import java.nio.charset.StandardCharsets;
++import java.time.Duration;
++import java.time.Instant;
++import java.util.List;
++import java.util.Optional;
++import java.util.Set;
++import java.util.concurrent.TimeUnit;
++
++import static org.junit.jupiter.api.Assertions.assertEquals;
++import static org.junit.jupiter.api.Assertions.assertFalse;
++import static org.junit.jupiter.api.Assertions.assertTrue;
++
++/** The sign-in pages of an environment with IAM Identity Center on, before an Airflow that only issues its token. */
++@ResourceLock(ParallelLocks.PORTS)
++class IdentityCenterLoginTest {
++
++    private static final String PATH = "/aws_mwaa/identity-center";
++
++    private final HttpClient client = HttpClient.newHttpClient();
++    private final FakeSignIn signIn = new FakeSignIn();
++    private volatile String credentials;
++    private Vertx vertx;
++    private MwaaWebProxy proxy;
++    private String url;
++
++    @BeforeEach
++    void setUp() throws Exception {
++        vertx = Vertx.vertx();
++        HttpServer airflow = vertx.createHttpServer()
++                .requestHandler(req -> {
++                    boolean token = "/auth/token".equals(req.path());
++                    if (token) {
++                        req.bodyHandler(body -> credentials = body.toString());
++                    }
++                    req.response().setStatusCode(token ? 201 : 200)
++                            .end(token ? "{\"access_token\":\"a.jwt.token\"}" : "forwarded " + req.uri()
++                                    + (req.getHeader("Cookie") == null ? "" : " with " + req.getHeader("Cookie"))
++                                    + (req.getHeader("Authorization") == null ? "" : " as a client"));
++                })
++                .listen(0, "127.0.0.1").toCompletionStage().toCompletableFuture().get(2, TimeUnit.SECONDS);
++        proxy = new MwaaWebProxy("000000000000/us-east-1/env1", vertx, "127.0.0.1", airflow.actualPort(),
++                (environmentName, token) -> false, command -> new ContainerExec.Result(0, "", "", false),
++                (environmentName, token) -> Optional.of(AirflowUser.ADMIN),
++                new MwaaWebProxy.AirflowAccount("admin", "pw", "3.3.1"), signIn);
++        int port = FreePorts.anyInterfacePort();
++        proxy.start(port);
++        url = "http://127.0.0.1:" + port;
++    }
++
++    @AfterEach
++    void tearDown() throws Exception {
++        proxy.stop();
++        vertx.close().toCompletionStage().toCompletableFuture().get(2, TimeUnit.SECONDS);
++    }
++
++    private HttpResponse<String> get(String path, String cookie) throws Exception {
++        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url + path));
++        if (cookie != null) {
++            request.header("Cookie", cookie);
++        }
++        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
++    }
++
++    private HttpResponse<String> post(String path, String cookie, String name, String value) throws Exception {
++        HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(url + path))
++                .header("Content-Type", "application/x-www-form-urlencoded")
++                .POST(HttpRequest.BodyPublishers.ofString(
++                        name + "=" + URLEncoder.encode(value, StandardCharsets.UTF_8)));
++        if (cookie != null) {
++            request.header("Cookie", cookie);
++        }
++        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
++    }
++
++    /** Starts a sign-in and returns the browser's cookie. */
++    private String start(String next) throws Exception {
++        HttpResponse<String> started = post(PATH, null, "next", next);
++        assertEquals(303, started.statusCode(), started.body());
++        assertEquals(PATH, location(started));
++        String cookie = cookieOf(started);
+  ... (187 additions truncated)
+  +287 -0
+[full diff: rtk git diff --no-compact]

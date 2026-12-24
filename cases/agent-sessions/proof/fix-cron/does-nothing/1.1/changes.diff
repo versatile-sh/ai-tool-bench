@@ -1,0 +1,74 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..4ca23db 100644
+--- a/chain.go
++++ b/chain.go
+@@ -82,8 +82,9 @@ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 		return FuncJob(func() {
+ 			select {
+ 			case v := <-ch:
++				// Deferred, so that a panicking job does not keep the token.
++				defer func() { ch <- v }()
+ 				j.Run()
+-				ch <- v
+ 			default:
+ 				logger.Info("skip")
+ 			}
+diff --git a/chain_test.go b/chain_test.go
+index ec91097..d4e4c1d 100644
+--- a/chain_test.go
++++ b/chain_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"io/ioutil"
+ 	"log"
+ 	"reflect"
++	"strings"
+ 	"sync"
+ 	"testing"
+ 	"time"
+@@ -240,3 +241,46 @@ func TestChainSkipIfStillRunning(t *testing.T) {
+ 	})
+ 
+ }
++
++func TestChainSkipIfStillRunningAfterPanic(t *testing.T) {
++	var out syncWriter
++	logger := VerbosePrintfLogger(log.New(&out, "", 0))
++
++	var runs int
++	started, release := make(chan struct{}), make(chan struct{})
++	wrappedJob := NewChain(Recover(logger), SkipIfStillRunning(logger)).Then(FuncJob(func() {
++		runs++
++		switch runs {
++		case 1:
++			panic("first run panics")
++		case 2:
++			close(started)
++			<-release
++		}
++	}))
++
++	wrappedJob.Run()
++	if !strings.Contains(out.String(), "first run panics") {
++		t.Error("expected panic to be logged, got", out.String())
++	}
++
++	// The next run must start, and while it is running, others are skipped.
++	finished := make(chan struct{})
++	go func() {
++		defer close(finished)
++		wrappedJob.Run()
++	}()
++	select {
++	case <-started:
++	case <-finished:
++		t.Fatal("expected job to run again after a panic, but it was skipped")
++	}
++	wrappedJob.Run()
++	close(release)
++	<-finished
++
++	wrappedJob.Run()
++	if runs != 3 {
++		t.Error("expected 3 runs (panic, blocked, after release), got", runs)
++	}
++}

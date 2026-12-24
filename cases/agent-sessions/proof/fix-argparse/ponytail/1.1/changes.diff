@@ -1,0 +1,55 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..a00c015 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Fixed
++- Line wrapping no longer splits emoji and other astral characters in half.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..efc611d 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,12 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++            // don't cut a surrogate pair in half; on an empty line take it whole to make progress
++            if (chunk.codePointAt(end - 1) > 0xffff) end += cur_len || end > 1 ? -1 : 1
++            cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_textwrap.js b/test/test_textwrap.js
+new file mode 100644
+index 0000000..83884a2
+--- /dev/null
++++ b/test/test_textwrap.js
+@@ -0,0 +1,14 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++const { wrap } = require('../lib/textwrap')
++
++test('long words are not split inside a surrogate pair', () => {
++    const text = 'ab ' + '😀'.repeat(20)
++    for (let width = 1; width <= 12; width++) {
++        const lines = wrap(text, { width })
++        for (const line of lines) assert.ok(line.isWellFormed(), `width ${width}`)
++        assert.strictEqual(lines.join('').replace(/ /g, ''), text.replace(/ /g, ''))
++    }
++})

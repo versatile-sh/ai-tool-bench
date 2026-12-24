@@ -1,0 +1,291 @@
+f03618d07a ludo 2026-12-23
+test(ui): give the Connection From Call story keyboard focus
+
+Chromium gives script focus the last input's modality. Tab back to the card with a real key so the story can check its focus outline after a preceding story used the mouse.
+
+10	2	apps/reef/app/views/activity/run-review.stories.tsx
+1d29923052 ludo 2026-12-23
+test(ui): give the Usage Data reason story keyboard focus (#4021)
+
+## Why
+
+The "Turned Off By Coral Disable Usage Data" story failed when the story
+before it in the same browser page ended with a real mouse click\. After
+a real click, Chromium does not mark focus that a script moves as
+\`:focus\-visible\`\. The reason tooltip on the disabled sharing switch
+opens on focus only in that state, so it never opened\.
+
+## What changed
+
+- The story now presses a real Tab key in the test browser to reach the
+switch, so the reason opens whatever story ran before it\.
+- Storybook's own UI has no test browser, so there the story still uses
+the simulated Tab, as before\.
+- Reef itself does not change; only this test story does\.
+
+**Summary**
+
+\`\`\`diff
+
+play\(TurnedOffByCoralDisableUsageData\)
+
+until the switch's wrapper has focus
+
+\- userEvent\.tab\(\) \# script focus: no :focus\-visible after a real
+click
+
+\+ press\('\{Tab\}'\) \# the test browser's own key: keyboard focus
+
+\+ or userEvent\.tab\(\) \# only in Storybook's own UI, which has no
+test browser
+
+expect the reason tooltip to be visible
+
+\`\`\`
+
+## Before and after
+
+**Before:** With a story that ends in a real mouse click run first, the
+story failed 1 of 1 because the reason tooltip never opened\.
+
+**After:** In the same order, the story passed 10 rounds of 10 in a row
+with no retries\.
+
+Only a test story changes; nothing a person sees in Reef changes\.
+
+## Checked
+
+- [x] Turning off the tooltip's open\-on\-focus: The story fails at the
+popup check, so it still catches a reason that keyboard focus does not
+show\.
+- [x] Reef checks at this version: check, typecheck, npm test, build and
+test:server: All passed: 3850 unit tests, 1226 stories and 59 server
+tests\.
+- [x] Hosted Reef checks at this version: The first attempt failed only
+the unrelated Activity "Task Drawer Checks" story, which also fails on
+main at times; the rerun passed all 1226 stories\.
+- [x] The last 60 CI runs on main: This story failed in none of them; it
+failed in local full runs, where story order differs\.
+
+**Merge Danger**
+
+\*\*Door:\*\* two\-way\. Reverting the one test file undoes it\.
+
+\*\*Blast Radius:\*\* one story\. No product code, dependency or helper
+changes\.
+
+<details>
+<summary>How it was checked</summary>
+
+Before, on the base: a temporary story file whose first story clicks a
+button with the browser helper's real mouse and whose second story is
+this story unchanged; \`npx vitest run \-\-config
+vitest\.stories\.config\.ts app\/views\/usage\-data\/\` failed the
+second story at the popup check\.
+
+After: the same command with the same temporary file passed 10 runs in a
+row with no retries; the temporary file is not committed\.
+
+\`npm run check\`, \`npm run typecheck\`, \`npm test\`, \`npm run
+build\` and \`npm run test:server\` in \`apps\/reef\`, on Node
+24\.15\.0\.
+
+</details>
+
+### Risk
+
+Risk: low in every dimension\.
+
+<details>
+<summary>Full risk assessment</summary>
+
+| Dimension | Level | Why |
+| --- | --- | --- |
+| Blast radius | low | One test story in one file; no product code or
+shared helper changes\. |
+| Behavior | low | Nothing changes for a person using Reef; a flaky test
+is corrected\. |
+| Undo | low | Reverting the commit restores the old story\. |
+| Evidence | low | The failing order was reproduced on the base and
+passes 10 of 10 with the change\. |
+| Sensitivity | low | Touches no sign\-in, data, settings or release\. |
+| Novelty | low | Uses the existing press helper the same way the Radio
+story does\. |
+| Dependencies | low | No package changes\. |
+
+</details>
+
+5	1	apps/reef/app/views/usage-data/usage-data.stories.tsx
+c4b091a3a8 Paweł Kapica 2026-12-22
+perf(search): share policy, provider and tool reads within a search request (#4101)
+
+## Summary
+
+Follows #4098, which is merged. Not part of #4067: that issue asks only
+for the limit. This change reduces the statements that a lookup of many
+paths sends.
+
+One `VisibilitySnapshot` for each request holds what one caller can see,
+which every retriever call of that request read again before. Each part
+is read on first use, and nothing outlives the request: the Workspace
+policy, the Active Providers and their visibility, the Authored Tools
+the caller can call, and the active Generations that rank them.
+
+```diff
+ crates/coral-search/src/
+ ├── lib.rs                               # one VisibilitySnapshot per list, query, lookup and visibility check
+ ├── retriever.rs                         # VisibilitySnapshot: what one caller sees in one read snapshot
+ ├── retriever/{tools,authored_tools}.rs  # list, query and describe read from VisibilitySnapshot
+ └── suggestion.rs                        # list each Call Root once per request
+```
+
+- `coral.search({ query })` also shares one, across its retrievers.
+- `describe_tools`, which serves the MCP server and the caller
+declarations, uses it too, in place of its own Provider map.
+- Still read for each path: a found path reads its own Tool, and a
+missing path that is ranked runs its own index-state and ranking
+statements.
+- Reads keep their order, so a lookup that fails on unreadable data
+fails as before.
+
+## Evidence
+
+- `missing_paths_under_unknown_call_roots_share_every_read`: 32 paths
+under 32 unknown Call Roots send as many statements as one path.
+- `missing_paths_under_one_call_root_share_the_owners_reads`: `list`,
+`query` and the suggestions do not repeat the shared reads, for Provider
+Tools and Private Tools.
+- `found_paths_share_the_policy_and_provider_reads`: each further
+Private Tool adds one statement, its row. Each further Provider Tool
+adds two: its Generation's credential contract and its row.
+- All three tests fail when the snapshot does not keep the policy, the
+Provider list or the Provider visibility. The second one also fails when
+it does not keep the Authored Tools or the active Generations.
+- Latency was not measured. The evidence is statement counts.
+- On `04335e900`: `make rust-checks` (SQLite) passed lint and 3184 of
+3189 tests. The 5 failures were start-up timeouts in
+`crates/coral/tests/run_executor.rs` while the machine was loaded; all 7
+tests in that file then passed alone, three runs of three.
+`coral-search` on Postgres passed (256 of 256). The full Postgres suite
+was not run locally; CI covers it.
+
+## Merge Danger
+
+**Door:** two-way
+
+No schema migration, wire change or prompt change.
+
+**Blast Radius:** search
+
+The read path of every `coral.search` call and of `describe_tools`
+changes. A `VisibilitySnapshot` lives for one read snapshot and one
+caller.
+
+26	22	crates/coral-search/src/lib.rs
+149	3	crates/coral-search/src/retriever.rs
+45	38	crates/coral-search/src/retriever/authored_tools.rs
+68	91	crates/coral-search/src/retriever/tools.rs
+46	13	crates/coral-search/src/suggestion.rs
+231	17	crates/coral-search/src/tests/discover.rs
+13	3	crates/coral-search/src/tests/vector_retrieval.rs
+3e9b0d70e0 Paweł Kapica 2026-12-22
+test(ui): wait for the billing dialog to close before finding the plan heading (#4105)
+
+## Summary
+
+`Same Name Trial Change` in
+`apps/reef/app/views/cloud/cloud.stories.tsx` now waits for the dialog
+to close before it looks for the **Team** heading.
+
+`ActionDialog` closes only once the page behind it is current, so the
+new price shows while the dialog is still open. Until the dialog closes,
+the page is `aria-hidden`: `findByText` finds "$948 / year", but
+`getByRole` finds no heading. #3991 fixed the same race in `Set Overage
+Limit`.
+
+## Evidence
+
+- **Before:** Reef / Checks failed on this story with `Unable to find an
+accessible element with the role "heading" and name "Team"` on three
+branches on 2026-12-22, for example
+[#4098](https://github.com/withcoral/coral/actions/runs/51029537552/job/157549908593).
+Runs on `main` passed.
+- **Cause shown locally:** with a temporary 500 ms delay before
+`ActionDialog` reports success, the story fails with that error without
+this change, and passes with it. The delay is not in this pull request.
+- **After:** stories 1,274 of 1,274 passed, Vitest 3,879 of 3,879
+passed, `npm run check` and `tsc` passed. `npm run build` and `npm run
+test:server` were not run locally.
+
+## Merge Danger
+
+**Door:** two-way
+
+**Blast Radius:** tiny
+
+One story's play function. No app code changes.
+
+5	0	apps/reef/app/views/cloud/cloud.stories.tsx
+446d22122a Paweł Kapica 2026-12-22
+feat(search): raise coral.search paths cap to 32 (#4098)
+
+## Summary
+
+Part of #4067. The `goal` and `intent` limit is in #4097.
+
+`coral.search({ paths })` accepts 1 to 32 Call Paths. The limit was 10,
+and Programs that pass the incomplete hits of several searches to one
+lookup went over it.
+
+```diff
+ crates/
+ ├── coral-catalog/src/builtin/search.rs  # SEARCH_PATHS_MAX: 10 -> 32; PathsInput schema reads SEARCH_PATHS_MAX
+ ├── coral-run/src/admission.rs           # UNKNOWN_PATH_SUGGESTIONS_MAX = 10 keeps the admission lookup as it was
+ ├── coral-mcp/src/arguments.rs           # state "up to 32" in EXEC_TOOL_DESCRIPTION
+ └── coral-agent/src/prompt.rs            # SEARCH_PARAMETERS maxItems 10 -> 32
+```
+
+- The `PathsInput` schema had its own `10`. It now reads
+`SEARCH_PATHS_MAX`.
+- `PROTOCOL_LEVEL` stays 3: `link.proto` and `globals.json` do not
+change.
+- ADR 0040: this changes the `SEARCH_PARAMETERS` text of the Sub-agent
+prompt and its pin test. The 20 KiB limit on a Sub-agent's tool result
+does not change. #4096 tracks how that result is cut.
+- A lookup still reads the policy and the Providers again for each path.
+The stacked pull request #4101 shares those reads.
+
+## Evidence
+
+- **Before:** `coral.search({ paths })` refused more than 10 paths, and
+no test compared the schema's limit with the parser's.
+- **After:**
+- `the_schema_bounds_the_path_count_as_coral_reads_it`
+(`coral-catalog`): the JSON Schema and the parser agree on 0, 1, 32 and
+33 paths.
+- `an_invalid_argument_names_what_to_correct` (`coral-run`): 0 paths and
+33 paths return "pass 1 to 32 call paths".
+- `make rust-checks` on `05312a152` (SQLite): passed, 3,133 of 3,133
+tests. The Postgres suite was not run locally; CI covers it.
+
+## Merge Danger
+
+**Door:** two-way
+
+No schema migration and no change to the Run Executor link. The new
+`PathsInput` changes the Built-in Provider Generation at boot. During a
+rolling upgrade, an older Coral Instance still refuses more than 10
+paths on the calls it serves.
+
+**Blast Radius:** search
+
+- One lookup can name up to 32 Call Paths, so one lookup can send more
+statements than before.
+- The Sub-agent prompt text changes.
+
+2	2	crates/coral-agent/src/prompt.rs
+2	2	crates/coral-agent/src/prompt/tests.rs
+22	5	crates/coral-catalog/src/builtin/search.rs
+1	1	crates/coral-mcp/src/arguments.rs
+9	4	crates/coral-run/src/admission.rs
+8	0	crates/coral-run/tests/domain/search.rs

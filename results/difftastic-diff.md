@@ -18,7 +18,7 @@
 | **What keeps the sides apart** | one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it |
 | **Who measured** | this benchmark; you can run it yourself |
 | **Measured without an interest in the result** | yes: measured by this benchmark |
-| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#three-kinds-of-evidence) |
+| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
 | **Limits** | Every file modified between a fixed commit and 40 first-parent commits before it in Flask (Python) and, added by the same rule after the Flask run, in cobra v1.10.2 (Go), Express 5.2.1 (JavaScript) and ripgrep 16.0.0 (Rust), whose git diff is at most 30,000 characters and has at least one changed line of twelve characters or more. difftastic was made for people reading diffs, not for agents. Checked: changed lines of twelve characters or more, searched as exact text. difftastic ignores changes that do not alter the syntax and aligns columns, so a line counted as missing may be hidden on purpose or shown in pieces. Context lines and line numbers are not checked. An agent sees this output only if someone sets difftastic as the external diff of git. Files of one folder are one family, and the result speaks for these four projects. The side-by-side arm is the default, run without a terminal. |
 
 ## Scoreboard
@@ -36,9 +36,9 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 - **Quality** is how often the job was still done right, or how much of the original information is still there. A saving is good only when quality held.
 - **Held** means that a loss of quality of 10 points or more is excluded, or that nothing is missing where everything was counted. **Not proven** means that the runs are too few to exclude that loss, even when none of them failed.
-- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
+- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. When some examples stayed the same, the verdict speaks only about the others and says how many did not change. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
 - **Typical change** is the geometric mean of the changes, in which every item weighs the same and halving and doubling cancel out: -20% means that a typical item became one fifth smaller.
-- **95% interval** is the range in which the typical change stays in 95 of 100 new random draws of the same items: a wide range means an unsure answer.
+- **95% interval** is the range that the data leave open for the typical change. If the whole test were repeated many times with other examples of the same kind, about 95 of 100 such ranges should hold the true change. Where a few examples change far more than the others, it is fewer. A wide range means an unsure answer.
 - **Too few to tell** means fewer than 6 independent items: even if all of them got better, luck alone does that too often. Items that resemble each other, such as three searches in the same project, count as one.
 - **Solid** means that the answer about the saving stayed the same when any single item was removed, when the random draws changed, when a second test was used, when a second token counter was used and when all questions of the test were asked at once, and that the items with a quality check give the same answer as the others. A solid "not proven" only means that these data never give a clear answer.
 - **Fragile** means that at least one of these attempts changed the answer, so do not rely on it alone.
@@ -77,7 +77,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at +3.2%).
 
-**What this test could have seen on tokens:** a real change of -17.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -17.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ### difft-inline vs git-diff-u0
 
@@ -111,7 +111,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at +41.2%).
 
-**What this test could have seen on tokens:** a real change of -17.1% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -17.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ### difft-default vs git-diff
 
@@ -145,7 +145,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at +17.9%).
 
-**What this test could have seen on tokens:** a real change of -15.1% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -16.7% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ## Quality in numbers
 

@@ -1,0 +1,88 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..662c12e 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,23 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Checks if a comma separated segment is the first part of the display name of the
++ * following one. This is the case if it is plain unquoted text without "@" and the
++ * following segment is in the form of "Name <address>"
++ *
++ * @param {Array} prev Tokens of the segment before the comma
++ * @param {Array} next Tokens of the segment after the comma
++ * @return {Boolean} True if the segments should be joined
++ */
++function _isNamePrefix(prev, next) {
++    return (
++        prev.every(token => token.type === 'text' && !token.value.includes('@')) &&
++        next[0].type === 'text' &&
++        next.some(token => token.type === 'operator' && token.value === '<')
++    );
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -339,20 +356,31 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let separator = null; // delimiter that precedes the current address
++    let pushAddress = () => {
++        if (!address.length) {
++            return;
++        }
++        let prev = addresses[addresses.length - 1];
++        if (separator === ',' && prev && _isNamePrefix(prev, address)) {
++            // unquoted "Last, First <address>", the comma is part of the name
++            address[0].value = prev.map(token => token.value).join(' ') + ', ' + address[0].value;
++            addresses.pop();
++        }
++        addresses.push(address);
++    };
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
++            pushAddress();
+             address = [];
++            separator = token.value;
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    pushAddress();
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..a2a5913 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,17 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should keep an unquoted comma in the display name', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>'), [{ name: 'Miller, Anna', address: 'anna@example.com' }]);
++    });
++
++    it('should split a list that has names with unquoted commas', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>, bob@example.com, Smith, Joe <joe@example.com>'), [
++            { name: 'Miller, Anna', address: 'anna@example.com' },
++            { name: '', address: 'bob@example.com' },
++            { name: 'Smith, Joe', address: 'joe@example.com' }
++        ]);
++    });
++
+ });

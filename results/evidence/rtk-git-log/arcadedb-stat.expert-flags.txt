@@ -1,0 +1,135 @@
+2c9b9485bd Luca Garulli 2026-12-24
+fix(#15890): HA: a schema publication is settled by its own entry only, and a split change whose publishing chunk was not sent is refused (#15891)
+
+Fixes #15890. Follow-up of #15257 (PR #15668).
+
+## What was wrong
+
+**A split change whose publishing chunk was never sent.** A schema entry
+over the size cap is sent as ordered chunks, and only the last one
+publishes. When an earlier chunk had no answer, or committed without its
+ALL quorum, the broker stopped and let that failure through, and the
+callers read it as the failure of the publishing entry:
+- a DDL session left its publication unsettled, waiting for an entry
+that did not exist: every later client DDL on that leader waited for the
+quorum timeout and was refused, and the database was not quarantined;
+- a compaction whose chunk missed its ALL quorum was taken for a
+committed one, so the leader persisted a swap no other node was told
+about.
+
+**A publication settled by the entry of another session.** A publication
+is registered before it is given its identity, and until then it matched
+any publishing entry of the same database and term. An earlier entry
+with an unknown outcome, applied in that window, settled it as
+committed. The window is short for a DDL and wide for a compaction,
+which ships its sealed slices in between.
+
+## Fix
+
+- `RaftTransactionBroker.replicateSchema` reports the failure of a chunk
+ahead of the publishing one as a definite refusal
+(`QuorumNotReachedException`), since the change is known to be
+unpublished. The callers already quarantine and resync on that. The
+original failure is suppressed rather than the cause, because they
+classify a failure by its cause chain. The chunk may be on the
+followers, so the change is still reported as one that may have reached
+them.
+- A failure of the publishing chunk itself is unchanged: its outcome is
+still unknown.
+- `PendingPublication.matches` accepts no entry until the publication
+has its identity, and a publication with an empty schema document is not
+matched by an entry that carries a delta.
+
+No change to what is written to the log or how it is read, so nodes of
+different versions are not affected.
+
+## Tests
+
+New `Issue15890SchemaPublicationOutcomeTest`: the broker over a split
+change (earlier chunk, publishing chunk), a DDL session and a compaction
+whose publishing chunk was never sent, and a publication without an
+identity, with an empty document, and of a compaction while its slices
+ship. They fail without the fix, except the one that pins the unchanged
+case.
+
+Ran 740 related `ha-raft` unit tests (schema, publication, quarantine,
+chunk, broker, state machine). The HA integration tests were not run
+locally.
+
+## Not covered
+
+- An instalment sent while the schema callback is still running that
+times out still does not quarantine the database, by the existing design
+of #9558.
+- Two changes of the same term that both carry no schema document cannot
+be told apart.
+- The review of #15668 also raised a publication abandoned on a
+single-voter cluster, which is not quarantined. That needs a decision on
+the policy.
+
+
+<!-- This is an auto-generated comment: release notes by coderabbit.ai
+-->
+
+<!-- coderabbit-ai-generated:v1 -->
+
+## Summary by CodeRabbit
+
+* **Bug Fixes**
+* Improved handling of schema changes split across multiple replication
+chunks. If an earlier chunk fails to reach the required quorum, the
+final chunk that publishes the change is not sent, and the database is
+marked as needing attention.
+* Improved recognition of which replicated entries correspond to a
+schema publication, helping prevent unrelated entries from being treated
+as confirmation.
+
+<!-- end of auto-generated comment: release notes by coderabbit.ai -->
+
+6	1	ha-raft/src/main/java/com/arcadedb/server/ha/raft/ArcadeStateMachine.java
+2	0	ha-raft/src/main/java/com/arcadedb/server/ha/raft/RaftReplicatedDatabase.java
+38	4	ha-raft/src/main/java/com/arcadedb/server/ha/raft/RaftTransactionBroker.java
+327	0	ha-raft/src/test/java/com/arcadedb/server/ha/raft/Issue15890SchemaPublicationOutcomeTest.java
+2f22cd4efd github-actions[bot] 2026-12-24
+docs(bolt): refresh driver compatibility matrix [skip ci]
+
+
+1	1	bolt/conformance/COMPATIBILITY.md
+f21bfd1cce Roberto Franchini 2026-12-23
+refactor(#15592): step 7, the vector graph build moves to VectorGraphBuilder (#15878)
+
+4	3	docs/superpowers/plans/2026-12-23-split-lsmvectorindex-6-build-phases.md
+39	0	docs/superpowers/plans/2026-12-23-split-lsmvectorindex-7-graph-builder.md
+121	1777	engine/src/main/java/com/arcadedb/index/vector/LSMVectorIndex.java
+1829	0	engine/src/main/java/com/arcadedb/index/vector/VectorGraphBuilder.java
+1	1	engine/src/main/java/com/arcadedb/index/vector/VectorProductQuantization.java
+4	4	engine/src/test/java/com/arcadedb/index/vector/LSMVectorIndexCloseBeforeBuildSubmitTest.java
+1	7	engine/src/test/java/com/arcadedb/index/vector/LSMVectorIndexCloseCancelsInFlightBuildTest.java
+2	2	engine/src/test/java/com/arcadedb/index/vector/LSMVectorIndexRebuildRacingWritesTest.java
+6	6	engine/src/test/java/com/arcadedb/index/vector/VectorBuildMemoryTest.java
+6	6	engine/src/test/java/com/arcadedb/index/vector/VectorConcurrentCommitTest.java
+2	2	engine/src/test/java/com/arcadedb/index/vector/VectorDeltaBufferLifecycleTest.java
+8	8	engine/src/test/java/com/arcadedb/index/vector/VectorGraphBuildPhasesTest.java
+112	0	engine/src/test/java/com/arcadedb/index/vector/VectorGraphBuilderTest.java
+2	2	engine/src/test/java/com/arcadedb/index/vector/VectorGraphHeapReleaseTest.java
+1	1	engine/src/test/java/com/arcadedb/index/vector/VectorInactivitySchedulerTest.java
+2	8	engine/src/test/java/com/arcadedb/index/vector/VectorRebuildLifecycleTest.java
+3	3	engine/src/test/java/com/arcadedb/index/vector/VectorRebuildSchedulerTest.java
+4	4	engine/src/test/java/com/arcadedb/index/vector/VectorReplicaApplyOracleTest.java
+3	3	engine/src/test/java/com/arcadedb/index/vector/VectorSearchConcurrencyTest.java
+f069c0ee88 Roberto Franchini 2026-12-23
+fix(#15826): refuse FLOAT, DOUBLE or DECIMAL declared over stored values of another of the three (#15887)
+
+46	12	engine/src/main/java/com/arcadedb/database/DocumentValidator.java
+5	1	engine/src/main/java/com/arcadedb/query/opencypher/executor/CypherValues.java
+16	4	engine/src/main/java/com/arcadedb/query/opencypher/query/OpenCypherQueryEngine.java
+22	2	engine/src/main/java/com/arcadedb/query/sql/parser/UpdateItem.java
+6	4	engine/src/test/java/com/arcadedb/database/DecimalBoundOnNonDecimalValueTest.java
+5	3	engine/src/test/java/com/arcadedb/query/opencypher/CypherMatchLookupByRowValueTest.java
+15	0	engine/src/test/java/com/arcadedb/query/opencypher/CypherTypedConstraintTest.java
+138	1	engine/src/test/java/com/arcadedb/query/sql/SqlExistingRecordsDdlTest.java
+38	0	engine/src/test/java/com/arcadedb/query/sql/executor/UpdateSkipUnchangedTest.java
+4e235cc814 Roberto Franchini 2026-12-23
+fix(#15846): let the first query fill its buffer before the others compete in QueryBufferHeapBudgetTest (#15880)
+
+11	1	engine/src/test/java/com/arcadedb/query/QueryBufferHeapBudgetTest.java

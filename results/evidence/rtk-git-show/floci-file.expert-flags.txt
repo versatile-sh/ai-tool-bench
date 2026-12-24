@@ -1,0 +1,62 @@
+4705e018fb Priamo Germosen 2026-12-23
+feat(mwaa): check what an IAM Identity Center user does in Airflow (#12085)
+
+With IAM enforcement on, each request a user signed in with IAM Identity
+Center makes in Airflow is checked as airflow:AccessAirflowResource on the
+environment, with the policies of the Permission Set's role they signed in
+with, as Amazon MWAA's CheckAuthorization does. Everyone was an Airflow
+Admin before.
+
+The environment's auth manager reports the resource, the action, the ID and
+the DAG's part of each request to Floci, which answers from the role's
+policies. The action, its condition keys and their values come from the MWAA
+user guide through a vendored source into request-condition-keys.json.
+
+Airflow's Security menu is no longer shown with IAM Identity Center, as the
+user guide says.
+
+diff --git a/src/test/java/io/floci/aws/services/mwaa/proxy/IdentityCenterLoginTest.java b/src/test/java/io/floci/aws/services/mwaa/proxy/IdentityCenterLoginTest.java
+index bb88b2b333..b57fc646e9 100644
+--- a/src/test/java/io/floci/aws/services/mwaa/proxy/IdentityCenterLoginTest.java
++++ b/src/test/java/io/floci/aws/services/mwaa/proxy/IdentityCenterLoginTest.java
+@@ -133 +133 @@ class IdentityCenterLoginTest {
+-        signIn.roles = List.of(new Role("Airflow", Duration.ofHours(1)));
++        signIn.roles = List.of(new Role("Airflow", "arn:aws:sso:::permissionSet/Airflow", Duration.ofHours(1)));
+@@ -146 +146,2 @@ class IdentityCenterLoginTest {
+-        signIn.roles = List.of(new Role("Admins", Duration.ofHours(2)), new Role("Readers", Duration.ofMinutes(15)));
++        signIn.roles = List.of(new Role("Admins", "arn:aws:sso:::permissionSet/Admins", Duration.ofHours(2)),
++                new Role("Readers", "arn:aws:sso:::permissionSet/Readers", Duration.ofMinutes(15)));
+@@ -161 +162 @@ class IdentityCenterLoginTest {
+-        signIn.roles = List.of(new Role("Airflow", Duration.ofHours(1)));
++        signIn.roles = List.of(new Role("Airflow", "arn:aws:sso:::permissionSet/Airflow", Duration.ofHours(1)));
+@@ -174 +175 @@ class IdentityCenterLoginTest {
+-        signIn.roles = List.of(new Role("Airflow", Duration.ofHours(1)));
++        signIn.roles = List.of(new Role("Airflow", "arn:aws:sso:::permissionSet/Airflow", Duration.ofHours(1)));
+@@ -181 +182 @@ class IdentityCenterLoginTest {
+-        signIn.roles = List.of(new Role("Airflow", Duration.ZERO));
++        signIn.roles = List.of(new Role("Airflow", "arn:aws:sso:::permissionSet/Airflow", Duration.ZERO));
+@@ -208 +209 @@ class IdentityCenterLoginTest {
+-        signIn.roles = List.of(new Role("Airflow", Duration.ofHours(1)));
++        signIn.roles = List.of(new Role("Airflow", "arn:aws:sso:::permissionSet/Airflow", Duration.ofHours(1)));
+@@ -229,0 +231,11 @@ class IdentityCenterLoginTest {
++    @Test
++    void theTokenNamesTheSessionTheUsersRequestsAreCheckedUnder() throws Exception {
++        signIn.roles = List.of(new Role("Viewer", "arn:aws:sso:::permissionSet/Viewer", Duration.ofHours(1)));
++        signIn.session = "session-1";
++
++        HttpResponse<String> response = get(PATH, start("/dags"));
++
++        assertEquals(303, response.statusCode(), response.body());
++        assertTrue(credentials.contains("\"session\":\"session-1 of user-1 as Viewer\""), credentials);
++    }
++
+@@ -246,0 +259 @@ class IdentityCenterLoginTest {
++        private volatile String session;
+@@ -260 +273,6 @@ class IdentityCenterLoginTest {
+-            return Optional.ofNullable(roles).map(list -> new User(list, teams));
++            return Optional.ofNullable(roles).map(list -> new User("user-1", list, teams, teams));
++        }
++
++        @Override
++        public Optional<String> session(User user, Role role) {
++            return Optional.ofNullable(session).map(name -> name + " of " + user.id() + " as " + role.name());

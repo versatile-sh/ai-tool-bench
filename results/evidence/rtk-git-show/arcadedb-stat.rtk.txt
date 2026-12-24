@@ -1,0 +1,96 @@
+commit 2c9b9485bdf098d10abb1f2b241dbbf7bba7ad83
+Author: Luca Garulli <lvca@users.noreply.github.com>
+Date:   Thu Dec 24 00:46:17 2026 -0500
+
+    fix(#15890): HA: a schema publication is settled by its own entry only, and a split change whose publishing chunk was not sent is refused (#15891)
+    
+    Fixes #15890. Follow-up of #15257 (PR #15668).
+    
+    ## What was wrong
+    
+    **A split change whose publishing chunk was never sent.** A schema entry
+    over the size cap is sent as ordered chunks, and only the last one
+    publishes. When an earlier chunk had no answer, or committed without its
+    ALL quorum, the broker stopped and let that failure through, and the
+    callers read it as the failure of the publishing entry:
+    - a DDL session left its publication unsettled, waiting for an entry
+    that did not exist: every later client DDL on that leader waited for the
+    quorum timeout and was refused, and the database was not quarantined;
+    - a compaction whose chunk missed its ALL quorum was taken for a
+    committed one, so the leader persisted a swap no other node was told
+    about.
+    
+    **A publication settled by the entry of another session.** A publication
+    is registered before it is given its identity, and until then it matched
+    any publishing entry of the same database and term. An earlier entry
+    with an unknown outcome, applied in that window, settled it as
+    committed. The window is short for a DDL and wide for a compaction,
+    which ships its sealed slices in between.
+    
+    ## Fix
+    
+    - `RaftTransactionBroker.replicateSchema` reports the failure of a chunk
+    ahead of the publishing one as a definite refusal
+    (`QuorumNotReachedException`), since the change is known to be
+    unpublished. The callers already quarantine and resync on that. The
+    original failure is suppressed rather than the cause, because they
+    classify a failure by its cause chain. The chunk may be on the
+    followers, so the change is still reported as one that may have reached
+    them.
+    - A failure of the publishing chunk itself is unchanged: its outcome is
+    still unknown.
+    - `PendingPublication.matches` accepts no entry until the publication
+    has its identity, and a publication with an empty schema document is not
+    matched by an entry that carries a delta.
+    
+    No change to what is written to the log or how it is read, so nodes of
+    different versions are not affected.
+    
+    ## Tests
+    
+    New `Issue15890SchemaPublicationOutcomeTest`: the broker over a split
+    change (earlier chunk, publishing chunk), a DDL session and a compaction
+    whose publishing chunk was never sent, and a publication without an
+    identity, with an empty document, and of a compaction while its slices
+    ship. They fail without the fix, except the one that pins the unchanged
+    case.
+    
+    Ran 740 related `ha-raft` unit tests (schema, publication, quarantine,
+    chunk, broker, state machine). The HA integration tests were not run
+    locally.
+    
+    ## Not covered
+    
+    - An instalment sent while the schema callback is still running that
+    times out still does not quarantine the database, by the existing design
+    of #9558.
+    - Two changes of the same term that both carry no schema document cannot
+    be told apart.
+    - The review of #15668 also raised a publication abandoned on a
+    single-voter cluster, which is not quarantined. That needs a decision on
+    the policy.
+    
+    
+    <!-- This is an auto-generated comment: release notes by coderabbit.ai
+    -->
+    
+    <!-- coderabbit-ai-generated:v1 -->
+    
+    ## Summary by CodeRabbit
+    
+    * **Bug Fixes**
+    * Improved handling of schema changes split across multiple replication
+    chunks. If an earlier chunk fails to reach the required quorum, the
+    final chunk that publishes the change is not sent, and the database is
+    marked as needing attention.
+    * Improved recognition of which replicated entries correspond to a
+    schema publication, helping prevent unrelated entries from being treated
+    as confirmation.
+    
+    <!-- end of auto-generated comment: release notes by coderabbit.ai -->
+
+ .../server/ha/raft/ArcadeStateMachine.java         |   7 +-
+ .../server/ha/raft/RaftReplicatedDatabase.java     |   2 +
+ .../server/ha/raft/RaftTransactionBroker.java      |  42 ++-
+ .../Issue15890SchemaPublicationOutcomeTest.java    | 327 +++++++++++++++++++++
+ 4 files changed, 373 insertions(+), 5 deletions(-)

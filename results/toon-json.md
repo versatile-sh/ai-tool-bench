@@ -18,7 +18,7 @@
 | **What keeps the sides apart** | one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it |
 | **Who measured** | this benchmark; you can run it yourself |
 | **Measured without an interest in the result** | yes: measured by this benchmark |
-| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#three-kinds-of-evidence) |
+| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
 | **Limits** | Every .json file of vega-datasets between 1,500 and 30,000 characters; the files were made by the Vega project and its sources, not by TOON. Each data set is one family; the two London borough files share their source and count once. All sit in one repository, so the result speaks for data of this sort. Values are searched as text: strings of four or more characters, decimals and whole numbers of three digits or more. yq writes very small decimals in exponent form, which counts as not visible although the value is the same. Trailing zeros of decimals are not counted: TOON writes 12.50 as 12.5, which is the same number. A short value, or the structure that ties a value to its key, is not checked. Decoding each TOON output gave back a JSON value equal to the original for all files (checked by hand, not by this case). It does not measure whether a model reads TOON correctly; see toon-accuracy. |
 
 ## Scoreboard
@@ -36,9 +36,9 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 - **Quality** is how often the job was still done right, or how much of the original information is still there. A saving is good only when quality held.
 - **Held** means that a loss of quality of 10 points or more is excluded, or that nothing is missing where everything was counted. **Not proven** means that the runs are too few to exclude that loss, even when none of them failed.
-- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
+- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. When some examples stayed the same, the verdict speaks only about the others and says how many did not change. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
 - **Typical change** is the geometric mean of the changes, in which every item weighs the same and halving and doubling cancel out: -20% means that a typical item became one fifth smaller.
-- **95% interval** is the range in which the typical change stays in 95 of 100 new random draws of the same items: a wide range means an unsure answer.
+- **95% interval** is the range that the data leave open for the typical change. If the whole test were repeated many times with other examples of the same kind, about 95 of 100 such ranges should hold the true change. Where a few examples change far more than the others, it is fewer. A wide range means an unsure answer.
 - **Too few to tell** means fewer than 6 independent items: even if all of them got better, luck alone does that too often. Items that resemble each other, such as three searches in the same project, count as one.
 - **Solid** means that the answer about the saving stayed the same when any single item was removed, when the random draws changed, when a second test was used, when a second token counter was used and when all questions of the test were asked at once, and that the items with a quality check give the same answer as the others. A solid "not proven" only means that these data never give a clear answer.
 - **Fragile** means that at least one of these attempts changed the answer, so do not rely on it alone.
@@ -78,7 +78,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at -20.5%).
 
-**What this test could have seen on tokens:** a real change of -37.7% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -50.2% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 5 questions at once.
 
 ### toon vs jq-compact
 
@@ -112,13 +112,13 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval entirely on one side of 0% together with a coin test below 0.05.
 
-**What this test could have seen on tokens:** a real change of -41.3% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -41.5% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 5 questions at once.
 
 ### jq-compact vs raw
 
 **Thesis.** Removing the spacing alone makes these files smaller and keeps every value.
 
-**Verdict: shorter text in most examples, and quality held.**
+**Verdict: shorter text in most of the examples that changed (3 did not), and quality held.**
 
 **Quality first**
 
@@ -147,7 +147,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at -10.7%).
 
-**What this test could have seen on tokens:** a real change of -19.9% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -23.2% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 5 questions at once.
 
 ### yaml vs raw
 
@@ -181,7 +181,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval entirely on one side of 0% together with a coin test below 0.05.
 
-**What this test could have seen on tokens:** a real change of -33.1% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -33.6% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 5 questions at once.
 
 ### yaml vs jq-compact
 
@@ -215,7 +215,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval that reaches 0% (it now ends at +25.2%).
 
-**What this test could have seen on tokens:** a real change of -29.3% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -29.3% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 5 questions at once.
 
 ## Quality in numbers
 

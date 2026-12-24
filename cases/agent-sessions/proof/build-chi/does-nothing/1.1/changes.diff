@@ -1,0 +1,228 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..89d4221
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,135 @@
++package middleware
++
++import (
++	"errors"
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<html>
++<head><meta charset="utf-8"><title>Index of {{.Path}}</title></head>
++<body>
++<h1>Index of {{.Path}}</h1>
++<ul>
++{{if .Parent}}<li><a href="../">../</a></li>
++{{end}}{{range .Entries}}<li><a href="{{.URL}}">{{.Name}}</a></li>
++{{end}}</ul>
++</body>
++</html>
++`))
++
++type directoryIndexEntry struct {
++	Name, URL string
++}
++
++// DirectoryIndex returns a handler that serves the contents of dir: an HTML
++// list of links for folders, and the file itself for files. It must be
++// registered on a wildcard route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Paths and symlinks that lead outside of dir are not served.
++func DirectoryIndex(dir string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches on RawPath when it is set, so the param is still escaped.
++		if r.URL.RawPath != "" {
++			unescaped, err := url.PathUnescape(name)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			name = unescaped
++		}
++		name = strings.TrimPrefix(path.Clean("/"+name), "/")
++		if name == "" {
++			name = "."
++		}
++
++		root, err := os.OpenRoot(dir)
++		if err != nil {
++			directoryIndexError(w, r, err)
++			return
++		}
++		defer root.Close()
++
++		// Stat before opening, as opening a named pipe would block.
++		info, err := root.Stat(name)
++		if err != nil {
++			directoryIndexError(w, r, err)
++			return
++		}
++		if !info.IsDir() && !info.Mode().IsRegular() {
++			http.NotFound(w, r)
++			return
++		}
++
++		f, err := root.Open(name)
++		if err != nil {
++			directoryIndexError(w, r, err)
++			return
++		}
++		defer f.Close()
++
++		hasSlash := strings.HasSuffix(r.URL.Path, "/")
++		if !info.IsDir() {
++			if hasSlash {
++				http.NotFound(w, r)
++				return
++			}
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		// Relative links only resolve correctly if the folder URL ends in a slash.
++		if !hasSlash {
++			u := url.URL{Path: "./" + path.Base(r.URL.Path) + "/", RawQuery: r.URL.RawQuery}
++			w.Header().Set("Location", u.String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		files, err := f.ReadDir(-1)
++		if err != nil {
++			directoryIndexError(w, r, err)
++			return
++		}
++		slices.SortFunc(files, func(a, b fs.DirEntry) int {
++			return strings.Compare(a.Name(), b.Name())
++		})
++
++		entries := make([]directoryIndexEntry, 0, len(files))
++		for _, file := range files {
++			label := file.Name()
++			if file.IsDir() {
++				label += "/"
++			}
++			u := url.URL{Path: "./" + label}
++			entries = append(entries, directoryIndexEntry{Name: label, URL: u.String()})
++		}
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, struct {
++			Path    string
++			Parent  bool
++			Entries []directoryIndexEntry
++		}{r.URL.Path, name != ".", entries})
++	}
++}
++
++func directoryIndexError(w http.ResponseWriter, r *http.Request, err error) {
++	if errors.Is(err, fs.ErrPermission) {
++		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
++		return
++	}
++	http.NotFound(w, r)
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..0f22010
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,81 @@
++package middleware
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	base := t.TempDir()
++	dir := filepath.Join(base, "uploads")
++	if err := os.MkdirAll(filepath.Join(dir, "sub dir"), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	for name, body := range map[string]string{
++		"secret.txt":            "secret",
++		"uploads/a #1?.txt":     "hello",
++		"uploads/<b>.txt":       "bold",
++		"uploads/index.html":    "page",
++		"uploads/sub dir/c.txt": "nested",
++	} {
++		if err := os.WriteFile(filepath.Join(base, name), []byte(body), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := os.Symlink(filepath.Join(base, "secret.txt"), filepath.Join(dir, "link")); err != nil {
++		t.Log("symlinks not supported:", err)
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(dir))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
++		return http.ErrUseLastResponse
++	}}
++
++	tests := []struct {
++		path     string
++		status   int
++		contains string
++	}{
++		{"/files/", 200, `href="./a%20%231%3F.txt"`},
++		{"/files/", 200, "&lt;b&gt;.txt"},
++		{"/files/", 200, `href="./sub%20dir/"`},
++		{"/files/", 200, `href="./index.html"`},
++		{"/files/a%20%231%3F.txt", 200, "hello"},
++		{"/files/index.html", 200, "page"},
++		{"/files/sub%20dir", 301, ""},
++		{"/files/sub%20dir/", 200, `href="../"`},
++		{"/files/sub%20dir/c.txt", 200, "nested"},
++		{"/files/sub%20dir%2Fc.txt", 200, "nested"},
++		{"/files/sub%20dir/c.txt/", 404, ""},
++		{"/files/missing", 404, ""},
++		{"/files/../secret.txt", 404, ""},
++		{"/files/%2e%2e%2fsecret.txt", 404, ""},
++		{"/files/link", 404, ""},
++	}
++
++	for _, tt := range tests {
++		res, err := client.Get(ts.URL + tt.path)
++		if err != nil {
++			t.Fatal(err)
++		}
++		body, err := io.ReadAll(res.Body)
++		res.Body.Close()
++		if err != nil {
++			t.Fatal(err)
++		}
++		if res.StatusCode != tt.status || !strings.Contains(string(body), tt.contains) {
++			t.Errorf("%s: got %d %q, want %d containing %q", tt.path, res.StatusCode, body, tt.status, tt.contains)
++		}
++	}
++}

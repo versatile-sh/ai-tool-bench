@@ -1,0 +1,69 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..ef3c6bd 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Fixed
++- Don't split emoji and other surrogate pairs when wrapping long words in help.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..08e8158 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,20 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut a surrogate pair (e.g. emoji) in half. If not even
++            // one whole character fits on an empty line, take it anyway.
++            if (end > 0 && chunk.codePointAt(end - 1) > 0xffff) {
++                end -= 1
++                if (end === 0 && cur_len === 0) end = 2
++            }
++
++            if (end > 0) {
++                cur_line.push(chunk.slice(0, end))
++                reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++            }
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_argparse.js b/test/test_argparse.js
+index f85e640..bea62fc 100644
+--- a/test/test_argparse.js
++++ b/test/test_argparse.js
+@@ -3003,6 +3003,21 @@ class WFile {
+         `))
+     }
+ 
++    test_help_long_emoji_word () {
++        // Surrogate pairs must not be split between lines
++        const parser = new ErrorRaisingArgumentParser({
++            prog: 'PROG', description: 'a' + '\u{1F600}'.repeat(40) })
++        this.assertEqual(parser.format_help(), textwrap.dedent(`\
++            usage: PROG [-h]
++
++            a${'\u{1F600}'.repeat(38)}
++            ${'\u{1F600}'.repeat(2)}
++
++            options:
++              -h, --help  show this help message and exit
++        `))
++    }
++
+     test_help_blank () {
+         // Issue 24444
+         let parser = new ErrorRaisingArgumentParser({

@@ -9,7 +9,7 @@
 |  |  |
 |---|---|
 | **Test** | Command output |
-| **Jobs** | 31 commands of 12 kinds, in the Flask repository. They are the commands that show files, folders or history and that at least 1 in 100 of 8,880 public agent sessions ran (set multilingual_2026_07 of https://huggingface.co/datasets/nebius/SWE-rebench-leaderboard-trajectories, 4 agents and 14 models on 111 issues). Share of the sessions: grep 92%, git diff 91%, sed -n 82%, ls 81%, find 76%, cat 75%, git status 63%, head 32%, git log 31%, wc 27%, tail 17%, git show 16%, awk 5%, git branch 4%, diff 4%, nl 3%, git blame 2%. Two are left out: rg (17%), which the container does not have, and git tag (2%), because the pinned copy has no tags |
+| **Jobs** | 31 commands of 12 kinds, in the Flask repository. They are the commands that show files, folders or history and that agents ran in at least 1 in 100 of 8,880 public sessions of coding agents (4 agents and 14 models on 111 issues; which ones: https://github.com/versatile-sh/ai-tool-bench/blob/main/docs/SOURCES.md). 19 of the 31 are older than this rule: we had chosen them by hand and measured them before. Share of the sessions: grep 92%, git diff 91%, sed -n 82%, ls 81%, find 76%, cat 75%, git status 63%, head 32%, git log 31%, wc 27%, tail 17%, git show 16%, awk 5%, git branch 4%, diff 4%, nl 3%, git blame 2%. Two are left out: rg (17%), which the container does not have, and git tag (2%), because the pinned copy has no tags |
 | **Runs** | 2 per command and side, on two copies of the same files created in opposite orders; one different byte stops the case |
 | **Agent** | none: the commands run directly, so no model can blur the result |
 | **Model** | none |
@@ -18,8 +18,8 @@
 | **What keeps the sides apart** | one pinned container image, a new container for each run, no network, read-only inputs, an empty home folder and no setting of the computer that runs it |
 | **Who measured** | this benchmark; you can run it yourself |
 | **Measured without an interest in the result** | yes: measured by this benchmark |
-| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#three-kinds-of-evidence) |
-| **Limits** | Measures one command output at a time. It does not measure how often an agent runs each command, nor what an agent does when information is missing. When rtk shortens a listing it says how many entries it left out and prints a command that brings them back; here those entries count as hidden, and the second read is not counted. The README of rtk says that its hook does not touch the built-in Read, Grep and Glob tools of an agent. 16 of the 31 commands read, search or find files: an agent that uses its own tools for that gets nothing from rtk there. rtk also has an optional pipeline for those tools, which is off until the user sets it up and is not measured. This is rtk 1.4.0, the latest stable release on 2026-12-23, with its default settings. Its filters for cargo test, npm test, docker and linters are not measured here; failing pytest runs are in rtk-test-output. In the public sessions that the commands come from, about one command in five sends its output to head or tail; none does here. ls -la is left out because the owners and sizes it prints depend on the computer. Version tested: rtk 1.4.0, the newest release on 23 December 2026. |
+| **Kind of evidence** | Executed, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
+| **Limits** | Measures one command output at a time. It does not measure how often an agent runs each command, nor what an agent does when information is missing. When rtk shortens a listing it says how many entries it left out and prints a command that brings them back; here those entries count as hidden, and the second read is not counted. The README of rtk says that its hook does not touch the built-in Read, Grep and Glob tools of an agent. 16 of the 31 commands read, search or find files: an agent that uses its own tools for that gets nothing from rtk there. rtk also has an optional pipeline for those tools, which is off until the user sets it up and is not measured. This is rtk 1.4.0, the latest stable release on 2026-12-23, with its default settings. Its filters for cargo test, npm test, docker and linters are not measured here; failing pytest runs are in rtk-test-output. In the public sessions that the commands come from, 29% of the runs of such commands end in head or tail; none does here. ls -la is left out because the owners and sizes it prints depend on the computer. Version tested: rtk 1.4.0, the newest release on 23 December 2026. |
 
 ## Scoreboard
 
@@ -35,9 +35,9 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 - **Quality** is how often the job was still done right, or how much of the original information is still there. A saving is good only when quality held.
 - **Held** means that a loss of quality of 10 points or more is excluded, or that nothing is missing where everything was counted. **Not proven** means that the runs are too few to exclude that loss, even when none of them failed.
-- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
+- **In most examples** is all that a verdict claims: the tool was better, or worse, more often than luck explains. When some examples stayed the same, the verdict speaks only about the others and says how many did not change. It is no promise for the average or for a bill, because a few examples can change much more than all others. For that, read the typical change with its interval, the total and the worst item.
 - **Typical change** is the geometric mean of the changes, in which every item weighs the same and halving and doubling cancel out: -20% means that a typical item became one fifth smaller.
-- **95% interval** is the range in which the typical change stays in 95 of 100 new random draws of the same items: a wide range means an unsure answer.
+- **95% interval** is the range that the data leave open for the typical change. If the whole test were repeated many times with other examples of the same kind, about 95 of 100 such ranges should hold the true change. Where a few examples change far more than the others, it is fewer. A wide range means an unsure answer.
 - **Too few to tell** means fewer than 6 independent items: even if all of them got better, luck alone does that too often. Items that resemble each other, such as three searches in the same project, count as one.
 - **Solid** means that the answer about the saving stayed the same when any single item was removed, when the random draws changed, when a second test was used, when a second token counter was used and when all questions of the test were asked at once, and that the items with a quality check give the same answer as the others. A solid "not proven" only means that these data never give a clear answer.
 - **Fragile** means that at least one of these attempts changed the answer, so do not rely on it alone.
@@ -76,7 +76,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** a coin test below 0.05 after correction for the questions of this test (now 0.0938).
 
-**What this test could have seen on tokens:** a real change of -35.8% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -42.1% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ### expert-flags vs raw
 
@@ -111,7 +111,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** a coin test below 0.05 after correction for the questions of this test (now 0.0938).
 
-**What this test could have seen on tokens:** a real change of -19.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -23.3% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ### rtk vs expert-flags
 
@@ -145,7 +145,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **What would change the answer on tokens:** an interval entirely on one side of 0% together with a coin test below 0.05.
 
-**What this test could have seen on tokens:** a real change of -37.0% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+**What this test could have seen on tokens:** a real change of -43.4% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 3 questions at once.
 
 ## Quality in numbers
 
