@@ -1,6 +1,6 @@
 # What the results mean
 
-Of seven tools that we tried on single texts, six made them shorter, and only one of these six, TOON, lost nothing that we had looked for. In whole jobs of an agent we tried <!-- count: tried -->13<!-- /count --> tools: four made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown and TOON when a person pastes the shortened text), two made it dearer (`yek`, when somebody hands over a whole folder, and `comby`, when the agent makes the same change in many places), and for the other <!-- count: unproven -->7<!-- /count --> no change of the price is proven. Of the four, only html-to-markdown is proven to have lost fewer than 10 in 100 right answers in our jobs, and there one line of Perl did the same for less.
+Of seven tools that we tried on single texts, six made them shorter, and only one of these six, TOON, lost nothing that we had looked for. In whole jobs of an agent we tried <!-- count: tried -->13<!-- /count --> tools: four made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown and TOON when a person pastes the shortened text), two made it dearer (`yek`, when somebody hands over a whole folder, and `comby`, when the agent makes the same change in many places), and for the other <!-- count: unproven -->6<!-- /count --> no change of the price is proven. Of the four, only html-to-markdown is proven to have lost fewer than 10 in 100 right answers in our jobs, and there one line of Perl did the same for less.
 
 This page has one line for each test of a tool, and its numbers lead to the files in which they are stored. [The table on the front page](../README.md#results) has all tests side by side.
 
@@ -31,7 +31,7 @@ The same agent did the same jobs at the same time, with the tool and without it.
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +3.4% (+0.9% to +5.8%) | -19.9% (-28.4% to -14.6%) | 129 and 137 of 141 | all |
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.4% (-4.9% to +1.6%) | -9.7% (-19.0% to +3.5%) | 135 and 137 of 141 | all |
 | [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | **-13.7%** (-20.2% to -7.4%) | -5.4% (-16.6% to +10.1%) | 66 and 64 of 67 | first part, 67 of 134 pairs |
-| [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | +5.8% (+0.9% to +9.5%) | +3.4% (-7.6% to +12.2%) | 11 and 12 of 12 | first part, 12 of 60 pairs |
+| [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | **+5.7%** (+3.8% to +7.8%) | +6.9% (+3.4% to +10.7%) | 58 and 57 of 60 | all |
 | [Working with the ast-grep outline in a repository](../results/work-ast-grep-repo.md) | `ast-grep` | +0.3% (-1.3% to +1.9%) | +0.6% (-3.2% to +4.2%) | 129 and 130 of 130 | all |
 | [Reviewing a change that difftastic shows by structure](../results/work-difftastic-repo.md) | `difftastic` | +1.9% (-1.2% to +5.5%) | +15.4% (+4.3% to +31.4%) | 65 and 65 of 65 | first part, 65 of 130 pairs |
 | [Working from code that esbuild made shorter: the file is pasted](../results/work-esbuild-paste.md) | `esbuild` | **-24.7%** (-29.2% to -20.2%) | +12.4% (+2.6% to +41.4%) | 65 and 65 of 65 | first part, 65 of 130 pairs |

@@ -102,24 +102,24 @@ The counts of each session are in [commands.json](commands.json), made by `go ru
 
 A program can call these ways by itself, after a command ran, and give Claude the shorter text. It must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
 
-We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->945<!-- /count --> sessions with <!-- count: actlines -->2,024<!-- /count --> lines of shell. Only <!-- count: alonelines -->105<!-- /count --> of the lines are one simple command.
+We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->993<!-- /count --> sessions with <!-- count: actlines -->2,108<!-- /count --> lines of shell. Only <!-- count: alonelines -->107<!-- /count --> of the lines are one simple command.
 
 <!-- table: acts -->
 | Command | Sessions where the wrapper acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |
 |---|---|---|---|---|---|
-| `wc -l FILE` | 0 | 0 | 19 | 4,044 | 3 |
-| `git status` | 0 | 0 | 0 | 0 | 146 |
-| `git show` | 0 | 0 | 17 | 19,198 | 2 |
-| `git log` | 0 | 0 | 11 | 5,694 | 59 |
-| `grep -rn WORD FOLDER` | 1 | 302 | 597 | 925,680 | 0 |
+| `wc -l FILE` | 0 | 0 | 20 | 4,084 | 3 |
+| `git status` | 0 | 0 | 0 | 0 | 147 |
+| `git show` | 0 | 0 | 18 | 19,229 | 2 |
+| `git log` | 0 | 0 | 27 | 10,570 | 75 |
+| `grep -rn WORD FOLDER` | 1 | 302 | 598 | 926,134 | 0 |
 | `find FOLDER -name NAME` | 0 | 0 | 26 | 24,186 | 0 |
-| `ls -R FOLDER` | 0 | 0 | 1 | 583 | 0 |
+| `ls -R FOLDER` | 0 | 0 | 2 | 828 | 0 |
 | `cat FILE.json` | 0 | 0 | 73 | 84,084 | 0 |
-| `git diff` (could be luck) | 17 | 16,010 | 249 | 139,281 | 31 |
+| `git diff` (could be luck) | 17 | 16,010 | 280 | 148,830 | 34 |
 | `cat FILE.html` (leaves something out) | 0 | 0 | 0 | 0 | 0 |
 <!-- /table -->
 
-- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->233 of 233<!-- /count --> calls, `git log` in <!-- count: shortlog -->66 of 77<!-- /count -->.
+- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->234 of 234<!-- /count --> calls, `git log` in <!-- count: shortlog -->82 of 109<!-- /count -->.
 - **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`grep -rn WORD FOLDER` in 1 of 67 sessions of `graphify-sessions`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
 - A way that is not proven on its command got further: <!-- count: bestwaiting -->`git diff` in 17 of 65 sessions of `work-difftastic-repo`<!-- /count -->, in jobs that are made for this command.
 

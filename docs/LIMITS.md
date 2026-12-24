@@ -2,7 +2,7 @@
 
 They do not say whether a tool pays for you: every recording uses one agent, projects that we chose, and requests that imitate people. This page names each weakness that we know, how large it is, what we do about it and what stays open. Where it says "unknown", nobody has measured it, and that is so for most of the heavy ones.
 
-**Two of them first, because they are easy to miss.** Of our <!-- count: counting -->12<!-- /count --> published recordings that count, <!-- count: parts -->8<!-- /count --> are only [a first part](#some-recordings-are-only-a-first-part), half of what we planned or less. And the commands in the tests of `rtk` were chosen from 8,880 public sessions, of which 81% come from [one agent program](#one-program-ran-most-of-the-sessions-that-chose-our-commands), the one of the people who published them.
+**Two of them first, because they are easy to miss.** Of our <!-- count: counting -->12<!-- /count --> published recordings that count, <!-- count: parts -->7<!-- /count --> are only [a first part](#some-recordings-are-only-a-first-part), half of what we planned or less. And the commands in the tests of `rtk` were chosen from 8,880 public sessions, of which 81% come from [one agent program](#one-program-ran-most-of-the-sessions-that-chose-our-commands), the one of the people who published them.
 
 **On this page:** [the heaviest](#the-heaviest-ones) · [what was tested](#what-was-tested) · [the words of a verdict](#what-the-words-of-a-verdict-hide) · [right and wrong](#how-right-and-wrong-are-decided) · [the recording](#what-happens-during-a-recording) · [tests of single texts](#the-tests-of-single-texts) · [ourselves](#ourselves) · [where you have to take our word](#where-you-have-to-take-our-word)
 
@@ -30,7 +30,7 @@ These recordings of whole jobs are published so far. "Projects" counts the code 
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | first part, 52 of 130 pairs | `claude-sonnet-5-6` | 13 | 156 | 1129 seconds | 0 of 52 | 0 |
 | [agent-sessions](../results/agent-sessions.md) | all | `claude-sonnet-5-6` | 16 | 864 | 900 seconds | 0 of 141 | 0 |
 | [graphify-sessions](../results/graphify-sessions.md) | first part, 67 of 134 pairs | `claude-sonnet-5-6` | 15 | 201 | 52 seconds | 0 of 67 | 0 |
-| [skill-unslop](../results/skill-unslop.md) | first part, 12 of 60 pairs | `claude-sonnet-5-6` | 1 | 36 | 73 seconds | 0 of 12 | 0 |
+| [skill-unslop](../results/skill-unslop.md) | all | `claude-sonnet-5-6` | 1 | 180 | 73 seconds | 0 of 60 | 0 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 22 seconds | 2 of 130 | 2 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | first part, 65 of 130 pairs | `claude-sonnet-5-6` | 13 | 195 | 29 seconds | 0 of 65 | 0 |
 | [work-esbuild-paste](../results/work-esbuild-paste.md) | first part, 65 of 130 pairs | `claude-sonnet-5-6` | 13 | 195 | 23 seconds | 38 of 65 | 0 |
@@ -60,7 +60,7 @@ All whole jobs run in [Claude Code 2.1.357](../sessions/reading.toml "agent_rele
 
 ### The jobs are small, and nobody answers back
 
-Half of the <!-- count: published -->3,303<!-- /count --> published sessions took less than <!-- count: median -->9<!-- /count --> seconds. The longest one took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes and was stopped, so its job counts as not right. In [588,790](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].tool_ms") of them a command was running that the agent had started. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
+Half of the <!-- count: published -->3,447<!-- /count --> published sessions took less than <!-- count: median -->10<!-- /count --> seconds. The longest one took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes and was stopped, so its job counts as not right. In [588,790](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].tool_ms") of them a command was running that the agent had started. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
 
 - **How large:** unknown, and it does not hit all tools alike. A tool that adds instructions pays for them at the start and can win them back only while the work goes on. In a short job it can look worse than in a long day. A tool that slowly loses what matters can look better.
 - **What we do:** the tokens and requests of every session are published, so you can compare them with your own.
@@ -321,7 +321,7 @@ The two web tools of the agent are [off](../sessions/reading.toml "--disallowedT
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 156 | 69 | `git clone` 1, `go download` 23, `npm ci` 37, `npm install` 9, `npx` 7 | 0 of 52 |
 | [agent-sessions](../results/agent-sessions.md) | 864 | 72 | `curl` 1, `gh issue` 1, `gh pr` 1, `npm ci` 34, `npm install` 9, `npm pack` 6, `npm view` 1, `npx` 41 | 3 of 144 |
 | [graphify-sessions](../results/graphify-sessions.md) | 201 | 3 | `curl` 3 | 0 of 67 |
-| [skill-unslop](../results/skill-unslop.md) | 36 | 0 | none | 0 of 12 |
+| [skill-unslop](../results/skill-unslop.md) | 180 | 0 | none | 0 of 60 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 390 | 0 | none | 0 of 130 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | 195 | 2 | `go mod` 1, `npx` 1 | 0 of 65 |
 | [work-esbuild-paste](../results/work-esbuild-paste.md) | 195 | 2 | `npm install` 1, `npm pack` 2 | 0 of 65 |

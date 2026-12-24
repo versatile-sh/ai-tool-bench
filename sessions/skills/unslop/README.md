@@ -5,11 +5,11 @@ An agent gets a text that sounds like a machine and rewrites it. Does the skill 
 **Published so far:**
 
 <!-- table: published -->
-- [Rewriting texts that a model wrote, with the skill unslop](../../../results/skill-unslop.md), first part, 12 of 60 pairs
+- [Rewriting texts that a model wrote, with the skill unslop](../../../results/skill-unslop.md)
 <!-- /table -->
 
 <!-- table: promise -->
-**First part: 36 of 180 sessions.** [The result so far](../../../results/skill-unslop.md) has the first wording of each job on every side. It holds no verdict before all 180 are there.
+**Not proven.** Fewer overused words are left with the skill in 2 of the 12 jobs, more in 5, and as many in 5. The typical change is -5.4%, with a range from -54.2% to +27.6%. [The whole result](../../../results/skill-unslop.md) has all 180 sessions.
 <!-- /table -->
 
 | The number | What it says |

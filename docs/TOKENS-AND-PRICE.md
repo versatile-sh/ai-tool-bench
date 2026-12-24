@@ -114,7 +114,7 @@ We record with a subscription. So the published price has the store of one hour,
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +3.4% | +1.5% |
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.4% | -2.6% |
 | [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | -13.7% | -14.5% |
-| [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | +5.8% | +5.6% |
+| [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | +5.7% | +5.9% |
 | [Working with the ast-grep outline in a repository](../results/work-ast-grep-repo.md) | `ast-grep` | +0.3% | +0.4% |
 | [Reviewing a change that difftastic shows by structure](../results/work-difftastic-repo.md) | `difftastic` | +1.9% | +2.4% |
 | [Working from code that esbuild made shorter: the file is pasted](../results/work-esbuild-paste.md) | `esbuild` | -24.7% | -23.6% |
@@ -124,7 +124,7 @@ We record with a subscription. So the published price has the store of one hour,
 | [Asking about a folder that yek packed into one text](../results/work-yek-repo.md) | `yek` | +82.1% | +75.2% |
 <!-- /table -->
 
-The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->11<!-- /count --> of the <!-- count: published -->3,303<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
+The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->11<!-- /count --> of the <!-- count: published -->3,447<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
 
 **Nobody got a bill for these amounts.** With a subscription a person uses up a limit. We found no page of the maker that says how this limit weighs the kinds of tokens.
 

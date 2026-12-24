@@ -62,7 +62,7 @@ This project is not affiliated with any other tool that it measures. If a result
 - **Cheaper, but quality is not proven:** [esbuild, a pasted file](results/work-esbuild-paste.md) **-24.7%** (65 of 130 pairs), [graphify](results/graphify-sessions.md) **-13.7%** (67 of 134 pairs), [toon](results/work-toon.md) **-11.1%** (65 of 130 pairs).
 - **Dearer:** [comby](results/agent-rewrite-comby.md) **+15.5%** (52 of 130 pairs), [yek](results/work-yek-repo.md) **+82.1%** (130 pairs).
 - **No change in price proven in 7 tests:** [ponytail](results/agent-sessions.md) **-1.4%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [rtk](results/agent-sessions.md) **-1.0%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [ast-grep](results/work-ast-grep-repo.md) **+0.3%** (130 pairs), [esbuild, in a repository](results/work-esbuild-repo.md) **+0.5%** (65 of 130 pairs), [difftastic](results/work-difftastic-repo.md) **+1.9%** (65 of 130 pairs), [caveman](results/agent-sessions.md) **+3.4%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [codemod](results/agent-rewrite-codemod.md) **+3.8%** (52 of 130 pairs).
-- **Asked about something else than the price:** [unslop](results/skill-unslop.md), overused words left, **-20.7%** (12 of 60 pairs, not proven).
+- **Asked about something else than the price:** [unslop](results/skill-unslop.md), overused words left, **-5.4%** (60 pairs, not proven).
 - **To compare, a tool of ours that does nothing:** [does-nothing](results/agent-sessions.md) **+3.1%** (141 pairs). The data leave open +0.5% to +4.6%.
 
 **Why do most tools change the price so little?** What an agent reads through its commands is [less than half of the price of a job](docs/TOKENS-AND-PRICE.md#where-the-price-of-a-job-goes), and a tool that shortens it reaches only that part.
@@ -85,7 +85,7 @@ This project is not affiliated with any other tool that it measures. If a result
 | **difftastic**: [reviews of a change](results/work-difftastic-repo.md), first part, 65 of 130 pairs | difftastic vs git-diff | 65 of 65 and 65 of 65 | **+1.9%** (-1.2% to +5.5%) | +23.1% (-7.8% to +69.5%) | +15.4% (+4.3% to +31.4%) | saving not proven |
 | **html-to-markdown**: [a pasted page](results/work-html-to-markdown.md) | markdown vs html | 101 of 101 and 101 of 101, [9 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **-42.0%** (-50.6% to -27.8%) | -1.6% (-14.0% to +18.1%) | -2.3% (-8.5% to +6.6%) | cheaper in most examples, and quality held on these jobs |
 | **toon**: [pasted data](results/work-toon.md), first part, 65 of 130 pairs | toon vs json | 65 of 65 and 65 of 65 | **-11.1%** (-33.9% to -4.7%) | +1.5% (-15.7% to +20.0%) | +0.4% (-5.8% to +7.9%) | cheaper in most of the examples that changed (1 did not), but quality is not proven |
-| **unslop**: [rewriting a text](results/skill-unslop.md), first part, 12 of 60 pairs | unslop vs no-skill | 11 of 12 and 12 of 12 | **-20.7%** (-69.6% to +28.1%) | +37.3% (+6.9% to +71.3%) | +3.4% (-7.6% to +12.2%) | not proven |
+| **unslop**: [rewriting a text](results/skill-unslop.md) | unslop vs no-skill | 58 of 60 and 57 of 60 | **-5.4%** (-54.2% to +27.6%) | +45.1% (+29.5% to +62.0%) | +6.9% (+3.4% to +10.7%) | not proven |
 | **graphify**: [a larger code base](results/graphify-sessions.md), first part, 67 of 134 pairs | graphify vs no-tool | 66 of 67 and 64 of 67 | **-13.7%** (-20.2% to -7.4%) | -24.2% (-39.7% to -6.8%) | -5.4% (-16.6% to +10.1%) | cheaper job in most of the examples that changed (1 did not), but quality is not proven |
 
 **One step at a time, judged by a program**
@@ -221,9 +221,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | Command output: [rtk-wc](results/rtk-wc.md) | raw | information still visible: 104 of 104 (100.0%) | tokens: 991 | the reference | the reference |
 | Command output: [rtk-wc](results/rtk-wc.md) | expert-flags | information still visible: 104 of 104 (100.0%) | tokens: 716 | -65.9% (-70.7% to -59.1%) | shorter output in most examples, and quality held |
 | Command output: [rtk-wc](results/rtk-wc.md) | rtk | information still visible: 104 of 104 (100.0%) | tokens: 632 | -68.3% (-72.7% to -62.0%) | shorter output in most examples, and quality held |
-| Skills for agents: [skill-unslop](results/skill-unslop.md) | no-skill | right answer: 12 of 12 (100.0%, interval 75.8% to 100.0%) | overused words left in percent: 33.2683 | the reference | the reference |
-| Skills for agents: [skill-unslop](results/skill-unslop.md) | plain-sentence | right answer: 12 of 12 (100.0%, interval 75.8% to 100.0%) | overused words left in percent: 33.5808 | 0.0% (-6.5% to +7.0%) | not proven |
-| Skills for agents: [skill-unslop](results/skill-unslop.md) | unslop | right answer: 11 of 12 (91.7%, interval 64.6% to 98.5%) | overused words left in percent: 50.2679 | -20.7% (-69.6% to +28.1%) | not proven |
+| Skills for agents: [skill-unslop](results/skill-unslop.md) | no-skill | right answer: 57 of 60 (95.0%, interval 86.3% to 98.3%) | overused words left in percent: 56.3803 | the reference | the reference |
+| Skills for agents: [skill-unslop](results/skill-unslop.md) | plain-sentence | right answer: 60 of 60 (100.0%, interval 94.0% to 100.0%) | overused words left in percent: 34.704 | +8.3% (-30.4% to +101.4%) | not proven |
+| Skills for agents: [skill-unslop](results/skill-unslop.md) | unslop | right answer: 58 of 60 (96.7%, interval 88.6% to 99.1%) | overused words left in percent: 58.3749 | -5.4% (-54.2% to +27.6%) | not proven |
 | Go linting: [vxc-findings](results/vxc-findings.md) | golangci-lint | same findings: 98 of 98 (100.0%, interval 96.2% to 100.0%) | findings: 37,867 | the reference | the reference |
 | Go linting: [vxc-findings](results/vxc-findings.md) | vxc | same findings: 89 of 98 (90.8%, interval 83.5% to 95.1%) | findings: 37,867 | 0.0% (0.0% to 0.0%) | no change, but quality got worse (same findings) |
 | Go linting: [vxc-lint-cold](results/vxc-lint-cold.md) | golangci-lint | same findings: 69 of 69 (100.0%, interval 94.7% to 100.0%) | time in ms: 10,482,210 | the reference | the reference |
@@ -338,9 +338,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | [rtk-wc](results/rtk-wc.md) | rtk vs raw | held | tokens | **-68.3%** | -72.7% to -62.0% | 13 / 0 / 0 | **shorter output in most examples, and quality held** | solid | yes |
 | [rtk-wc](results/rtk-wc.md) | expert-flags vs raw | held | tokens | **-65.9%** | -70.7% to -59.1% | 13 / 0 / 0 | **shorter output in most examples, and quality held** | solid | yes |
 | [rtk-wc](results/rtk-wc.md) | rtk vs expert-flags | held | tokens | **-7.0%** | -8.4% to -5.7% | 13 / 0 / 0 | **shorter output in most examples, and quality held** | solid | yes |
-| [skill-unslop](results/skill-unslop.md) | unslop vs no-skill | not proven | overused words left in percent | **-20.7%** | -69.6% to +28.1% | 3 / 1 / 8 | **not proven** | solid | no saving is claimed |
-| [skill-unslop](results/skill-unslop.md) | plain-sentence vs no-skill | not proven | overused words left in percent | **0.0%** | -6.5% to +7.0% | 1 / 1 / 10 | **not proven** | solid | no saving is claimed |
-| [skill-unslop](results/skill-unslop.md) | unslop vs plain-sentence | not proven | overused words left in percent | **-19.7%** | -66.1% to +22.5% | 2 / 1 / 9 | **not proven** | solid | no saving is claimed |
+| [skill-unslop](results/skill-unslop.md) | unslop vs no-skill | held on these jobs | overused words left in percent | **-5.4%** | -54.2% to +27.6% | 2 / 5 / 5 | **not proven** | solid | no saving is claimed |
+| [skill-unslop](results/skill-unslop.md) | plain-sentence vs no-skill | held on these jobs | overused words left in percent | **+8.3%** | -30.4% to +101.4% | 4 / 4 / 4 | **not proven** | solid | no saving is claimed |
+| [skill-unslop](results/skill-unslop.md) | unslop vs plain-sentence | not proven | overused words left in percent | **-7.8%** | -69.9% to +55.3% | 3 / 6 / 3 | **not proven** | solid | no saving is claimed |
 | [vxc-findings](results/vxc-findings.md) | vxc vs golangci-lint | worse | findings | **0.0%** | 0.0% to 0.0% | 0 / 0 / 56 | **no change, but quality got worse (same findings)** | solid | no saving is claimed |
 | [vxc-lint-cold](results/vxc-lint-cold.md) | vxc vs golangci-lint | held | time in ms | **-85.6%** | -87.9% to -82.5% | 65 / 0 / 0 | **faster in most examples, and quality held** | solid | yes |
 | [vxc-lint-edit](results/vxc-lint-edit.md) | vxc vs golangci-lint | held | time in ms | **-69.3%** | -73.3% to -65.3% | 65 / 0 / 0 | **faster in most examples, and quality held** | solid | yes |
