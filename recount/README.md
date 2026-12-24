@@ -61,7 +61,7 @@ Five standard errors means a correct result is refused about once in two million
 | Several losses | The first loss follows ", but" and every later one "and", because the sentence then already has a "but" |
 | Promises and no saving | The sentence says only what happened to the promises, without the words about the items where quality was checked |
 | Main questions | That a mark was set before the recording cannot be read from the results. The mark of the case file is used |
-| Tables of the README | The total is rounded to the digits shown |
+| Tables of the README | The total is rounded to the digits shown. The columns of a whole job show the change of its price, its reasoning and its time, whatever the test asked about, and the last one then names what it asked |
 | Special tokens | Text such as `<\|endoftext\|>` is counted as plain text. No published text has one |
 | `lines` of a text | A last line without a line break counts. No case uses it yet |
 | Cut texts | The note at the end is not part of the text; the first 30,000 characters are exact |

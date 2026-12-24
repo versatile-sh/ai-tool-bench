@@ -3,6 +3,7 @@ package audit
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -118,6 +119,29 @@ func TestCountLines(t *testing.T) {
 	for text, want := range map[string]int{"": 0, "a": 1, "a\n": 1, "a\nb": 2, "\n\n": 2} {
 		if got := countLines(text); got != want {
 			t.Errorf("%q: got %d, want %d", text, got, want)
+		}
+	}
+}
+
+func TestTheColumnCostHoldsThePriceOfAWholeJob(t *testing.T) {
+	var value any
+	if err := json.Unmarshal([]byte(`{"standings": [{"arm": "none"}, {"arm": "skill", "scores": {
+		"words in percent": {"change_pct": -5.4, "ci95_pct": [-54.2, 27.6]}, "cost in dollars": {"change_pct": 5.7, "ci95_pct": [3.8, 7.8]},
+		"thinking tokens": {"only_totals": "most jobs have none"}, "total time in ms": {"change_pct": 6.9}}}, {"arm": "broken", "scores": {"cost in dollars": {}}}]}`), &value); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		asked, arm, against string
+		want                []string
+	}{
+		"the price itself":        {priceOfJob, "skill", "none", []string{"**+1.0%** (x)", "none in most jobs", "+6.9%", "more expensive"}},
+		"another question":        {"words in percent", "skill", "none", []string{"+5.7% (+3.8% to +7.8%)", "none in most jobs", "+6.9%", "asked about words, **+1.0%** (x): more expensive"}},
+		"not against the origin":  {"words", "skill", "broken", []string{noData, noData, noData, "asked about words, **+1.0%** (x): more expensive"}},
+		"a price without a value": {"words", "broken", "none", []string{noData, "not measured", "not measured", "asked about words, **+1.0%** (x): more expensive"}},
+	} {
+		a := &auditor{result: node{value: value, seen: map[string]bool{}}, sizes: []metricSpec{{Name: c.asked}}, spec: caseFile{Arms: []armSpec{{Name: "none", Role: "baseline"}}}}
+		if got := a.wholeJob(c.arm, c.against, "**+1.0%** (x)", "more expensive"); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
 		}
 	}
 }
