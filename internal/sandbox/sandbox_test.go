@@ -305,19 +305,31 @@ func cancelOne(t *testing.T) {
 
 func TestLinesAreTimedFromTheStartOfTheCommand(t *testing.T) {
 	t.Parallel()
-	type seen struct {
-		at   time.Duration
-		text string
-	}
-	var got []seen
-	code, err := Box{}.Stream(t.Context(), "echo one; echo hidden >&2; sleep 0.5; printf two; exit 4", func(at time.Duration, raw []byte) {
-		got = append(got, seen{at, string(raw)})
+	const apart, neverFaster = 500 * time.Millisecond, 20 * time.Millisecond
+	work := t.TempDir()
+	var texts []string
+	var times []time.Duration
+	var starting time.Duration
+	began := time.Now()
+	code, err := Box{Work: work, Workdir: "/work"}.Stream(t.Context(), "echo one; echo hidden >&2; until [ -e next ]; do :; done; echo two; printf three; exit 4", func(at time.Duration, raw []byte) {
+		texts, times = append(texts, string(raw)), append(times, at)
+		if len(times) > 1 {
+			return
+		}
+		starting = time.Since(began) - at
+		time.Sleep(apart)
+		if err := os.WriteFile(filepath.Join(work, "next"), nil, 0o644); err != nil {
+			t.Error(err)
+		}
 	})
-	if err != nil || code != 4 || len(got) != 2 || got[0].text != "one" || got[1].text != "two" {
-		t.Fatalf("got %v, %d, %v", got, code, err)
+	if err != nil || code != 4 || strings.Join(texts, " ") != "one two three" {
+		t.Fatalf("got %q, %d, %v", texts, code, err)
 	}
-	if got[0].at > 400*time.Millisecond || got[1].at < 400*time.Millisecond {
-		t.Errorf("wrong times: %v", got)
+	if starting < neverFaster {
+		t.Errorf("the time that Docker needs to start a container was counted: only %s are left out", starting)
+	}
+	if times[1]-times[0] < apart {
+		t.Errorf("the second line came %s after the first, but was written %s after it", times[1]-times[0], apart)
 	}
 }
 
@@ -351,7 +363,9 @@ func TestTheLimitLeavesNoPlaceWhileTwoContainersRun(t *testing.T) {
 	Limit(2)
 	defer Limit(4)
 	work := t.TempDir()
-	b := Box{Work: work}
+	b := Box{Work: work, Timeout: time.Hour}
+	leave := func() error { return os.WriteFile(filepath.Join(work, "leave"), nil, 0o644) }
+	defer func() { _ = leave() }()
 	done := make(chan error, 2)
 	for _, name := range []string{"one", "two"} {
 		go func() {
@@ -371,7 +385,7 @@ func TestTheLimitLeavesNoPlaceWhileTwoContainersRun(t *testing.T) {
 	if free := len(slots); free != 0 {
 		t.Errorf("%d more containers may start while two run", free)
 	}
-	if err := os.WriteFile(filepath.Join(work, "leave"), nil, 0o644); err != nil {
+	if err := leave(); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
