@@ -88,5 +88,5 @@ The examples about a session are all from one, [the second session of the job Co
 | **[Raw record](CHECK-A-NUMBER.md)** | The text or the row from which a number is counted | [the output of `find`](../results/evidence/rtk-commands/find-python.raw.txt) |
 | **[Checksum](CHECK-A-NUMBER.md)** | A short number computed from a file; another file has another one | `sha256` in every result |
 | **[Container](METHOD.md)** | A closed box of software in which a command or an agent runs, with no file and no setting of our computer in it | a new one for each run |
-| **[Recount](CHECK-A-NUMBER.md)** | A second program, written apart from the first one, that computes the published numbers again and names those that it cannot check | when the two differ about one number, our tests fail |
+| **[Recount](CHECK-A-NUMBER.md)** | A second program, which shares no code with the first one. It computes the published numbers again and names those that it cannot check | when the two differ about one number, our tests fail |
 | **[Withheld](CHANGES.md#the-rules-for-single-texts)** | Not published, because it holds the address or a secret of somebody; its size and checksum are | an output with an e-mail address in it |

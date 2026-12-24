@@ -468,7 +468,7 @@ Each session starts in an empty home folder, so every tool meets a new user ther
 
 ### We plan, test and judge ourselves
 
-- **How large:** unknown. We choose the tools, plan the jobs, record, and publish. The [second program](../recount/README.md), which computes the numbers again, is ours too. We are [not affiliated](../README.md "This project is not affiliated with any other tool that it measures.") with the tools that we measure, except for [one](#one-tool-is-our-own), but that is our own word.
+- **How large:** unknown. We choose the tools, plan the jobs, record, and publish. The [second program](../recount/README.md), which computes the numbers again, is ours too, and [the same mistake stood in both](CORRECTIONS.md#2026-12-24-a-number-in-the-wrong-column-of-the-front-page) once. We are [not affiliated](../README.md "This project is not affiliated with any other tool that it measures.") with the tools that we measure, except for [one](#one-tool-is-our-own), but that is our own word.
 - **What we do:** the versions, the texts and the rules are public, so anybody can [repeat a test of single texts](CHECK-A-NUMBER.md) and get the same bytes. The sides, the sizes and the main questions of the first plan were written [before its first session](../sessions/README.md "were written before its first session").
 - **Open:** we know of nobody outside who has repeated a test yet. If you do, we want to know it, above all when you get another number.
 

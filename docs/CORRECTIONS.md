@@ -8,6 +8,8 @@ The first table of the front page has a column "Cost". In the row of [`unslop`](
 
 The program put the answer to the main question of a test into this column. The main question of this one test is about words. In all others it is the price, so no other row was wrong. Now the column takes the price in every row, and the last column says what the test asked about. [`TestTheColumnCostHoldsThePriceWhateverTheTestAskedAbout`](../internal/report/minute_test.go) fails when the column shows another measure.
 
+[The second program](../recount/README.md), which computes our numbers again, had called -5.4% right. We had written this table into both programs in one change, so the same mistake stood in both. We found it when we read the page like a stranger. Now the second program compares the price, the reasoning and the time of each row with the result file, whose numbers it computes again. [`TestTheColumnCostHoldsThePriceOfAWholeJob`](../recount/internal/audit/audit_test.go) holds it to that.
+
 | Row | Column | Old | New |
 |---|---|---|---|
 | unslop vs no-skill | Cost | -5.4% (-54.2% to +27.6%) | +5.7% (+3.8% to +7.8%) |

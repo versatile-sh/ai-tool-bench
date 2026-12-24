@@ -1,6 +1,8 @@
 # recount
 
-A second, independent implementation of the arithmetic of this benchmark. It reads the published texts, the case files and the results, computes the published numbers again and lists each difference. It names the numbers that it cannot check. It was written from the documents, without opening the engine.
+A second implementation of the arithmetic of this benchmark. It reads the published texts, the case files and the results, computes the published numbers again and lists each difference. It names the numbers that it cannot check. It shares no code with the engine.
+
+We wrote its first version from the documents, without opening the engine. Since then a new rule often went into both programs in one change, written by the same author. A mistake in such a change can stand in both, and then no difference shows it. [That happened once](../docs/CORRECTIONS.md#2026-12-24-a-number-in-the-wrong-column-of-the-front-page).
 
 ```sh
 cd recount && go run . ..     # exit 0: everything matches; exit 1: a list of differences
