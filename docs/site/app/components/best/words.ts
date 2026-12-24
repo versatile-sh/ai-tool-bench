@@ -1,0 +1,562 @@
+import type { Ceiling } from '../../../src/data/ceilings.ts'
+import { COST, type Known, type Named } from '../../../src/data/choices.ts'
+import { isSlight } from '../../../src/data/duel.ts'
+import { recordedWords, type FirstPart } from '../../../src/data/first-part.ts'
+import type { Words } from '../../../src/data/status.ts'
+import { decimal, int } from '../../../src/format.ts'
+import { KINDS } from '../../../src/i18n/asked.ts'
+import type { LanguageId } from '../../../src/languages.ts'
+import type { Tone } from '../../kit/index.tsx'
+import { lossWords, share } from '../score/words.ts'
+
+export const JOB_KINDS = {
+  plain: { en: 'Without installing anything', 'pt-br': 'Sem instalar nada' },
+  commands: { en: 'What commands print', 'pt-br': 'O que os comandos imprimem' },
+  code: { en: 'Files of code', 'pt-br': 'Arquivos de código' },
+  web: { en: 'Web pages', 'pt-br': 'Páginas web' },
+  data: { en: 'Data', 'pt-br': 'Dados' },
+  other: { en: 'Other jobs', 'pt-br': 'Outras tarefas' },
+} satisfies Record<string, Words>
+
+export type JobKind = keyof typeof JOB_KINDS
+
+/** A job by its name in the case files: its words, its kind and the command that people know it by. */
+type JobWords = { name: Words; kind: JobKind; typed?: string }
+
+const job = (kind: JobKind, en: string, pt: string, typed?: string): JobWords => ({
+  name: { en, 'pt-br': pt },
+  kind,
+  typed,
+})
+
+export const JOB_WORDS: Record<string, JobWords> = {
+  'search in files': job('commands', 'Search in files', 'Procurar em arquivos', 'grep'),
+  'list a folder': job('commands', 'List a folder', 'Listar uma pasta', 'ls'),
+  'find files': job('commands', 'Find files', 'Achar arquivos', 'find'),
+  'count lines': job('commands', 'Count lines', 'Contar linhas', 'wc -l'),
+  'compare two files': job('commands', 'Compare two files', 'Comparar dois arquivos', 'diff'),
+  'see what changed': job(
+    'commands',
+    'See what changed in a project',
+    'Ver o que mudou num projeto',
+    'git diff',
+  ),
+  'read the history of a project': job(
+    'commands',
+    'Read the history of a project',
+    'Ler o histórico de um projeto',
+    'git log',
+  ),
+  'see one commit': job('commands', 'See one commit', 'Ver um commit', 'git show'),
+  'see which files are changed': job(
+    'commands',
+    'See which files are changed',
+    'Ver quais arquivos mudaram',
+    'git status',
+  ),
+  'read a source file': job('code', 'Read a source file', 'Ler um arquivo de código', 'cat'),
+  'read a JavaScript file': job('code', 'Read a JavaScript file', 'Ler um arquivo JavaScript'),
+  'see what a Python file holds': job(
+    'code',
+    'See what a Python file holds',
+    'Ver o que um arquivo Python tem',
+  ),
+  'see what changed in a file': job('code', 'See what changed in a file', 'Ver o que mudou num arquivo'),
+  'read a whole folder': job('code', 'Read a whole folder of code', 'Ler uma pasta inteira de código'),
+  'make the same change in many places': job(
+    'code',
+    'Make the same change in many places',
+    'Fazer a mesma mudança em muitos lugares',
+  ),
+  'ask how a code base hangs together': job(
+    'code',
+    'Ask how a code base hangs together',
+    'Perguntar como as partes de um código se ligam',
+  ),
+  'read a web page': job('web', 'Read a web page', 'Ler uma página web'),
+  'read a JSON file': job('data', 'Read a JSON file', 'Ler um arquivo JSON'),
+}
+
+/** The ways without a tool whose names hold more than a command; every other one is the same in both languages. */
+export const PLAIN_WORDS: Record<string, Words> = {
+  'wc -l < file': { en: 'wc -l < file', 'pt-br': 'wc -l < arquivo' },
+  'ls -R in the folder': { en: 'ls -R in the folder', 'pt-br': 'ls -R na pasta' },
+  'HTML without its tags, by one line of Perl': {
+    en: 'HTML without its tags, by one line of Perl',
+    'pt-br': 'HTML sem as tags, por uma linha de Perl',
+  },
+}
+
+/** How the agent came to the text in a recording, where its saving holds for that way only. */
+export const HOW_WORDS: Record<string, Words> = {
+  'work-html-to-markdown': { en: 'with the page pasted in', 'pt-br': 'com a página colada' },
+}
+
+/** The named things that a single text loses, each with its count. */
+export function lostParts(language: LanguageId, parts: Named['parts']): string {
+  const [of, and] = language === 'en' ? ['of', 'and'] : ['de', 'e']
+  const said = parts.map(({ kind, lost, of: all }) => {
+    const name = KINDS[kind]?.[language][all === 1 ? 0 : 1] ?? kind
+    return `${int(language, lost)} ${of} ${int(language, all)} ${name}`
+  })
+  const last = said.pop() ?? ''
+  return said.length > 0 ? `${said.join(', ')} ${and} ${last}` : last
+}
+
+/** The jobs of a recording in which it was counted how much they can save, as the name of a row. */
+export const RECORDING_WORDS: Record<string, Words> = {
+  'agent-sessions': { en: 'Usual jobs', 'pt-br': 'Tarefas comuns' },
+  'agent-rewrite-codemod': {
+    en: 'Made for one change in many places',
+    'pt-br': 'Feitas para uma mudança em muitos lugares',
+  },
+  'agent-rewrite-comby': {
+    en: 'Made for one change in many places',
+    'pt-br': 'Feitas para uma mudança em muitos lugares',
+  },
+  'work-ast-grep-repo': { en: 'Made for finding definitions', 'pt-br': 'Feitas para achar definições' },
+  'work-difftastic-repo': { en: 'Made for git diff', 'pt-br': 'Feitas para git diff' },
+  'work-esbuild-repo': { en: 'Made for reading JavaScript', 'pt-br': 'Feitas para ler JavaScript' },
+  'work-yek-repo': {
+    en: 'Made for questions about a folder',
+    'pt-br': 'Feitas para perguntas sobre uma pasta',
+  },
+}
+
+/** The kinds of example inside a test, by their names there, as they stand inside a sentence. */
+export const PART_WORDS: Record<string, Words> = {
+  'rewrite-few': { en: 'a change in 6 to 13 places', 'pt-br': 'uma mudança em 6 a 13 lugares' },
+  'rewrite-some': { en: 'a change in 46 to 181 places', 'pt-br': 'uma mudança em 46 a 181 lugares' },
+  'rewrite-many': { en: 'a change in 307 to 1,607 places', 'pt-br': 'uma mudança em 307 a 1.607 lugares' },
+  'small: flask': { en: 'a small repository (Flask)', 'pt-br': 'um repositório pequeno (Flask)' },
+  'medium: django': { en: 'a medium repository (Django)', 'pt-br': 'um repositório médio (Django)' },
+  'large: kubernetes': {
+    en: 'a large repository (Kubernetes)',
+    'pt-br': 'um repositório grande (Kubernetes)',
+  },
+  'what breaks when it changes': { en: 'what breaks when it changes', 'pt-br': 'o que quebra quando muda' },
+  'who calls it': { en: 'who calls it', 'pt-br': 'quem chama' },
+  'how one function reaches another': {
+    en: 'how one function reaches another',
+    'pt-br': 'como uma função chega a outra',
+  },
+}
+
+/** What a tool costs beside the numbers of a test, by the words of its case file. */
+export const COST_WORDS: Record<string, Words> = {
+  'the time to build the map': { en: 'the time to build the map', 'pt-br': 'o tempo para montar o mapa' },
+}
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** Words as they go on inside a sentence; a word in capitals, such as JSON, stays. */
+export const small = (text: string): string =>
+  /^\p{Lu}\P{Lu}/u.test(text) ? text.charAt(0).toLowerCase() + text.slice(1) : text
+
+/** The words of a job; one without words of its own keeps the name from the case file. */
+export const jobWords = (id: string): JobWords => JOB_WORDS[id] ?? job('other', capital(id), capital(id))
+
+export const KNOWN: Record<Known | 'not-tested', Words> = {
+  proven: { en: 'Proven', 'pt-br': 'Comprovado' },
+  'named-loss': { en: 'Only if you accept a loss', 'pt-br': 'Só se você aceitar uma perda' },
+  'none-proven': { en: 'None proven yet', 'pt-br': 'Nenhuma comprovada ainda' },
+  'nothing-saves': { en: 'No tested tool saves here', 'pt-br': 'Nenhuma testada economiza aqui' },
+  'not-tested': { en: 'Not tested yet', 'pt-br': 'Ainda não testado' },
+}
+
+/** What is known about a job in one of its groups; a way without a tool speaks of itself. */
+export const knownWords = (known: Known, kind: JobKind): Words =>
+  kind === 'plain' && known === 'none-proven'
+    ? { en: 'Not proven yet', 'pt-br': 'Ainda sem prova' }
+    : KNOWN[known]
+
+/** How a state looks: its colour and its icon. */
+export const KNOWN_TONE: Record<Known, Tone> = {
+  proven: 'good',
+  'named-loss': 'mid',
+  'none-proven': 'unknown',
+  'nothing-saves': 'bad',
+}
+
+/** What a sentence about a choice needs: numbers, and names as they stand inside a sentence. */
+export type Told = {
+  /** Quality held on fewer than 35 projects, so it is said of these jobs only. */
+  onTheseJobs?: boolean
+  /** The change of all examples together, in per cent, and what it is of; no change while it is too early to tell. */
+  change?: number
+  metric?: string
+  /** How far the recording is, while it is only a first part. */
+  first?: FirstPart
+  /** True for a way without any tool. */
+  plain?: boolean
+  /** What the output lost, of the facts that the test looks for. */
+  facts?: { lost: number; of: number; kept: Words }
+  /** A loss is proven, or it is not proven that there is none; without it nobody checked. */
+  loss?: 'proven' | 'open'
+  /** A named loss, with what whole jobs saved. */
+  named?: Named & { how?: Words }
+  examples: number
+  /** How many questions the table asks at once. */
+  questions: number
+  behind?: Words
+  check?: string
+}
+
+type Say = (en: string, pt: string) => string
+type Tell = (language: LanguageId, told: Told, say: Say) => string
+
+/** One question of the rule: what it asks, what a no is called, the sentence about it and what is missing then. */
+type Question = { asks: Words; no: Words; why: Tell; missing: Tell }
+
+type Ways = Record<'down' | 'up', Words>
+
+/** How a change is said, by what it is of. */
+const WAYS: Record<string, Ways> = {
+  tokens: {
+    down: { en: 'less to read', 'pt-br': 'menos para ler' },
+    up: { en: 'more to read', 'pt-br': 'mais para ler' },
+  },
+  [COST]: {
+    down: { en: 'cheaper', 'pt-br': 'mais barato' },
+    up: { en: 'more expensive', 'pt-br': 'mais caro' },
+  },
+}
+const OTHER_WAYS: Ways = { down: { en: 'less', 'pt-br': 'menos' }, up: { en: 'more', 'pt-br': 'mais' } }
+
+/** What a change is called, by what it is of: less to read, or cheaper. */
+export const wayWords = (metric: string, change: number): Words =>
+  (WAYS[metric] ?? OTHER_WAYS)[change < 0 ? 'down' : 'up']
+
+/** What a proven tool saves; only a change of the price of whole jobs is called cheaper. */
+export function savedWords(language: LanguageId, metric: string, change: number): string {
+  const said = metric === COST && language === 'pt-br' ? 'mais barata' : wayWords(metric, change)[language]
+  return `${share(language, change)} ${said}`
+}
+
+const sized: Tell = (language, { change = 0, metric = '' }) =>
+  `${share(language, change)} ${wayWords(metric, change)[language]}`
+
+const but =
+  (rest: Tell): Tell =>
+  (language, told, say) =>
+    `${sized(language, told, say)}, ${say('but', 'mas')} ${rest(language, told, say)}.`
+
+const same =
+  (en: string, pt: string): Tell =>
+  (_language, _told, say) =>
+    say(en, pt)
+
+const other = (language: LanguageId, { behind }: Told, say: Say): string =>
+  behind?.[language] ?? say('a simple way', 'um jeito simples')
+
+const lost: Tell = (language, { facts, loss, metric }, say) => {
+  if (loss && metric === COST)
+    return loss === 'open'
+      ? say('it is not proven that the work stays as good', 'não está provado que o trabalho segue igual')
+      : say('the work gets worse', 'o trabalho piora')
+  if (loss === 'open')
+    return say('it is not proven that nothing is lost', 'não está provado que nada se perde')
+  if (!loss) return say('nobody checked what is lost', 'ninguém conferiu o que se perde')
+  if (!facts || facts.lost === 0) return say('something is lost', 'algo se perde')
+  const { said, mild } = lossWords(language, facts.lost / facts.of, facts.kept[language])
+  const [gone, all] = [int(language, facts.lost), int(language, facts.of)]
+  return mild
+    ? say(`${gone} of ${all} ${facts.kept.en} are lost`, `${gone} de ${all} ${facts.kept['pt-br']} se perdem`)
+    : `${said} (${gone} ${say('of', 'de')} ${all})`
+}
+
+/** What got worse in whole jobs, by the measure or the check that the benchmark names. */
+const worse: Tell = (_language, { check = '', plain }, say) => {
+  const it = plain ? 'ele' : 'ela'
+  if (check.startsWith('cost')) return say('it costs more', `${it} custa mais`)
+  return /^(total )?time|^latency/.test(check)
+    ? say('it takes longer', `${it} demora mais`)
+    : say('the work gets worse', 'o trabalho piora')
+}
+
+/** The reasons that doubt the saving itself, so its number carries no colour. */
+export const DOUBTS = new Set(['no-saving', 'fragile', 'luck'])
+
+/** The words that say what got worse, by the reason; none for a loss under 2%, which is almost none on every page. */
+export const HURTS: Record<string, Tell> = {
+  'no-quality': (language, told, say) => {
+    const { facts, loss } = told
+    const tiny = facts && facts.lost > 0 && lossWords(language, facts.lost / facts.of, '').mild
+    return loss === 'proven' && !tiny ? lost(language, told, say) : ''
+  },
+  'loses-in-whole-jobs': worse,
+}
+
+/** The questions of the rule by the reason that a no gives, each in plain words. */
+export const QUESTIONS: Record<string, Question> = {
+  mixed: {
+    asks: { en: 'Is the test about one job only?', 'pt-br': 'O teste é sobre uma tarefa só?' },
+    no: { en: 'Several jobs in one test', 'pt-br': 'Várias tarefas num teste só' },
+    why: same(
+      'This test mixes several jobs, so it says nothing about one of them.',
+      'Este teste mistura várias tarefas, então não diz nada sobre uma delas.',
+    ),
+    missing: same('A test of one job alone.', 'Um teste de uma tarefa só.'),
+  },
+  'too-few': {
+    asks: {
+      en: 'Are there enough independent examples?',
+      'pt-br': 'Há exemplos independentes suficientes?',
+    },
+    no: { en: 'Too few examples', 'pt-br': 'Poucos exemplos' },
+    why: (language, { examples }, say) =>
+      say(
+        `Only ${int(language, examples)} independent examples, too few to tell.`,
+        `Só ${int(language, examples)} exemplos independentes, poucos para dizer.`,
+      ),
+    missing: same('More independent examples.', 'Mais exemplos independentes.'),
+  },
+  'first-part': {
+    asks: { en: 'Is the recording complete?', 'pt-br': 'A gravação está completa?' },
+    no: { en: 'Only a first part yet', 'pt-br': 'Só uma primeira parte' },
+    why: (language, told, say) => {
+      const { change, first } = told
+      const part = say('only a first part is recorded', 'só uma primeira parte está gravada')
+      if (change === undefined)
+        return `${say('No clear saving so far', 'Sem economia clara até agora')}: ${first ? recordedWords(language, first) : part}.`
+      const pairs =
+        first &&
+        say(
+          `, ${int(language, first.pairs)} of ${int(language, first.of)} pairs`,
+          `, ${int(language, first.pairs)} de ${int(language, first.of)} pares`,
+        )
+      return `${sized(language, told, say)} ${say('so far, but', 'até agora, mas')} ${part}${pairs ?? ''}.`
+    },
+    missing: same('The rest of the recording.', 'O resto da gravação.'),
+  },
+  'no-saving': {
+    asks: {
+      en: 'Is it shorter or cheaper in most examples, by more than chance explains?',
+      'pt-br': 'Encurta ou barateia na maioria dos exemplos, mais do que o acaso explica?',
+    },
+    no: { en: 'No proven saving', 'pt-br': 'Economia não comprovada' },
+    why: (language, told, say) => {
+      const { change = 0 } = told
+      if (isSlight(change)) return say('Almost nothing changes.', 'Quase nada muda.')
+      return change > 0
+        ? `${sized(language, told, say)}.`
+        : but(same('that may be chance', 'pode ser acaso'))(language, told, say)
+    },
+    missing: same(
+      'A saving in most examples that is more than chance.',
+      'Uma economia na maioria dos exemplos, maior que o acaso.',
+    ),
+  },
+  'no-quality': {
+    asks: { en: 'Is nothing lost?', 'pt-br': 'Nada se perde?' },
+    no: { en: 'Something is lost', 'pt-br': 'Algo se perde' },
+    why: but(lost),
+    missing: (_language, { metric }, say) =>
+      metric === COST
+        ? say('Work that stays as good.', 'Um trabalho que siga igual.')
+        : say('An output that loses nothing.', 'Uma saída que não perde nada.'),
+  },
+  fragile: {
+    asks: {
+      en: 'Does the answer stay the same without any single example?',
+      'pt-br': 'A resposta continua a mesma sem qualquer um dos exemplos?',
+    },
+    no: { en: 'Hangs on one example', 'pt-br': 'Depende de um exemplo' },
+    why: but(
+      same('one example more or less changes the answer', 'um exemplo a mais ou a menos muda a resposta'),
+    ),
+    missing: same(
+      'More examples, so that no single one decides.',
+      'Mais exemplos, para que nenhum decida sozinho.',
+    ),
+  },
+  'simpler-way': {
+    asks: {
+      en: 'Is it proven better than a simple way without the tool?',
+      'pt-br': 'Está provado que ganha de um jeito simples, sem a ferramenta?',
+    },
+    no: { en: 'A simple way may do as well', 'pt-br': 'Um jeito simples pode bastar' },
+    why: but((language, told, say) =>
+      say(
+        `it is not proven better than ${other(language, told, say)}`,
+        `não está provado que ganha de ${other(language, told, say)}`,
+      ),
+    ),
+    missing: (language, told, say) =>
+      say(
+        `A proven win against ${other(language, told, say)}.`,
+        `Ganhar, com prova, de ${other(language, told, say)}.`,
+      ),
+  },
+  luck: {
+    asks: {
+      en: 'Is luck ruled out when the questions about all tools count together?',
+      'pt-br': 'A sorte está descartada quando as perguntas sobre todas as ferramentas contam juntas?',
+    },
+    no: { en: 'May be luck', 'pt-br': 'Pode ser sorte' },
+    why: but((language, { questions }, say) =>
+      say(
+        `among ${int(language, questions)} comparisons one can look good by luck`,
+        `entre ${int(language, questions)} comparações uma pode parecer boa por sorte`,
+      ),
+    ),
+    missing: same('More examples, to rule out luck.', 'Mais exemplos, para descartar a sorte.'),
+  },
+  'loses-in-whole-jobs': {
+    asks: {
+      en: 'Do whole jobs with Claude show no loss in quality, price or time?',
+      'pt-br': 'Tarefas inteiras com o Claude não mostram perda de qualidade, preço ou tempo?',
+    },
+    no: { en: 'Loses in whole jobs', 'pt-br': 'Perde em tarefas inteiras' },
+    why: but(
+      (language, told, say) =>
+        `${say('in whole jobs with Claude', 'em tarefas inteiras com o Claude')} ${worse(language, told, say)}`,
+    ),
+    missing: same('Whole jobs with Claude without a loss.', 'Tarefas inteiras com o Claude sem perda.'),
+  },
+  candidate: {
+    asks: {
+      en: 'Did Claude do whole jobs with this version of the tool?',
+      'pt-br': 'O Claude já fez tarefas inteiras com esta versão da ferramenta?',
+    },
+    no: { en: 'No whole jobs yet', 'pt-br': 'Ainda sem tarefas inteiras' },
+    why: (language, told, say) =>
+      `${sized(language, told, say)}, ${
+        told.metric !== COST
+          ? say('and nothing is lost', 'e nada se perde')
+          : told.onTheseJobs
+            ? say('and these jobs still pass', 'e estas tarefas continuam passando')
+            : say('and the work stays as good', 'e o trabalho segue igual')
+      }.`,
+    missing: (_language, { plain }, say) =>
+      say(
+        'A test in which Claude does whole jobs without and with it.',
+        `Um teste em que o Claude faz tarefas inteiras sem e com ${plain ? 'esse comando' : 'ela'}.`,
+      ),
+  },
+  'better-side': {
+    asks: {
+      en: 'Does no other setting in the same test save more?',
+      'pt-br': 'Nenhuma outra opção do mesmo teste economiza mais?',
+    },
+    no: { en: 'Another setting saves more', 'pt-br': 'Outra opção economiza mais' },
+    why: but((language, told, say) =>
+      say(
+        `in the same test ${other(language, told, say)} saves more`,
+        `no mesmo teste ${other(language, told, say)} economiza mais`,
+      ),
+    ),
+    missing: (language, told, say) =>
+      say(
+        `To save more than ${other(language, told, say)}.`,
+        `Economizar mais que ${other(language, told, say)}.`,
+      ),
+  },
+  'named-loss': {
+    asks: {
+      en: 'Do whole jobs save although the text loses named things?',
+      'pt-br': 'As tarefas inteiras economizam mesmo com o texto perdendo coisas com nome?',
+    },
+    no: { en: 'A named loss', 'pt-br': 'Uma perda com nome' },
+    why: (language, { named }, say) => {
+      if (!named) return say('Something with a name is lost.', 'Algo com nome se perde.')
+      const [jobs, saved] = [int(language, named.examples), share(language, named.change)]
+      const how = named.how ? `, ${named.how[language]},` : ''
+      const whole = say(
+        `In ${jobs} jobs with Claude${how} a typical one cost ${saved} less and was as good.`,
+        `Em ${jobs} tarefas com o Claude${how} a típica custou ${saved} menos e saiu tão certa quanto antes.`,
+      )
+      return `${whole} ${say('The text alone loses', 'O texto sozinho perde')} ${lostParts(language, named.parts)}.`
+    },
+    missing: same(
+      'Your yes to this loss. Nothing calls it by itself.',
+      'O seu sim a essa perda. Nada chama sozinho.',
+    ),
+  },
+}
+
+/** The sentence about a tool that answered every question with yes. */
+export const PROVEN: Tell = (language, told, say) => {
+  const jobs = told.onTheseJobs
+    ? say('these jobs with Claude', 'estas tarefas com o Claude')
+    : say('whole jobs with Claude', 'tarefas inteiras com o Claude')
+  return `${sized(language, told, say)}, ${
+    told.metric === COST
+      ? `${say('and', 'e')} ${jobs} ${say('show no loss in quality or time', 'não mostram perda de qualidade nem de tempo')}`
+      : `${say('nothing is lost, and', 'nada se perde, e')} ${jobs} ${say('show no loss', 'não mostram perda')}`
+  }.`
+}
+
+/** What follows the sentence about a choice: the kinds of example that it leaves out, and a cost without a number. */
+export function besides(language: LanguageId, except: Words[], notCounted?: Words): string[] {
+  const names = except.map((name) => name[language]).join(', ')
+  const cost = notCounted?.[language]
+  const all = [
+    names && (language === 'en' ? `Not proven for: ${names}.` : `Não comprovado para: ${names}.`),
+    cost && (language === 'en' ? `Not counted: ${cost}.` : `Fora da conta: ${cost}.`),
+  ]
+  return all.flatMap((sentence) => sentence || [])
+}
+
+/** The time that a tool needs, while nobody measured it for every one or for some of them. */
+export const UNTIMED: Record<'all' | 'some', Words> = {
+  all: {
+    en: 'Still to measure: how long each tool takes to answer.',
+    'pt-br': 'Falta medir: quanto tempo cada ferramenta demora para responder.',
+  },
+  some: {
+    en: 'Still to measure: how long some of the tools take to answer.',
+    'pt-br': 'Falta medir: quanto tempo algumas ferramentas demoram para responder.',
+  },
+}
+
+/** A small share of a price, always with one digit after the point. */
+export const ofPrice = (language: LanguageId, value: number): string => `${decimal(language, value, 1)}%`
+
+/** The commands that read files. */
+const READ_FILES = new Set(['cat', 'sed'])
+
+/** What the largest commands without a shorter way make of the price, each at most. */
+function withoutAWay(language: LanguageId, without: Ceiling['without']): string {
+  const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
+  const one = without.length === 1
+  const parts = without
+    .map(
+      ({ command, share: part }) =>
+        `${t('up to', 'até')} ${share(language, part)} ${t('through', 'pelo')} \`${command}\``,
+    )
+    .join(t(' and ', ' e '))
+  const files = one
+    ? t('It reads files, and ', 'Ele lê arquivos, e ')
+    : t('They read files, and ', 'Eles leem arquivos, e ')
+  const none = t(
+    `we know no shorter way for ${one ? 'it' : 'them'} that keeps everything.`,
+    `não conhecemos um jeito mais curto para ${one ? 'ele' : 'eles'} que guarde tudo.`,
+  )
+  const reads = without.every(({ command }) => READ_FILES.has(command))
+  return `${parts}. ${reads ? `${files}${none}` : capital(none)}`
+}
+
+/** What usual jobs can save at most: the number, the sentence that goes on after it, the reason, and what follows. */
+export function atMost(
+  language: LanguageId,
+  { most, read, without }: Pick<Ceiling, 'most' | 'read' | 'without'>,
+): Record<'figure' | 'says' | 'because' | 'follows', string> {
+  const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
+  const [reads, parts] = [share(language, read), withoutAWay(language, without)]
+  return {
+    figure: ofPrice(language, most),
+    says: t(
+      'is the most that all shorter ways without a loss, together, can take off the price of a usual job with Claude.',
+      'é o máximo que todos os jeitos mais curtos sem perda, juntos, tiram do preço de uma tarefa comum com o Claude.',
+    ),
+    because: t(
+      `What Claude reads is ${reads} of that price: ${parts}`,
+      `O que o Claude lê é ${reads} desse preço: ${parts}`,
+    ),
+    follows: t(
+      'Whoever promises more than that for a whole job has to show it in whole jobs.',
+      'Quem promete mais que isso para uma tarefa inteira precisa mostrar isso em tarefas inteiras.',
+    ),
+  }
+}

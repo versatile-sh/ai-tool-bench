@@ -1,0 +1,19 @@
+import type { LandingData } from './data.server.ts'
+import { Hero } from './hero.tsx'
+import { Job } from './job.tsx'
+import { Open } from './open.tsx'
+import { Ours } from './ours.tsx'
+import { usePick } from './use-pick.ts'
+
+/** The first page: the answer on one ruler, our own program, the same job twice and the benchmark itself. */
+export function Landing({ data }: { data: LandingData }) {
+  const pick = usePick()
+  return (
+    <div className="lp">
+      <Hero tools={data.tools} waiting={data.waiting} repository={data.repository} pick={pick} />
+      <Ours ours={data.ours} pasted={data.pasted} />
+      <Job tools={data.tools} pick={pick} />
+      <Open data={data} />
+    </div>
+  )
+}

@@ -7,13 +7,14 @@ import (
 )
 
 const (
-	improves  = "improves"
-	worsens   = "worsens"
-	worse     = "worse"
-	notProven = "not proven"
-	noChange  = "no change"
-	tooFew    = "too few to tell"
-	noData    = "no data"
+	improves   = "improves"
+	worsens    = "worsens"
+	worse      = "worse"
+	notProven  = "not proven"
+	noChange   = "no change"
+	tooFew     = "too few to tell"
+	noData     = "no data"
+	priceOfJob = "cost in dollars"
 
 	significant   = 0.05
 	fewestValues  = 6

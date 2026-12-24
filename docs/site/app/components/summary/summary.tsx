@@ -1,0 +1,503 @@
+import { Fragment, type ReactNode } from 'react'
+import { Link } from 'react-router'
+import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
+import { isSmallLoss } from '../../../src/data/loss.ts'
+import type { Tone } from '../../../src/data/tone.ts'
+import { int } from '../../../src/format.ts'
+import type { LanguageId } from '../../../src/languages.ts'
+import { Badge, CommandLine, Mark, State, Words as Coloured, whenSeen } from '../../kit/index.tsx'
+import { vars } from '../../kit/vars.ts'
+import { Gauge } from '../gauge.tsx'
+import { Finding, lower } from '../score/answer.tsx'
+import { isOpen, lossWords, sentenceOf } from '../score/words.ts'
+import { Stated } from '../score/stated.tsx'
+import { useLanguage } from '../use-language.ts'
+import type { Advice } from './advice.ts'
+import type { Digest, Jobs, NamedWay, Said, Side, Text } from './data.server.ts'
+import { endsOf, FEW } from './ends.ts'
+import type { Point } from './strip.ts'
+import { Tile } from './tile.tsx'
+import {
+  eachWords,
+  earlyWords,
+  factsOf,
+  fewerWords,
+  leaveParts,
+  openParts,
+  movedWords,
+  payParts,
+  sayIn,
+  signed,
+  type Part,
+} from './words.ts'
+import './summary.css'
+
+/** What one test answers: the verdict, its one number and how far the recording is. */
+function Answer({ said, name }: { said: Said; name?: string }) {
+  const { t, language, path } = useLanguage()
+  const { answer, first, unused } = said
+  const label = name && (
+    <>
+      <Link to={path(said.href)}>{name}</Link>:{' '}
+    </>
+  )
+  if (unused)
+    return (
+      <p>
+        {label}
+        <State is="none">{t('No result about the tool', 'Sem resultado sobre a ferramenta')}</State>{' '}
+        <small>{unused[language]}</small>
+      </p>
+    )
+  if (!answer) return null
+  const words = sentenceOf(language, answer, said.kept[language])
+  return (
+    <p>
+      {label}
+      <Stated answer={answer} />
+      <span className="y-colon">:</span>{' '}
+      <Finding answer={answer} said={{ ...words, before: lower(words.before) }} />
+      {first && <Badge>{(isOpen(answer) ? decisionWords : firstPartWords)(language, first)}</Badge>}
+      {answer.because && <small>{answer.because[language]}</small>}
+    </p>
+  )
+}
+
+/** One line of the page: what it is on the left, how it looks in the middle, its one number at the end. */
+function Row({
+  sign,
+  name,
+  facts,
+  missing,
+  figure,
+  tone,
+  leads,
+  children,
+}: {
+  sign?: ReactNode
+  name: ReactNode
+  facts?: ReactNode
+  /** The named things that are gone from the text although the jobs came out right. */
+  missing?: string
+  figure?: ReactNode
+  tone?: Tone
+  /** The link in the name covers the whole line. */
+  leads?: boolean
+  children: ReactNode
+}) {
+  const { t } = useLanguage()
+  return (
+    <li className="y-row" data-leads={leads || undefined}>
+      <div className="y-name">
+        {sign}
+        <div>
+          {name}
+          <span className="y-read">:</span>
+        </div>
+      </div>
+      {figure !== undefined && (
+        <p className="y-figure" data-tone={tone}>
+          {figure}
+          <span className="y-read">;</span>
+        </p>
+      )}
+      <div className="y-look">
+        {children}
+        {facts}
+        {missing && (
+          <p className="y-missing">
+            <Mark is="even" />
+            <span>
+              {t('Missing:', 'Faltam:')} {missing}
+            </span>
+          </p>
+        )}
+      </div>
+    </li>
+  )
+}
+
+/** A bar whose end can be read against the line of nothing installed. `most` is the widest bar beside it. */
+function Length({
+  of,
+  most,
+  tone,
+  rest,
+  line,
+}: {
+  of: number
+  most: number
+  tone?: Tone
+  rest?: boolean
+  line?: boolean
+}) {
+  return (
+    <span
+      className="y-bar"
+      data-tone={tone}
+      data-rest={rest || undefined}
+      data-line={line || undefined}
+      aria-hidden="true"
+      style={vars({ '--of': `${(100 * of) / most}%`, '--line-at': `${10000 / most}%` })}
+    >
+      <i className="k-grow" ref={whenSeen} />
+    </span>
+  )
+}
+
+function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: number; tool: string }) {
+  const { t, language } = useLanguage()
+  const { role, tone, change } = way
+  return (
+    <Row
+      sign={<Tile role={role} tool={tool} />}
+      name={
+        <>
+          <b data-role={role}>{way.name[language]}</b>
+          {side.winner === way.arm && (
+            <span className="y-wins">
+              <Gauge at={118} />
+              <State is="good">{t('pays most', 'compensa mais')}</State>
+            </span>
+          )}
+          {way.note && <small>{way.note[language]}</small>}
+          {role === 'idle' && (
+            <small>
+              {tone === 'good' || tone === 'bad'
+                ? t('what the text of an add-on costs by itself', 'quanto custa só o texto de um complemento')
+                : t('shows how much is chance', 'mostra quanto é acaso')}
+            </small>
+          )}
+        </>
+      }
+      facts={
+        <p className="y-facts">
+          {factsOf(language, way, side).map((fact, index) =>
+            way.fewer !== undefined && index === 0 ? (
+              <Fragment key={fact}>
+                <span data-tone="bad">
+                  <Mark is="bad" />
+                  {fact}
+                </span>
+                <span data-tone="bad">{fewerWords(language, way.fewer, side.whole)}</span>
+              </Fragment>
+            ) : (
+              <span key={fact}>{fact}</span>
+            ),
+          )}
+          {side.whole && <span className="y-each">{eachWords(language, way.each)}</span>}
+        </p>
+      }
+      missing={way.missing?.[language]}
+      tone={tone}
+      figure={
+        role === 'nothing' ? (
+          <small>{t('we compare with this', 'comparamos com isto')}</small>
+        ) : (
+          <>
+            <b>{signed(language, change)}</b>
+            <small>{movedWords(language, side.whole, change)}</small>
+          </>
+        )
+      }
+    >
+      <Length of={way.share} most={most} tone={tone} rest={role === 'nothing'} line />
+    </Row>
+  )
+}
+
+/** The ways that did the same jobs, side by side, the one that takes least first. */
+function Ways({
+  side,
+  named,
+  explained,
+  tool,
+}: {
+  side: Side
+  named: boolean
+  explained: boolean
+  tool: string
+}) {
+  const { t, language } = useLanguage()
+  const most = Math.max(...side.list.map((way) => way.share))
+  return (
+    <div className="y-ways">
+      <div className="y-note">
+        {named && <h3>{side.name[language]}</h3>}
+        {explained && (
+          <span>
+            {side.whole
+              ? t('The price of all jobs together.', 'O preço de todas as tarefas juntas.')
+              : t('The length of all texts together.', 'O tamanho de todos os textos juntos.')}{' '}
+            {t('The dotted line is nothing installed.', 'A linha pontilhada é sem instalar nada.')}
+          </span>
+        )}
+        {!side.winner && (
+          <State is="even">
+            {side.open
+              ? t('No clear winner yet', 'Ainda sem vencedor claro')
+              : t('No clear winner', 'Sem vencedor claro')}
+          </State>
+        )}
+      </div>
+      <ul className="y-list">
+        {side.list.map((way) => (
+          <WayRow key={way.arm} way={way} side={side} most={most} tool={tool} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function End({ point, label }: { point: Point; label: string }) {
+  const { language } = useLanguage()
+  return (
+    <span>
+      {label}: <b>{point.name[language]}</b> {signed(language, point.change)}
+    </span>
+  )
+}
+
+/** One dot for each job, on the side where its price went, and the typical job as a longer mark. */
+function StripRow({ jobs }: { jobs: Jobs }) {
+  const { t, language, path } = useLanguage()
+  const { strip, tone, typical, count, ends } = jobs
+  const proven = (change: number) =>
+    (tone === 'good' && change < 0) || (tone === 'bad' && change > 0) ? tone : undefined
+  const typicalSaid =
+    typical === undefined
+      ? undefined
+      : t(`typical job ${signed(language, typical)}`, `tarefa típica ${signed(language, typical)}`)
+  return (
+    <Row
+      leads
+      name={
+        <>
+          <Link to={path(jobs.href)}>{jobs.name[language]}</Link>
+          <small>
+            {t(`${int(language, count)} jobs`, `${int(language, count)} tarefas`)}
+            {jobs.model && `, ${jobs.model}`}
+          </small>
+        </>
+      }
+    >
+      <div
+        className="y-strip"
+        role="img"
+        aria-label={t(
+          `${count} jobs by how far their price moved${typicalSaid ? `, ${typicalSaid}` : ''}`,
+          `${count} tarefas pela mudança do preço${typicalSaid ? `, ${typicalSaid}` : ''}`,
+        )}
+        style={vars({ '--tallest': strip.tallest })}
+        ref={whenSeen}
+      >
+        {strip.dots.map(({ x, row, change }) => (
+          <i key={`${x} ${row}`} data-tone={proven(change)} style={vars({ '--x': `${x}%`, '--row': row })} />
+        ))}
+        {strip.typical !== undefined && (
+          <span className="y-typical" data-tone={tone} style={vars({ '--x': `${strip.typical}%` })}>
+            <span data-side={strip.typical > 60 ? 'left' : undefined}>{typicalSaid}</span>
+          </span>
+        )}
+      </div>
+      <p className="y-axis">
+        <small aria-hidden="true">{t('cheaper', 'mais barata')}</small>
+        <small aria-hidden="true">{t('same price', 'mesmo preço')}</small>
+        <small aria-hidden="true">{t('more expensive', 'mais cara')}</small>
+        {ends && (
+          <>
+            <End point={ends[0]} label={t('Best', 'Melhor')} />{' '}
+            <End point={ends[1]} label={t('Worst', 'Pior')} />
+          </>
+        )}
+      </p>
+    </Row>
+  )
+}
+
+/** One test of what there is to read: how much of the text is left, and what got lost. */
+function TextRow({ text, place }: { text: Text; place?: string }) {
+  const { t, language, path } = useLanguage()
+  const { change, tone, lost, command } = text
+  const loss = lossWords(language, lost, text.kept[language])
+  const state = lost === 0 ? 'good' : isSmallLoss(lost) ? 'even' : 'bad'
+  const most = Math.max(100, 100 + change)
+  return (
+    <Row
+      leads
+      name={
+        <>
+          <Link to={path(text.href)}>
+            {command ? <CommandLine of={command} prompt={false} /> : text.name[language]}
+          </Link>
+          {place && <small>{place}</small>}
+        </>
+      }
+      facts={
+        <p className="y-loss" data-tone={state}>
+          <Mark is={state} />
+          <span>{lost === 0 ? t('nothing lost', 'nada se perde') : loss.short}</span>
+        </p>
+      }
+      tone={tone}
+      figure={<b>{signed(language, change)}</b>}
+    >
+      <Length of={100 + change} most={most} tone={tone} line={most > 100} />
+    </Row>
+  )
+}
+
+/** The way to all tests, in words that say how many there are; nothing while each of them stands on the page. */
+const restWords = (language: LanguageId, commands: number, texts: number): string | undefined => {
+  if (commands <= FEW && texts <= FEW) return undefined
+  const t = sayIn(language)
+  const parts = [
+    ...(commands > 0 ? [t(`${commands} commands`, `${commands} comandos`)] : []),
+    ...(texts > 0 ? [t(`${texts} text tests`, `${texts} testes de texto`)] : []),
+  ]
+  return t(`All ${parts.join(' and ')}`, `Todos os ${parts.join(' e ')}`)
+}
+
+function Tests({ digest }: { digest: Digest }) {
+  const { t, language, path } = useLanguage()
+  const { jobs, texts, commands } = digest
+  const all = path(`/${digest.suite}/${digest.tool}/tests`)
+  const rest = restWords(language, commands.length, texts.length)
+  const places = commands.length > FEW ? [t('the best', 'o melhor'), t('the worst', 'o pior')] : []
+  if (jobs.length + texts.length + commands.length === 0) return null
+  return (
+    <section className="y-block" aria-labelledby="y-tests">
+      <header>
+        <h2 id="y-tests">{t('The tests in short', 'Os testes em resumo')}</h2>
+        <Link to={all}>{t('See all tests', 'Ver todos os testes')}</Link>
+      </header>
+      {jobs.length > 0 && (
+        <ul className="y-list">
+          {jobs.map((one) => (
+            <StripRow key={one.id} jobs={one} />
+          ))}
+        </ul>
+      )}
+      {texts.length + commands.length > 0 && (
+        <div className="y-group">
+          <h3>{t('What is left to read, without an AI', 'O que sobra para ler, sem IA')}</h3>
+          <ul className="y-list" data-thin="">
+            {endsOf(commands).map((text, index) => (
+              <TextRow key={text.id} text={text} place={places[index]} />
+            ))}
+            {endsOf(texts).map((text) => (
+              <TextRow key={text.id} text={text} />
+            ))}
+          </ul>
+          {rest && (
+            <Link className="y-more" to={all}>
+              {rest}
+            </Link>
+          )}
+        </div>
+      )}
+    </section>
+  )
+}
+
+const Sentence = ({ parts }: { parts: Part[] }) =>
+  parts.map(({ text, is }, index) =>
+    is === 'typed' ? (
+      <code key={index}>{text}</code>
+    ) : is === 'done' ? (
+      <b key={index}>{text}</b>
+    ) : is ? (
+      <Coloured key={index} is={is}>
+        {text}
+      </Coloured>
+    ) : (
+      text
+    ),
+  )
+
+/** At most two lines, both worked out from the results: when to use the tool and when to leave it. */
+function When({ advice, name }: { advice: Advice; name: string }) {
+  const { t, language } = useLanguage()
+  const { use, open, leave, early } = advice
+  if (!use && !open && !leave && !early) return null
+  return (
+    <section className="y-block" aria-labelledby="y-when">
+      <h2 id="y-when">{t('When to use it', 'Quando usar')}</h2>
+      <ul className="y-when">
+        {use && (
+          <li data-tone={use.first ? undefined : 'good'}>
+            {use.first ? (
+              <Mark is="even" share={{ part: use.first.pairs / use.first.of }} />
+            ) : (
+              <Mark is="good" />
+            )}
+            <p>
+              <Sentence parts={payParts(language, use)} />
+            </p>
+          </li>
+        )}
+        {open && (
+          <li>
+            <Mark is="even" />
+            <p>
+              <Sentence parts={openParts(language, open)} />
+            </p>
+          </li>
+        )}
+        {leave && (
+          <li data-tone="bad">
+            <Mark is="bad" />
+            <p>
+              <Sentence parts={leaveParts(language, leave, name)} />
+            </p>
+          </li>
+        )}
+        {early && (
+          <li>
+            <Mark is="even" share={{ part: early.pairs / early.of }} />
+            <p>{earlyWords(language, early)}</p>
+          </li>
+        )}
+      </ul>
+    </section>
+  )
+}
+
+/** A tool in one look: what it answers, what pays most, its tests in short and when to use it. The tests prove it. */
+export function Summary({ digest, children }: { digest: Digest; children?: ReactNode }) {
+  const { t, language, path } = useLanguage()
+  const { answers, sides } = digest
+  const [lead, ...others] = answers
+  return (
+    <div className="y-page">
+      <div className="y-answer">
+        {lead && <Answer said={lead} />}
+        {others.map((one) => (
+          <Answer key={one.id} said={one} name={one.name[language]} />
+        ))}
+      </div>
+      {children}
+      {sides.length > 0 && (
+        <section className="y-block" aria-labelledby="y-ways">
+          <h2 id="y-ways">{t('What pays most', 'O que compensa mais')}</h2>
+          {sides.map((side, index) => (
+            <Ways
+              key={side.id}
+              side={side}
+              named={sides.length > 1}
+              explained={side.whole !== sides[index - 1]?.whole}
+              tool={digest.tool}
+            />
+          ))}
+        </section>
+      )}
+      <Tests digest={digest} />
+      <div className="y-last">
+        <When advice={digest.advice} name={digest.name} />
+        <Link className="y-all" to={path(`/${digest.suite}/${digest.tool}/tests`)}>
+          {t('See all tests', 'Ver todos os testes')}
+        </Link>
+      </div>
+    </div>
+  )
+}

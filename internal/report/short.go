@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
@@ -23,7 +24,7 @@ func answers(index result.Index) string {
 			sides := v.Arm + " vs " + v.Against
 			if byModel(c) {
 				test := fmt.Sprintf("**%s**: [%s](results/%s.md)%s", plain(tool(v)), plain(jobsOf(c)), c.ID, part)
-				jobs = append(jobs, []string{test, sides, twoScores(v) + without(c), typical(v), beside(c, v, reasonedScore), beside(c, v, timeScore), v.Label})
+				jobs = append(jobs, []string{test, sides, twoScores(v) + without(c), paid(c, v), beside(c, v, reasonedScore), beside(c, v, timeScore), answered(v)})
 				continue
 			}
 			test := fmt.Sprintf("[%s](results/%s.md)%s", plain(c.Title), c.ID, part)
@@ -74,6 +75,24 @@ func without(c result.IndexCase) string {
 		return ""
 	}
 	return fmt.Sprintf(", [%s left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)", count(c.LeftOut))
+}
+
+func paid(c result.IndexCase, v result.IndexVerdict) string {
+	if v.Metric == price {
+		return typical(v)
+	}
+	return beside(c, v, price)
+}
+
+func answered(v result.IndexVerdict) string {
+	if v.Metric == price {
+		return v.Label
+	}
+	return fmt.Sprintf("asked about %s, %s: %s", plainMetric(v), typical(v), v.Label)
+}
+
+func plainMetric(v result.IndexVerdict) string {
+	return strings.TrimSuffix(v.Metric, " in percent")
 }
 
 func typical(v result.IndexVerdict) string {

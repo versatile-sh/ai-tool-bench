@@ -84,7 +84,7 @@ func (a *auditor) sideRow(tables readmeTables, arm string) {
 		a.report.unchecked("no item is measured on every side")
 		return
 	}
-	score := a.standing(arm)
+	score := a.standing(arm, first)
 	change, words := theReference, theReference
 	if arm != baseline {
 		typical, none := a.change(first, arm, baseline, a.complete(first))
@@ -119,13 +119,13 @@ func roundsTo(shown string, value float64) bool {
 	return err == nil && apart <= 0.5*math.Pow10(-len(decimals))+1e-9 && apart <= 1e-5*math.Abs(value)
 }
 
-func (a *auditor) standing(arm string) node {
+func (a *auditor) standing(arm, metric string) node {
 	for _, entry := range a.result.at("standings").list() {
 		if entry.at("arm").text() == arm {
-			return entry.at("scores", a.sizes[0].Name)
+			return entry.at("scores", metric)
 		}
 	}
-	return node{}
+	return node{absent: true}
 }
 
 func publishedRange(score node) (float64, float64) {
@@ -201,14 +201,38 @@ func (d *decidingVerdict) shortRow(tables readmeTables, interval string) {
 	if !shown.main() && shown != first {
 		return
 	}
-	columns, change := 5, "**"+percent(shown.summary.Typical)+"** ("+interval+")"
+	cells := []string{"**" + percent(shown.summary.Typical) + "** (" + interval + ")", shown.sentence()}
 	if model := a.result.at("harness", "model").text(); model != "" && model != "none" {
-		columns = 7
+		cells = a.wholeJob(shown.arm, shown.against, cells[0], cells[1])
 	}
-	row := tables.short(a.spec.ID, columns, shown.name())
-	where := "the short table, " + shown.name()
-	a.cells(row, where, 3, []string{change})
-	a.cells(row, where, columns-1, []string{shown.sentence()})
+	a.cells(tables.short(a.spec.ID, 3+len(cells), shown.name()), "the short table, "+shown.name(), 3, cells)
+}
+
+func (a *auditor) wholeJob(arm, against, change, words string) []string {
+	beside := func(metric string) string {
+		if against != a.baseline() {
+			return noData
+		}
+		score := a.standing(arm, metric)
+		switch {
+		case score.absent:
+			return "not measured"
+		case score.has("only_totals"):
+			return "none in most jobs"
+		case score.at("change_pct").number() == nil:
+			return noData
+		}
+		cell := percent(*score.at("change_pct").number())
+		if low, high := publishedRange(score); low != 0 || high != 0 {
+			cell += " (" + percent(low) + " to " + upperEnd(high) + ")"
+		}
+		return cell
+	}
+	cost := change
+	if asked := a.sizes[0].Name; asked != priceOfJob {
+		cost, words = beside(priceOfJob), "asked about "+strings.TrimSuffix(asked, " in percent")+", "+change+": "+words
+	}
+	return []string{cost, beside("thinking tokens"), beside("total time in ms"), words}
 }
 
 func (d *decidingVerdict) survives() string {

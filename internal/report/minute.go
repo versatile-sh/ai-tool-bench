@@ -96,12 +96,16 @@ func (j wholeJob) line() string {
 	page := fmt.Sprintf("[%s](results/%s.md)", plain(j.name), j.of.ID)
 	about := j.pairs() + without(j.of)
 	if j.group() == elsewhere {
-		page += ", " + strings.TrimSuffix(j.is.Metric, " in percent") + ","
+		page += ", " + plainMetric(j.is) + ","
 		about += ", " + j.is.Label
 	} else if j.spoiled() {
 		about += ", quality got worse"
 	}
-	return fmt.Sprintf("%s **%s** (%s)", page, pct(j.is.GeomeanChangePct), about)
+	line := fmt.Sprintf("%s **%s** (%s)", page, pct(j.is.GeomeanChangePct), about)
+	if cost := paid(j.of, j.is); j.group() == elsewhere && cost != noData && cost != notMeasured {
+		line += ", and the price of a job " + cost
+	}
+	return line
 }
 
 func (j wholeJob) simpler() string {

@@ -79,7 +79,7 @@ The same text names a command that brings the hidden part back. An agent may use
 
 **6. Count the tokens.** Any program that counts with the public vocabulary `o200k_base` must say 754 for the first text and 233 for the second. [Tokens and price](TOKENS-AND-PRICE.md#the-tokens-of-a-single-text) says why we use it.
 
-**7. Compute everything again.** A second program does that for all tests. It was written [from the documents, without opening the first one](../recount/README.md "It was written from the documents, without opening the engine."), and it stops with an error when one number differs.
+**7. Compute everything again.** A second program does that for all tests. It [shares no code with the first one](../recount/README.md "It shares no code with the engine."), and it ends with an error when one number differs. A mistake that stands in both programs stays unseen like that, and [that happened once](CORRECTIONS.md#2026-12-24-a-number-in-the-wrong-column-of-the-front-page).
 
 ```sh
 cd recount && go run . .. # long: about a minute, for all published tests together
