@@ -1,0 +1,528 @@
+import type { LanguageId } from './languages.ts'
+
+export type DocId = 'method' | 'findings' | 'add'
+
+/** A tool under test: what it changes for the agent and where it comes from. */
+export type ToolEntry = {
+  purpose: Record<LanguageId, string>
+  /** One sentence in everyday words: what the tool does and when somebody uses it. */
+  what?: Record<LanguageId, string>
+  url?: string
+  name?: string
+  /** The pinned input that is the tool, when it is not named after it; its address holds the version. */
+  pin?: string
+}
+
+/** Tools that are read together because their measures are the same kind. */
+export type CategoryEntry = {
+  id: string
+  name: Record<LanguageId, string>
+  sentence: Record<LanguageId, string>
+  tools: string[]
+}
+
+/** A test of ours that has no result yet, and with which model it runs. */
+export type Awaited = { model?: string }
+
+/** The size of the test with a model, fixed before any recording. A pair is one job without and with a tool. */
+export type Pairs = {
+  first: { from: number; to: number }
+  larger: { pairs: number; tools: string[] }
+  rest: number
+}
+
+/** A family of benchmarks. Adding one is adding an entry here and its result files; no page changes. */
+export type Suite = {
+  id: string
+  name: Record<LanguageId, string>
+  summary: Record<LanguageId, string>
+  repository: string
+  results: string
+  cases: string
+  /** What the ids of its cases start with, when it shares its folders with another suite. */
+  prefix?: string
+  docs: Partial<Record<DocId, string>>
+  toolOfCase: Record<string, string>
+  tools: Record<string, ToolEntry>
+  /** Tools that we make, so that a test by their makers is a test of ours. */
+  own: string[]
+  /** The tools whose jobs with a real agent have no result yet. */
+  awaited: Record<string, Awaited>
+  /** The tools that get a test of whole jobs with a model; a page says so until it has its result. */
+  planned: string[]
+  pairs: Pairs
+  /** In the order a page shows them. */
+  categories: CategoryEntry[]
+  evals: Record<string, Record<LanguageId, string>>
+  instrument: string[]
+  labels: Record<string, Record<LanguageId, string>>
+  brands: string[]
+  headline: Record<string, string[]>
+  reference: Record<string, string>
+  units: Record<string, Record<LanguageId, string>>
+}
+
+const WITH_CLAUDE: Awaited = { model: 'claude-sonnet-5-6' }
+
+export const suites: Suite[] = [
+  {
+    id: 'ai',
+    name: { en: 'AI tools', 'pt-br': 'Ferramentas de IA' },
+    summary: {
+      en: 'Skills, prompts and command-line tools that promise AI agents will use fewer tokens.',
+      'pt-br':
+        'Skills, prompts e ferramentas de linha de comando que prometem que agentes de IA gastem menos tokens.',
+    },
+    repository: 'https://github.com/versatile-sh/ai-tool-bench',
+    results: 'results',
+    cases: 'cases',
+    docs: { method: 'docs/METHOD.md', findings: 'docs/FINDINGS.md', add: 'docs/ADD-A-CASE.md' },
+    toolOfCase: { 'html-to-markdown': 'html-to-markdown', 'ast-grep-outline': 'ast-grep' },
+    own: ['vxc'],
+    awaited: {
+      rtk: WITH_CLAUDE,
+      caveman: WITH_CLAUDE,
+      ponytail: WITH_CLAUDE,
+      graphify: {},
+      comby: {},
+      codemod: {},
+    },
+    pairs: {
+      first: { from: 41, to: 67 },
+      larger: { pairs: 144, tools: ['rtk', 'caveman', 'ponytail'] },
+      rest: 130,
+    },
+    planned: [
+      'rtk',
+      'caveman',
+      'ponytail',
+      'esbuild',
+      'ast-grep',
+      'html-to-markdown',
+      'toon',
+      'yek',
+      'difftastic',
+      'graphify',
+      'comby',
+      'codemod',
+    ],
+    tools: {
+      rtk: {
+        what: {
+          en: 'Shortens what commands print.',
+          'pt-br': 'Encurta o que os comandos imprimem.',
+        },
+        purpose: { en: 'Shortens what commands print', 'pt-br': 'Encurta o que os comandos imprimem' },
+        url: 'https://github.com/rtk-ai/rtk',
+      },
+      caveman: {
+        what: {
+          en: 'Makes the AI answer in fewer words.',
+          'pt-br': 'Faz a IA responder com menos palavras.',
+        },
+        purpose: { en: 'Shortens replies and inputs', 'pt-br': 'Encurta respostas e entradas' },
+        url: 'https://github.com/JuliusBrussee/caveman',
+      },
+      ponytail: {
+        what: { en: 'Asks the AI to write less code.', 'pt-br': 'Pede para a IA escrever menos código.' },
+        purpose: {
+          en: 'Asks the agent to write less code',
+          'pt-br': 'Pede ao agente que escreva menos código',
+        },
+        url: 'https://github.com/DietrichGebert/ponytail',
+      },
+      toon: {
+        what: {
+          en: 'Writes data in a shorter form.',
+          'pt-br': 'Escreve dados de forma mais curta.',
+        },
+        pin: 'toon',
+        name: 'TOON',
+        purpose: {
+          en: 'Writes data as TOON instead of JSON',
+          'pt-br': 'Escreve dados em TOON no lugar de JSON',
+        },
+        url: 'https://github.com/toon-format/toon',
+      },
+      'html-to-markdown': {
+        what: {
+          en: 'Turns web pages into plain text.',
+          'pt-br': 'Transforma páginas web em texto simples.',
+        },
+        pin: 'h2m',
+        purpose: { en: 'Turns web pages into Markdown', 'pt-br': 'Converte páginas web em Markdown' },
+        url: 'https://github.com/JohannesKaufmann/html-to-markdown',
+      },
+      yek: {
+        what: {
+          en: 'Joins a code folder into one text.',
+          'pt-br': 'Junta uma pasta de código num texto.',
+        },
+        pin: 'yek',
+        purpose: { en: 'Packs a folder into one text', 'pt-br': 'Junta uma pasta num texto só' },
+        url: 'https://github.com/bodo-run/yek',
+      },
+      difftastic: {
+        what: {
+          en: 'Shows code changes piece by piece.',
+          'pt-br': 'Mostra mudanças de código por partes.',
+        },
+        pin: 'difft',
+        purpose: {
+          en: 'Shows a change by the structure of the code',
+          'pt-br': 'Mostra uma mudança pela estrutura do código',
+        },
+        url: 'https://github.com/Wilfred/difftastic',
+      },
+      'ast-grep': {
+        what: {
+          en: 'Outlines what a code file holds.',
+          'pt-br': 'Resume o que um arquivo de código tem.',
+        },
+        pin: 'astgrep',
+        purpose: { en: 'Shows the outline of a file', 'pt-br': 'Mostra o esboço de um arquivo' },
+        url: 'https://github.com/ast-grep/ast-grep',
+      },
+      esbuild: {
+        what: {
+          en: 'Squeezes code to make it smaller.',
+          'pt-br': 'Espreme o código para ficar menor.',
+        },
+        pin: 'esbuild',
+        purpose: {
+          en: 'Minifies code before the agent reads it',
+          'pt-br': 'Minifica o código antes de o agente ler',
+        },
+        url: 'https://github.com/evanw/esbuild',
+      },
+      graphify: {
+        what: {
+          en: 'Keeps a map of a project for the AI to ask.',
+          'pt-br': 'Guarda um mapa do projeto para a IA consultar.',
+        },
+        name: 'Graphify',
+        purpose: {
+          en: 'Keeps a map of the code for the agent to ask',
+          'pt-br': 'Guarda um mapa do código para o agente consultar',
+        },
+        url: 'https://github.com/Graphify-Labs/graphify',
+      },
+      comby: {
+        what: {
+          en: 'Changes many places in code at once, by one pattern.',
+          'pt-br': 'Muda muitos pontos do código de uma vez, por um padrão.',
+        },
+        purpose: {
+          en: 'Rewrites many places in code by one pattern',
+          'pt-br': 'Reescreve muitos pontos do código por um padrão',
+        },
+        url: 'https://github.com/comby-tools/comby',
+      },
+      codemod: {
+        what: {
+          en: 'Changes many places in code at once, by one script.',
+          'pt-br': 'Muda muitos pontos do código de uma vez, por um script.',
+        },
+        purpose: {
+          en: 'Rewrites many places in code by one script',
+          'pt-br': 'Reescreve muitos pontos do código por um script',
+        },
+        url: 'https://github.com/codemod/codemod',
+      },
+      vxc: {
+        purpose: { en: 'Checks Go code for problems', 'pt-br': 'Procura problemas em código Go' },
+        url: 'https://github.com/versatile-sh/vxc',
+      },
+      calibration: {
+        purpose: {
+          en: 'Tools with known answers, to check the measuring itself',
+          'pt-br': 'Ferramentas de resposta conhecida, para conferir a própria medição',
+        },
+      },
+    },
+    categories: [
+      {
+        id: 'compression',
+        name: { en: 'Compression skills', 'pt-br': 'Skills de compressão' },
+        sentence: {
+          en: 'They promise that the agent reads or writes less while it works, and so costs less.',
+          'pt-br': 'Prometem que o agente lê ou escreve menos enquanto trabalha e, com isso, gasta menos.',
+        },
+        tools: ['rtk', 'caveman', 'ponytail'],
+      },
+      {
+        id: 'files',
+        name: { en: 'Files and data for agents', 'pt-br': 'Arquivos e dados para agentes' },
+        sentence: {
+          en: 'They change the form of a file, a page or data before the agent reads it.',
+          'pt-br': 'Mudam a forma de um arquivo, de uma página ou de dados antes de o agente ler.',
+        },
+        tools: ['toon', 'html-to-markdown', 'yek', 'difftastic', 'ast-grep', 'esbuild'],
+      },
+      {
+        id: 'search',
+        name: { en: 'Code search for agents', 'pt-br': 'Busca de código para agentes' },
+        sentence: {
+          en: 'They answer questions about a code base, so the agent does not read file after file to find the answer.',
+          'pt-br':
+            'Respondem perguntas sobre um código, para o agente não ler arquivo por arquivo até achar a resposta.',
+        },
+        tools: ['graphify'],
+      },
+      {
+        id: 'changes',
+        name: { en: 'Code changes', 'pt-br': 'Mudanças em código' },
+        sentence: {
+          en: 'They change many places in a code base at once, so the agent does not edit file after file.',
+          'pt-br': 'Mudam muitos pontos do código de uma vez, para o agente não editar arquivo por arquivo.',
+        },
+        tools: ['comby', 'codemod'],
+      },
+      {
+        id: 'vxc',
+        name: { en: 'Go linting', 'pt-br': 'Lint de Go' },
+        sentence: {
+          en: 'vxc is our own linter for Go. It checks the same repositories as golangci-lint.',
+          'pt-br': 'O vxc é o nosso linter de Go. Ele checa os mesmos repositórios que o golangci-lint.',
+        },
+        tools: ['vxc'],
+      },
+    ],
+    evals: {
+      calibration: { en: 'Checking the benchmark', 'pt-br': 'Conferência do benchmark' },
+      'agent-sessions': { en: 'Whole jobs with Claude', 'pt-br': 'Tarefas inteiras com o Claude' },
+      'agent-rewrite-codemod': { en: 'One change in many places', 'pt-br': 'Uma mudança em muitos lugares' },
+      'agent-rewrite-comby': { en: 'One change in many places', 'pt-br': 'Uma mudança em muitos lugares' },
+      'graphify-sessions': { en: 'Questions about large code', 'pt-br': 'Perguntas sobre um código grande' },
+      'work-ast-grep-repo': {
+        en: 'Questions in a repository, with Claude',
+        'pt-br': 'Perguntas num repositório, com o Claude',
+      },
+      'work-difftastic-repo': {
+        en: 'Review of a change, with Claude',
+        'pt-br': 'Revisão de uma mudança, com o Claude',
+      },
+      'work-html-to-markdown': { en: 'A page pasted to Claude', 'pt-br': 'Uma página colada no Claude' },
+      'work-toon': { en: 'Data pasted to Claude', 'pt-br': 'Dados colados no Claude' },
+      'work-yek-repo': {
+        en: 'A folder as one text, with Claude',
+        'pt-br': 'Uma pasta num texto só, com o Claude',
+      },
+      'caveman-replies-facts': {
+        en: 'Short answers that keep the facts',
+        'pt-br': 'Respostas curtas que mantêm os fatos',
+      },
+      'rtk-commands': { en: 'Everyday commands', 'pt-br': 'Comandos do dia a dia' },
+      'rtk-commands-speed': { en: 'Waiting time of commands', 'pt-br': 'Tempo de espera dos comandos' },
+      'rtk-grep': { en: 'grep, in many projects', 'pt-br': 'grep, em muitos projetos' },
+      'rtk-git-diff': { en: 'git diff, in many projects', 'pt-br': 'git diff, em muitos projetos' },
+      'rtk-ls': { en: 'ls, in many projects', 'pt-br': 'ls, em muitos projetos' },
+      'rtk-find': { en: 'find, in many projects', 'pt-br': 'find, em muitos projetos' },
+      'rtk-read': { en: 'cat, in many projects', 'pt-br': 'cat, em muitos projetos' },
+      'rtk-git-status': { en: 'git status, in many projects', 'pt-br': 'git status, em muitos projetos' },
+      'rtk-git-log': { en: 'git log, in many projects', 'pt-br': 'git log, em muitos projetos' },
+      'rtk-wc': { en: 'wc -l, in many projects', 'pt-br': 'wc -l, em muitos projetos' },
+      'rtk-git-show': { en: 'git show, in many projects', 'pt-br': 'git show, em muitos projetos' },
+      'rtk-diff': { en: 'diff, in many projects', 'pt-br': 'diff, em muitos projetos' },
+      'rtk-scale': { en: 'Commands as the repository grows', 'pt-br': 'Comandos em repositórios maiores' },
+      'rtk-test-output': { en: 'Failing test reports', 'pt-br': 'Relatórios de testes que falham' },
+      'toon-json': { en: 'Size of data as text', 'pt-br': 'Tamanho dos dados em texto' },
+      'html-to-markdown': { en: 'Web pages as text', 'pt-br': 'Páginas web como texto' },
+      'yek-packer': { en: 'A whole folder at once', 'pt-br': 'Uma pasta inteira de uma vez' },
+      'difftastic-diff': { en: 'Reading a change', 'pt-br': 'Leitura de uma mudança' },
+      'ast-grep-outline': { en: 'Outline before opening a file', 'pt-br': 'Esboço antes de abrir o arquivo' },
+      'vxc-findings': { en: 'The findings, one by one', 'pt-br': 'Os avisos, um por um' },
+      'vxc-lint-cold': { en: 'First check, nothing stored', 'pt-br': 'Primeira checagem, sem nada guardado' },
+      'vxc-lint-edit': { en: 'Again, after one edit', 'pt-br': 'De novo, depois de uma edição' },
+      'vxc-lint-rerun': { en: 'Again, nothing changed', 'pt-br': 'De novo, sem mudar nada' },
+      'esbuild-minify': { en: 'Minified source', 'pt-br': 'Código minificado' },
+      'rtk-promises': { en: 'Promises, one by one', 'pt-br': 'Promessas, uma a uma' },
+      'work-esbuild-paste': { en: 'Code pasted to Claude', 'pt-br': 'Código colado no Claude' },
+      'work-esbuild-repo': {
+        en: 'Jobs in a repository, with Claude',
+        'pt-br': 'Tarefas num repositório, com o Claude',
+      },
+    },
+    instrument: ['calibration'],
+    labels: {
+      raw: { en: 'No tool', 'pt-br': 'Sem ferramenta' },
+      'no-instruction': { en: 'No tool', 'pt-br': 'Sem ferramenta' },
+      'one-sentence': { en: 'One plain sentence', 'pt-br': 'Uma frase simples' },
+      'answer-concisely': { en: 'Only: "Answer concisely."', 'pt-br': 'Só: "Answer concisely."' },
+      'no-tool': { en: 'No tool', 'pt-br': 'Sem ferramenta' },
+      'does-nothing': { en: 'A tool that does nothing', 'pt-br': 'Uma ferramenta que não faz nada' },
+      toon: { en: 'TOON', 'pt-br': 'TOON' },
+      'answer-concisely-plus-caveman': {
+        en: '"Answer concisely." plus caveman',
+        'pt-br': '"Answer concisely." mais caveman',
+      },
+      'answer-concisely-plus-ultracave': {
+        en: '"Answer concisely." plus ultracave',
+        'pt-br': '"Answer concisely." mais ultracave',
+      },
+      'answer-concisely-plus-megacave': {
+        en: '"Answer concisely." plus megacave',
+        'pt-br': '"Answer concisely." mais megacave',
+      },
+      original: { en: 'The file as it is', 'pt-br': 'O arquivo como é' },
+      'no-indent': { en: 'Without indentation', 'pt-br': 'Sem indentação' },
+      'esbuild-command': { en: 'esbuild', 'pt-br': 'esbuild' },
+      'no-indent-command': { en: 'Reads without indentation', 'pt-br': 'Lê sem indentação' },
+      identity: { en: 'Copies its input', 'pt-br': 'Copia a entrada' },
+      'agent-alone': { en: 'The agent alone', 'pt-br': 'O agente sozinho' },
+      'ast-grep-outline': { en: 'Outline from ast-grep', 'pt-br': 'Esboço do ast-grep' },
+      'grep-definitions': { en: 'Definitions from grep', 'pt-br': 'Definições pelo grep' },
+      difftastic: { en: 'difftastic', 'pt-br': 'difftastic' },
+      'git-diff-no-context': {
+        en: 'git diff without the lines around',
+        'pt-br': 'git diff sem as linhas em volta',
+      },
+      html: { en: 'The page as HTML', 'pt-br': 'A página em HTML' },
+      markdown: { en: 'html-to-markdown', 'pt-br': 'html-to-markdown' },
+      'no-tags': { en: 'Text without tags', 'pt-br': 'Texto sem tags' },
+      json: { en: 'The JSON as it is', 'pt-br': 'O JSON como é' },
+      'compact-json': { en: 'JSON without spaces', 'pt-br': 'JSON sem espaços' },
+      'yek-packed': { en: 'yek', 'pt-br': 'yek' },
+      'cat-packed': { en: 'Files joined by cat', 'pt-br': 'Arquivos juntados pelo cat' },
+      'other-note': { en: 'A note that does not help', 'pt-br': 'Um aviso que não ajuda' },
+      codemod: { en: 'codemod', 'pt-br': 'codemod' },
+      comby: { en: 'comby', 'pt-br': 'comby' },
+      'same-length': {
+        en: 'A note as long, without the map',
+        'pt-br': 'Um aviso do mesmo tamanho, sem o mapa',
+      },
+      'jq-compact': { en: 'Removes JSON spacing', 'pt-br': 'Tira espaços do JSON' },
+      'cut-400': { en: 'Keeps the first 400 bytes', 'pt-br': 'Guarda os primeiros 400 bytes' },
+      'expert-flags': {
+        en: 'Flags an experienced developer adds',
+        'pt-br': 'Opções que um dev experiente usaria',
+      },
+      'grep-defs': { en: 'Search for definitions with grep', 'pt-br': 'Buscar definições com grep' },
+      outline: { en: 'ast-grep, outline', 'pt-br': 'ast-grep, esboço' },
+      'git-diff': { en: 'git diff', 'pt-br': 'git diff' },
+      'git-diff-u0': { en: 'git diff without context lines', 'pt-br': 'git diff sem linhas de contexto' },
+      'difft-inline': { en: 'difftastic, one column', 'pt-br': 'difftastic, uma coluna' },
+      'difft-default': { en: 'difftastic, two columns', 'pt-br': 'difftastic, duas colunas' },
+      'strip-indent': { en: 'Removes indentation', 'pt-br': 'Tira a indentação' },
+      'minify-whitespace': { en: 'esbuild, spaces only', 'pt-br': 'esbuild, só espaços' },
+      minify: { en: 'esbuild, full minify', 'pt-br': 'esbuild, minificação completa' },
+      'strip-tags': { en: 'Strips the HTML tags', 'pt-br': 'Tira as tags do HTML' },
+      html2markdown: { en: 'html-to-markdown', 'pt-br': 'html-to-markdown' },
+      yaml: { en: 'YAML', 'pt-br': 'YAML' },
+      'cat-files': { en: 'Prints every file with its name', 'pt-br': 'Imprime cada arquivo com o nome' },
+      'cat-squeeze': { en: 'The same, without blank lines', 'pt-br': 'O mesmo, sem linhas em branco' },
+    },
+    brands: [
+      'rtk',
+      'caveman',
+      'ponytail',
+      'ultracave',
+      'megacave',
+      'toon',
+      'yek',
+      'graphify',
+      'vxc',
+      'golangci-lint',
+      'esbuild',
+    ],
+    headline: {
+      'difftastic-diff': ['difft-default'],
+      'esbuild-minify': ['minify'],
+    },
+    reference: {},
+    units: {
+      'agent-sessions': { en: 'per job', 'pt-br': 'por tarefa' },
+      'caveman-replies-facts': { en: 'per reply', 'pt-br': 'por resposta' },
+      'command-output': { en: 'per command', 'pt-br': 'por comando' },
+      'reply-style': { en: 'per reply', 'pt-br': 'por resposta' },
+      'waiting-time': { en: 'per command', 'pt-br': 'por comando' },
+      calibration: { en: 'per file', 'pt-br': 'por arquivo' },
+      'rtk-test-output': { en: 'per report', 'pt-br': 'por relatório' },
+      'toon-json': { en: 'per file', 'pt-br': 'por arquivo' },
+      'html-to-markdown': { en: 'per page', 'pt-br': 'por página' },
+      'yek-packer': { en: 'per folder', 'pt-br': 'por pasta' },
+      'difftastic-diff': { en: 'per changed file', 'pt-br': 'por arquivo alterado' },
+      'ast-grep-outline': { en: 'per file', 'pt-br': 'por arquivo' },
+      'esbuild-minify': { en: 'per file', 'pt-br': 'por arquivo' },
+      'go-linting': { en: 'per repository', 'pt-br': 'por repositório' },
+    },
+  },
+]
+
+/** The tests of skills. A skill is no tool, so this suite stands apart from the list above and only the pages of the skills read it. */
+export const skillSuite: Suite = {
+  id: 'skills',
+  name: { en: 'AI skills', 'pt-br': 'Skills de IA' },
+  summary: {
+    en: 'Texts that teach an AI agent a way of working.',
+    'pt-br': 'Textos que ensinam a um agente de IA um jeito de trabalhar.',
+  },
+  repository: 'https://github.com/versatile-sh/ai-tool-bench',
+  results: 'results',
+  cases: 'cases',
+  prefix: 'skill-',
+  docs: {},
+  toolOfCase: {
+    'skill-unslop': 'unslop',
+    'skill-blast-radius': 'blast-radius',
+    'skill-code-review-and-quality': 'code-review-and-quality',
+    'skill-security-and-hardening': 'security-and-hardening',
+  },
+  own: [],
+  awaited: {},
+  planned: [],
+  pairs: { first: { from: 0, to: 0 }, larger: { pairs: 0, tools: [] }, rest: 60 },
+  categories: [],
+  tools: {
+    unslop: {
+      purpose: {
+        en: 'Rewrites a text so that it sounds less like a machine',
+        'pt-br': 'Reescreve um texto para ele ter menos cara de máquina',
+      },
+      url: 'https://github.com/cursor/plugins',
+    },
+    'blast-radius': {
+      purpose: {
+        en: 'Looks for what a change breaks somewhere else',
+        'pt-br': 'Procura o que uma mudança quebra em outro lugar',
+      },
+      url: 'https://github.com/cursor/plugins',
+    },
+    'code-review-and-quality': {
+      purpose: {
+        en: 'Reviews a change before it goes in',
+        'pt-br': 'Revisa uma mudança antes de ela entrar',
+      },
+      url: 'https://github.com/addyosmani/agent-skills',
+    },
+    'security-and-hardening': {
+      purpose: {
+        en: 'Closes the holes that an attacker could use',
+        'pt-br': 'Fecha as brechas que um invasor poderia usar',
+      },
+      url: 'https://github.com/addyosmani/agent-skills',
+    },
+  },
+  evals: {
+    'skill-unslop': { en: 'Rewriting a text written by an AI', 'pt-br': 'Reescrever um texto feito por IA' },
+  },
+  instrument: [],
+  labels: {
+    'no-skill': { en: 'Only the request', 'pt-br': 'Só o pedido' },
+    'plain-sentence': { en: 'One plain sentence', 'pt-br': 'Uma frase simples' },
+  },
+  brands: ['unslop', 'blast-radius', 'code-review-and-quality', 'security-and-hardening'],
+  headline: {},
+  reference: {},
+  units: { 'skill-unslop': { en: 'per text', 'pt-br': 'por texto' } },
+}
+
+/** Every suite with results of its own: those of the tools, and the skills. */
+export const allSuites: Suite[] = [...suites, skillSuite]
+
+/** The one suite that a case belongs to. */
+export const suiteOfCase = (id: string): Suite | undefined =>
+  allSuites.find(({ prefix }) => prefix !== undefined && id.startsWith(prefix)) ?? suites[0]
+
+export const suiteById = (id: string | undefined): Suite | undefined =>
+  suites.find((suite) => suite.id === id)
