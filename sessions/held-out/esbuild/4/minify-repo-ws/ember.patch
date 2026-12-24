@@ -1,0 +1,163 @@
+diff --git a/doc/ws.md b/doc/ws.md
+index 56f8091..fc6c60f 100644
+--- a/doc/ws.md
++++ b/doc/ws.md
+@@ -123,6 +123,10 @@ started manually. The "noServer" mode allows the WebSocket server to be
+ completely detached from the HTTP/S server. This makes it possible, for example,
+ to share a single HTTP/S server between multiple WebSocket servers.
+ 
++A plain `GET /health` request is answered with a 200 response and the body `ok`,
++which can be used as the health check of a load balancer. All other plain
++requests to the HTTP server that is created if `port` is set get a 426 response.
++
+ > **NOTE:** Use of `verifyClient` is discouraged. Rather handle client
+ > authentication in the `'upgrade'` event of the HTTP server. See examples for
+ > more details.
+diff --git a/lib/websocket-server.js b/lib/websocket-server.js
+index 0112ed8..23754ac 100644
+--- a/lib/websocket-server.js
++++ b/lib/websocket-server.js
+@@ -104,6 +104,8 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
+       this._server = http.createServer((req, res) => {
++        if (isHealthCheck(req)) return answerHealthCheck(req, res);
++
+         const body = http.STATUS_CODES[426];
+ 
+         res.writeHead(426, {
+@@ -126,14 +128,21 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (this._server) {
+       const emitConnection = this.emit.bind(this, 'connection');
+-
+-      this._removeListeners = addListeners(this._server, {
++      const listeners = {
+         listening: this.emit.bind(this, 'listening'),
+         error: this.emit.bind(this, 'error'),
+         upgrade: (req, socket, head) => {
+           this.handleUpgrade(req, socket, head, emitConnection);
+         }
+-      });
++      };
++
++      //
++      // The load balancer also has to get its answer if the HTTP/S server was
++      // not created internally.
++      //
++      if (options.server) listeners.request = answerHealthCheck;
++
++      this._removeListeners = addListeners(this._server, listeners);
+     }
+ 
+     if (options.perMessageDeflate === true) options.perMessageDeflate = {};
+@@ -480,6 +489,40 @@ function addListeners(server, map) {
+   };
+ }
+ 
++/**
++ * Check if a plain request is the health check of a load balancer.
++ *
++ * @param {http.IncomingMessage} req The request object
++ * @return {Boolean} `true` for `GET /health`, else `false`
++ * @private
++ */
++function isHealthCheck(req) {
++  const index = req.url.indexOf('?');
++  const pathname = index !== -1 ? req.url.slice(0, index) : req.url;
++
++  return req.method === 'GET' && pathname === '/health';
++}
++
++/**
++ * The listener of the HTTP/S server `'request'` event that answers the health
++ * check. All other requests are ignored.
++ *
++ * @param {http.IncomingMessage} req The request object
++ * @param {http.ServerResponse} res The response object
++ * @private
++ */
++function answerHealthCheck(req, res) {
++  if (!isHealthCheck(req)) return;
++
++  const body = 'ok';
++
++  res.writeHead(200, {
++    'Content-Length': body.length,
++    'Content-Type': 'text/plain'
++  });
++  res.end(body);
++}
++
+ /**
+  * Emit a `'close'` event on an `EventEmitter`.
+  *
+diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
+index b29509e..4b2790c 100644
+--- a/test/websocket-server.test.js
++++ b/test/websocket-server.test.js
+@@ -278,6 +278,64 @@ describe('WebSocketServer', () => {
+       });
+     });
+ 
++    describe('health check', () => {
++      function get(port, path, cb) {
++        http.get({ port, path }, (res) => {
++          let body = '';
++
++          res.on('data', (chunk) => {
++            body += chunk;
++          });
++          res.on('end', () => cb(res, body));
++        });
++      }
++
++      it('200s for GET /health', (done) => {
++        const wss = new WebSocket.Server({ port: 0 }, () => {
++          get(wss.address().port, '/health', (res, body) => {
++            assert.strictEqual(res.statusCode, 200);
++            assert.strictEqual(body, 'ok');
++            wss.close(done);
++          });
++        });
++      });
++
++      it('200s for GET /health if a precreated server is used', (done) => {
++        const server = http.createServer();
++        const wss = new WebSocket.Server({ server });
++
++        server.listen(0, () => {
++          get(server.address().port, '/health', (res, body) => {
++            assert.strictEqual(res.statusCode, 200);
++            assert.strictEqual(body, 'ok');
++            wss.close();
++            server.close(done);
++          });
++        });
++      });
++
++      it('426s for other paths', (done) => {
++        const wss = new WebSocket.Server({ port: 0 }, () => {
++          get(wss.address().port, '/healthz', (res) => {
++            assert.strictEqual(res.statusCode, 426);
++            wss.close(done);
++          });
++        });
++      });
++
++      it('does not get in the way of a WebSocket on that path', (done) => {
++        const wss = new WebSocket.Server({ port: 0 }, () => {
++          const ws = new WebSocket(
++            `ws://localhost:${wss.address().port}/health`
++          );
++
++          ws.on('open', ws.close);
++        });
++
++        wss.on('connection', () => wss.close(done));
++      });
++    });
++
+     it('uses a precreated http server listening on IPC', (done) => {
+       const randomString = crypto.randomBytes(4).toString('hex');
+       const ipcPath =

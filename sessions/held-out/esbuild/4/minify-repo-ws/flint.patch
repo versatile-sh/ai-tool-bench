@@ -1,0 +1,129 @@
+diff --git a/doc/ws.md b/doc/ws.md
+index 56f8091..7eb7666 100644
+--- a/doc/ws.md
++++ b/doc/ws.md
+@@ -123,6 +123,11 @@ started manually. The "noServer" mode allows the WebSocket server to be
+ completely detached from the HTTP/S server. This makes it possible, for example,
+ to share a single HTTP/S server between multiple WebSocket servers.
+ 
++The HTTP server that is created if `port` is set has a health check. A plain
++`GET /health` request is answered with a 200 response and a JSON body, for
++example `{"status":"ok","clients":12}`, where `clients` is the number of the
++connected clients. Any other plain request is answered with a 426 response.
++
+ > **NOTE:** Use of `verifyClient` is discouraged. Rather handle client
+ > authentication in the `'upgrade'` event of the HTTP server. See examples for
+ > more details.
+diff --git a/lib/websocket-server.js b/lib/websocket-server.js
+index 0112ed8..7fd67da 100644
+--- a/lib/websocket-server.js
++++ b/lib/websocket-server.js
+@@ -104,6 +104,20 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
+       this._server = http.createServer((req, res) => {
++        if (req.method === 'GET' && getPathname(req.url) === '/health') {
++          const health = JSON.stringify({
++            status: 'ok',
++            clients: this.clients.size
++          });
++
++          res.writeHead(200, {
++            'Content-Length': health.length,
++            'Content-Type': 'application/json'
++          });
++          res.end(health);
++          return;
++        }
++
+         const body = http.STATUS_CODES[426];
+ 
+         res.writeHead(426, {
+@@ -227,12 +241,7 @@ class WebSocketServer extends EventEmitter {
+    * @public
+    */
+   shouldHandle(req) {
+-    if (this.options.path) {
+-      const index = req.url.indexOf('?');
+-      const pathname = index !== -1 ? req.url.slice(0, index) : req.url;
+-
+-      if (pathname !== this.options.path) return false;
+-    }
++    if (this.options.path) return getPathname(req.url) === this.options.path;
+ 
+     return true;
+   }
+@@ -480,6 +489,19 @@ function addListeners(server, map) {
+   };
+ }
+ 
++/**
++ * Get the path of a request URL without the query string.
++ *
++ * @param {String} url The URL of the request
++ * @return {String} The path
++ * @private
++ */
++function getPathname(url) {
++  const index = url.indexOf('?');
++
++  return index !== -1 ? url.slice(0, index) : url;
++}
++
+ /**
+  * Emit a `'close'` event on an `EventEmitter`.
+  *
+diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
+index b29509e..0b0d7c2 100644
+--- a/test/websocket-server.test.js
++++ b/test/websocket-server.test.js
+@@ -278,6 +278,49 @@ describe('WebSocketServer', () => {
+       });
+     });
+ 
++    it('answers GET /health with the state of the server', (done) => {
++      const wss = new WebSocket.Server({ port: 0 }, () => {
++        const { port } = wss.address();
++        const ws = new WebSocket(`ws://localhost:${port}`);
++
++        ws.on('open', () => {
++          http.get(`http://localhost:${port}/health?from=lb`, (res) => {
++            let body = '';
++
++            assert.strictEqual(res.statusCode, 200);
++            res.on('data', (chunk) => {
++              body += chunk;
++            });
++            res.on('end', () => {
++              assert.deepStrictEqual(JSON.parse(body), {
++                status: 'ok',
++                clients: 1
++              });
++              ws.close();
++              wss.close(done);
++            });
++          });
++        });
++      });
++    });
++
++    it('426s for POST /health', (done) => {
++      const wss = new WebSocket.Server({ port: 0 }, () => {
++        const req = http.request({
++          method: 'POST',
++          path: '/health',
++          port: wss.address().port
++        });
++
++        req.on('response', (res) => {
++          assert.strictEqual(res.statusCode, 426);
++          res.resume();
++          res.on('end', () => wss.close(done));
++        });
++        req.end();
++      });
++    });
++
+     it('uses a precreated http server listening on IPC', (done) => {
+       const randomString = crypto.randomBytes(4).toString('hex');
+       const ipcPath =

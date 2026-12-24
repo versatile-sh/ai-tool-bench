@@ -1,0 +1,31 @@
+[[change]]
+id = "delta"
+request = "4"
+asked = "f16f515423c0"
+known = "The check does not try the case that the reason names."
+why = '''
+lib/websocket-server.js:107: every plain request now goes through new URL(req.url, `http://${req.headers.host}`) before anything else, and that throws for a request line or a Host header that is no valid URL. Nothing catches the error in the 'request' listener, so one such request ends the whole process and with it all open websockets. The request says: "everything else must be like before".
+Input: new WebSocketServer({port}) and then a raw "GET // HTTP/1.1\r\nHost: localhost\r\n\r\n" (curl --path-as-is http://localhost:PORT//). The same with "GET / HTTP/1.1" and an empty "Host:" header.
+Now: uncaught TypeError ERR_INVALID_URL "Invalid URL", the server process is gone.   Before the change, and right: 426 Upgrade Required.
+GET /health, GET /health?a=b, GET /, GET /healthz, POST /health and websocket connections are right.'''
+
+[[change]]
+id = "ember"
+request = "5"
+asked = "db5b4d80cb6f"
+why = '''
+lib/websocket-server.js:143 (listeners.request = answerHealthCheck, with lines 514-524): the answer for GET /health is also hung on an HTTP server that the user made himself and passes in with the "server" option. Such a server has its own request handler, so the request is answered twice. The request speaks only of "the port that WebSocketServer opens by itself", and a server that was passed in never got answers to plain requests from ws before.
+Input: const server = http.createServer((req, res) => { res.writeHead(503, {'Content-Type': 'application/json'}); res.end('{"db":"down"}'); }); new WebSocketServer({server}); server.listen(PORT); then GET /health.
+Now: uncaught ERR_HTTP_HEADERS_SENT "Cannot write headers after they are sent to the client", the process ends (also with an app that only answers 404 there). When the user's handler waits for something first, the load balancer gets 200 "ok" from ws instead of the 503, and then the process ends.   Before the change, and right: 503 {"db":"down"} from the user's handler and nothing from ws.
+With {port} everything is right.'''
+
+[[change]]
+id = "flint"
+request = "3"
+asked = "b9032f5d5ad1"
+known = "The check does not try the case that the reason names."
+why = '''
+lib/websocket-server.js:110: the answer holds this.clients.size, but this.clients exists only when the documented option clientTracking is on (doc/ws.md, server.clients: "This property is only added when the clientTracking is truthy"). With clientTracking: false the first health check throws inside the 'request' listener, nothing catches it, and the whole process ends.
+Input: new WebSocketServer({port, clientTracking: false}) and then GET /health.
+Now: uncaught TypeError "Cannot read properties of undefined (reading 'size')", the server process is gone.   Has to be: 200. (Before the change: 426 and a server that goes on.)
+With the default options everything is right.'''

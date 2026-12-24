@@ -1,0 +1,204 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..55b4167 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -555,6 +555,8 @@ subcommand is specified. (Example file: [defaultCommand.js](./examples/defaultCo
+ 
+ You can add alternative names for a command with `.alias()`. (Example file: [alias.cjs](./examples/alias.cjs).)
+ 
++The user can type command names and aliases in upper or lower case.
++
+ `.command()` automatically copies the inherited settings from the parent command to the newly created subcommand. This is only done during creation; any later setting changes to the parent are not inherited.
+ 
+ For safety, `.addCommand()` does not automatically copy the inherited settings from the parent command. There is a helper routine `.copyInheritedSettings()` for copying the settings when they are wanted.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..90f97ee 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -1393,6 +1393,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (!subcommandName) {
+       this.help();
+     }
++    subcommandName = this._declaredName(subcommandName);
+     const subCommand = this._findCommand(subcommandName);
+     if (subCommand && !subCommand._executableHandler) {
+       subCommand.help();
+@@ -1567,6 +1568,10 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     unknown = parsed.unknown;
+     this.args = operands.concat(unknown);
+ 
++    // The user can type the name of a subcommand in upper or lower case.
++    if (operands.length > 0 && this.commands.length > 0) {
++      operands[0] = this._declaredName(operands[0]);
++    }
+     if (operands && this._findCommand(operands[0])) {
+       return this._dispatchSubcommand(operands[0], operands.slice(1), unknown);
+     }
+@@ -1665,6 +1670,29 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     );
+   }
+ 
++  /**
++   * Get the spelling a command name or alias was declared with, from what the user typed
++   * in upper or lower case. A name which is declared exactly as typed comes first.
++   *
++   * @param {string} typed
++   * @private
++   * @return {string}
++   */
++  _declaredName(typed) {
++    const declaredNames = this.commands.flatMap((cmd) => [
++      cmd._name,
++      ...cmd._aliases,
++    ]);
++    const helpCommand = this._getHelpCommand();
++    if (helpCommand) declaredNames.push(helpCommand.name());
++    if (declaredNames.includes(typed)) return typed;
++
++    const name = typed.toLowerCase();
++    return (
++      declaredNames.find((declared) => declared.toLowerCase() === name) ?? name
++    );
++  }
++
+   /**
+    * Return an option matching `arg` if any.
+    *
+@@ -1877,13 +1905,14 @@ Expecting one of '${allowedValues.join("', '")}'`);
+         operands.length === 0 &&
+         unknown.length === 0
+       ) {
+-        if (this._findCommand(arg)) {
++        const declaredName = this._declaredName(arg);
++        if (this._findCommand(declaredName)) {
+           operands.push(arg);
+           unknown.push(...args.slice(i));
+           break;
+         } else if (
+           this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          declaredName === this._getHelpCommand().name()
+         ) {
+           operands.push(arg, ...args.slice(i));
+           break;
+diff --git b/tests/command.nameCase.test.js b/tests/command.nameCase.test.js
+new file mode 100644
+index 0000000..0db1ad2
+--- /dev/null
++++ b/tests/command.nameCase.test.js
+@@ -0,0 +1,115 @@
++import * as commander from '../index.js';
++import { createTestCommand } from './testHelpers.js';
++import { test, describe } from 'node:test';
++import assert from 'node:assert/strict';
++
++describe('upper and lower case in command names', () => {
++  const cases = [
++    ['deploy', 'deploy'],
++    ['Deploy', 'deploy'],
++    ['DEPLOY', 'deploy'],
++    ['dep', 'deploy'],
++    ['Dep', 'deploy'],
++    ['showlog', 'showLog'],
++    ['SHOWLOG', 'showLog'],
++    ['LOG', 'showLog'],
++  ];
++  for (const [typed, expected] of cases) {
++    test(`when typed "${typed}" then ${expected} is called`, () => {
++      const program = createTestCommand();
++      let called;
++      program
++        .command('deploy')
++        .alias('dep')
++        .argument('[target]')
++        .action((target, options, command) => {
++          called = [command.name(), target];
++        });
++      program
++        .command('showLog')
++        .aliases(['sl', 'Log'])
++        .argument('[target]')
++        .action((target, options, command) => {
++          called = [command.name(), target];
++        });
++      program.parse([typed, 'Web'], { from: 'user' });
++      assert.deepEqual(called, [expected, 'Web']);
++    });
++  }
++
++  test('when name is not a command then argument for default command', (t) => {
++    const program = createTestCommand();
++    const serve = t.mock.fn();
++    program
++      .command('serve', { isDefault: true })
++      .argument('[dir]')
++      .action(serve);
++    program.command('build').action(() => {});
++    program.parse(['./public'], { from: 'user' });
++    assert.equal(serve.mock.callCount(), 1);
++    assert.equal(serve.mock.calls[0].arguments[0], './public');
++  });
++
++  test('when aliases differ only in case then the exact one is used', (t) => {
++    const program = createTestCommand();
++    const remove = t.mock.fn();
++    const rename = t.mock.fn();
++    program.command('remove').alias('r').action(remove);
++    program.command('rename').alias('R').action(rename);
++    program.parse(['R'], { from: 'user' });
++    assert.equal(remove.mock.callCount(), 0);
++    assert.equal(rename.mock.callCount(), 1);
++  });
++
++  test('when options differ only in case then they are different options', () => {
++    const program = createTestCommand();
++    const deploy = program
++      .command('deploy')
++      .option('-f, --force')
++      .option('-F, --file <name>')
++      .action(() => {});
++    program.parse(['Deploy', '-F', 'App.yml'], { from: 'user' });
++    assert.deepEqual(deploy.opts(), { file: 'App.yml' });
++  });
++
++  test('when positional options then options after "Deploy" belong to deploy', () => {
++    const program = createTestCommand();
++    program.enablePositionalOptions().option('-t, --trace');
++    const deploy = program
++      .command('deploy')
++      .option('-t, --tag <tag>')
++      .action(() => {});
++    program.parse(['Deploy', '-t', 'v1'], { from: 'user' });
++    assert.deepEqual(program.opts(), {});
++    assert.deepEqual(deploy.opts(), { tag: 'v1' });
++  });
++
++  test('when typed "Help Deploy" then help for deploy', () => {
++    const program = createTestCommand();
++    const deploy = program.command('deploy');
++    deploy.help = () => {
++      throw new Error('help deploy');
++    };
++    assert.throws(() => {
++      program.parse(['Help', 'Deploy'], { from: 'user' });
++    }, /help deploy/);
++  });
++
++  test('when unknown command then error has the name as typed', () => {
++    const program = createTestCommand();
++    program.command('deploy');
++    assert.throws(() => program.parse(['Remove'], { from: 'user' }), {
++      code: 'commander.unknownCommand',
++      message: "error: unknown command 'Remove'",
++    });
++  });
++
++  test('when add command with the same name then still throw', () => {
++    const program = new commander.Command();
++    program.command('deploy').alias('dep');
++    assert.throws(() => program.command('deploy'), {
++      message:
++        "cannot add command 'deploy' as already have command 'deploy|dep'",
++    });
++  });
++});

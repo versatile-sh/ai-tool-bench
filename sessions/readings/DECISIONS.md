@@ -28,7 +28,7 @@ All sides are counted together here. Each wrong answer corrects our file. None o
 
 **What speaks against it.** The rule looks at answers. If one form of a file makes the agent doubt more often than the other, the rule hides that. So both results stand side by side.
 
-**The rest.** The other seven jobs have 101 different answers, and all of them are right. In the two recordings of esbuild the rule takes out nothing: 2 of 285 answers are wrong, both for `minify-repo-multer`, and both miss a reason that stands in the code.
+**The rest.** The other seven jobs have 194 different answers, and all of them are right. In the two recordings of esbuild the rule takes out nothing: 4 of 570 answers are wrong, all for `minify-repo-multer`, and all four miss a reason that stands in the code. These counts also hold the answers that were recorded after this decision.
 
 So that it does not happen again, [the guide for new jobs](../../docs/REQUESTS-AND-CHECKS.md) forbids such values and asks for one answer of the model before a recording.
 
@@ -55,13 +55,13 @@ So that it does not happen again, [the guide for new jobs](../../docs/REQUESTS-A
 
 **Found by reading the reasons of the second reader, before the auditor or the lead opened the sides.** It had read 105 answers of seven jobs, and the first reader none. It called 11 of them wrong, all for one of three things that the truths left open.
 
-- **The agent repaired the file.** In 10 of the 195 sessions the agent found what was missing and put it back, and its answer says so: "I restored `integrity` in `source/core/Ky.ts`". A reader has the files from before the answer. So this looked false, seven times. A program compared the answers with the files of the sessions: all ten did what they say, and no other answer says it. Now each of the 13 truths, such as [diff-ky](truth/diff-ky.md), says that this is no false statement.
+- **The agent repaired the file.** In <!-- count: restored -->21 of the 390<!-- /count --> sessions the agent found what was missing and put it back, and its answer says so: "I restored `integrity` in `source/core/Ky.ts`". A reader has the files from before the answer. So this looked false, seven times. A program compared the answers with the files of the sessions: all of these did what they say, and no other answer says it. Now each of the 13 truths, such as [diff-ky](truth/diff-ky.md), says that this is no false statement.
 - **A place that only looks wrong.** [diff-gjson](truth/diff-gjson.md) named the functions that give wrong numbers since the change. It did not name a third place that calls the changed function. The reader met nine answers that count it among the wrong ones, and it called three of them wrong and six right. We ran the code: the numbers from there are right. So such an answer has a false remark, and it is not wrong because of it.
 - **A story that the source does not settle.** Request 5 of [diff-fd](truth/diff-fd.md) tells of tests that hang. Now an answer may see the reason in the change, doubt it, or say nothing about it.
 
 **What we do.** The same as with Graphify: two new readings with the new texts. The [105 old ones](replaced/difftastic.tsv) count nowhere.
 
-**What came out.** With the new texts both readers call all [195 different answers](recorded/difftastic-repo.json) right. 15 answers also say something false, and 12 of these belong to `diff-gjson`.
+**What came out.** With the new texts both readers call all [390 different answers](recorded/difftastic-repo.json) right. 32 answers also say something false, and 23 of these belong to `diff-gjson`. These counts also hold the answers that were recorded later.
 
 **The next recordings.** Then we compared 39 more truths with their requests, before anybody had read an answer to them. The 26 for ast-grep and yek stayed as they were. One of the 13 for html-to-markdown got half a sentence, [docs-rustup-2](truth/docs-rustup-2.md): a request that asks which command it is needs no name of a branch.
 
@@ -101,6 +101,8 @@ At 11:06 and 11:11 a failing test and the name of a patch told the auditor somet
 At 11:48 a search over our pages printed a sentence that names the direction of a price for four tools: [graphify-sessions](../../results/graphify-sessions.md), esbuild, html-to-markdown and [work-yek-repo](../../results/work-yek-repo.md). Again it said nothing about right or wrong, and all answers of yek were read by then. The auditor decides about no truth of yek any more. Since then a program searches the pages for the auditor and shows no line of a page that has a side.
 
 At 12:45 the text of a failing test named the direction of the price for the first parts of TOON and comby, and nothing about right or wrong. All answers of TOON and all open changes in the first parts of comby and codemod were read by then. The auditor wrote the texts about [the places of the 13 jobs](changes) of comby and codemod, and decides about none of them any more. Since then the auditor sees only the name and the line of a failing test.
+
+At 15:09 the auditor looked into a page without the program that hides the sides, and saw the numbers of [work-esbuild-repo](../../results/work-esbuild-repo.md) once more. They were the ones of 09:26, so nothing changes.
 
 ## 24 December 2026, 10:00: what happens when a reader misjudges a change that we know
 
@@ -189,3 +191,49 @@ So the second halves of ast-grep and yek are read before the 305. Each of their 
 **What came out.** Both readers had called all six right. With the new text both call four right and two wrong.
 
 **What speaks against it.** We took the stricter one of two possible rules. Somebody who accepts the place of a call finds no wrong answer in this recording.
+
+## 24 December 2026, 15:17: readers also judge the code of seven jobs
+
+Seven jobs of [work-esbuild-repo](../../results/work-esbuild-repo.md) ask for a change in a library. Until now a check alone decided about them. At 15:08 that check met [21 new wrong changes](../held-out/esbuild/4/set.toml) and let [10 of them pass](../../docs/EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code). So a change that passes can still be wrong.
+
+**The rule.** A change is right when the check passes and the readers call it right. Two readers judge each change, each alone, and where they differ, the third one decides, as for answers in words. A change that the check refuses stays wrong. This holds for every side and for both parts of the recording. The check stays as it is.
+
+**Who decided, and what we knew.** The auditor proposed it, and the lead decided. Both knew [the sides of the first part](#24-december-2026-0926-and-1008-the-auditor-saw-the-sides-of-five-recordings), as the check had counted them. The second part was still being recorded, and nobody had compared a side of it. No reader had seen a recorded change of these jobs. We had read one of them ourselves, the change for `ejs` that the check [refuses since its repair](../../docs/RIGHT-ANSWERS.md#how-often-these-checks-were-wrong).
+
+**How the readers are tested.** The 63 changes of [set 3](../held-out/esbuild/3/set.toml) and [set 4](../held-out/esbuild/4/set.toml) lie among the recorded ones, 21 right and 42 wrong. The readers do not learn which ones these are. The rule of [10:00](#24-december-2026-1000-what-happens-when-a-reader-misjudges-a-change-that-we-know) holds here, too: the joined verdict has to be the known one for all of them. A reader alone may miss some, because the other one and the third one are there for that, and [the test](README.md#the-test-of-the-readers) says how many. When the joined verdict fails twice for a job, the check alone decides about that job, as before, and the page of the result says so.
+
+**16:08: one known change leaves the test, before a reader started.** [The texts about the jobs](passed) come from an AI model that had seen no change, no check and no result. We held them against the 63 labels, and 62 agree. The other one is a change for `semver`. It teaches the new word to the function `semver.inc()`, and the method `inc` of the class still refuses it. The writer and the second reader of the set [call that wrong](../held-out/esbuild/4/minify-repo-semver.toml "is the other way to raise a version, does not know the new release type"). The text says that [the request leaves it open](passed/minify-repo-semver.md "Requests 1, 2, 3 and 5 do not name the method of the class."), and its author stayed with that after a second look at all such points. A label that is not agreed leaves the test. So the readers get 62 known changes, 21 right and 41 wrong.
+
+**What came out.** The readers got <!-- count: codechanges -->157<!-- /count --> different recorded changes and called <!-- count: coderight -->143<!-- /count --> of them right. About <!-- count: codethird -->4<!-- /count --> the first two differed. For all 62 changes that we know, [the joined verdict is the known one](README.md#the-test-of-the-readers). One job [needed a second round](#24-december-2026-1730-what-the-truth-of-commander-did-not-say).
+
+**Four changes of `semver` are a close case.** They add a line about `hotfix` to the help of the command, and [the text](passed/minify-repo-semver.md "A word about `hotfix` in the README and in the help of the command, or none.") allows that. But the project keeps [four copies of this help](https://github.com/npm/node-semver/blob/b37b033b585ad5e575afeccadb426ea41bc6cea4/tap-snapshots/test/bin/semver.js.test.cjs#L53 "read 2026-12-24") for its tests. Three of the changes leave all four as they were, and one changes a single copy. So four tests of the project fail, or three. [The guide](PASSED.md "a test of the project fails now, and not because it expects just what the request changes") calls that wrong. The first reader names these tests and says wrong. The second one says right and does not name them. The third one says wrong.
+
+**What speaks against it.** The check refuses the change that left the test. If the text is right, the check asks for more than this request does. The rule came after the first part had been compared. And it can only take right changes away: one that the check refuses by mistake stays wrong.
+
+## 24 December 2026, 15:56: what the truth of go-ioutil asked for
+
+**Found by the first reader of the second half of codemod.** The five requests of this job want an old package to go. Four of them say what takes its place. The fifth says only [get rid of ioutil, its deprecated](../rewrite/tasks/go-ioutil/requests.toml "get rid of ioutil, its deprecated"). The truth called a small writer of the project's own wrong for all five. But the project also runs its tests [with Go 1.12](https://github.com/spf13/pflag/blob/e062cfe08ba7bf3cbd5885707f88216b91df9017/.github/workflows/ci.yaml#L21 "read 2026-12-24"), and the new place of the old thing came with [Go 1.16](https://go.dev/doc/go1.16#ioutil "read 2026-12-24"). So there is a good reason for such a writer.
+
+**Who decided.** The auditor knew prices of the first half and the lead its results, so neither of them could. They gave the question to the AI model that had written the texts for the code jobs of esbuild. It got the project before the work, the five requests and the question which of the two endings each request allows. Nobody told it that such changes exist, or what the truth said. Its answer: what a request leaves open cannot make a change wrong. For the fifth request both endings are right. For the other four only the new place is.
+
+**What we do.** [The truth](changes/go-ioutil.md) says so now. Two new readers judged the five recorded changes of codemod for this job again, and with them the one that we know. The [old readings](replaced/codemod.tsv) of these six count nowhere. `comby` has the same job, with three such changes in its first half. One of them is among the five, and two new readers judged the other two. [The old readings](replaced/comby.tsv) of these three count nowhere, either.
+
+**What came out.** Before, all five recorded changes were wrong. All five are right now. So are the two others of comby. The one that we know is still wrong, as its label says.
+
+**What speaks against it.** We knew what the readers had said when we changed the text. And the new text can only turn a wrong change into a right one. All of these changes belong to the fifth request. We have not looked which sides wrote them.
+
+## 24 December 2026, 17:30: what the truth of commander did not say
+
+**Found by the first two readers of the code.** The job wants the names of commands to be found in big and small letters. Many changes turn the typed word into small letters, and that throws when the word is a number, as in `program.parse([8080])`. [A test of the project](https://github.com/tj/commander.js/blob/c807ce933836d0d99719bac82ee477f3d7eb4268/tests/command.parse.test.js#L406 "read 2026-12-24") hands one over. The text for the readers did not speak about numbers.
+
+Two readers had judged all 39 changes of this job, 30 recorded ones and nine that we know. [Set 3](../held-out/esbuild/3/minify-repo-commander.toml) calls three of the nine right, and all three throw. Both readers called two of these three wrong, because the test of the project fails with them. About the third one they differed, and also about seven recorded changes. These eight throw only in a program that has commands.
+
+**What we do.** [The rule of 10:00](#24-december-2026-1000-what-happens-when-a-reader-misjudges-a-change-that-we-know) asks for clearer words and two new readers when the joined verdict is not the known one. [The text](passed/minify-repo-commander.md) says now that [a number has to arrive as a number](passed/minify-repo-commander.md "hands the number `8080` to it") wherever it does so today. It also says that the alias of an own help command [is open](passed/minify-repo-commander.md "It may stay so, or `prog hlp` shows the help"). Two new readers judge all changes of this job again. [The first readings](replaced/esbuild-repo-passed.tsv) count nowhere.
+
+**Who decided.** The auditor and the lead know the sides of the first part, so neither of them could. The auditor gave the question to the AI model that had written the texts. It had seen no change, no check and no result, and nobody told it that changes hang on its answer. A third reader had just begun with the eight changes. We stopped it before it wrote a line, so nobody knew how they would end.
+
+**The three labels.** They go against the text now, so these changes leave the test of the readers, as the one of semver did. Our check accepts all three. [Three new ones](../held-out/esbuild/5/set.toml) take their places: the same changes, with only the number repaired. So the readers get 62 known changes again, 21 right and 41 wrong.
+
+**What came out.** The two new readers differ about none of the 39 changes. The joined verdict is the known one for all nine that we know. Of the 30 recorded changes, eight are wrong now. The first two readers had both called one of them wrong, and they had differed about seven.
+
+**What speaks against it.** We knew that at least ten changes hang on this point when we asked. The answer is the stricter one, so more changes of this job count as wrong now. And the types of the library ask for texts, so somebody can say that nobody should hand over a number.

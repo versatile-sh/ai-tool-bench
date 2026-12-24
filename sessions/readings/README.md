@@ -20,6 +20,7 @@ Before they saw a recorded answer, the readers judged the answers of our [outsid
 |---|---|---|---|---|---|---|---|
 | esbuild | 397 | 196 | 201 | 45 | 0 | 0 | 0 |
 | html-to-markdown | 310 | 154 | 156 | 57 | 0 | 0 | 0 |
+| passed | 62 | 21 | 41 | 0 | 0 | 1 | 0 |
 | rewrite | 29 | 8 | 21 | 0 | 0 | 0 | 0 |
 | understand | 305 | 153 | 152 | 0 | 0 | 2 | 0 |
 <!-- /table -->
@@ -36,7 +37,7 @@ The files are in [tests](tests). `go test ./cmd/evals` compares them with the la
 - The known answers are clearer than real ones, because their writers were asked for right and for wrong ones. So the readers can make more mistakes with real answers than in this test.
 - **Whether they find a false remark in a right answer.** We have no answers for which that is known. Take the number "also said something false" as a hint.
 - **Some answers show by themselves what the agent had before it.** The guide tells the readers not to judge that, but it cannot make them blind to it. The table below counts these answers. We only hide a sentence that has nothing to do with the request, because the readers have to see everything else.
-- A reader is only as good as the truth that it gets. When a request can be understood in two ways and the truth names one of them, the readers differ. That happened with a router that calls 150 handlers in a row, or 149 when its own first call does not count. The third reader accepted both. And six truths of Graphify [wanted more than the request](DECISIONS.md).
+- A reader is only as good as the truth that it gets. When a request can be understood in two ways and the truth names one of them, the readers differ. That happened with a router that calls 150 handlers in a row, or 149 when its own first call does not count. The third reader accepted both. [A page of its own](TWO-READINGS.md) has all requests of this kind that the readers named. And six truths of Graphify [wanted more than the request](DECISIONS.md).
 
 Answers with a word that gives the tool or the form of a file away, all sides together:
 
@@ -44,14 +45,14 @@ Answers with a word that gives the tool or the form of a file away, all sides to
 | Published recording | Words | Answers with one of them | Hidden from the readers |
 |---|---|---|---|
 | [agent-sessions](../../results/agent-sessions.md) | `caveman` `ponytail` `\.claude/settings` | 93 of 372 | yes |
-| [graphify-sessions](../../results/graphify-sessions.md) | `graphify` | 17 of 201 | no |
+| [graphify-sessions](../../results/graphify-sessions.md) | `graphify` | 31 of 402 | no |
 | [work-ast-grep-repo](../../results/work-ast-grep-repo.md) | `ast-grep` `\bsg\b` | 0 of 390 | no |
-| [work-difftastic-repo](../../results/work-difftastic-repo.md) | `difft` | 0 of 195 | no |
-| [work-esbuild-paste](../../results/work-esbuild-paste.md) | `minif` `bundl` `esbuild` | 5 of 195 | no |
-| [work-esbuild-repo](../../results/work-esbuild-repo.md) | `minif` `bundl` `esbuild` | 1 of 90 | no |
+| [work-difftastic-repo](../../results/work-difftastic-repo.md) | `difft` `structural` | 1 of 390 | no |
+| [work-esbuild-paste](../../results/work-esbuild-paste.md) | `minif` `bundl` `esbuild` | 8 of 390 | no |
+| [work-esbuild-repo](../../results/work-esbuild-repo.md) | `minif` `bundl` `esbuild` | 6 of 180 | no |
 | [work-html-to-markdown](../../results/work-html-to-markdown.md) | `markdown` `converted` | 0 of 319 | no |
 | [work-html-to-markdown-with-withdrawn](../../results/work-html-to-markdown-with-withdrawn.md) | `markdown` `converted` | 0 of 379 | no |
-| [work-toon](../../results/work-toon.md) | `toon` | 0 of 191 | no |
+| [work-toon](../../results/work-toon.md) | `toon` | 0 of 371 | no |
 | [work-toon-with-withdrawn](../../results/work-toon-with-withdrawn.md) | `toon` | 0 of 191 | no |
 | [work-yek-repo](../../results/work-yek-repo.md) | `yek` | 0 of 390 | no |
 <!-- /table -->
@@ -78,6 +79,21 @@ go run ./cmd/sessions publish --plan <plan> --size <size> --case <case> --out <f
 ```
 
 We tested the readers of changes as well, before they saw a recorded one. Our own [set of changes](../held-out/rewrite/1/set.toml) has some that the check cannot judge, each with a label. The row `rewrite` of [the test](#the-test-of-the-readers) has the result. `go run ./cmd/evals read -changes -out <new folder> sessions/held-out/rewrite/1` writes the files for the readers.
+
+## Changes that a check lets pass
+
+Seven jobs of [work-esbuild-repo](../../results/work-esbuild-repo.md) ask for a change in a library. Their check runs the finished library, and it knows only some of the mistakes: [10 of 21 new wrong changes](../held-out/esbuild/4/set.toml) got through. So the same three readers judge every change of these jobs, too. **A change is right when the check passes and the readers call it right.** A change that the check refuses stays wrong. [DECISIONS.md](DECISIONS.md#24-december-2026-1517-readers-also-judge-the-code-of-seven-jobs) has the hour of this rule and what we knew then.
+
+The readers get [a guide of their own](PASSED.md), a text about [the job](passed), the request, the whole change, and a finished copy of the library in which they can run it. They get every change, also those that the check refused, and nobody tells them which ones these are. Somebody who had seen no change, no check and no result wrote the texts about the jobs. That is what we told this AI model; no program enforced it.
+
+```sh
+go run ./cmd/evals read -passed -out <new folder> <folder of the case>/recording.json
+go run ./cmd/evals join -passed -first <model>=<folder> -second <model>=<folder> -open <new folder> -date <day> -out readings.json <folder of the case>/recording.json
+```
+
+To make a finished copy, apply the change to the project that the `task.toml` of the job names. Known changes from outside, 21 right and 41 wrong, lay among the recorded ones. The row `passed` of [the test](#the-test-of-the-readers) has what the readers made of them. `go run ./cmd/evals read -passed -out <new folder> sessions/held-out/esbuild/3 sessions/held-out/esbuild/4 sessions/held-out/esbuild/5` writes these for the readers. The job about commander was read twice, because [its text had left out a case](DECISIONS.md "what the truth of commander did not say").
+
+[own-tests.tsv](tests/own-tests.tsv) compares the readers with the tests that each project has of its own. For every change it names the tests that passed before it and fail after it. To do it again, make a finished copy of a change and run all tests of the project there. We used Node.js 22.23.3 without network, with the development tools that the project names. One test of ejs fails there without any change, so it does not count.
 
 ## A person can check the readers
 

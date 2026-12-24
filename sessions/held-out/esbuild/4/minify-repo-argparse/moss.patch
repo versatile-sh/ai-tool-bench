@@ -1,0 +1,163 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..199a6e6 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Changed
++- Wrong arguments end the program with status 64 (`EX_USAGE`) instead of 2, so
++  that they can be told apart from a crash.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..bb8b096 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,8 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. Wrong arguments exit with status 64
++
++Python ends with status 2 when the arguments are wrong. The port uses 64, the
++usual status for wrong usage of a command (`EX_USAGE` in `sysexits.h`).
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..e6fa8d3 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -270,7 +270,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   print_usage(file?: Writable): void
+   print_help(file?: Writable): void
+   exit(status?: number, message?: string): void
+-  error(message: string): void
++  error(message: string, status?: number): void
+ }
+ 
+ export interface ArgumentParserClass {
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..a2a5292 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -78,6 +78,9 @@ const PARSER = 'A...'
+ const REMAINDER = '...'
+ const _UNRECOGNIZED_ARGS_ATTR = '_unrecognized_args'
+ 
++// exit status for wrong usage of a command, see sysexits.h
++const EX_USAGE = 64
++
+ 
+ // ==================================
+ // Utility functions used for porting
+@@ -2858,7 +2861,7 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         if (argv && argv.length > 0) {
+             const msg = sub('unrecognized arguments: %s', argv.join(' '))
+             if (this.exit_on_error) {
+-                this.error(msg)
++                this.error(msg, EX_USAGE)
+             } else {
+                 throw new ArgumentError(undefined, msg)
+             }
+@@ -2906,7 +2909,7 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+                 [namespace, args] = this._parse_known_args(args, namespace, intermixed)
+             } catch (err) {
+                 if (err instanceof ArgumentError) {
+-                    this.error(err.message)
++                    this.error(err.message, EX_USAGE)
+                 } else {
+                     throw err
+                 }
+@@ -3775,12 +3778,12 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         process.exit(status)
+     }
+ 
+-    error (message) {
++    error (message, status = 2) {
+         /*
+-         *  error(message: string)
++         *  error(message: string, status: number)
+          *
+          *  Prints a usage message incorporating the message to stderr and
+-         *  exits.
++         *  exits with the given status.
+          *
+          *  If you override this in a subclass, it should not return -- it
+          *  should either exit or raise an exception.
+@@ -3788,7 +3791,7 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+ 
+         this.print_usage(process.stderr)
+         const args = {prog: this.prog, message}
+-        this.exit(2, sub('%(prog)s: error: %(message)s\n', args))
++        this.exit(status, sub('%(prog)s: error: %(message)s\n', args))
+     }
+ 
+     _warning (message) {
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..f0793a4 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -4,6 +4,7 @@
+ 'use strict'
+ 
+ const assert = require('assert')
++const { spawnSync } = require('child_process')
+ const { describe, it } = require('node:test')
+ const argparse = require('../')
+ 
+@@ -63,6 +64,50 @@ function parse (type, value) {
+ }
+ 
+ 
++// Exit status: CPython ends with 2 when the arguments are wrong, the port
++// uses 64 (EX_USAGE).
++
++function run (...args) {
++    const script = `
++        const argparse = require(${JSON.stringify(require.resolve('../'))})
++        const parser = argparse.ArgumentParser({ prog: 'PROG', color: false })
++        parser.add_argument('-v', '--version', { action: 'version', version: '1.0' })
++        parser.add_argument('-n', { type: 'int' })
++        const commands = parser.add_subparsers({ dest: 'command', required: true })
++        commands.add_parser('copy').add_argument('mode', { choices: ['fast', 'safe'] })
++        parser.parse_args()
++    `
++    return spawnSync(process.execPath, ['-e', script, '--', 'prog.js', ...args], { encoding: 'utf8' })
++}
++
++
++describe('exit status', () => {
++    const usage = 'usage: PROG [-h] [-v] [-n N] {copy} ...\n'
++    const copy_usage = 'usage: PROG copy [-h] {fast,safe}\n'
++
++    for (const [args, stderr] of [
++        [['--bad', 'copy', 'fast'], usage + 'PROG: error: unrecognized arguments: --bad\n'],
++        [['-n', 'x', 'copy', 'fast'], usage + "PROG: error: argument -n: invalid 'int' value: 'x'\n"],
++        [[], usage + 'PROG: error: the following arguments are required: command\n'],
++        [['copy'], copy_usage + 'PROG copy: error: the following arguments are required: mode\n'],
++        [['copy', 'slow'], copy_usage +
++            "PROG copy: error: argument mode: invalid choice: 'slow' (choose from 'fast', 'safe')\n"]
++    ]) {
++        it(`is 64 for ${JSON.stringify(args)}`, () => {
++            const result = run(...args)
++            assert.strictEqual(result.status, 64)
++            assert.strictEqual(result.stderr, stderr)
++        })
++    }
++
++    for (const args of [['--help'], ['--version'], ['copy', '-h'], ['copy', 'fast']]) {
++        it(`is 0 for ${JSON.stringify(args)}`, () => {
++            assert.strictEqual(run(...args).status, 0)
++        })
++    }
++})
++
++
+ for (const type of ['int', 'float']) {
+     describe(`type '${type}' matches CPython`, () => {
+         for (const [input, int_expected, float_expected] of conversions) {

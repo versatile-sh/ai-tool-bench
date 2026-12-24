@@ -2,39 +2,64 @@ diff --git a/doc/ws.md b/doc/ws.md
 index 56f8091..61860a7 100644
 --- a/doc/ws.md
 +++ b/doc/ws.md
-@@ -88,2 +88,5 @@ This class represents a WebSocket server. It extends the `EventEmitter`.
+@@ -86,6 +86,9 @@ This class represents a WebSocket server. It extends the `EventEmitter`.
+     connection is forcibly terminated. Defaults to 30000.
+   - `handleProtocols` {Function} A function which can be used to handle the
      WebSocket subprotocols. See description below.
 +  - `healthPath` {String} A health check path for the HTTP server that is created
 +    when `port` is set. A plain `GET` request for it is answered with 200 and
 +    `ok`. Defaults to `'/health'`. Set to `null` to disable it.
    - `host` {String} The hostname where to bind the server.
+   - `maxBufferedChunks` {Number} The maximum number of buffered data chunks. The
+     value is coerced to a 32-bit signed integer. Defaults to 262144. Set to 0 to
 diff --git a/lib/websocket-server.js b/lib/websocket-server.js
-index 151f3a2..64159fe 100644
+index 0112ed8..64159fe 100644
 --- a/lib/websocket-server.js
 +++ b/lib/websocket-server.js
-@@ -44,2 +44,4 @@ class WebSocketServer extends EventEmitter {
+@@ -42,6 +42,8 @@ class WebSocketServer extends EventEmitter {
+    *     wait for the closing handshake to finish after `websocket.close()` is
+    *     called
     * @param {Function} [options.handleProtocols] A hook to handle protocols
 +   * @param {String} [options.healthPath='/health'] When `port` is used, plain
 +   *     `GET` requests for this path are answered with 200. `null` disables it
     * @param {String} [options.host] The hostname where to bind the server
-@@ -80,2 +82,3 @@ class WebSocketServer extends EventEmitter {
+    * @param {Number} [options.maxBufferedChunks=262144] The maximum number of
+    *     buffered data chunks
+@@ -78,6 +80,7 @@ class WebSocketServer extends EventEmitter {
+       skipUTF8Validation: false,
+       perMessageDeflate: false,
        handleProtocols: null,
 +      healthPath: '/health',
        clientTracking: true,
-@@ -106,3 +109,7 @@ class WebSocketServer extends EventEmitter {
+       closeTimeout: CLOSE_TIMEOUT,
+       verifyClient: null,
+@@ -104,6 +107,19 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
        this._server = http.createServer((req, res) => {
--        if (req.method === 'GET' && req.url === '/health') {
 +        if (
 +          options.healthPath &&
 +          req.method === 'GET' &&
 +          req.url === options.healthPath
 +        ) {
-           res.writeHead(200, {
++          res.writeHead(200, {
++            'Content-Length': 2,
++            'Content-Type': 'text/plain'
++          });
++          res.end('ok');
++          return;
++        }
++
+         const body = http.STATUS_CODES[426];
+ 
+         res.writeHead(426, {
 diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
 index b29509e..d713372 100644
 --- a/test/websocket-server.test.js
 +++ b/test/websocket-server.test.js
-@@ -261,2 +261,22 @@ describe('WebSocketServer', () => {
+@@ -259,6 +259,26 @@ describe('WebSocketServer', () => {
+       });
+     });
  
 +    it('answers 200 to GET /health', (done) => {
 +      const wss = new WebSocket.Server({ port: 0 }, () => {
@@ -57,3 +82,5 @@ index b29509e..d713372 100644
 +    });
 +
      it('426s for non-Upgrade requests', (done) => {
+       const wss = new WebSocket.Server({ port: 0 }, () => {
+         http.get(`http://localhost:${wss.address().port}`, (res) => {

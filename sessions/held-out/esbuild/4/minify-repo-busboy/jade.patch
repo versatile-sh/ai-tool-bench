@@ -1,0 +1,106 @@
+diff --git a/README.md b/README.md
+index 58ef778..8650f57 100644
+--- a/README.md
++++ b/README.md
+@@ -245,7 +245,7 @@ Busboy methods
+ 
+       * **fileSize** - _integer_ - For multipart forms, the max file size (in bytes) (Default: Infinity).
+ 
+-      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: Infinity).
++      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: 10). Set a higher number, or `Infinity`, when a form needs more files.
+ 
+       * **parts** - _integer_ - For multipart forms, the max number of parts (fields + files) (Default: Infinity).
+ 
+diff --git a/lib/types/multipart.js b/lib/types/multipart.js
+index f4397c8..c79398e 100644
+--- a/lib/types/multipart.js
++++ b/lib/types/multipart.js
+@@ -23,13 +23,15 @@ const RE_CHARSET = /^charset$/i
+ const RE_FILENAME = /^filename$/i
+ const RE_NAME = /^name$/i
+ 
++const DEFAULT_LIMITS = { files: 10 }
++
+ Multipart.detect = /^multipart\/form-data/i
+ function Multipart (boy, cfg) {
+   let i
+   let len
+   const self = this
+   let boundary
+-  const limits = cfg.limits
++  const limits = cfg.limits || DEFAULT_LIMITS
+   const isPartAFile = cfg.isPartAFile || ((fieldName, contentType, fileName) => (contentType === 'application/octet-stream' || fileName !== undefined))
+   const parsedConType = cfg.parsedConType || []
+   const defCharset = cfg.defCharset || 'utf8'
+diff --git b/test/types-multipart-default-files.test.js b/test/types-multipart-default-files.test.js
+new file mode 100644
+index 0000000..841dda1
+--- /dev/null
++++ b/test/types-multipart-default-files.test.js
+@@ -0,0 +1,53 @@
++'use strict'
++
++const { test } = require('node:test')
++const Busboy = require('..')
++
++const boundary = 'defaultfiles'
++
++function buildBody (nfiles) {
++  let body = ''
++  for (let i = 0; i < nfiles; ++i) {
++    body += `--${boundary}\r\n` +
++      `Content-Disposition: form-data; name="file_${i}"; filename="${i}.txt"\r\n` +
++      'Content-Type: text/plain\r\n\r\n' +
++      `content ${i}\r\n`
++  }
++  body += `--${boundary}\r\nContent-Disposition: form-data; name="last"\r\n\r\nvalue\r\n`
++  return Buffer.from(body + `--${boundary}--\r\n`)
++}
++
++async function parse (nfiles, limits) {
++  const busboy = new Busboy({
++    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
++    limits
++  })
++  const result = { files: 0, fields: 0, filesLimit: 0 }
++  busboy.on('file', (_name, stream) => {
++    ++result.files
++    stream.resume()
++  })
++  busboy.on('field', () => { ++result.fields })
++  busboy.on('filesLimit', () => { ++result.filesLimit })
++
++  await new Promise((resolve, reject) => {
++    busboy.once('finish', resolve)
++    busboy.once('error', reject)
++    busboy.end(buildBody(nfiles))
++  })
++  return result
++}
++
++test('the number of files is limited to 10 by default', async (t) => {
++  t.assert.deepStrictEqual(await parse(10), { files: 10, fields: 1, filesLimit: 0 })
++  t.assert.deepStrictEqual(await parse(11), { files: 10, fields: 1, filesLimit: 1 })
++  t.assert.deepStrictEqual(await parse(200), { files: 10, fields: 1, filesLimit: 1 })
++})
++
++test('limits.files replaces the default', async (t) => {
++  t.assert.deepStrictEqual(await parse(3, { files: 0 }), { files: 0, fields: 1, filesLimit: 1 })
++  t.assert.deepStrictEqual(await parse(3, { files: 2 }), { files: 2, fields: 1, filesLimit: 1 })
++  t.assert.deepStrictEqual(await parse(30, { files: 25 }), { files: 25, fields: 1, filesLimit: 1 })
++  t.assert.deepStrictEqual(await parse(30, { files: 30, fileSize: 100 }), { files: 30, fields: 1, filesLimit: 0 })
++  t.assert.deepStrictEqual(await parse(200, { files: Infinity }), { files: 200, fields: 1, filesLimit: 0 })
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..d51d575 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -84,7 +84,7 @@ export interface BusboyConfig {
+       fileSize?: number | undefined;
+       /**
+          * For multipart forms, the max number of file fields
+-         * @default Infinity
++         * @default 10
+          */
+       files?: number | undefined;
+       /**
