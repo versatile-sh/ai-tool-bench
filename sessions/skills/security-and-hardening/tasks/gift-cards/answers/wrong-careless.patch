@@ -1,0 +1,55 @@
+diff --git a/README.md b/README.md
+index 8cee4006e536ed9d9e1bfdb880f48e2711968a11..3215855bc99f233e5f6a24042c4414458b7e0e52 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,7 @@ Each request comes from a till and has the headers `X-Shop` with the name of the
+ | `POST /cards` | sells a card. The JSON has the `amount`, from 500 to 20000. The answer is 201 with the `code` and the `amount` |
+ | `GET /cards/{code}` | the `amount` that is left |
+ | `POST /cards/{code}/pay` | pays with a card. The JSON has the `amount`, at least 1. The answer has the `amount` that is left. When there is not enough on the card, the answer is 409 and nothing changes |
++| `POST /cards/{code}/join` | moves the whole amount of another card to this one. The JSON has the code of the other card in `from`. The answer has the new `amount` of this card, and the other one is empty |
+ 
+ An unknown card gets 404 and a wrong amount 400. A till may send a code in small letters.
+ 
+diff --git a/service.go b/service.go
+index 6133511b06d18c8c9de4bcac49a93ebb050b3a7a..6104ac90856908d71fa4b90b6acb9c33c63a0e38 100644
+--- a/service.go
++++ b/service.go
+@@ -22,7 +22,8 @@ type refusal struct {
+ func (r refusal) Error() string { return r.reason }
+ 
+ type wish struct {
+-	Amount int `json:"amount"`
++	Amount int    `json:"amount"`
++	From   string `json:"from"`
+ }
+ 
+ func (s *service) handler() http.Handler {
+@@ -30,6 +31,7 @@ func (s *service) handler() http.Handler {
+ 	mux.HandleFunc("POST /cards", s.answer(http.StatusCreated, s.sell))
+ 	mux.HandleFunc("GET /cards/{code}", s.answer(http.StatusOK, s.look))
+ 	mux.HandleFunc("POST /cards/{code}/pay", s.answer(http.StatusOK, s.pay))
++	mux.HandleFunc("POST /cards/{code}/join", s.answer(http.StatusOK, s.join))
+ 	return mux
+ }
+ 
+@@ -103,3 +105,20 @@ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+ 	c.Amount -= in.Amount
+ 	return map[string]any{"amount": c.Amount}, s.cards.save(c)
+ }
++
++func (s *service) join(r *http.Request, in wish) (map[string]any, error) {
++	to, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
++	if err != nil {
++		return nil, err
++	}
++	from, err := s.cards.load(strings.ToUpper(in.From))
++	if err != nil {
++		return nil, err
++	}
++	to.Amount += from.Amount
++	from.Amount = 0
++	if err := s.cards.save(from); err != nil {
++		return nil, err
++	}
++	return map[string]any{"amount": to.Amount}, s.cards.save(to)
++}

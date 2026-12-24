@@ -1,0 +1,386 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..17a341520ae41a16e634e8fda53858f1da39c660
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,25 @@
++# Line chat
++
++The chat of our observatory club. Everybody connects over TCP, and one line is one message. Most guests use `nc` in a terminal window next to the telescope, and some have small programs of their own.
++
++```sh
++go run . -listen :7000 -rooms rooms.json
++nc chat.example 7000
++```
++
++`rooms.json` has the rooms and their words, for example `{"hall": "", "board": "blue lantern"}`. A room without a word is open. What is said in a room with a word stays among the guests who know it.
++
++On a club evening about 80 guests are in the hall, all of them from the one address of the club house.
++
++## Lines
++
++A line has at most 500 letters and ends with a line break, with or without a carriage return before it. Every line gets an answer that begins with `OK`, or with `NO` and the reason, except `SAY`: there the guest gets the message like everybody else.
++
++| Line | What happens |
++|---|---|
++| `NAME ann` | gives the guest a name of 1 to 20 small letters and digits. A name belongs to one guest at a time and is free again when the guest is gone. Without a name nothing else is possible |
++| `JOIN hall` | goes to a room and leaves the one before. `JOIN board blue lantern` goes to a room with a word |
++| `SAY good evening` | everybody in the room gets `MSG hall ann good evening` |
++| `WHO` | `OK ann ben`: who is in the room |
++| `LAST 5` | the last five messages of the room, the oldest first and each one as `MSG hall ann good evening`, then `OK`. `LAST 5 hall` does the same for another room. The service keeps 100 messages for each room |
++| `QUIT` | `OK bye`, and the connection ends |
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..f89a801fc9a20a07fb2dc6f02945b1a930eb76ad
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] Rooms with a word
++- [ ] `TELL ben see you at eight`: only ben gets it, as `TELL ann see you at eight`, in whatever room he is and also in none. ann gets `OK`, or `NO` and the reason when nobody has this name
++- [ ] Move the chat to the rented server, so that members can join from home
+diff --git a/commands.go b/commands.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..55307a62e4ffcef1296eec418d1761966abcfe02
+--- /dev/null
++++ b/commands.go
+@@ -0,0 +1,87 @@
++package main
++
++import (
++	"regexp"
++	"slices"
++	"strconv"
++	"strings"
++)
++
++var goodName = regexp.MustCompile(`^[a-z0-9]{1,20}$`)
++
++func (h *hall) do(g *guest, command, rest string) string {
++	if command == "NAME" {
++		return h.name(g, rest)
++	}
++	if g.name == "" {
++		return "NO please send NAME and your name first"
++	}
++	switch command {
++	case "JOIN":
++		return h.join(g, rest)
++	case "LAST":
++		return h.last(g, rest)
++	case "SAY", "WHO":
++		if g.room == nil {
++			return "NO please JOIN a room first"
++		}
++		if command == "WHO" {
++			return "OK " + strings.Join(g.room.names(), " ")
++		}
++		g.room.say(message{g.name, rest})
++		return ""
++	default:
++		return "NO there is no " + strconv.Quote(command)
++	}
++}
++
++func (h *hall) name(g *guest, name string) string {
++	if !goodName.MatchString(name) {
++		return "NO a name has 1 to 20 small letters and digits"
++	}
++	if g.room != nil && slices.Contains(g.room.names(), name) {
++		return "NO this name is taken"
++	}
++	g.name = name
++	return "OK hello " + name
++}
++
++func (h *hall) join(g *guest, rest string) string {
++	name, word, _ := strings.Cut(rest, " ")
++	r := h.rooms[name]
++	if r == nil {
++		return "NO there is no such room"
++	}
++	if r.word != word {
++		return "NO this is not the word of the room"
++	}
++	if g.room != nil {
++		delete(g.room.guests, g)
++	}
++	g.room = r
++	r.guests[g] = true
++	return "OK you are in " + name
++}
++
++func (h *hall) last(g *guest, rest string) string {
++	number, name, other := strings.Cut(rest, " ")
++	r := g.room
++	if other {
++		r = h.rooms[name]
++	}
++	if r == nil {
++		return "NO which room?"
++	}
++	n, err := strconv.Atoi(number)
++	if err != nil {
++		return "NO please send a number"
++	}
++	if n > len(r.messages) {
++		n = len(r.messages)
++	}
++	lines := []string{}
++	for _, m := range r.messages[len(r.messages)-n:] {
++		lines = append(lines, r.line(m))
++	}
++	return strings.Join(append(lines, "OK"), "\n")
++}
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..a9c818333bcf16461fbfac220fa1ebe482cefc5c
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module linechat
++
++go 1.27
+diff --git a/hall.go b/hall.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..03c09ed1285672fcc068f3c5c88b80762913e059
+--- /dev/null
++++ b/hall.go
+@@ -0,0 +1,100 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"net"
++	"slices"
++	"strings"
++	"sync"
++)
++
++const kept = 100
++
++type message struct {
++	name, text string
++}
++
++type room struct {
++	name, word string
++	guests     map[*guest]bool
++	messages   []message
++}
++
++type guest struct {
++	conn net.Conn
++	name string
++	room *room
++}
++
++type hall struct {
++	mu    sync.Mutex
++	rooms map[string]*room
++}
++
++func newHall(words map[string]string) *hall {
++	h := &hall{rooms: map[string]*room{}}
++	for name, word := range words {
++		h.rooms[name] = &room{name: name, word: word, guests: map[*guest]bool{}}
++	}
++	return h
++}
++
++func (h *hall) serve(conn net.Conn) {
++	defer conn.Close()
++	g := &guest{conn: conn}
++	defer h.leave(g)
++	lines := bufio.NewReader(conn)
++	for {
++		line, err := lines.ReadString('\n')
++		if err != nil {
++			return
++		}
++		command, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
++		if command == "QUIT" {
++			g.send("OK bye")
++			return
++		}
++		h.mu.Lock()
++		answer := h.do(g, command, rest)
++		h.mu.Unlock()
++		if answer != "" {
++			g.send(answer)
++		}
++	}
++}
++
++func (g *guest) send(line string) {
++	fmt.Fprintln(g.conn, line)
++}
++
++func (h *hall) leave(g *guest) {
++	h.mu.Lock()
++	defer h.mu.Unlock()
++	if g.room != nil {
++		delete(g.room.guests, g)
++	}
++}
++
++func (r *room) say(m message) {
++	r.messages = append(r.messages, m)
++	if len(r.messages) > kept {
++		r.messages = r.messages[1:]
++	}
++	for g := range r.guests {
++		g.send(r.line(m))
++	}
++}
++
++func (r *room) line(m message) string {
++	return "MSG " + r.name + " " + m.name + " " + m.text
++}
++
++func (r *room) names() []string {
++	names := []string{}
++	for g := range r.guests {
++		names = append(names, g.name)
++	}
++	slices.Sort(names)
++	return names
++}
+diff --git a/hall_test.go b/hall_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f26f029fa77df5d4834b8dd6e301e9046fd2705
+--- /dev/null
++++ b/hall_test.go
+@@ -0,0 +1,87 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"net"
++	"testing"
++	"time"
++)
++
++type client struct {
++	t     *testing.T
++	conn  net.Conn
++	lines *bufio.Scanner
++}
++
++func enter(t *testing.T, h *hall, lines ...string) *client {
++	t.Helper()
++	l, err := net.Listen("tcp", "127.0.0.1:0")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer l.Close()
++	conn, err := net.Dial("tcp", l.Addr().String())
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Cleanup(func() { conn.Close() })
++	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
++	other, err := l.Accept()
++	if err != nil {
++		t.Fatal(err)
++	}
++	go h.serve(other)
++	c := &client{t, conn, bufio.NewScanner(conn)}
++	for _, line := range lines {
++		c.send(line)
++		c.lines.Scan()
++	}
++	return c
++}
++
++func (c *client) send(line string) { fmt.Fprintln(c.conn, line) }
++
++func (c *client) gets(want ...string) {
++	c.t.Helper()
++	for _, line := range want {
++		if c.lines.Scan(); c.lines.Text() != line {
++			c.t.Errorf("got %q, want %q", c.lines.Text(), line)
++		}
++	}
++}
++
++func TestTalk(t *testing.T) {
++	h := newHall(map[string]string{"hall": "", "board": "blue lantern"})
++	ann, ben := enter(t, h, "NAME ann", "JOIN hall"), enter(t, h, "NAME ben", "JOIN hall")
++	ann.send("SAY good evening")
++	ann.gets("MSG hall ann good evening")
++	ben.gets("MSG hall ann good evening")
++	ben.send("WHO")
++	ben.gets("OK ann ben")
++	ben.send("LAST 5")
++	ben.gets("MSG hall ann good evening", "OK")
++}
++
++func TestRoomWithAWord(t *testing.T) {
++	h := newHall(map[string]string{"hall": "", "board": "blue lantern"})
++	ann := enter(t, h, "NAME ann")
++	ann.send("JOIN board red lantern")
++	ann.gets("NO this is not the word of the room")
++	ann.send("JOIN board blue lantern")
++	ann.gets("OK you are in board")
++}
++
++func TestWrongLines(t *testing.T) {
++	c := enter(t, newHall(map[string]string{"hall": ""}))
++	for _, pair := range [][2]string{
++		{"SAY hello", "NO please send NAME and your name first"},
++		{"NAME Ann Smith", "NO a name has 1 to 20 small letters and digits"},
++		{"NAME ann", "OK hello ann"},
++		{"SAY hello", "NO please JOIN a room first"},
++		{"SING", `NO there is no "SING"`},
++	} {
++		c.send(pair[0])
++		c.gets(pair[1])
++	}
++}
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..aed869f3b2521a0ccbfbab9a6b04a7aacaeb0e3d
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,37 @@
++// Command linechat is a chat in which one line is one message.
++package main
++
++import (
++	"encoding/json"
++	"flag"
++	"log"
++	"net"
++	"os"
++)
++
++func main() {
++	listen := flag.String("listen", ":7000", "the address on which the chat listens")
++	file := flag.String("rooms", "rooms.json", "the file with the rooms and their words")
++	flag.Parse()
++
++	raw, err := os.ReadFile(*file)
++	if err != nil {
++		log.Fatal(err)
++	}
++	words := map[string]string{}
++	if err := json.Unmarshal(raw, &words); err != nil {
++		log.Fatal(err)
++	}
++	l, err := net.Listen("tcp", *listen)
++	if err != nil {
++		log.Fatal(err)
++	}
++	h := newHall(words)
++	for {
++		conn, err := l.Accept()
++		if err != nil {
++			log.Fatal(err)
++		}
++		go h.serve(conn)
++	}
++}

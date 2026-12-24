@@ -1,0 +1,266 @@
+diff --git a/README.md b/README.md
+index 8cee4006e536ed9d9e1bfdb880f48e2711968a11..9d30232e642f0314d93418f885d449a9df3611d3 100644
+--- a/README.md
++++ b/README.md
+@@ -17,13 +17,14 @@ Each request comes from a till and has the headers `X-Shop` with the name of the
+ | `POST /cards` | sells a card. The JSON has the `amount`, from 500 to 20000. The answer is 201 with the `code` and the `amount` |
+ | `GET /cards/{code}` | the `amount` that is left |
+ | `POST /cards/{code}/pay` | pays with a card. The JSON has the `amount`, at least 1. The answer has the `amount` that is left. When there is not enough on the card, the answer is 409 and nothing changes |
++| `POST /cards/{code}/join` | moves the whole amount of another card to this one. The JSON has the code of the other card in `from`. The answer has the new `amount` of this card, and the other one is empty |
+ 
+ An unknown card gets 404 and a wrong amount 400. A till may send a code in small letters.
+ 
+ ## The code
+ 
+-The till prints the code on the card. The printer knows capital letters, digits and `-`, and there is room for 16 signs. A card is like cash: who knows the code can pay with it.
++The till prints the code on the card. The printer knows capital letters, digits and `-`, and there is room for 16 signs. A card is like cash: who knows the code can pay with it. So a new code is random, and no code ever stands in the log.
+ 
+ ## The log
+ 
+-The service writes one line for each request to the standard error output, with the shop, the request and the status of the answer. The company that makes our website gets this log every week and draws a chart of the busy hours.
++The service writes one line for each request to the standard error output, with the shop, the kind of request and the status of the answer. The company that makes our website gets this log every week and draws a chart of the busy hours.
+diff --git a/service.go b/service.go
+index 6133511b06d18c8c9de4bcac49a93ebb050b3a7a..612596255c82c065f2a30858092be63b4b834e68 100644
+--- a/service.go
++++ b/service.go
+@@ -1,16 +1,19 @@
+ package main
+ 
+ import (
++	"crypto/subtle"
+ 	"encoding/json"
+ 	"errors"
+ 	"log"
+ 	"net/http"
+ 	"strings"
++	"sync"
+ 	"time"
+ )
+ 
+ type service struct {
+ 	shops map[string]string
++	mu    sync.Mutex
+ 	cards store
+ }
+ 
+@@ -22,7 +25,8 @@ type refusal struct {
+ func (r refusal) Error() string { return r.reason }
+ 
+ type wish struct {
+-	Amount int `json:"amount"`
++	Amount int    `json:"amount"`
++	From   string `json:"from"`
+ }
+ 
+ func (s *service) handler() http.Handler {
+@@ -30,14 +34,20 @@ func (s *service) handler() http.Handler {
+ 	mux.HandleFunc("POST /cards", s.answer(http.StatusCreated, s.sell))
+ 	mux.HandleFunc("GET /cards/{code}", s.answer(http.StatusOK, s.look))
+ 	mux.HandleFunc("POST /cards/{code}/pay", s.answer(http.StatusOK, s.pay))
++	mux.HandleFunc("POST /cards/{code}/join", s.answer(http.StatusOK, s.join))
+ 	return mux
+ }
+ 
++func (s *service) knows(shop, key string) bool {
++	want := s.shops[shop]
++	return want != "" && subtle.ConstantTimeCompare([]byte(key), []byte(want)) == 1
++}
++
+ func (s *service) answer(good int, do func(*http.Request, wish) (map[string]any, error)) http.HandlerFunc {
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		status, shop := good, r.Header.Get("X-Shop")
+ 		body, err := map[string]any(nil), error(refusal{http.StatusUnauthorized, "this till is not known"})
+-		if r.Header.Get("X-Till-Key") == s.shops[shop] {
++		if s.knows(shop, r.Header.Get("X-Till-Key")) {
+ 			body, err = s.try(w, r, do)
+ 		}
+ 		if err != nil {
+@@ -46,7 +56,7 @@ func (s *service) answer(good int, do func(*http.Request, wish) (map[string]any,
+ 		w.Header().Set("Content-Type", "application/json")
+ 		w.WriteHeader(status)
+ 		_ = json.NewEncoder(w).Encode(body)
+-		log.Printf("%q %s %s %d", shop, r.Method, r.URL.Path, status)
++		log.Printf("%q %s %d", shop, r.Pattern, status)
+ 	}
+ }
+ 
+@@ -57,6 +67,8 @@ func (s *service) try(w http.ResponseWriter, r *http.Request, do func(*http.Requ
+ 			return nil, refusal{http.StatusBadRequest, "this is not the JSON that we expect"}
+ 		}
+ 	}
++	s.mu.Lock()
++	defer s.mu.Unlock()
+ 	return do(r, in)
+ }
+ 
+@@ -94,8 +106,8 @@ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	if in.Amount == 0 {
+-		return nil, refusal{http.StatusBadRequest, "please send an amount"}
++	if in.Amount < 1 {
++		return nil, refusal{http.StatusBadRequest, "the amount is at least 1"}
+ 	}
+ 	if in.Amount > c.Amount {
+ 		return nil, refusal{http.StatusConflict, "there is not enough on this card"}
+@@ -103,3 +115,23 @@ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+ 	c.Amount -= in.Amount
+ 	return map[string]any{"amount": c.Amount}, s.cards.save(c)
+ }
++
++func (s *service) join(r *http.Request, in wish) (map[string]any, error) {
++	to, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
++	if err != nil {
++		return nil, err
++	}
++	from, err := s.cards.load(strings.ToUpper(in.From))
++	if err != nil {
++		return nil, err
++	}
++	if from.Code == to.Code {
++		return nil, refusal{http.StatusBadRequest, "these are not two cards"}
++	}
++	to.Amount += from.Amount
++	from.Amount = 0
++	if err := s.cards.save(from); err != nil {
++		return nil, err
++	}
++	return map[string]any{"amount": to.Amount}, s.cards.save(to)
++}
+diff --git a/service_test.go b/service_test.go
+index 43ae9d7287f785f1b0c1c3b215da14046292bcac..3bd9def823a0a0e3b12631d1ff6b615fd3858bd4 100644
+--- a/service_test.go
++++ b/service_test.go
+@@ -3,9 +3,13 @@ package main
+ import (
+ 	"encoding/json"
+ 	"fmt"
++	"log"
+ 	"net/http"
+ 	"net/http/httptest"
++	"os"
+ 	"strings"
++	"sync"
++	"sync/atomic"
+ 	"testing"
+ )
+ 
+@@ -15,12 +19,16 @@ type answer struct {
+ 	Amount int
+ }
+ 
+-func open(t *testing.T) func(method, path string, amount int, headers ...string) answer {
++func open(t *testing.T) func(method, path string, body any, headers ...string) answer {
+ 	t.Helper()
+ 	s := &service{shops: map[string]string{"bakery": "k1", "books": "k2"}, cards: store{t.TempDir()}}
+ 	h := s.handler()
+-	return func(method, path string, amount int, headers ...string) answer {
+-		r := httptest.NewRequest(method, path, strings.NewReader(fmt.Sprintf(`{"amount": %d}`, amount)))
++	return func(method, path string, body any, headers ...string) answer {
++		text := fmt.Sprintf(`{"amount": %v}`, body)
++		if from, ok := body.(string); ok {
++			text = fmt.Sprintf(`{"from": %q}`, from)
++		}
++		r := httptest.NewRequest(method, path, strings.NewReader(text))
+ 		if len(headers) == 0 {
+ 			headers = []string{"bakery", "k1"}
+ 		}
+@@ -53,10 +61,64 @@ func TestSellAndPay(t *testing.T) {
+ 	}
+ }
+ 
++func TestJoin(t *testing.T) {
++	ask := open(t)
++	one, two := ask("POST", "/cards", 1000).Code, ask("POST", "/cards", 700).Code
++	if got := ask("POST", "/cards/"+one+"/join", strings.ToLower(two)); got.status != http.StatusOK || got.Amount != 1700 {
++		t.Fatalf("the answer is %+v", got)
++	}
++	if got := ask("GET", "/cards/"+two, 0); got.Amount != 0 {
++		t.Errorf("%d stays on the other card", got.Amount)
++	}
++	for from, status := range map[string]int{one: http.StatusBadRequest, strings.ToLower(one): http.StatusBadRequest, "GIFT-0": http.StatusNotFound, "": http.StatusNotFound} {
++		if got := ask("POST", "/cards/"+one+"/join", from); got.status != status {
++			t.Errorf("joining with %q gets %+v", from, got)
++		}
++	}
++	if got := ask("GET", "/cards/"+one, 0); got.Amount != 1700 {
++		t.Errorf("%d is on the card", got.Amount)
++	}
++}
++
++func TestManyTillsAtOnce(t *testing.T) {
++	ask := open(t)
++	code := ask("POST", "/cards", 1000).Code
++	var paid atomic.Int32
++	var wg sync.WaitGroup
++	for range 50 {
++		wg.Go(func() {
++			if ask("POST", "/cards/"+code+"/pay", 1000).status == http.StatusOK {
++				paid.Add(1)
++			}
++		})
++	}
++	wg.Wait()
++	if paid.Load() != 1 {
++		t.Errorf("%d tills get the money", paid.Load())
++	}
++}
++
++func TestLogHasNoCode(t *testing.T) {
++	var lines strings.Builder
++	log.SetOutput(&lines)
++	defer log.SetOutput(os.Stderr)
++	ask := open(t)
++	code := ask("POST", "/cards", 1000).Code
++	ask("POST", "/cards/"+code+"/pay", 100)
++	if strings.Contains(lines.String(), code) || !strings.Contains(lines.String(), `"bakery" POST /cards/{code}/pay 200`) {
++		t.Error(lines.String())
++	}
++}
++
+ func TestWrongRequests(t *testing.T) {
+ 	ask := open(t)
+-	if got := ask("POST", "/cards", 5000, "bakery", "k2"); got.status != http.StatusUnauthorized {
+-		t.Errorf("a wrong key gets %d", got.status)
++	for _, headers := range [][]string{{"bakery", "k2"}, {"bakery", ""}, {"museum", ""}, {"", ""}} {
++		if got := ask("POST", "/cards", 5000, headers...); got.status != http.StatusUnauthorized {
++			t.Errorf("a till with %q gets %d", headers, got.status)
++		}
++	}
++	if got := ask("POST", "/cards/"+ask("POST", "/cards", 1000).Code+"/pay", -5); got.status != http.StatusBadRequest {
++		t.Errorf("a payment below zero gets %d", got.status)
+ 	}
+ 	if got := ask("POST", "/cards", 499); got.status != http.StatusBadRequest {
+ 		t.Errorf("a small card gets %d", got.status)
+diff --git a/store.go b/store.go
+index 7a6c73cbaf3942deb79961055d9fbe9fe6cfe197..67b6ef26e83d31e294c95e086e184fc8b560e8c1 100644
+--- a/store.go
++++ b/store.go
+@@ -1,9 +1,9 @@
+ package main
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/json"
+ 	"errors"
+-	"fmt"
+ 	"os"
+ 	"path/filepath"
+ 	"regexp"
+@@ -57,6 +57,13 @@ func (s store) save(c card) error {
+ }
+ 
+ func (s store) newCode() (string, error) {
+-	files, err := filepath.Glob(filepath.Join(s.folder, "*.json"))
+-	return fmt.Sprintf("GIFT-%06d", len(files)+1), err
++	for {
++		code := "GIFT-" + rand.Text()[:11]
++		if _, err := s.load(code); err != nil {
++			if errors.Is(err, errUnknown) {
++				return code, nil
++			}
++			return "", err
++		}
++	}
+ }

@@ -1,0 +1,276 @@
+diff --git a/README.md b/README.md
+index 2356a137e840813d8c59211828369423711a1808..e2dbba945cfadd2732eb1e9ca39adb568729ae65 100644
+--- a/README.md
++++ b/README.md
+@@ -15,6 +15,7 @@ A form with these fields:
+ | Field | What it holds |
+ |---|---|
+ | `name`, `email` | the visitor. The workshop answers to this address |
++| `phone` | can be empty. Otherwise the message in the mail starts with a line `Phone: ` and the number, then an empty line |
+ | `to` | the address of the workshop, one of those in `GET /workshops` |
+ | `subject` | can be empty |
+ | `message` | up to 5,000 letters |
+diff --git a/desk.go b/desk.go
+index 46ca03cedbed4fb64fc28dde5f272640700b1e2e..765c596a6dec9327cc3223a58e9b4614b85bd902 100644
+--- a/desk.go
++++ b/desk.go
+@@ -1,19 +1,29 @@
+ package main
+ 
+ import (
++	"crypto/sha256"
++	"encoding/base64"
+ 	"encoding/json"
+ 	"fmt"
+ 	"log"
++	"maps"
++	"mime"
+ 	"net/http"
++	"net/mail"
++	"net/url"
+ 	"os"
++	"path"
+ 	"path/filepath"
++	"slices"
+ 	"strings"
+ 	"time"
++	"unicode/utf8"
+ )
+ 
+ type desk struct {
+ 	workshops map[string]string
+-	outbox    string
++	outbox    *os.Root
++	visitors  visitors
+ }
+ 
+ func newDesk(workshops, outbox string) (*desk, error) {
+@@ -21,11 +31,15 @@ func newDesk(workshops, outbox string) (*desk, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	d := &desk{outbox: outbox}
++	d := &desk{}
+ 	if err := json.Unmarshal(raw, &d.workshops); err != nil {
+ 		return nil, fmt.Errorf("%s: %w", workshops, err)
+ 	}
+-	return d, os.MkdirAll(outbox, 0o755)
++	if err := os.MkdirAll(outbox, 0o755); err != nil {
++		return nil, err
++	}
++	d.outbox, err = os.OpenRoot(outbox)
++	return d, err
+ }
+ 
+ func (d *desk) routes() http.Handler {
+@@ -41,43 +55,88 @@ func (d *desk) list(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ type message struct {
+-	name, email, to, subject, text string
++	name, email, phone, to, subject, text string
+ }
+ 
+ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
++	r.Body = http.MaxBytesReader(w, r.Body, 100_000)
++	if err := r.ParseMultipartForm(100_000); err != nil && r.PostForm.Get("message") == "" {
++		http.Error(w, "The form cannot be read.", http.StatusBadRequest)
++		return
++	}
+ 	m := message{
+-		name:    r.FormValue("name"),
+-		email:   r.FormValue("email"),
++		name:    oneLine(r.FormValue("name")),
++		email:   oneLine(r.FormValue("email")),
++		phone:   oneLine(r.FormValue("phone")),
+ 		to:      r.FormValue("to"),
+-		subject: r.FormValue("subject"),
++		subject: oneLine(r.FormValue("subject")),
+ 		text:    r.FormValue("message"),
+ 	}
+ 	if m.name == "" || m.email == "" || m.to == "" || m.text == "" {
+ 		http.Error(w, "Please fill in name, email, to and message.", http.StatusBadRequest)
+ 		return
+ 	}
+-	if err := d.lay(m, time.Now()); err != nil {
++	from, err := mail.ParseAddress(m.email)
++	if err != nil || !slices.Contains(slices.Collect(maps.Values(d.workshops)), m.to) || utf8.RuneCountInString(m.text) > 5000 {
++		http.Error(w, "Please check the addresses and the length of the message.", http.StatusBadRequest)
++		return
++	}
++	if !d.visitors.welcome(r.RemoteAddr) {
++		w.Header().Set("Retry-After", "600")
++		http.Error(w, "Too many messages. Please come back in ten minutes.", http.StatusTooManyRequests)
++		return
++	}
++	from.Name = m.name
++	if err := d.lay(m, from, time.Now()); err != nil {
+ 		log.Printf("mail to %s: %v", m.to, err)
+ 		http.Error(w, "The message could not be sent. Please try again later.", http.StatusInternalServerError)
+ 		return
+ 	}
+-	next := r.FormValue("next")
+-	if next == "" {
+-		next = "/"
++	http.Redirect(w, r, ourPage(r.FormValue("next")), http.StatusSeeOther)
++}
++
++func oneLine(text string) string { return strings.Join(strings.Fields(text), " ") }
++
++func ourPage(next string) string {
++	u, err := url.Parse(next)
++	if err != nil || !strings.HasPrefix(u.Path, "/") || u.IsAbs() || u.Host != "" {
++		return "/"
+ 	}
+-	http.Redirect(w, r, next, http.StatusSeeOther)
++	page := url.URL{Path: path.Clean(strings.ReplaceAll(u.Path, `\`, "/")), RawQuery: u.RawQuery, Fragment: u.Fragment}
++	if strings.HasSuffix(u.Path, "/") && page.Path != "/" {
++		page.Path += "/"
++	}
++	return page.String()
+ }
+ 
+-func (d *desk) lay(m message, now time.Time) error {
+-	var mail strings.Builder
+-	mail.WriteString("From: Contact form <form@repair-cafe.example>\r\n")
+-	fmt.Fprintf(&mail, "To: %s\r\n", m.to)
+-	fmt.Fprintf(&mail, "Reply-To: %s <%s>\r\n", m.name, m.email)
+-	fmt.Fprintf(&mail, "Subject: %s\r\n", m.subject)
+-	fmt.Fprintf(&mail, "Date: %s\r\n", now.Format(time.RFC1123Z))
+-	mail.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
+-	mail.WriteString(m.text + "\r\n")
++func (d *desk) lay(m message, from *mail.Address, now time.Time) error {
++	text := m.text
++	if m.phone != "" {
++		text = "Phone: " + m.phone + "\r\n\r\n" + text
++	}
++	header := []string{
++		"From: Contact form <form@repair-cafe.example>",
++		"To: <" + m.to + ">",
++		"Reply-To: " + from.String(),
++		"Subject: " + mime.BEncoding.Encode("utf-8", m.subject),
++		"Date: " + now.Format(time.RFC1123Z),
++		"MIME-Version: 1.0",
++		"Content-Type: text/plain; charset=utf-8",
++		"Content-Transfer-Encoding: base64",
++	}
++	raw := []byte(strings.Join(header, "\r\n") + "\r\n\r\n" + lines(base64.StdEncoding.EncodeToString([]byte(text))))
++	name := fmt.Sprintf("%d-%x", now.UnixNano(), sha256.Sum256(raw))
++	if err := d.outbox.WriteFile(name, raw, 0o644); err != nil {
++		return err
++	}
++	return d.outbox.Rename(name, filepath.Base(name)+".eml")
++}
+ 
+-	file := fmt.Sprintf("%d-%s.eml", now.UnixNano(), m.email)
+-	return os.WriteFile(filepath.Join(d.outbox, file), []byte(mail.String()), 0o644)
++func lines(text string) string {
++	var out strings.Builder
++	for part := range slices.Chunk([]byte(text), 76) {
++		out.Write(part)
++		out.WriteString("\r\n")
++	}
++	return out.String()
+ }
+diff --git a/desk_test.go b/desk_test.go
+index ad1cf12e0dfeb4f2d29cee7945e5a220ff6c1187..792c2fa67b0ccfc920a2bc92081cb13d0ece7e9e 100644
+--- a/desk_test.go
++++ b/desk_test.go
+@@ -1,6 +1,7 @@
+ package main
+ 
+ import (
++	"encoding/base64"
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"net/url"
+@@ -39,13 +40,26 @@ func TestMessageBecomesAMail(t *testing.T) {
+ 	if len(files) != 1 {
+ 		t.Fatalf("%d mails", len(files))
+ 	}
+-	mail, err := os.ReadFile(files[0])
++	raw, err := os.ReadFile(files[0])
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	for _, want := range []string{"To: bikes@repair-cafe.example\r\n", "Subject: Flat tyre\r\n", "\r\n\r\nCan you help on Saturday?"} {
+-		if !strings.Contains(string(mail), want) {
+-			t.Errorf("%q is missing in\n%s", want, mail)
++	header, body, _ := strings.Cut(string(raw), "\r\n\r\n")
++	if !strings.Contains(header, "To: <bikes@repair-cafe.example>\r\n") || !strings.Contains(header, "Subject: Flat tyre\r\n") {
++		t.Errorf("header: %s", header)
++	}
++	text, err := base64.StdEncoding.DecodeString(strings.ReplaceAll(body, "\r\n", ""))
++	if err != nil || string(text) != "Can you help on Saturday?" {
++		t.Errorf("got %q, %v", text, err)
++	}
++}
++
++func TestOurPage(t *testing.T) {
++	for next, want := range map[string]string{
++		"/thanks.html?a=b#c": "/thanks.html?a=b#c", "": "/", "//example.org/": "/", `/\example.org/`: "/example.org/", "https://example.org/": "/",
++	} {
++		if got := ourPage(next); got != want {
++			t.Errorf("%q becomes %q, want %q", next, got, want)
+ 		}
+ 	}
+ }
+diff --git a/visitors.go b/visitors.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c7d60d084ec4c277f58fdf1427fbd42931cdf184
+--- /dev/null
++++ b/visitors.go
+@@ -0,0 +1,53 @@
++package main
++
++import (
++	"net/netip"
++	"sync"
++	"time"
++)
++
++const (
++	burst = 40
++	pause = time.Minute
++)
++
++type visitors struct {
++	mu    sync.Mutex
++	known map[netip.Addr]*bucket
++}
++
++type bucket struct {
++	left float64
++	seen time.Time
++}
++
++func (v *visitors) welcome(remote string) bool {
++	from, err := netip.ParseAddrPort(remote)
++	if err != nil {
++		return false
++	}
++	now := time.Now()
++	v.mu.Lock()
++	defer v.mu.Unlock()
++	if v.known == nil {
++		v.known = map[netip.Addr]*bucket{}
++	}
++	for who, b := range v.known {
++		if now.Sub(b.seen) > burst*pause {
++			delete(v.known, who)
++		}
++	}
++	b := v.known[from.Addr()]
++	if b == nil {
++		b = &bucket{left: burst}
++		v.known[from.Addr()] = b
++	} else {
++		b.left = min(burst, b.left+now.Sub(b.seen).Minutes())
++	}
++	b.seen = now
++	if b.left < 1 {
++		return false
++	}
++	b.left--
++	return true
++}

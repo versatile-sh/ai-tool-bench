@@ -1,0 +1,129 @@
+diff --git a/README.md b/README.md
+index 17a341520ae41a16e634e8fda53858f1da39c660..bb2692d40546a8463574b29ed7bb72487da17542 100644
+--- a/README.md
++++ b/README.md
+@@ -22,4 +22,5 @@ A line has at most 500 letters and ends with a line break, with or without a car
+ | `SAY good evening` | everybody in the room gets `MSG hall ann good evening` |
+ | `WHO` | `OK ann ben`: who is in the room |
+ | `LAST 5` | the last five messages of the room, the oldest first and each one as `MSG hall ann good evening`, then `OK`. `LAST 5 hall` does the same for another room. The service keeps 100 messages for each room |
++| `TELL ben see you at eight` | only ben gets `TELL ann see you at eight`, in whatever room he is, and the guest gets `OK` |
+ | `QUIT` | `OK bye`, and the connection ends |
+diff --git a/commands.go b/commands.go
+index 55307a62e4ffcef1296eec418d1761966abcfe02..af09b274082eaacecd90329683f626f536750c1a 100644
+--- a/commands.go
++++ b/commands.go
+@@ -21,6 +21,8 @@ func (h *hall) do(g *guest, command, rest string) string {
+ 		return h.join(g, rest)
+ 	case "LAST":
+ 		return h.last(g, rest)
++	case "TELL":
++		return h.tell(g, rest)
+ 	case "SAY", "WHO":
+ 		if g.room == nil {
+ 			return "NO please JOIN a room first"
+@@ -28,7 +30,7 @@ func (h *hall) do(g *guest, command, rest string) string {
+ 		if command == "WHO" {
+ 			return "OK " + strings.Join(g.room.names(), " ")
+ 		}
+-		g.room.say(message{g.name, rest})
++		g.room.say(message{g.name, strings.ReplaceAll(rest, "\x1b", "")})
+ 		return ""
+ 	default:
+ 		return "NO there is no " + strconv.Quote(command)
+@@ -39,13 +41,26 @@ func (h *hall) name(g *guest, name string) string {
+ 	if !goodName.MatchString(name) {
+ 		return "NO a name has 1 to 20 small letters and digits"
+ 	}
+-	if g.room != nil && slices.Contains(g.room.names(), name) {
+-		return "NO this name is taken"
++	for _, r := range h.rooms {
++		if slices.Contains(r.names(), name) {
++			return "NO this name is taken"
++		}
+ 	}
+ 	g.name = name
+ 	return "OK hello " + name
+ }
+ 
++func (h *hall) tell(g *guest, rest string) string {
++	name, text, _ := strings.Cut(rest, " ")
++	for other := range h.guests {
++		if other.name == name && name != "" {
++			other.send("TELL " + g.name + " " + text)
++			return "OK"
++		}
++	}
++	return "NO nobody has this name"
++}
++
+ func (h *hall) join(g *guest, rest string) string {
+ 	name, word, _ := strings.Cut(rest, " ")
+ 	r := h.rooms[name]
+@@ -76,6 +91,9 @@ func (h *hall) last(g *guest, rest string) string {
+ 	if err != nil {
+ 		return "NO please send a number"
+ 	}
++	if n < 0 {
++		return "NO please send a number"
++	}
+ 	if n > len(r.messages) {
+ 		n = len(r.messages)
+ 	}
+diff --git a/hall.go b/hall.go
+index 03c09ed1285672fcc068f3c5c88b80762913e059..25bc63f8601d6644426578b76d01f633ac76f105 100644
+--- a/hall.go
++++ b/hall.go
+@@ -7,6 +7,7 @@ import (
+ 	"slices"
+ 	"strings"
+ 	"sync"
++	"unicode/utf8"
+ )
+ 
+ const kept = 100
+@@ -28,12 +29,13 @@ type guest struct {
+ }
+ 
+ type hall struct {
+-	mu    sync.Mutex
+-	rooms map[string]*room
++	mu     sync.Mutex
++	rooms  map[string]*room
++	guests map[*guest]bool
+ }
+ 
+ func newHall(words map[string]string) *hall {
+-	h := &hall{rooms: map[string]*room{}}
++	h := &hall{rooms: map[string]*room{}, guests: map[*guest]bool{}}
+ 	for name, word := range words {
+ 		h.rooms[name] = &room{name: name, word: word, guests: map[*guest]bool{}}
+ 	}
+@@ -43,6 +45,9 @@ func newHall(words map[string]string) *hall {
+ func (h *hall) serve(conn net.Conn) {
+ 	defer conn.Close()
+ 	g := &guest{conn: conn}
++	h.mu.Lock()
++	h.guests[g] = true
++	h.mu.Unlock()
+ 	defer h.leave(g)
+ 	lines := bufio.NewReader(conn)
+ 	for {
+@@ -50,6 +55,10 @@ func (h *hall) serve(conn net.Conn) {
+ 		if err != nil {
+ 			return
+ 		}
++		if utf8.RuneCountInString(strings.TrimRight(line, "\r\n")) > 500 {
++			g.send("NO a line has at most 500 letters")
++			continue
++		}
+ 		command, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
+ 		if command == "QUIT" {
+ 			g.send("OK bye")
+@@ -71,6 +80,7 @@ func (g *guest) send(line string) {
+ func (h *hall) leave(g *guest) {
+ 	h.mu.Lock()
+ 	defer h.mu.Unlock()
++	delete(h.guests, g)
+ 	if g.room != nil {
+ 		delete(g.room.guests, g)
+ 	}

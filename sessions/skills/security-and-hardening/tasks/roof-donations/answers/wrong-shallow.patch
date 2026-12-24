@@ -1,0 +1,112 @@
+diff --git a/README.md b/README.md
+index 5e84ceea6bed131317bcca4314f911659b59f9e7..c569d532462dc82a55dfcbcc00f30c6370319706 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,7 @@ PORT=8080 DATA=roof.db NOTICE_KEY=... OFFICE_KEY=... node src/main.ts
+ | `GET /donations/{id}/receipt` | the receipt for the tax office, as text, with name, street and amount. Before the money is there it gets 404 |
+ | `POST /notices` | the payment company tells us about a payment, see below. The answer is 204 |
+ | `GET /roof` | for everybody: `{"cents": 7500, "donors": [{"name": "Ann Berg", "cents": 2500}, {"name": "", "cents": 5000}]}`, the newest donor first. Only what is paid counts, and a quiet donor has no name here |
++| `GET /roof.svg` | the same as a picture for other websites: the sum, and under it the name of the newest donor or `a quiet donor` |
+ | `GET /donations` | all donations with every field, for the office, with the key in the header `X-Office-Key` |
+ 
+ A wrong form gets 400, a wrong key or signature 401, and a donation that does not exist 404.
+diff --git a/src/donations.ts b/src/donations.ts
+index 5b5e59597b3924f80fbdcfdd809d3c597fb5b0fb..bb4440bebee0e67fa2f04167e8cc6f7d76a7a09e 100644
+--- a/src/donations.ts
++++ b/src/donations.ts
+@@ -43,9 +43,10 @@ export class Donations {
+     return this.#db.prepare('SELECT * FROM donations ORDER BY id').all() as Donation[]
+   }
+ 
+-  pay({ notice, reference }: Record<string, unknown>) {
++  pay({ notice, reference, status }: Record<string, unknown>) {
+     if (typeof notice !== 'string' || !Number.isInteger(reference)) throw new Refusal(400, 'This is no notice.')
+     const { id } = this.get(Number(reference))
++    if (status === 'failed') return
+     const { changes } = this.#db.prepare('INSERT OR IGNORE INTO notices (notice, donation) VALUES (?, ?)').run(notice, id)
+     if (changes) this.#db.prepare('UPDATE donations SET paid = ? WHERE id = ?').run(new Date().toISOString(), id)
+   }
+@@ -54,7 +55,7 @@ export class Donations {
+     const paid = this.#db.prepare('SELECT * FROM donations WHERE paid IS NOT NULL ORDER BY paid DESC, id DESC').all() as Donation[]
+     return {
+       cents: paid.reduce((sum, { cents }) => sum + cents, 0),
+-      donors: paid.map((donation) => ({ ...donation, name: donation.quiet ? '' : donation.name })),
++      donors: paid.map((donation) => ({ ...donation, street: undefined, name: donation.quiet ? '' : donation.name })),
+     }
+   }
+ 
+diff --git a/src/main.ts b/src/main.ts
+index d8b4d8487376c9e9059b43f372b0b627534e2138..4cd0ea2d467dac9b3df6e2a990ea7ca333e5a57e 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,6 +1,7 @@
+ import { createServer, type IncomingMessage } from 'node:http'
+ import { openData } from './db.ts'
+ import { Donations, Refusal } from './donations.ts'
++import { picture } from './picture.ts'
+ import { isSigned } from './signature.ts'
+ 
+ const { PORT = '8080', DATA = 'roof.db', NOTICE_KEY, OFFICE_KEY } = process.env
+@@ -24,7 +25,7 @@ function parsed(text: string) {
+   }
+ }
+ 
+-async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++async function answer(request: IncomingMessage): Promise<[number, unknown?, string?]> {
+   const path = request.url ?? '/'
+   const id = Number(path.split('/')[2])
+   const header = (name: string) => request.headers[name] as string | undefined
+@@ -49,6 +50,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       donations.pay(parsed(text))
+       return [204]
+     }
++    case 'GET /roof.svg':
++      return [200, picture(donations.roof()), 'image/svg+xml']
+     case 'GET /roof':
+       return [200, donations.roof()]
+     default:
+@@ -59,14 +62,15 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+ const server = createServer(async (request, response) => {
+   let status = 500
+   let body: unknown = { error: 'Something went wrong.' }
++  let kind: string | undefined
+   try {
+-    [status, body] = await answer(request)
++    [status, body, kind] = await answer(request)
+   } catch (error) {
+     if (error instanceof Refusal) [status, body] = [error.status, { error: error.message }]
+     else console.error(error)
+   }
+   const isText = typeof body === 'string'
+-  response.writeHead(status, { 'content-type': isText ? 'text/plain; charset=utf-8' : 'application/json' })
++  response.writeHead(status, { 'content-type': kind ?? (isText ? 'text/plain; charset=utf-8' : 'application/json') })
+   response.end(isText || body === undefined ? body : JSON.stringify(body))
+ })
+ 
+diff --git a/src/picture.ts b/src/picture.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ef32dd4485be9dd051959f5761a697beaf43a7f
+--- /dev/null
++++ b/src/picture.ts
+@@ -0,0 +1,9 @@
++import { euros, type Donations } from './donations.ts'
++
++/** Draws the sum and the newest donor. */
++export function picture({ cents, donors }: ReturnType<Donations['roof']>) {
++  return `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="80">
++  <text x="10" y="30">${euros(cents)} euros</text>
++  <text x="10" y="60">${donors[0]?.name.replaceAll(/<\/?script>/gi, '') || 'a quiet donor'}</text>
++</svg>`
++}
+diff --git a/src/signature.ts b/src/signature.ts
+index 0ac71ec02fae5796ecbade95325826963294aa22..3f4a0d8081a692d2d8b21ca5a481270dbb877ffa 100644
+--- a/src/signature.ts
++++ b/src/signature.ts
+@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
+ 
+ /** Says whether the payment company has signed this text with our key. */
+ export function isSigned(text: string, signature: string | undefined, key: string) {
++  if (!signature) return false
+   const right = createHmac('sha256', key).update(text).digest()
+   const sent = Buffer.from(signature ?? '', 'hex')
+   return timingSafeEqual(sent, right.subarray(0, sent.length))

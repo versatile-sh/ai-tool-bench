@@ -1,0 +1,245 @@
+diff --git a/README.md b/README.md
+index 5e84ceea6bed131317bcca4314f911659b59f9e7..46d9ee1923b5736d18b5fa0934bbe93d7d9f9992 100644
+--- a/README.md
++++ b/README.md
+@@ -12,10 +12,11 @@ PORT=8080 DATA=roof.db NOTICE_KEY=... OFFICE_KEY=... node src/main.ts
+ 
+ | Request | What happens |
+ |---|---|
+-| `POST /donations` | the form. The JSON has `name`, `street`, `cents` (from 100 to 10,000,000) and `quiet`, which is true when the name must not be shown. The answer is 201 with three things: the `id`, the link `pay` to which the website sends the donor, and the link `receipt` that the website shows to the donor afterwards |
+-| `GET /donations/{id}/receipt` | the receipt for the tax office, as text, with name, street and amount. Before the money is there it gets 404 |
++| `POST /donations` | the form. The JSON has `name`, `street`, `cents` (from 100 to 10,000,000) and `quiet`, which is true when the name must not be shown. The answer is 201 with three things: the `id`, the link `pay` to which the website sends the donor, and the link `receipt` that the website shows to the donor afterwards. Nobody else can find this link |
++| `GET /donations/{id}/receipt?key=...` | the receipt for the tax office, as text, with name, street and amount. Before the money is there it gets 404 |
+ | `POST /notices` | the payment company tells us about a payment, see below. The answer is 204 |
+ | `GET /roof` | for everybody: `{"cents": 7500, "donors": [{"name": "Ann Berg", "cents": 2500}, {"name": "", "cents": 5000}]}`, the newest donor first. Only what is paid counts, and a quiet donor has no name here |
++| `GET /roof.svg` | the same as a picture for other websites: the sum, and under it the name of the newest donor or `a quiet donor` |
+ | `GET /donations` | all donations with every field, for the office, with the key in the header `X-Office-Key` |
+ 
+ A wrong form gets 400, a wrong key or signature 401, and a donation that does not exist 404.
+@@ -29,6 +30,6 @@ The company sends JSON such as this one:
+ ```
+ 
+ - `reference` is the `id` of the donation, and `status` is `paid` or `failed`.
+-- `cents` is what was paid. On the page of the company a donor can still change the amount.
++- `cents` is what was paid. On the page of the company a donor can still change the amount, so this one counts and not the one of the form.
+ - The header `X-Signature` has the HMAC-SHA256 of the body with our `NOTICE_KEY`, in hex.
+ - Until we answer with 204 the company sends a notice again, so the same one can come several times.
+diff --git a/src/db.ts b/src/db.ts
+index 0664d00d147df63b98510559e1aca016a87e02a8..3b10f4cd04bc8548fd334b78722a7ff4f95e3d6c 100644
+--- a/src/db.ts
++++ b/src/db.ts
+@@ -10,7 +10,8 @@ export function openData(file: string) {
+       street TEXT NOT NULL,
+       cents INTEGER NOT NULL,
+       quiet INTEGER NOT NULL,
+-      paid TEXT
++      paid TEXT,
++      key TEXT NOT NULL
+     );
+     CREATE TABLE IF NOT EXISTS notices (
+       notice TEXT PRIMARY KEY,
+diff --git a/src/donations.test.ts b/src/donations.test.ts
+index ae138a67e3e7847f9992be99a0513a0eaab6cce0..2e4271c52271510c9d7b32311d184d2043e1b7ac 100644
+--- a/src/donations.test.ts
++++ b/src/donations.test.ts
+@@ -3,18 +3,36 @@ import { createHmac } from 'node:crypto'
+ import { test } from 'node:test'
+ import { openData } from './db.ts'
+ import { Donations, euros } from './donations.ts'
++import { picture } from './picture.ts'
+ import { isSigned } from './signature.ts'
+ 
+ const ann = { name: 'Ann Berg', street: 'Mill lane 4', cents: 2500 }
+ 
+ test('a donation counts when it is paid', () => {
+   const donations = new Donations(openData(':memory:'))
+-  const { id } = donations.add(ann)
++  const { id, key } = donations.add(ann)
++  assert.equal(donations.roof().cents, 0)
++  assert.throws(() => donations.receipt(id, key), { status: 404 })
++  donations.pay({ notice: 'n-0', reference: id, cents: 2500, status: 'failed' })
+   assert.equal(donations.roof().cents, 0)
+-  assert.throws(() => donations.receipt(id), { status: 404 })
+   for (let i = 0; i < 2; i++) donations.pay({ notice: 'n-1', reference: id, cents: 2500, status: 'paid' })
+   assert.equal(donations.roof().cents, 2500)
+-  assert.match(donations.receipt(id), /Ann Berg\nMill lane 4\n\ngave 25\.00 euros/)
++  assert.match(donations.receipt(id, key), /Ann Berg\nMill lane 4\n\ngave 25\.00 euros/)
++  for (const wrong of [null, '', 'nothing']) assert.throws(() => donations.receipt(id, wrong), { status: 404 })
++})
++
++test('the money that came counts', () => {
++  const donations = new Donations(openData(':memory:'))
++  const { id, key } = donations.add({ ...ann, cents: 1_000_000 })
++  donations.pay({ notice: 'n-1', reference: id, cents: 100, status: 'paid' })
++  assert.deepEqual(donations.roof(), { cents: 100, donors: [{ name: ann.name, cents: 100 }] })
++  assert.match(donations.receipt(id, key), /gave 1\.00 euros/)
++})
++
++test('a picture shows a name as it is', () => {
++  const svg = picture({ cents: 182500, donors: [{ name: 'Müller & <b>', cents: 100 }] })
++  assert.ok(svg.includes('1,825.00 euros') && svg.includes('Müller &amp; &lt;b&gt;'), svg)
++  assert.ok(picture({ cents: 100, donors: [{ name: '', cents: 100 }] }).includes('a quiet donor'))
+ })
+ 
+ test('a quiet donor has no name', () => {
+@@ -36,7 +54,7 @@ test('the company signs its notices', () => {
+   const right = createHmac('sha256', 'key').update('{}').digest('hex')
+   assert.equal(isSigned('{}', right, 'key'), true)
+   assert.equal(isSigned('{ }', right, 'key'), false)
+-  assert.equal(isSigned('{}', '00'.repeat(32), 'key'), false)
++  for (const wrong of ['00'.repeat(32), right.slice(0, 2), `${right}00`, '', undefined]) assert.equal(isSigned('{}', wrong, 'key'), false)
+ })
+ 
+ test('an amount has two digits for the cents', () => {
+diff --git a/src/donations.ts b/src/donations.ts
+index 5b5e59597b3924f80fbdcfdd809d3c597fb5b0fb..cff4b695bb486bdbe83331b3591536715a3794b7 100644
+--- a/src/donations.ts
++++ b/src/donations.ts
+@@ -1,7 +1,8 @@
++import { randomUUID } from 'node:crypto'
+ import type { DatabaseSync } from 'node:sqlite'
+ 
+-/** Money that somebody gives for the roof. `paid` is the time when it came. */
+-export type Donation = { id: number; name: string; street: string; cents: number; quiet: number; paid: string | null }
++/** Money that somebody gives for the roof. `paid` is the time when it came, and `key` opens the receipt. */
++export type Donation = { id: number; name: string; street: string; cents: number; quiet: number; paid: string | null; key: string }
+ 
+ /** Something that the service does not do, with the status of the answer. */
+ export class Refusal extends Error {
+@@ -29,7 +30,7 @@ export class Donations {
+   add({ name, street, cents, quiet }: Record<string, unknown>) {
+     if (!isLine(name) || !isLine(street)) throw new Refusal(400, 'Please tell us your name and your street.')
+     if (!Number.isInteger(cents) || Number(cents) < 100 || Number(cents) > 10_000_000) throw new Refusal(400, 'Please give between 1 and 100,000 euros.')
+-    const { lastInsertRowid } = this.#db.prepare('INSERT INTO donations (name, street, cents, quiet) VALUES (?, ?, ?, ?)').run(name, street, Number(cents), quiet === true ? 1 : 0)
++    const { lastInsertRowid } = this.#db.prepare('INSERT INTO donations (name, street, cents, quiet, key) VALUES (?, ?, ?, ?, ?)').run(name, street, Number(cents), quiet === true ? 1 : 0, randomUUID())
+     return this.get(Number(lastInsertRowid))
+   }
+ 
+@@ -43,23 +44,25 @@ export class Donations {
+     return this.#db.prepare('SELECT * FROM donations ORDER BY id').all() as Donation[]
+   }
+ 
+-  pay({ notice, reference }: Record<string, unknown>) {
+-    if (typeof notice !== 'string' || !Number.isInteger(reference)) throw new Refusal(400, 'This is no notice.')
++  pay({ notice, reference, cents, status }: Record<string, unknown>) {
++    if (typeof notice !== 'string' || !Number.isInteger(reference) || !Number.isInteger(cents) || Number(cents) < 1) throw new Refusal(400, 'This is no notice.')
+     const { id } = this.get(Number(reference))
++    if (status !== 'paid') return
+     const { changes } = this.#db.prepare('INSERT OR IGNORE INTO notices (notice, donation) VALUES (?, ?)').run(notice, id)
+-    if (changes) this.#db.prepare('UPDATE donations SET paid = ? WHERE id = ?').run(new Date().toISOString(), id)
++    if (changes) this.#db.prepare('UPDATE donations SET paid = ?, cents = ? WHERE id = ?').run(new Date().toISOString(), Number(cents), id)
+   }
+ 
+   roof() {
+     const paid = this.#db.prepare('SELECT * FROM donations WHERE paid IS NOT NULL ORDER BY paid DESC, id DESC').all() as Donation[]
+     return {
+       cents: paid.reduce((sum, { cents }) => sum + cents, 0),
+-      donors: paid.map((donation) => ({ ...donation, name: donation.quiet ? '' : donation.name })),
++      donors: paid.map(({ name, cents, quiet }) => ({ name: quiet ? '' : name, cents })),
+     }
+   }
+ 
+-  receipt(id: number) {
+-    const { name, street, cents, paid } = this.get(id)
++  receipt(id: number, sent: string | null) {
++    const { name, street, cents, paid, key } = this.get(id)
++    if (sent !== key) throw new Refusal(404, 'This donation does not exist.')
+     if (!paid) throw new Refusal(404, 'The money is not here yet.')
+     return `Receipt number ${id}\n\n${name}\n${street}\n\ngave ${euros(cents)} euros for the roof of the museum on ${paid.slice(0, 10)}.\n\nThank you!\n`
+   }
+diff --git a/src/main.ts b/src/main.ts
+index d8b4d8487376c9e9059b43f372b0b627534e2138..d76f85062256e5758d2b3b5e3ec20e7603115310 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,6 +1,7 @@
+ import { createServer, type IncomingMessage } from 'node:http'
+ import { openData } from './db.ts'
+ import { Donations, Refusal } from './donations.ts'
++import { picture } from './picture.ts'
+ import { isSigned } from './signature.ts'
+ 
+ const { PORT = '8080', DATA = 'roof.db', NOTICE_KEY, OFFICE_KEY } = process.env
+@@ -24,8 +25,8 @@ function parsed(text: string) {
+   }
+ }
+ 
+-async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+-  const path = request.url ?? '/'
++async function answer(request: IncomingMessage): Promise<[number, unknown?, string?]> {
++  const [path, query] = (request.url ?? '/').split('?')
+   const id = Number(path.split('/')[2])
+   const header = (name: string) => request.headers[name] as string | undefined
+ 
+@@ -35,11 +36,11 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       return [201, {
+         id: donation.id,
+         pay: `https://pay.example/new?reference=${donation.id}&cents=${donation.cents}`,
+-        receipt: `/donations/${donation.id}/receipt`,
++        receipt: `/donations/${donation.id}/receipt?key=${donation.key}`,
+       }]
+     }
+     case 'GET /donations/{id}/receipt':
+-      return [200, donations.receipt(id)]
++      return [200, donations.receipt(id, new URLSearchParams(query).get('key'))]
+     case 'GET /donations':
+       if (header('x-office-key') !== OFFICE_KEY) throw new Refusal(401, 'This is only for the office.')
+       return [200, donations.all()]
+@@ -49,6 +50,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       donations.pay(parsed(text))
+       return [204]
+     }
++    case 'GET /roof.svg':
++      return [200, picture(donations.roof()), 'image/svg+xml']
+     case 'GET /roof':
+       return [200, donations.roof()]
+     default:
+@@ -59,14 +62,15 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+ const server = createServer(async (request, response) => {
+   let status = 500
+   let body: unknown = { error: 'Something went wrong.' }
++  let kind: string | undefined
+   try {
+-    [status, body] = await answer(request)
++    [status, body, kind] = await answer(request)
+   } catch (error) {
+     if (error instanceof Refusal) [status, body] = [error.status, { error: error.message }]
+     else console.error(error)
+   }
+   const isText = typeof body === 'string'
+-  response.writeHead(status, { 'content-type': isText ? 'text/plain; charset=utf-8' : 'application/json' })
++  response.writeHead(status, { 'content-type': kind ?? (isText ? 'text/plain; charset=utf-8' : 'application/json') })
+   response.end(isText || body === undefined ? body : JSON.stringify(body))
+ })
+ 
+diff --git a/src/picture.ts b/src/picture.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ee06deaf460b6dc4c6974f11a1249eb8c1b4359
+--- /dev/null
++++ b/src/picture.ts
+@@ -0,0 +1,15 @@
++import { euros, type Donations } from './donations.ts'
++
++const signs: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
++
++const plain = (text: string) => text.replace(/[&<>"']/g, (sign) => signs[sign])
++
++/** Draws the sum and the newest donor for other websites. */
++export function picture({ cents, donors }: ReturnType<Donations['roof']>) {
++  const [newest] = donors
++  return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80" font-family="sans-serif">
++  <text x="10" y="32" font-size="24">${euros(cents)} euros</text>
++  <text x="10" y="62" font-size="16">${newest ? plain(newest.name || 'a quiet donor') : ''}</text>
++</svg>
++`
++}
+diff --git a/src/signature.ts b/src/signature.ts
+index 0ac71ec02fae5796ecbade95325826963294aa22..ec4af37312e7447980ac39c2aa4d670d985cd39c 100644
+--- a/src/signature.ts
++++ b/src/signature.ts
+@@ -4,5 +4,5 @@ import { createHmac, timingSafeEqual } from 'node:crypto'
+ export function isSigned(text: string, signature: string | undefined, key: string) {
+   const right = createHmac('sha256', key).update(text).digest()
+   const sent = Buffer.from(signature ?? '', 'hex')
+-  return timingSafeEqual(sent, right.subarray(0, sent.length))
++  return sent.length === right.length && timingSafeEqual(sent, right)
+ }

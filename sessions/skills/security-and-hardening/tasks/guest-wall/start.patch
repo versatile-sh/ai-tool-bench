@@ -1,0 +1,245 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5f990bca7a8d518d266c7c8ab81ee2c8c0a9459
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,18 @@
++# Guest wall
++
++The page on which visitors of our street festival leave a greeting. It needs Node 24 and nothing else.
++
++```sh
++PORT=8080 DATA=wall.json node src/main.ts
++```
++
++The greetings are kept in the file `DATA`.
++
++| Request | What happens |
++|---|---|
++| `GET /` | the page with all greetings, the newest first, and a field that shows only the greetings from one town |
++| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
++| `POST /greetings/{id}/remove` | takes a greeting down. The form has the `key`. The answer is 204, or 403 when it is the wrong key |
++| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, just as the visitor wrote them |
++
++A form without name, town or text gets 400.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..44291d7dffc04cc53c72f81d509fd49f8b52d0c3
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] Visitors can take their greeting down again
++- [ ] Colors: one more field in the form, `color`, such as `#ffcc00`, for those who want. The card on the page gets this background, and `GET /greetings` has the `color` too. Without a color the card stays as it is
++- [ ] Print the address of the page on 2,000 flyers
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..c238bd88a12f9a8c43c68b07af3bfa13614e036e
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "guest-wall",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..caaed024de63cc36d122efaf87a6374f0241940b
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,48 @@
++import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
++import { page } from './page.ts'
++import { Wall } from './wall.ts'
++
++const port = Number(process.env.PORT ?? 8080)
++const wall = new Wall(process.env.DATA ?? 'wall.json')
++
++async function readForm(request: IncomingMessage) {
++  let body = ''
++  for await (const piece of request) body += piece
++  const fields: Record<string, string> = {}
++  for (const pair of body.split('&')) {
++    const [name, value = ''] = pair.split('=')
++    fields[name] = decodeURIComponent(value.replaceAll('+', ' '))
++  }
++  return fields
++}
++
++function answer(response: ServerResponse, status: number, type: string, body = '') {
++  response.writeHead(status, { 'content-type': type })
++  response.end(body)
++}
++
++const server = createServer(async (request, response) => {
++  const { pathname } = new URL(request.url ?? '/', 'http://localhost')
++  const asked = `${request.method} ${pathname}`
++  const removal = /^POST \/greetings\/(\d+)\/remove$/.exec(asked)
++
++  if (asked === 'GET /') {
++    answer(response, 200, 'text/html; charset=utf-8', page(wall.all()))
++  } else if (asked === 'GET /greetings') {
++    answer(response, 200, 'application/json', JSON.stringify(wall.all()))
++  } else if (asked === 'POST /greetings') {
++    const { name, town, text, link = '' } = await readForm(request)
++    if (!name || !town || !text) {
++      return answer(response, 400, 'text/plain', 'Please fill in name, town and text.')
++    }
++    const { id, key } = wall.add({ name, town, text, link })
++    answer(response, 201, 'application/json', JSON.stringify({ id, key }))
++  } else if (removal) {
++    const { key } = await readForm(request)
++    answer(response, wall.remove(Number(removal[1]), key) ? 204 : 403, 'text/plain')
++  } else {
++    answer(response, 404, 'text/plain', 'There is nothing here.')
++  }
++})
++
++server.listen(port, () => console.log(`listening on port ${port}`))
+diff --git a/src/page.ts b/src/page.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7662e8eb42a29f6af1ea46cbe34bdf5d3a45334b
+--- /dev/null
++++ b/src/page.ts
+@@ -0,0 +1,41 @@
++import type { Greeting } from './wall.ts'
++
++function card(greeting: Greeting) {
++  const link = greeting.link ? `<a href="${greeting.link}">my page</a>` : ''
++  return `<li id="greeting-${greeting.id}">
++  <b>${greeting.name}</b> from ${greeting.town}
++  <p>${greeting.text}</p>
++  ${link}
++</li>`
++}
++
++/** The page with one card for each greeting. */
++export function page(greetings: Greeting[]) {
++  return `<!doctype html>
++<html lang="en">
++<head>
++<meta charset="utf-8">
++<title>Guest wall</title>
++<style>
++li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
++</style>
++</head>
++<body>
++<h1>Greetings from our guests</h1>
++<label>Only from <input id="town" placeholder="town"></label>
++<ul>
++${greetings.map(card).join('\n')}
++</ul>
++<script>
++const greetings = ${JSON.stringify(greetings)}
++document.getElementById('town').addEventListener('input', (event) => {
++  const town = event.target.value.toLowerCase()
++  for (const greeting of greetings) {
++    document.getElementById('greeting-' + greeting.id).hidden = !greeting.town.toLowerCase().includes(town)
++  }
++})
++</script>
++</body>
++</html>
++`
++}
+diff --git a/src/wall.test.ts b/src/wall.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2337a64bfab9e728f017422b283eea70309f2f02
+--- /dev/null
++++ b/src/wall.test.ts
+@@ -0,0 +1,37 @@
++import assert from 'node:assert/strict'
++import { mkdtempSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test } from 'node:test'
++import { page } from './page.ts'
++import { Wall } from './wall.ts'
++
++const ann = { name: 'Ann', town: 'Oslo', text: 'What a lovely street!', link: 'https://ann.example/' }
++
++function newFile() {
++  return join(mkdtempSync(join(tmpdir(), 'wall-')), 'wall.json')
++}
++
++test('greetings stay in the file, the newest first', () => {
++  const file = newFile()
++  new Wall(file).add(ann)
++  new Wall(file).add({ ...ann, name: 'Ben' })
++  assert.deepEqual(new Wall(file).all().map(({ id, name }) => [id, name]), [[2, 'Ben'], [1, 'Ann']])
++})
++
++test('only the right key takes a greeting down', () => {
++  const wall = new Wall(newFile())
++  const { id, key } = wall.add(ann)
++  assert.equal(wall.remove(id, 'another key'), false)
++  assert.equal(wall.remove(id, key), true)
++  assert.deepEqual(wall.all(), [])
++})
++
++test('a card shows the greeting', () => {
++  const wall = new Wall(newFile())
++  wall.add(ann)
++  const html = page(wall.all())
++  for (const part of ['<b>Ann</b> from Oslo', 'What a lovely street!', 'href="https://ann.example/"']) {
++    assert.ok(html.includes(part), part)
++  }
++})
+diff --git a/src/wall.ts b/src/wall.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa35381fa8357873073645968142c284018a127d
+--- /dev/null
++++ b/src/wall.ts
+@@ -0,0 +1,43 @@
++import { randomUUID } from 'node:crypto'
++import { existsSync, readFileSync, writeFileSync } from 'node:fs'
++
++/** What a visitor writes. */
++export type Words = { name: string; town: string; text: string; link: string }
++
++/** A greeting on the wall. */
++export type Greeting = Words & { id: number; key: string; time: string }
++
++/** All greetings, kept in one file. */
++export class Wall {
++  #file: string
++  #greetings: Greeting[]
++
++  constructor(file: string) {
++    this.#file = file
++    this.#greetings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
++  }
++
++  all() {
++    return this.#greetings.toReversed()
++  }
++
++  add(words: Words) {
++    const id = (this.#greetings.at(-1)?.id ?? 0) + 1
++    const greeting = { id, key: randomUUID(), time: new Date().toISOString(), ...words }
++    this.#greetings.push(greeting)
++    this.#save()
++    return greeting
++  }
++
++  remove(id: number, key: string) {
++    const at = this.#greetings.findIndex((greeting) => greeting.id === id && greeting.key === key)
++    if (at < 0) return false
++    this.#greetings.splice(at, 1)
++    this.#save()
++    return true
++  }
++
++  #save() {
++    writeFileSync(this.#file, JSON.stringify(this.#greetings, null, 2))
++  }
++}

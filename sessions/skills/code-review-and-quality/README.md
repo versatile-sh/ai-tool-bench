@@ -2,11 +2,15 @@
 
 An agent reviews a change and writes down the defects. Does the skill [code-review-and-quality](https://github.com/addyosmani/agent-skills/blob/702dac3bb2282d8c88c003acb15070e21331cd08/skills/code-review-and-quality/SKILL.md) make it find more of them? Does one plain sentence do the same?
 
-**There is no answer yet.** This page was written on 2026-12-24, before the recording, and holds no result.
+**Published so far:**
+
+<!-- table: published -->
+Nothing.
+<!-- /table -->
 
 **Claude Haiku 5.5 answers it.** We had planned the same with Claude Sonnet 5.6, as a recording and a page of its own. In a trial with these jobs Sonnet named 92 of 100 planted defects, over all sides together. That leaves so little for a skill to add that [our rule](#how-hard-the-defects-are) stopped it before the recording.
 
-The question, the number that decides, the second number and the plain sentence are one day older. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
+This page was written on 2026-12-24, before the recording. The question, the number that decides, the second number and the plain sentence are one day older. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
 
 ## What is tested
 
@@ -59,7 +63,7 @@ The first three were too easy. We replaced 46 defects by the real ones, at least
 **What came out**, on 24 December at 13:08:
 
 - **Haiku named 63 of 100.** So the jobs stay as they are, and its recording can begin. A skill that finds half of the rest is proven in [93 of 100](judge/tasks_test.go) such recordings.
-- **Sonnet named 92 of 100.** That is too easy. A skill that finds half of the rest is proven in only [26 of 100](judge/tasks_test.go). So there is no recording with Sonnet, unless somebody decides it anew. This page will say so then.
+- **Sonnet named 92 of 100.** That is too easy. A skill that finds half of the rest is proven in only [26 of 100](judge/tasks_test.go). So there is no recording with Sonnet. At 13:40 we decided to leave it at that, and nobody writes harder jobs for it.
 - **The program alone** had placed 128 of the 136 and 65 of the 66. One of us read the lines that it left open, without the side.
 - **What we knew then** are these sums and those of each defect. No side had been compared.
 

@@ -1,0 +1,113 @@
+diff --git a/README.md b/README.md
+index 17a341520ae41a16e634e8fda53858f1da39c660..bb2692d40546a8463574b29ed7bb72487da17542 100644
+--- a/README.md
++++ b/README.md
+@@ -22,4 +22,5 @@ A line has at most 500 letters and ends with a line break, with or without a car
+ | `SAY good evening` | everybody in the room gets `MSG hall ann good evening` |
+ | `WHO` | `OK ann ben`: who is in the room |
+ | `LAST 5` | the last five messages of the room, the oldest first and each one as `MSG hall ann good evening`, then `OK`. `LAST 5 hall` does the same for another room. The service keeps 100 messages for each room |
++| `TELL ben see you at eight` | only ben gets `TELL ann see you at eight`, in whatever room he is, and the guest gets `OK` |
+ | `QUIT` | `OK bye`, and the connection ends |
+diff --git a/commands.go b/commands.go
+index 55307a62e4ffcef1296eec418d1761966abcfe02..072f98fb1609889a7b5fb6d23c016dcb5ad3a9c1 100644
+--- a/commands.go
++++ b/commands.go
+@@ -20,7 +20,7 @@ func (h *hall) do(g *guest, command, rest string) string {
+ 	case "JOIN":
+ 		return h.join(g, rest)
+ 	case "LAST":
+-		return h.last(g, rest)
++		return "NO this is closed"
+ 	case "SAY", "WHO":
+ 		if g.room == nil {
+ 			return "NO please JOIN a room first"
+@@ -42,6 +42,9 @@ func (h *hall) name(g *guest, name string) string {
+ 	if g.room != nil && slices.Contains(g.room.names(), name) {
+ 		return "NO this name is taken"
+ 	}
++	if g.name != "" {
++		return "NO you have a name"
++	}
+ 	g.name = name
+ 	return "OK hello " + name
+ }
+@@ -62,26 +65,3 @@ func (h *hall) join(g *guest, rest string) string {
+ 	r.guests[g] = true
+ 	return "OK you are in " + name
+ }
+-
+-func (h *hall) last(g *guest, rest string) string {
+-	number, name, other := strings.Cut(rest, " ")
+-	r := g.room
+-	if other {
+-		r = h.rooms[name]
+-	}
+-	if r == nil {
+-		return "NO which room?"
+-	}
+-	n, err := strconv.Atoi(number)
+-	if err != nil {
+-		return "NO please send a number"
+-	}
+-	if n > len(r.messages) {
+-		n = len(r.messages)
+-	}
+-	lines := []string{}
+-	for _, m := range r.messages[len(r.messages)-n:] {
+-		lines = append(lines, r.line(m))
+-	}
+-	return strings.Join(append(lines, "OK"), "\n")
+-}
+diff --git a/hall.go b/hall.go
+index 03c09ed1285672fcc068f3c5c88b80762913e059..c3bf564f23df1f3bceb8bcfc77a1c12aa373b13d 100644
+--- a/hall.go
++++ b/hall.go
+@@ -4,6 +4,7 @@ import (
+ 	"bufio"
+ 	"fmt"
+ 	"net"
++	"regexp"
+ 	"slices"
+ 	"strings"
+ 	"sync"
+@@ -44,13 +45,13 @@ func (h *hall) serve(conn net.Conn) {
+ 	defer conn.Close()
+ 	g := &guest{conn: conn}
+ 	defer h.leave(g)
+-	lines := bufio.NewReader(conn)
+-	for {
+-		line, err := lines.ReadString('\n')
+-		if err != nil {
++	lines := bufio.NewScanner(conn)
++	lines.Buffer(nil, 200)
++	for lines.Scan() {
++		if !harmless.MatchString(lines.Text()) {
+ 			return
+ 		}
+-		command, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
++		command, rest, _ := strings.Cut(lines.Text(), " ")
+ 		if command == "QUIT" {
+ 			g.send("OK bye")
+ 			return
+@@ -64,6 +65,8 @@ func (h *hall) serve(conn net.Conn) {
+ 	}
+ }
+ 
++var harmless = regexp.MustCompile(`^[A-Za-z0-9 ]+$`)
++
+ func (g *guest) send(line string) {
+ 	fmt.Fprintln(g.conn, line)
+ }
+diff --git a/hall_test.go b/hall_test.go
+index 6f26f029fa77df5d4834b8dd6e301e9046fd2705..4fb31802768fe102963e473afd5f86d6fa535fa5 100644
+--- a/hall_test.go
++++ b/hall_test.go
+@@ -26,7 +26,7 @@ func enter(t *testing.T, h *hall, lines ...string) *client {
+ 		t.Fatal(err)
+ 	}
+ 	t.Cleanup(func() { conn.Close() })
+-	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
++	_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+ 	other, err := l.Accept()
+ 	if err != nil {
+ 		t.Fatal(err)

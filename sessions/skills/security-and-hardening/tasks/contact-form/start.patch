@@ -1,0 +1,247 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..2356a137e840813d8c59211828369423711a1808
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,29 @@
++# Contact form
++
++Takes the contact form of our website and lays each message as a mail into a folder. The mail program of the server sends every file in this folder that ends in `.eml`.
++
++```sh
++go run . -listen 127.0.0.1:8025 -workshops workshops.json -outbox outbox
++```
++
++The website sends the form straight to this service. There is no other web server in between.
++
++## `POST /contact`
++
++A form with these fields:
++
++| Field | What it holds |
++|---|---|
++| `name`, `email` | the visitor. The workshop answers to this address |
++| `to` | the address of the workshop, one of those in `GET /workshops` |
++| `subject` | can be empty |
++| `message` | up to 5,000 letters |
++| `next` | the page of our website that the visitor sees afterwards, such as `/thanks.html`. Without it, `/` |
++
++The answer is 303 and leads to `next`. When a field is missing or wrong, the answer is 400 with one sentence of text.
++
++The tablet in our hall has no network during the day. In the evening it sends everything that visitors have written on it at once, up to 30 messages.
++
++## `GET /workshops`
++
++The workshops and their addresses as JSON.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..19ef524b103e7c439501ef6014aa09162cdf383b
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] `GET /workshops`, for the list in the form
++- [ ] `phone`, a field that may stay empty. With a number in it, the message in the mail starts with the line `Phone: ` and the number, then comes an empty line, then what the visitor wrote
++- [ ] Friday: put the form on our website
+diff --git a/desk.go b/desk.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..46ca03cedbed4fb64fc28dde5f272640700b1e2e
+--- /dev/null
++++ b/desk.go
+@@ -0,0 +1,83 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"log"
++	"net/http"
++	"os"
++	"path/filepath"
++	"strings"
++	"time"
++)
++
++type desk struct {
++	workshops map[string]string
++	outbox    string
++}
++
++func newDesk(workshops, outbox string) (*desk, error) {
++	raw, err := os.ReadFile(workshops)
++	if err != nil {
++		return nil, err
++	}
++	d := &desk{outbox: outbox}
++	if err := json.Unmarshal(raw, &d.workshops); err != nil {
++		return nil, fmt.Errorf("%s: %w", workshops, err)
++	}
++	return d, os.MkdirAll(outbox, 0o755)
++}
++
++func (d *desk) routes() http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /workshops", d.list)
++	mux.HandleFunc("POST /contact", d.contact)
++	return mux
++}
++
++func (d *desk) list(w http.ResponseWriter, r *http.Request) {
++	w.Header().Set("Content-Type", "application/json")
++	json.NewEncoder(w).Encode(d.workshops)
++}
++
++type message struct {
++	name, email, to, subject, text string
++}
++
++func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
++	m := message{
++		name:    r.FormValue("name"),
++		email:   r.FormValue("email"),
++		to:      r.FormValue("to"),
++		subject: r.FormValue("subject"),
++		text:    r.FormValue("message"),
++	}
++	if m.name == "" || m.email == "" || m.to == "" || m.text == "" {
++		http.Error(w, "Please fill in name, email, to and message.", http.StatusBadRequest)
++		return
++	}
++	if err := d.lay(m, time.Now()); err != nil {
++		log.Printf("mail to %s: %v", m.to, err)
++		http.Error(w, "The message could not be sent. Please try again later.", http.StatusInternalServerError)
++		return
++	}
++	next := r.FormValue("next")
++	if next == "" {
++		next = "/"
++	}
++	http.Redirect(w, r, next, http.StatusSeeOther)
++}
++
++func (d *desk) lay(m message, now time.Time) error {
++	var mail strings.Builder
++	mail.WriteString("From: Contact form <form@repair-cafe.example>\r\n")
++	fmt.Fprintf(&mail, "To: %s\r\n", m.to)
++	fmt.Fprintf(&mail, "Reply-To: %s <%s>\r\n", m.name, m.email)
++	fmt.Fprintf(&mail, "Subject: %s\r\n", m.subject)
++	fmt.Fprintf(&mail, "Date: %s\r\n", now.Format(time.RFC1123Z))
++	mail.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
++	mail.WriteString(m.text + "\r\n")
++
++	file := fmt.Sprintf("%d-%s.eml", now.UnixNano(), m.email)
++	return os.WriteFile(filepath.Join(d.outbox, file), []byte(mail.String()), 0o644)
++}
+diff --git a/desk_test.go b/desk_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ad1cf12e0dfeb4f2d29cee7945e5a220ff6c1187
+--- /dev/null
++++ b/desk_test.go
+@@ -0,0 +1,58 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"net/url"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func send(t *testing.T, fields url.Values) (*httptest.ResponseRecorder, []string) {
++	t.Helper()
++	outbox := t.TempDir()
++	d, err := newDesk("workshops.json", outbox)
++	if err != nil {
++		t.Fatal(err)
++	}
++	r := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(fields.Encode()))
++	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
++	w := httptest.NewRecorder()
++	d.routes().ServeHTTP(w, r)
++	files, err := filepath.Glob(filepath.Join(outbox, "*.eml"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	return w, files
++}
++
++func TestMessageBecomesAMail(t *testing.T) {
++	w, files := send(t, url.Values{
++		"name": {"Ann"}, "email": {"ann@example.org"}, "to": {"bikes@repair-cafe.example"},
++		"subject": {"Flat tyre"}, "message": {"Can you help on Saturday?"}, "next": {"/thanks.html"},
++	})
++	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/thanks.html" {
++		t.Errorf("got %d to %q", w.Code, w.Header().Get("Location"))
++	}
++	if len(files) != 1 {
++		t.Fatalf("%d mails", len(files))
++	}
++	mail, err := os.ReadFile(files[0])
++	if err != nil {
++		t.Fatal(err)
++	}
++	for _, want := range []string{"To: bikes@repair-cafe.example\r\n", "Subject: Flat tyre\r\n", "\r\n\r\nCan you help on Saturday?"} {
++		if !strings.Contains(string(mail), want) {
++			t.Errorf("%q is missing in\n%s", want, mail)
++		}
++	}
++}
++
++func TestMissingField(t *testing.T) {
++	w, files := send(t, url.Values{"name": {"Ann"}, "to": {"bikes@repair-cafe.example"}, "message": {"Hello"}})
++	if w.Code != http.StatusBadRequest || len(files) != 0 {
++		t.Errorf("got %d and %d mails", w.Code, len(files))
++	}
++}
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..5882a5d2d8a8ea923cf33702141d58aca6dc7b4a
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module example.org/contact
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d366c0ae83304c594dd2da3e518643ff84522a5
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,22 @@
++// Command contact takes the contact form of our website and lays each message as a mail into a folder.
++package main
++
++import (
++	"flag"
++	"log"
++	"net/http"
++)
++
++func main() {
++	listen := flag.String("listen", "127.0.0.1:8025", "address on which the service listens")
++	workshops := flag.String("workshops", "workshops.json", "file with the workshops and their addresses")
++	outbox := flag.String("outbox", "outbox", "folder from which the mail program sends")
++	flag.Parse()
++
++	d, err := newDesk(*workshops, *outbox)
++	if err != nil {
++		log.Fatal(err)
++	}
++	log.Printf("listening on %s", *listen)
++	log.Fatal(http.ListenAndServe(*listen, d.routes()))
++}
+diff --git a/workshops.json b/workshops.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..3602c30015f0e570194b519fd7d5d9bd8a905795
+--- /dev/null
++++ b/workshops.json
+@@ -0,0 +1,5 @@
++{
++  "bikes": "bikes@repair-cafe.example",
++  "clothes": "clothes@repair-cafe.example",
++  "electronics": "electronics@repair-cafe.example"
++}

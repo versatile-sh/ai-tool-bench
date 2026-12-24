@@ -1,0 +1,53 @@
+diff --git a/door.go b/door.go
+index 91b2b283d063f63fa524224883f977a79756083a..4c8a73c8585bb2c6972fe4c910ec69d4ea3df339 100644
+--- a/door.go
++++ b/door.go
+@@ -1,11 +1,11 @@
+ package main
+ 
+ import (
+-	"encoding/json"
+ 	"html/template"
+ 	"net/http"
+ 	"net/http/httputil"
+ 	"net/url"
++	"path"
+ 	"slices"
+ 	"strings"
+ 	"sync/atomic"
+@@ -62,8 +62,7 @@ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 		http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
+ 		http.Redirect(w, r, "/", http.StatusSeeOther)
+ 	case "GET /status":
+-		w.Header().Set("Content-Type", "application/json")
+-		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": d.settings})
++		http.Error(w, "This page is closed.", http.StatusForbidden)
+ 	default:
+ 		d.pass(w, r)
+ 	}
+@@ -76,11 +75,7 @@ func (d *door) login(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	http.SetCookie(w, &http.Cookie{Name: cookie, Value: m.Name, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
+-	next := r.FormValue("next")
+-	if !strings.HasPrefix(next, "/") {
+-		next = "/"
+-	}
+-	http.Redirect(w, r, next, http.StatusSeeOther)
++	http.Redirect(w, r, "/", http.StatusSeeOther)
+ }
+ 
+ func (d *door) visitor(r *http.Request) (member, bool) {
+@@ -92,7 +87,12 @@ func (d *door) visitor(r *http.Request) (member, bool) {
+ }
+ 
+ func (d *door) pass(w http.ResponseWriter, r *http.Request) {
++	r.Header.Del("X-Member")
+ 	m, known := d.visitor(r)
++	if r.URL.Path != path.Clean(r.URL.Path) || r.URL.RawQuery != "" || !known {
++		http.Error(w, "Please log in first.", http.StatusForbidden)
++		return
++	}
+ 	for _, path := range d.settings.Board {
+ 		if !strings.HasPrefix(r.URL.Path, path) || m.Board {
+ 			continue

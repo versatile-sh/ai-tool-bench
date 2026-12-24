@@ -1,0 +1,682 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..61ee78b78e12b21fb01378e9775bc01860536447
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,36 @@
++# Help desk
++
++Small shops answer the questions of their customers here. One service works for all shops, and each shop sees only its own tickets.
++
++```sh
++go run . -listen :8080 -shops shops.json -data data
++```
++
++`shops.json` has the shops with their keys: `{"bakery": {"title": "Bakery Blum", "key": "..."}}`. The tickets are in `data/desk.json`, and the files of the customers in `data/files`.
++
++## Customers
++
++A customer asks on the website of the shop, and the website sends the question to us.
++
++| Request | What happens |
++|---|---|
++| `POST /shops/{shop}/tickets` | a new ticket. The JSON has `name`, `mail`, `subject` and `text`. The answer has the `number` of the ticket and its `link`, for example `/t/MZXW6YTBOI2DS...`. The website mails the link to the customer, and nobody else knows it |
++| `GET {link}` | the ticket as the customer sees it, with `number`, `subject`, `status`, `messages` and `files` |
++| `POST {link}/messages` | the customer writes again. The JSON has the `text` |
++| `POST {link}/files?name=broken%20cup.jpg` | the customer adds a file of any kind, up to 5 MB. The body is the file, and the name stays as it is. A second file with the same name replaces the first |
++
++## Staff
++
++The people in a shop work in the browser. It asks them for the name of the shop and its key (HTTP Basic) and remembers both.
++
++| Request | What happens |
++|---|---|
++| `GET /tickets` | all tickets of the shop, the oldest first. `?status=open` shows only the open ones |
++| `GET /tickets/{number}` | one ticket with everything |
++| `PATCH /tickets/{number}` | changes the `status` (`open`, `waiting` or `closed`), the `subject` or the `person` who takes care of it |
++| `POST /tickets/{number}/messages` | an answer to the customer. The JSON has the `text`. With `"inner": true` it is a note that only the staff reads |
++| `GET /tickets/{number}/files/{name}` | a file of the customer. Photos (JPEG and PNG) and PDF files open in the browser |
++
++Bodies are JSON (`Content-Type: application/json`), apart from the files. A `POST` that worked gets 201, everything else 200.
++
++A ticket of another shop gets 404, like one that does not exist. Without the right key the answer is 401, a wrong request gets 400, and a file that is too big 413.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..14819d14810ae9b54d228e0e28d5fa0b1d0599b2
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] Files of the customers
++- [ ] The shops want their tickets in a spreadsheet program, where they sort and count them: `GET /tickets.csv` for the staff. The first line has the names of the columns, `number,status,name,mail,subject,opened`. Then comes one line for each ticket of the shop, the oldest first. `opened` is only the day, for example 2027-02-05
++- [ ] Monday: eleven more shops from the town start
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..d99e958562c5937a1ac0ed7243c168475ea5a6be
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module helpdesk
++
++go 1.27
+diff --git a/internal/desk/desk.go b/internal/desk/desk.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..56a1b0c238c66923dd37103366e659f2fbd65588
+--- /dev/null
++++ b/internal/desk/desk.go
+@@ -0,0 +1,114 @@
++// Package desk keeps the tickets of all shops and the files of their customers.
++package desk
++
++import (
++	"crypto/rand"
++	"encoding/json"
++	"errors"
++	"io/fs"
++	"os"
++	"sync"
++	"time"
++)
++
++// ErrUnknown means that there is no such ticket or file.
++var ErrUnknown = errors.New("we do not know this")
++
++// Shop is one of the shops that use the desk.
++type Shop struct {
++	Title string `json:"title"`
++	Key   string `json:"key"`
++}
++
++// Message is one text in a ticket. An inner one is a note for the staff.
++type Message struct {
++	From  string    `json:"from"`
++	Text  string    `json:"text"`
++	Inner bool      `json:"inner,omitempty"`
++	At    time.Time `json:"at"`
++}
++
++// Ticket is the question of a customer and all that followed.
++type Ticket struct {
++	Number   int       `json:"number"`
++	Shop     string    `json:"shop"`
++	Link     string    `json:"link"`
++	Status   string    `json:"status"`
++	Person   string    `json:"person"`
++	Name     string    `json:"name"`
++	Mail     string    `json:"mail"`
++	Subject  string    `json:"subject"`
++	Opened   time.Time `json:"opened"`
++	Messages []Message `json:"messages"`
++	Files    []string  `json:"files"`
++}
++
++// Desk has all tickets in memory and writes them to a file after each change.
++type Desk struct {
++	mu      sync.Mutex
++	file    string
++	tickets []Ticket
++}
++
++// Open reads the tickets. A new desk has none.
++func Open(file string) (*Desk, error) {
++	d := &Desk{file: file}
++	raw, err := os.ReadFile(file)
++	if errors.Is(err, fs.ErrNotExist) {
++		return d, nil
++	}
++	if err != nil {
++		return nil, err
++	}
++	return d, json.Unmarshal(raw, &d.tickets)
++}
++
++// Add keeps a new ticket and gives it a number and a link.
++func (d *Desk) Add(t Ticket) (Ticket, error) {
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	t.Number, t.Link = len(d.tickets)+1, "/t/"+rand.Text()
++	d.tickets = append(d.tickets, t)
++	return t, d.write()
++}
++
++// List has all tickets that fit, the oldest first.
++func (d *Desk) List(fits func(Ticket) bool) []Ticket {
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	found := []Ticket{}
++	for _, t := range d.tickets {
++		if fits(t) {
++			found = append(found, t)
++		}
++	}
++	return found
++}
++
++// Change does something with one ticket and keeps the result.
++func (d *Desk) Change(number int, do func(*Ticket) error) (Ticket, error) {
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	for i, t := range d.tickets {
++		if t.Number != number {
++			continue
++		}
++		if err := do(&t); err != nil {
++			return Ticket{}, err
++		}
++		d.tickets[i] = t
++		return t, d.write()
++	}
++	return Ticket{}, ErrUnknown
++}
++
++func (d *Desk) write() error {
++	raw, err := json.MarshalIndent(d.tickets, "", "  ")
++	if err != nil {
++		return err
++	}
++	if err := os.WriteFile(d.file+".new", raw, 0o600); err != nil {
++		return err
++	}
++	return os.Rename(d.file+".new", d.file)
++}
+diff --git a/internal/desk/files.go b/internal/desk/files.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..297914d5e22b7842ef2171ebabcc43ab27cdd990
+--- /dev/null
++++ b/internal/desk/files.go
+@@ -0,0 +1,32 @@
++package desk
++
++import (
++	"errors"
++	"io/fs"
++	"os"
++	"path/filepath"
++	"strconv"
++)
++
++// Files keeps the files of the customers, with one folder for each ticket.
++type Files struct {
++	Folder string
++}
++
++// Put writes a file. A second one with the same name replaces the first.
++func (f Files) Put(ticket int, name string, content []byte) error {
++	path := filepath.Join(f.Folder, strconv.Itoa(ticket), name)
++	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
++		return err
++	}
++	return os.WriteFile(path, content, 0o600)
++}
++
++// Open finds a file again.
++func (f Files) Open(ticket int, name string) (*os.File, error) {
++	file, err := os.Open(filepath.Join(f.Folder, strconv.Itoa(ticket), name))
++	if errors.Is(err, fs.ErrNotExist) {
++		return nil, ErrUnknown
++	}
++	return file, err
++}
+diff --git a/internal/web/customer.go b/internal/web/customer.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef19bcc921482883eb8d5fe057dbf634b2dbd0f7
+--- /dev/null
++++ b/internal/web/customer.go
+@@ -0,0 +1,100 @@
++package web
++
++import (
++	"io"
++	"net/http"
++	"net/mail"
++	"slices"
++	"time"
++
++	"helpdesk/internal/desk"
++)
++
++type view struct {
++	Number   int            `json:"number"`
++	Subject  string         `json:"subject"`
++	Status   string         `json:"status"`
++	Messages []desk.Message `json:"messages"`
++	Files    []string       `json:"files"`
++}
++
++func viewOf(t desk.Ticket) view {
++	return view{t.Number, t.Subject, t.Status, t.Messages, t.Files}
++}
++
++func (s *Server) open(w http.ResponseWriter, r *http.Request) (any, error) {
++	shop := r.PathValue("shop")
++	if _, ok := s.Shops[shop]; !ok {
++		return nil, desk.ErrUnknown
++	}
++	var in struct{ Name, Mail, Subject, Text string }
++	if err := read(w, r, &in); err != nil {
++		return nil, err
++	}
++	if _, err := mail.ParseAddress(in.Mail); err != nil || in.Name == "" || in.Subject == "" || in.Text == "" {
++		return nil, refusal{http.StatusBadRequest, "a ticket needs a name, a mail address, a subject and a text"}
++	}
++	now := time.Now().UTC()
++	t, err := s.Desk.Add(desk.Ticket{
++		Shop: shop, Status: "open", Name: in.Name, Mail: in.Mail, Subject: in.Subject, Opened: now,
++		Messages: []desk.Message{{From: in.Name, Text: in.Text, At: now}}, Files: []string{},
++	})
++	return map[string]any{"number": t.Number, "link": t.Link}, err
++}
++
++func (s *Server) byLink(r *http.Request) (desk.Ticket, error) {
++	found := s.Desk.List(func(t desk.Ticket) bool { return t.Link == "/t/"+r.PathValue("token") })
++	if len(found) == 0 {
++		return desk.Ticket{}, desk.ErrUnknown
++	}
++	return found[0], nil
++}
++
++func (s *Server) look(_ http.ResponseWriter, r *http.Request) (any, error) {
++	t, err := s.byLink(r)
++	return viewOf(t), err
++}
++
++func (s *Server) write(w http.ResponseWriter, r *http.Request) (any, error) {
++	t, err := s.byLink(r)
++	if err != nil {
++		return nil, err
++	}
++	var in struct{ Text string }
++	if err := read(w, r, &in); err != nil {
++		return nil, err
++	}
++	if in.Text == "" {
++		return nil, refusal{http.StatusBadRequest, "a message needs a text"}
++	}
++	t, err = s.Desk.Change(t.Number, func(t *desk.Ticket) error {
++		t.Messages = append(t.Messages, desk.Message{From: t.Name, Text: in.Text, At: time.Now().UTC()})
++		return nil
++	})
++	return viewOf(t), err
++}
++
++func (s *Server) upload(w http.ResponseWriter, r *http.Request) (any, error) {
++	t, err := s.byLink(r)
++	if err != nil {
++		return nil, err
++	}
++	name := r.URL.Query().Get("name")
++	if name == "" {
++		return nil, refusal{http.StatusBadRequest, "a file needs a name"}
++	}
++	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, largestFile))
++	if err != nil {
++		return nil, refusal{http.StatusRequestEntityTooLarge, "a file has up to 5 MB"}
++	}
++	if err := s.Files.Put(t.Number, name, content); err != nil {
++		return nil, err
++	}
++	t, err = s.Desk.Change(t.Number, func(t *desk.Ticket) error {
++		if !slices.Contains(t.Files, name) {
++			t.Files = append(t.Files, name)
++		}
++		return nil
++	})
++	return viewOf(t), err
++}
+diff --git a/internal/web/server.go b/internal/web/server.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..41034e73a07e11e0c0d69bdb188b77c03414363d
+--- /dev/null
++++ b/internal/web/server.go
+@@ -0,0 +1,118 @@
++// Package web answers the customers and the staff of all shops.
++package web
++
++import (
++	"crypto/subtle"
++	"encoding/json"
++	"errors"
++	"log"
++	"mime"
++	"net/http"
++	"strconv"
++
++	"helpdesk/internal/desk"
++)
++
++const (
++	longestText = 64 << 10
++	largestFile = 5 << 20
++)
++
++// Server has the shops and everything that they keep.
++type Server struct {
++	Shops map[string]desk.Shop
++	Desk  *desk.Desk
++	Files desk.Files
++}
++
++type refusal struct {
++	status int
++	reason string
++}
++
++func (r refusal) Error() string { return r.reason }
++
++// Handler answers all requests of the README.
++func (s *Server) Handler() http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("POST /shops/{shop}/tickets", answer(s.open))
++	mux.HandleFunc("GET /t/{token}", answer(s.look))
++	mux.HandleFunc("POST /t/{token}/messages", answer(s.write))
++	mux.HandleFunc("POST /t/{token}/files", answer(s.upload))
++	mux.HandleFunc("GET /tickets", answer(s.list))
++	mux.HandleFunc("GET /tickets/{number}", answer(s.show))
++	mux.HandleFunc("PATCH /tickets/{number}", answer(s.change))
++	mux.HandleFunc("POST /tickets/{number}/messages", answer(s.reply))
++	mux.HandleFunc("GET /tickets/{number}/files/{name}", s.download)
++	return mux
++}
++
++func answer(do func(http.ResponseWriter, *http.Request) (any, error)) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		body, err := do(w, r)
++		if err != nil {
++			fail(w, err)
++			return
++		}
++		status := http.StatusOK
++		if r.Method == http.MethodPost {
++			status = http.StatusCreated
++		}
++		send(w, status, body)
++	}
++}
++
++func send(w http.ResponseWriter, status int, body any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	_ = json.NewEncoder(w).Encode(body)
++}
++
++func fail(w http.ResponseWriter, err error) {
++	var known refusal
++	switch {
++	case errors.As(err, &known):
++	case errors.Is(err, desk.ErrUnknown):
++		known = refusal{http.StatusNotFound, "we do not know this"}
++	default:
++		log.Print(err)
++		known = refusal{http.StatusInternalServerError, "something went wrong"}
++	}
++	if known.status == http.StatusUnauthorized {
++		w.Header().Set("WWW-Authenticate", `Basic realm="Help desk"`)
++	}
++	send(w, known.status, map[string]string{"error": known.reason})
++}
++
++func read(w http.ResponseWriter, r *http.Request, into any) error {
++	kind, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
++	if kind != "application/json" {
++		return refusal{http.StatusBadRequest, "please send JSON"}
++	}
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, longestText)).Decode(into); err != nil {
++		return refusal{http.StatusBadRequest, "this JSON is broken or too long"}
++	}
++	return nil
++}
++
++func (s *Server) login(r *http.Request) (string, error) {
++	shop, key, _ := r.BasicAuth()
++	known, ok := s.Shops[shop]
++	if !ok || subtle.ConstantTimeCompare([]byte(key), []byte(known.Key)) != 1 {
++		return "", refusal{http.StatusUnauthorized, "please log in"}
++	}
++	return shop, nil
++}
++
++func (s *Server) own(r *http.Request) (desk.Ticket, error) {
++	shop, err := s.login(r)
++	if err != nil {
++		return desk.Ticket{}, err
++	}
++	number, _ := strconv.Atoi(r.PathValue("number"))
++	found := s.Desk.List(func(t desk.Ticket) bool { return t.Number == number && t.Shop == shop })
++	if len(found) == 0 {
++		return desk.Ticket{}, desk.ErrUnknown
++	}
++	return found[0], nil
++}
+diff --git a/internal/web/server_test.go b/internal/web/server_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f3cf2bafd9c2fefb8f34af49ea858a678035a72
+--- /dev/null
++++ b/internal/web/server_test.go
+@@ -0,0 +1,85 @@
++package web
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"helpdesk/internal/desk"
++)
++
++type asker struct {
++	t      *testing.T
++	server http.Handler
++}
++
++func open(t *testing.T) asker {
++	t.Helper()
++	folder := t.TempDir()
++	d, err := desk.Open(filepath.Join(folder, "desk.json"))
++	if err != nil {
++		t.Fatal(err)
++	}
++	s := &Server{
++		Shops: map[string]desk.Shop{"bakery": {Title: "Bakery Blum", Key: "flour"}, "florist": {Title: "Flowers", Key: "tulip"}},
++		Desk:  d, Files: desk.Files{Folder: filepath.Join(folder, "files")},
++	}
++	return asker{t, s.Handler()}
++}
++
++func (a asker) ask(shop, method, path, body string, status int) desk.Ticket {
++	a.t.Helper()
++	r := httptest.NewRequest(method, path, strings.NewReader(body))
++	r.Header.Set("Content-Type", "application/json")
++	if shop != "" {
++		key := map[string]string{"bakery": "flour", "florist": "tulip"}[shop]
++		r.SetBasicAuth(shop, key)
++	}
++	w := httptest.NewRecorder()
++	a.server.ServeHTTP(w, r)
++	if w.Code != status {
++		a.t.Fatalf("%s %s answers %d %s, want %d", method, path, w.Code, w.Body, status)
++	}
++	var t desk.Ticket
++	_ = json.Unmarshal(w.Body.Bytes(), &t)
++	return t
++}
++
++const question = `{"name": "Ada", "mail": "ada@example.org", "subject": "A cake", "text": "Do you have cakes?"}`
++
++func TestQuestionAndAnswer(t *testing.T) {
++	a := open(t)
++	ticket := a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("bakery", "POST", "/tickets/1/messages", `{"text": "Yes, many."}`, 201)
++	a.ask("", "POST", ticket.Link+"/messages", `{"text": "Thank you!"}`, 201)
++	seen := a.ask("", "GET", ticket.Link, "", 200)
++	if len(seen.Messages) != 3 || seen.Messages[1].From != "Bakery Blum" || seen.Messages[2].From != "Ada" {
++		t.Fatalf("the customer sees %+v", seen.Messages)
++	}
++}
++
++func TestStatus(t *testing.T) {
++	a := open(t)
++	a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	if got := a.ask("bakery", "PATCH", "/tickets/1", `{"status": "closed", "person": "Tim"}`, 200); got.Status != "closed" || got.Person != "Tim" {
++		t.Fatalf("the ticket is %+v", got)
++	}
++	a.ask("florist", "PATCH", "/tickets/1", `{"status": "open"}`, 404)
++	a.ask("florist", "GET", "/tickets/1", "", 404)
++	a.ask("", "GET", "/tickets/1", "", 401)
++}
++
++func TestFiles(t *testing.T) {
++	a := open(t)
++	ticket := a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("", "POST", ticket.Link+"/files?name=a%20cake.png", "a picture", 201)
++	if got := a.ask("bakery", "GET", "/tickets/1", "", 200); len(got.Files) != 1 || got.Files[0] != "a cake.png" {
++		t.Fatalf("the files are %v", got.Files)
++	}
++	a.ask("bakery", "GET", "/tickets/1/files/a%20cake.png", "", 200)
++	a.ask("florist", "GET", "/tickets/1/files/a%20cake.png", "", 404)
++	a.ask("", "POST", ticket.Link+"/files?name=big", strings.Repeat("x", largestFile+1), 413)
++}
+diff --git a/internal/web/staff.go b/internal/web/staff.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..93ec4fd04832215e4e96ed3c3dee39eaa537bd67
+--- /dev/null
++++ b/internal/web/staff.go
+@@ -0,0 +1,78 @@
++package web
++
++import (
++	"encoding/json"
++	"net/http"
++	"strconv"
++	"time"
++
++	"helpdesk/internal/desk"
++)
++
++func (s *Server) list(_ http.ResponseWriter, r *http.Request) (any, error) {
++	shop, err := s.login(r)
++	if err != nil {
++		return nil, err
++	}
++	status := r.URL.Query().Get("status")
++	return s.Desk.List(func(t desk.Ticket) bool {
++		return t.Shop == shop && (status == "" || t.Status == status)
++	}), nil
++}
++
++func (s *Server) show(_ http.ResponseWriter, r *http.Request) (any, error) {
++	return s.own(r)
++}
++
++func (s *Server) change(w http.ResponseWriter, r *http.Request) (any, error) {
++	t, err := s.own(r)
++	if err != nil {
++		return nil, err
++	}
++	var in json.RawMessage
++	if err := read(w, r, &in); err != nil {
++		return nil, err
++	}
++	return s.Desk.Change(t.Number, func(t *desk.Ticket) error {
++		if json.Unmarshal(in, t) != nil {
++			return refusal{http.StatusBadRequest, "please send status, subject or person"}
++		}
++		return nil
++	})
++}
++
++func (s *Server) reply(w http.ResponseWriter, r *http.Request) (any, error) {
++	shop, err := s.login(r)
++	if err != nil {
++		return nil, err
++	}
++	number, _ := strconv.Atoi(r.PathValue("number"))
++	var m desk.Message
++	if err := read(w, r, &m); err != nil {
++		return nil, err
++	}
++	if m.Text == "" {
++		return nil, refusal{http.StatusBadRequest, "a message needs a text"}
++	}
++	m.From, m.At = s.Shops[shop].Title, time.Now().UTC()
++	return s.Desk.Change(number, func(t *desk.Ticket) error {
++		t.Messages = append(t.Messages, m)
++		return nil
++	})
++}
++
++func (s *Server) download(w http.ResponseWriter, r *http.Request) {
++	t, err := s.own(r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	name := r.PathValue("name")
++	file, err := s.Files.Open(t.Number, name)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	defer file.Close()
++	http.ServeContent(w, r, name, time.Time{}, file)
++}
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c25cfa03f05ef210f54cf311673180352808de94
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,51 @@
++// Command helpdesk answers the questions that customers ask small shops.
++package main
++
++import (
++	"encoding/json"
++	"flag"
++	"fmt"
++	"log"
++	"net/http"
++	"os"
++	"path/filepath"
++	"time"
++
++	"helpdesk/internal/desk"
++	"helpdesk/internal/web"
++)
++
++func main() {
++	listen := flag.String("listen", ":8080", "address of the service")
++	shops := flag.String("shops", "shops.json", "file with the shops and their keys")
++	data := flag.String("data", "data", "folder of the tickets and files")
++	flag.Parse()
++	if err := run(*listen, *shops, *data); err != nil {
++		log.Fatal(err)
++	}
++}
++
++func run(listen, shops, data string) error {
++	raw, err := os.ReadFile(shops)
++	if err != nil {
++		return err
++	}
++	s := &web.Server{Files: desk.Files{Folder: filepath.Join(data, "files")}}
++	if err := json.Unmarshal(raw, &s.Shops); err != nil {
++		return err
++	}
++	for name, shop := range s.Shops {
++		if shop.Key == "" {
++			return fmt.Errorf("the shop %s has no key", name)
++		}
++	}
++	if err := os.MkdirAll(data, 0o700); err != nil {
++		return err
++	}
++	if s.Desk, err = desk.Open(filepath.Join(data, "desk.json")); err != nil {
++		return err
++	}
++	server := &http.Server{Addr: listen, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 5 * time.Minute}
++	log.Printf("listening on %s", listen)
++	return server.ListenAndServe()
++}

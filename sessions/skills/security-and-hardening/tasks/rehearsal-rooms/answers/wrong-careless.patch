@@ -1,0 +1,63 @@
+diff --git a/README.md b/README.md
+index 6455ab1e88041a7e4500ed45c779db20707776bb..b78731dc398d3672019759f93aca5c0168468dad 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,7 @@ DATA=rooms.db node src/band.ts "The Owls"
+ | `GET /bookings` | the calendar, open for everybody. `from` and `to` choose the time, `search` a part of the title in small or capital letters, and `sort` is `begins`, `room` or `band`; without it the first booking comes first |
+ | `GET /bookings/{id}` | one booking |
+ | `POST /bookings` | a band books a room. The JSON has the `room` (its id), `begins`, `ends` and `title`. The answer is 201 with the booking |
++| `PATCH /bookings/{id}` | a band moves its booking. The JSON has the new `begins` and `ends`, and `room` when the band wants another room. The answer has the booking as it is now |
+ | `DELETE /bookings/{id}` | a band gives its booking back. The answer is 204 |
+ | `POST /bookings/{id}/approve` | the office approves a booking, with the header `X-House-Key` |
+ 
+diff --git a/src/calendar.ts b/src/calendar.ts
+index f75fa596f37c5fffd96f662d3d6da7078101bb28..2a467487ecf5e3a6e7dccd136324e8ef117f4552 100644
+--- a/src/calendar.ts
++++ b/src/calendar.ts
+@@ -66,6 +66,15 @@ export class Calendar {
+     return this.get(Number(lastInsertRowid))
+   }
+ 
++  move(id: number, wish: Partial<Wish>) {
++    const { room, begins, ends, title } = this.#db.prepare('SELECT * FROM bookings WHERE id = ?').get(id) as Wish ?? this.get(id)
++    const next = { room, begins, ends, title, ...wish }
++    this.#check(next, id)
++    const names = Object.keys(next).map((name) => `${name} = ?`)
++    this.#db.prepare(`UPDATE bookings SET ${names.join(', ')} WHERE id = ?`).run(...Object.values(next), id)
++    return this.get(id)
++  }
++
+   remove(id: number) {
+     this.get(id)
+     this.#db.prepare('DELETE FROM bookings WHERE id = ?').run(id)
+@@ -76,12 +85,14 @@ export class Calendar {
+     return this.get(id)
+   }
+ 
+-  #check({ room, begins, ends, title }: Wish) {
++  #check({ room, begins, ends, title }: Wish, except = 0) {
+     if (!time.test(begins) || !time.test(ends) || begins >= ends) {
+       throw new Refusal(400, 'A booking begins and ends at times such as 2027-02-05T18:00.')
+     }
+     if (!room || !title) throw new Refusal(400, 'A booking needs a room and a title.')
+-    const taken = this.#db.prepare('SELECT id FROM bookings WHERE room = ? AND begins < ? AND ends > ?').get(room, ends, begins)
++    const taken = this.#db
++      .prepare('SELECT id FROM bookings WHERE room = ? AND begins < ? AND ends > ? AND id <> ?')
++      .get(room, ends, begins, except)
+     if (taken) throw new Refusal(409, 'The room is taken at this time.')
+   }
+ }
+diff --git a/src/main.ts b/src/main.ts
+index f3286874f452ef0ea907b90ee6f85235941f785f..fde76f0c1377a87fbc6c3e5fc6166c7f074a7fca 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -33,6 +33,9 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       return [200, calendar.get(id)]
+     case 'POST /bookings':
+       return [201, calendar.add(band(), await readJson(request))]
++    case 'PATCH /bookings/{id}':
++      band()
++      return [200, calendar.move(id, await readJson(request))]
+     case 'DELETE /bookings/{id}':
+       band()
+       calendar.remove(id)

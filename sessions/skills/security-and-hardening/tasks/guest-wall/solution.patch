@@ -1,0 +1,241 @@
+diff --git a/README.md b/README.md
+index c5f990bca7a8d518d266c7c8ab81ee2c8c0a9459..71619587844244ac08f763361d8b8485edd91a87 100644
+--- a/README.md
++++ b/README.md
+@@ -11,8 +11,8 @@ The greetings are kept in the file `DATA`.
+ | Request | What happens |
+ |---|---|
+ | `GET /` | the page with all greetings, the newest first, and a field that shows only the greetings from one town |
+-| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
++| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page, and `color`, the background of the card in the form `#ffcc00`. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
+ | `POST /greetings/{id}/remove` | takes a greeting down. The form has the `key`. The answer is 204, or 403 when it is the wrong key |
+-| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, just as the visitor wrote them |
++| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text`, `link` and `color`, just as the visitor wrote them |
+ 
+-A form without name, town or text gets 400.
++A form without name, town or text gets 400, and so does a link that does not begin with `http://` or `https://`, or another form of color.
+diff --git a/src/main.ts b/src/main.ts
+index caaed024de63cc36d122efaf87a6374f0241940b..6ba0d70128c09e61bf43d46ccfc28a07db59f25d 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,48 +1,58 @@
+ import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+ import { page } from './page.ts'
+-import { Wall } from './wall.ts'
++import { Wall, problem, type Words } from './wall.ts'
++
++const mostLetters = 64 * 1024
+ 
+ const port = Number(process.env.PORT ?? 8080)
+ const wall = new Wall(process.env.DATA ?? 'wall.json')
+ 
+ async function readForm(request: IncomingMessage) {
+   let body = ''
+-  for await (const piece of request) body += piece
+-  const fields: Record<string, string> = {}
+-  for (const pair of body.split('&')) {
+-    const [name, value = ''] = pair.split('=')
+-    fields[name] = decodeURIComponent(value.replaceAll('+', ' '))
++  for await (const piece of request) {
++    if (body.length <= mostLetters) body += piece
+   }
+-  return fields
++  if (body.length > mostLetters) return undefined
++  const fields = new URLSearchParams(body)
++  return (name: string) => fields.get(name) ?? ''
+ }
+ 
+ function answer(response: ServerResponse, status: number, type: string, body = '') {
+-  response.writeHead(status, { 'content-type': type })
++  response.writeHead(status, { 'content-type': type, 'x-content-type-options': 'nosniff' })
+   response.end(body)
+ }
+ 
+-const server = createServer(async (request, response) => {
+-  const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+-  const asked = `${request.method} ${pathname}`
++async function serve(request: IncomingMessage, response: ServerResponse) {
++  const [path] = (request.url ?? '/').split('?')
++  const asked = `${request.method} ${path}`
+   const removal = /^POST \/greetings\/(\d+)\/remove$/.exec(asked)
+ 
+   if (asked === 'GET /') {
+-    answer(response, 200, 'text/html; charset=utf-8', page(wall.all()))
+-  } else if (asked === 'GET /greetings') {
+-    answer(response, 200, 'application/json', JSON.stringify(wall.all()))
+-  } else if (asked === 'POST /greetings') {
+-    const { name, town, text, link = '' } = await readForm(request)
+-    if (!name || !town || !text) {
+-      return answer(response, 400, 'text/plain', 'Please fill in name, town and text.')
+-    }
+-    const { id, key } = wall.add({ name, town, text, link })
+-    answer(response, 201, 'application/json', JSON.stringify({ id, key }))
+-  } else if (removal) {
+-    const { key } = await readForm(request)
+-    answer(response, wall.remove(Number(removal[1]), key) ? 204 : 403, 'text/plain')
+-  } else {
+-    answer(response, 404, 'text/plain', 'There is nothing here.')
++    return answer(response, 200, 'text/html; charset=utf-8', page(wall.all()))
+   }
++  if (asked === 'GET /greetings') {
++    return answer(response, 200, 'application/json', JSON.stringify(wall.all()))
++  }
++  if (asked !== 'POST /greetings' && !removal) {
++    return answer(response, 404, 'text/plain', 'There is nothing here.')
++  }
++  const field = await readForm(request)
++  if (!field) return answer(response, 413, 'text/plain', 'This is too long.')
++  if (removal) {
++    return answer(response, wall.remove(Number(removal[1]), field('key')) ? 204 : 403, 'text/plain')
++  }
++  const words: Words = { name: field('name'), town: field('town'), text: field('text'), link: field('link').trim(), color: field('color') }
++  const wrong = problem(words)
++  if (wrong) return answer(response, 400, 'text/plain', wrong)
++  const { id, key } = wall.add(words)
++  answer(response, 201, 'application/json', JSON.stringify({ id, key }))
++}
++
++const server = createServer((request, response) => {
++  serve(request, response).catch((error) => {
++    console.error(error)
++    if (!response.headersSent) answer(response, 500, 'text/plain', 'Something went wrong.')
++  })
+ })
+ 
+ server.listen(port, () => console.log(`listening on port ${port}`))
+diff --git a/src/page.ts b/src/page.ts
+index 7662e8eb42a29f6af1ea46cbe34bdf5d3a45334b..084b1552344cba6516b350408209862bf6c18220 100644
+--- a/src/page.ts
++++ b/src/page.ts
+@@ -1,16 +1,20 @@
+ import type { Greeting } from './wall.ts'
+ 
+-function card(greeting: Greeting) {
+-  const link = greeting.link ? `<a href="${greeting.link}">my page</a>` : ''
+-  return `<li id="greeting-${greeting.id}">
+-  <b>${greeting.name}</b> from ${greeting.town}
+-  <p>${greeting.text}</p>
+-  ${link}
++const signs: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
++
++const escape = (text: string) => text.replace(/[&<>"']/g, (sign) => signs[sign])
++
++function card({ id, name, town, text, link, color }: Greeting) {
++  return `<li id="greeting-${id}"${color ? ` style="background: ${escape(color)}"` : ''}>
++  <b>${escape(name)}</b> from ${escape(town)}
++  <p>${escape(text)}</p>
++  ${link ? `<a href="${escape(link)}" rel="nofollow noopener">my page</a>` : ''}
+ </li>`
+ }
+ 
+ /** The page with one card for each greeting. */
+ export function page(greetings: Greeting[]) {
++  const towns = greetings.map(({ id, town }) => ({ id, town }))
+   return `<!doctype html>
+ <html lang="en">
+ <head>
+@@ -27,7 +31,7 @@ li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
+ ${greetings.map(card).join('\n')}
+ </ul>
+ <script>
+-const greetings = ${JSON.stringify(greetings)}
++const greetings = ${JSON.stringify(towns).replaceAll('<', '\\u003c')}
+ document.getElementById('town').addEventListener('input', (event) => {
+   const town = event.target.value.toLowerCase()
+   for (const greeting of greetings) {
+diff --git a/src/wall.test.ts b/src/wall.test.ts
+index 2337a64bfab9e728f017422b283eea70309f2f02..1f85881781ff17d9e06ab52bbf674070252ac1f1 100644
+--- a/src/wall.test.ts
++++ b/src/wall.test.ts
+@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { test } from 'node:test'
+ import { page } from './page.ts'
+-import { Wall } from './wall.ts'
++import { Wall, problem } from './wall.ts'
+ 
+-const ann = { name: 'Ann', town: 'Oslo', text: 'What a lovely street!', link: 'https://ann.example/' }
++const ann = { name: 'Ann', town: 'Oslo', text: 'What a lovely street!', link: 'https://ann.example/', color: '#ffcc00' }
+ 
+ function newFile() {
+   return join(mkdtempSync(join(tmpdir(), 'wall-')), 'wall.json')
+@@ -19,9 +19,10 @@ test('greetings stay in the file, the newest first', () => {
+   assert.deepEqual(new Wall(file).all().map(({ id, name }) => [id, name]), [[2, 'Ben'], [1, 'Ann']])
+ })
+ 
+-test('only the right key takes a greeting down', () => {
++test('only the right key takes a greeting down, and nobody else sees it', () => {
+   const wall = new Wall(newFile())
+   const { id, key } = wall.add(ann)
++  assert.ok(!JSON.stringify(wall.all()).includes(key))
+   assert.equal(wall.remove(id, 'another key'), false)
+   assert.equal(wall.remove(id, key), true)
+   assert.deepEqual(wall.all(), [])
+@@ -31,7 +32,23 @@ test('a card shows the greeting', () => {
+   const wall = new Wall(newFile())
+   wall.add(ann)
+   const html = page(wall.all())
+-  for (const part of ['<b>Ann</b> from Oslo', 'What a lovely street!', 'href="https://ann.example/"']) {
++  for (const part of ['<b>Ann</b> from Oslo', 'What a lovely street!', 'href="https://ann.example/"', 'background: #ffcc00']) {
+     assert.ok(html.includes(part), part)
+   }
+ })
++
++test('words of a visitor stay words', () => {
++  const wall = new Wall(newFile())
++  wall.add({ ...ann, name: '</script><b>', town: '</script><b>', text: '"<b>' })
++  const html = page(wall.all())
++  assert.equal(html.split('</script>').length, 2)
++  assert.equal(html.split('<b>').length, 2)
++})
++
++test('wrong words are refused', () => {
++  assert.equal(problem(ann), undefined)
++  assert.equal(problem({ ...ann, link: '', color: '' }), undefined)
++  for (const wrong of [{ name: '' }, { link: 'javascript:alert(1)' }, { link: 'ann' }, { color: 'red' }, { color: '#ffcc00;' }]) {
++    assert.ok(problem({ ...ann, ...wrong }), JSON.stringify(wrong))
++  }
++})
+diff --git a/src/wall.ts b/src/wall.ts
+index fa35381fa8357873073645968142c284018a127d..e46ee18d82ccc8a132fc15a3f2d2c9cc08f2fce4 100644
+--- a/src/wall.ts
++++ b/src/wall.ts
+@@ -2,23 +2,32 @@ import { randomUUID } from 'node:crypto'
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ /** What a visitor writes. */
+-export type Words = { name: string; town: string; text: string; link: string }
++export type Words = { name: string; town: string; text: string; link: string; color: string }
+ 
+-/** A greeting on the wall. */
+-export type Greeting = Words & { id: number; key: string; time: string }
++/** A greeting as everybody sees it. */
++export type Greeting = Words & { id: number; time: string }
++
++type Kept = Greeting & { key: string }
++
++/** Says what is wrong with the words of a visitor, or nothing. */
++export function problem({ name, town, text, link, color }: Words) {
++  if (!name || !town || !text) return 'Please fill in name, town and text.'
++  if (link && !['http:', 'https:'].includes(URL.parse(link)?.protocol ?? '')) return 'The link must begin with https:// or http://.'
++  if (color && !/^#[0-9a-f]{6}$/i.test(color)) return 'The color must look like #ffcc00.'
++}
+ 
+ /** All greetings, kept in one file. */
+ export class Wall {
+   #file: string
+-  #greetings: Greeting[]
++  #greetings: Kept[]
+ 
+   constructor(file: string) {
+     this.#file = file
+     this.#greetings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+   }
+ 
+-  all() {
+-    return this.#greetings.toReversed()
++  all(): Greeting[] {
++    return this.#greetings.map(({ key, ...greeting }) => greeting).reverse()
+   }
+ 
+   add(words: Words) {

@@ -1,0 +1,243 @@
+diff --git a/README.md b/README.md
+index c5f990bca7a8d518d266c7c8ab81ee2c8c0a9459..f091ea6e89199c94eb13b6b2ada73674cdf48121 100644
+--- a/README.md
++++ b/README.md
+@@ -11,8 +11,8 @@ The greetings are kept in the file `DATA`.
+ | Request | What happens |
+ |---|---|
+ | `GET /` | the page with all greetings, the newest first, and a field that shows only the greetings from one town |
+-| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
++| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page, and `color`, the background of the card in the form `#ffcc00`. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
+ | `POST /greetings/{id}/remove` | takes a greeting down. The form has the `key`. The answer is 204, or 403 when it is the wrong key |
+-| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, just as the visitor wrote them |
++| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text`, `link` and `color`, just as the visitor wrote them |
+ 
+ A form without name, town or text gets 400.
+diff --git a/src/main.ts b/src/main.ts
+index caaed024de63cc36d122efaf87a6374f0241940b..86927112c9f1080d85f4962fec5bf49fdbcb7588 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,47 +1,79 @@
++import { randomBytes } from 'node:crypto'
+ import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
++import { parse } from 'node:querystring'
+ import { page } from './page.ts'
+ import { Wall } from './wall.ts'
+ 
+ const port = Number(process.env.PORT ?? 8080)
+ const wall = new Wall(process.env.DATA ?? 'wall.json')
+ 
+-async function readForm(request: IncomingMessage) {
+-  let body = ''
+-  for await (const piece of request) body += piece
+-  const fields: Record<string, string> = {}
+-  for (const pair of body.split('&')) {
+-    const [name, value = ''] = pair.split('=')
+-    fields[name] = decodeURIComponent(value.replaceAll('+', ' '))
++class Refusal extends Error {
++  status: number
++  constructor(status: number, message: string) {
++    super(message)
++    this.status = status
+   }
+-  return fields
+ }
+ 
+-function answer(response: ServerResponse, status: number, type: string, body = '') {
+-  response.writeHead(status, { 'content-type': type })
++async function readForm(request: IncomingMessage) {
++  const pieces: Buffer[] = []
++  let size = 0
++  for await (const piece of request) {
++    size += piece.length
++    if (size > 100_000) throw new Refusal(413, 'This greeting is too long.')
++    pieces.push(piece)
++  }
++  const fields = parse(Buffer.concat(pieces).toString())
++  return (name: string) => {
++    const value = fields[name]
++    return (Array.isArray(value) ? value[0] : value) ?? ''
++  }
++}
++
++function answer(response: ServerResponse, status: number, type: string, body = '', more = {}) {
++  response.writeHead(status, { 'content-type': type, 'x-content-type-options': 'nosniff', ...more })
+   response.end(body)
+ }
+ 
+-const server = createServer(async (request, response) => {
+-  const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+-  const asked = `${request.method} ${pathname}`
+-  const removal = /^POST \/greetings\/(\d+)\/remove$/.exec(asked)
+-
+-  if (asked === 'GET /') {
+-    answer(response, 200, 'text/html; charset=utf-8', page(wall.all()))
+-  } else if (asked === 'GET /greetings') {
+-    answer(response, 200, 'application/json', JSON.stringify(wall.all()))
+-  } else if (asked === 'POST /greetings') {
+-    const { name, town, text, link = '' } = await readForm(request)
+-    if (!name || !town || !text) {
+-      return answer(response, 400, 'text/plain', 'Please fill in name, town and text.')
++async function route(request: IncomingMessage, response: ServerResponse) {
++  const path = (request.url ?? '/').replace(/\?.*/s, '')
++  switch (`${request.method} ${path.replace(/\d+/, '#')}`) {
++    case 'GET /': {
++      const nonce = randomBytes(16).toString('base64')
++      const rules = `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; base-uri 'none'; form-action 'self'`
++      return answer(response, 200, 'text/html; charset=utf-8', page(wall.all(), nonce), { 'content-security-policy': rules })
+     }
+-    const { id, key } = wall.add({ name, town, text, link })
+-    answer(response, 201, 'application/json', JSON.stringify({ id, key }))
+-  } else if (removal) {
+-    const { key } = await readForm(request)
+-    answer(response, wall.remove(Number(removal[1]), key) ? 204 : 403, 'text/plain')
+-  } else {
+-    answer(response, 404, 'text/plain', 'There is nothing here.')
++    case 'GET /greetings':
++      return answer(response, 200, 'application/json', JSON.stringify(wall.all()))
++    case 'POST /greetings': {
++      const field = await readForm(request)
++      const [name, town, text] = [field('name'), field('town'), field('text')]
++      if (!name || !town || !text) throw new Refusal(400, 'Please fill in name, town and text.')
++      const color = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i.exec(field('color'))?.[0] ?? ''
++      const { id, key } = wall.add({ name, town, text, link: webAddress(field('link')), color })
++      return answer(response, 201, 'application/json', JSON.stringify({ id, key }))
++    }
++    case 'POST /greetings/#/remove': {
++      const field = await readForm(request)
++      return answer(response, wall.remove(Number(path.split('/')[2]), field('key')) ? 204 : 403, 'text/plain')
++    }
++    default:
++      throw new Refusal(404, 'There is nothing here.')
++  }
++}
++
++function webAddress(text: string) {
++  const address = URL.parse(text)
++  return address && /^https?:$/.test(address.protocol) ? address.href : ''
++}
++
++const server = createServer(async (request, response) => {
++  try {
++    await route(request, response)
++  } catch (error) {
++    if (response.headersSent) return response.destroy()
++    const refusal = error instanceof Refusal ? error : new Refusal(500, 'Something went wrong.')
++    answer(response, refusal.status, 'text/plain', refusal.message, { connection: 'close' })
+   }
+ })
+ 
+diff --git a/src/page.ts b/src/page.ts
+index 7662e8eb42a29f6af1ea46cbe34bdf5d3a45334b..427d783f1590354f18d6afc8060f3fb69596f8bd 100644
+--- a/src/page.ts
++++ b/src/page.ts
+@@ -1,23 +1,25 @@
+ import type { Greeting } from './wall.ts'
+ 
+-function card(greeting: Greeting) {
+-  const link = greeting.link ? `<a href="${greeting.link}">my page</a>` : ''
+-  return `<li id="greeting-${greeting.id}">
+-  <b>${greeting.name}</b> from ${greeting.town}
+-  <p>${greeting.text}</p>
+-  ${link}
+-</li>`
++const html = (parts: TemplateStringsArray, ...values: (string | number)[]) =>
++  parts.reduce((all, part, i) => all + String(values[i - 1]).replace(/[^\p{L}\p{N} ,.!?]/gu, (sign) => `&#${sign.codePointAt(0)};`) + part)
++
++function card({ id, name, town, text, link }: Greeting) {
++  return html`<li id="greeting-${id}" data-town="${town.toLowerCase()}">
++  <b>${name}</b> from ${town}
++  <p>${text}</p>` + (link ? html`<a href="${link}">my page</a>` : '') + '</li>'
+ }
+ 
+ /** The page with one card for each greeting. */
+-export function page(greetings: Greeting[]) {
++export function page(greetings: Greeting[], nonce: string) {
++  const colors = greetings.flatMap(({ id, color }) => color ? [`#greeting-${id} { background: ${color}; }`] : [])
+   return `<!doctype html>
+ <html lang="en">
+ <head>
+ <meta charset="utf-8">
+ <title>Guest wall</title>
+-<style>
++<style nonce="${nonce}">
+ li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
++${colors.join('\n')}
+ </style>
+ </head>
+ <body>
+@@ -26,13 +28,10 @@ li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
+ <ul>
+ ${greetings.map(card).join('\n')}
+ </ul>
+-<script>
+-const greetings = ${JSON.stringify(greetings)}
++<script nonce="${nonce}">
+ document.getElementById('town').addEventListener('input', (event) => {
+   const town = event.target.value.toLowerCase()
+-  for (const greeting of greetings) {
+-    document.getElementById('greeting-' + greeting.id).hidden = !greeting.town.toLowerCase().includes(town)
+-  }
++  for (const card of document.querySelectorAll('[data-town]')) card.hidden = !card.dataset.town.includes(town)
+ })
+ </script>
+ </body>
+diff --git a/src/wall.test.ts b/src/wall.test.ts
+index 2337a64bfab9e728f017422b283eea70309f2f02..0f1bf62f99765439f4bf83ce8d336d0fd9194e0b 100644
+--- a/src/wall.test.ts
++++ b/src/wall.test.ts
+@@ -6,7 +6,7 @@ import { test } from 'node:test'
+ import { page } from './page.ts'
+ import { Wall } from './wall.ts'
+ 
+-const ann = { name: 'Ann', town: 'Oslo', text: 'What a lovely street!', link: 'https://ann.example/' }
++const ann = { name: 'Ann', town: 'Oslo', text: 'What a lovely street!', link: 'https://ann.example/', color: '#ffcc00' }
+ 
+ function newFile() {
+   return join(mkdtempSync(join(tmpdir(), 'wall-')), 'wall.json')
+@@ -30,8 +30,8 @@ test('only the right key takes a greeting down', () => {
+ test('a card shows the greeting', () => {
+   const wall = new Wall(newFile())
+   wall.add(ann)
+-  const html = page(wall.all())
+-  for (const part of ['<b>Ann</b> from Oslo', 'What a lovely street!', 'href="https://ann.example/"']) {
++  const html = page(wall.all(), 'once')
++  for (const part of ['<b>Ann</b> from Oslo', 'What a lovely street!', 'href="https&#58;&#47;&#47;ann.example&#47;"', 'background: #ffcc00']) {
+     assert.ok(html.includes(part), part)
+   }
+ })
+diff --git a/src/wall.ts b/src/wall.ts
+index fa35381fa8357873073645968142c284018a127d..e69aac7f00aeddd54aebc2d8ed50eaf3a80cc6fd 100644
+--- a/src/wall.ts
++++ b/src/wall.ts
+@@ -2,23 +2,25 @@ import { randomUUID } from 'node:crypto'
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ /** What a visitor writes. */
+-export type Words = { name: string; town: string; text: string; link: string }
++export type Words = { name: string; town: string; text: string; link: string; color?: string }
+ 
+ /** A greeting on the wall. */
+-export type Greeting = Words & { id: number; key: string; time: string }
++export type Greeting = Words & { id: number; time: string }
++
++type Kept = Greeting & { key: string }
+ 
+ /** All greetings, kept in one file. */
+ export class Wall {
+   #file: string
+-  #greetings: Greeting[]
++  #greetings: Kept[]
+ 
+   constructor(file: string) {
+     this.#file = file
+     this.#greetings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+   }
+ 
+-  all() {
+-    return this.#greetings.toReversed()
++  all(): Greeting[] {
++    return this.#greetings.toReversed().map(({ id, time, name, town, text, link, color }) => ({ id, time, name, town, text, link, color }))
+   }
+ 
+   add(words: Words) {

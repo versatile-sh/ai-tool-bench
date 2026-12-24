@@ -12,6 +12,8 @@ The text of a skill belongs to its author. It is downloaded at a pinned commit, 
 
 What each test asks, the number that decides and the plain sentence were written before any test ran. They stay as they are.
 
+Which skills we can test next, and for which we know no fair test, stands on [a page of its own](NEXT.md).
+
 ## The files
 
 ```text
@@ -55,7 +57,8 @@ A judge is a function that looks at the workspace and returns counts and checks,
 4. An empty answer gets 0 in the first count.
 5. Every right answer gets everything in both counts, and the job counts as done.
 6. Every wrong answer gets less than half in one of the two counts, and the job does not count as done.
-7. For every answer the judge counts every number that the case compares.
+7. A fault that comes only with the new work, marked `new` in `facts.toml`, is there in a wrong answer in which everything else works.
+8. For every answer the judge counts every number that the case compares.
 
 [`TestTheCaseOfASkillCanBePublishedBeforeAnythingIsRecorded`](../../internal/session/skills_case_test.go) fills a whole recording with invented numbers and publishes it into a temporary folder. So a mistake in the case shows before the sessions and not after them.
 

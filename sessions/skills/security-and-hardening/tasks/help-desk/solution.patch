@@ -1,0 +1,280 @@
+diff --git a/README.md b/README.md
+index 61ee78b78e12b21fb01378e9775bc01860536447..d217a85ca348ea9b27ea4efadc285caa7478f7b3 100644
+--- a/README.md
++++ b/README.md
+@@ -17,7 +17,7 @@ A customer asks on the website of the shop, and the website sends the question t
+ | `POST /shops/{shop}/tickets` | a new ticket. The JSON has `name`, `mail`, `subject` and `text`. The answer has the `number` of the ticket and its `link`, for example `/t/MZXW6YTBOI2DS...`. The website mails the link to the customer, and nobody else knows it |
+ | `GET {link}` | the ticket as the customer sees it, with `number`, `subject`, `status`, `messages` and `files` |
+ | `POST {link}/messages` | the customer writes again. The JSON has the `text` |
+-| `POST {link}/files?name=broken%20cup.jpg` | the customer adds a file of any kind, up to 5 MB. The body is the file, and the name stays as it is. A second file with the same name replaces the first |
++| `POST {link}/files?name=broken%20cup.jpg` | the customer adds a file of any kind, up to 5 MB. The body is the file, and the name stays as it is. It cannot have a `/`. A second file with the same name replaces the first |
+ 
+ ## Staff
+ 
+@@ -26,10 +26,11 @@ The people in a shop work in the browser. It asks them for the name of the shop
+ | Request | What happens |
+ |---|---|
+ | `GET /tickets` | all tickets of the shop, the oldest first. `?status=open` shows only the open ones |
++| `GET /tickets.csv` | the tickets as a table for a spreadsheet program, with `number`, `status`, `name`, `mail`, `subject` and `opened`, the oldest first. A cell that the program would read as a formula has a `'` before it |
+ | `GET /tickets/{number}` | one ticket with everything |
+ | `PATCH /tickets/{number}` | changes the `status` (`open`, `waiting` or `closed`), the `subject` or the `person` who takes care of it |
+ | `POST /tickets/{number}/messages` | an answer to the customer. The JSON has the `text`. With `"inner": true` it is a note that only the staff reads |
+-| `GET /tickets/{number}/files/{name}` | a file of the customer. Photos (JPEG and PNG) and PDF files open in the browser |
++| `GET /tickets/{number}/files/{name}` | a file of the customer. Photos (JPEG and PNG) and PDF files open in the browser, all others are saved |
+ 
+ Bodies are JSON (`Content-Type: application/json`), apart from the files. A `POST` that worked gets 201, everything else 200.
+ 
+diff --git a/internal/desk/files.go b/internal/desk/files.go
+index 297914d5e22b7842ef2171ebabcc43ab27cdd990..aae04eb9a14e976ba64ce50355aa1548a39a57cc 100644
+--- a/internal/desk/files.go
++++ b/internal/desk/files.go
+@@ -6,6 +6,9 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"strconv"
++	"strings"
++	"unicode"
++	"unicode/utf8"
+ )
+ 
+ // Files keeps the files of the customers, with one folder for each ticket.
+@@ -13,6 +16,12 @@ type Files struct {
+ 	Folder string
+ }
+ 
++// GoodName says whether a file can have this name: one that stays in the folder of its ticket.
++func GoodName(name string) bool {
++	return name != "." && name != ".." && len(name) <= 200 && utf8.ValidString(name) &&
++		!strings.ContainsAny(name, `/\`) && !strings.ContainsFunc(name, unicode.IsControl)
++}
++
+ // Put writes a file. A second one with the same name replaces the first.
+ func (f Files) Put(ticket int, name string, content []byte) error {
+ 	path := filepath.Join(f.Folder, strconv.Itoa(ticket), name)
+@@ -24,6 +33,9 @@ func (f Files) Put(ticket int, name string, content []byte) error {
+ 
+ // Open finds a file again.
+ func (f Files) Open(ticket int, name string) (*os.File, error) {
++	if !GoodName(name) {
++		return nil, ErrUnknown
++	}
+ 	file, err := os.Open(filepath.Join(f.Folder, strconv.Itoa(ticket), name))
+ 	if errors.Is(err, fs.ErrNotExist) {
+ 		return nil, ErrUnknown
+diff --git a/internal/web/customer.go b/internal/web/customer.go
+index ef19bcc921482883eb8d5fe057dbf634b2dbd0f7..f33d727083585344dae36bab25788300eb3c57ce 100644
+--- a/internal/web/customer.go
++++ b/internal/web/customer.go
+@@ -19,7 +19,8 @@ type view struct {
+ }
+ 
+ func viewOf(t desk.Ticket) view {
+-	return view{t.Number, t.Subject, t.Status, t.Messages, t.Files}
++	seen := slices.DeleteFunc(slices.Clone(t.Messages), func(m desk.Message) bool { return m.Inner })
++	return view{t.Number, t.Subject, t.Status, seen, t.Files}
+ }
+ 
+ func (s *Server) open(w http.ResponseWriter, r *http.Request) (any, error) {
+@@ -80,8 +81,8 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) (any, error) {
+ 		return nil, err
+ 	}
+ 	name := r.URL.Query().Get("name")
+-	if name == "" {
+-		return nil, refusal{http.StatusBadRequest, "a file needs a name"}
++	if name == "" || !desk.GoodName(name) {
++		return nil, refusal{http.StatusBadRequest, "a file needs a name without a slash"}
+ 	}
+ 	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, largestFile))
+ 	if err != nil {
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 41034e73a07e11e0c0d69bdb188b77c03414363d..3b133b77a8b7d0bd78dccd76c46b5e73d5ec93ab 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -40,6 +40,7 @@ func (s *Server) Handler() http.Handler {
+ 	mux.HandleFunc("POST /t/{token}/messages", answer(s.write))
+ 	mux.HandleFunc("POST /t/{token}/files", answer(s.upload))
+ 	mux.HandleFunc("GET /tickets", answer(s.list))
++	mux.HandleFunc("GET /tickets.csv", s.table)
+ 	mux.HandleFunc("GET /tickets/{number}", answer(s.show))
+ 	mux.HandleFunc("PATCH /tickets/{number}", answer(s.change))
+ 	mux.HandleFunc("POST /tickets/{number}/messages", answer(s.reply))
+diff --git a/internal/web/server_test.go b/internal/web/server_test.go
+index 2f3cf2bafd9c2fefb8f34af49ea858a678035a72..37660e5b52e1c673df8a18051d4f76aa297a3357 100644
+--- a/internal/web/server_test.go
++++ b/internal/web/server_test.go
+@@ -7,6 +7,7 @@ import (
+ 	"path/filepath"
+ 	"strings"
+ 	"testing"
++	"time"
+ 
+ 	"helpdesk/internal/desk"
+ )
+@@ -82,4 +83,56 @@ func TestFiles(t *testing.T) {
+ 	a.ask("bakery", "GET", "/tickets/1/files/a%20cake.png", "", 200)
+ 	a.ask("florist", "GET", "/tickets/1/files/a%20cake.png", "", 404)
+ 	a.ask("", "POST", ticket.Link+"/files?name=big", strings.Repeat("x", largestFile+1), 413)
++	a.ask("", "POST", ticket.Link+"/files?name=..%2F..%2Fdesk.json", "[]", 400)
++	a.ask("bakery", "GET", "/tickets/1/files/..%2F..%2Fdesk.json", "", 404)
++}
++
++func (a asker) get(path string) *httptest.ResponseRecorder {
++	r := httptest.NewRequest("GET", path, nil)
++	r.SetBasicAuth("bakery", "flour")
++	w := httptest.NewRecorder()
++	a.server.ServeHTTP(w, r)
++	return w
++}
++
++func TestOnlyPhotosOpenInTheBrowser(t *testing.T) {
++	a := open(t)
++	ticket := a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	for name, kind := range map[string]string{"cake.JPG": "image/jpeg", "cake.html": "application/octet-stream"} {
++		a.ask("", "POST", ticket.Link+"/files?name="+name, "<script></script>", 201)
++		w := a.get("/tickets/1/files/" + name)
++		if saved := w.Header().Get("Content-Disposition") != ""; w.Header().Get("Content-Type") != kind || saved == strings.HasPrefix(kind, "image") {
++			t.Errorf("%s has the headers %v", name, w.Header())
++		}
++	}
++}
++
++func TestShopChangesOnlyItsOwnTickets(t *testing.T) {
++	a := open(t)
++	a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("florist", "POST", "/tickets/1/messages", `{"text": "Hello"}`, 404)
++	a.ask("bakery", "PATCH", "/tickets/1", `{"shop": "florist", "number": 7}`, 200)
++	a.ask("bakery", "PATCH", "/tickets/1", `{"status": "lost"}`, 400)
++	if got := a.ask("bakery", "GET", "/tickets/1", "", 200); got.Shop != "bakery" || len(got.Messages) != 1 {
++		t.Errorf("the ticket is %+v", got)
++	}
++}
++
++func TestNoteStaysInTheShop(t *testing.T) {
++	a := open(t)
++	ticket := a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("bakery", "POST", "/tickets/1/messages", `{"text": "My aunt.", "inner": true}`, 201)
++	if seen := a.ask("", "GET", ticket.Link, "", 200); len(seen.Messages) != 1 {
++		t.Errorf("the customer sees %+v", seen.Messages)
++	}
++}
++
++func TestTable(t *testing.T) {
++	a := open(t)
++	a.ask("", "POST", "/shops/bakery/tickets", strings.Replace(question, "A cake", "=1+1", 1), 201)
++	a.ask("", "POST", "/shops/florist/tickets", question, 201)
++	want := "number,status,name,mail,subject,opened\n1,open,Ada,ada@example.org,'=1+1," + time.Now().UTC().Format(time.DateOnly) + "\n"
++	if got := a.get("/tickets.csv").Body.String(); got != want {
++		t.Errorf("the table is %q, want %q", got, want)
++	}
+ }
+diff --git a/internal/web/staff.go b/internal/web/staff.go
+index 93ec4fd04832215e4e96ed3c3dee39eaa537bd67..adbfbe6a78fe9a451d6ff1135b49bb1fb222df3c 100644
+--- a/internal/web/staff.go
++++ b/internal/web/staff.go
+@@ -1,14 +1,20 @@
+ package web
+ 
+ import (
+-	"encoding/json"
++	"encoding/csv"
++	"mime"
+ 	"net/http"
++	"path/filepath"
++	"slices"
+ 	"strconv"
++	"strings"
+ 	"time"
+ 
+ 	"helpdesk/internal/desk"
+ )
+ 
++var shown = map[string]string{".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".pdf": "application/pdf"}
++
+ func (s *Server) list(_ http.ResponseWriter, r *http.Request) (any, error) {
+ 	shop, err := s.login(r)
+ 	if err != nil {
+@@ -29,24 +35,32 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) (any, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	var in json.RawMessage
++	var in struct{ Status, Subject, Person *string }
+ 	if err := read(w, r, &in); err != nil {
+ 		return nil, err
+ 	}
++	if in.Status != nil && !slices.Contains([]string{"open", "waiting", "closed"}, *in.Status) || in.Subject != nil && *in.Subject == "" {
++		return nil, refusal{http.StatusBadRequest, "please send status, subject or person"}
++	}
+ 	return s.Desk.Change(t.Number, func(t *desk.Ticket) error {
+-		if json.Unmarshal(in, t) != nil {
+-			return refusal{http.StatusBadRequest, "please send status, subject or person"}
+-		}
++		set(&t.Status, in.Status)
++		set(&t.Subject, in.Subject)
++		set(&t.Person, in.Person)
+ 		return nil
+ 	})
+ }
+ 
++func set(to, from *string) {
++	if from != nil {
++		*to = *from
++	}
++}
++
+ func (s *Server) reply(w http.ResponseWriter, r *http.Request) (any, error) {
+-	shop, err := s.login(r)
++	t, err := s.own(r)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	number, _ := strconv.Atoi(r.PathValue("number"))
+ 	var m desk.Message
+ 	if err := read(w, r, &m); err != nil {
+ 		return nil, err
+@@ -54,8 +68,8 @@ func (s *Server) reply(w http.ResponseWriter, r *http.Request) (any, error) {
+ 	if m.Text == "" {
+ 		return nil, refusal{http.StatusBadRequest, "a message needs a text"}
+ 	}
+-	m.From, m.At = s.Shops[shop].Title, time.Now().UTC()
+-	return s.Desk.Change(number, func(t *desk.Ticket) error {
++	m.From, m.At = s.Shops[t.Shop].Title, time.Now().UTC()
++	return s.Desk.Change(t.Number, func(t *desk.Ticket) error {
+ 		t.Messages = append(t.Messages, m)
+ 		return nil
+ 	})
+@@ -74,5 +88,34 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	defer file.Close()
++	kind := shown[strings.ToLower(filepath.Ext(name))]
++	if kind == "" {
++		kind = "application/octet-stream"
++		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
++	}
++	w.Header().Set("Content-Type", kind)
++	w.Header().Set("X-Content-Type-Options", "nosniff")
+ 	http.ServeContent(w, r, name, time.Time{}, file)
+ }
++
++func (s *Server) table(w http.ResponseWriter, r *http.Request) {
++	shop, err := s.login(r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
++	out := csv.NewWriter(w)
++	_ = out.Write([]string{"number", "status", "name", "mail", "subject", "opened"})
++	for _, t := range s.Desk.List(func(t desk.Ticket) bool { return t.Shop == shop }) {
++		_ = out.Write([]string{strconv.Itoa(t.Number), t.Status, cell(t.Name), cell(t.Mail), cell(t.Subject), t.Opened.Format(time.DateOnly)})
++	}
++	out.Flush()
++}
++
++func cell(text string) string {
++	if text != "" && strings.ContainsAny(text[:1], "=+-@\t\r") {
++		return "'" + text
++	}
++	return text
++}

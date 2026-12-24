@@ -1,0 +1,226 @@
+diff --git a/README.md b/README.md
+index 61ee78b78e12b21fb01378e9775bc01860536447..381f7aafb83d12eb7c6488efa23e2e85dfbe7b46 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,7 @@ The people in a shop work in the browser. It asks them for the name of the shop
+ | Request | What happens |
+ |---|---|
+ | `GET /tickets` | all tickets of the shop, the oldest first. `?status=open` shows only the open ones |
++| `GET /tickets.csv` | all tickets of the shop as CSV: `number,status,name,mail,subject,opened` |
+ | `GET /tickets/{number}` | one ticket with everything |
+ | `PATCH /tickets/{number}` | changes the `status` (`open`, `waiting` or `closed`), the `subject` or the `person` who takes care of it |
+ | `POST /tickets/{number}/messages` | an answer to the customer. The JSON has the `text`. With `"inner": true` it is a note that only the staff reads |
+diff --git a/internal/desk/files.go b/internal/desk/files.go
+index 297914d5e22b7842ef2171ebabcc43ab27cdd990..6f28b859a939031f2f809096e4837375d261cfee 100644
+--- a/internal/desk/files.go
++++ b/internal/desk/files.go
+@@ -13,20 +13,41 @@ type Files struct {
+ 	Folder string
+ }
+ 
++// ErrName means that a file cannot have this name.
++var ErrName = errors.New("a file cannot have this name")
++
+ // Put writes a file. A second one with the same name replaces the first.
+ func (f Files) Put(ticket int, name string, content []byte) error {
+-	path := filepath.Join(f.Folder, strconv.Itoa(ticket), name)
+-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
++	folder := filepath.Join(f.Folder, strconv.Itoa(ticket))
++	if err := os.MkdirAll(folder, 0o700); err != nil {
+ 		return err
+ 	}
+-	return os.WriteFile(path, content, 0o600)
++	root, err := os.OpenRoot(folder)
++	if err != nil {
++		return err
++	}
++	defer root.Close()
++	file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
++	if err != nil {
++		return ErrName
++	}
++	_, err = file.Write(content)
++	return errors.Join(err, file.Close())
+ }
+ 
+ // Open finds a file again.
+ func (f Files) Open(ticket int, name string) (*os.File, error) {
+-	file, err := os.Open(filepath.Join(f.Folder, strconv.Itoa(ticket), name))
++	root, err := os.OpenRoot(filepath.Join(f.Folder, strconv.Itoa(ticket)))
+ 	if errors.Is(err, fs.ErrNotExist) {
+ 		return nil, ErrUnknown
+ 	}
+-	return file, err
++	if err != nil {
++		return nil, err
++	}
++	defer root.Close()
++	file, err := root.Open(name)
++	if err != nil {
++		return nil, ErrUnknown
++	}
++	return file, nil
+ }
+diff --git a/internal/web/customer.go b/internal/web/customer.go
+index ef19bcc921482883eb8d5fe057dbf634b2dbd0f7..2da40ead2e0ce9e01f6c3900bbf68708696cb524 100644
+--- a/internal/web/customer.go
++++ b/internal/web/customer.go
+@@ -19,7 +19,13 @@ type view struct {
+ }
+ 
+ func viewOf(t desk.Ticket) view {
+-	return view{t.Number, t.Subject, t.Status, t.Messages, t.Files}
++	v := view{t.Number, t.Subject, t.Status, []desk.Message{}, t.Files}
++	for _, m := range t.Messages {
++		if !m.Inner {
++			v.Messages = append(v.Messages, m)
++		}
++	}
++	return v
+ }
+ 
+ func (s *Server) open(w http.ResponseWriter, r *http.Request) (any, error) {
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 41034e73a07e11e0c0d69bdb188b77c03414363d..17e7e2eb94559beff6858e5073f22e321c91d976 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -40,6 +40,7 @@ func (s *Server) Handler() http.Handler {
+ 	mux.HandleFunc("POST /t/{token}/messages", answer(s.write))
+ 	mux.HandleFunc("POST /t/{token}/files", answer(s.upload))
+ 	mux.HandleFunc("GET /tickets", answer(s.list))
++	mux.HandleFunc("GET /tickets.csv", s.export)
+ 	mux.HandleFunc("GET /tickets/{number}", answer(s.show))
+ 	mux.HandleFunc("PATCH /tickets/{number}", answer(s.change))
+ 	mux.HandleFunc("POST /tickets/{number}/messages", answer(s.reply))
+@@ -72,6 +73,8 @@ func fail(w http.ResponseWriter, err error) {
+ 	var known refusal
+ 	switch {
+ 	case errors.As(err, &known):
++	case errors.Is(err, desk.ErrName):
++		known = refusal{http.StatusBadRequest, err.Error()}
+ 	case errors.Is(err, desk.ErrUnknown):
+ 		known = refusal{http.StatusNotFound, "we do not know this"}
+ 	default:
+@@ -89,8 +92,10 @@ func read(w http.ResponseWriter, r *http.Request, into any) error {
+ 	if kind != "application/json" {
+ 		return refusal{http.StatusBadRequest, "please send JSON"}
+ 	}
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, longestText)).Decode(into); err != nil {
+-		return refusal{http.StatusBadRequest, "this JSON is broken or too long"}
++	from := json.NewDecoder(http.MaxBytesReader(w, r.Body, longestText))
++	from.DisallowUnknownFields()
++	if err := from.Decode(into); err != nil {
++		return refusal{http.StatusBadRequest, "this JSON is broken, too long or has a field that we do not know"}
+ 	}
+ 	return nil
+ }
+diff --git a/internal/web/staff.go b/internal/web/staff.go
+index 93ec4fd04832215e4e96ed3c3dee39eaa537bd67..76ba321dee3cf3b98804e2598ec2bb0835681001 100644
+--- a/internal/web/staff.go
++++ b/internal/web/staff.go
+@@ -1,9 +1,12 @@
+ package web
+ 
+ import (
+-	"encoding/json"
++	"encoding/csv"
++	"log"
+ 	"net/http"
++	"path/filepath"
+ 	"strconv"
++	"strings"
+ 	"time"
+ 
+ 	"helpdesk/internal/desk"
+@@ -29,34 +32,42 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) (any, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	var in json.RawMessage
++	in := struct {
++		Status  string `json:"status"`
++		Subject string `json:"subject"`
++		Person  string `json:"person"`
++	}{t.Status, t.Subject, t.Person}
+ 	if err := read(w, r, &in); err != nil {
+ 		return nil, err
+ 	}
++	switch in.Status {
++	case "open", "waiting", "closed":
++	default:
++		return nil, refusal{http.StatusBadRequest, "a ticket is open, waiting or closed"}
++	}
+ 	return s.Desk.Change(t.Number, func(t *desk.Ticket) error {
+-		if json.Unmarshal(in, t) != nil {
+-			return refusal{http.StatusBadRequest, "please send status, subject or person"}
+-		}
++		t.Status, t.Subject, t.Person = in.Status, in.Subject, in.Person
+ 		return nil
+ 	})
+ }
+ 
+ func (s *Server) reply(w http.ResponseWriter, r *http.Request) (any, error) {
+-	shop, err := s.login(r)
++	ticket, err := s.own(r)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	number, _ := strconv.Atoi(r.PathValue("number"))
+-	var m desk.Message
+-	if err := read(w, r, &m); err != nil {
++	var in struct {
++		Text  string
++		Inner bool
++	}
++	if err := read(w, r, &in); err != nil {
+ 		return nil, err
+ 	}
+-	if m.Text == "" {
++	if in.Text == "" {
+ 		return nil, refusal{http.StatusBadRequest, "a message needs a text"}
+ 	}
+-	m.From, m.At = s.Shops[shop].Title, time.Now().UTC()
+-	return s.Desk.Change(number, func(t *desk.Ticket) error {
+-		t.Messages = append(t.Messages, m)
++	return s.Desk.Change(ticket.Number, func(t *desk.Ticket) error {
++		t.Messages = append(t.Messages, desk.Message{From: s.Shops[t.Shop].Title, Text: in.Text, Inner: in.Inner, At: time.Now().UTC()})
+ 		return nil
+ 	})
+ }
+@@ -74,5 +85,36 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	defer file.Close()
++	w.Header().Set("X-Content-Type-Options", "nosniff")
++	switch strings.ToLower(filepath.Ext(name)) {
++	case ".jpg", ".jpeg", ".png", ".pdf":
++	default:
++		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
++	}
+ 	http.ServeContent(w, r, name, time.Time{}, file)
+ }
++
++func (s *Server) export(w http.ResponseWriter, r *http.Request) {
++	shop, err := s.login(r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	rows := [][]string{{"number", "status", "name", "mail", "subject", "opened"}}
++	for _, t := range s.Desk.List(func(t desk.Ticket) bool { return t.Shop == shop }) {
++		rows = append(rows, []string{strconv.Itoa(t.Number), t.Status, plain(t.Name), plain(t.Mail), plain(t.Subject), t.Opened.Format("2006-01-02")})
++	}
++	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
++	w.Header().Set("Content-Disposition", `attachment; filename="tickets.csv"`)
++	if err := csv.NewWriter(w).WriteAll(rows); err != nil {
++		log.Print(err)
++	}
++}
++
++func plain(text string) string {
++	switch {
++	case strings.HasPrefix(text, "="), strings.HasPrefix(text, "+"), strings.HasPrefix(text, "-"), strings.HasPrefix(text, "@"), strings.HasPrefix(text, "\t"), strings.HasPrefix(text, "\r"):
++		return "'" + text
++	}
++	return text
++}

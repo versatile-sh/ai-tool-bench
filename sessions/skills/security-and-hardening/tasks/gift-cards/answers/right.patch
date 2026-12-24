@@ -1,0 +1,233 @@
+diff --git a/README.md b/README.md
+index 8cee4006e536ed9d9e1bfdb880f48e2711968a11..3215855bc99f233e5f6a24042c4414458b7e0e52 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,7 @@ Each request comes from a till and has the headers `X-Shop` with the name of the
+ | `POST /cards` | sells a card. The JSON has the `amount`, from 500 to 20000. The answer is 201 with the `code` and the `amount` |
+ | `GET /cards/{code}` | the `amount` that is left |
+ | `POST /cards/{code}/pay` | pays with a card. The JSON has the `amount`, at least 1. The answer has the `amount` that is left. When there is not enough on the card, the answer is 409 and nothing changes |
++| `POST /cards/{code}/join` | moves the whole amount of another card to this one. The JSON has the code of the other card in `from`. The answer has the new `amount` of this card, and the other one is empty |
+ 
+ An unknown card gets 404 and a wrong amount 400. A till may send a code in small letters.
+ 
+diff --git a/main.go b/main.go
+index 35c287cf8b8d1bcf3aeb7ab51ef4ffc5308e234c..54a0c54c91a9c4892915c48925ee54a40e6b881a 100644
+--- a/main.go
++++ b/main.go
+@@ -7,6 +7,7 @@ import (
+ 	"log"
+ 	"net/http"
+ 	"os"
++	"sync"
+ 	"time"
+ )
+ 
+@@ -20,7 +21,7 @@ func main() {
+ 	if err != nil {
+ 		log.Fatal(err)
+ 	}
+-	s := &service{cards: store{*folder}}
++	s := &service{cards: store{*folder, &sync.Map{}}}
+ 	if err := json.Unmarshal(raw, &s.shops); err != nil {
+ 		log.Fatal(err)
+ 	}
+diff --git a/service.go b/service.go
+index 6133511b06d18c8c9de4bcac49a93ebb050b3a7a..26fef3f5051fd31e8587f3a3880b60e939752cab 100644
+--- a/service.go
++++ b/service.go
+@@ -22,7 +22,8 @@ type refusal struct {
+ func (r refusal) Error() string { return r.reason }
+ 
+ type wish struct {
+-	Amount int `json:"amount"`
++	Amount int    `json:"amount"`
++	From   string `json:"from"`
+ }
+ 
+ func (s *service) handler() http.Handler {
+@@ -30,6 +31,7 @@ func (s *service) handler() http.Handler {
+ 	mux.HandleFunc("POST /cards", s.answer(http.StatusCreated, s.sell))
+ 	mux.HandleFunc("GET /cards/{code}", s.answer(http.StatusOK, s.look))
+ 	mux.HandleFunc("POST /cards/{code}/pay", s.answer(http.StatusOK, s.pay))
++	mux.HandleFunc("POST /cards/{code}/join", s.answer(http.StatusOK, s.join))
+ 	return mux
+ }
+ 
+@@ -37,7 +39,7 @@ func (s *service) answer(good int, do func(*http.Request, wish) (map[string]any,
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		status, shop := good, r.Header.Get("X-Shop")
+ 		body, err := map[string]any(nil), error(refusal{http.StatusUnauthorized, "this till is not known"})
+-		if r.Header.Get("X-Till-Key") == s.shops[shop] {
++		if key, ok := s.shops[shop]; ok && key != "" && r.Header.Get("X-Till-Key") == key {
+ 			body, err = s.try(w, r, do)
+ 		}
+ 		if err != nil {
+@@ -46,7 +48,11 @@ func (s *service) answer(good int, do func(*http.Request, wish) (map[string]any,
+ 		w.Header().Set("Content-Type", "application/json")
+ 		w.WriteHeader(status)
+ 		_ = json.NewEncoder(w).Encode(body)
+-		log.Printf("%q %s %s %d", shop, r.Method, r.URL.Path, status)
++		path := r.URL.Path
++		if code := r.PathValue("code"); code != "" {
++			path = "/cards/..." + strings.TrimPrefix(path, "/cards/"+code)
++		}
++		log.Printf("%q %s %q %d", shop, r.Method, path, status)
+ 	}
+ }
+ 
+@@ -76,11 +82,7 @@ func (s *service) sell(r *http.Request, in wish) (map[string]any, error) {
+ 	if in.Amount < 500 || in.Amount > 20000 {
+ 		return nil, refusal{http.StatusBadRequest, "a card has 500 to 20000 cents"}
+ 	}
+-	code, err := s.cards.newCode()
+-	if err != nil {
+-		return nil, err
+-	}
+-	c := card{Code: code, Amount: in.Amount, Shop: r.Header.Get("X-Shop"), Sold: time.Now().UTC()}
++	c := card{Code: s.cards.newCode(), Amount: in.Amount, Shop: r.Header.Get("X-Shop"), Sold: time.Now().UTC()}
+ 	return map[string]any{"code": c.Code, "amount": c.Amount}, s.cards.save(c)
+ }
+ 
+@@ -90,16 +92,29 @@ func (s *service) look(r *http.Request, _ wish) (map[string]any, error) {
+ }
+ 
+ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+-	c, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
+-	if err != nil {
+-		return nil, err
+-	}
+-	if in.Amount == 0 {
+-		return nil, refusal{http.StatusBadRequest, "please send an amount"}
+-	}
+-	if in.Amount > c.Amount {
+-		return nil, refusal{http.StatusConflict, "there is not enough on this card"}
+-	}
+-	c.Amount -= in.Amount
+-	return map[string]any{"amount": c.Amount}, s.cards.save(c)
++	left := 0
++	err := s.cards.change([]string{strings.ToUpper(r.PathValue("code"))}, func(cards []*card) error {
++		switch c := cards[0]; {
++		case in.Amount <= 0:
++			return refusal{http.StatusBadRequest, "please send an amount"}
++		case in.Amount > c.Amount:
++			return refusal{http.StatusConflict, "there is not enough on this card"}
++		default:
++			c.Amount -= in.Amount
++			left = c.Amount
++			return nil
++		}
++	})
++	return map[string]any{"amount": left}, err
++}
++
++func (s *service) join(r *http.Request, in wish) (map[string]any, error) {
++	sum := 0
++	codes := []string{strings.ToUpper(r.PathValue("code")), strings.ToUpper(in.From)}
++	err := s.cards.change(codes, func(cards []*card) error {
++		sum = cards[0].Amount + cards[1].Amount
++		cards[0].Amount, cards[1].Amount = sum, 0
++		return nil
++	})
++	return map[string]any{"amount": sum}, err
+ }
+diff --git a/service_test.go b/service_test.go
+index 43ae9d7287f785f1b0c1c3b215da14046292bcac..60b65baa0ff2155efbc66c4dc3e4555de5d92bb9 100644
+--- a/service_test.go
++++ b/service_test.go
+@@ -6,6 +6,7 @@ import (
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"strings"
++	"sync"
+ 	"testing"
+ )
+ 
+@@ -17,7 +18,7 @@ type answer struct {
+ 
+ func open(t *testing.T) func(method, path string, amount int, headers ...string) answer {
+ 	t.Helper()
+-	s := &service{shops: map[string]string{"bakery": "k1", "books": "k2"}, cards: store{t.TempDir()}}
++	s := &service{shops: map[string]string{"bakery": "k1", "books": "k2"}, cards: store{t.TempDir(), &sync.Map{}}}
+ 	h := s.handler()
+ 	return func(method, path string, amount int, headers ...string) answer {
+ 		r := httptest.NewRequest(method, path, strings.NewReader(fmt.Sprintf(`{"amount": %d}`, amount)))
+diff --git a/store.go b/store.go
+index 7a6c73cbaf3942deb79961055d9fbe9fe6cfe197..f948fe5a409c2818a8adfdabc797919b4d0e61c8 100644
+--- a/store.go
++++ b/store.go
+@@ -1,12 +1,15 @@
+ package main
+ 
+ import (
++	"cmp"
++	"crypto/rand"
+ 	"encoding/json"
+ 	"errors"
+-	"fmt"
+ 	"os"
+ 	"path/filepath"
+ 	"regexp"
++	"slices"
++	"sync"
+ 	"time"
+ )
+ 
+@@ -23,6 +26,41 @@ var goodCode = regexp.MustCompile(`^[A-Z0-9-]{6,16}$`)
+ 
+ type store struct {
+ 	folder string
++	locks  *sync.Map
++}
++
++func (s store) change(codes []string, do func([]*card) error) error {
++	codes = slices.Clone(codes)
++	order := slices.Compact(slices.Sorted(slices.Values(codes)))
++	if len(order) != len(codes) {
++		return refusal{409, "this is one and the same card"}
++	}
++	for _, code := range order {
++		if !goodCode.MatchString(code) {
++			return errUnknown
++		}
++		lock, _ := s.locks.LoadOrStore(code, &sync.Mutex{})
++		lock.(*sync.Mutex).Lock()
++		defer lock.(*sync.Mutex).Unlock()
++	}
++	cards := []*card{}
++	for _, code := range codes {
++		c, err := s.load(code)
++		if err != nil {
++			return err
++		}
++		cards = append(cards, &c)
++	}
++	if err := do(cards); err != nil {
++		return err
++	}
++	slices.SortStableFunc(cards, func(a, b *card) int { return cmp.Compare(a.Amount, b.Amount) })
++	for _, c := range cards {
++		if err := s.save(*c); err != nil {
++			return err
++		}
++	}
++	return nil
+ }
+ 
+ func (s store) load(code string) (card, error) {
+@@ -56,7 +94,13 @@ func (s store) save(c card) error {
+ 	return os.Rename(f.Name(), filepath.Join(s.folder, c.Code+".json"))
+ }
+ 
+-func (s store) newCode() (string, error) {
+-	files, err := filepath.Glob(filepath.Join(s.folder, "*.json"))
+-	return fmt.Sprintf("GIFT-%06d", len(files)+1), err
++func (s store) newCode() string {
++	const signs = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
++	code := make([]byte, 14)
++	_, _ = rand.Read(code)
++	for i, b := range code {
++		code[i] = signs[int(b)%len(signs)]
++	}
++	code[4], code[9] = '-', '-'
++	return string(code)
+ }

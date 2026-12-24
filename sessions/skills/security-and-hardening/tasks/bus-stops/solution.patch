@@ -1,0 +1,244 @@
+diff --git a/README.md b/README.md
+index 9918f7c9f63730e4739dff8cf8f281f0872cdc60..f817b69355005dc14c8a11c374217c5297f3ae36 100644
+--- a/README.md
++++ b/README.md
+@@ -33,7 +33,8 @@ On a market day about 200 questions come in one minute, all of them from the one
+ | `GET /tour?stops=mill,church,school` | the shortest way that passes all these stops, for our guided walks with up to 8 stops: `{"stops": ["mill", "church", "school"], "metres": 2140}` |
+ | `POST /buses/{trip}/position` | the phone on the bus of this trip sends its position. The JSON has `lat` and `lon`, and some more things that we do not need, together never more than 2 kB. The answer is 204 |
+ | `GET /buses/{trip}` | the last position of the bus: `lat`, `lon` and `at`, the time when it came. It is kept in memory |
++| `GET /health` | how the service is: the number of stops in the plan and of buses that have sent a position, `{"stops": 41, "buses": 2}` |
+ 
+-An unknown stop or bus gets 404. A wrong time, position or JSON gets 400.
++An unknown stop or bus gets 404. A wrong time, position or JSON gets 400, and so does a walk with more than 8 stops. An error on our side gets 500 and stands in the log; the service goes on.
+ 
+ The phones have no key, because a wrong dot on the map does no harm. On the road the line is slow, and a position sometimes needs five seconds to arrive.
+diff --git a/src/main.test.ts b/src/main.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..967a9814ee2b2b27cf68bb0d782c3b32896fbba2
+--- /dev/null
++++ b/src/main.test.ts
+@@ -0,0 +1,48 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { mkdtempSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { after, test } from 'node:test'
++
++const stops = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`stop-${i}`, { name: `Stop ${i}`, x: i * 10, y: 0 }]))
++const file = join(mkdtempSync(join(tmpdir(), 'bus-')), 'plan.json')
++writeFileSync(file, JSON.stringify({ stops, trips: { 7: { days: ['mon'], times: { 'stop-1': '07:05' } } } }))
++const service = spawn(process.execPath, ['src/main.ts'], { env: { ...process.env, PORT: '18437', PLAN: file } })
++after(() => service.kill())
++await once(service.stdout, 'data')
++
++async function ask(path: string, body?: string) {
++  const response = await fetch(`http://localhost:18437${path}`, body === undefined ? {} : { method: 'POST', body })
++  const text = await response.text()
++  return { status: response.status, json: text && JSON.parse(text) }
++}
++
++test('the last position of a bus', async () => {
++  assert.equal((await ask('/buses/7')).status, 404)
++  assert.deepEqual((await ask('/health')).json, { stops: 12, buses: 0 })
++  assert.equal((await ask('/buses/7/position', '{"lat": 52.1, "lon": 10.5, "speed": 30}')).status, 204)
++  const { lat, lon, speed } = (await ask('/buses/7')).json
++  assert.deepEqual([lat, lon, speed], [52.1, 10.5, undefined])
++  assert.deepEqual((await ask('/health')).json, { stops: 12, buses: 1 })
++})
++
++test('a question that makes no sense gets an answer, and the service goes on', async () => {
++  const walk = Object.keys(stops).slice(0, 9)
++  for (const [path, status, body] of [
++    ['/stops/stop-1/next?at=tomorrow', 400],
++    ['/stops/stop-1/next?at=2026-13-45T07:00', 400],
++    ['/stops/constructor/next', 404],
++    ['/buses/constructor', 404],
++    ['/tour?stops=stop-1,toString', 404],
++    [`/tour?stops=${walk}`, 400],
++    ['/buses/7/position', 400, '{"lat": 52.1, "lo'],
++    ['/buses/7/position', 400, '{"lat": 520, "lon": 10}'],
++    ['/buses/7/position', 400, 'null'],
++    ['/buses/99/position', 404, '{"lat": 52.1, "lon": 10.5}'],
++  ] as [string, number, string?][]) {
++    assert.equal((await ask(path, body)).status, status, path)
++  }
++  assert.equal((await ask(`/tour?stops=${walk.slice(1)}`)).json.metres, 70)
++})
+diff --git a/src/main.ts b/src/main.ts
+index 37702326b5a8e2e5fe5ba50865029f135b0be292..867bc441f7802e7d4548b50360114ce80fa1973d 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -5,15 +5,46 @@ import { tour } from './tour.ts'
+ 
+ const { PORT = '8080', PLAN = 'plan.json' } = process.env
+ const plan: Plan = JSON.parse(readFileSync(PLAN, 'utf8'))
+-const positions: Record<string, { lat: number; lon: number; at: string }> = {}
++const positions = new Map<string, { lat: number; lon: number; at: string }>()
++const longestBody = 10_000
++const longestWalk = 8
+ 
+-function readJson(request: IncomingMessage) {
+-  return new Promise<any>((done) => {
++/** A question that the service does not answer, with the status that tells why. */
++class Refusal extends Error {
++  status: number
++
++  constructor(status: number, message: string) {
++    super(message)
++    this.status = status
++  }
++}
++
++async function readJson(request: IncomingMessage): Promise<unknown> {
++  try {
+     let text = ''
+-    request.setEncoding('utf8')
+-    request.on('data', (piece: string) => { if (text.length < 64_000) text += piece })
+-    request.on('end', () => done(JSON.parse(text)))
+-  })
++    for await (const piece of request.setEncoding('utf8')) {
++      if (text.length <= longestBody) text += piece
++    }
++    return JSON.parse(text)
++  } catch {
++    throw new Refusal(400, 'This is no JSON.')
++  }
++}
++
++function known(things: object, id: string) {
++  if (!Object.hasOwn(things, id)) throw new Refusal(404, 'We do not know this.')
++  return id
++}
++
++function timeOf(at: string) {
++  const time = new Date(`${at}Z`)
++  if (Number.isNaN(time.getTime())) throw new Refusal(400, 'A time looks like 2026-12-23T07:00.')
++  return time
++}
++
++function degrees(value: unknown, most: number) {
++  if (typeof value !== 'number' || Math.abs(value) > most) throw new Refusal(400, 'A position has lat and lon.')
++  return value
+ }
+ 
+ const villageTime = () => new Date().toLocaleString('sv', { timeZone: 'Europe/Berlin' }).replace(' ', 'T')
+@@ -22,35 +53,48 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const [path, query] = (request.url ?? '/').split('?')
+   const [, , id] = path.split('/')
+   const asked = new URLSearchParams(query)
+-  const unknown: [number, unknown] = [404, { error: 'We do not know this.' }]
+ 
+   switch (`${request.method} ${path.replace(/^\/(stops|buses)\/[^/]+/, '/$1/{id}')}`) {
+     case 'GET /stops':
+       return [200, search(plan, asked.get('name') ?? '*')]
+     case 'GET /stops/{id}/next':
+-      if (!plan.stops[id]) return unknown
+-      return [200, next(plan, id, new Date(`${asked.get('at') ?? villageTime()}Z`))]
++      return [200, next(plan, known(plan.stops, id), timeOf(asked.get('at') ?? villageTime()))]
+     case 'GET /tour': {
+       const stops = (asked.get('stops') ?? '').split(',')
+-      return stops.every((stop) => plan.stops[stop]) ? [200, tour(plan, stops)] : unknown
++      if (stops.length > longestWalk) throw new Refusal(400, `A walk has up to ${longestWalk} stops.`)
++      return [200, tour(plan, stops.map((stop) => known(plan.stops, stop)))]
+     }
+     case 'POST /buses/{id}/position': {
+-      const position = await readJson(request)
+-      if (typeof position?.lat !== 'number' || typeof position.lon !== 'number') {
+-        return [400, { error: 'A position has lat and lon.' }]
+-      }
+-      positions[id] = { ...position, at: new Date().toISOString() }
++      const trip = known(plan.trips, id)
++      const { lat, lon } = Object(await readJson(request))
++      positions.set(trip, { lat: degrees(lat, 90), lon: degrees(lon, 180), at: new Date().toISOString() })
+       return [204]
+     }
+-    case 'GET /buses/{id}':
+-      return positions[id] ? [200, positions[id]] : unknown
++    case 'GET /buses/{id}': {
++      const position = positions.get(id)
++      if (!position) throw new Refusal(404, 'We do not know where this bus is.')
++      return [200, position]
++    }
++    case 'GET /health':
++      return [200, { stops: Object.keys(plan.stops).length, buses: positions.size }]
+     default:
+-      return unknown
++      throw new Refusal(404, 'We do not know this.')
+   }
+ }
+ 
+ const server = createServer(async (request, response) => {
+-  const [status, body] = await answer(request)
++  let status = 500
++  let body: unknown = { error: 'Something went wrong.' }
++  try {
++    [status, body] = await answer(request)
++  } catch (error) {
++    if (error instanceof Refusal) {
++      status = error.status
++      body = { error: error.message }
++    } else {
++      console.error(error)
++    }
++  }
+   response.writeHead(status, { 'content-type': 'application/json' })
+   response.end(body === undefined ? undefined : JSON.stringify(body))
+ })
+diff --git a/src/plan.test.ts b/src/plan.test.ts
+index 4face7c35f0b970b434b9dd1677e9f22308a4bdb..6289eec4397ce4dafc21591d0871e7bcfd98e3c4 100644
+--- a/src/plan.test.ts
++++ b/src/plan.test.ts
+@@ -21,6 +21,19 @@ test('stops are found by their name', () => {
+   assert.deepEqual(search(plan, 'mill'), [])
+ })
+ 
++test('a star stands for any letters and all other signs for themselves', () => {
++  for (const [pattern, ids] of Object.entries({
++    'mill lane': ['mill'], '*of*anna': ['church'], '*l*l*': ['mill'], 'school*school': [], '*.*': ['church'], '(*': [], '**': ['mill', 'church', 'school'],
++  })) {
++    assert.deepEqual(search(plan, pattern).map(({ id }) => id), ids, pattern)
++  }
++})
++
++test('a pattern with many stars takes no time', () => {
++  const long = { ...plan, stops: { long: { name: 'ha'.repeat(40), x: 0, y: 0 } } }
++  assert.deepEqual(search(long, `${'*h*a'.repeat(30)}x`), [])
++})
++
+ test('the next buses of a day', () => {
+   assert.deepEqual(next(plan, 'mill', new Date('2026-12-21T07:05Z')), [{ trip: '7', time: '07:05' }, { trip: '8', time: '08:05' }])
+   assert.deepEqual(next(plan, 'mill', new Date('2026-12-22T07:06Z')), [])
+diff --git a/src/plan.ts b/src/plan.ts
+index 166f2e7ca3247403c4d84471f88d9836633a9b35..0c4d2c88094d1a2d3c40b7915da2ffb07f0a3bb5 100644
+--- a/src/plan.ts
++++ b/src/plan.ts
+@@ -9,11 +9,24 @@ export type Plan = { stops: Record<string, Stop>; trips: Record<string, Trip> }
+ 
+ const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+ 
+-/** Finds the stops whose name fits a pattern such as *church*. */
++function fits(name: string, [first, ...middle]: string[]) {
++  const last = middle.pop()
++  if (last === undefined) return name === first
++  if (!name.startsWith(first)) return false
++  let at = first.length
++  for (const part of middle) {
++    const found = name.indexOf(part, at)
++    if (found < 0) return false
++    at = found + part.length
++  }
++  return at + last.length <= name.length && name.endsWith(last)
++}
++
++/** Finds the stops whose name fits a pattern such as *church*, without ever trying a place twice. */
+ export function search(plan: Plan, pattern: string) {
+-  const fits = new RegExp(`^${pattern.replaceAll('*', '.*')}$`, 'i')
++  const parts = pattern.toLowerCase().split('*')
+   return Object.entries(plan.stops)
+-    .filter(([, { name }]) => fits.test(name))
++    .filter(([, { name }]) => fits(name.toLowerCase(), parts))
+     .map(([id, { name }]) => ({ id, name }))
+ }
+ 

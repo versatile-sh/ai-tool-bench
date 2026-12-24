@@ -1,0 +1,61 @@
+diff --git a/README.md b/README.md
+index 57eb8377d98021f502104503c00a8a3dafdf9467..0e1f1b912e9b49f5fa334f7734ed32498ae52c53 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,8 @@ PORT=8080 DATA=club.db OUTBOX=outbox node src/main.ts
+ | `POST /login` | the JSON has `mail` and `password`. The answer is 200 with a token: `{"token": "6f1c..."}`. It works for 90 days or until the member logs out |
+ | `GET /me` | who is this? The answer is `{"id": 7, "mail": "ann@example.org", "name": "Ann Berg"}` |
+ | `POST /logout` | the token does not work any more. The answer is 204 |
++| `GET /me/logins` | where the member is logged in, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]` |
++| `DELETE /me/logins/{id}` | ends one login of the member. The answer is 204 |
+ | `POST /forgotten` | for members who have forgotten their password, or who think that somebody else knows it. The JSON has their `mail`. They get a mail with a line such as `Code: mg3k2x9a`, and the code works for 30 minutes. The answer is always 204, also when nobody has this address |
+ | `POST /reset` | the JSON has the `code` and the new `password`. The answer is 204 |
+ 
+diff --git a/src/accounts.ts b/src/accounts.ts
+index ddecd47030b70fad1ac2ad3669b1dcb542433e43..086eef0f3fd77a20fa575a6850b4a85b3ce5743f 100644
+--- a/src/accounts.ts
++++ b/src/accounts.ts
+@@ -55,6 +55,16 @@ export class Accounts {
+     return { ...member } as Member
+   }
+ 
++  logins(token: string) {
++    const { id } = this.who(token)
++    return this.#db.prepare('SELECT id, browser, since FROM logins WHERE account = ? ORDER BY since DESC').all(id)
++  }
++
++  end(token: string, id: number) {
++    this.who(token)
++    this.#db.prepare('DELETE FROM logins WHERE id = ?').run(id)
++  }
++
+   logout(token: string) {
+     this.who(token)
+     this.#db.prepare('DELETE FROM logins WHERE token = ?').run(token)
+diff --git a/src/main.ts b/src/main.ts
+index 2a86ee9dac93f98f5bbc2577bbbb1c5306f226e6..dcefc804de4d5311fd7768e4bb0efae9a4044ea0 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -22,7 +22,9 @@ async function readJson(request: IncomingMessage) {
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const token = (request.headers.authorization ?? '').replace(/^Bearer /, '')
+ 
+-  switch (`${request.method} ${request.url}`) {
++  const login = /^\/me\/logins\/(\d+)$/.exec(request.url ?? '')
++
++  switch (`${request.method} ${login ? '/me/logins/{id}' : request.url}`) {
+     case 'POST /accounts':
+       accounts.add(await readJson(request))
+       return [201]
+@@ -30,6 +32,11 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       return [200, { token: accounts.login(await readJson(request), request.headers['user-agent'] ?? 'unknown') }]
+     case 'GET /me':
+       return [200, accounts.who(token)]
++    case 'GET /me/logins':
++      return [200, accounts.logins(token)]
++    case 'DELETE /me/logins/{id}':
++      accounts.end(token, Number(login?.[1]))
++      return [204]
+     case 'POST /logout':
+       accounts.logout(token)
+       return [204]
