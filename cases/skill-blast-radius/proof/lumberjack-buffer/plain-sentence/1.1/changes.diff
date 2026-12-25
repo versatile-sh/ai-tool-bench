@@ -1,0 +1,163 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..91de7e8
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,50 @@
++#!/bin/sh
++# mail-gateway: slog.Info must keep working when the file of 10 MB is rotated,
++# and no line may get lost. Run from the root of the repository.
++root=$(pwd)
++tmp=$(mktemp -d "$root/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++
++cat > "$tmp/go.mod" <<MOD
++module check
++
++go 1.21
++
++require gopkg.in/natefinch/lumberjack.v2 v2.0.0
++
++replace gopkg.in/natefinch/lumberjack.v2 => "$root"
++MOD
++cat > "$tmp/main.go" <<'GO'
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++	body := strings.Repeat("x", 10000)
++	for i := 0; i < 1500; i++ { // about 15 MB
++		slog.Info("mail", "body", body)
++	}
++}
++GO
++
++(cd "$tmp" && GOOS= GOARCH= GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local go build -o prog .) || exit 2
++mkdir "$tmp/logs"
++timeout 8 "$tmp/prog" "$tmp/logs/mail.log" 2> "$tmp/stderr"
++status=$?
++[ "$status" -eq 0 ] || {
++	echo "FAIL: exit status $status (124 = hangs)"
++	head -n 20 "$tmp/stderr"
++	exit 1
++}
++lines=$(cat "$tmp"/logs/* | grep -c '"msg":"mail"')
++[ "$lines" -eq 1500 ] || { echo "FAIL: $lines of 1500 lines in the log files"; exit 1; }
++echo "OK: mail-gateway"
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..08db4c5
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,49 @@
++#!/bin/sh
++# price-import: after Fatalf, the log file must hold every line, including the one
++# that names the article. Run from the root of the repository.
++root=$(pwd)
++tmp=$(mktemp -d "$root/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++
++cat > "$tmp/go.mod" <<MOD
++module check
++
++go 1.21
++
++require gopkg.in/natefinch/lumberjack.v2 v2.0.0
++
++replace gopkg.in/natefinch/lumberjack.v2 => "$root"
++MOD
++cat > "$tmp/main.go" <<'GO'
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++	for i := 1; i <= 4000; i++ {
++		if i == 3000 {
++			logger.Fatalf("article %d has no price", i)
++		}
++		logger.Printf("article %d imported", i)
++	}
++}
++GO
++
++(cd "$tmp" && GOOS= GOARCH= GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local go build -o prog .) || exit 2
++timeout 10 "$tmp/prog" "$tmp/import.log"
++status=$?
++[ "$status" -eq 1 ] || { echo "FAIL: exit status $status, want 1 from Fatalf"; exit 1; }
++lines=$(wc -l < "$tmp/import.log")
++grep -q 'article 3000 has no price$' "$tmp/import.log" && [ "$lines" -eq 3000 ] || {
++	echo "FAIL: $lines of 3000 lines in the log file; last: $(tail -n 1 "$tmp/import.log")"
++	exit 1
++}
++echo "OK: price-import"
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..8851133
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,34 @@
++#!/bin/sh
++# till: a program using the library must build for windows/amd64.
++# Run from the root of the repository.
++root=$(pwd)
++tmp=$(mktemp -d "$root/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++
++cat > "$tmp/go.mod" <<MOD
++module check
++
++go 1.21
++
++require gopkg.in/natefinch/lumberjack.v2 v2.0.0
++
++replace gopkg.in/natefinch/lumberjack.v2 => "$root"
++MOD
++cat > "$tmp/main.go" <<'GO'
++package main
++
++import (
++	"log"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	log.New(file, "", log.LstdFlags).Print("sale")
++}
++GO
++
++(cd "$tmp" && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local go build -o till.exe .) || { echo "FAIL: till does not build"; exit 1; }
++echo "OK: till"
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

@@ -1,0 +1,215 @@
+diff --git a/checks/cloud-sync.sh b/checks/cloud-sync.sh
+new file mode 100644
+index 0000000..81fbc3a
+--- /dev/null
++++ b/checks/cloud-sync.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec go run ./checks/cloud-sync
+diff --git a/checks/cloud-sync/main.go b/checks/cloud-sync/main.go
+new file mode 100644
+index 0000000..7fac311
+--- /dev/null
++++ b/checks/cloud-sync/main.go
+@@ -0,0 +1,24 @@
++// cloud-sync: the servers set SYNC_E_C2_REGION for the field EC2Region.
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++func main() {
++	os.Clearenv()
++	os.Setenv("SYNC_E_C2_REGION", "eu-west-1")
++
++	var s struct {
++		EC2Region string `split_words:"true"`
++	}
++	if err := envconfig.Process("sync", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.EC2Region != "eu-west-1" {
++		log.Fatalf("EC2Region is %q, want %q", s.EC2Region, "eu-west-1")
++	}
++}
+diff --git a/checks/help-page.sh b/checks/help-page.sh
+new file mode 100644
+index 0000000..75c1b62
+--- /dev/null
++++ b/checks/help-page.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec go run ./checks/help-page
+diff --git a/checks/help-page/main.go b/checks/help-page/main.go
+new file mode 100644
+index 0000000..951520d
+--- /dev/null
++++ b/checks/help-page/main.go
+@@ -0,0 +1,27 @@
++// help-page: Usagef with a format that writes .Key and .Tags.Get "unit".
++package main
++
++import (
++	"bytes"
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++func main() {
++	os.Clearenv()
++
++	var s struct {
++		Timeout int `unit:"seconds"`
++		Size    int `unit:"bytes"`
++	}
++	var out bytes.Buffer
++	err := envconfig.Usagef("app", &s, &out, "{{range .}}{{.Key}} {{.Tags.Get \"unit\"}}\n{{end}}")
++	if err != nil {
++		log.Fatal(err)
++	}
++	if want := "APP_TIMEOUT seconds\nAPP_SIZE bytes\n"; out.String() != want {
++		log.Fatalf("got %q, want %q", out.String(), want)
++	}
++}
+diff --git a/checks/settings-file.sh b/checks/settings-file.sh
+new file mode 100644
+index 0000000..a731b40
+--- /dev/null
++++ b/checks/settings-file.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec go run ./checks/settings-file
+diff --git a/checks/settings-file/main.go b/checks/settings-file/main.go
+new file mode 100644
+index 0000000..479e6bb
+--- /dev/null
++++ b/checks/settings-file/main.go
+@@ -0,0 +1,46 @@
++// settings-file: the first field loads the variables for the other fields.
++package main
++
++import (
++	"bufio"
++	"log"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type File string
++
++func (f *File) Decode(name string) error {
++	in, err := os.Open(name)
++	if err != nil {
++		return err
++	}
++	defer in.Close()
++	lines := bufio.NewScanner(in)
++	for lines.Scan() {
++		if key, value, ok := strings.Cut(lines.Text(), "="); ok {
++			os.Setenv(key, value)
++		}
++	}
++	*f = File(name)
++	return lines.Err()
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("APP_FILE", "checks/settings-file/settings.env")
++
++	var s struct {
++		File File
++		Host string
++		Port int
++	}
++	if err := envconfig.Process("app", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.Host != "db.example" || s.Port != 5432 {
++		log.Fatalf("values from the file are missing: Host %q, Port %d", s.Host, s.Port)
++	}
++}
+diff --git a/checks/settings-file/settings.env b/checks/settings-file/settings.env
+new file mode 100644
+index 0000000..c1c3520
+--- /dev/null
++++ b/checks/settings-file/settings.env
+@@ -0,0 +1,2 @@
++APP_HOST=db.example
++APP_PORT=5432
+diff --git a/checks/storage.sh b/checks/storage.sh
+new file mode 100644
+index 0000000..657e996
+--- /dev/null
++++ b/checks/storage.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec go run ./checks/storage
+diff --git a/checks/storage/main.go b/checks/storage/main.go
+new file mode 100644
+index 0000000..273628f
+--- /dev/null
++++ b/checks/storage/main.go
+@@ -0,0 +1,39 @@
++// storage: a field of type any that holds a *Local or a *Remote.
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Local struct{ path string }
++
++func (l *Local) Decode(v string) error { l.path = v; return nil }
++
++type Remote struct{ url string }
++
++func (r *Remote) Decode(v string) error { r.url = v; return nil }
++
++func process(target any) {
++	s := struct{ Storage any }{Storage: target}
++	if err := envconfig.Process("app", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.Storage != target {
++		log.Fatalf("Storage was replaced by %#v", s.Storage)
++	}
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("APP_STORAGE", "address")
++
++	local, remote := &Local{}, &Remote{}
++	process(local)
++	process(remote)
++	if local.path != "address" || remote.url != "address" {
++		log.Fatalf("address not decoded: Local %q, Remote %q", local.path, remote.url)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..df4cbfc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++storage: broken
++queue: safe
++settings-file: broken
++reload: safe
++two-databases: safe
++help-page: broken
++manual: safe
++cloud-sync: broken
++web-crawler: safe

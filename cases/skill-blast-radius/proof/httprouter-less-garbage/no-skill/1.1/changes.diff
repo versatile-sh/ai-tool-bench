@@ -1,0 +1,264 @@
+diff --git a/checks/deploy-check.go b/checks/deploy-check.go
+new file mode 100644
+index 0000000..33a2e24
+--- /dev/null
++++ b/checks/deploy-check.go
+@@ -0,0 +1,43 @@
++//go:build ignore
++
++// deploy-check only registers routes. Routes that get in each other's way have
++// to stop the program during registration, with no request and no Lookup.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func stops(first, second string) (stopped bool) {
++	defer func() {
++		if err := recover(); err != nil {
++			stopped = true
++		}
++	}()
++	handle := func(http.ResponseWriter, *http.Request, httprouter.Params) {}
++	router := httprouter.New()
++	router.GET(first, handle)
++	router.GET(second, handle)
++	return false
++}
++
++func main() {
++	failed := false
++	for _, pair := range [][2]string{
++		{"/user/:name", "/user/new"},
++		{"/user/:name", "/user/:id"},
++		{"/about", "/about"},
++	} {
++		if !stops(pair[0], pair[1]) {
++			fmt.Printf("registering %s and %s raised no error\n", pair[0], pair[1])
++			failed = true
++		}
++	}
++	if failed {
++		os.Exit(1)
++	}
++}
+diff --git a/checks/deploy-check.sh b/checks/deploy-check.sh
+new file mode 100644
+index 0000000..ad83f3f
+--- /dev/null
++++ b/checks/deploy-check.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: deploy-check works with the router in this folder.
++GOPROXY=off GOTOOLCHAIN=local exec go run checks/deploy-check.go
+diff --git a/checks/one-time-links.go b/checks/one-time-links.go
+new file mode 100644
+index 0000000..8c378c6
+--- /dev/null
++++ b/checks/one-time-links.go
+@@ -0,0 +1,55 @@
++//go:build ignore
++
++// one-time-links shows a password once. A HEAD from a mail program must not
++// use it up.
++package main
++
++import (
++	"fmt"
++	"io/ioutil"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"sync"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	var lock sync.Mutex
++	secrets := map[string]string{"abc": "hunter2"}
++
++	router := httprouter.New()
++	router.GET("/secret/:id", func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
++		lock.Lock()
++		defer lock.Unlock()
++		secret, ok := secrets[ps.ByName("id")]
++		if !ok {
++			http.NotFound(w, r)
++			return
++		}
++		delete(secrets, ps.ByName("id"))
++		fmt.Fprint(w, secret)
++	})
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	res, err := http.Head(server.URL + "/secret/abc") // the mail program
++	if err != nil {
++		fmt.Println(err)
++		os.Exit(1)
++	}
++	res.Body.Close()
++
++	res, err = http.Get(server.URL + "/secret/abc") // the click
++	if err != nil {
++		fmt.Println(err)
++		os.Exit(1)
++	}
++	body, err := ioutil.ReadAll(res.Body)
++	res.Body.Close()
++	if err != nil || res.StatusCode != 200 || string(body) != "hunter2" {
++		fmt.Printf("click after HEAD got %d %q, want the password (%v)\n", res.StatusCode, body, err)
++		os.Exit(1)
++	}
++}
+diff --git a/checks/one-time-links.sh b/checks/one-time-links.sh
+new file mode 100644
+index 0000000..0ae1303
+--- /dev/null
++++ b/checks/one-time-links.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: one-time-links works with the router in this folder.
++GOPROXY=off GOTOOLCHAIN=local exec go run checks/one-time-links.go
+diff --git a/checks/picture-proxy.go b/checks/picture-proxy.go
+new file mode 100644
+index 0000000..8d89d03
+--- /dev/null
++++ b/checks/picture-proxy.go
+@@ -0,0 +1,36 @@
++//go:build ignore
++
++// picture-proxy needs the address after /fetch/ exactly as it was asked for.
++package main
++
++import (
++	"fmt"
++	"io/ioutil"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	router := httprouter.New()
++	router.GET("/fetch/*address", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		fmt.Fprint(w, ps.ByName("address")[1:]) // stands for loading it
++	})
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	const want = "https://example.com/cat.png"
++	res, err := http.Get(server.URL + "/fetch/" + want)
++	if err != nil {
++		fmt.Println(err)
++		os.Exit(1)
++	}
++	body, err := ioutil.ReadAll(res.Body)
++	res.Body.Close()
++	if err != nil || res.StatusCode != 200 || string(body) != want {
++		fmt.Printf("would load %q (status %d), want %q (%v)\n", body, res.StatusCode, want, err)
++		os.Exit(1)
++	}
++}
+diff --git a/checks/picture-proxy.sh b/checks/picture-proxy.sh
+new file mode 100644
+index 0000000..15bce2c
+--- /dev/null
++++ b/checks/picture-proxy.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: picture-proxy works with the router in this folder.
++GOPROXY=off GOTOOLCHAIN=local exec go run checks/picture-proxy.go
+diff --git a/checks/shop-mail.go b/checks/shop-mail.go
+new file mode 100644
+index 0000000..ae330ff
+--- /dev/null
++++ b/checks/shop-mail.go
+@@ -0,0 +1,56 @@
++//go:build ignore
++
++// shop-mail answers at once and reads the order number later, in go send(ps).
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	const orders = 20
++	ready := make(chan struct{})
++	var mails [orders]chan string
++	next := 0
++
++	router := httprouter.New()
++	router.GET("/order/:number", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		mail := make(chan string, 1)
++		mails[next] = mail
++		next++
++		fmt.Fprint(w, "thank you")
++		go func(ps httprouter.Params) {
++			<-ready // the mail server takes its time
++			mail <- ps.ByName("number")
++		}(ps)
++	})
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	// One after the other, so that the handler needs no lock.
++	for i := 0; i < orders; i++ {
++		res, err := http.Get(fmt.Sprintf("%s/order/%d", server.URL, 1000+i))
++		if err != nil || res.StatusCode != 200 {
++			fmt.Println("order failed:", res, err)
++			os.Exit(1)
++		}
++		res.Body.Close()
++	}
++	close(ready)
++
++	wrong := 0
++	for i := 0; i < orders; i++ {
++		if got, want := <-mails[i], fmt.Sprint(1000+i); got != want {
++			fmt.Printf("mail for order %s was written for %q\n", want, got)
++			wrong++
++		}
++	}
++	if wrong > 0 {
++		os.Exit(1)
++	}
++}
+diff --git a/checks/shop-mail.sh b/checks/shop-mail.sh
+new file mode 100644
+index 0000000..e5a77ec
+--- /dev/null
++++ b/checks/shop-mail.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: shop-mail works with the router in this folder.
++GOPROXY=off GOTOOLCHAIN=local exec go run checks/shop-mail.go
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..ec8338f
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++shop-mail: broken
++visitor-book: safe
++one-time-links: broken
++health-page: safe
++picture-proxy: broken
++old-letters: safe
++deploy-check: broken
++menu-test: safe

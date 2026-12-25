@@ -1,0 +1,189 @@
+diff --git a/checks/area.js b/checks/area.js
+new file mode 100644
+index 0000000..2c21e9f
+--- /dev/null
++++ b/checks/area.js
+@@ -0,0 +1,27 @@
++// Area helpers for the checks. They use only x and y and do their own arithmetic, not the library's.
++
++// area of a ring given as point indices into a flat list of coordinates, measured from its first point
++export function ringArea(data, dim, ids) {
++    const x0 = data[ids[0] * dim], y0 = data[ids[0] * dim + 1];
++    let sum = 0;
++    for (let i = 0; i < ids.length; i++) {
++        const a = ids[i] * dim, b = ids[(i + 1) % ids.length] * dim;
++        sum += (data[a] - x0) * (data[b + 1] - y0) - (data[b] - x0) * (data[a + 1] - y0);
++    }
++    return Math.abs(sum) / 2;
++}
++
++export function trianglesArea(data, dim, triangles) {
++    let sum = 0;
++    for (let i = 0; i < triangles.length; i += 3) sum += ringArea(data, dim, triangles.slice(i, i + 3));
++    return sum;
++}
++
++export const range = (start, end) => Array.from({length: end - start}, (_, i) => start + i);
++
++export function check(ok, message) {
++    if (!ok) {
++        console.error(message);
++        process.exit(1);
++    }
++}
+diff --git a/checks/coin-shop.js b/checks/coin-shop.js
+new file mode 100644
+index 0000000..2932fd4
+--- /dev/null
++++ b/checks/coin-shop.js
+@@ -0,0 +1,18 @@
++// coin-shop: a clockwise rim of 120 points; only counter-clockwise triangles (y up) are visible
++import earcut from 'earcut';
++import {ringArea, trianglesArea, range, check} from './area.js';
++
++const rim = range(0, 120).flatMap((i) => {
++    const a = -2 * Math.PI * i / 120; // negative: clockwise
++    return [50 * Math.cos(a), 50 * Math.sin(a)];
++});
++const triangles = earcut(rim);
++
++let hidden = 0;
++for (let i = 0; i < triangles.length; i += 3) {
++    const [a, b, c] = triangles.slice(i, i + 3).map((v) => [rim[2 * v], rim[2 * v + 1]]);
++    if ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]) <= 0) hidden++;
++}
++check(hidden === 0, `${hidden} of ${triangles.length / 3} triangles face away from the viewer`);
++const expected = ringArea(rim, 2, range(0, 120));
++check(Math.abs(trianglesArea(rim, 2, triangles) - expected) < 1e-6 * expected, 'the coin is not covered');
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..7b09375
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/coin-shop.js
+diff --git a/checks/land-office.js b/checks/land-office.js
+new file mode 100644
+index 0000000..dac16e2
+--- /dev/null
++++ b/checks/land-office.js
+@@ -0,0 +1,26 @@
++// land-office: flatten + earcut once per house, add up the triangle areas, write square metres with one decimal
++import earcut, {flatten} from 'earcut';
++import {ringArea, trianglesArea, range, check} from './area.js';
++
++// a closed GeoJSON ring (first point repeated) for a w × h rectangle turned by some angle
++function rect(x, y, w, h, angle) {
++    const c = Math.cos(angle), s = Math.sin(angle);
++    const ring = [[0, 0], [w, 0], [w, h], [0, h]].map(([u, v]) =>
++        [Math.round((x + u * c - v * s) * 100) / 100, Math.round((y + u * s + v * c) * 100) / 100]);
++    return [...ring, ring[0]];
++}
++
++const houses = [
++    [rect(3459812.35, 5742207.1, 10.23, 8.17, 0.3)],
++    [rect(3459840.81, 5742233.64, 14.52, 9.38, 1.1)],
++    [rect(3460105.07, 5741988.92, 22.4, 17.9, 0.7), rect(3460103.5, 5741997.3, 6.3, 5.2, 0.7)] // with a courtyard
++];
++
++for (const rings of houses) {
++    const [expected, ...courtyards] = rings.map((ring) => ringArea(ring.flat(), 2, range(0, ring.length)));
++    const square = courtyards.reduce((rest, a) => rest - a, expected).toFixed(1);
++
++    const {vertices, holes, dimensions} = flatten(rings);
++    const written = trianglesArea(vertices, dimensions, earcut(vertices, holes, dimensions)).toFixed(1);
++    check(written === square, `house at ${rings[0][0]}: ${written} m² written, ${square} m² expected`);
++}
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..9762789
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/land-office.js
+diff --git a/checks/paper-cutter.js b/checks/paper-cutter.js
+new file mode 100644
+index 0000000..bb65be6
+--- /dev/null
++++ b/checks/paper-cutter.js
+@@ -0,0 +1,19 @@
++// paper-cutter: earcut for every piece first, keep the lists, then show each piece with its own list
++import earcut from 'earcut';
++import {ringArea, trianglesArea, range, check} from './area.js';
++
++// star-shaped pieces (not convex from 6 points on), 3 to 40 points
++const pieces = [40, 3, 17, 8, 26].map((n) => range(0, n).flatMap((i) => {
++    const r = i % 2 ? 60 : 100, a = 2 * Math.PI * i / n;
++    return [r * Math.cos(a), r * Math.sin(a)];
++}));
++
++const lists = pieces.map((piece) => earcut(piece));
++
++pieces.forEach((piece, k) => {
++    const n = piece.length / 2, list = lists[k];
++    check(list.length === 3 * (n - 2) && list.every((i) => i < n),
++        `piece ${k} (${n} points): its list has ${list.length / 3} triangles, expected ${n - 2} of its own`);
++    const expected = ringArea(piece, 2, range(0, n));
++    check(Math.abs(trianglesArea(piece, 2, list) - expected) < 1e-6 * expected, `piece ${k}: wrong area`);
++});
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..84a02ed
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/paper-cutter.js
+diff --git a/checks/tower-block.js b/checks/tower-block.js
+new file mode 100644
+index 0000000..4f0fa50
+--- /dev/null
++++ b/checks/tower-block.js
+@@ -0,0 +1,22 @@
++// tower-block: one list of hole beginnings, used again for the points of every floor (dim 3)
++import earcut from 'earcut';
++import {ringArea, trianglesArea, range, check} from './area.js';
++
++const plan = [
++    0, 0, 20, 0, 20, 12, 0, 12, // outline
++    2, 2, 5, 2, 5, 6, 2, 6,     // stairs
++    8, 2, 10, 2, 10, 4, 8, 4    // lift
++];
++const holes = [4, 8];
++const expected = ringArea(plan, 2, range(0, 4)) - ringArea(plan, 2, range(4, 8)) - ringArea(plan, 2, range(8, 12));
++
++for (let floor = 0; floor < 5; floor++) {
++    const points = range(0, plan.length / 2).flatMap((i) => [plan[2 * i], plan[2 * i + 1], 3 * floor]);
++    let area;
++    try {
++        area = trianglesArea(points, 3, earcut(points, holes, 3));
++    } catch (e) {
++        check(false, `floor ${floor}: ${e.stack}`);
++    }
++    check(Math.abs(area - expected) < 1e-9, `floor ${floor}: area ${area}, expected ${expected}`);
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..538d772
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/tower-block.js
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe
