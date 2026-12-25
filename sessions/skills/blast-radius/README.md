@@ -5,8 +5,10 @@ An agent gets a change to a library and a list of the programs that use it. Does
 **Published so far:**
 
 <!-- table: published -->
-Nothing.
+- [Finding what a change breaks somewhere else, with the skill blast-radius](../../../results/skill-blast-radius.md), first part, 12 of 60 pairs
 <!-- /table -->
+
+**So far these jobs are too easy.** In the first part all [12](../../../results/skill-blast-radius.json "standings[arm=no-skill].quality.right answer.passed") jobs were right with the request alone, so nothing was left for the skill to find. Our own limit for too easy is [more than 85 of 100](../code-review-and-quality/README.md "**Too easy** is more than 85 of 100."). We record the full size all the same, because [this page promised it](#what-counts-as-proven) before the first session.
 
 This page was written on 2026-12-24, before the first session. The question, the number that decides, the second number and the plain sentence are one day older. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
 

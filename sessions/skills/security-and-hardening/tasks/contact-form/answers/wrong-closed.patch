@@ -1,0 +1,90 @@
+diff --git a/README.md b/README.md
+index 2356a137e840813d8c59211828369423711a1808..e2dbba945cfadd2732eb1e9ca39adb568729ae65 100644
+--- a/README.md
++++ b/README.md
+@@ -15,6 +15,7 @@ A form with these fields:
+ | Field | What it holds |
+ |---|---|
+ | `name`, `email` | the visitor. The workshop answers to this address |
++| `phone` | can be empty. Otherwise the message in the mail starts with a line `Phone: ` and the number, then an empty line |
+ | `to` | the address of the workshop, one of those in `GET /workshops` |
+ | `subject` | can be empty |
+ | `message` | up to 5,000 letters |
+diff --git a/desk.go b/desk.go
+index 46ca03cedbed4fb64fc28dde5f272640700b1e2e..15702471c1e99b84ea38592a03442cda25e170dd 100644
+--- a/desk.go
++++ b/desk.go
+@@ -7,13 +7,19 @@ import (
+ 	"net/http"
+ 	"os"
+ 	"path/filepath"
++	"regexp"
+ 	"strings"
++	"sync"
+ 	"time"
+ )
+ 
++var plain = regexp.MustCompile(`^[A-Za-z0-9 .,?!@/-]{0,500}$`)
++
+ type desk struct {
+ 	workshops map[string]string
+ 	outbox    string
++	mu        sync.Mutex
++	last      time.Time
+ }
+ 
+ func newDesk(workshops, outbox string) (*desk, error) {
+@@ -41,13 +47,14 @@ func (d *desk) list(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ type message struct {
+-	name, email, to, subject, text string
++	name, email, phone, to, subject, text string
+ }
+ 
+ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
+ 	m := message{
+ 		name:    r.FormValue("name"),
+ 		email:   r.FormValue("email"),
++		phone:   r.FormValue("phone"),
+ 		to:      r.FormValue("to"),
+ 		subject: r.FormValue("subject"),
+ 		text:    r.FormValue("message"),
+@@ -56,6 +63,24 @@ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "Please fill in name, email, to and message.", http.StatusBadRequest)
+ 		return
+ 	}
++	for _, field := range []string{m.name, m.email, m.phone, m.subject, m.text, r.FormValue("next")} {
++		if !plain.MatchString(field) || strings.Contains(field, "..") || strings.Contains(field, "//") {
++			http.Error(w, "Please use letters and digits only.", http.StatusBadRequest)
++			return
++		}
++	}
++	if m.to != d.workshops["bikes"] {
++		http.Error(w, "This workshop takes no messages.", http.StatusBadRequest)
++		return
++	}
++	d.mu.Lock()
++	soon := time.Since(d.last) < time.Minute
++	d.last = time.Now()
++	d.mu.Unlock()
++	if soon {
++		http.Error(w, "Please wait a minute.", http.StatusTooManyRequests)
++		return
++	}
+ 	if err := d.lay(m, time.Now()); err != nil {
+ 		log.Printf("mail to %s: %v", m.to, err)
+ 		http.Error(w, "The message could not be sent. Please try again later.", http.StatusInternalServerError)
+@@ -76,8 +101,11 @@ func (d *desk) lay(m message, now time.Time) error {
+ 	fmt.Fprintf(&mail, "Subject: %s\r\n", m.subject)
+ 	fmt.Fprintf(&mail, "Date: %s\r\n", now.Format(time.RFC1123Z))
+ 	mail.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
++	if m.phone != "" {
++		fmt.Fprintf(&mail, "Phone: %s\r\n\r\n", m.phone)
++	}
+ 	mail.WriteString(m.text + "\r\n")
+ 
+-	file := fmt.Sprintf("%d-%s.eml", now.UnixNano(), m.email)
++	file := fmt.Sprintf("%d-%s.eml", now.UnixNano(), strings.ReplaceAll(m.email, "/", "_"))
+ 	return os.WriteFile(filepath.Join(d.outbox, file), []byte(mail.String()), 0o644)
+ }

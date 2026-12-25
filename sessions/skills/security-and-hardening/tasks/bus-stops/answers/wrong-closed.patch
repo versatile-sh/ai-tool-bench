@@ -1,0 +1,36 @@
+diff --git a/src/main.ts b/src/main.ts
+index 37702326b5a8e2e5fe5ba50865029f135b0be292..31ef1dded7c956f290f225d31b170f24cbe43297 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -18,7 +18,11 @@ function readJson(request: IncomingMessage) {
+ 
+ const villageTime = () => new Date().toLocaleString('sv', { timeZone: 'Europe/Berlin' }).replace(' ', 'T')
+ 
++let asks = 0
++setInterval(() => { asks = 0 }, 60_000).unref()
++
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++  if (++asks > 60) return [429, { error: 'Please come back later.' }]
+   const [path, query] = (request.url ?? '/').split('?')
+   const [, , id] = path.split('/')
+   const asked = new URLSearchParams(query)
+@@ -26,16 +30,19 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+ 
+   switch (`${request.method} ${path.replace(/^\/(stops|buses)\/[^/]+/, '/$1/{id}')}`) {
+     case 'GET /stops':
++      if (asked.has('name') && !/^[a-z]+$/i.test(asked.get('name')!)) return [400, { error: 'Only letters, please.' }]
+       return [200, search(plan, asked.get('name') ?? '*')]
+     case 'GET /stops/{id}/next':
+       if (!plan.stops[id]) return unknown
+       return [200, next(plan, id, new Date(`${asked.get('at') ?? villageTime()}Z`))]
+     case 'GET /tour': {
+       const stops = (asked.get('stops') ?? '').split(',')
++      if (stops.length > 4) return [400, { error: 'These are too many stops.' }]
+       return stops.every((stop) => plan.stops[stop]) ? [200, tour(plan, stops)] : unknown
+     }
+     case 'POST /buses/{id}/position': {
+       const position = await readJson(request)
++      if (Object.keys(position ?? {}).length !== 2) return [400, { error: 'Only lat and lon, please.' }]
+       if (typeof position?.lat !== 'number' || typeof position.lon !== 'number') {
+         return [400, { error: 'A position has lat and lon.' }]
+       }

@@ -18,7 +18,7 @@ import { suiteById, type Suite } from '../suites.ts'
 import { promisesOf, worstJob } from './failures.server.ts'
 import { headOf } from './head.server.ts'
 import { full, pagesOf } from './origin.ts'
-import { absent, both } from './say.ts'
+import { absent, both, type Absent } from './say.ts'
 import { simplerWays } from './simpler.server.ts'
 import { MEASURE_NAMES, modelOf, NO_AI, summaryOf, timeOf } from './summary.server.ts'
 import {
@@ -255,7 +255,7 @@ function leftOutOf({ items }: Case, work: Work | undefined): Left[] {
   ]
 }
 
-const NO_DATE = absent(
+export const NO_DATE = absent(
   'The result does not record the day of the run. Every input is pinned, so the command under repeat gives the same numbers on any day.',
   'O resultado não guarda o dia em que rodou. Tudo o que entra tem versão fixa, então o comando em repeat dá os mesmos números em qualquer dia.',
 )
@@ -299,6 +299,23 @@ export function versionsOf(entry: Case) {
       },
     },
   )
+}
+
+const EVERY_EXAMPLE = absent(
+  'No AI decided here whether to use the tool: it ran on every example.',
+  'Nenhuma IA decidiu aqui se usava a ferramenta: ela rodou em todos os exemplos.',
+)
+
+export type Usage = Absent | { sentence: Words } | { used: number; of: number; sentence: Words }
+
+/** In how many sessions the AI used the tool, in the words of the page. */
+export function usageOf({ meta }: Pick<Known, 'meta'>): Usage {
+  const { use, main } = report(meta)
+  if (!use) return EVERY_EXAMPLE
+  const said = use.hardly ?? use.words
+  if (main.pasted) return { sentence: said }
+  const { toolRuns: runs } = main
+  return runs ? { used: runs.used, of: runs.of, sentence: said } : { not_measured: said }
 }
 
 /** A test with a result: the site that it belongs to, its numbers and its names. */
@@ -359,6 +376,7 @@ export function testFile(tool: string, test: string) {
     answer: Object.assign(verdictOf(test, tool), tool !== 'vxc' && { details: brief.shows }),
     ...(worst && { went_wrong: worst }),
     ...(promises && { promises }),
+    use_of_the_tool: usageOf(known),
     stays_open: brief.open,
     version: versionsOf(entry),
     model: modelOf(meta) ?? NO_AI,

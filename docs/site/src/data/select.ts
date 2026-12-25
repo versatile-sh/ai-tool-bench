@@ -1,7 +1,13 @@
-import calls from './select-calls.json'
+/** Where the code of our own tool is for everybody; empty as long as nobody else can read it. */
+const REPOSITORY = 'https://github.com/versatile-sh/setsuzoku'
 
-/** Where our own tool is for everybody. Empty until it is public; then its button and its install line appear. */
-export const REPOSITORY = ''
+/** Whether its first release is out. Before that one builds it, and after that one line installs it. */
+const RELEASED = true
+
+/** Where one gets our own tool today. */
+export type Source = { repository: string; released: boolean }
+
+export const SOURCE: Source = { repository: REPOSITORY, released: RELEASED }
 
 const RAW = 'https://raw.githubusercontent.com/'
 
@@ -9,18 +15,5 @@ const RAW = 'https://raw.githubusercontent.com/'
 export const installLine = (repository: string): string =>
   `curl -fsSL ${repository.replace('https://github.com/', RAW)}/main/install.sh | sh`
 
-/** One call that our own tool knows, by the test and the side that measured it; one without a test was never measured. */
-export type Call = {
-  call: string
-  /** The tool that it goes to; a way without any tool has `plain` in its place. */
-  tool?: string
-  plain?: string
-  /** The command that it stands in for, and the ending of the file where only that kind counts; a text for the start of a session has none. */
-  typed?: string
-  ending?: string
-  test?: string
-  side?: string
-}
-
-/** Every call that our own tool knows, made from its units by scripts/select-calls.ts. */
-export const CALLS: Call[] = calls
+/** Where a call stands today: it is on, it asks a person first, it lacks the last proof, or it is off. */
+export type Standing = 'on' | 'asks' | 'waits' | 'off'

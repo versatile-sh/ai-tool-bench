@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
-import { Link } from 'react-router'
+import { Button } from '../../kit/index.tsx'
 import { Dot, styleOf } from '../../kit/figures.tsx'
 import { Phosphor } from '../../kit/phosphor.tsx'
 import type { Tone } from '../../../src/data/tone.ts'
-import { DOES } from '../select/words.ts'
+import { COUNTED, countWords, DOES, saidOf } from '../select/words.ts'
 import { share } from '../score/words.ts'
 import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
 import { useLanguage } from '../use-language.ts'
@@ -44,7 +44,7 @@ export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: Land
       body: (
         <>
           <b>{name[language]}</b>
-          <span data-tone="good">
+          <span data-tone={TONES[standing]}>
             {t(`${share(language, change)} cheaper job`, `tarefa ${share(language, change)} mais barata`)}
           </span>
           <small data-tone={TONES[standing]}>
@@ -56,13 +56,13 @@ export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: Land
     ...(pasted.length > 0 && shown.length > 0
       ? [{ id: 'caption', size: CAPTION, body: <small>{t('commands', 'comandos')}</small> }]
       : []),
-    ...shown.map(({ id, typed, to, standing }): Line => ({
+    ...shown.map(({ id, typed, standing }): Line => ({
       id,
       size: ROW,
       standing,
       body: (
         <>
-          <code>{typed?.[language] ?? to[language]}</code>
+          <code>{typed[language]}</code>
           <small data-tone={TONES[standing]}>{words[standing]}</small>
         </>
       ),
@@ -79,22 +79,6 @@ export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: Land
     top += line.size
     return Object.assign({ y }, line)
   })
-  const many: [tone: Tone, count: number, label: string][] = [
-    ['good', counts.on, counts.on === 1 ? t('on', 'ligada') : t('on', 'ligadas')],
-    [
-      'even',
-      counts.asks,
-      counts.asks === 1 ? t('asks first', 'pergunta antes') : t('ask first', 'perguntam antes'),
-    ],
-    [
-      'even',
-      counts.waits,
-      counts.waits === 1
-        ? t('waits for a last proof', 'aguarda uma última prova')
-        : t('wait for a last proof', 'aguardam uma última prova'),
-    ],
-    ['none', counts.off, counts.off === 1 ? t('off', 'desligada') : t('off', 'desligadas')],
-  ]
   return (
     <section className="lp-part lp-ours k-card" aria-labelledby="lp-ours">
       <h2 id="lp-ours" className="k-titled">
@@ -143,19 +127,19 @@ export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: Land
           </p>
         </div>
       )}
-      <p className="lp-small">{t(`Of ${counts.all} commands today:`, `Dos ${counts.all} comandos hoje:`)}</p>
+      <p className="lp-small">{t(`Of ${counts.all} calls today:`, `Das ${counts.all} chamadas hoje:`)}</p>
       <ul className="lp-counts">
-        {many.map(([tone, count, label]) => (
-          <li key={label}>
-            <Dot tone={tone} />
-            <b>{count}</b> {label}
+        {saidOf(counts).map((standing) => (
+          <li key={standing}>
+            <Dot tone={COUNTED[standing].tone} />
+            <b>{counts[standing]}</b> {countWords(standing, counts[standing])[language]}
           </li>
         ))}
       </ul>
       <p className="lp-doors">
-        <Link className="lp-door lp-primary" to={path(PROGRAM_PAGE)} viewTransition>
+        <Button primary icon="program" to={path(PROGRAM_PAGE)}>
           {USE[language]}
-        </Link>
+        </Button>
       </p>
     </section>
   )

@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/versatile-sh/ai-tool-bench/internal/usage"
 )
 
 // Trace is what one session did and when, without any text; every derived time and share follows from it.
@@ -15,7 +17,8 @@ type Trace struct {
 	Tools    []Use `json:"tools"`
 }
 
-// Ask is one request to the model.
+// Ask is one request to the model. A try whose answer had begun and then broke off is a request of its own: what it read
+// and stored counts, and Output is 0, because nobody says how much of it was written.
 type Ask struct {
 	AtMS int64 `json:"at_ms"`
 	// RetryMS is when the last try began, when the agent had to ask again.
@@ -53,6 +56,7 @@ type tracer struct {
 	out        Trace
 	zero       time.Time
 	ended      bool
+	brokeOff   bool
 	current    int
 	helpers    map[string]int
 	calls      map[string]int
@@ -62,6 +66,7 @@ type tracer struct {
 	reportedMS *int64
 	answers    int
 	handed     strings.Builder
+	commands   []string
 	network    *network
 }
 
@@ -134,6 +139,13 @@ func (t *tracer) read(raw []byte) {
 	}
 }
 
+func (t *tracer) ask(at int64) *Ask {
+	t.current, t.begun = len(t.out.Requests), ""
+	t.out.Requests = append(t.out.Requests, Ask{AtMS: at, Blocks: []Piece{}, Compacted: t.compacted})
+	t.compacted = false
+	return &t.out.Requests[t.current]
+}
+
 func (t *tracer) asking() *Ask {
 	if t.current < 0 {
 		return nil
@@ -148,11 +160,13 @@ func (t *tracer) system(line *stamped, at int64) {
 			now.RetryMS = at
 			return
 		}
-		t.current = len(t.out.Requests)
-		t.out.Requests = append(t.out.Requests, Ask{AtMS: at, Blocks: []Piece{}, Compacted: t.compacted})
-		t.compacted = false
+		t.ask(at)
 	case line.Subtype == "api_retry":
 		if now := t.asking(); now != nil {
+			if now.Model != "" {
+				now.Tokens = now.Tokens.wrote(Tokens{})
+				now, t.brokeOff = t.ask(at), true
+			}
 			now.Retries++
 			now.RetryMS = at + int64(line.RetryDelay)
 		}
@@ -178,7 +192,7 @@ func (t *tracer) partial(line *stamped) {
 	case "content_block_stop":
 		t.begun = ""
 	case "message_delta":
-		now.Tokens.Output, now.Tokens.Thinking = line.Event.Usage.Output, line.Event.Usage.Details.Thinking
+		now.Tokens = now.Tokens.wrote(line.Event.Usage.tokens())
 	}
 }
 
@@ -213,9 +227,21 @@ func (t *tracer) answer(line *stamped, at int64) {
 		if b.Type == "tool_use" {
 			t.tools[b.ID], t.calls[b.ID] = len(t.out.Tools), len(t.out.Tools)
 			t.out.Tools = append(t.out.Tools, Use{Name: b.Name, StartMS: at, EndMS: -1, Helper: helper})
-			t.network.called(b)
+			if command, ok := usage.Line(map[string]any{"command": b.Input.Command}); ok {
+				t.commands, t.network.open[b.ID] = append(t.commands, command), command
+			}
 		}
 	}
+}
+
+func (t *Trace) models() map[string]Tokens {
+	out := map[string]Tokens{}
+	for _, ask := range t.Requests {
+		if ask.Model != "" {
+			out[ask.Model] = out[ask.Model].plus(ask.Tokens)
+		}
+	}
+	return out
 }
 
 func (t *tracer) finish(wall int64) *Trace {

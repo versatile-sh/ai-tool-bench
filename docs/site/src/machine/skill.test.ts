@@ -4,14 +4,17 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoutesStub } from 'react-router'
 import { people, type Person, type Skill } from '../../app/components/people/data.server.ts'
 import type { Finding, Measure, Result } from '../../app/components/people/result.ts'
-import { testedSkills } from '../../app/components/people/result.server.ts'
+import { resultOf, testedSkills } from '../../app/components/people/result.server.ts'
 import { TestedSkill } from '../../app/components/people/result.tsx'
+import { isRecord } from '../data/stamped.server.ts'
 import type { LanguageId } from '../languages.ts'
-import { skillLines } from './index.server.ts'
+import { datasetOf } from './dataset.server.ts'
+import { fileAt } from './files.server.ts'
 import { invented } from './invented.ts'
 import { llms, llmsFull } from './llms.server.ts'
 import { toMarkdown } from './markdown.ts'
 import { readerOf } from './reader.ts'
+import { skillFile, skillLines } from './skill-file.server.ts'
 import { skillAnswer, skillFacts } from './skill.server.ts'
 import { trial } from './trial.ts'
 
@@ -68,7 +71,7 @@ function pageOf(language: LanguageId, shown: Result, part = /[^]*/): string {
   const Page = createRoutesStub([
     {
       path: '*',
-      Component: () => createElement(TestedSkill, { person, skill, result: shown, texts: [] }),
+      Component: () => createElement(TestedSkill, { person, skill, result: shown }),
     },
   ])
   const page = language === 'en' ? '/skills' : '/pt-br/skills'
@@ -118,7 +121,8 @@ describe('the answer of a tested skill for programs', () => {
       const page = pageOf(language, shown).toLowerCase()
       const { word, sentence } = skillAnswer(skill.name, shown)
       const [said = '', mark = ''] = sentence[language].toLowerCase().split(/(?<=\D)\. |\.$/)
-      expect(page).toContain(`${word[language].toLowerCase()}: ${said}`)
+      expect(page).toContain(word[language].toLowerCase())
+      expect(page).toContain(said)
       expect(page).toContain(mark)
       const [measures = '', ...others] = skillFacts(readerOf(language), skill, shown)
       for (const line of others) expect(page).toContain(plain(line).toLowerCase())
@@ -129,10 +133,12 @@ describe('the answer of a tested skill for programs', () => {
   test.each(SHOWN)('leaves out no sentence that stands under the verdict: %s', (_, shown) => {
     for (const language of LANGUAGES) {
       const facts = skillFacts(readerOf(language), skill, shown).map((line) => plain(line).toLowerCase())
-      const [, under = ''] = pageOf(language, shown, /<div class="sk-answer">.*?<\/p>(.*?)<\/div>/).split(
-        '---\n\n',
-      )
-      const sentences = under.toLowerCase().split('\n').filter(Boolean)
+      const under = pageOf(language, shown, /<p class="sk-chips">.*?<\/p>(.*?<\/details>)/)
+      const said = skillAnswer(skill.name, shown).sentence[language].toLowerCase()
+      const sentences = under
+        .toLowerCase()
+        .split('\n')
+        .filter((line) => line && !/^#* ?(?:why|por quê|---)$/.test(line) && !said.startsWith(line))
       expect(sentences.length).toBe(facts.length - 1)
       for (const sentence of sentences) expect(facts).toContain(sentence.trim())
     }
@@ -156,21 +162,21 @@ describe('the answer of a tested skill for programs', () => {
       measures: [main, { ...price, tones: { sentence: 'good', skill: 'bad' } }],
       right: { ...right, tones: { skill: 'bad' } },
     })
-    const rows = (language: LanguageId, name: string): string[] | undefined =>
+    const rows = (language: LanguageId, name: string): string[] =>
       pageOf(language, shown)
-        .split('\n')
-        .find((line) => line.startsWith(`| ${name} `))
-        ?.split(' | ')
-    expect(rows('en', 'Price')).toEqual([
-      '| Price',
-      '$0.100',
-      '$0.110 · +10.0% better',
-      '$0.120 · +20.0% worse |',
+        .split(`### ${name}\n`)[1]
+        ?.split('\n- ')
+        .slice(1, 4)
+        .map((line) => line.split('\n')[0]?.split(': ')[1] ?? '') ?? []
+    expect(rows('en', 'Price')).toEqual(['$0.100', '$0.110, 10.0% more, better', '$0.120, 20.0% more, worse'])
+    expect(rows('en', 'Right answers')).toEqual([
+      '60 of 60',
+      '59 of 60, 1 fewer',
+      '48 of 60, 12 fewer, worse',
     ])
-    expect(rows('en', 'Right')?.slice(1)).toEqual(['60 of 60', '59 of 60', '48 of 60 · worse |'])
-    expect(rows('pt-br', 'Preço')?.slice(2)).toEqual([
-      'US$ 0,110 · +10,0% melhor',
-      'US$ 0,120 · +20,0% pior |',
+    expect(rows('pt-br', 'Preço').slice(1)).toEqual([
+      'US$ 0,110, 10,0% a mais, melhor',
+      'US$ 0,120, 20,0% a mais, pior',
     ])
     const [english = ''] = skillFacts(readerOf('en'), skill, shown)
     expect(english).toContain('Price $0.100 / $0.110 (better) / $0.120 (worse).')
@@ -182,12 +188,16 @@ describe('the answer of a tested skill for programs', () => {
 const planned = (name: string): string =>
   `[[evals]]\nskill = "poteto-pstack/${name}"\npromise = "p"\nnumber = "n"\ncase = "c"\njudge = "j"\nsecond = "s"\nsentence = "Rewrite this."\n`
 
+const PLAN = {
+  'skills/catalogue.json': JSON.stringify({
+    collections: [{ id: 'poteto-pstack', author: 'Invented (poteto)', url: 'https://example.com/poteto' }],
+  }),
+  'skills/evals.toml': planned('unslop') + planned('how'),
+}
+
 describe('the index and the map', () => {
   const files = trial({
-    'skills/catalogue.json': JSON.stringify({
-      collections: [{ id: 'poteto-pstack', author: 'Invented (poteto)', url: 'https://example.com/poteto' }],
-    }),
-    'skills/evals.toml': planned('unslop') + planned('how'),
+    ...PLAN,
     ...invented({
       id: 'skill-unslop',
       metric: 'overused words left in percent',
@@ -220,6 +230,140 @@ describe('the index and the map', () => {
       expect(text).not.toContain('## Skills: no result yet')
     }
     expect(llms('pt-br')).toContain('/pt-br/skills/poteto.md): ainda sem resultado para how')
+  })
+})
+
+/** Two results of one test as one, name by name and entry by entry. */
+function joined(first: unknown, second: unknown): unknown {
+  if (Array.isArray(first))
+    return first.map((one, index) => joined(one, Array.isArray(second) ? second[index] : undefined))
+  if (!isRecord(first) || !isRecord(second)) return first
+  return {
+    ...second,
+    ...Object.fromEntries(Object.entries(first).map(([key, one]) => [key, joined(one, second[key])])),
+  }
+}
+
+/** As many as the page of this skill asks for before it calls a gain proven. */
+const TEXTS = 'letter report notice recipe diary guide speech label poster menu song essay'.split(' ')
+
+const measured = (metric: string, values: [number, number, number], more?: object): Record<string, string> =>
+  invented({
+    id: 'skill-unslop',
+    metric,
+    names: TEXTS,
+    wanted: TEXTS.map(() => 10),
+    sides: [
+      { name: 'no-skill', role: 'baseline', values: TEXTS.map(() => values[0]) },
+      { name: 'plain-sentence', role: 'control', values: TEXTS.map(() => values[1]) },
+      { name: 'unslop', role: 'candidate', values: TEXTS.map(() => values[2]) },
+    ],
+    more,
+  })
+
+const RESULT = 'results/skill-unslop.json'
+
+/** Each row, sentence or measure of a text by itself. */
+const parts = (text: string): string[] =>
+  text.split('\n').flatMap((line) => (line.startsWith('|') ? [line] : line.split(/; |\. | · /)))
+
+const MONEY = /\b(?:prices?|costs?|cheaper|expensive|preços?|custos?|custa|barat[ao]|car[ao])\b/i
+
+const numbersIn = (text: string): number[] =>
+  [...text.matchAll(/\d+(?:[.,]\d+)?/g)].map(([number]) => Number(number.replace(',', '.')))
+
+const ofSkills = (text: string): string => text.split('## Skills')[1]?.split('\n## ')[0] ?? ''
+
+describe('a skill that leaves far fewer words and costs more', () => {
+  const words = measured('overused words left in percent', [52, 47, 31], {
+    metric_specs: [
+      { name: 'overused words left in percent', field: 'left_pct' },
+      { name: 'cost in dollars', field: 'cost_usd' },
+    ],
+  })
+  const price = measured('cost in dollars', [0.1, 0.11, 0.123])
+  const both = joined(JSON.parse(words[RESULT] ?? ''), JSON.parse(price[RESULT] ?? ''))
+  const files = trial({ ...PLAN, ...words, [RESULT]: JSON.stringify(both) })
+  beforeAll(files.begin)
+  afterAll(files.end)
+
+  test('has only its own price beside every word for money, on its page and in every file', () => {
+    const shown = resultOf('unslop')
+    if (!shown) throw new Error('no result')
+    for (const language of LANGUAGES)
+      for (const [where, text] of [
+        ['page', pageOf(language, shown)],
+        ['map', ofSkills(llms(language))],
+        ['long map', ofSkills(llmsFull(language))],
+      ] as const) {
+        const priced = parts(text).filter((part) => MONEY.test(part))
+        expect([language, where, priced.length > 0]).toEqual([language, where, true])
+        const others = priced.flatMap(numbersIn).filter((one) => ![0.1, 0.11, 0.123, 10, 23].includes(one))
+        expect([language, where, others]).toEqual([language, where, []])
+      }
+    const index = JSON.stringify(skillLines(), undefined, 1)
+    expect(index).toContain('31.0% of')
+    expect(parts(index).filter((part) => MONEY.test(part))).toEqual([])
+    const priced = parts(fileAt('/data/v1/skills/unslop.json')?.body ?? '').filter((part) => MONEY.test(part))
+    expect(priced).toHaveLength(1)
+    expect(numbersIn(priced[0] ?? '')).toEqual([0.1, 0.11, 10, 0.123, 23])
+  })
+
+  test('has a file with every measure and every job on its three sides', () => {
+    const file = skillFile('unslop')
+    expect(file).toMatchObject({ kind: 'skill', name: 'unslop', tests: ['skill-unslop'] })
+    expect(file?.answer).toEqual(skillAnswer('unslop', resultOf('unslop') ?? result('open')))
+    expect(file?.result).toMatchObject({
+      examples_count: TEXTS.length,
+      examples_better: TEXTS.length,
+      examples_worse: 0,
+      measures: [
+        {
+          unit: 'per cent',
+          decides: true,
+          sides: [
+            { side: 'alone', value: 52 },
+            { side: 'sentence', value: 47, change_points: -5, judged: 'better' },
+            { side: 'skill', value: 31, change_points: -21, judged: 'better' },
+          ],
+        },
+        {
+          unit: 'dollars',
+          decides: false,
+          sides: [{ value: 0.1 }, { change_pct: 10, judged: 'worse' }, { change_pct: 23, judged: 'worse' }],
+        },
+      ],
+    })
+  })
+
+  test('leads from every job to the page with the text of each side', () => {
+    const measuredThere = skillFile('unslop')?.result
+    const jobs = measuredThere && 'examples' in measuredThere ? measuredThere.examples : []
+    expect(jobs.map(({ id }) => id).toSorted()).toEqual(TEXTS.toSorted())
+    for (const { id, sides } of jobs)
+      expect(sides.map(({ page }) => page.split('/skills/')[1])).toEqual([
+        `poteto/unslop?text=${id}&side=alone`,
+        `poteto/unslop?text=${id}&side=sentence`,
+        `poteto/unslop?text=${id}`,
+      ])
+  })
+
+  test('is described as a data set on its page only, with that file', () => {
+    for (const page of ['/skills/poteto/unslop', '/pt-br/skills/poteto/unslop'])
+      expect(JSON.parse(datasetOf(page) ?? 'null')).toMatchObject({
+        '@type': 'Dataset',
+        variableMeasured: ['overused words left in percent', 'cost in dollars'],
+        distribution: [{ contentUrl: 'https://bench.versatile.sh/data/v1/skills/unslop.json' }],
+      })
+    for (const page of ['/skills', '/skills/poteto', '/skills/poteto/how', '/skills/somebody/unslop'])
+      expect(datasetOf(page)).toBeUndefined()
+  })
+
+  test('leaves a skill without a result with its plan and the reason', () => {
+    const file = skillFile('how')
+    expect(file).toMatchObject({ kind: 'skill', tests: [], author_says: 'p', plan: { job: { en: 'C' } } })
+    expect(file?.result).toHaveProperty('not_measured')
+    expect(JSON.stringify(file?.result)).toBe(JSON.stringify(file?.answer))
   })
 })
 

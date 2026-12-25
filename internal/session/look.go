@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -37,6 +38,9 @@ func (p *Plan) Read(dir string) (*Recording, error) {
 	}
 	path := filepath.Join(dir, sessionsFile)
 	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("nothing is recorded in %s; when the recording has another folder, name it with --out", dir)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -47,8 +51,9 @@ func (p *Plan) Read(dir string) (*Recording, error) {
 	if rec.Model != p.Model {
 		return nil, fmt.Errorf("%s was recorded with %s, not with %s", path, rec.Model, p.Model)
 	}
+	streams := p.readStreams(rec, dir)
 	_, left := rec.renew(p, dir)
-	err = errors.Join(rec.oneVersion(), left, p.readStreams(rec, dir), p.judgeFacts(rec, dir))
+	err = errors.Join(rec.oneVersion(), left, streams, p.judgeFacts(rec, dir))
 	p.findLibraries(rec)
 	return rec, err
 }
@@ -87,7 +92,7 @@ func (p *Plan) Look(rec *Recording, size, next Size, shell []string) Look {
 		return out
 	}
 	total, right, rows, unclear, open, online := 0.0, 0, 0, 0, 0, 0
-	changed, asked, loaded, skilled := map[string]int{}, map[string]int{}, rec.loaded(), map[string]bool{}
+	changed, asked, ran, loaded, skilled := map[string]int{}, map[string]int{}, map[string]int{}, rec.loaded(), map[string]bool{}
 	for i := range rec.Sessions {
 		first := &rec.Sessions[i]
 		total += first.charged()
@@ -121,6 +126,7 @@ func (p *Plan) Look(rec *Recording, size, next Size, shell []string) Look {
 		}
 		for _, row := range first.parts() {
 			changed[row.Arm] += row.RewrittenChars
+			ran[row.Arm] += row.used()
 			skilled[row.Arm] = skilled[row.Arm] || row.Started != nil && *row.Started
 			out.Problems = append(out.Problems, p.wrong(row)...)
 		}
@@ -144,9 +150,11 @@ func (p *Plan) Look(rec *Recording, size, next Size, shell []string) Look {
 		out.Notes = append(out.Notes, "the computer was busy: "+lost.String())
 	}
 	for _, arm := range p.Arms {
-		switch hooked := slices.Contains(shell, arm.Name); {
+		switch hooked := slices.Contains(shell, arm.Name) && arm.Program == ""; {
 		case arm.Skill != "" && !skilled[arm.Name]:
 			stop("%s never loaded its skill", arm.Name)
+		case arm.Program != "" && ran[arm.Name] == 0:
+			stop("%s never used its program %s", arm.Name, arm.Program)
 		case hooked && arm.Skill == "" && changed[arm.Name] == 0:
 			stop("%s never changed the output of a command", arm.Name)
 		case !hooked && changed[arm.Name] > 0:
@@ -195,6 +203,9 @@ func (p *Plan) wrong(row *Row) []string {
 		stop("a price is missing")
 	} else if math.Abs(*row.CostUSD-*row.ReportedCostUSD) > mostPriceGap**row.ReportedCostUSD {
 		stop("we count $%.4f and the agent counts $%.4f", *row.CostUSD, *row.ReportedCostUSD)
+	}
+	if err := row.sameAsRequests(); err != nil {
+		stop("%v", err)
 	}
 	return out
 }

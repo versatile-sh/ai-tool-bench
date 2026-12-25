@@ -95,6 +95,9 @@ func (j wholeJob) pairs() string {
 func (j wholeJob) line() string {
 	page := fmt.Sprintf("[%s](results/%s.md)", plain(j.name), j.of.ID)
 	about := j.pairs() + without(j.of)
+	if runs := j.is.ToolRuns; runs != nil && runs.Used < runs.Of {
+		about += ", the tool was used in " + count(runs.Used)
+	}
 	if j.group() == elsewhere {
 		page += ", " + plainMetric(j.is) + ","
 		about += ", " + j.is.Label

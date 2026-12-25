@@ -1,0 +1,49 @@
+diff --git a/lib/esm/ejs.js b/lib/esm/ejs.js
+index dad77e3..d183f6e 100644
+--- a/lib/esm/ejs.js
++++ b/lib/esm/ejs.js
+@@ -723,6 +723,8 @@ Template.prototype = {
+ 
+   generateSource: function () {
+     let opts = this.opts;
++    // Kept for line numbers in errors, since rmWhitespace removes lines
++    let originalText = this.templateText;
+ 
+     if (opts.rmWhitespace) {
+       // Have to use two separate replace here as `^` and `$` operators don't
+@@ -756,7 +758,11 @@ Template.prototype = {
+           && line.indexOf(tags.literalOpen) !== 0) { // and is not escaped
+           closing = matches[index + 2];
+           if (!(closing == tags.close || closing == tags.closeTrim || closing == tags.closeSlurp)) {
+-            throw new Error('Could not find matching close tag for "' + line + '".');
++            // Find the same occurrence of this tag in the original text
++            let nth = matches.slice(0, index).join('').split(line).length - 1;
++            let textBefore = originalText.split(line).slice(0, nth + 1).join(line);
++            let lineNumber = countNewlines(textBefore) + 1;
++            throw new Error('Could not find matching close tag for "' + line + '" on line ' + lineNumber + '.');
+           }
+         }
+         self.scanLine(line);
+diff --git a/test/ejs.js b/test/ejs.js
+index 9a9fefa..3d416dd 100755
+--- a/test/ejs.js
++++ b/test/ejs.js
+@@ -751,6 +751,18 @@ suite('<%-', function () {
+       assert.ok(err.message.indexOf('Could not find matching close tag for') > -1);
+     }
+   });
++
++  test('report the line of the unclosed tag', function () {
++    assert.throws(function () {
++      ejs.compile('<%= a %>\n<p>\n<%= b\n</p>\n<%= c %>');
++    }, /Could not find matching close tag for "<%=" on line 3\./);
++  });
++
++  test('report the line in the original template with rmWhitespace', function () {
++    assert.throws(function () {
++      ejs.compile('<%= a %>\n\n\n  <%= b', {rmWhitespace: true});
++    }, /on line 4\./);
++  });
+ });
+ 
+ suite('%>', function () {

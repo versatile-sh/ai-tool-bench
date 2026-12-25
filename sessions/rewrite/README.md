@@ -7,8 +7,8 @@ This page was written before the first session. What the programs do without a m
 **Published so far:**
 
 <!-- table: published -->
-- [The same change in many places, with and without comby](../../results/agent-rewrite-comby.md), first part, 52 of 130 pairs
-- [The same change in many places, with and without codemod](../../results/agent-rewrite-codemod.md), first part, 52 of 130 pairs
+- [The same change in many places, with and without comby](../../results/agent-rewrite-comby.md)
+- [The same change in many places, with and without codemod](../../results/agent-rewrite-codemod.md)
 <!-- /table -->
 
 ## What is tested

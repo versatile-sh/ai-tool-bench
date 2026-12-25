@@ -1,28 +1,20 @@
 import { int } from '../../../src/format.ts'
 import { Cell, Cells } from '../../kit/index.tsx'
-import { displayTool } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Plan } from './how.server.ts'
 
-/** What is fixed before recording: how many pairs each tool gets, and that the requests read like real ones. */
+/** How large the tests with Claude are, and that the requests read like real ones. */
 export function Fixed({ plan: { pairs, model } }: { plan: Plan }) {
-  const { t, language, tag } = useLanguage()
-  const larger = new Intl.ListFormat(tag, { type: 'conjunction' }).format(pairs.larger.tools.map(displayTool))
+  const { t, language } = useLanguage()
+  const [fewest, most] = (pairs ?? []).map((count) => int(language, count))
+  const range = fewest === most ? fewest : `${fewest} ${t('to', 'a')} ${most}`
   const counts: [string, string][] = [
-    [
-      `${int(language, pairs.first.from)} ${t('to', 'a')} ${int(language, pairs.first.to)}`,
-      t('pairs per tool in a first part', 'pares por ferramenta na primeira parte'),
-    ],
-    [int(language, pairs.larger.pairs), t(`pairs in the end for ${larger}`, `pares no fim para ${larger}`)],
-    [
-      `${int(language, pairs.rest)} ${t('or more', 'ou mais')}`,
-      t('pairs in the end for every other tool', 'pares no fim para as outras'),
-    ],
+    ...(range ? [[range, t('pairs per tool', 'pares por ferramenta')] satisfies [string, string]] : []),
     ...(model ? [[model, t('does the work', 'faz o trabalho')] satisfies [string, string]] : []),
   ]
   return (
     <div className="how-counts">
-      <Cells columns={counts.length === 4 ? 4 : 3}>
+      <Cells columns={2}>
         {counts.map(([value, name]) => (
           <Cell key={name}>
             <p>

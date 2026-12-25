@@ -2,11 +2,13 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from '
 import { briefScoreOf, scoreOf } from '../../app/components/score/data.server.ts'
 import { sentence, sentenceOf } from '../../app/components/score/words.ts'
 import { evalList } from '../data/evals.server.ts'
+import { isFilled } from '../data/scorecard.ts'
 import { languages } from '../languages.ts'
 import { suites } from '../suites.ts'
-import { DATA, testData, toolData } from './address.ts'
+import { DATA, skillData, testData, toolData } from './address.ts'
 import { fileAt } from './files.server.ts'
 import { toolNames } from './index.server.ts'
+import { skillLines } from './skill-file.server.ts'
 import { toolFile } from './tool.server.ts'
 import { trial } from './trial.ts'
 import { faults } from './validate.ts'
@@ -28,6 +30,13 @@ const tests = evalList().map(({ id, tool }) => ({ id, tool, path: testData(tool,
 const everyFile = [`${DATA}/index.json`]
   .concat(toolNames().map(toolData))
   .concat(tests.map(({ path }) => path))
+  .concat(skillLines().map(({ name }) => skillData(name)))
+
+const KINDS = { tools: 'tool', tests: 'test', skills: 'skill' }
+
+/** The kind that a file has to name, by the folder that it stands in. */
+const kindOf = (path: string): string =>
+  Object.entries(KINDS).find(([folder]) => path.startsWith(`${DATA}/${folder}/`))?.[1] ?? 'index'
 
 /** Every value inside a file, with its place. */
 function walk(value: unknown, at = ''): [at: string, value: unknown][] {
@@ -51,11 +60,14 @@ describe('the files for programs', () => {
     expect(empty).toEqual([])
   })
 
+  test('no two of them have one address', () => {
+    expect(everyFile.toSorted()).toEqual([...new Set(everyFile)].toSorted())
+  })
+
   test('each names its own form, kind and version', () => {
     const { data_version: version } = read(`${DATA}/index.json`)
     for (const path of everyFile) {
-      const kind = path.endsWith('/index.json') ? 'index' : path.includes('/tools/') ? 'tool' : 'test'
-      expect(read(path)).toMatchObject({ form: 'bench-data/1', kind, data_version: version })
+      expect(read(path)).toMatchObject({ form: 'bench-data/1', kind: kindOf(path), data_version: version })
     }
   })
 
@@ -76,6 +88,8 @@ describe('the files for programs', () => {
     for (const path of [
       'nothing.json',
       'tools/nothing.json',
+      'skills/nothing.json',
+      'skills/poteto/unslop.json',
       'tests/rtk/nothing.json',
       'tests/toon/rtk-scale.json',
     ])
@@ -99,6 +113,19 @@ describe('what a file says', () => {
         const words = sentence(sentenceOf(language, answer, task.kept[language]))
         expect(said).toMatchObject({ sentence: { [language]: expect.stringContaining(words) } })
       }
+    }
+  })
+
+  test('speaks of money only with the change of the price', () => {
+    const money = /cheaper|expensive|price|cost|barat[ao]|car[ao]\b|preço|custa/i
+    for (const { id, tool, path } of tests) {
+      const { answer, card } = briefScoreOf(id, tool) ?? {}
+      const { sides: [without, own] = [] } =
+        card?.rows.filter(isFilled).find((row) => row.id === answer?.main) ?? {}
+      if (!answer || !without || !own) continue
+      const { sentence: said } = Object(read(path)['answer'])
+      expect([id, money.test(JSON.stringify(said))]).toEqual([id, answer.main === 'price'])
+      expect(answer.change).toBeCloseTo(100 * (own.value / without.value - 1), 6)
     }
   })
 

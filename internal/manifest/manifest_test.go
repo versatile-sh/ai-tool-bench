@@ -204,7 +204,7 @@ func TestARecordingAsksTenQuestionsAtMost(t *testing.T) {
 
 func TestOnlyTheRecordingsWhoseResultsWereSeenAskMore(t *testing.T) {
 	seen := map[string]bool{}
-	for _, pattern := range []string{"../../cases/*/case.toml", "../../sessions/*case.toml", "../../sessions/*/cases/*.toml"} {
+	for _, pattern := range []string{"../../cases/*/case.toml", "../../sessions/*case.toml", "../../sessions/*/case.toml", "../../sessions/*/cases/*.toml"} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) == 0 {
 			t.Fatalf("%s: %d files, %v", pattern, len(files), err)

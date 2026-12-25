@@ -1,13 +1,11 @@
-import type { Ceiling } from '../../../src/data/ceilings.ts'
+import type { PriceParts } from '../../../src/data/ceilings.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { whenSeen } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
 import { useLanguage } from '../use-language.ts'
-import { ofPrice } from './words.ts'
+import { ofPrice, soonAfterWords } from './words.ts'
 
-type Parts = NonNullable<Ceiling['parts']>
-
-const PARTS: { part: keyof Parts; name: Words; what: Words }[] = [
+const PARTS: { part: keyof PriceParts; name: Words; what: Words }[] = [
   {
     part: 'read',
     name: { en: 'Claude reads', 'pt-br': 'O Claude lê' },
@@ -33,26 +31,42 @@ const PARTS: { part: keyof Parts; name: Words; what: Words }[] = [
   },
 ]
 
-/** Where the price of a usual job goes: one bar for the whole price, and under it each part with its number. */
-export function PriceBar({ parts }: { parts: Parts }) {
+/** Where the price of a usual job goes: one bar in four pieces, and under each piece its number and its name. */
+export function PriceBar({ parts }: { parts: PriceParts }) {
   const { language } = useLanguage()
+  const widths = PARTS.map(({ part }) => `minmax(0, ${parts[part]}fr)`).join(' ')
   return (
-    <div className="price-parts">
+    <div className="price-parts" style={vars({ '--widths': widths })}>
       <div className="price-bar" aria-hidden="true">
         {PARTS.map(({ part }) => (
-          <i key={part} data-price={part} style={vars({ '--share': parts[part] })}>
-            <b className="k-grow" ref={whenSeen} />
-          </i>
+          <i key={part} className="k-grow" data-price={part} ref={whenSeen} />
         ))}
       </div>
       <ul>
-        {PARTS.map(({ part, name, what }) => (
+        {PARTS.map(({ part, name }) => (
           <li key={part} data-price={part}>
-            <b>{ofPrice(language, parts[part])}</b> <span>{name[language]}</span>{' '}
-            <small>{what[language]}</small>
+            <b>{ofPrice(language, parts[part])}</b> <span>{name[language]}</span>
           </li>
         ))}
       </ul>
     </div>
+  )
+}
+
+/** What each piece of the price is; `soon` is the part of the beginning when another session was there shortly before. */
+export function PriceWords({ soon }: { soon?: number }) {
+  const { language } = useLanguage()
+  return (
+    <dl className="price-words">
+      {PARTS.map(({ part, name, what }) => (
+        <div key={part}>
+          <dt>{name[language]}</dt>
+          <dd>
+            {what[language]}
+            {part === 'beginning' && soon !== undefined && `; ${soonAfterWords(language, soon)}`}
+          </dd>
+        </div>
+      ))}
+    </dl>
   )
 }

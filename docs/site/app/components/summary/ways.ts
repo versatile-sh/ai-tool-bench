@@ -22,6 +22,10 @@ export type Way = {
   missing?: Words
 }
 
+/** A way that costs less and got fewer right is no gain: its price is yellow, beside the loss in red. */
+export const shadeOf = ({ tone, change, fewer, missing }: Way): Tone | undefined =>
+  (fewer !== undefined || missing !== undefined) && change < 0 ? 'even' : tone
+
 export type Ways = {
   list: Way[]
   /** The first way, only where it is proven to beat all others that somebody would choose. */
@@ -38,7 +42,7 @@ export const WAY_NAMES: Record<string, Words> = {
   'other-note': { en: 'A note that does not help', 'pt-br': 'Um aviso que não ajuda' },
   'same-length': { en: 'A note as long, without the map', 'pt-br': 'Um aviso do mesmo tamanho, sem o mapa' },
   'compact-json': { en: 'JSON without spaces', 'pt-br': 'JSON sem espaços' },
-  'no-tags': { en: 'One line of Perl', 'pt-br': 'Uma linha de Perl' },
+  'no-tags': { en: 'Text without tags', 'pt-br': 'Texto sem tags' },
   'no-indent': { en: 'The file without indentation', 'pt-br': 'O arquivo sem indentação' },
   'no-indent-command': { en: 'The file without indentation', 'pt-br': 'O arquivo sem indentação' },
   'grep-definitions': { en: 'A search with grep', 'pt-br': 'Uma busca com grep' },

@@ -54,9 +54,11 @@ func everyKind() result.Index {
 	})
 	single := recordedCase("text", "", "", mainOf("filter", result.SavesQualityHeld, -80))
 	single.Harness.Model = noModel
+	always, seldom := mainOf("press", result.SavingNotProven, 0.5), mainOf("idler", result.NoChange, 0)
+	always.ToolRuns, seldom.ToolRuns = &result.ToolRuns{Used: 65, Of: 65}, &result.ToolRuns{Used: 21, Of: 65}
 	return result.Index{Cases: []result.IndexCase{
 		single,
-		recordedCase("repo", "in a repository", "first part, 65 of 130 pairs", mainOf("press", result.SavingNotProven, 0.5), mainOf("idler", result.NoChange, 0), priceOf(idle, "alone", result.SavingNotProven, 2.6)),
+		recordedCase("repo", "in a repository", "first part, 65 of 130 pairs", always, seldom, priceOf(idle, "alone", result.SavingNotProven, 2.6)),
 		recordedCase("page", "a page", "", held, plainly, priceOf("shears-side", "no-tags", result.CostsMore, 7.3)),
 		recordedCase("paste", "a pasted file", "first part, 65 of 130 pairs", mainOf("press", result.SavesQualityNotProven, -24.7)),
 		recordedCase("wood", "wood", "", spoiled),
@@ -70,7 +72,7 @@ func TestTheMinuteNamesEveryWholeJobOnce(t *testing.T) {
 - **Cheaper, and quality held on these jobs:** [shears](results/page.md) **-42.0%** (90 pairs). Cheaper still without the tool: one line of Perl, **-45.7%**.
 - **Cheaper, but quality is not proven or got worse:** [axe](results/wood.md) **-30.0%** (90 pairs, quality got worse), [press, a pasted file](results/paste.md) **-24.7%** (65 of 130 pairs).
 - **Dearer:** [packer](results/folder.md) **+82.1%** (90 pairs).
-- **No change in price proven in 2 tests:** [idler](results/repo.md) **0.0%** (65 of 130 pairs), [press, in a repository](results/repo.md) **+0.5%** (65 of 130 pairs).
+- **No change in price proven in 2 tests:** [idler](results/repo.md) **0.0%** (65 of 130 pairs, the tool was used in 21), [press, in a repository](results/repo.md) **+0.5%** (65 of 130 pairs).
 - **Asked about something else than the price:** [editor](results/words.md), words left, **-20.7%** (90 pairs, not proven), and the price of a job +5.7% (+3.8% to +7.8%).
 - **To compare, a tool of ours that does nothing:** [does-nothing](results/repo.md) **+2.6%** (65 of 130 pairs). The data leave open -2.4% to +7.6%.
 

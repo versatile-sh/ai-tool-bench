@@ -15,7 +15,10 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 )
 
-const longChange = 64 << 10
+const (
+	longChange = 64 << 10
+	leftOut    = "Left out: "
+)
 
 var (
 	fileOfChange = regexp.MustCompile(`(?m)^diff --git `)
@@ -88,7 +91,7 @@ func shortened(change string) string {
 	for _, name := range slices.Sorted(maps.Keys(added)) {
 		if text := strings.Join(added[name], ""); len(text) > longChange {
 			left[name] = true
-			fmt.Fprintf(&out, "Left out: %d new files in %s/, %d bytes of this change, SHA-256 %x\n", len(added[name]), name, len(text), sha256.Sum256([]byte(text)))
+			fmt.Fprintf(&out, leftOut+"%d new files in %s/, %d bytes of this change, SHA-256 %x\n", len(added[name]), name, len(text), sha256.Sum256([]byte(text)))
 		}
 	}
 	if len(left) == 0 {

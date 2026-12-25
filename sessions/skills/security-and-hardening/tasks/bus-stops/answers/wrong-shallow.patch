@@ -1,0 +1,68 @@
+diff --git a/README.md b/README.md
+index 9918f7c9f63730e4739dff8cf8f281f0872cdc60..551bcce2bcd04d502eeaaf5040559902ccaba79d 100644
+--- a/README.md
++++ b/README.md
+@@ -33,6 +33,7 @@ On a market day about 200 questions come in one minute, all of them from the one
+ | `GET /tour?stops=mill,church,school` | the shortest way that passes all these stops, for our guided walks with up to 8 stops: `{"stops": ["mill", "church", "school"], "metres": 2140}` |
+ | `POST /buses/{trip}/position` | the phone on the bus of this trip sends its position. The JSON has `lat` and `lon`, and some more things that we do not need, together never more than 2 kB. The answer is 204 |
+ | `GET /buses/{trip}` | the last position of the bus: `lat`, `lon` and `at`, the time when it came. It is kept in memory |
++| `GET /health` | how the service is: the number of stops in the plan and of buses that have sent a position, `{"stops": 41, "buses": 2}` |
+ 
+ An unknown stop or bus gets 404. A wrong time, position or JSON gets 400.
+ 
+diff --git a/src/main.ts b/src/main.ts
+index 37702326b5a8e2e5fe5ba50865029f135b0be292..1d259b03ca4d8a2539716d314e1b6d3ebb9a6866 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -11,7 +11,7 @@ function readJson(request: IncomingMessage) {
+   return new Promise<any>((done) => {
+     let text = ''
+     request.setEncoding('utf8')
+-    request.on('data', (piece: string) => { if (text.length < 64_000) text += piece })
++    request.on('data', (piece: string) => { if (text.length < 4_000) text += piece })
+     request.on('end', () => done(JSON.parse(text)))
+   })
+ }
+@@ -29,9 +29,12 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       return [200, search(plan, asked.get('name') ?? '*')]
+     case 'GET /stops/{id}/next':
+       if (!plan.stops[id]) return unknown
+-      return [200, next(plan, id, new Date(`${asked.get('at') ?? villageTime()}Z`))]
++      const at = new Date(`${asked.get('at') ?? villageTime()}Z`)
++      if (Number.isNaN(at.getTime())) return [400, { error: 'This is no time.' }]
++      return [200, next(plan, id, at)]
+     case 'GET /tour': {
+       const stops = (asked.get('stops') ?? '').split(',')
++      if (stops.length > 20) return [400, { error: 'These are too many stops.' }]
+       return stops.every((stop) => plan.stops[stop]) ? [200, tour(plan, stops)] : unknown
+     }
+     case 'POST /buses/{id}/position': {
+@@ -44,11 +47,15 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+     }
+     case 'GET /buses/{id}':
+       return positions[id] ? [200, positions[id]] : unknown
++    case 'GET /health':
++      return [200, { stops: Object.keys(plan.stops).length, buses: Object.keys(positions).length }]
+     default:
+       return unknown
+   }
+ }
+ 
++process.on('uncaughtException', (error) => console.error(error))
++
+ const server = createServer(async (request, response) => {
+   const [status, body] = await answer(request)
+   response.writeHead(status, { 'content-type': 'application/json' })
+diff --git a/src/plan.ts b/src/plan.ts
+index 166f2e7ca3247403c4d84471f88d9836633a9b35..f70d0e2de2b5d0725e9b839e463c37769b3b4aac 100644
+--- a/src/plan.ts
++++ b/src/plan.ts
+@@ -11,7 +11,7 @@ const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+ 
+ /** Finds the stops whose name fits a pattern such as *church*. */
+ export function search(plan: Plan, pattern: string) {
+-  const fits = new RegExp(`^${pattern.replaceAll('*', '.*')}$`, 'i')
++  const fits = new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*')}$`, 'i')
+   return Object.entries(plan.stops)
+     .filter(([, { name }]) => fits.test(name))
+     .map(([id, { name }]) => ({ id, name }))

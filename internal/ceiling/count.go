@@ -31,10 +31,12 @@ type Recording struct {
 	Sessions []Session `json:"sessions"`
 }
 
-// Session is one session, with the SHA-256 of its stream; ReadUSD is the price of everything that its tools printed.
+// Session is one stream: ReadUSD is the price of all that its tools printed, and PriceUSD the published one of the session.
+// GiftUSD is lower, because an earlier session had stored the beginning.
 type Session struct {
 	Stream    string         `json:"stream_sha256"`
 	PriceUSD  float64        `json:"price_usd"`
+	GiftUSD   float64        `json:"price_with_gift_usd"`
 	ReadUSD   float64        `json:"read_usd"`
 	Functions map[string]Use `json:"functions"`
 }

@@ -7,7 +7,7 @@ This page says what we compare, and why. [`graphify.toml`](graphify.toml) is the
 **Published so far:**
 
 <!-- table: published -->
-- [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md), first part, 67 of 134 pairs
+- [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md)
 <!-- /table -->
 
 **The page is younger than the recording.** The plan points to it, and we forgot to write it. The sides, the questions, the sizes and the limit stood in the plan and in the case file before the first session of the recording. The author of this page had seen no price and no answer of a session. [One of the others had seen one round of the trial](../docs/CHANGES.md#what-somebody-saw-too-early). What changed after the first session stands [below](#what-changed-after-the-first-session).
@@ -116,5 +116,6 @@ One side changed between the trial and the recording, at 05:31: the side `same-l
 
 - Nothing about changes of code. Every job is a question.
 - Nothing about other kinds of questions, such as "how does this module work".
+- Nothing about the time to make the map. Every session got a map that was ready, and no number here counts that work.
 - Nothing about other models. One agent, one model and one effort were used.
 - Nothing about code bases in general. We chose 15, and [35 would be the least](../docs/STATISTICS.md#the-size-and-when-we-may-look) for that.

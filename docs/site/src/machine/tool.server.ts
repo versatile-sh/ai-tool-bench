@@ -10,7 +10,7 @@ import { full, pagesOf } from './origin.ts'
 import { absent } from './say.ts'
 import { simplerWays } from './simpler.server.ts'
 import { modelOf, summaryOf } from './summary.server.ts'
-import { knownTest, mainNumbers, notMeasured, versionsOf } from './test.server.ts'
+import { knownTest, mainNumbers, notMeasured, usageOf, versionsOf } from './test.server.ts'
 import { VERDICTS, verdictOf, type Verdict } from './verdict.server.ts'
 
 type Gap = { measure: string; name: Words; why: Words }
@@ -54,6 +54,7 @@ function testLine(tool: string, test: string) {
       version: versionsOf(entry),
       numbers: mainNumbers(known) ?? (counted ? NOT_JUDGED : NO_NUMBERS),
       summary: score ? summaryOf(score) : NO_NUMBERS,
+      use_of_the_tool: usageOf(known),
       simpler_ways: simplerWays(known),
       pages: pagesOf(meta.page),
       data: full(testData(tool, test)),

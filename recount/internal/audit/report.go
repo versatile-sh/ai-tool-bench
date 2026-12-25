@@ -84,26 +84,6 @@ func (r *Report) text(n node, recounted string) {
 	r.verify(n.value == any(recounted), n.path, fmt.Sprintf("%q", fmt.Sprint(n.value)), fmt.Sprintf("%q", recounted))
 }
 
-func (r *Report) open(n node, question string, readings ...any) any {
-	n.seen[n.path] = true
-	first := readings[0]
-	agreed, found := true, false
-	for _, reading := range readings {
-		agreed = agreed && sameValue(first, reading)
-		found = found || sameValue(n.value, reading)
-	}
-	switch {
-	case agreed:
-		r.verify(found, n.path, show(n.value), show(first))
-	case found:
-		r.unchecked("the documents leave open " + question)
-		return n.value
-	default:
-		r.differ("%s: published %s, recounted %s or %s", n.path, show(n.value), show(first), show(readings[1]))
-	}
-	return first
-}
-
 func sameValue(a, b any) bool {
 	x, isNumber := a.(float64)
 	y, alsoNumber := b.(float64)

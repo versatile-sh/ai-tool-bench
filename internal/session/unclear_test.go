@@ -136,17 +136,25 @@ func withUnclear(t *testing.T, p *Plan) *Recording {
 
 func readChanged(t *testing.T, root, folder string, right map[string]bool) []string {
 	t.Helper()
+	return readJobs(t, root, folder, []string{"fix-toml"}, right)
+}
+
+func readJobs(t *testing.T, root, folder string, jobs []string, right map[string]bool) []string {
+	t.Helper()
 	all := blind.Readings{
 		Guide:   store(t, root, "sessions/readings/CHANGES.md", "how to judge"),
-		Truths:  map[string]blind.Written{"fix-toml": store(t, root, folder+"/fix-toml.md", "what was asked for")},
+		Truths:  map[string]blind.Written{},
 		Readers: map[string]string{blind.First: "one", blind.Second: "another"}, Date: "2030-01-03",
 	}
-	for text, yes := range right {
-		d := blind.Decision{ID: blind.ID("fix-toml", freeRequest, text), Task: "fix-toml", Right: yes}
-		for _, name := range []string{blind.First, blind.Second} {
-			d.Readings = append(d.Readings, blind.Reading{Reader: name, Right: yes, Reason: "made up"})
+	for _, job := range jobs {
+		all.Truths[job] = store(t, root, folder+"/"+job+".md", "what was asked for")
+		for text, yes := range right {
+			d := blind.Decision{ID: blind.ID(job, freeRequest, text), Task: job, Right: yes}
+			for _, name := range []string{blind.First, blind.Second} {
+				d.Readings = append(d.Readings, blind.Reading{Reader: name, Right: yes, Reason: "made up"})
+			}
+			all.Answers = append(all.Answers, d)
 		}
-		all.Answers = append(all.Answers, d)
 	}
 	raw, err := result.JSON(all)
 	if err != nil {
@@ -173,10 +181,11 @@ func TestReadersDecideAboutAnUnclearSessionBeforeItIsPublished(t *testing.T) {
 	delete(some, shownIn("rtk", "2"))
 	publication.Readings = readChanged(t, root, ChangesFolder, some)
 	refused("without one reading", "could not judge what fix-toml changed in run 2, and nobody has read it")
-	publication.Readings = readChanged(t, root, TruthFolder, right)
+	publication.Root = t.TempDir()
+	publication.Readings = readChanged(t, publication.Root, TruthFolder, right)
 	refused("with readings of answers in words", "nobody has read it")
 
-	publication.Readings = readChanged(t, root, ChangesFolder, right)
+	publication.Root, publication.Readings = root, readChanged(t, root, ChangesFolder, right)
 	unsafe := slices.IndexFunc(rec.Sessions, func(row Row) bool { return row.Unclear == shownIn("rtk", "1") })
 	rec.Sessions[unsafe].Safe = new(bool)
 	id, err := publication.Write(rec)

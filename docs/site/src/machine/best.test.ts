@@ -164,11 +164,16 @@ const WHOLE_JOBS = [
     usual: true,
     jobs: 'for no command in particular',
     sessions: 7,
-    read_pct: 50.4,
+    read_pct: 30.4,
     most_pct: 3,
+    parts: { read_pct: 30.7, written_pct: 12, beginning_pct: 48.3, reasoning_pct: 9 },
+    with_gift: {
+      most_pct: 4.4,
+      parts: { read_pct: 44, written_pct: 17, beginning_pct: 26, reasoning_pct: 13 },
+    },
     without_a_way: [
-      { command: 'cat', pct: 30 },
-      { command: 'sed', pct: 11.5 },
+      { command: 'cat', pct: 20 },
+      { command: 'sed', pct: 8.5 },
     ],
   },
   { test: 'not-on-the-site', jobs: 'made for nothing', sessions: 3, read_pct: 9.5, most_pct: 0.4 },
@@ -193,7 +198,7 @@ describe('which tool is best for which job', () => {
   test('holds what is done with a pasted text apart from the jobs of a command', () => {
     expect(read('/data/v1/best.json')['pasted']).toMatchObject([
       { function: 'read a web page, pasted', tool: 'html-to-markdown', state: 'named_loss' },
-      { function: 'read a web page, pasted', way: { en: 'HTML without its tags, by one line of Perl' } },
+      { function: 'read a web page, pasted', way: { en: 'Text without tags' } },
     ])
     expect(jobs().map((one) => one['function'])).not.toContain('read a web page, pasted')
   })
@@ -208,18 +213,30 @@ describe('which tool is best for which job', () => {
         },
         because: {
           en: expect.stringMatching(
-            /^What Claude reads is 50% .+: up to 30% through cat and up to 12% through sed\. /,
+            /^Half of that price is .+ What Claude reads is 31%: up to 20% through cat and up to 8\.5% through sed\. .+ With a subscription, what Claude Code sends before it starts is 26\.0% of the price within an hour of another session in the same folder\.$/,
           ),
         },
         recordings: [
-          { test: 'work-esbuild-repo', usual_jobs: false, saved_at_most_pct: 12.5, no_shorter_way: [] },
+          {
+            test: 'work-esbuild-repo',
+            usual_jobs: false,
+            saved_at_most_pct: 12.5,
+            price_parts_pct: { not_measured: { en: expect.stringContaining('Nobody counted') } },
+            soon_after_another_session: { not_measured: { en: expect.stringContaining('Nobody counted') } },
+            no_shorter_way: [],
+          },
           {
             test: 'agent-sessions',
             usual_jobs: true,
             sessions: 7,
-            read_pct: 50.4,
+            read_pct: 30.7,
             saved_at_most_pct: 3,
-            no_shorter_way: [{ command: 'cat', at_most_pct: 30 }, { command: 'sed' }],
+            price_parts_pct: { read: 30.7, written: 12, beginning: 48.3, reasoning: 9 },
+            soon_after_another_session: {
+              saved_at_most_pct: 4.4,
+              price_parts_pct: { beginning: 26 },
+            },
+            no_shorter_way: [{ command: 'cat', at_most_pct: 20 }, { command: 'sed' }],
           },
           { test: 'not-on-the-site', name: { en: 'made for nothing', 'pt-br': 'made for nothing' } },
         ],
@@ -229,6 +246,9 @@ describe('which tool is best for which job', () => {
     const [en = '', pt = ''] = ['/llms.txt', '/pt-br/llms.txt'].map((path) => fileAt(path)?.body)
     expect(en).toContain('\n3.0% is the most that all shorter ways without a loss, together,')
     expect(en).toContain(' In other jobs: made for reading JavaScript 12.5%, made for nothing 0.4%. ')
+    expect(en).toContain(
+      ' With a subscription, what Claude Code sends before it starts is 26.0% of the price within an hour of another session in the same folder.\n',
+    )
     expect(pt).toContain(' Em outras tarefas: feitas para ler JavaScript 12,5%, ')
   })
 
@@ -363,7 +383,7 @@ describe('which tool is best for which job', () => {
     ])
   })
 
-  test('colours a loss and a proven change, green only with the quality held, and never a doubt or a trifle', () => {
+  test('colours a loss and a proven change, a small loss in yellow, and never a doubt or a trifle', () => {
     const table = best()
     expect(best() === table).toBe(true)
     const rows = [table?.plain ?? [], table?.jobs ?? []].flat().flatMap((one) => one.rows)
@@ -372,10 +392,10 @@ describe('which tool is best for which job', () => {
     expect(colours('jq -c')).toEqual([['good', '16%']])
     expect(colours('git grep -n --heading')).toEqual([])
     expect(colours('wc -l < file')).toEqual([])
-    expect(colours('html-to-markdown')).toEqual([['mid', '72%']])
+    expect(colours('html-to-markdown')).toEqual([['even', '72%']])
     expect(colours('ast-grep')).toEqual([
-      ['mid', '92%'],
-      ['bad', 'some names are lost (54 of 695)'],
+      ['even', '92%'],
+      ['even', 'some names are lost (54 of 695)'],
     ])
     expect(colours('difftastic')).toEqual([['bad', '34%']])
     expect(colours('TOON')).toEqual([

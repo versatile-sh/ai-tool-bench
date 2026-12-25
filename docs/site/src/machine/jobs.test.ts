@@ -339,6 +339,59 @@ describe('a tool that was installed and that no run used', () => {
   })
 })
 
+describe('a tool that Claude left alone in most sessions', () => {
+  const { begin, end } = recording({ rtkUsed: 21 })
+  const said = {
+    en: 'Claude had rtk in 60 sessions and used it in 21. All of them count, so this test says little about rtk itself.',
+    'pt-br':
+      'O Claude tinha o rtk em 60 sessões e usou em 21. Todas contam, então este teste diz pouco sobre o rtk em si.',
+  }
+  beforeAll(begin)
+  afterAll(end)
+
+  test('keeps its answer, with what the test cannot tell beside it and first among the open questions', () => {
+    const { answer, use_of_the_tool: use, stays_open: open } = file('rtk')
+    expect(answer).toMatchObject({ id: 'unproven', because: said })
+    expect(use).toEqual({ used: 21, of: 60, sentence: said })
+    expect(open).toEqual({
+      en: expect.stringMatching(/^Claude had rtk in 60 sessions .+ about rtk itself\. \w/),
+      'pt-br': expect.stringMatching(/^O Claude tinha o rtk em 60 sessões .+ sobre o rtk em si\. \w/),
+    })
+    expect(faults(file('rtk'), read('/data/v1/schema.json'))).toEqual([])
+  })
+
+  test('is told so in the map, the long text and the file of the tool', () => {
+    expect(text('/llms.txt')).toContain(said.en)
+    expect(text('/pt-br/llms.txt')).toContain(said['pt-br'])
+    expect(text('/llms-full.txt')).toContain(said.en)
+    expect(read('/data/v1/tools/rtk.json')).toMatchObject({
+      tests: [{ use_of_the_tool: { used: 21, of: 60 } }],
+    })
+  })
+
+  test('has one job that did worse, which does not say that all others went well', () => {
+    expect(file('rtk')).toMatchObject({
+      went_wrong: {
+        sentence: { en: expect.stringMatching(/^One job did worse: Build · alpha\. With rtk /) },
+      },
+    })
+  })
+})
+
+describe('a tool that Claude used in three of four sessions', () => {
+  const { begin, end } = recording({ rtkUsed: 45 })
+  beforeAll(begin)
+  afterAll(end)
+
+  test('has the count and no doubt about what the test tells', () => {
+    expect(file('rtk')).toMatchObject({ use_of_the_tool: { used: 45, of: 60 } })
+    expect(file('rtk')['answer']).not.toHaveProperty('because')
+    expect(text('/llms.txt')).toContain(
+      '    - Use of the tool: rtk was used in 45 of 60 runs. All of them are counted.',
+    )
+  })
+})
+
 describe('a tool with a test of texts and one with an AI', () => {
   const { begin, end } = recording(
     { rtkUsed: 60 },

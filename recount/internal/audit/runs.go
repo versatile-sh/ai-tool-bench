@@ -14,6 +14,7 @@ const (
 
 	lostToRanks     = "the signed ranks"
 	lostToFirstPart = "the first part of a recording"
+	lostToLook      = "the limit for each look"
 	lostToQuestions = "the number of questions"
 	notAsked        = "not asked"
 	noVerdict       = "no verdict"
@@ -21,14 +22,13 @@ const (
 )
 
 type measure struct {
-	block     node
-	metric    metricSpec
-	alone     string
-	coin      float64
-	questions int
-	check     bool
-	families  int
-	loss      string
+	block    node
+	metric   metricSpec
+	alone    string
+	coin     float64
+	check    bool
+	families int
+	loss     string
 }
 
 func (a *auditor) inRuns() bool { return a.spec.Source.Run != "" }
@@ -370,7 +370,7 @@ func (a *auditor) decideRuns() {
 			q := asked[i]
 			wait := second && a.spec.Source.FirstPart && slices.Contains(a.verdicts, q)
 			q.alone, q.questions, q.second = q.verdict, len(asked), second
-			q.verdict, q.lostTo = a.settled(q.block, q.alone, corrected, limit, len(asked), second, wait)
+			q.verdict, q.lostTo = a.settled(q.block, q.alone, coins[i], corrected, limit, len(asked), second, wait)
 			q.says = a.says(q.block, q.metric, q.verdict)
 		}
 	}
@@ -380,12 +380,16 @@ func (a *auditor) decideRuns() {
 	}
 }
 
-func (a *auditor) settled(block node, alone string, corrected, limit float64, questions int, second, wait bool) (string, string) {
+func (a *auditor) settled(block node, alone string, coin, corrected, limit float64, questions int, second, wait bool) (string, string) {
 	word, lost := alone, ""
-	if proven(alone) && !stats.Below(corrected, limit) {
-		word, lost = notProven, lostToQuestions
-	} else if proven(alone) && wait {
-		word, lost = notProven, lostToFirstPart
+	if proven(alone) {
+		lost = lostBy(coin, corrected, limit)
+		if lost == "" && wait {
+			lost = lostToFirstPart
+		}
+	}
+	if lost != "" {
+		word = notProven
 	}
 	shown := block.at("settled")
 	a.report.text(shown.at("alone"), alone)
@@ -399,6 +403,16 @@ func (a *auditor) settled(block node, alone string, corrected, limit float64, qu
 	a.lost(shown, lost)
 	a.report.text(block.at("verdict"), word)
 	return word, lost
+}
+
+func lostBy(coin, corrected, limit float64) string {
+	switch {
+	case !stats.Below(coin, limit):
+		return lostToLook
+	case !stats.Below(corrected, limit):
+		return lostToQuestions
+	}
+	return ""
 }
 
 func (a *auditor) lost(shown node, to string) {
@@ -423,7 +437,7 @@ func (a *auditor) otherMeasures(shown *shownVerdict) {
 	for i, corrected := range stats.Holm(coins) {
 		one := asked[i]
 		if !one.check {
-			word, _ := a.settled(one.block, one.alone, corrected, significant, len(asked), true, first)
+			word, _ := a.settled(one.block, one.alone, one.coin, corrected, significant, len(asked), true, first)
 			a.says(one.block, one.metric, word)
 			continue
 		}
@@ -431,8 +445,8 @@ func (a *auditor) otherMeasures(shown *shownVerdict) {
 		switch {
 		case one.alone == notProven:
 		case one.alone == worse:
-			if !stats.Below(corrected, halfLimit) {
-				word, to = notProven, lostToQuestions
+			if to = lostBy(one.coin, corrected, halfLimit); to != "" {
+				word = notProven
 			}
 		case first:
 			word, to = notProven, lostToFirstPart

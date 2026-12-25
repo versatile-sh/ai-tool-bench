@@ -13,11 +13,13 @@ export const DOCS = '/docs'
 
 export const toolData = (tool: string): string => `${DATA}/tools/${tool}.json`
 export const testData = (tool: string, test: string): string => `${DATA}/tests/${tool}/${test}.json`
+export const skillData = (skill: string): string => `${DATA}/skills/${skill}.json`
 
-/** The file with the numbers behind a page about one tool or one test; nothing for every other page. */
+/** The file with the numbers behind a page about one tool, one test or one skill; nothing for every other page. */
 export function dataOf(page: string): string | undefined {
   const [suite, tool = '', ...rest] = plainPath(page).split('/').slice(1)
   if (suite === 'vxc') return toolData('vxc')
+  if (suite === 'skills') return rest[0] ? skillData(rest[0]) : undefined
   if (suite === 'best' || suite === PROGRAM_ID) return `${DATA}/best.json`
   const known = suites.find(({ id }) => id === suite)
   if (!known?.tools[tool]) return undefined

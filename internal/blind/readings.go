@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -67,8 +68,10 @@ type Written struct {
 
 // Readings is the file readings.json: two readings of every free answer of a recording, and a third one where the two differ.
 type Readings struct {
-	// Guide is the text that told the readers how to judge, and Truths what is true for each job.
+	// Guide is the text that told the readers how to judge, and Truths what is true for each job. Guides has the jobs whose
+	// readers got another text than Guide.
 	Guide  Written            `json:"guide"`
+	Guides map[string]Written `json:"guides,omitempty"`
 	Truths map[string]Written `json:"truths"`
 	// Readers has the model behind the name of each reader.
 	Readers map[string]string `json:"readers"`
@@ -143,9 +146,6 @@ func load(file string) (r Readings, err error) {
 }
 
 func (r *Readings) add(more Readings) error {
-	if more.Guide != r.Guide {
-		return errors.New("its readers got another guide")
-	}
 	for name, model := range more.Readers {
 		if known, ok := r.Readers[name]; ok && known != model {
 			return fmt.Errorf("its %s reader is %s, and %s in the file before", name, model, known)
@@ -156,7 +156,16 @@ func (r *Readings) add(more Readings) error {
 		if known, ok := r.Truths[job]; ok && known != truth {
 			return fmt.Errorf("its readers got another truth for the job %s", job)
 		}
-		r.Truths[job] = truth
+		guide := more.guide(job)
+		if _, ok := r.Truths[job]; ok && guide != r.guide(job) {
+			return fmt.Errorf("its readers got another guide for the job %s", job)
+		}
+		if r.Truths[job] = truth; guide != r.Guide {
+			if r.Guides == nil {
+				r.Guides = map[string]Written{}
+			}
+			r.Guides[job] = guide
+		}
 	}
 	r.Date, r.Answers = max(r.Date, more.Date), append(r.Answers, more.Answers...)
 	slices.SortFunc(r.Answers, inOrder)
@@ -164,11 +173,20 @@ func (r *Readings) add(more Readings) error {
 	return nil
 }
 
+func (r *Readings) guide(job string) Written { return cmp.Or(r.Guides[job], r.Guide) }
+
 func inOrder(a, b Decision) int { return cmp.Or(cmp.Compare(a.Task, b.Task), cmp.Compare(a.ID, b.ID)) }
 
 func (r *Readings) check() error {
 	if r.Guide.SHA256 == "" || r.Date == "" || len(r.Truths) == 0 || r.Readers[First] == "" || r.Readers[Second] == "" || r.Readers[First] == r.Readers[Second] {
 		return errors.New("the guide, the date, the truths or two different readers are missing")
+	}
+	version := map[string]string{r.Guide.File: r.Guide.SHA256}
+	for job, one := range r.Guides {
+		if known, ok := version[one.File]; one.SHA256 == "" || ok && known != one.SHA256 {
+			return fmt.Errorf("the readers of the job %s got another version of %s", job, one.File)
+		}
+		version[one.File] = one.SHA256
 	}
 	r.place = map[string]int{}
 	for i, d := range r.Answers {
@@ -197,7 +215,12 @@ func (r *Readings) check() error {
 
 // Of returns the decision about an answer, and false when nobody has read it.
 func (r Readings) Of(task, asked, reply string) (Decision, bool) {
-	i, ok := r.place[ID(task, asked, reply)]
+	return r.Named(task, ID(task, asked, reply))
+}
+
+// Named is Of for a text whose name is known.
+func (r Readings) Named(task, id string) (Decision, bool) {
+	i, ok := r.place[id]
 	if !ok || r.Answers[i].Task != task {
 		return Decision{}, false
 	}
@@ -206,11 +229,7 @@ func (r Readings) Of(task, asked, reply string) (Decision, bool) {
 
 // Same reports a guide or a truth that is no longer the text that the readers got.
 func (r Readings) Same(root string) error {
-	texts := []Written{r.Guide}
-	for _, one := range r.Truths {
-		texts = append(texts, one)
-	}
-	for _, one := range texts {
+	for _, one := range slices.Concat([]Written{r.Guide}, slices.Collect(maps.Values(r.Guides)), slices.Collect(maps.Values(r.Truths))) {
 		raw, err := os.ReadFile(filepath.Join(root, one.File))
 		if err != nil {
 			return err

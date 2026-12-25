@@ -85,10 +85,10 @@ It is not one strange case. These are the answers of our first two recordings, o
 <!-- table: follows -->
 | What follows the reasoning | Answers | It came at once, within 35 ms |
 |---|---|---|
-| Text, after the output of a tool | 224 | 221 |
-| Text, in the first answer of a session | 183 | 0 |
-| A note for the person | 7 | 7 |
-| A call of a tool | 318 | 0 |
+| Text, after the output of a tool | 453 | 445 |
+| Text, in the first answer of a session | 363 | 0 |
+| A note for the person | 17 | 17 |
+| A call of a tool | 660 | 0 |
 <!-- /table -->
 
 If we published the time of reasoning, a tool that only shortens the replies would seem to make the model think less. So reasoning and writing are one part, "model at work". Beside it stands "at most this much reasoning", 6,706 ms in the example, and it never carries a verdict. We changed this on 2026-12-24, before the first recording was published.
@@ -102,7 +102,7 @@ If we published the time of reasoning, a tool that only shortens the replies wou
 - **Latency** is any time between asking and getting. The word alone says too little, so we always say which time we mean.
 - **Time to first token** is the time from sending the prompt until the model gives its first token ([Anthropic](https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency "read 2026-12-24")). In the example it lies between 580 and 737 ms. It is never longer than our waiting, which goes on until the first piece begins.
 - **Time to the first word** is what a person feels: how long until the first words of an answer. In the example it is 60 seconds, the whole session, because the agent wrote its first sentence when the work was done.
-- **Time with the model** is a number that Claude Code adds up for all its requests (`duration_api_ms`). In the example it is [23,635](../cases/work-esbuild-repo/recording.json "sessions[task=minify-repo-commander,arm=no-tool,run=2].model_ms") ms, and our waiting and model at work together are 23,600 ms. [The official list of fields](https://code.claude.com/docs/en/agent-sdk/typescript "read 2026-12-24") names it without a word about its meaning. So we compared it with our two parts in every session that counts and has all three. In <!-- count: sametime -->3,239<!-- /count --> of <!-- count: bothtimes -->3,392<!-- /count --> the difference is 2% or less. In <!-- count: lesstime -->146<!-- /count --> the agent reports less than our two parts, in <!-- count: moretime -->7<!-- /count --> more. We do not know why.
+- **Time with the model** is a number that Claude Code adds up for all its requests (`duration_api_ms`). In the example it is [23,635](../cases/work-esbuild-repo/recording.json "sessions[task=minify-repo-commander,arm=no-tool,run=2].model_ms") ms, and our waiting and model at work together are 23,600 ms. [The official list of fields](https://code.claude.com/docs/en/agent-sdk/typescript "read 2026-12-24") names it without a word about its meaning. So we compared it with our two parts in every session that counts and has all three. In <!-- count: sametime -->4,344<!-- /count --> of <!-- count: bothtimes -->4,610<!-- /count --> the difference is 2% or less. In <!-- count: lesstime -->254<!-- /count --> the agent reports less than our two parts, in <!-- count: moretime -->12<!-- /count --> more. We do not know why.
 
 **One name, two meanings.** The last line of a session has a field `ttft_ms`, which sounds like the time to first token. There it is "measured when the first complete assistant message arrives" ([the same list](https://code.claude.com/docs/en/agent-sdk/typescript "read 2026-12-24")). That is another moment. We never use it.
 
@@ -143,7 +143,7 @@ There are two kinds of time, and each has its own rule:
 285492 / 60070000 = 0.5%
 ```
 
-**In our first recording it was not.** There [38 of 65 rounds](../cases/work-esbuild-paste/case.toml "the times of commands are left out on every side in 38 of 65 rounds") began beside other work, so the times of their tools count nowhere. No session waited too long, so the times with the model stay, and [its page](../results/work-esbuild-paste.md) shows them. How it was in each recording since then stands in [a table](LIMITS.md#what-was-tested).
+**In our first recording it was not.** There [38 of 130 rounds](../cases/work-esbuild-paste/case.toml "the times of commands are left out on every side in 38 of 130 rounds") began beside other work, all of them in its first half, so the times of their tools count nowhere. No session waited too long, so the times with the model stay, and [its page](../results/work-esbuild-paste.md) shows them. How it was in each recording since then stands in [a table](LIMITS.md#what-was-tested).
 
 We chose both limits; they are not measured. What speaks for them: a program that works all the time fills one processor, so 25% still shows it, and a smaller one that stays shows in the wait during the session. What speaks against them: a hotter processor or a slower memory shows in none of these figures. A long test measures how far each kind of load moves each time ([`TestHowFarLoadMovesTheTimes`](../internal/session/load_client_test.go)). Its result may change the limits before a recording, never after one.
 

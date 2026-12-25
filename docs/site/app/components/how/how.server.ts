@@ -4,6 +4,7 @@ import { briefFor } from '../../../src/data/briefs.server.ts'
 import { modelName } from '../../../src/data/model-name.ts'
 import type { Eval } from '../../../src/data/evals.server.ts'
 import { evalList } from '../../../src/data/evals.server.ts'
+import { firstPartOf } from '../../../src/data/first-part.ts'
 import { labelOf } from '../../../src/data/labels.ts'
 import { MEASURES } from '../../../src/data/measures.ts'
 import type { Case, Comparison, Item } from '../../../src/data/model.ts'
@@ -64,15 +65,39 @@ function changeOf(id: string, arm: string, against: string) {
 
 export type Change = NonNullable<ReturnType<typeof changeOf>>
 
+/** How many jobs a complete test compares: one without and one with the tool each time. */
+const pairsIn = ({ comparisons }: Pick<Case, 'comparisons'>): number =>
+  Math.max(0, ...comparisons.flatMap(({ outcomes }) => outcomes.map(({ candidate }) => candidate.total)))
+
+type Tested = { tool: string; first: boolean } & Pick<Case, 'comparisons'>
+
+/** The fewest and the most pairs that a tool has in its largest complete test, as the recordings say them. */
+export function pairsOf(tests: Tested[]): [number, number] | undefined {
+  const most = new Map<string, number>()
+  for (const { tool, first, ...test } of tests)
+    if (!first) most.set(tool, Math.max(most.get(tool) ?? 0, pairsIn(test)))
+  const counts = [...most.values()].filter((count) => count > 0)
+  return counts.length > 0 ? [Math.min(...counts), Math.max(...counts)] : undefined
+}
+
 /** The plan of the jobs with Claude. The waiting ends when the first eval with whole jobs has a result. */
 function plan() {
   const model = Object.values(suite.awaited).find((test) => test.model)?.model
   const file = 'sessions/README.md'
+  const jobs = evalList().filter(({ section }) => section === 'jobs')
   return {
     tools: Object.entries(suite.awaited).flatMap(([tool, test]) => (test.model ? [tool] : [])),
-    pairs: suite.pairs,
+    pairs: pairsOf(
+      jobs.flatMap(({ id, tool }) => {
+        const entry = caseIn(id, tool)
+        if (!entry) return []
+        const { comparisons, harness, declared } = entry
+        const first = firstPartOf(harness.provisional ?? declared?.provisional) !== undefined
+        return { tool, first, comparisons }
+      }),
+    ),
     model: model ? modelName(model) : undefined,
-    done: evalList().some((entry) => entry.section === 'jobs'),
+    done: jobs.length > 0,
     file: existsSync(join(dataRoot(), file)) ? linkTo(suite, file).url : undefined,
   }
 }

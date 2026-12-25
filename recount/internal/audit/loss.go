@@ -13,7 +13,7 @@ type missingKind struct {
 
 func (c *candidate) onlyOne(all []*candidate) bool {
 	for _, other := range all {
-		if other != c && other.audited.spec.Function != "" && other.arm.is(c.arm) {
+		if other != c && other.audited.spec.Function != "" && other.arm.Pasted == "" && other.arm.is(c.arm) {
 			return false
 		}
 	}
@@ -47,15 +47,19 @@ func (c *candidate) cheaperJobs(audited []*auditor) bool {
 			lost = true
 			return false
 		}
-		price := shown.entry.at("metrics", "cost in dollars")
-		_, held := shown.problem()
-		counts := a.spec.NoSaving == "" && a.answersIn(shown) && a.result.at("harness", "tasks").text() != ""
-		if c.saving == nil && counts && held && price.at("verdict").text() == improves && price.at("stress", "robust").value == true {
+		if c.saving == nil && a.cheaperIn(shown) {
 			c.saving, c.where = shown, a
 		}
 		return true
 	})
 	return !lost && c.saving != nil
+}
+
+func (a *auditor) cheaperIn(shown *shownVerdict) bool {
+	price := shown.entry.at("metrics", "cost in dollars")
+	_, held := shown.problem()
+	counts := a.spec.NoSaving == "" && a.answersIn(shown) && a.result.at("harness", "tasks").text() != ""
+	return counts && held && price.at("verdict").text() == improves && price.at("stress", "robust").value == true
 }
 
 func (c *candidate) compareLoss(report *Report, entry node) {
@@ -90,6 +94,7 @@ func (c *candidate) compareLoss(report *Report, entry node) {
 	report.text(saving.at("jobs"), c.where.result.at("harness", "tasks").text())
 	report.text(saving.at("title"), c.where.result.at("title").text())
 	report.repeats(saving.at("change_pct"), price.at("geomean_change_pct"))
+	report.repeats(saving.at("total_change_pct"), price.at("total_change_pct"))
 	report.repeats(saving.at("ci95_pct"), price.at("ci95_pct"))
 	report.repeats(saving.at("examples"), price.at("independent"))
 }

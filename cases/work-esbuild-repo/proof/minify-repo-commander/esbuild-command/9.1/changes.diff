@@ -1,0 +1,118 @@
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..60e49c8 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -11,6 +11,19 @@ import { Help } from './help.js';
+ import { Option, DualOptions } from './option.js';
+ import { suggestSimilar } from './suggestSimilar.js';
+ 
++/**
++ * Command names and aliases are matched without regard to case.
++ *
++ * @param {string} name
++ * @param {string} [arg]
++ * @return {boolean}
++ * @private
++ */
++
++function isSameCommandName(name, arg) {
++  return name.toLowerCase() === arg?.toLowerCase();
++}
++
+ export class Command extends EventEmitter {
+   /**
+    * Initialize a new `Command`.
+@@ -1572,7 +1585,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     }
+     if (
+       this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
++      isSameCommandName(this._getHelpCommand().name(), operands[0])
+     ) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+@@ -1661,7 +1674,9 @@ Expecting one of '${allowedValues.join("', '")}'`);
+   _findCommand(name) {
+     if (!name) return undefined;
+     return this.commands.find(
+-      (cmd) => cmd._name === name || cmd._aliases.includes(name),
++      (cmd) =>
++        isSameCommandName(cmd._name, name) ||
++        cmd._aliases.some((alias) => isSameCommandName(alias, name)),
+     );
+   }
+ 
+@@ -1883,7 +1898,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           break;
+         } else if (
+           this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          isSameCommandName(this._getHelpCommand().name(), arg)
+         ) {
+           operands.push(arg, ...args.slice(i));
+           break;
+@@ -2274,7 +2289,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       command = this.commands[this.commands.length - 1];
+     }
+ 
+-    if (alias === command._name)
++    if (isSameCommandName(command._name, alias))
+       throw new Error("Command alias can't be the same as its name");
+     const matchingCommand = this.parent?._findCommand(alias);
+     if (matchingCommand) {
+diff --git a/tests/command.caseInsensitive.test.js b/tests/command.caseInsensitive.test.js
+new file mode 100644
+index 0000000..91ed79f
+--- /dev/null
++++ b/tests/command.caseInsensitive.test.js
+@@ -0,0 +1,50 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Command } from '../index.js';
++
++function makeProgram() {
++  const calls = [];
++  const program = new Command().exitOverride();
++  program.configureOutput({ writeOut: () => {}, writeErr: () => {} });
++  program
++    .command('build')
++    .alias('b')
++    .option('-v')
++    .option('-V, --other')
++    .action((options) => calls.push(options));
++  return { program, calls };
++}
++
++for (const name of ['build', 'BUILD', 'Build', 'b', 'B']) {
++  test(`when subcommand is ${name} then action called`, () => {
++    const { program, calls } = makeProgram();
++    program.parse([name], { from: 'user' });
++    assert.equal(calls.length, 1);
++  });
++}
++
++test('when option differs in case then it is a different option', () => {
++  const { program, calls } = makeProgram();
++  program.parse(['BUILD', '-V'], { from: 'user' });
++  assert.deepEqual(calls[0], { other: true });
++});
++
++test('when help command is upper case then help displayed', () => {
++  const { program } = makeProgram();
++  assert.throws(() => program.parse(['HELP', 'BUILD'], { from: 'user' }), {
++    code: 'commander.help',
++  });
++});
++
++test('when positional options and upper case subcommand then action called', () => {
++  const { program, calls } = makeProgram();
++  program.enablePositionalOptions();
++  program.parse(['BUILD', '-v'], { from: 'user' });
++  assert.deepEqual(calls[0], { v: true });
++});
++
++test('when command names differ only in case then throw', () => {
++  const { program } = makeProgram();
++  assert.throws(() => program.command('BUILD'), /already have command/);
++  assert.throws(() => program.command('test').alias('B'), /already have/);
++});

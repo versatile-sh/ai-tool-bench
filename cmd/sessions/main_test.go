@@ -34,13 +34,14 @@ func TestNothingStartsWithoutAClearYes(t *testing.T) {
 		"record --yes --processors-each 3":       "one or two",
 		"record --yes --judge never":             "now or later",
 		"sizes --yes":                            "",
-		"look --out /nowhere":                    "no such file",
-		"publish --out /nowhere":                 "no such file",
+		"look --out /nowhere":                    "nothing is recorded in /nowhere",
+		"publish --out /nowhere":                 "nothing is recorded in /nowhere",
 		"look --size huge":                       "no size",
 		"look --withdrawn":                       "no job is in withdrawn",
 		"join":                                   "the folder of each recording",
 		"join --from /nowhere --out /nowhere/a":  "no such file",
 		"record --yes --withdrawn":               "is for judge, look and publish",
+		"look --as mine":                         "--as is for publish",
 		"":                                       "help requested",
 		"record --yes --plan sessions/no.toml":   "no such file",
 	} {
@@ -52,6 +53,21 @@ func TestNothingStartsWithoutAClearYes(t *testing.T) {
 	}
 	if started != 0 {
 		t.Errorf("%d containers started", started)
+	}
+}
+
+func TestNoTwoPlansShareTheFolderOfARecording(t *testing.T) {
+	for plan, want := range map[string]string{
+		"/bench/sessions/plan.toml":           "plan",
+		"/bench/sessions/reading.toml":        "reading",
+		"/bench/sessions/my-plan/plan.toml":   "my-plan",
+		"/bench/sessions/skills/a/plan.toml":  "a",
+		"/bench/sessions/skills/a/other.toml": "other",
+		"/elsewhere/sessions/plan.toml":       "sessions",
+	} {
+		if got := (&options{plan: plan}).name("/bench"); got != want {
+			t.Errorf("a recording of %s is called %s, not %s", plan, got, want)
+		}
 	}
 }
 

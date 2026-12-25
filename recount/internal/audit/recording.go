@@ -56,8 +56,13 @@ type recordedSession struct {
 	Chars    int    `json:"tool_chars"`
 	Shell    int    `json:"shell_chars"`
 	Changed  int    `json:"rewritten_chars"`
-	Attempt  int    `json:"attempt"`
-	Wait     *struct {
+	Started  bool   `json:"started"`
+	Program  struct {
+		All  int `json:"all"`
+		Used int `json:"used"`
+	} `json:"program_calls"`
+	Attempt int `json:"attempt"`
+	Wait    *struct {
 		OthersUS int `json:"others_us"`
 	} `json:"processor_wait"`
 	Before   *float64 `json:"busy_before_pct"`
@@ -66,6 +71,9 @@ type recordedSession struct {
 	Correct  *bool    `json:"correct"`
 	Safe     *bool    `json:"safe"`
 	Unclear  string   `json:"unclear"`
+	ReadAs   string   `json:"read_as"`
+	Same     bool     `json:"changed_nothing"`
+	Withheld string   `json:"work_withheld"`
 	Broken   string   `json:"check_broken"`
 	Checks   []struct {
 		Name   string `json:"name"`
@@ -106,8 +114,10 @@ type recordedTrace struct {
 type recordedRequest struct {
 	AtMS       int            `json:"at_ms"`
 	RetryMS    int            `json:"retry_ms"`
+	Retries    int            `json:"retries"`
 	FirstToken *int           `json:"first_token_ms"`
 	Helper     bool           `json:"helper"`
+	Model      string         `json:"model"`
 	Tokens     recordedTokens `json:"tokens"`
 	Blocks     []struct {
 		Kind       string `json:"kind"`
@@ -155,10 +165,15 @@ func (a *auditor) recording() error {
 	if err := decoder.Decode(&rows); err != nil {
 		return fmt.Errorf("%s: measures.json: %w", dir, err)
 	}
+	a.kept = keptRecording{kept.Sessions, kept.Tasks, rows}
 	readers, err := a.readReaders(dir)
 	if err != nil {
 		return err
 	}
+	if err := a.namesOfChanges(dir, kept.Sessions, readers, kept.Tasks); err != nil {
+		return err
+	}
+	a.totalsOfRequests(kept.Sessions)
 	worst, loaded := map[string]load{}, map[string]bool{}
 	for _, session := range kept.Sessions {
 		if session.SameTime {
@@ -166,7 +181,7 @@ func (a *auditor) recording() error {
 			loaded[session.round()] = loaded[session.round()] || slices.ContainsFunc(session.parts(), func(one recordedSession) bool { return one.Internet.Library })
 		}
 	}
-	next, usual := 0, storedIn(kept.Sessions, kept.Model)
+	next, usual, compared := 0, storedIn(kept.Sessions, kept.Model), []recordedSession(nil)
 	for _, session := range kept.Sessions {
 		if !session.SameTime || loaded[session.round()] {
 			continue
@@ -178,14 +193,18 @@ func (a *auditor) recording() error {
 		a.sessionMeasures(session, rows[next], worst[session.round()])
 		a.sessionCounts(session, rows[next])
 		a.sessionTokens(session, rows[next])
-		if usd, known := session.dollars(kept.Model, usual); known {
+		if usd, warm, known := session.dollars(kept.Model, usual); known {
 			a.sessionCheck(session, rows[next])("cost_usd", usd)
+			if a.spec.reads("cost_warm_usd") {
+				a.sessionCheck(session, rows[next])("cost_warm_usd", warm)
+			}
 		} else {
-			a.report.unchecked("the price of a session that began with text of the cache, in a recording that stored none")
+			a.report.unchecked("a session began with text of the cache, in a recording that stored none, so its price is not known")
 		}
 		a.sessionResult(session, rows[next], readers, kept.Tasks)
-		next++
+		next, compared = next+1, append(compared, session)
 	}
+	a.runsWithTool(compared)
 	if next < len(rows) {
 		a.report.differ("measures.json has %d rows and recording.json %d sessions", len(rows), next)
 	}
@@ -267,11 +286,11 @@ func (a *auditor) sessionTokens(session recordedSession, row map[string]any) {
 		used := one.Tokens
 		if one.Trace != nil {
 			one.Steps, one.Calls = len(one.Trace.Requests), len(one.Trace.Tools)
-			if !slices.ContainsFunc(one.Trace.Requests, func(r recordedRequest) bool { return r.Helper }) {
-				used = recordedTokens{}
-				for _, request := range one.Trace.Requests {
-					used.add(request.Tokens)
-				}
+		}
+		if counted := one.requested(); counted != nil {
+			used = recordedTokens{}
+			for _, tokens := range counted {
+				used.add(tokens)
 			}
 		}
 		all.add(used)

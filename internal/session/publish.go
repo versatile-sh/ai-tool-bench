@@ -2,6 +2,7 @@ package session
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,12 +25,14 @@ const (
 )
 
 var (
-	timeMetric = regexp.MustCompile(`(?m)^field = "[a-z_]+_ms"$`)
-	toolMetric = regexp.MustCompile(`(?m)^field = "(tool_ms|phase_tool_ms|phase_rest_ms)"$`)
-	metricHead = regexp.MustCompile(`(?m)^\[\[metrics\]\]$`)
-	caseID     = regexp.MustCompile(`(?m)^id = "([\w-]+)"$`)
-	expected   = regexp.MustCompile(`(?m)^expect_items = (\d+)$`)
-	toolRuns   = regexp.MustCompile(`tool_runs = \{used = \d+, of = \d+,`)
+	timeMetric  = regexp.MustCompile(`(?m)^field = "[a-z_]+_ms"$`)
+	toolMetric  = regexp.MustCompile(`(?m)^field = "(tool_ms|phase_tool_ms|phase_rest_ms)"$`)
+	metricHead  = regexp.MustCompile(`(?m)^\[\[metrics\]\]$`)
+	caseID      = regexp.MustCompile(`(?m)^id = "([\w-]+)"$`)
+	standsApart = regexp.MustCompile(`(?m)^apart = `)
+	expected    = regexp.MustCompile(`(?m)^expect_items = (\d+)$`)
+	warmMetric  = regexp.MustCompile(`(?m)^field = "cost_warm_usd"$`)
+	toolRuns    = regexp.MustCompile(`(?m)^tool_runs = \{used = \d+, of = \d+, where = "(.*)"\}$`)
 )
 
 // Publication turns a recording into the folder of a case.
@@ -46,6 +49,8 @@ type Publication struct {
 	Readings []string
 	// From is the folder of the recording, with the work of every session.
 	From string
+	// As is another id for the case. A second recording then stands beside the published one and counts nowhere.
+	As string
 }
 
 // Declared is the case file of a plan, or of one part of it: case.toml beside plan.toml, cases/<part>.toml with parts.
@@ -77,8 +82,24 @@ type Progress struct {
 	Date        string  `json:"date"`
 }
 
-func (p Publication) declared() (id string, jobs int, err error) {
+func (p Publication) text() ([]byte, error) {
 	text, err := os.ReadFile(p.Declared)
+	id := caseID.FindSubmatch(text)
+	if err != nil || id == nil || p.As == "" || p.As == string(id[1]) {
+		return text, err
+	}
+	name := fmt.Sprintf("id = %q", p.As)
+	if !caseID.MatchString(name) {
+		return nil, fmt.Errorf("the name %q may have letters, digits, - and _", p.As)
+	}
+	if !standsApart.Match(text) {
+		name += fmt.Sprintf("\napart = \"This is another recording of %s, and the sums and charts of the benchmark have only that one.\"", id[1])
+	}
+	return caseID.ReplaceAllLiteral(text, []byte(name)), nil
+}
+
+func (p Publication) declared() (id string, jobs int, err error) {
+	text, err := p.text()
 	if err != nil {
 		return "", 0, err
 	}
@@ -139,7 +160,7 @@ func (p Publication) Progress(rec *Recording, dir string) (string, error) {
 
 // Write creates or replaces the case of a finished recording and returns its id.
 func (p Publication) Write(rec *Recording) (string, error) {
-	text, err := os.ReadFile(p.Declared)
+	text, err := p.text()
 	if err != nil {
 		return "", err
 	}
@@ -150,21 +171,28 @@ func (p Publication) Write(rec *Recording) (string, error) {
 	if !done {
 		return "", ErrUnfinished
 	}
+	if err := rec.judged(); err != nil {
+		return "", err
+	}
 	readings, err := p.readings(rec)
 	if err != nil {
+		return "", err
+	}
+	if err := rec.nameChanges(p.From, readings); err != nil {
 		return "", err
 	}
 	measures, err := rec.Read(readings)
 	if err != nil {
 		return "", err
 	}
-	filled, err := p.fill(string(text), rec, rec.Comparable())
+	filled, err := p.fill(string(text), rec, rec.Comparable(), measures)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", p.Declared, err)
 	}
 	if err := onlyCompared(measures, filled); err != nil {
 		return "", fmt.Errorf("%s: %w", p.Declared, err)
 	}
+	onlyAsked(measures, filled)
 	id := caseID.FindStringSubmatch(filled)
 	if id == nil {
 		return "", fmt.Errorf("%s has no id", p.Declared)
@@ -205,6 +233,27 @@ func (p Publication) Write(rec *Recording) (string, error) {
 	return id[1], writeStyles(dir, byStyle(measures, c.Comparisons))
 }
 
+func onlyAsked(rows []Measures, declared string) {
+	if warmMetric.MatchString(declared) {
+		return
+	}
+	for i := range rows {
+		rows[i].WarmUSD = nil
+	}
+}
+
+func (r *Recording) judged() error {
+	rows := r.Comparable()
+	for i := range rows {
+		for _, row := range rows[i].parts() {
+			if row.Status == Ended && (row.CheckBroken != "" || len(row.Checks) == 0) {
+				return fmt.Errorf("%s ended, and it has no verdict: %s", row.folder(), cmp.Or(row.CheckBroken, "no check has judged it"))
+			}
+		}
+	}
+	return nil
+}
+
 func writeStyles(dir string, report *StyleReport) error {
 	path := filepath.Join(dir, StylesFile)
 	if report == nil {
@@ -217,7 +266,7 @@ func writeStyles(dir string, report *StyleReport) error {
 	return os.WriteFile(path, raw, 0o600)
 }
 
-func (p Publication) fill(text string, rec *Recording, rows []Row) (string, error) {
+func (p Publication) fill(text string, rec *Recording, rows []Row, measures []Measures) (string, error) {
 	if len(rows) == 0 {
 		return "", errors.New("no session counts")
 	}
@@ -256,7 +305,7 @@ func (p Publication) fill(text string, rec *Recording, rows []Row) (string, erro
 	if limits == nil {
 		return "", errors.New("limits must be one line")
 	}
-	text = text[:limits[3]] + p.more(rec, rows) + text[limits[3]:]
+	text = text[:limits[3]] + p.more(rec, rows) + p.overruled(measures) + text[limits[3]:]
 	lost := untimed(rows)
 	blocks := strings.Split(text, "\n\n")
 	kept := blocks[:0]
@@ -264,9 +313,10 @@ func (p Publication) fill(text string, rec *Recording, rows []Row) (string, erro
 		if metricHead.MatchString(block) && (lost.every() && timeMetric.MatchString(block) || lost.everyTool() && toolMetric.MatchString(block)) {
 			continue
 		}
-		if name := regexp.MustCompile(`(?m)^name = "([\w-]+)"$`).FindStringSubmatch(block); name != nil && toolRuns.MatchString(block) {
-			used, of := changedOutput(rows, name[1])
-			block = toolRuns.ReplaceAllLiteralString(block, fmt.Sprintf("tool_runs = {used = %d, of = %d,", used, of))
+		name, where := regexp.MustCompile(`(?m)^name = "([\w-]+)"$`).FindStringSubmatch(block), toolRuns.FindStringSubmatch(block)
+		if name != nil && where != nil {
+			used, of := toolUsed(rows, name[1])
+			block = toolRuns.ReplaceAllLiteralString(block, fmt.Sprintf(`tool_runs = {used = %d, of = %d, where = "%s%s"}`, used, of, where[1], p.Plan.arm(name[1]).ran(rows)))
 		}
 		kept = append(kept, block)
 	}
@@ -358,13 +408,38 @@ func (p Publication) more(rec *Recording, rows []Row) string {
 	return out.String()
 }
 
-func changedOutput(rows []Row, arm string) (used, of int) {
+func (p Publication) overruled(rows []Measures) string {
+	passed, wrong := 0, []string{}
+	for _, arm := range p.Plan.Arms {
+		refused := 0
+		for _, m := range rows {
+			if m.Arm != arm.Name || m.PassesCheck == nil || !*m.PassesCheck {
+				continue
+			}
+			if passed++; !*m.Correct {
+				refused++
+			}
+		}
+		if refused > 0 {
+			wrong = append(wrong, fmt.Sprintf("%s %d", arm.Name, refused))
+		}
+	}
+	switch {
+	case passed == 0:
+		return ""
+	case len(wrong) == 0:
+		return fmt.Sprintf(" The checks let %d changes pass, and readers who did not see the side called all of them right.", passed)
+	}
+	return fmt.Sprintf(" The checks let %d changes pass, and readers who did not see the side called some of them wrong: %s.", passed, strings.Join(wrong, ", "))
+}
+
+func toolUsed(rows []Row, arm string) (used, of int) {
 	for _, row := range rows {
 		if row.Arm != arm {
 			continue
 		}
 		of++
-		if row.RewrittenChars > 0 || row.Started != nil && *row.Started {
+		if row.RewrittenChars > 0 || row.Started != nil && *row.Started || row.used() > 0 {
 			used++
 		}
 	}
@@ -407,9 +482,19 @@ func Recount(dir string) error {
 	if err := json.Unmarshal(raw, rec); err != nil {
 		return err
 	}
+	if err := rec.judged(); err != nil {
+		return fmt.Errorf("%s: %w", dir, err)
+	}
 	readings, err := published(dir)
 	if err != nil {
 		return err
+	}
+	named := slices.Clone(rec.Sessions)
+	if err := rec.nameChanges(dir, readings); err != nil {
+		return err
+	}
+	if !slices.EqualFunc(named, rec.Sessions, func(a, b Row) bool { return a.ReadAs == b.ReadAs }) {
+		return fmt.Errorf("%s: a change is not the one that its readers got", dir)
 	}
 	rows, err := rec.Read(readings)
 	if err != nil {
@@ -419,6 +504,7 @@ func Recount(dir string) error {
 	if err != nil {
 		return err
 	}
+	onlyAsked(rows, string(declared))
 	if err := errors.Join(onlyCompared(rows, string(declared)), follows(dir, MeasuresFile, rows)); err != nil {
 		return err
 	}

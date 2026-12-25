@@ -1,10 +1,10 @@
 import type { Words } from '../../../src/data/status.ts'
 
 /** One job on the strip: what it is called and how far its price moved, in per cent. */
-export type Point = { name: Words; change: number }
+export type Point = { name: Words; change: number; tone?: 'good' | 'bad' }
 
 /** A dot by its place: `x` in per cent of the strip, `row` how many dots stand under it. */
-export type Dot = { x: number; row: number; change: number }
+export type Dot = { x: number; row: number; tone?: 'good' | 'bad' }
 
 /** Dots that stand side by side on the widest strip before they stack. */
 const COLUMNS = 80
@@ -22,7 +22,7 @@ export type Strip = {
 }
 
 /** Every job as a dot: less than without the tool on the left, more on the right, no change in the middle. */
-export function stripOf(points: Pick<Point, 'change'>[], typical?: number): Strip | undefined {
+export function stripOf(points: Pick<Point, 'change' | 'tone'>[], typical?: number): Strip | undefined {
   if (points.length === 0) return undefined
   const farthest = Math.max(...points.map(({ change }) => Math.abs(doublings(change))))
   const reach = Math.max(0.25, Math.ceil(farthest * 4.4) / 4)
@@ -30,11 +30,11 @@ export function stripOf(points: Pick<Point, 'change'>[], typical?: number): Stri
   const heights = new Map<number, number>()
   const dots = points
     .toSorted((a, b) => a.change - b.change)
-    .map(({ change }): Dot => {
+    .map(({ change, tone }): Dot => {
       const column = Math.round((placeOf(change) / 100) * COLUMNS)
       const row = heights.get(column) ?? 0
       heights.set(column, row + 1)
-      return { x: (100 * column) / COLUMNS, row, change }
+      return { x: (100 * column) / COLUMNS, row, tone }
     })
   return {
     dots,

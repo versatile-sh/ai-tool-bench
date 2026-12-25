@@ -1,6 +1,7 @@
 package tokens
 
 import (
+	"context"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -16,7 +17,7 @@ type cachedVocabulary struct{}
 
 func (cachedVocabulary) LoadTiktokenBpe(url string) (map[string]int, error) {
 	name := strings.TrimSuffix(filepath.Base(url), ".tiktoken")
-	content, err := vocabulary(name, cache, definitions[name].sha256)
+	content, err := vocabulary(context.Background(), name, cache, definitions[name].sha256)
 	if err != nil {
 		return nil, err
 	}
@@ -40,7 +41,7 @@ func TestCountAgreesWithAnotherLibrary(t *testing.T) {
 	}
 	tiktoken.SetBpeLoader(cachedVocabulary{})
 	for name := range definitions {
-		ours, err := Load(name, cache)
+		ours, err := Load(t.Context(), name, cache)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -73,7 +74,7 @@ func randomTexts(count int) map[string]string {
 }
 
 func TestLoadRefusesAnUnknownEncoding(t *testing.T) {
-	if _, err := Load("p50k_base", t.TempDir()); err == nil {
+	if _, err := Load(t.Context(), "p50k_base", t.TempDir()); err == nil {
 		t.Error("an unknown encoding was accepted")
 	}
 }

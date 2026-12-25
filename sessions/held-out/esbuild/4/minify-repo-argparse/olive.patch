@@ -1,0 +1,139 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..9686355 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Changed
++- The parser exits with status 64 instead of 2 when the arguments are wrong.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..d37ba40 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,8 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. Exit status of wrong arguments
++
++The parser exits with status 64 (`EX_USAGE`) when the arguments are wrong,
++Python exits with 2.
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..3d28aad 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -2858,7 +2858,7 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         if (argv && argv.length > 0) {
+             const msg = sub('unrecognized arguments: %s', argv.join(' '))
+             if (this.exit_on_error) {
+-                this.error(msg)
++                this._usage_error(msg)
+             } else {
+                 throw new ArgumentError(undefined, msg)
+             }
+@@ -2906,7 +2906,7 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+                 [namespace, args] = this._parse_known_args(args, namespace, intermixed)
+             } catch (err) {
+                 if (err instanceof ArgumentError) {
+-                    this.error(err.message)
++                    this._usage_error(err.message)
+                 } else {
+                     throw err
+                 }
+@@ -3537,7 +3537,7 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         if (argv.length) {
+             const msg = sub('unrecognized arguments: %s', argv.join(' '))
+             if (this.exit_on_error) {
+-                this.error(msg)
++                this._usage_error(msg)
+             } else {
+                 throw new ArgumentError(undefined, msg)
+             }
+@@ -3786,9 +3786,14 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+          *  should either exit or raise an exception.
+          */
+ 
++        this._usage_error(message)
++    }
++
++    _usage_error (message) {
++        // All wrong arguments end up here, 64 is EX_USAGE from sysexits.h
+         this.print_usage(process.stderr)
+         const args = {prog: this.prog, message}
+-        this.exit(2, sub('%(prog)s: error: %(message)s\n', args))
++        this.exit(64, sub('%(prog)s: error: %(message)s\n', args))
+     }
+ 
+     _warning (message) {
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..e38d193 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -63,6 +63,58 @@ function parse (type, value) {
+ }
+ 
+ 
++// Exit status for wrong arguments: 2 in CPython, 64 in the port
++
++class ExitParser extends argparse.ArgumentParser {
++    exit (status = 0, message = '') {
++        throw Object.assign(new Error(message), { status })
++    }
++
++    print_usage () {}
++
++    print_help () {}
++}
++
++function exit_of (fn) {
++    try {
++        fn()
++    } catch (err) {
++        return [err.status, err.message]
++    }
++    return []
++}
++
++
++describe('exit status', () => {
++    const parser = new ExitParser({ prog: 'PROG' })
++    parser.add_argument('--num', { type: 'int' })
++    parser.add_argument('files', { nargs: '+' })
++
++    it('is 64 for wrong arguments', () => {
++        assert.deepStrictEqual(exit_of(() => parser.parse_args([])),
++            [64, 'PROG: error: the following arguments are required: files\n'])
++        assert.deepStrictEqual(exit_of(() => parser.parse_args(['--num', 'x', 'a'])),
++            [64, "PROG: error: argument --num: invalid 'int' value: 'x'\n"])
++        assert.deepStrictEqual(exit_of(() => parser.parse_known_args(['--num'])),
++            [64, 'PROG: error: argument --num: expected one argument\n'])
++        assert.deepStrictEqual(exit_of(() => parser.parse_args(['a', '--bad'])),
++            [64, 'PROG: error: unrecognized arguments: --bad\n'])
++        assert.deepStrictEqual(exit_of(() => parser.parse_intermixed_args(['a', '--bad', 'b'])),
++            [64, 'PROG: error: unrecognized arguments: --bad\n'])
++    })
++
++    it('is 64 when the program calls error()', () => {
++        assert.deepStrictEqual(exit_of(() => parser.error('a.txt does not exist')),
++            [64, 'PROG: error: a.txt does not exist\n'])
++    })
++
++    it('is 0 for --help and the given one for exit()', () => {
++        assert.deepStrictEqual(exit_of(() => parser.parse_args(['--help'])), [0, ''])
++        assert.deepStrictEqual(exit_of(() => parser.exit(2, 'crashed')), [2, 'crashed'])
++    })
++})
++
++
+ for (const type of ['int', 'float']) {
+     describe(`type '${type}' matches CPython`, () => {
+         for (const [input, int_expected, float_expected] of conversions) {

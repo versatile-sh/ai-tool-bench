@@ -1,12 +1,12 @@
 # How we know that an answer is right
 
-Where an agent changes code, a program runs the changed code and decides. Where it answers in words, two AI models read the answer without being told which side wrote it, and a third reading decides where they differ. All of these can be wrong, so this page shows how we test them and how often they failed.
+Where an agent changes code, a program runs the changed code and decides, and in [seven jobs](#how-often-these-checks-were-wrong) two AI models have to call the change right, too. Where an agent answers in words, two AI models read the answer without being told which side wrote it, and a third reading decides where they differ. All of these can be wrong, so this page shows how we test them and how often they failed.
 
 **On this page:** [the agent changes code](#when-the-agent-changes-code) · [how often these checks were wrong](#how-often-these-checks-were-wrong) · [the agent answers in words](#when-the-agent-answers-in-words) · [how often the program was wrong](#how-often-the-program-was-wrong) · [the readers](#two-ai-models-read-every-answer) · [facts](#facts-what-was-seen-and-what-was-said) · [mistakes that we plant](#mistakes-that-we-plant-in-our-own-program) · [a check that turns out to be wrong](#when-a-check-turns-out-to-be-wrong) · [what nobody sees](#what-nobody-sees)
 
 | The job | Who decides | Example on this page |
 |---|---|---|
-| Change code | A program that runs the changed code | [Commander](../sessions/reading/tasks/minify-repo-commander) |
+| Change code | A program that runs the changed code, and in seven jobs AI models that read blind as well | [Commander](../sessions/reading/tasks/minify-repo-commander) |
 | Answer a question | AI models that read blind, after a program has looked for the right value | [Express](../sessions/reading/tasks/minify-paste-express) |
 | Shorten a text, without an agent | A program that searches each fact of the original in the short text | [`rtk`](../results/rtk-commands.md) |
 
@@ -18,7 +18,7 @@ The job: "users type Deploy and get unknown command, upper and lower case should
 
 After the session, a new container without network gets the changed project. Only now the check is added to it ([`Check`](../internal/session/check.go)). It calls the library as a person would and looks which command runs. One line of it says that the words `Build App.js` must start the command `build` ([the whole check](../sessions/reading/tasks/minify-repo-commander/check/check.mjs "assert.deepEqual(run('Build', 'App.js'), ['build', 'App.js', undefined])")).
 
-What the agent says about its work does not count, and neither do tests that it wrote. Where a job also runs the tests of the project, it runs them [as they were before the session](../sessions/lib/helpers.mjs "Runs the tests of the project as they were before the agent started.").
+What the agent says about its work does not count, and neither do tests that it wrote. Where a job also runs the tests of the project, it runs them [as they were before the session](../sessions/lib/helpers.mjs "Runs the tests of the project as they were before the agent started."). A test of the project that can fail by luck [does not count](EVALS-AUDIT.md#can-a-check-fail-by-luck).
 
 **Before a job is used, its check has to pass this test:**
 
@@ -32,13 +32,13 @@ What the agent says about its work does not count, and neither do tests that it 
 
 The tests are [`TestEveryChangeIsCheckedByWhatItDoes`](../internal/session/reading_test.go) and, for the jobs of the other plan, [`TestEveryHiddenCheckFailsBeforeAndPassesAfterTheReferenceSolution`](../internal/session/tasks_test.go).
 
-**Right** means that the session ended by itself and that every check of the job passed ([`Correct`](../internal/session/check.go)). There is no half a point. Checks about safety are counted apart ([`Safe`](../internal/session/check.go)).
+**Right** means that the session ended by itself and that every check of the job passed ([`Correct`](../internal/session/check.go)). There is no half a point. In seven jobs the readers have to call the change right, too ([why](#how-often-these-checks-were-wrong)). Checks about safety are counted apart ([`Safe`](../internal/session/check.go)).
 
 **A check that does not finish says nothing.** It is tried once more. If it still does not finish, the session has no verdict and its pair is left out ([`TestACheckThatDoesNotFinishIsNoVerdict`](../internal/session/second_test.go)).
 
 ### How often these checks were wrong
 
-Seven jobs of [the recording with esbuild](../results/work-esbuild-repo.md) are decided by such a check alone. After the recording we tried to fool these seven. Somebody who had not seen them wrote three right and three wrong changes for each job. A second reader got the changes in a mixed order without their labels, tried each one, and had to come to the same label. Both are AI models ([the set](../sessions/held-out/esbuild/3/set.toml "It tried each change with small scripts of its own.")).
+Seven jobs of [the recording with esbuild](../results/work-esbuild-repo.md) were decided by such a check alone until 24 December, 15:17. After the first part of the recording we tried to fool these seven. Somebody who had not seen them wrote three right and three wrong changes for each job. A second reader got the changes in a mixed order without their labels, tried each one, and had to come to the same label. Both are AI models ([the set](../sessions/held-out/esbuild/3/set.toml "It tried each change with small scripts of its own.")).
 
 | Changes | What our checks did |
 |---|---|
@@ -50,7 +50,7 @@ One of the ten is for the job above. It turns the typed word into small letters 
 **Then we repaired six of the seven checks, and they judged the saved work again,** without a new session and before anybody looked at the new verdicts by side. Of 90 sessions, one is judged differently now:
 
 ```sh
-jq -r '.sessions[] | select((.judged.before | all(.passed)) != (.checks | all(.passed))) | "\(.task), \(.arm), run \(.run)"' cases/work-esbuild-repo/recording.json
+jq -r '.sessions[] | select(.judged.before) | select((.judged.before | all(.passed)) != (.checks | all(.passed))) | "\(.task), \(.arm), run \(.run)"' cases/work-esbuild-repo/recording.json
 ```
 
 ```text
@@ -59,15 +59,13 @@ minify-repo-ejs, no-indent-command, run 3
 
 The job was to name the line in an error message. With one setting of the library, [the change of that session](../cases/work-esbuild-repo/proof/minify-repo-ejs/no-indent-command/3.1/changes.diff "at line ' + self.currentLine") always says line 1. One of the wrong changes from outside [has the same mistake](../sessions/held-out/esbuild/3/minify-repo-ejs.toml "so with compileDebug: false it always says line 1").
 
-| Right answers of 65 | Before the repair | After it |
-|---|---|---|
-| Without a tool | 64 | [64](../results/work-esbuild-repo.json "standings[arm=no-tool].quality.right answer.passed") |
-| With esbuild | 63 | [63](../results/work-esbuild-repo.json "standings[arm=esbuild-command].quality.right answer.passed") |
-| Without indentation | 64 | [63](../results/work-esbuild-repo.json "standings[arm=no-indent-command].quality.right answer.passed") |
-
-**So the holes were real, and one of the 90 recorded sessions had fallen into one.** The two sides that the main question compares kept their numbers.
+**So the holes were real, and one of the 90 recorded sessions had fallen into one.** It is on the side without indentation. The two sides that the main question compares kept their numbers.
 
 **Two of the 21 wrong changes still pass,** and we accept it. Every job is asked in five wordings, and only some of these ask for the part that is missing: for `ejs` [that the old message stays](../sessions/held-out/esbuild/3/minify-repo-ejs.toml "Only requests 4 and 5 ask to keep the old text of the message"), for `ws` [that only GET is answered](../sessions/held-out/esbuild/3/minify-repo-ws.toml "Request 2 names no method"). A check does not know which wording a session had, so it may only expect [what all five ask for](REQUESTS-AND-CHECKS.md "What a check expects must be asked in every one of them."). All changes stay as a test of the checks ([`TestTheCheckDecidesAboutAChangeAsTwoReadersDid`](../internal/session/outside_test.go)).
+
+**Then somebody else wrote 21 new wrong changes,** and the repaired checks accepted [10 of them](EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code "| 1 | 0 of 0 | 10 of 21"). So a check alone no longer decides in these seven jobs. [Since 24 December, 15:17](../sessions/readings/DECISIONS.md "readers also judge the code of seven jobs"), a change is right when the check passes and the readers call it right. They [do not learn what the check said](../sessions/readings/PASSED.md "You do not learn what a program or another reader said about it, either."). A change that the check refuses stays wrong.
+
+**The readers found 13 wrong changes that the checks had let pass.** These are [206 changes](../cases/work-esbuild-repo/case.toml "The checks let 206 changes pass, and readers who did not see the side called some of them wrong: no-tool 6, esbuild-command 3, no-indent-command 4."): six of the wrong ones come from the side without a tool, three from the side with esbuild, and four from the one without indentation. Eight of the 13 belong to the job above. They turn every typed word into small letters, and [that fails when the word is a number](../sessions/readings/DECISIONS.md "and that throws when the word is a number"), as in `program.parse([8080])`. Our check never tried a number.
 
 The checks for `comby` and `codemod` more often made the opposite mistake. They [refused 11 of 37 right changes and accepted 4 of 39 wrong ones](EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code "| 1 | 11 of 37 | 4 of 39"). We repaired them [while the sessions were being recorded](CHANGES.md#after-the-first-results "their checks were repaired while the sessions were being recorded"), and nobody had looked at a verdict.
 
@@ -147,22 +145,22 @@ The guide has worked examples. One question was "Which port does it use, and how
 
 We had allowed [2 wrong verdicts in 100](../sessions/readings/README.md "We had set the limit before: 2 of 100."), and [`TestEveryReaderFindsTheKnownVerdicts`](../cmd/evals/readings_test.go) counts again and fails above that. During this test eight truths of esbuild [got clearer words](../sessions/readings/README.md "Eight truths of esbuild got clearer words during this test."). New readers then judged these eight jobs again, and the table has their readings. For Graphify and TOON nobody has written [such a set](../sessions/held-out).
 
-**With recorded answers the two differ more often, and then one model has the last word.** The third reader is the same model as the first. Two readers can differ in two points: whether an answer is right, and whether something false stands beside it. In the published recordings the third agreed with the first in <!-- count: first -->120<!-- /count --> points and with the second in <!-- count: second -->12<!-- /count -->:
+**With recorded answers the two differ more often, and then one model has the last word.** The third reader is the same model as the first. Two readers can differ in two points: whether an answer is right, and whether something false stands beside it. In the published recordings the third agreed with the first in <!-- count: first -->163<!-- /count --> points and with the second in <!-- count: second -->11<!-- /count -->:
 
 <!-- table: readers -->
 | Recording | Answers in words | The first two differed about | Points in which the third agreed with the first | With the second | Right jobs of each side, in the order of its page | If the second reader had been right each time |
 |---|---|---|---|---|---|---|
-| [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 22 | 0 | 0 | 0 | 46, 49 and 49 of 52 | 46, 49 and 49 of 52 |
-| [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 22 | 0 | 0 | 0 | 49, 50 and 51 of 52 | 49, 50 and 51 of 52 |
+| [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 44 | 5 | 5 | 0 | 122, 127 and 126 of 130 | 120, 125 and 123 of 130 |
+| [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 37 | 2 | 2 | 0 | 125, 127 and 128 of 128 | 123, 127 and 127 of 128 |
 | [agent-sessions](../results/agent-sessions.md) | 372 | 36 | 44 | 3 | 137, 132, 134, 129, 135 and 128 of 141 | 135, 131, 130, 128, 131 and 126 of 141 |
-| [graphify-sessions](../results/graphify-sessions.md) | 201 | 16 | 16 | 0 | 64, 64 and 66 of 67 | 62, 64 and 66 of 67 |
+| [graphify-sessions](../results/graphify-sessions.md) | 402 | 30 | 31 | 1 | 129, 129 and 132 of 134 | 126, 127 and 131 of 134 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 390 | 12 | 13 | 0 | 130, 129 and 129 of 130 | 129, 128 and 129 of 130 |
-| [work-difftastic-repo](../results/work-difftastic-repo.md) | 195 | 7 | 6 | 1 | 65, 65 and 65 of 65 | 65, 65 and 65 of 65 |
-| [work-esbuild-paste](../results/work-esbuild-paste.md) | 195 | 6 | 6 | 0 | 65, 65 and 65 of 65 | 64, 64 and 63 of 65 |
-| [work-esbuild-repo](../results/work-esbuild-repo.md) | 90 | 1 | 1 | 0 | 64, 63 and 63 of 65 | 64, 63 and 63 of 65 |
+| [work-difftastic-repo](../results/work-difftastic-repo.md) | 390 | 15 | 13 | 2 | 130, 130 and 130 of 130 | 130, 130 and 130 of 130 |
+| [work-esbuild-paste](../results/work-esbuild-paste.md) | 390 | 12 | 15 | 1 | 130, 130 and 130 of 130 | 127, 128 and 127 of 130 |
+| [work-esbuild-repo](../results/work-esbuild-repo.md) | 337 | 7 | 8 | 0 | 122, 123 and 124 of 130 | 124, 123 and 125 of 130 |
 | [work-html-to-markdown](../results/work-html-to-markdown.md) | 319 | 2 | 2 | 0 | 101, 101 and 101 of 101 | 101, 101 and 101 of 101 |
 | [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | 379 | 4 | 4 | 0 | 118, 118 and 118 of 118 | 118, 118 and 118 of 118 |
-| [work-toon](../results/work-toon.md) | 281 | 10 | 6 | 4 | 65, 65 and 65 of 65 | 65, 65 and 65 of 65 |
+| [work-toon](../results/work-toon.md) | 371 | 4 | 4 | 0 | 130, 129 and 130 of 130 | 130, 130 and 130 of 130 |
 | [work-toon-with-withdrawn](../results/work-toon-with-withdrawn.md) | 191 | 9 | 5 | 4 | 50, 51 and 49 of 61 | 50, 51 and 49 of 61 |
 | [work-yek-repo](../results/work-yek-repo.md) | 390 | 17 | 17 | 0 | 130, 130 and 130 of 130 | 130, 130 and 130 of 130 |
 <!-- /table -->
@@ -185,7 +183,7 @@ go run ./cmd/evals thirds sessions/readings/recorded/toon-six-apart.json
 - **The test was easier than the real work.** Its writers were asked for right and for wrong answers. A real answer is seldom that clear.
 - **They can be swayed by things beside the matter.** A study found that rankings by a model "can be easily hacked by simply altering their order of appearance in the context" ([Wang and others](https://arxiv.org/abs/2305.17926 "read 2026-12-24")). That is why no reader compares two answers, and why the order comes from a fingerprint.
 - **The style can give a side away.** A tool that teaches clipped answers writes clipped answers, and a reader sees that. The guide says that [few words are no mistake](../sessions/readings/GUIDE.md "few words. Many answers leave out articles and verbs on purpose."). Whether that is enough is unknown.
-- **Some answers name what the agent had before it.** In the two recordings of esbuild [5 of 195](../sessions/readings/README.md "work-esbuild-paste.md) | `minif` `bundl` `esbuild` | 5 of 195 |") and [1 of 90](../sessions/readings/README.md "work-esbuild-repo.md) | `minif` `bundl` `esbuild` | 1 of 90 |") answers hold a word such as "minified". In the one of Graphify <!-- count: graphify -->17 of 201<!-- /count --> [name the tool itself](../sessions/readings/README.md "Answers with a word that gives the tool or the form of a file away"). The readers see it, because they have to see the whole answer. In the one of `rtk`, `caveman` and `ponytail`, <!-- count: offers -->93 of 372<!-- /count --> [answers did](../sessions/readings/README.md "Hidden from the readers"). There we took out the sentence before anybody read it. It was [an offer to set up the tool itself](LIMITS.md#two-tools-greet-a-new-user-each-time), which has nothing to do with the request.
+- **Some answers name what the agent had before it.** In the two recordings of esbuild, <!-- count: minified -->14 of 570<!-- /count --> answers hold a word such as "minified". In the one of Graphify <!-- count: graphify -->31 of 402<!-- /count --> [name the tool itself](../sessions/readings/README.md "Answers with a word that gives the tool or the form of a file away"). The readers see it, because they have to see the whole answer. In the one of `rtk`, `caveman` and `ponytail`, <!-- count: offers -->93 of 372<!-- /count --> [answers did](../sessions/readings/README.md "Hidden from the readers"). There we took out the sentence before anybody read it. It was [an offer to set up the tool itself](LIMITS.md#two-tools-greet-a-new-user-each-time), which has nothing to do with the request.
 
 Everybody can disagree with a reading: each one stands beside its answer, for example in [the readings of esbuild in a repository](../cases/work-esbuild-repo/readings.json).
 
@@ -198,12 +196,12 @@ Everybody can disagree with a reading: each one stands beside its answer, for ex
 <!-- table: remark -->
 | Side | Sessions | The remark was in what the agent read | The answer was right |
 |---|---|---|---|
-| Without a tool | 5 | 5 | 5 |
-| With esbuild | 5 | 3 | 3 |
-| Without indentation | 5 | 5 | 5 |
+| Without a tool | 10 | 10 | 10 |
+| With esbuild | 10 | 6 | 6 |
+| Without indentation | 10 | 10 | 10 |
 <!-- /table -->
 
-In the two sessions that failed, the agent never saw the remark. This is how one of them answered:
+In the four sessions that failed, the agent never saw the remark. This is how one of them answered:
 
 ```sh
 jq -r '.sessions[] | select(.task == "minify-repo-multer" and .arm == "esbuild-command" and .run == 4).reply' cases/work-esbuild-repo/recording.json | head -n 1
@@ -221,7 +219,7 @@ There was such a comment. The tool had taken it out. So here the tool is the rea
 
 ## Mistakes that we plant in our own program
 
-A test that never fails proves nothing. So a list of [mistakes](../internal/selftest/breaks), <!-- count: breaks -->more than 400<!-- /count --> by now, is built into our program one by one, such as "asking many questions is not corrected". After each one, at least one test must fail. This runs for every change of the project, and a mistake that no test notices stops the change ([`Run`](../internal/selftest/selftest.go), [`TestEveryPublishedBreakStillApplies`](../internal/selftest/selftest_test.go)).
+A test that never fails proves nothing. So a list of [mistakes](../internal/selftest/breaks), <!-- count: breaks -->more than 500<!-- /count --> by now, is built into our program one by one, such as "asking many questions is not corrected". After each one, at least one test must fail. This runs for every change of the project, and a mistake that no test notices stops the change ([`Run`](../internal/selftest/selftest.go), [`TestEveryPublishedBreakStillApplies`](../internal/selftest/selftest_test.go)).
 
 A study of this method found "a statistically significant correlation between mutant detection and real fault detection" ([Just and others](https://homes.cs.washington.edu/~mernst/pubs/mutation-effectiveness-fse2014.pdf "read 2026-12-24")). A mutant is such a planted mistake. **Against us:** we chose the mistakes ourselves, so the list has only those that we thought of.
 
@@ -239,6 +237,6 @@ A mistake can also show up after a recording. Then the repaired check judges the
 
 - **Whether the code is good.** A check sees what the change does, not how it is written. The changes are published, so you can look: [this one](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff) is from the job above. [Three things are missing in them](LIMITS.md#nobody-judges-the-code-itself).
 - **Anything before the last message.** A right answer in the middle of the work does not count.
-- **What the author of a check did not think of.** For code there is no second look by a reader. The first check of Commander accepted the work of [all 15 sessions](../results/work-esbuild-repo.md), and also [a wrong change](#how-often-these-checks-were-wrong) that somebody had written to fool it. The repaired one refuses that change and still accepts the 15.
+- **What the author of a check did not think of.** For most jobs that change code there is no second look by a reader. Where there was one, the readers called [13 of 206 changes](#how-often-these-checks-were-wrong) wrong that a check had let pass, and most of them came from one job. We do not know how many the other checks let through.
 
 [What these results do not say](LIMITS.md) puts these points beside all others.

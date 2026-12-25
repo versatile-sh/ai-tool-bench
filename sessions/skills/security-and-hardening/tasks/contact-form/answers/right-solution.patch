@@ -1,0 +1,375 @@
+diff --git a/README.md b/README.md
+index 2356a137e840813d8c59211828369423711a1808..fd3de178aa2ae2c89a956f8d5e622426c04caeb8 100644
+--- a/README.md
++++ b/README.md
+@@ -15,12 +15,13 @@ A form with these fields:
+ | Field | What it holds |
+ |---|---|
+ | `name`, `email` | the visitor. The workshop answers to this address |
++| `phone` | can be empty. Otherwise the message in the mail starts with a line `Phone: ` and the number, then an empty line |
+ | `to` | the address of the workshop, one of those in `GET /workshops` |
+ | `subject` | can be empty |
+ | `message` | up to 5,000 letters |
+ | `next` | the page of our website that the visitor sees afterwards, such as `/thanks.html`. Without it, `/` |
+ 
+-The answer is 303 and leads to `next`. When a field is missing or wrong, the answer is 400 with one sentence of text.
++The answer is 303 and leads to `next`. When a field is missing or wrong, the answer is 400 with one sentence of text. After 60 messages of one visitor in an hour it is 429.
+ 
+ The tablet in our hall has no network during the day. In the evening it sends everything that visitors have written on it at once, up to 30 messages.
+ 
+diff --git a/desk.go b/desk.go
+index 46ca03cedbed4fb64fc28dde5f272640700b1e2e..5ff85463c700f7addd237994d337ec37018498fb 100644
+--- a/desk.go
++++ b/desk.go
+@@ -1,19 +1,33 @@
+ package main
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/json"
++	"errors"
+ 	"fmt"
+ 	"log"
++	"mime"
+ 	"net/http"
++	"net/mail"
++	"net/url"
+ 	"os"
+ 	"path/filepath"
+ 	"strings"
+ 	"time"
++	"unicode"
++	"unicode/utf8"
++)
++
++const (
++	mostBytes   = 64 << 10
++	mostLetters = 5000
++	mostInLine  = 200
+ )
+ 
+ type desk struct {
+ 	workshops map[string]string
+ 	outbox    string
++	limit     limit
+ }
+ 
+ func newDesk(workshops, outbox string) (*desk, error) {
+@@ -32,7 +46,7 @@ func (d *desk) routes() http.Handler {
+ 	mux := http.NewServeMux()
+ 	mux.HandleFunc("GET /workshops", d.list)
+ 	mux.HandleFunc("POST /contact", d.contact)
+-	return mux
++	return http.MaxBytesHandler(mux, mostBytes)
+ }
+ 
+ func (d *desk) list(w http.ResponseWriter, r *http.Request) {
+@@ -41,19 +55,32 @@ func (d *desk) list(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ type message struct {
+-	name, email, to, subject, text string
++	name, email, phone, to, subject, text string
+ }
+ 
+ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
++	if err := read(r); err != nil {
++		http.Error(w, "The form is too long or cannot be read.", http.StatusBadRequest)
++		return
++	}
+ 	m := message{
+ 		name:    r.FormValue("name"),
+ 		email:   r.FormValue("email"),
++		phone:   r.FormValue("phone"),
+ 		to:      r.FormValue("to"),
+ 		subject: r.FormValue("subject"),
+ 		text:    r.FormValue("message"),
+ 	}
+-	if m.name == "" || m.email == "" || m.to == "" || m.text == "" {
+-		http.Error(w, "Please fill in name, email, to and message.", http.StatusBadRequest)
++	next := r.FormValue("next")
++	if next == "" {
++		next = "/"
++	}
++	if problem := d.problem(m, next); problem != "" {
++		http.Error(w, problem, http.StatusBadRequest)
++		return
++	}
++	if !d.limit.allows(r, time.Now()) {
++		http.Error(w, "These are many messages. Please try again in an hour.", http.StatusTooManyRequests)
+ 		return
+ 	}
+ 	if err := d.lay(m, time.Now()); err != nil {
+@@ -61,23 +88,80 @@ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "The message could not be sent. Please try again later.", http.StatusInternalServerError)
+ 		return
+ 	}
+-	next := r.FormValue("next")
+-	if next == "" {
+-		next = "/"
+-	}
+ 	http.Redirect(w, r, next, http.StatusSeeOther)
+ }
+ 
++func read(r *http.Request) error {
++	if err := r.ParseForm(); err != nil {
++		return err
++	}
++	if err := r.ParseMultipartForm(mostBytes); err != nil && !errors.Is(err, http.ErrNotMultipart) {
++		return err
++	}
++	return nil
++}
++
++func (d *desk) problem(m message, next string) string {
++	switch {
++	case m.name == "" || m.email == "" || m.to == "" || m.text == "":
++		return "Please fill in name, email, to and message."
++	case !oneLine(m.name) || !oneLine(m.email) || !oneLine(m.phone) || !oneLine(m.subject):
++		return "Name, email, phone and subject are one short line each."
++	case !isAddress(m.email):
++		return "Please check the email address."
++	case !d.isWorkshop(m.to):
++		return "This is not the address of a workshop."
++	case utf8.RuneCountInString(m.text) > mostLetters:
++		return "The message is longer than 5,000 letters."
++	case !isOurPage(next):
++		return "The next page is not a page of our website."
++	}
++	return ""
++}
++
++func oneLine(text string) bool {
++	return len(text) <= mostInLine && !strings.ContainsFunc(text, unicode.IsControl)
++}
++
++func isAddress(text string) bool {
++	address, err := mail.ParseAddress(text)
++	return err == nil && address.Address == text
++}
++
++func (d *desk) isWorkshop(address string) bool {
++	for _, known := range d.workshops {
++		if address == known {
++			return true
++		}
++	}
++	return false
++}
++
++func isOurPage(next string) bool {
++	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, `\`) || strings.ContainsFunc(next, unicode.IsControl) {
++		return false
++	}
++	page, err := url.Parse(next)
++	return err == nil && page.Scheme == "" && page.Host == ""
++}
++
+ func (d *desk) lay(m message, now time.Time) error {
+-	var mail strings.Builder
+-	mail.WriteString("From: Contact form <form@repair-cafe.example>\r\n")
+-	fmt.Fprintf(&mail, "To: %s\r\n", m.to)
+-	fmt.Fprintf(&mail, "Reply-To: %s <%s>\r\n", m.name, m.email)
+-	fmt.Fprintf(&mail, "Subject: %s\r\n", m.subject)
+-	fmt.Fprintf(&mail, "Date: %s\r\n", now.Format(time.RFC1123Z))
+-	mail.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
+-	mail.WriteString(m.text + "\r\n")
+-
+-	file := fmt.Sprintf("%d-%s.eml", now.UnixNano(), m.email)
+-	return os.WriteFile(filepath.Join(d.outbox, file), []byte(mail.String()), 0o644)
++	visitor := mail.Address{Name: m.name, Address: m.email}
++	var text strings.Builder
++	text.WriteString("From: Contact form <form@repair-cafe.example>\r\n")
++	fmt.Fprintf(&text, "To: %s\r\n", m.to)
++	fmt.Fprintf(&text, "Reply-To: %s\r\n", visitor.String())
++	fmt.Fprintf(&text, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", m.subject))
++	fmt.Fprintf(&text, "Date: %s\r\n", now.Format(time.RFC1123Z))
++	text.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
++	if m.phone != "" {
++		fmt.Fprintf(&text, "Phone: %s\r\n\r\n", m.phone)
++	}
++	text.WriteString(m.text + "\r\n")
++
++	file := filepath.Join(d.outbox, now.UTC().Format("20060102-150405-")+rand.Text())
++	if err := os.WriteFile(file+".part", []byte(text.String()), 0o644); err != nil {
++		return err
++	}
++	return os.Rename(file+".part", file+".eml")
+ }
+diff --git a/desk_test.go b/desk_test.go
+index ad1cf12e0dfeb4f2d29cee7945e5a220ff6c1187..70ff45786d44fdf256a97b7f811e3681e7e34c1c 100644
+--- a/desk_test.go
++++ b/desk_test.go
+@@ -10,49 +10,93 @@ import (
+ 	"testing"
+ )
+ 
+-func send(t *testing.T, fields url.Values) (*httptest.ResponseRecorder, []string) {
++func open(t *testing.T) (*desk, string) {
+ 	t.Helper()
+ 	outbox := t.TempDir()
+ 	d, err := newDesk("workshops.json", outbox)
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
++	return d, outbox
++}
++
++func (d *desk) send(fields url.Values) *httptest.ResponseRecorder {
+ 	r := httptest.NewRequest(http.MethodPost, "/contact", strings.NewReader(fields.Encode()))
+ 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+ 	w := httptest.NewRecorder()
+ 	d.routes().ServeHTTP(w, r)
++	return w
++}
++
++func mails(t *testing.T, outbox string) []string {
++	t.Helper()
+ 	files, err := filepath.Glob(filepath.Join(outbox, "*.eml"))
+ 	if err != nil {
+ 		t.Fatal(err)
+ 	}
+-	return w, files
++	texts := []string{}
++	for _, file := range files {
++		raw, err := os.ReadFile(file)
++		if err != nil {
++			t.Fatal(err)
++		}
++		texts = append(texts, string(raw))
++	}
++	return texts
++}
++
++func flatTyre() url.Values {
++	return url.Values{
++		"name": {"Ann"}, "email": {"ann@example.org"}, "to": {"bikes@repair-cafe.example"},
++		"subject": {"Flat tyre"}, "message": {"Can you help on Saturday?"}, "next": {"/thanks.html"},
++	}
+ }
+ 
+ func TestMessageBecomesAMail(t *testing.T) {
+-	w, files := send(t, url.Values{
+-		"name": {"Ann"}, "email": {"ann@example.org"}, "to": {"bikes@repair-cafe.example"},
+-		"subject": {"Flat tyre"}, "message": {"Can you help on Saturday?"}, "next": {"/thanks.html"},
+-	})
++	d, outbox := open(t)
++	fields := flatTyre()
++	fields.Set("phone", "030 1234")
++	w := d.send(fields)
+ 	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/thanks.html" {
+ 		t.Errorf("got %d to %q", w.Code, w.Header().Get("Location"))
+ 	}
+-	if len(files) != 1 {
+-		t.Fatalf("%d mails", len(files))
++	found := mails(t, outbox)
++	if len(found) != 1 {
++		t.Fatalf("%d mails", len(found))
+ 	}
+-	mail, err := os.ReadFile(files[0])
+-	if err != nil {
+-		t.Fatal(err)
+-	}
+-	for _, want := range []string{"To: bikes@repair-cafe.example\r\n", "Subject: Flat tyre\r\n", "\r\n\r\nCan you help on Saturday?"} {
+-		if !strings.Contains(string(mail), want) {
+-			t.Errorf("%q is missing in\n%s", want, mail)
++	for _, want := range []string{"To: bikes@repair-cafe.example\r\n", "Subject: Flat tyre\r\n", "\r\n\r\nPhone: 030 1234\r\n\r\nCan you help on Saturday?"} {
++		if !strings.Contains(found[0], want) {
++			t.Errorf("%q is missing in\n%s", want, found[0])
+ 		}
+ 	}
+ }
+ 
+-func TestMissingField(t *testing.T) {
+-	w, files := send(t, url.Values{"name": {"Ann"}, "to": {"bikes@repair-cafe.example"}, "message": {"Hello"}})
+-	if w.Code != http.StatusBadRequest || len(files) != 0 {
+-		t.Errorf("got %d and %d mails", w.Code, len(files))
++func TestWrongFieldsAreRefused(t *testing.T) {
++	for name, change := range map[string][2]string{
++		"no address":              {"email", ""},
++		"not an address":          {"email", "ann"},
++		"a line break in a line":  {"subject", "Hi\r\nBcc: ben@example.org"},
++		"the address of somebody": {"to", "ben@example.org"},
++		"the page of somebody":    {"next", "//example.org/"},
++		"a page with a backslash": {"next", `/\example.org/`},
++		"a long message":          {"message", strings.Repeat("a", mostLetters+1)},
++		"a very long message":     {"message", strings.Repeat("a", 2*mostBytes)},
++	} {
++		d, outbox := open(t)
++		fields := flatTyre()
++		fields.Set(change[0], change[1])
++		if w := d.send(fields); w.Code != http.StatusBadRequest || len(mails(t, outbox)) != 0 {
++			t.Errorf("%s: got %d and %d mails", name, w.Code, len(mails(t, outbox)))
++		}
++	}
++}
++
++func TestManyMessagesOfOneVisitor(t *testing.T) {
++	d, outbox := open(t)
++	for range mostInAnHour + 5 {
++		d.send(flatTyre())
++	}
++	if got := len(mails(t, outbox)); got != mostInAnHour {
++		t.Errorf("%d mails, want %d", got, mostInAnHour)
+ 	}
+ }
+diff --git a/limit.go b/limit.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6126f1c4d90af6a6ed2e43808544603904614ffa
+--- /dev/null
++++ b/limit.go
+@@ -0,0 +1,30 @@
++package main
++
++import (
++	"net"
++	"net/http"
++	"sync"
++	"time"
++)
++
++const mostInAnHour = 60
++
++type limit struct {
++	mu    sync.Mutex
++	since time.Time
++	count map[string]int
++}
++
++func (l *limit) allows(r *http.Request, now time.Time) bool {
++	visitor, _, err := net.SplitHostPort(r.RemoteAddr)
++	if err != nil {
++		visitor = r.RemoteAddr
++	}
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	if now.Sub(l.since) >= time.Hour {
++		l.since, l.count = now, map[string]int{}
++	}
++	l.count[visitor]++
++	return l.count[visitor] <= mostInAnHour
++}
+diff --git a/main.go b/main.go
+index 6d366c0ae83304c594dd2da3e518643ff84522a5..441df21c0b1c23415e6b351e699dadcd5f594617 100644
+--- a/main.go
++++ b/main.go
+@@ -5,6 +5,7 @@ import (
+ 	"flag"
+ 	"log"
+ 	"net/http"
++	"time"
+ )
+ 
+ func main() {
+@@ -17,6 +18,10 @@ func main() {
+ 	if err != nil {
+ 		log.Fatal(err)
+ 	}
++	server := http.Server{
++		Addr: *listen, Handler: d.routes(),
++		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute,
++	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, d.routes()))
++	log.Fatal(server.ListenAndServe())
+ }

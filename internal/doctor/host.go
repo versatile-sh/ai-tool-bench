@@ -27,7 +27,7 @@ const (
 	greeting   = "a file of this computer\n"
 )
 
-// OnThisComputer returns the looks at the real computer. Fill in Cache, Missing, Licence, Key and Lookup before you look.
+// OnThisComputer returns the looks at the real computer. Fill in Cache, Missing, Needs, Licence, Key and Lookup before you look.
 func OnThisComputer() Host {
 	return Host{
 		OS: runtime.GOOS, Arch: runtime.GOARCH, Processors: runtime.NumCPU(),

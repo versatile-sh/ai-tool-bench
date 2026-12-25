@@ -4,9 +4,10 @@ import { languageOf } from '../../src/languages.ts'
 import { pageMeta } from '../../src/meta.ts'
 import { landingData } from '../components/landing/data.server.ts'
 import { Landing } from '../components/landing/landing.tsx'
+import { inTest } from '../components/next/data.server.ts'
 import '../styles/landing.css'
 
-export const loader = () => landingData()
+export const loader = () => ({ landing: landingData(), inTest: inTest() })
 
 export const links: Route.LinksFunction = () => [
   { rel: 'preload', href: lightFont, as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' },
@@ -27,5 +28,5 @@ export const meta = ({ location }: Route.MetaArgs) =>
 
 /** The home of the site. */
 export default function Home({ loaderData }: Route.ComponentProps) {
-  return <Landing data={loaderData} />
+  return <Landing data={loaderData.landing} inTest={loaderData.inTest} />
 }

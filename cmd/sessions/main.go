@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -33,6 +34,7 @@ const usage = `usage: sessions <command> [flags]
   judge    let the checks of the plan judge the saved work of a recording, for the first time or again; starts no session
   join     put recordings of one part into the new folder --out, each session with the proof that the plan would record it the same way now; starts no session
   publish  write a recording as a case of the benchmark; --size is the one it promises
+  examples write the sessions that a page shows of a published case, chosen by their price, into its evidence folder
 
 flags:
 `
@@ -59,9 +61,14 @@ type options struct {
 	recorded string
 	compare  bool
 	readings []string
+	as       string
 
 	from      []string
 	withdrawn bool
+
+	study   string
+	arms    []string
+	changes []string
 }
 
 func main() {
@@ -85,7 +92,7 @@ func parse(args []string, out io.Writer) (options, error) {
 	flags.StringVar(&o.part, "part", "", "one question of a plan that asks several, with a recording and a case of its own")
 	flags.StringVar(&o.size, "size", "pilot", "the size to record")
 	flags.StringVar(&o.model, "model", "", "a model of the plan; default is its first one")
-	flags.StringVar(&o.out, "out", "", "folder of the recording; default .cache/sessions/<plan>-<model>")
+	flags.StringVar(&o.out, "out", "", "folder of the recording; default .cache/sessions/<plan>-<model>, and a plan.toml is called like its folder")
 	flags.BoolVar(&o.licence, "licence", false, "sign in with a Claude licence, which is also the default")
 	flags.BoolVar(&o.key, "api-key", false, "sign in with an API key, which is charged for every token")
 	flags.BoolVar(&o.yes, "yes", false, "really start the sessions")
@@ -97,14 +104,18 @@ func parse(args []string, out io.Writer) (options, error) {
 	flags.StringVar(&o.judge, "judge", "now", "with record: now runs the hidden checks right after each session, later only keeps the work for sessions judge")
 	flags.StringVar(&o.recorded, "recorded", "", "with judge and join: the commit of the recording; it proves that only checks changed since")
 	flags.BoolVar(&o.compare, "compare", false, "with judge: judge every session, say how many verdicts differ, and save nothing")
-	flags.Func("readings", "with publish: what the blind readers decided about the free answers or the unclear changes, from evals join; once for each file", more(&o.readings))
-	flags.Func("from", "with join: the folder of a recording; once for each", more(&o.from))
+	flags.Func("readings", "with publish: what the blind readers decided about answers and changes, from evals join; once for each file", more(&o.readings))
+	flags.StringVar(&o.as, "as", "", "with publish: a name of your own for the case, so that a second recording stands beside the published one")
+	flags.Func("from", "with join and examples: the folder of a recording; once for each", more(&o.from))
+	flags.StringVar(&o.study, "case", "", "with examples: the published case")
+	flags.Func("arm", "with examples: a side of the case that runs a tool; once for each", more(&o.arms))
+	flags.Func("changes", "with examples: a side of --arm whose change to the code is kept too; once for each", more(&o.changes))
 	flags.BoolVar(&o.withdrawn, "withdrawn", false, "with judge, look and publish: show the recording as it was planned first, with the jobs that were withdrawn since")
 	flags.Usage = func() {
 		fmt.Fprint(out, usage)
 		flags.PrintDefaults()
 	}
-	if len(args) == 0 || !slices.Contains([]string{"sizes", "record", "look", "audit", "judge", "join", "publish"}, args[0]) {
+	if len(args) == 0 || !slices.Contains([]string{"sizes", "record", "look", "audit", "judge", "join", "publish", "examples"}, args[0]) {
 		flags.Usage()
 		return o, flag.ErrHelp
 	}
@@ -121,6 +132,9 @@ func parse(args []string, out io.Writer) (options, error) {
 	if o.withdrawn && !slices.Contains([]string{"judge", "look", "publish"}, o.command) {
 		return o, errors.New("--withdrawn is for judge, look and publish")
 	}
+	if o.as != "" && o.command != "publish" {
+		return o, errors.New("--as is for publish")
+	}
 	return o, nil
 }
 
@@ -135,6 +149,9 @@ func run(ctx context.Context, args []string, out io.Writer, engine session.Engin
 	}
 	if o.command == "audit" {
 		return audit(o.out, out)
+	}
+	if o.command == "examples" {
+		return examples(root, o, out)
 	}
 	if !filepath.IsAbs(o.plan) {
 		o.plan = filepath.Join(root, o.plan)
@@ -155,7 +172,7 @@ func run(ctx context.Context, args []string, out io.Writer, engine session.Engin
 		return err
 	}
 	if o.out == "" {
-		o.out = filepath.Join(root, ".cache", "sessions", strings.TrimSuffix(filepath.Base(o.plan), ".toml")+strings.TrimSuffix("-"+o.part, "-")+"-"+plan.Model)
+		o.out = filepath.Join(root, ".cache", "sessions", o.name(root)+strings.TrimSuffix("-"+o.part, "-")+"-"+plan.Model)
 	}
 	if o.command == "judge" {
 		return judge(ctx, root, plan, o, engine, out)
@@ -202,6 +219,14 @@ func more(list *[]string) func(string) error {
 		*list = append(*list, name)
 		return nil
 	}
+}
+
+func (o *options) name(root string) string {
+	folder, name := filepath.Split(o.plan)
+	if name == "plan.toml" && filepath.Clean(folder) != filepath.Join(root, "sessions") {
+		return filepath.Base(folder)
+	}
+	return strings.TrimSuffix(name, ".toml")
 }
 
 func (o *options) choose(plan *session.Plan) error {
@@ -352,6 +377,31 @@ func planAt(ctx context.Context, root, dir string, o options) (*session.Plan, er
 	return plan, o.choose(plan)
 }
 
+func examples(root string, o options, out io.Writer) error {
+	if o.study == "" || len(o.arms) == 0 || len(o.from) != 1 {
+		return errors.New("examples needs --case, --arm once for each tool and --from once")
+	}
+	found, err := session.ExamplesOf(root, o.study, o.arms, o.changes, session.StreamCalls(o.from[0]))
+	if err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(found, "", " ")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(root, "results", "evidence", o.study, session.ExamplesFile)
+	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, append(raw, '\n'), 0o600)); err != nil {
+		return err
+	}
+	for _, tool := range found.Tools {
+		for _, pair := range tool.Pairs {
+			fmt.Fprintf(out, "%s: %s, run %d, %s\n", tool.Tool, pair.Job, pair.Run, strings.Join(pair.ChosenAs, " and "))
+		}
+	}
+	fmt.Fprintln(out, "written", path)
+	return nil
+}
+
 func audit(dir string, out io.Writer) error {
 	if dir == "" {
 		return errors.New("audit needs the folder of a recording in --out")
@@ -404,7 +454,7 @@ func after(plan *session.Plan, size session.Size, o options, cases string, out i
 	}
 	declared := session.Declared(o.plan, part)
 	if o.command == "publish" {
-		publication := session.Publication{Plan: plan, Size: size, Declared: declared, Cases: cases, Root: filepath.Dir(cases), From: o.out, Readings: o.readings}
+		publication := session.Publication{Plan: plan, Size: size, Declared: declared, Cases: cases, Root: filepath.Dir(cases), From: o.out, Readings: o.readings, As: o.as}
 		if done, err := publication.Finished(rec); err != nil || !done {
 			if err != nil {
 				return err

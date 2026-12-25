@@ -3,10 +3,10 @@ import { COST, type Known, type Named } from '../../../src/data/choices.ts'
 import { isSlight } from '../../../src/data/duel.ts'
 import { recordedWords, type FirstPart } from '../../../src/data/first-part.ts'
 import type { Words } from '../../../src/data/status.ts'
+import { WITH_CATCH } from '../../../src/data/tone.ts'
 import { decimal, int } from '../../../src/format.ts'
 import { KINDS } from '../../../src/i18n/asked.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import type { Tone } from '../../kit/index.tsx'
 import { lossWords, share } from '../score/words.ts'
 
 export const JOB_KINDS = {
@@ -77,15 +77,17 @@ export const JOB_WORDS: Record<string, JobWords> = {
   'read a JSON file': job('data', 'Read a JSON file', 'Ler um arquivo JSON'),
 }
 
+const NO_TAGS: Words = { en: 'Text without tags', 'pt-br': 'Texto sem tags' }
+
 /** The ways without a tool whose names hold more than a command; every other one is the same in both languages. */
 export const PLAIN_WORDS: Record<string, Words> = {
   'wc -l < file': { en: 'wc -l < file', 'pt-br': 'wc -l < arquivo' },
   'ls -R in the folder': { en: 'ls -R in the folder', 'pt-br': 'ls -R na pasta' },
-  'HTML without its tags, by one line of Perl': {
-    en: 'HTML without its tags, by one line of Perl',
-    'pt-br': 'HTML sem as tags, por uma linha de Perl',
-  },
+  'HTML without its tags, by one line of Perl': NO_TAGS,
 }
+
+/** Whether a way without a tool has a name in words, and is nothing that one types. */
+export const isSpoken = ({ en }: Words): boolean => en === NO_TAGS.en
 
 /** How the agent came to the text in a recording, where its saving holds for that way only. */
 export const HOW_WORDS: Record<string, Words> = {
@@ -101,6 +103,19 @@ export function lostParts(language: LanguageId, parts: Named['parts']): string {
   })
   const last = said.pop() ?? ''
   return said.length > 0 ? `${said.join(', ')} ${and} ${last}` : last
+}
+
+/** Lost things by a shorter name than KINDS gives them, for a badge. */
+const BRIEFLY: Record<string, Words> = { 'link addresses': { en: 'links', 'pt-br': 'links' } }
+
+/** What a way loses, in one badge: the first of its named things, and whether there are more. */
+export function lossBadge(language: LanguageId, [first, ...more]: Named['parts']): string {
+  if (!first) return WITH_CATCH[language]
+  const lost = [int(language, first.lost), int(language, first.of)]
+  const name = BRIEFLY[first.kind]?.[language] ?? KINDS[first.kind]?.[language][1] ?? first.kind
+  return language === 'en'
+    ? `loses ${lost.join(' of ')} ${name}${more.length > 0 ? ' and more' : ''}`
+    : `perde ${lost.join(' de ')} ${name}${more.length > 0 ? ' e mais' : ''}`
 }
 
 /** The jobs of a recording in which it was counted how much they can save, as the name of a row. */
@@ -156,6 +171,28 @@ export const small = (text: string): string =>
 /** The words of a job; one without words of its own keeps the name from the case file. */
 export const jobWords = (id: string): JobWords => JOB_WORDS[id] ?? job('other', capital(id), capital(id))
 
+/** The jobs whose own name has more than four words, as a list calls them. */
+const LISTED: Record<string, Words> = {
+  'see what changed': { en: 'See what changed', 'pt-br': 'Ver o que mudou' },
+  'read the history of a project': { en: 'Read the history', 'pt-br': 'Ler o histórico' },
+  'see which files are changed': { en: 'See changed files', 'pt-br': 'Ver arquivos mudados' },
+  'read a source file': { en: 'Read a source file', 'pt-br': 'Ler código-fonte' },
+  'see what a Python file holds': { en: 'Outline a Python file', 'pt-br': 'Estrutura de arquivo Python' },
+  'see what changed in a file': { en: 'Changes in one file', 'pt-br': 'Mudanças num arquivo' },
+  'read a whole folder': { en: 'Read a whole folder', 'pt-br': 'Ler uma pasta inteira' },
+  'make the same change in many places': {
+    en: 'Change in many places',
+    'pt-br': 'Mudança em muitos lugares',
+  },
+  'ask how a code base hangs together': {
+    en: 'Questions about large code',
+    'pt-br': 'Perguntas sobre código grande',
+  },
+}
+
+/** The name of a job where it has one line; its own name stands behind a click. */
+export const listedJob = (id: string): Words => LISTED[id] ?? jobWords(id).name
+
 export const KNOWN: Record<Known | 'not-tested', Words> = {
   proven: { en: 'Proven', 'pt-br': 'Comprovado' },
   'named-loss': { en: 'Only if you accept a loss', 'pt-br': 'Só se você aceitar uma perda' },
@@ -169,14 +206,6 @@ export const knownWords = (known: Known, kind: JobKind): Words =>
   kind === 'plain' && known === 'none-proven'
     ? { en: 'Not proven yet', 'pt-br': 'Ainda sem prova' }
     : KNOWN[known]
-
-/** How a state looks: its colour and its icon. */
-export const KNOWN_TONE: Record<Known, Tone> = {
-  proven: 'good',
-  'named-loss': 'mid',
-  'none-proven': 'unknown',
-  'nothing-saves': 'bad',
-}
 
 /** What a sentence about a choice needs: numbers, and names as they stand inside a sentence. */
 export type Told = {
@@ -537,13 +566,51 @@ function withoutAWay(language: LanguageId, without: Ceiling['without']): string 
   return `${parts}. ${reads ? `${files}${none}` : capital(none)}`
 }
 
-/** What usual jobs can save at most: the number, the sentence that goes on after it, the reason, and what follows. */
+/** A share of a price in words, where a half is called so. */
+const halfOr = (language: LanguageId, value: number): string =>
+  Math.abs(value - 50) < 2.5 ? { en: 'Half', 'pt-br': 'Metade' }[language] : share(language, value)
+
+/** What the text at the beginning of a session costs, said only where it is the largest part of the price. */
+function beginningOf(language: LanguageId, parts: Ceiling['parts']): string {
+  if (!parts || parts.beginning < Math.max(parts.read, parts.written, parts.reasoning)) return ''
+  const part = halfOr(language, parts.beginning)
+  return language === 'en'
+    ? `${part} of that price is what Claude Code sends before it starts: its rules, its tools and your request. `
+    : `${part} desse preço é o que o Claude Code manda antes de começar: as regras e as ferramentas dele e o seu pedido. `
+}
+
+const SOON: Words = {
+  en: 'within an hour of another session in the same folder',
+  'pt-br': 'até uma hora depois de outra sessão na mesma pasta',
+}
+
+/** The part of the beginning when another session with the same one was there shortly before. */
+export const soonAfterWords = (language: LanguageId, beginning: number): string =>
+  `${ofPrice(language, beginning)} ${SOON[language]}`
+
+/** The same as a sentence that stands alone, with what it holds for. */
+const soonAfterSaid = (language: LanguageId, beginning: number): string =>
+  language === 'en'
+    ? `With a subscription, what Claude Code sends before it starts is ${ofPrice(language, beginning)} of the price ${SOON.en}.`
+    : `Com uma assinatura, o que o Claude Code manda antes de começar é ${ofPrice(language, beginning)} do preço ${SOON['pt-br']}.`
+
+/**
+ * What usual jobs can save at most: the number, the sentence that goes on after it, the reason, when the largest
+ * part gets smaller, and what follows.
+ */
 export function atMost(
   language: LanguageId,
-  { most, read, without }: Pick<Ceiling, 'most' | 'read' | 'without'>,
-): Record<'figure' | 'says' | 'because' | 'follows', string> {
+  {
+    most,
+    read,
+    without,
+    parts,
+    soonAfter,
+  }: Pick<Ceiling, 'most' | 'read' | 'without' | 'parts' | 'soonAfter'>,
+): Record<'figure' | 'says' | 'because' | 'soon' | 'follows', string> {
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
-  const [reads, parts] = [share(language, read), withoutAWay(language, without)]
+  const [reads, commands] = [share(language, read), withoutAWay(language, without)]
+  const beginning = beginningOf(language, parts)
   return {
     figure: ofPrice(language, most),
     says: t(
@@ -551,9 +618,10 @@ export function atMost(
       'é o máximo que todos os jeitos mais curtos sem perda, juntos, tiram do preço de uma tarefa comum com o Claude.',
     ),
     because: t(
-      `What Claude reads is ${reads} of that price: ${parts}`,
-      `O que o Claude lê é ${reads} desse preço: ${parts}`,
+      `${beginning}What Claude reads is ${reads}${beginning ? '' : ' of that price'}: ${commands}`,
+      `${beginning}O que o Claude lê é ${reads}${beginning ? '' : ' desse preço'}: ${commands}`,
     ),
+    soon: soonAfter ? soonAfterSaid(language, soonAfter.parts.beginning) : '',
     follows: t(
       'Whoever promises more than that for a whole job has to show it in whole jobs.',
       'Quem promete mais que isso para uma tarefa inteira precisa mostrar isso em tarefas inteiras.',

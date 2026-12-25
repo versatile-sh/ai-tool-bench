@@ -45,15 +45,20 @@ var kinds = map[string]string{
 	"work-yek-repo":        "made for questions about a folder",
 }
 
+type shares struct {
+	ReadPct float64    `json:"read_pct"`
+	MostPct float64    `json:"most_pct"`
+	Parts   priceParts `json:"parts"`
+}
+
 type atMost struct {
-	Test     string     `json:"test"`
-	Usual    bool       `json:"usual,omitempty"`
-	Jobs     string     `json:"jobs"`
-	Sessions int        `json:"sessions"`
-	ReadPct  float64    `json:"read_pct"`
-	MostPct  float64    `json:"most_pct"`
-	Parts    priceParts `json:"parts"`
-	Without  []without  `json:"without_a_way"`
+	Test     string `json:"test"`
+	Usual    bool   `json:"usual,omitempty"`
+	Jobs     string `json:"jobs"`
+	Sessions int    `json:"sessions"`
+	shares
+	Without []without `json:"without_a_way"`
+	Gift    shares    `json:"with_gift"`
 }
 
 type without struct {
@@ -63,7 +68,8 @@ type without struct {
 
 type found struct {
 	sessions               int
-	price, read, most      float64
+	price, gift, read      float64
+	most, mostWithGift     float64
 	calls, reached         map[string]int
 	share, reachable, less map[string]float64
 }
@@ -95,7 +101,7 @@ func counts(t *testing.T) (names []string, all map[string]found) {
 	for _, one := range stored {
 		is := found{sessions: len(one.Sessions), calls: map[string]int{}, reached: map[string]int{}, share: map[string]float64{}, reachable: map[string]float64{}, less: map[string]float64{}}
 		for _, s := range one.Sessions {
-			is.price, is.read = is.price+s.PriceUSD, is.read+s.ReadUSD
+			is.price, is.gift, is.read = is.price+s.PriceUSD, is.gift+s.GiftUSD, is.read+s.ReadUSD
 		}
 		for _, s := range one.Sessions {
 			for function, use := range s.Functions {
@@ -104,6 +110,7 @@ func counts(t *testing.T) (names []string, all map[string]found) {
 				is.share[function] += 100 * use.USD / is.price
 				is.less[function] += 100 * use.ReachedUSD * saves[function] / is.price
 				is.most += 100 * use.ReachedUSD * saves[function] / is.price
+				is.mostWithGift += 100 * use.ReachedUSD * saves[function] / is.gift
 			}
 		}
 		names, all[one.Case] = append(names, one.Case), is
@@ -144,15 +151,17 @@ func ceilingsTable(t *testing.T) string {
 			t.Errorf("nobody says what the jobs of %s are", name)
 		}
 		is := all[name]
-		out = append(out, fmt.Sprintf("| `%s` | %s | %d | %.0f%% of the price | %.1f%% |", name, kinds[name], is.sessions, 100*is.read/is.price, is.most))
+		out = append(out, fmt.Sprintf("| `%s` | %s | %d | %.0f%% (%.0f%%) of the price | %.1f%% (%.1f%%) |", name, kinds[name], is.sessions, 100*is.read/is.price, 100*is.read/is.gift, is.most, is.mostWithGift))
 	}
 	return strings.Join(out, "\n")
 }
 
-func most(t *testing.T) string {
-	t.Helper()
-	_, all := counts(t)
-	return fmt.Sprintf("%.1f%%", all[usualJobs].most)
+func ofUsualJobs(says func(found) string) func(*testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		_, all := counts(t)
+		return says(all[usualJobs])
+	}
 }
 
 func needed(t *testing.T) string {
@@ -169,20 +178,23 @@ func TestTheCountOfTheCommandsIsOfThePublishedSessions(t *testing.T) {
 	for _, one := range stored {
 		var rec session.Recording
 		load(t, "cases/"+one.Case+"/recording.json", &rec)
-		want, got := map[string]float64{}, map[string]float64{}
+		want, got := map[string][2]float64{}, map[string][2]float64{}
 		for _, row := range rec.Comparable() {
 			if row.Arm == one.Side {
-				want[row.StreamSHA256] = *row.CostUSD
+				want[row.StreamSHA256] = [2]float64{*row.AloneUSD, *row.CostUSD}
 			}
 		}
 		for _, s := range one.Sessions {
-			got[s.Stream] = s.PriceUSD
-			if s.ReadUSD > s.PriceUSD {
+			got[s.Stream] = [2]float64{s.PriceUSD, s.GiftUSD}
+			if s.ReadUSD > s.GiftUSD {
 				t.Errorf("%s: the outputs cost more than the whole session %s", one.Case, s.Stream)
+			}
+			if s.GiftUSD >= s.PriceUSD {
+				t.Errorf("%s: the session %s got no gift, and the page about the price says that all got one", one.Case, s.Stream)
 			}
 		}
 		if fmt.Sprint(got) != fmt.Sprint(want) {
-			t.Errorf("%s has other sessions now: go run ./cmd/ceiling %s %s <folder of the recording>", one.Case, one.Case, one.Side)
+			t.Errorf("%s has other sessions or other prices now: go run ./cmd/ceiling %s %s <folder of the recording>", one.Case, one.Case, one.Side)
 		}
 	}
 }
@@ -244,9 +256,12 @@ func TestTheFileOfWholeJobsIsThatOfTheProgram(t *testing.T) {
 	list := []atMost{}
 	for _, name := range names {
 		is := all[name]
-		one := atMost{Test: name, Usual: name == usualJobs, Jobs: strings.ReplaceAll(kinds[name], "`", ""), Sessions: is.sessions, ReadPct: short(100 * is.read / is.price), MostPct: short(is.most)}
-		parts, paid, _ := partsOfThePrice(t, name, sideOf[name])
-		one.Parts = parts.of(paid, 1)
+		alone, gift := partsOfThePrice(t, name, sideOf[name])
+		one := atMost{
+			Test: name, Usual: name == usualJobs, Jobs: strings.ReplaceAll(kinds[name], "`", ""), Sessions: is.sessions,
+			shares: shares{short(100 * is.read / is.price), short(is.most), alone.parts.of(alone.paid, 1)},
+			Gift:   shares{short(100 * is.read / is.gift), short(is.mostWithGift), gift.parts.of(gift.paid, 1)},
+		}
 		for _, function := range ceiling.Functions {
 			if _, ok := ways[function]; !ok && is.share[function] > 0 {
 				one.Without = append(one.Without, without{function, short(is.share[function])})

@@ -10,7 +10,7 @@
 |---|---|
 | **Test** | Work from a shorter text |
 | **Jobs** | 13 questions about pasted code, each in five wordings |
-| **Runs** | 5 per job and side, 195 sessions |
+| **Runs** | 10 per job and side, 390 sessions |
 | **Agent** | Claude Code 2.1.357, headless, medium effort |
 | **Model** | claude-sonnet-5-6 |
 | **What counts as quality** | One value in the code was changed for this test, so an answer from memory is wrong. |
@@ -20,16 +20,15 @@
 | **Measured without an interest in the result** | yes: measured by this benchmark |
 | **Date** | 2026-12-24 |
 | **Kind of evidence** | Recorded, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
-| **Limits** | Thirteen JavaScript projects, one job in each, with one agent, one model and one effort. In other languages, or in much smaller files, the numbers can be different. Every answer is still in the minified text; questions about comments or local names cannot be answered from it, and this part does not ask them. The answer to one short question is a small part of the bill, so a longer talk about the same file can save more or less. Version tested: esbuild 0.28.2. The computer was busy at times: the times of commands are left out on every side in 38 of 65 rounds, because the processors were at work right before. Everything else of these rounds counts. 6 of 195 sessions found their whole text in the cache (original 2, esbuild 2, no-indent 2). They are counted at the price of storing it. |
-| **Provisional** | first part, 65 of 130 pairs |
+| **Limits** | Thirteen JavaScript projects, one job in each, with one agent, one model and one effort. In other languages, or in much smaller files, the numbers can be different. Every answer is still in the minified text; questions about comments or local names cannot be answered from it, and this part does not ask them. The answer to one short question is a small part of the bill, so a longer talk about the same file can save more or less. Version tested: esbuild 0.28.2. The computer was busy at times: the times of commands are left out on every side in 38 of 130 rounds, because the processors were at work right before. Everything else of these rounds counts. 6 of 390 sessions found their whole text in the cache (original 2, esbuild 2, no-indent 2). They are counted at the price of storing it. |
 
 ## Scoreboard
 
 | Side | Quality | cost in dollars | cost in dollars, typical change | total time in ms | total time in ms, typical change | time waiting for the model in ms | time waiting for the model in ms, typical change | time waiting for the first token in ms | time waiting for the first token in ms, typical change | time of the model at work in ms | time of the model at work in ms, typical change | rest of the time in ms | rest of the time in ms, typical change | requests | requests, typical change | reasoning calls | reasoning calls, typical change | tokens from the cache in percent | tokens from the cache in percent, typical change | tokens from the cache after the first request in percent | tokens from the cache after the first request in percent, typical change | cache breaks | cache breaks, typical change | facts kept in what the agent read in percent | facts kept in what the agent read in percent, typical change | facts kept in the answer in percent | facts kept in the answer in percent, typical change | wrong statements in the answer | wrong statements in the answer, typical change | time to the first answer in ms | time to the first answer in ms, typical change | time in tools in ms | time in tools in ms, typical change | steps | steps, typical change | tool calls | tool calls, typical change | commands that asked the internet | commands that asked the internet, typical change | fresh input tokens | fresh input tokens, typical change | cached input tokens | cached input tokens, typical change | output tokens | output tokens, typical change | thinking tokens | thinking tokens, typical change |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| original (the reference) | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 63 of 65 (96.9%, interval 89.5% to 99.2%); nothing false beside the answer: 65 of 65 (100.0%, interval 94.4% to 100.0%) | 2.1262 | the reference | 79,261 | the reference | 73,268 | the reference | 13,539 | the reference | 59,790 | the reference | 4,809 | the reference | 13.8 | the reference | 13.4 | the reference | 39.6824 | the reference | no data | no data | 0 | the reference | no data | no data | 1,300 | the reference | 0 | the reference | 53,622 | the reference | 53.75 | the reference | 13.8 | the reference | 0.8 | the reference | 0 | the reference | 508,096 | the reference | 26,939 | the reference | 9,118 | the reference | 4,306 | the reference |
-| esbuild | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 64 of 65 (98.5%, interval 91.8% to 99.7%); nothing false beside the answer: 64 of 65 (98.5%, interval 91.8% to 99.7%) | 1.5833 | -24.7% (-29.2% to -20.2%) | 93,626 | +12.4% (+2.6% to +41.4%) | 86,284 | +12.4% (+2.6% to +37.4%) | 13,516 | -4.8% (-13.9% to +28.7%) | 72,821 | +16.3% (+6.0% to +38.7%) | 4,799 | -0.6% (-5.2% to +7.8%) | 14.4 | +0.9% (-7.9% to +24.7%) | 14.2 | +2.2% (-8.1% to +35.9%) | 47.4254 | none in most jobs | no data | no data | 0 | none in most jobs | no data | no data | 1,300 | 0.0% (0.0% to 0.0%) | 0 | none in most jobs | 62,139 | +8.6% (-6.7% to +30.7%) | 446 | none in most jobs | 14.4 | +0.9% (-7.9% to +24.7%) | 1.4 | none in most jobs | 0.6 | none in most jobs | 367,572 | -26.8% (-31.2% to -23.3%) | 33,924 | none in most jobs | 10,970 | +14.0% (+3.7% to +39.5%) | 5,797 | +23.8% (+7.2% to +57.4%) |
-| no-indent | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 63 of 65 (96.9%, interval 89.5% to 99.2%); nothing false beside the answer: 65 of 65 (100.0%, interval 94.4% to 100.0%) | 2.0495 | -3.4% (-4.1% to -2.7%) | 82,245 | +2.9% (-1.3% to +7.5%) | 76,169 | +2.9% (-1.6% to +7.9%) | 13,311 | -1.8% (-12.0% to +3.6%) | 62,901 | +3.9% (-0.7% to +8.9%) | 4,986 | +2.7% (-1.6% to +12.6%) | 13.4 | -2.8% (-5.4% to +0.3%) | 13 | -3.5% (-10.4% to +2.6%) | 19.8016 | none in most jobs | no data | no data | 0 | none in most jobs | no data | no data | 1,300 | 0.0% (0.0% to 0.0%) | 0 | none in most jobs | 52,955 | -2.9% (-14.7% to +5.6%) | 81.6667 | none in most jobs | 13.4 | -2.8% (-5.4% to +0.3%) | 0.4 | none in most jobs | 0 | none in most jobs | 488,170 | -3.7% (-4.4% to -3.1%) | 13,407 | none in most jobs | 9,551 | +3.2% (-1.1% to +8.6%) | 4,640 | +4.4% (-4.2% to +13.8%) |
+| original (the reference) | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 126 of 130 (96.9%, interval 92.4% to 98.8%); nothing false beside the answer: 127 of 130 (97.7%, interval 93.4% to 99.2%) | 2.1267 | the reference | 81,218 | the reference | 74,563 | the reference | 13,762 | the reference | 60,880 | the reference | 6,708 | the reference | 13.7 | the reference | 13.1 | the reference | 34.7119 | the reference | 98.6909 | the reference | 0 | the reference | no data | no data | 1,300 | the reference | 0 | the reference | 54,410 | the reference | 38.377 | the reference | 13.7 | the reference | 0.7 | the reference | 0 | the reference | 508,064 | the reference | 23,781 | the reference | 9,210 | the reference | 4,438 | the reference |
+| esbuild | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 127 of 130 (97.7%, interval 93.4% to 99.2%); nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%) | 1.5856 | -24.6% (-29.2% to -19.8%) | 94,881 | +11.8% (+2.2% to +40.6%) | 87,419 | +12.4% (+2.8% to +38.0%) | 14,188 | -2.8% (-13.1% to +47.0%) | 73,333 | +16.1% (+6.2% to +38.7%) | 6,301 | -5.8% (-9.2% to +1.1%) | 14.7 | +2.8% (-6.7% to +40.4%) | 14.4 | +5.6% (-4.9% to +44.3%) | 54.7844 | none in most jobs | 96.9355 | -1.8% | 0 | none in most jobs | no data | no data | 1,290 | -0.8% (-1.6% to +0.2%) | 0 | none in most jobs | 61,382 | +9.1% (-1.7% to +26.5%) | 680.972 | none in most jobs | 14.7 | +2.8% (-6.7% to +40.4%) | 1.7 | none in most jobs | 0.8 | none in most jobs | 367,861 | -26.8% (-31.1% to -23.2%) | 41,220 | none in most jobs | 11,014 | +14.4% (+4.4% to +40.7%) | 5,787 | +22.5% (+8.5% to +55.0%) |
+| no-indent | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 127 of 130 (97.7%, interval 93.4% to 99.2%); nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%) | 2.0491 | -3.5% (-4.2% to -2.7%) | 82,430 | +1.7% (-1.3% to +5.2%) | 75,772 | +1.9% (-1.5% to +5.7%) | 13,523 | -1.9% (-9.2% to +2.2%) | 62,327 | +2.9% (-0.7% to +7.3%) | 6,707 | -0.3% (-4.1% to +3.1%) | 13.5 | -1.4% (-6.5% to +1.4%) | 12.9 | -2.0% (-10.3% to +3.9%) | 24.7634 | none in most jobs | 98.4991 | -0.2% | 0 | none in most jobs | no data | no data | 1,300 | 0.0% (0.0% to 0.0%) | 0 | none in most jobs | 53,702 | -1.1% (-6.9% to +4.5%) | 48.0536 | none in most jobs | 13.5 | -1.4% (-6.5% to +1.4%) | 0.5 | none in most jobs | 0 | none in most jobs | 488,199 | -3.7% (-4.4% to -3.0%) | 15,275 | none in most jobs | 9,486 | +3.4% (-0.8% to +7.9%) | 4,614 | +3.6% (-3.7% to +11.9%) |
 
 Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, original. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
@@ -54,46 +53,46 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Thesis.** Work from code minified by esbuild costs less than work from the original code.
 
-**Verdict: cheaper in most examples, but quality is not proven.**
+**Verdict: cheaper in most examples, and quality held on these jobs.**
 
 **Quality first**
 
-- right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference 0.0 points, 95% interval -5.6 to +5.6: not proven; no project has fewer right answers than before
-- answer names the fact: 64 of 65 (98.5%, interval 91.8% to 99.7%), against 63 of 65 (96.9%, interval 89.5% to 99.2%); difference +1.5 points, 95% interval -5.6 to +9.3: not asked
-- nothing false beside the answer: 64 of 65 (98.5%, interval 91.8% to 99.7%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference -1.5 points, 95% interval -8.2 to +4.1: not asked
+- right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%), against 130 of 130 (100.0%, interval 97.1% to 100.0%); difference 0.0 points, 95% interval -2.9 to +2.9: held on these jobs; no project has fewer right answers than before
+- answer names the fact: 127 of 130 (97.7%, interval 93.4% to 99.2%), against 126 of 130 (96.9%, interval 92.4% to 98.8%); difference +0.8 points, 95% interval -3.9 to +5.7: not asked
+- nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%), against 127 of 130 (97.7%, interval 93.4% to 99.2%); difference +0.8 points, 95% interval -3.4 to +5.2: not asked
 
 **Evidence for the thesis**
 
-- cost in dollars: typically -24.7%; 95% interval: -29.2% to -20.2%
+- quality, right answer: held on these jobs
+- cost in dollars: typically -24.6%; 95% interval: -29.2% to -19.8%
 - better in 13 items, worse in 0, equal in 0 (a change of less than 1% counts as equal); a fair coin would split 13 items at least this unevenly with probability 0.0002
+- fresh input tokens: -26.8% (-31.1% to -23.2%), fewer fresh input tokens
 
 **Evidence against it, or that weakens it**
 
-- quality, right answer: not proven
-- total time in ms: +12.4% (+2.6% to +41.4%), not proven
-- time waiting for the model in ms: +12.4% (+2.6% to +37.4%), not proven
-- time waiting for the first token in ms: -4.8% (-13.9% to +28.7%), not proven
-- time of the model at work in ms: +16.3% (+6.0% to +38.7%), not proven
-- rest of the time in ms: -0.6% (-5.2% to +7.8%), not proven
-- requests: +0.9% (-7.9% to +24.7%), not proven
-- reasoning calls: +2.2% (-8.1% to +35.9%), not proven
-- facts kept in the answer in percent: 0.0% (0.0% to 0.0%), no change
-- time to the first answer in ms: +8.6% (-6.7% to +30.7%), not proven
-- steps: +0.9% (-7.9% to +24.7%), not proven
-- fresh input tokens: -26.8% (-31.2% to -23.3%), not proven
-- output tokens: +14.0% (+3.7% to +39.5%), not proven
-- thinking tokens: +23.8% (+7.2% to +57.4%), not proven
+- total time in ms: +11.8% (+2.2% to +40.6%), not proven
+- time waiting for the model in ms: +12.4% (+2.8% to +38.0%), not proven
+- time waiting for the first token in ms: -2.8% (-13.1% to +47.0%), not proven
+- time of the model at work in ms: +16.1% (+6.2% to +38.7%), not proven
+- rest of the time in ms: -5.8% (-9.2% to +1.1%), not proven
+- requests: +2.8% (-6.7% to +40.4%), not proven
+- reasoning calls: +5.6% (-4.9% to +44.3%), not proven
+- tokens from the cache after the first request in percent: -1.8% (too few items), too few to tell
+- facts kept in the answer in percent: -0.8% (-1.6% to +0.2%), not proven
+- time to the first answer in ms: +9.1% (-1.7% to +26.5%), not proven
+- steps: +2.8% (-6.7% to +40.4%), not proven
+- output tokens: +14.4% (+4.4% to +40.7%), not proven
+- thinking tokens: +22.5% (+8.5% to +55.0%), not proven
 
 **Attempts to overturn the answer on cost in dollars: solid**
 
 - remove any single item: same verdict in 13 of 13 attempts
 - change the random seed: same verdict in 5 of 5 attempts
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0002 over every combination, which agrees
-- ask all 1 questions of this test at once: the coin test becomes 0.0002
 
-**What would change the answer on cost in dollars:** an interval that reaches 0% (it now ends at -20.2%).
+**What would change the answer on cost in dollars:** an interval that reaches 0% (it now ends at -19.8%).
 
-**What this test could have seen on cost in dollars:** a real change of -11.8% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks one question and looks at its data twice.
+**What this test could have seen on cost in dollars:** a real change of -12.1% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks one question and looks at its data twice.
 
 ### no-indent vs original
 
@@ -101,46 +100,47 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Thesis.** Work from code without indentation costs less than work from the original code.
 
-**Verdict: saving not proven: only the first part is recorded.**
+**Verdict: cheaper in most examples, and quality held on these jobs.**
 
 **Quality first**
 
-- right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference 0.0 points, 95% interval -5.6 to +5.6: not proven; no project has fewer right answers than before
-- answer names the fact: 63 of 65 (96.9%, interval 89.5% to 99.2%), against 63 of 65 (96.9%, interval 89.5% to 99.2%); difference 0.0 points, 95% interval -6.9 to +6.9: not asked
-- nothing false beside the answer: 65 of 65 (100.0%, interval 94.4% to 100.0%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference 0.0 points, 95% interval -5.6 to +5.6: not asked
+- right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%), against 130 of 130 (100.0%, interval 97.1% to 100.0%); difference 0.0 points, 95% interval -2.9 to +2.9: held on these jobs; no project has fewer right answers than before
+- answer names the fact: 127 of 130 (97.7%, interval 93.4% to 99.2%), against 126 of 130 (96.9%, interval 92.4% to 98.8%); difference +0.8 points, 95% interval -3.1 to +4.8: not asked
+- nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%), against 127 of 130 (97.7%, interval 93.4% to 99.2%); difference +0.8 points, 95% interval -2.9 to +4.8: not asked
 
 **Evidence for the thesis**
 
-- cost in dollars: typically -3.4%; 95% interval: -4.1% to -2.7%
+- quality, right answer: held on these jobs
+- cost in dollars: typically -3.5%; 95% interval: -4.2% to -2.7%
 - better in 13 items, worse in 0, equal in 0 (a change of less than 1% counts as equal); a fair coin would split 13 items at least this unevenly with probability 0.0002
+- fresh input tokens: -3.7% (-4.4% to -3.0%), fewer fresh input tokens
 
 **Evidence against it, or that weakens it**
 
-- quality, right answer: not proven
-- total time in ms: +2.9% (-1.3% to +7.5%), not proven
-- time waiting for the model in ms: +2.9% (-1.6% to +7.9%), not proven
-- time waiting for the first token in ms: -1.8% (-12.0% to +3.6%), not proven
-- time of the model at work in ms: +3.9% (-0.7% to +8.9%), not proven
-- rest of the time in ms: +2.7% (-1.6% to +12.6%), not proven
-- requests: -2.8% (-5.4% to +0.3%), not proven
-- reasoning calls: -3.5% (-10.4% to +2.6%), not proven
+- total time in ms: +1.7% (-1.3% to +5.2%), not proven
+- time waiting for the model in ms: +1.9% (-1.5% to +5.7%), not proven
+- time waiting for the first token in ms: -1.9% (-9.2% to +2.2%), not proven
+- time of the model at work in ms: +2.9% (-0.7% to +7.3%), not proven
+- rest of the time in ms: -0.3% (-4.1% to +3.1%), not proven
+- requests: -1.4% (-6.5% to +1.4%), not proven
+- reasoning calls: -2.0% (-10.3% to +3.9%), not proven
+- tokens from the cache after the first request in percent: -0.2% (too few items), too few to tell
 - facts kept in the answer in percent: 0.0% (0.0% to 0.0%), no change
-- time to the first answer in ms: -2.9% (-14.7% to +5.6%), not proven
-- steps: -2.8% (-5.4% to +0.3%), not proven
-- fresh input tokens: -3.7% (-4.4% to -3.1%), not proven
-- output tokens: +3.2% (-1.1% to +8.6%), not proven
-- thinking tokens: +4.4% (-4.2% to +13.8%), not proven
+- time to the first answer in ms: -1.1% (-6.9% to +4.5%), not proven
+- steps: -1.4% (-6.5% to +1.4%), not proven
+- output tokens: +3.4% (-0.8% to +7.9%), not proven
+- thinking tokens: +3.6% (-3.7% to +11.9%), not proven
 
-**Attempts to overturn the answer on cost in dollars: fragile**
+**Attempts to overturn the answer on cost in dollars: solid**
 
 - remove any single item: same verdict in 13 of 13 attempts
 - change the random seed: same verdict in 5 of 5 attempts
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0002 over every combination, which agrees
 - ask all 2 second questions of this test at once: the coin test becomes 0.0005
 
-**What would change the answer on cost in dollars:** the same answer at the final size of the recording.
+**What would change the answer on cost in dollars:** an interval that reaches 0% (it now ends at -2.7%).
 
-**What this test could have seen on cost in dollars:** nothing yet. A second question of a recording is answered only at its final size.
+**What this test could have seen on cost in dollars:** a real change of -2.7% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 2 second questions at once.
 
 ### esbuild vs no-indent
 
@@ -148,60 +148,61 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Thesis.** Work from code minified by esbuild costs less than work from code without indentation.
 
-**Verdict: saving not proven: only the first part is recorded.**
+**Verdict: cheaper in most examples, and quality held on these jobs.**
 
 **Quality first**
 
-- right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference 0.0 points, 95% interval -5.6 to +5.6: not proven; no project has fewer right answers than before
-- answer names the fact: 64 of 65 (98.5%, interval 91.8% to 99.7%), against 63 of 65 (96.9%, interval 89.5% to 99.2%); difference +1.5 points, 95% interval -5.6 to +9.3: not asked
-- nothing false beside the answer: 64 of 65 (98.5%, interval 91.8% to 99.7%), against 65 of 65 (100.0%, interval 94.4% to 100.0%); difference -1.5 points, 95% interval -8.2 to +4.1: not asked
+- right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%), against 130 of 130 (100.0%, interval 97.1% to 100.0%); difference 0.0 points, 95% interval -2.9 to +2.9: held on these jobs; no project has fewer right answers than before
+- answer names the fact: 127 of 130 (97.7%, interval 93.4% to 99.2%), against 127 of 130 (97.7%, interval 93.4% to 99.2%); difference 0.0 points, 95% interval -4.6 to +4.6: not asked
+- nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%), against 128 of 130 (98.5%, interval 94.6% to 99.6%); difference 0.0 points, 95% interval -4.3 to +4.3: not asked
 
 **Evidence for the thesis**
 
-- cost in dollars: typically -22.1%; 95% interval: -26.3% to -17.8%
+- quality, right answer: held on these jobs
+- cost in dollars: typically -21.9%; 95% interval: -26.1% to -17.5%
 - better in 13 items, worse in 0, equal in 0 (a change of less than 1% counts as equal); a fair coin would split 13 items at least this unevenly with probability 0.0002
+- fresh input tokens: -24.0% (-28.1% to -20.6%), fewer fresh input tokens
 
 **Evidence against it, or that weakens it**
 
-- quality, right answer: not proven
-- total time in ms: +9.3% (0.0% to +33.7%), not proven
-- time waiting for the model in ms: +9.2% (-0.1% to +30.1%), not proven
-- time waiting for the first token in ms: -3.1% (-12.4% to +33.0%), not proven
-- time of the model at work in ms: +12.1% (+2.1% to +31.1%), not proven
-- rest of the time in ms: -3.3% (-8.3% to +4.0%), not proven
-- requests: +3.8% (-4.0% to +26.8%), not proven
-- reasoning calls: +6.1% (-2.5% to +43.9%), not proven
-- facts kept in the answer in percent: 0.0% (0.0% to 0.0%), no change
-- time to the first answer in ms: +11.8% (+0.4% to +33.6%), not proven
-- steps: +3.8% (-4.0% to +26.8%), not proven
-- fresh input tokens: -24.0% (-28.2% to -20.7%), not proven
-- output tokens: +10.5% (+2.0% to +33.6%), not proven
-- thinking tokens: +18.9% (+5.0% to +41.7%), not proven
+- total time in ms: +9.9% (+0.7% to +39.8%), not proven
+- time waiting for the model in ms: +10.3% (+1.2% to +36.7%), not proven
+- time waiting for the first token in ms: -0.8% (-10.1% to +53.8%), not proven
+- time of the model at work in ms: +12.8% (+3.3% to +36.4%), not proven
+- rest of the time in ms: -5.5% (-10.1% to -0.4%), not proven
+- requests: +4.4% (-3.5% to +62.3%), not proven
+- reasoning calls: +8.0% (-0.7% to +79.0%), not proven
+- tokens from the cache after the first request in percent: -1.6% (too few items), too few to tell
+- facts kept in the answer in percent: -0.8% (-1.6% to +0.2%), not proven
+- time to the first answer in ms: +10.2% (+0.3% to +31.9%), not proven
+- steps: +4.4% (-3.5% to +62.3%), not proven
+- output tokens: +10.7% (+1.9% to +37.5%), not proven
+- thinking tokens: +18.4% (+6.1% to +44.7%), not proven
 
-**Attempts to overturn the answer on cost in dollars: fragile**
+**Attempts to overturn the answer on cost in dollars: solid**
 
 - remove any single item: same verdict in 13 of 13 attempts
 - change the random seed: same verdict in 5 of 5 attempts
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.0002 over every combination, which agrees
 - ask all 2 second questions of this test at once: the coin test becomes 0.0005
 
-**What would change the answer on cost in dollars:** the same answer at the final size of the recording.
+**What would change the answer on cost in dollars:** an interval that reaches 0% (it now ends at -17.5%).
 
-**What this test could have seen on cost in dollars:** nothing yet. A second question of a recording is answered only at its final size.
+**What this test could have seen on cost in dollars:** a real change of -11.1% or better would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none. The number holds for a test that asks 2 second questions at once.
 
 ## Quality in numbers
 
 | Comparison | What was checked | Right before | Right after | Difference | Better / worse / equal | Coin test | Verdict |
 |---|---|---|---|---|---|---|---|
-| esbuild vs original | right answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 0.0 points, 95% interval -5.6 to +5.6 | 0 / 0 / 13 | 1.0000 | **not proven** |
-| esbuild vs original | answer names the fact | 63 of 65 (96.9%, interval 89.5% to 99.2%) | 64 of 65 (98.5%, interval 91.8% to 99.7%) | +1.5 points, 95% interval -5.6 to +9.3 | 1 / 0 / 12 | 1.0000 | **not asked** |
-| esbuild vs original | nothing false beside the answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 64 of 65 (98.5%, interval 91.8% to 99.7%) | -1.5 points, 95% interval -8.2 to +4.1 | 0 / 1 / 12 | 1.0000 | **not asked** |
-| no-indent vs original | right answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 0.0 points, 95% interval -5.6 to +5.6 | 0 / 0 / 13 | 1.0000 | **not proven** |
-| no-indent vs original | answer names the fact | 63 of 65 (96.9%, interval 89.5% to 99.2%) | 63 of 65 (96.9%, interval 89.5% to 99.2%) | 0.0 points, 95% interval -6.9 to +6.9 | 1 / 1 / 11 | 1.0000 | **not asked** |
-| no-indent vs original | nothing false beside the answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 0.0 points, 95% interval -5.6 to +5.6 | 0 / 0 / 13 | 1.0000 | **not asked** |
-| esbuild vs no-indent | right answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 0.0 points, 95% interval -5.6 to +5.6 | 0 / 0 / 13 | 1.0000 | **not proven** |
-| esbuild vs no-indent | answer names the fact | 63 of 65 (96.9%, interval 89.5% to 99.2%) | 64 of 65 (98.5%, interval 91.8% to 99.7%) | +1.5 points, 95% interval -5.6 to +9.3 | 1 / 0 / 12 | 1.0000 | **not asked** |
-| esbuild vs no-indent | nothing false beside the answer | 65 of 65 (100.0%, interval 94.4% to 100.0%) | 64 of 65 (98.5%, interval 91.8% to 99.7%) | -1.5 points, 95% interval -8.2 to +4.1 | 0 / 1 / 12 | 1.0000 | **not asked** |
+| esbuild vs original | right answer | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 0.0 points, 95% interval -2.9 to +2.9 | 0 / 0 / 13 | 1.0000 | **held on these jobs** |
+| esbuild vs original | answer names the fact | 126 of 130 (96.9%, interval 92.4% to 98.8%) | 127 of 130 (97.7%, interval 93.4% to 99.2%) | +0.8 points, 95% interval -3.9 to +5.7 | 1 / 1 / 11 | 1.0000 | **not asked** |
+| esbuild vs original | nothing false beside the answer | 127 of 130 (97.7%, interval 93.4% to 99.2%) | 128 of 130 (98.5%, interval 94.6% to 99.6%) | +0.8 points, 95% interval -3.4 to +5.2 | 2 / 1 / 10 | 1.0000 | **not asked** |
+| no-indent vs original | right answer | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 0.0 points, 95% interval -2.9 to +2.9 | 0 / 0 / 13 | 1.0000 | **held on these jobs** |
+| no-indent vs original | answer names the fact | 126 of 130 (96.9%, interval 92.4% to 98.8%) | 127 of 130 (97.7%, interval 93.4% to 99.2%) | +0.8 points, 95% interval -3.1 to +4.8 | 1 / 1 / 11 | 1.0000 | **not asked** |
+| no-indent vs original | nothing false beside the answer | 127 of 130 (97.7%, interval 93.4% to 99.2%) | 128 of 130 (98.5%, interval 94.6% to 99.6%) | +0.8 points, 95% interval -2.9 to +4.8 | 2 / 1 / 10 | 1.0000 | **not asked** |
+| esbuild vs no-indent | right answer | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 130 of 130 (100.0%, interval 97.1% to 100.0%) | 0.0 points, 95% interval -2.9 to +2.9 | 0 / 0 / 13 | 1.0000 | **held on these jobs** |
+| esbuild vs no-indent | answer names the fact | 127 of 130 (97.7%, interval 93.4% to 99.2%) | 127 of 130 (97.7%, interval 93.4% to 99.2%) | 0.0 points, 95% interval -4.6 to +4.6 | 1 / 1 / 11 | 1.0000 | **not asked** |
+| esbuild vs no-indent | nothing false beside the answer | 128 of 130 (98.5%, interval 94.6% to 99.6%) | 128 of 130 (98.5%, interval 94.6% to 99.6%) | 0.0 points, 95% interval -4.3 to +4.3 | 2 / 1 / 10 | 1.0000 | **not asked** |
 
 Before is the side named second in the comparison, after is the side named first. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. For right answers in a recording, it splits the pairs of sessions in which only one side was right (McNemar).
 
@@ -209,75 +210,75 @@ Before is the side named second in the comparison, after is the side named first
 
 | Comparison | Measure | Total before | Total after | Total change | Median change | Typical change | 95% interval | Items better / worse / equal | Coin test | Items left out | This number alone |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| esbuild vs original | cost in dollars | 2.1262 | 1.5833 | -25.5% | -22.6% | -24.7% | -29.2% to -20.2% | 13 / 0 / 0 | 0.0002 | 0 | cheaper |
-| esbuild vs original | total time in ms | 79,261 | 93,626 | +18.1% | +3.1% | +12.4% | +2.6% to +41.4% | 2 / 8 / 3 | 0.1094 | 0 | not proven |
-| esbuild vs original | time waiting for the model in ms | 73,268 | 86,284 | +17.8% | +3.9% | +12.4% | +2.6% to +37.4% | 2 / 10 / 1 | 0.0386 | 0 | not proven |
-| esbuild vs original | time waiting for the first token in ms | 13,539 | 13,516 | -0.2% | -9.1% | -4.8% | -13.9% to +28.7% | 11 / 2 / 0 | 0.0225 | 0 | not proven |
-| esbuild vs original | time of the model at work in ms | 59,790 | 72,821 | +21.8% | +10.4% | +16.3% | +6.0% to +38.7% | 2 / 10 / 1 | 0.0386 | 0 | not proven |
-| esbuild vs original | rest of the time in ms | 4,809 | 4,799 | -0.2% | +0.2% | -0.6% | -5.2% to +7.8% | 5 / 5 / 1 | 1.0000 | 2 | not proven |
-| esbuild vs original | requests | 13.8 | 14.4 | +4.3% | 0.0% | +0.9% | -7.9% to +24.7% | 3 / 1 / 9 | 0.6250 | 0 | not proven |
-| esbuild vs original | reasoning calls | 13.4 | 14.2 | +6.0% | 0.0% | +2.2% | -8.1% to +35.9% | 3 / 1 / 9 | 0.6250 | 0 | not proven |
-| esbuild vs original | tokens from the cache in percent | 39.6824 | 47.4254 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
-| esbuild vs original | tokens from the cache after the first request in percent | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
+| esbuild vs original | cost in dollars | 2.1267 | 1.5856 | -25.4% | -22.4% | -24.6% | -29.2% to -19.8% | 13 / 0 / 0 | 0.0002 | 0 | cheaper |
+| esbuild vs original | total time in ms | 81,218 | 94,881 | +16.8% | +4.7% | +11.8% | +2.2% to +40.6% | 4 / 9 / 0 | 0.2668 | 0 | not proven |
+| esbuild vs original | time waiting for the model in ms | 74,563 | 87,419 | +17.2% | +5.4% | +12.4% | +2.8% to +38.0% | 3 / 9 / 1 | 0.1460 | 0 | not proven |
+| esbuild vs original | time waiting for the first token in ms | 13,762 | 14,188 | +3.1% | -8.9% | -2.8% | -13.1% to +47.0% | 10 / 2 / 1 | 0.0386 | 0 | not proven |
+| esbuild vs original | time of the model at work in ms | 60,880 | 73,333 | +20.5% | +10.3% | +16.1% | +6.2% to +38.7% | 3 / 10 / 0 | 0.0923 | 0 | not proven |
+| esbuild vs original | rest of the time in ms | 6,708 | 6,301 | -6.1% | -6.3% | -5.8% | -9.2% to +1.1% | 11 / 1 / 1 | 0.0063 | 0 | not proven |
+| esbuild vs original | requests | 13.7 | 14.7 | +7.3% | 0.0% | +2.8% | -6.7% to +40.4% | 3 / 1 / 9 | 0.6250 | 0 | not proven |
+| esbuild vs original | reasoning calls | 13.1 | 14.4 | +9.9% | 0.0% | +5.6% | -4.9% to +44.3% | 2 / 3 / 8 | 1.0000 | 0 | not proven |
+| esbuild vs original | tokens from the cache in percent | 34.7119 | 54.7844 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
+| esbuild vs original | tokens from the cache after the first request in percent | 98.6909 | 96.9355 | -1.8% | -1.8% | -1.8% | too few items | 0 / 1 / 0 | 1.0000 | 12 | too few to tell |
 | esbuild vs original | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
 | esbuild vs original | facts kept in what the agent read in percent | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
-| esbuild vs original | facts kept in the answer in percent | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 13 | 1.0000 | 0 | no change |
+| esbuild vs original | facts kept in the answer in percent | 1,300 | 1,290 | -0.8% | 0.0% | -0.8% | -1.6% to +0.2% | 0 / 1 / 12 | 1.0000 | 0 | not proven |
 | esbuild vs original | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
-| esbuild vs original | time to the first answer in ms | 53,622 | 62,139 | +15.9% | +8.5% | +8.6% | -6.7% to +30.7% | 4 / 8 / 1 | 0.3877 | 0 | not proven |
-| esbuild vs original | time in tools in ms | 53.75 | 446 | - | - | none in most jobs | - | - | - | 2 | no verdict: in most jobs both sides have none, so only the totals say something (3 of 11 jobs have any) |
-| esbuild vs original | steps | 13.8 | 14.4 | +4.3% | 0.0% | +0.9% | -7.9% to +24.7% | 3 / 1 / 9 | 0.6250 | 0 | not proven |
-| esbuild vs original | tool calls | 0.8 | 1.4 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
-| esbuild vs original | commands that asked the internet | 0 | 0.6 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
-| esbuild vs original | fresh input tokens | 508,096 | 367,572 | -27.7% | -24.1% | -26.8% | -31.2% to -23.3% | 13 / 0 / 0 | 0.0002 | 0 | not proven |
-| esbuild vs original | cached input tokens | 26,939 | 33,924 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
-| esbuild vs original | output tokens | 9,118 | 10,970 | +20.3% | +7.5% | +14.0% | +3.7% to +39.5% | 2 / 10 / 1 | 0.0386 | 0 | not proven |
-| esbuild vs original | thinking tokens | 4,306 | 5,797 | +34.6% | +22.5% | +23.8% | +7.2% to +57.4% | 3 / 10 / 0 | 0.0923 | 0 | not proven |
-| no-indent vs original | cost in dollars | 2.1262 | 2.0495 | -3.6% | -3.7% | -3.4% | -4.1% to -2.7% | 13 / 0 / 0 | 0.0002 | 0 | not proven |
-| no-indent vs original | total time in ms | 79,261 | 82,245 | +3.8% | +2.8% | +2.9% | -1.3% to +7.5% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
-| no-indent vs original | time waiting for the model in ms | 73,268 | 76,169 | +4.0% | +2.6% | +2.9% | -1.6% to +7.9% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
-| no-indent vs original | time waiting for the first token in ms | 13,539 | 13,311 | -1.7% | +0.6% | -1.8% | -12.0% to +3.6% | 4 / 6 / 3 | 0.7539 | 0 | not proven |
-| no-indent vs original | time of the model at work in ms | 59,790 | 62,901 | +5.2% | +3.2% | +3.9% | -0.7% to +8.9% | 4 / 7 / 2 | 0.5488 | 0 | not proven |
-| no-indent vs original | rest of the time in ms | 4,809 | 4,986 | +3.7% | +1.0% | +2.7% | -1.6% to +12.6% | 1 / 6 / 4 | 0.1250 | 2 | not proven |
-| no-indent vs original | requests | 13.8 | 13.4 | -2.9% | 0.0% | -2.8% | -5.4% to +0.3% | 2 / 0 / 11 | 0.5000 | 0 | not proven |
-| no-indent vs original | reasoning calls | 13.4 | 13 | -3.0% | 0.0% | -3.5% | -10.4% to +2.6% | 3 / 1 / 9 | 0.6250 | 0 | not proven |
-| no-indent vs original | tokens from the cache in percent | 39.6824 | 19.8016 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
-| no-indent vs original | tokens from the cache after the first request in percent | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
+| esbuild vs original | time to the first answer in ms | 54,410 | 61,382 | +12.8% | +2.9% | +9.1% | -1.7% to +26.5% | 4 / 9 / 0 | 0.2668 | 0 | not proven |
+| esbuild vs original | time in tools in ms | 38.377 | 680.972 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
+| esbuild vs original | steps | 13.7 | 14.7 | +7.3% | 0.0% | +2.8% | -6.7% to +40.4% | 3 / 1 / 9 | 0.6250 | 0 | not proven |
+| esbuild vs original | tool calls | 0.7 | 1.7 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
+| esbuild vs original | commands that asked the internet | 0 | 0.8 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
+| esbuild vs original | fresh input tokens | 508,064 | 367,861 | -27.6% | -24.1% | -26.8% | -31.1% to -23.2% | 13 / 0 / 0 | 0.0002 | 0 | fewer fresh input tokens |
+| esbuild vs original | cached input tokens | 23,781 | 41,220 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
+| esbuild vs original | output tokens | 9,210 | 11,014 | +19.6% | +7.3% | +14.4% | +4.4% to +40.7% | 3 / 10 / 0 | 0.0923 | 0 | not proven |
+| esbuild vs original | thinking tokens | 4,438 | 5,787 | +30.4% | +15.8% | +22.5% | +8.5% to +55.0% | 2 / 10 / 1 | 0.0386 | 0 | not proven |
+| no-indent vs original | cost in dollars | 2.1267 | 2.0491 | -3.6% | -3.4% | -3.5% | -4.2% to -2.7% | 13 / 0 / 0 | 0.0002 | 0 | cheaper |
+| no-indent vs original | total time in ms | 81,218 | 82,430 | +1.5% | +1.9% | +1.7% | -1.3% to +5.2% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
+| no-indent vs original | time waiting for the model in ms | 74,563 | 75,772 | +1.6% | +2.2% | +1.9% | -1.5% to +5.7% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
+| no-indent vs original | time waiting for the first token in ms | 13,762 | 13,523 | -1.7% | +0.8% | -1.9% | -9.2% to +2.2% | 5 / 6 / 2 | 1.0000 | 0 | not proven |
+| no-indent vs original | time of the model at work in ms | 60,880 | 62,327 | +2.4% | +0.7% | +2.9% | -0.7% to +7.3% | 4 / 6 / 3 | 0.7539 | 0 | not proven |
+| no-indent vs original | rest of the time in ms | 6,708 | 6,707 | 0.0% | +0.7% | -0.3% | -4.1% to +3.1% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
+| no-indent vs original | requests | 13.7 | 13.5 | -1.5% | 0.0% | -1.4% | -6.5% to +1.4% | 2 / 1 / 10 | 1.0000 | 0 | not proven |
+| no-indent vs original | reasoning calls | 13.1 | 12.9 | -1.5% | 0.0% | -2.0% | -10.3% to +3.9% | 3 / 2 / 8 | 1.0000 | 0 | not proven |
+| no-indent vs original | tokens from the cache in percent | 34.7119 | 24.7634 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
+| no-indent vs original | tokens from the cache after the first request in percent | 98.6909 | 98.4991 | -0.2% | -0.2% | -0.2% | too few items | 0 / 0 / 1 | 1.0000 | 12 | too few to tell |
 | no-indent vs original | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
 | no-indent vs original | facts kept in what the agent read in percent | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
 | no-indent vs original | facts kept in the answer in percent | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 13 | 1.0000 | 0 | no change |
 | no-indent vs original | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
-| no-indent vs original | time to the first answer in ms | 53,622 | 52,955 | -1.2% | +4.2% | -2.9% | -14.7% to +5.6% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
-| no-indent vs original | time in tools in ms | 53.75 | 81.6667 | - | - | none in most jobs | - | - | - | 2 | no verdict: in most jobs both sides have none, so only the totals say something (3 of 11 jobs have any) |
-| no-indent vs original | steps | 13.8 | 13.4 | -2.9% | 0.0% | -2.8% | -5.4% to +0.3% | 2 / 0 / 11 | 0.5000 | 0 | not proven |
-| no-indent vs original | tool calls | 0.8 | 0.4 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
+| no-indent vs original | time to the first answer in ms | 54,410 | 53,702 | -1.3% | +1.8% | -1.1% | -6.9% to +4.5% | 6 / 7 / 0 | 1.0000 | 0 | not proven |
+| no-indent vs original | time in tools in ms | 38.377 | 48.0536 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
+| no-indent vs original | steps | 13.7 | 13.5 | -1.5% | 0.0% | -1.4% | -6.5% to +1.4% | 2 / 1 / 10 | 1.0000 | 0 | not proven |
+| no-indent vs original | tool calls | 0.7 | 0.5 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
 | no-indent vs original | commands that asked the internet | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
-| no-indent vs original | fresh input tokens | 508,096 | 488,170 | -3.9% | -3.4% | -3.7% | -4.4% to -3.1% | 13 / 0 / 0 | 0.0002 | 0 | not proven |
-| no-indent vs original | cached input tokens | 26,939 | 13,407 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
-| no-indent vs original | output tokens | 9,118 | 9,551 | +4.7% | +2.5% | +3.2% | -1.1% to +8.6% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
-| no-indent vs original | thinking tokens | 4,306 | 4,640 | +7.7% | +6.5% | +4.4% | -4.2% to +13.8% | 3 / 10 / 0 | 0.0923 | 0 | not proven |
-| esbuild vs no-indent | cost in dollars | 2.0495 | 1.5833 | -22.7% | -20.3% | -22.1% | -26.3% to -17.8% | 13 / 0 / 0 | 0.0002 | 0 | not proven |
-| esbuild vs no-indent | total time in ms | 82,245 | 93,626 | +13.8% | +6.2% | +9.3% | 0.0% to +33.7% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
-| esbuild vs no-indent | time waiting for the model in ms | 76,169 | 86,284 | +13.3% | +6.9% | +9.2% | -0.1% to +30.1% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
-| esbuild vs no-indent | time waiting for the first token in ms | 13,311 | 13,516 | +1.5% | -7.5% | -3.1% | -12.4% to +33.0% | 10 / 3 / 0 | 0.0923 | 0 | not proven |
-| esbuild vs no-indent | time of the model at work in ms | 62,901 | 72,821 | +15.8% | +11.0% | +12.1% | +2.1% to +31.1% | 4 / 8 / 1 | 0.3877 | 0 | not proven |
-| esbuild vs no-indent | rest of the time in ms | 4,986 | 4,799 | -3.7% | -2.6% | -3.3% | -8.3% to +4.0% | 6 / 2 / 3 | 0.2891 | 2 | not proven |
-| esbuild vs no-indent | requests | 13.4 | 14.4 | +7.5% | 0.0% | +3.8% | -4.0% to +26.8% | 1 / 1 / 11 | 1.0000 | 0 | not proven |
-| esbuild vs no-indent | reasoning calls | 13 | 14.2 | +9.2% | 0.0% | +6.1% | -2.5% to +43.9% | 1 / 2 / 10 | 1.0000 | 0 | not proven |
-| esbuild vs no-indent | tokens from the cache in percent | 19.8016 | 47.4254 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) |
-| esbuild vs no-indent | tokens from the cache after the first request in percent | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
+| no-indent vs original | fresh input tokens | 508,064 | 488,199 | -3.9% | -3.4% | -3.7% | -4.4% to -3.0% | 13 / 0 / 0 | 0.0002 | 0 | fewer fresh input tokens |
+| no-indent vs original | cached input tokens | 23,781 | 15,275 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
+| no-indent vs original | output tokens | 9,210 | 9,486 | +3.0% | +2.3% | +3.4% | -0.8% to +7.9% | 4 / 7 / 2 | 0.5488 | 0 | not proven |
+| no-indent vs original | thinking tokens | 4,438 | 4,614 | +4.0% | +5.8% | +3.6% | -3.7% to +11.9% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
+| esbuild vs no-indent | cost in dollars | 2.0491 | 1.5856 | -22.6% | -20.2% | -21.9% | -26.1% to -17.5% | 13 / 0 / 0 | 0.0002 | 0 | cheaper |
+| esbuild vs no-indent | total time in ms | 82,430 | 94,881 | +15.1% | +1.2% | +9.9% | +0.7% to +39.8% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
+| esbuild vs no-indent | time waiting for the model in ms | 75,772 | 87,419 | +15.4% | +1.6% | +10.3% | +1.2% to +36.7% | 4 / 7 / 2 | 0.5488 | 0 | not proven |
+| esbuild vs no-indent | time waiting for the first token in ms | 13,523 | 14,188 | +4.9% | -5.8% | -0.8% | -10.1% to +53.8% | 10 / 2 / 1 | 0.0386 | 0 | not proven |
+| esbuild vs no-indent | time of the model at work in ms | 62,327 | 73,333 | +17.7% | +4.7% | +12.8% | +3.3% to +36.4% | 3 / 8 / 2 | 0.2266 | 0 | not proven |
+| esbuild vs no-indent | rest of the time in ms | 6,707 | 6,301 | -6.1% | -5.6% | -5.5% | -10.1% to -0.4% | 11 / 1 / 1 | 0.0063 | 0 | not proven |
+| esbuild vs no-indent | requests | 13.5 | 14.7 | +8.9% | 0.0% | +4.4% | -3.5% to +62.3% | 2 / 1 / 10 | 1.0000 | 0 | not proven |
+| esbuild vs no-indent | reasoning calls | 12.9 | 14.4 | +11.6% | 0.0% | +8.0% | -0.7% to +79.0% | 1 / 3 / 9 | 0.6250 | 0 | not proven |
+| esbuild vs no-indent | tokens from the cache in percent | 24.7634 | 54.7844 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (3 of 13 jobs have any) |
+| esbuild vs no-indent | tokens from the cache after the first request in percent | 98.4991 | 96.9355 | -1.6% | -1.6% | -1.6% | too few items | 0 / 1 / 0 | 1.0000 | 12 | too few to tell |
 | esbuild vs no-indent | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
 | esbuild vs no-indent | facts kept in what the agent read in percent | no data | no data | no data | no data | no data | no data | no data | no data | 13 | no data |
-| esbuild vs no-indent | facts kept in the answer in percent | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 13 | 1.0000 | 0 | no change |
+| esbuild vs no-indent | facts kept in the answer in percent | 1,300 | 1,290 | -0.8% | 0.0% | -0.8% | -1.6% to +0.2% | 0 / 1 / 12 | 1.0000 | 0 | not proven |
 | esbuild vs no-indent | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) |
-| esbuild vs no-indent | time to the first answer in ms | 52,955 | 62,139 | +17.3% | +7.1% | +11.8% | +0.4% to +33.6% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
-| esbuild vs no-indent | time in tools in ms | 81.6667 | 446 | - | - | none in most jobs | - | - | - | 2 | no verdict: in most jobs both sides have none, so only the totals say something (2 of 11 jobs have any) |
-| esbuild vs no-indent | steps | 13.4 | 14.4 | +7.5% | 0.0% | +3.8% | -4.0% to +26.8% | 1 / 1 / 11 | 1.0000 | 0 | not proven |
-| esbuild vs no-indent | tool calls | 0.4 | 1.4 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) |
-| esbuild vs no-indent | commands that asked the internet | 0 | 0.6 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
-| esbuild vs no-indent | fresh input tokens | 488,170 | 367,572 | -24.7% | -21.9% | -24.0% | -28.2% to -20.7% | 13 / 0 / 0 | 0.0002 | 0 | not proven |
-| esbuild vs no-indent | cached input tokens | 13,407 | 33,924 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) |
-| esbuild vs no-indent | output tokens | 9,551 | 10,970 | +14.9% | +6.1% | +10.5% | +2.0% to +33.6% | 4 / 9 / 0 | 0.2668 | 0 | not proven |
-| esbuild vs no-indent | thinking tokens | 4,640 | 5,797 | +24.9% | +14.2% | +18.9% | +5.0% to +41.7% | 3 / 9 / 1 | 0.1460 | 0 | not proven |
+| esbuild vs no-indent | time to the first answer in ms | 53,702 | 61,382 | +14.3% | +0.1% | +10.2% | +0.3% to +31.9% | 6 / 6 / 1 | 1.0000 | 0 | not proven |
+| esbuild vs no-indent | time in tools in ms | 48.0536 | 680.972 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (3 of 13 jobs have any) |
+| esbuild vs no-indent | steps | 13.5 | 14.7 | +8.9% | 0.0% | +4.4% | -3.5% to +62.3% | 2 / 1 / 10 | 1.0000 | 0 | not proven |
+| esbuild vs no-indent | tool calls | 0.5 | 1.7 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (3 of 13 jobs have any) |
+| esbuild vs no-indent | commands that asked the internet | 0 | 0.8 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
+| esbuild vs no-indent | fresh input tokens | 488,199 | 367,861 | -24.6% | -21.9% | -24.0% | -28.1% to -20.6% | 13 / 0 / 0 | 0.0002 | 0 | fewer fresh input tokens |
+| esbuild vs no-indent | cached input tokens | 15,275 | 41,220 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (3 of 13 jobs have any) |
+| esbuild vs no-indent | output tokens | 9,486 | 11,014 | +16.1% | +3.5% | +10.7% | +1.9% to +37.5% | 4 / 8 / 1 | 0.3877 | 0 | not proven |
+| esbuild vs no-indent | thinking tokens | 4,614 | 5,787 | +25.4% | +13.2% | +18.4% | +6.1% to +44.7% | 4 / 9 / 0 | 0.2668 | 0 | not proven |
 
 Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
 
@@ -285,193 +286,193 @@ Before is the side named second in the comparison, after is the side named first
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| esbuild-paste | cost in dollars | 13 | 13 | 2.1262 | 1.5833 | -25.5% | -24.7% | -29.2% to -20.2% | cheaper | not measured |
-| esbuild-paste | total time in ms | 13 | 13 | 79,261 | 93,626 | +18.1% | +12.4% | +2.6% to +41.4% | not proven | not measured |
-| esbuild-paste | time waiting for the model in ms | 13 | 13 | 73,268 | 86,284 | +17.8% | +12.4% | +2.6% to +37.4% | slower | not measured |
-| esbuild-paste | time waiting for the first token in ms | 13 | 13 | 13,539 | 13,516 | -0.2% | -4.8% | -13.9% to +28.7% | not proven | not measured |
-| esbuild-paste | time of the model at work in ms | 13 | 13 | 59,790 | 72,821 | +21.8% | +16.3% | +6.0% to +38.7% | slower | not measured |
-| esbuild-paste | rest of the time in ms | 11 | 11 | 4,809 | 4,799 | -0.2% | -0.6% | -5.2% to +7.8% | not proven | not measured |
-| esbuild-paste | requests | 13 | 13 | 13.8 | 14.4 | +4.3% | +0.9% | -7.9% to +24.7% | not proven | not measured |
-| esbuild-paste | reasoning calls | 13 | 13 | 13.4 | 14.2 | +6.0% | +2.2% | -8.1% to +35.9% | not proven | not measured |
-| esbuild-paste | tokens from the cache in percent | 13 | 13 | 39.6824 | 47.4254 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
-| esbuild-paste | tokens from the cache after the first request in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
+| esbuild-paste | cost in dollars | 13 | 13 | 2.1267 | 1.5856 | -25.4% | -24.6% | -29.2% to -19.8% | cheaper | not measured |
+| esbuild-paste | total time in ms | 13 | 13 | 81,218 | 94,881 | +16.8% | +11.8% | +2.2% to +40.6% | not proven | not measured |
+| esbuild-paste | time waiting for the model in ms | 13 | 13 | 74,563 | 87,419 | +17.2% | +12.4% | +2.8% to +38.0% | not proven | not measured |
+| esbuild-paste | time waiting for the first token in ms | 13 | 13 | 13,762 | 14,188 | +3.1% | -2.8% | -13.1% to +47.0% | not proven | not measured |
+| esbuild-paste | time of the model at work in ms | 13 | 13 | 60,880 | 73,333 | +20.5% | +16.1% | +6.2% to +38.7% | not proven | not measured |
+| esbuild-paste | rest of the time in ms | 13 | 13 | 6,708 | 6,301 | -6.1% | -5.8% | -9.2% to +1.1% | not proven | not measured |
+| esbuild-paste | requests | 13 | 13 | 13.7 | 14.7 | +7.3% | +2.8% | -6.7% to +40.4% | not proven | not measured |
+| esbuild-paste | reasoning calls | 13 | 13 | 13.1 | 14.4 | +9.9% | +5.6% | -4.9% to +44.3% | not proven | not measured |
+| esbuild-paste | tokens from the cache in percent | 13 | 13 | 34.7119 | 54.7844 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
+| esbuild-paste | tokens from the cache after the first request in percent | 1 | 1 | 98.6909 | 96.9355 | -1.8% | -1.8% | too few items | too few to tell | not measured |
 | esbuild-paste | cache breaks | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
 | esbuild-paste | facts kept in what the agent read in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
-| esbuild-paste | facts kept in the answer in percent | 13 | 13 | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% to 0.0% | no change | not measured |
+| esbuild-paste | facts kept in the answer in percent | 13 | 13 | 1,300 | 1,290 | -0.8% | -0.8% | -1.6% to +0.2% | not proven | not measured |
 | esbuild-paste | wrong statements in the answer | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
-| esbuild-paste | time to the first answer in ms | 13 | 13 | 53,622 | 62,139 | +15.9% | +8.6% | -6.7% to +30.7% | not proven | not measured |
-| esbuild-paste | time in tools in ms | 11 | 11 | 53.75 | 446 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (3 of 11 jobs have any) | not measured |
-| esbuild-paste | steps | 13 | 13 | 13.8 | 14.4 | +4.3% | +0.9% | -7.9% to +24.7% | not proven | not measured |
-| esbuild-paste | tool calls | 13 | 13 | 0.8 | 1.4 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
-| esbuild-paste | commands that asked the internet | 13 | 13 | 0 | 0.6 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) | not measured |
-| esbuild-paste | fresh input tokens | 13 | 13 | 508,096 | 367,572 | -27.7% | -26.8% | -31.2% to -23.3% | fewer fresh input tokens | not measured |
-| esbuild-paste | cached input tokens | 13 | 13 | 26,939 | 33,924 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
-| esbuild-paste | output tokens | 13 | 13 | 9,118 | 10,970 | +20.3% | +14.0% | +3.7% to +39.5% | more output tokens | not measured |
-| esbuild-paste | thinking tokens | 13 | 13 | 4,306 | 5,797 | +34.6% | +23.8% | +7.2% to +57.4% | not proven | not measured |
+| esbuild-paste | time to the first answer in ms | 13 | 13 | 54,410 | 61,382 | +12.8% | +9.1% | -1.7% to +26.5% | not proven | not measured |
+| esbuild-paste | time in tools in ms | 13 | 13 | 38.377 | 680.972 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
+| esbuild-paste | steps | 13 | 13 | 13.7 | 14.7 | +7.3% | +2.8% | -6.7% to +40.4% | not proven | not measured |
+| esbuild-paste | tool calls | 13 | 13 | 0.7 | 1.7 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
+| esbuild-paste | commands that asked the internet | 13 | 13 | 0 | 0.8 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) | not measured |
+| esbuild-paste | fresh input tokens | 13 | 13 | 508,064 | 367,861 | -27.6% | -26.8% | -31.1% to -23.2% | fewer fresh input tokens | not measured |
+| esbuild-paste | cached input tokens | 13 | 13 | 23,781 | 41,220 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
+| esbuild-paste | output tokens | 13 | 13 | 9,210 | 11,014 | +19.6% | +14.4% | +4.4% to +40.7% | not proven | not measured |
+| esbuild-paste | thinking tokens | 13 | 13 | 4,438 | 5,787 | +30.4% | +22.5% | +8.5% to +55.0% | more thinking tokens | not measured |
 
 ## By group: no-indent vs original
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| esbuild-paste | cost in dollars | 13 | 13 | 2.1262 | 2.0495 | -3.6% | -3.4% | -4.1% to -2.7% | cheaper | not measured |
-| esbuild-paste | total time in ms | 13 | 13 | 79,261 | 82,245 | +3.8% | +2.9% | -1.3% to +7.5% | not proven | not measured |
-| esbuild-paste | time waiting for the model in ms | 13 | 13 | 73,268 | 76,169 | +4.0% | +2.9% | -1.6% to +7.9% | not proven | not measured |
-| esbuild-paste | time waiting for the first token in ms | 13 | 13 | 13,539 | 13,311 | -1.7% | -1.8% | -12.0% to +3.6% | not proven | not measured |
-| esbuild-paste | time of the model at work in ms | 13 | 13 | 59,790 | 62,901 | +5.2% | +3.9% | -0.7% to +8.9% | not proven | not measured |
-| esbuild-paste | rest of the time in ms | 11 | 11 | 4,809 | 4,986 | +3.7% | +2.7% | -1.6% to +12.6% | not proven | not measured |
-| esbuild-paste | requests | 13 | 13 | 13.8 | 13.4 | -2.9% | -2.8% | -5.4% to +0.3% | not proven | not measured |
-| esbuild-paste | reasoning calls | 13 | 13 | 13.4 | 13 | -3.0% | -3.5% | -10.4% to +2.6% | not proven | not measured |
-| esbuild-paste | tokens from the cache in percent | 13 | 13 | 39.6824 | 19.8016 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
-| esbuild-paste | tokens from the cache after the first request in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
+| esbuild-paste | cost in dollars | 13 | 13 | 2.1267 | 2.0491 | -3.6% | -3.5% | -4.2% to -2.7% | cheaper | not measured |
+| esbuild-paste | total time in ms | 13 | 13 | 81,218 | 82,430 | +1.5% | +1.7% | -1.3% to +5.2% | not proven | not measured |
+| esbuild-paste | time waiting for the model in ms | 13 | 13 | 74,563 | 75,772 | +1.6% | +1.9% | -1.5% to +5.7% | not proven | not measured |
+| esbuild-paste | time waiting for the first token in ms | 13 | 13 | 13,762 | 13,523 | -1.7% | -1.9% | -9.2% to +2.2% | not proven | not measured |
+| esbuild-paste | time of the model at work in ms | 13 | 13 | 60,880 | 62,327 | +2.4% | +2.9% | -0.7% to +7.3% | not proven | not measured |
+| esbuild-paste | rest of the time in ms | 13 | 13 | 6,708 | 6,707 | 0.0% | -0.3% | -4.1% to +3.1% | not proven | not measured |
+| esbuild-paste | requests | 13 | 13 | 13.7 | 13.5 | -1.5% | -1.4% | -6.5% to +1.4% | not proven | not measured |
+| esbuild-paste | reasoning calls | 13 | 13 | 13.1 | 12.9 | -1.5% | -2.0% | -10.3% to +3.9% | not proven | not measured |
+| esbuild-paste | tokens from the cache in percent | 13 | 13 | 34.7119 | 24.7634 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
+| esbuild-paste | tokens from the cache after the first request in percent | 1 | 1 | 98.6909 | 98.4991 | -0.2% | -0.2% | too few items | too few to tell | not measured |
 | esbuild-paste | cache breaks | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
 | esbuild-paste | facts kept in what the agent read in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | esbuild-paste | facts kept in the answer in percent | 13 | 13 | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% to 0.0% | no change | not measured |
 | esbuild-paste | wrong statements in the answer | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
-| esbuild-paste | time to the first answer in ms | 13 | 13 | 53,622 | 52,955 | -1.2% | -2.9% | -14.7% to +5.6% | not proven | not measured |
-| esbuild-paste | time in tools in ms | 11 | 11 | 53.75 | 81.6667 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (3 of 11 jobs have any) | not measured |
-| esbuild-paste | steps | 13 | 13 | 13.8 | 13.4 | -2.9% | -2.8% | -5.4% to +0.3% | not proven | not measured |
-| esbuild-paste | tool calls | 13 | 13 | 0.8 | 0.4 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
+| esbuild-paste | time to the first answer in ms | 13 | 13 | 54,410 | 53,702 | -1.3% | -1.1% | -6.9% to +4.5% | not proven | not measured |
+| esbuild-paste | time in tools in ms | 13 | 13 | 38.377 | 48.0536 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
+| esbuild-paste | steps | 13 | 13 | 13.7 | 13.5 | -1.5% | -1.4% | -6.5% to +1.4% | not proven | not measured |
+| esbuild-paste | tool calls | 13 | 13 | 0.7 | 0.5 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
 | esbuild-paste | commands that asked the internet | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
-| esbuild-paste | fresh input tokens | 13 | 13 | 508,096 | 488,170 | -3.9% | -3.7% | -4.4% to -3.1% | fewer fresh input tokens | not measured |
-| esbuild-paste | cached input tokens | 13 | 13 | 26,939 | 13,407 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
-| esbuild-paste | output tokens | 13 | 13 | 9,118 | 9,551 | +4.7% | +3.2% | -1.1% to +8.6% | not proven | not measured |
-| esbuild-paste | thinking tokens | 13 | 13 | 4,306 | 4,640 | +7.7% | +4.4% | -4.2% to +13.8% | not proven | not measured |
+| esbuild-paste | fresh input tokens | 13 | 13 | 508,064 | 488,199 | -3.9% | -3.7% | -4.4% to -3.0% | fewer fresh input tokens | not measured |
+| esbuild-paste | cached input tokens | 13 | 13 | 23,781 | 15,275 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) | not measured |
+| esbuild-paste | output tokens | 13 | 13 | 9,210 | 9,486 | +3.0% | +3.4% | -0.8% to +7.9% | not proven | not measured |
+| esbuild-paste | thinking tokens | 13 | 13 | 4,438 | 4,614 | +4.0% | +3.6% | -3.7% to +11.9% | not proven | not measured |
 
 ## By group: esbuild vs no-indent
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| esbuild-paste | cost in dollars | 13 | 13 | 2.0495 | 1.5833 | -22.7% | -22.1% | -26.3% to -17.8% | cheaper | not measured |
-| esbuild-paste | total time in ms | 13 | 13 | 82,245 | 93,626 | +13.8% | +9.3% | 0.0% to +33.7% | not proven | not measured |
-| esbuild-paste | time waiting for the model in ms | 13 | 13 | 76,169 | 86,284 | +13.3% | +9.2% | -0.1% to +30.1% | not proven | not measured |
-| esbuild-paste | time waiting for the first token in ms | 13 | 13 | 13,311 | 13,516 | +1.5% | -3.1% | -12.4% to +33.0% | not proven | not measured |
-| esbuild-paste | time of the model at work in ms | 13 | 13 | 62,901 | 72,821 | +15.8% | +12.1% | +2.1% to +31.1% | not proven | not measured |
-| esbuild-paste | rest of the time in ms | 11 | 11 | 4,986 | 4,799 | -3.7% | -3.3% | -8.3% to +4.0% | not proven | not measured |
-| esbuild-paste | requests | 13 | 13 | 13.4 | 14.4 | +7.5% | +3.8% | -4.0% to +26.8% | not proven | not measured |
-| esbuild-paste | reasoning calls | 13 | 13 | 13 | 14.2 | +9.2% | +6.1% | -2.5% to +43.9% | not proven | not measured |
-| esbuild-paste | tokens from the cache in percent | 13 | 13 | 19.8016 | 47.4254 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) | not measured |
-| esbuild-paste | tokens from the cache after the first request in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
+| esbuild-paste | cost in dollars | 13 | 13 | 2.0491 | 1.5856 | -22.6% | -21.9% | -26.1% to -17.5% | cheaper | not measured |
+| esbuild-paste | total time in ms | 13 | 13 | 82,430 | 94,881 | +15.1% | +9.9% | +0.7% to +39.8% | not proven | not measured |
+| esbuild-paste | time waiting for the model in ms | 13 | 13 | 75,772 | 87,419 | +15.4% | +10.3% | +1.2% to +36.7% | not proven | not measured |
+| esbuild-paste | time waiting for the first token in ms | 13 | 13 | 13,523 | 14,188 | +4.9% | -0.8% | -10.1% to +53.8% | not proven | not measured |
+| esbuild-paste | time of the model at work in ms | 13 | 13 | 62,327 | 73,333 | +17.7% | +12.8% | +3.3% to +36.4% | not proven | not measured |
+| esbuild-paste | rest of the time in ms | 13 | 13 | 6,707 | 6,301 | -6.1% | -5.5% | -10.1% to -0.4% | fewer rest of the time in ms | not measured |
+| esbuild-paste | requests | 13 | 13 | 13.5 | 14.7 | +8.9% | +4.4% | -3.5% to +62.3% | not proven | not measured |
+| esbuild-paste | reasoning calls | 13 | 13 | 12.9 | 14.4 | +11.6% | +8.0% | -0.7% to +79.0% | not proven | not measured |
+| esbuild-paste | tokens from the cache in percent | 13 | 13 | 24.7634 | 54.7844 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (3 of 13 jobs have any) | not measured |
+| esbuild-paste | tokens from the cache after the first request in percent | 1 | 1 | 98.4991 | 96.9355 | -1.6% | -1.6% | too few items | too few to tell | not measured |
 | esbuild-paste | cache breaks | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
 | esbuild-paste | facts kept in what the agent read in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
-| esbuild-paste | facts kept in the answer in percent | 13 | 13 | 1,300 | 1,300 | 0.0% | 0.0% | 0.0% to 0.0% | no change | not measured |
+| esbuild-paste | facts kept in the answer in percent | 13 | 13 | 1,300 | 1,290 | -0.8% | -0.8% | -1.6% to +0.2% | not proven | not measured |
 | esbuild-paste | wrong statements in the answer | 13 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 13 jobs have any) | not measured |
-| esbuild-paste | time to the first answer in ms | 13 | 13 | 52,955 | 62,139 | +17.3% | +11.8% | +0.4% to +33.6% | not proven | not measured |
-| esbuild-paste | time in tools in ms | 11 | 11 | 81.6667 | 446 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (2 of 11 jobs have any) | not measured |
-| esbuild-paste | steps | 13 | 13 | 13.4 | 14.4 | +7.5% | +3.8% | -4.0% to +26.8% | not proven | not measured |
-| esbuild-paste | tool calls | 13 | 13 | 0.4 | 1.4 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) | not measured |
-| esbuild-paste | commands that asked the internet | 13 | 13 | 0 | 0.6 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) | not measured |
-| esbuild-paste | fresh input tokens | 13 | 13 | 488,170 | 367,572 | -24.7% | -24.0% | -28.2% to -20.7% | fewer fresh input tokens | not measured |
-| esbuild-paste | cached input tokens | 13 | 13 | 13,407 | 33,924 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (2 of 13 jobs have any) | not measured |
-| esbuild-paste | output tokens | 13 | 13 | 9,551 | 10,970 | +14.9% | +10.5% | +2.0% to +33.6% | not proven | not measured |
-| esbuild-paste | thinking tokens | 13 | 13 | 4,640 | 5,797 | +24.9% | +18.9% | +5.0% to +41.7% | not proven | not measured |
+| esbuild-paste | time to the first answer in ms | 13 | 13 | 53,702 | 61,382 | +14.3% | +10.2% | +0.3% to +31.9% | not proven | not measured |
+| esbuild-paste | time in tools in ms | 13 | 13 | 48.0536 | 680.972 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (3 of 13 jobs have any) | not measured |
+| esbuild-paste | steps | 13 | 13 | 13.5 | 14.7 | +8.9% | +4.4% | -3.5% to +62.3% | not proven | not measured |
+| esbuild-paste | tool calls | 13 | 13 | 0.5 | 1.7 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (3 of 13 jobs have any) | not measured |
+| esbuild-paste | commands that asked the internet | 13 | 13 | 0 | 0.8 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) | not measured |
+| esbuild-paste | fresh input tokens | 13 | 13 | 488,199 | 367,861 | -24.6% | -24.0% | -28.1% to -20.6% | fewer fresh input tokens | not measured |
+| esbuild-paste | cached input tokens | 13 | 13 | 15,275 | 41,220 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (3 of 13 jobs have any) | not measured |
+| esbuild-paste | output tokens | 13 | 13 | 9,486 | 11,014 | +16.1% | +10.7% | +1.9% to +37.5% | not proven | not measured |
+| esbuild-paste | thinking tokens | 13 | 13 | 4,614 | 5,787 | +25.4% | +18.4% | +6.1% to +44.7% | not proven | not measured |
 
 ## Every item: cost in dollars
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 0.245846 | 0.166796 | 0.232142 |
-| `minify-paste-busboy` | 0.171464 | 0.141486 | 0.165182 |
-| `minify-paste-commander` | 0.207274 | 0.131848 | 0.198892 |
-| `minify-paste-ejs` | 0.127735 | 0.0989132 | 0.124049 |
-| `minify-paste-express` | 0.157325 | 0.104936 | 0.150851 |
-| `minify-paste-koa` | 0.158464 | 0.111315 | 0.150817 |
-| `minify-paste-multer` | 0.136447 | 0.12175 | 0.134769 |
-| `minify-paste-mustache` | 0.109441 | 0.0886012 | 0.107155 |
-| `minify-paste-qs` | 0.176811 | 0.137351 | 0.172077 |
-| `minify-paste-router` | 0.138834 | 0.112762 | 0.135196 |
-| `minify-paste-semver` | 0.176215 | 0.128113 | 0.170741 |
-| `minify-paste-session` | 0.118661 | 0.0963848 | 0.114141 |
-| `minify-paste-ws` | 0.201687 | 0.143071 | 0.193469 |
+| `minify-paste-argparse` | 0.245939 | 0.166657 | 0.23233 |
+| `minify-paste-busboy` | 0.171179 | 0.140907 | 0.165309 |
+| `minify-paste-commander` | 0.207382 | 0.131923 | 0.198723 |
+| `minify-paste-ejs` | 0.127649 | 0.0989952 | 0.124016 |
+| `minify-paste-express` | 0.157458 | 0.105177 | 0.150289 |
+| `minify-paste-koa` | 0.158755 | 0.111554 | 0.150726 |
+| `minify-paste-multer` | 0.135905 | 0.123416 | 0.134078 |
+| `minify-paste-mustache` | 0.109114 | 0.0885312 | 0.107156 |
+| `minify-paste-qs` | 0.176295 | 0.13756 | 0.171914 |
+| `minify-paste-router` | 0.139851 | 0.112763 | 0.134816 |
+| `minify-paste-semver` | 0.176215 | 0.127845 | 0.170791 |
+| `minify-paste-session` | 0.118572 | 0.0970202 | 0.115677 |
+| `minify-paste-ws` | 0.202368 | 0.1433 | 0.193307 |
 
 ## Every item: total time in ms
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 4,443 | 4,768 | 4,868 |
-| `minify-paste-busboy` | 6,441 | 8,817 | 6,622 |
-| `minify-paste-commander` | 6,218 | 7,533 | 7,094 |
-| `minify-paste-ejs` | 4,909 | 5,523 | 4,700 |
-| `minify-paste-express` | 5,082 | 4,567 | 5,041 |
-| `minify-paste-koa` | 7,998 | 7,632 | 7,771 |
-| `minify-paste-multer` | 7,457 | 15,407 | 7,987 |
-| `minify-paste-mustache` | 4,447 | 4,475 | 4,207 |
-| `minify-paste-qs` | 6,081 | 6,208 | 6,513 |
-| `minify-paste-router` | 9,462 | 11,709 | 10,108 |
-| `minify-paste-semver` | 5,285 | 5,451 | 5,205 |
-| `minify-paste-session` | 4,584 | 4,626 | 4,277 |
-| `minify-paste-ws` | 6,855 | 6,910 | 7,853 |
+| `minify-paste-argparse` | 4,677 | 4,730 | 4,939 |
+| `minify-paste-busboy` | 6,389 | 8,662 | 6,715 |
+| `minify-paste-commander` | 6,298 | 7,509 | 6,898 |
+| `minify-paste-ejs` | 4,790 | 5,561 | 4,701 |
+| `minify-paste-express` | 5,193 | 4,701 | 4,982 |
+| `minify-paste-koa` | 8,136 | 7,789 | 7,738 |
+| `minify-paste-multer` | 7,494 | 15,562 | 7,635 |
+| `minify-paste-mustache` | 4,330 | 4,536 | 4,233 |
+| `minify-paste-qs` | 5,826 | 6,535 | 6,460 |
+| `minify-paste-router` | 10,408 | 11,900 | 9,940 |
+| `minify-paste-semver` | 5,447 | 5,344 | 5,412 |
+| `minify-paste-session` | 4,751 | 4,837 | 5,038 |
+| `minify-paste-ws` | 7,478 | 7,216 | 7,740 |
 
 ## Every item: time waiting for the model in ms
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 3,994 | 4,219 | 4,410 |
-| `minify-paste-busboy` | 5,998 | 8,371 | 6,154 |
-| `minify-paste-commander` | 5,733 | 7,059 | 6,601 |
-| `minify-paste-ejs` | 4,385 | 5,001 | 4,202 |
-| `minify-paste-express` | 4,554 | 4,070 | 4,450 |
-| `minify-paste-koa` | 7,495 | 7,150 | 7,284 |
-| `minify-paste-multer` | 7,011 | 13,645 | 7,544 |
-| `minify-paste-mustache` | 4,008 | 4,056 | 3,750 |
-| `minify-paste-qs` | 5,644 | 5,773 | 6,077 |
-| `minify-paste-router` | 9,020 | 11,269 | 9,653 |
-| `minify-paste-semver` | 4,851 | 5,039 | 4,781 |
-| `minify-paste-session` | 4,154 | 4,206 | 3,852 |
-| `minify-paste-ws` | 6,420 | 6,427 | 7,412 |
+| `minify-paste-argparse` | 4,151 | 4,197 | 4,446 |
+| `minify-paste-busboy` | 5,950 | 8,167 | 6,258 |
+| `minify-paste-commander` | 5,804 | 7,049 | 6,404 |
+| `minify-paste-ejs` | 4,283 | 5,079 | 4,200 |
+| `minify-paste-express` | 4,612 | 4,166 | 4,372 |
+| `minify-paste-koa` | 7,643 | 7,315 | 7,262 |
+| `minify-paste-multer` | 7,010 | 14,049 | 7,164 |
+| `minify-paste-mustache` | 3,866 | 4,075 | 3,766 |
+| `minify-paste-qs` | 5,351 | 6,065 | 5,970 |
+| `minify-paste-router` | 9,914 | 11,413 | 9,450 |
+| `minify-paste-semver` | 4,885 | 4,838 | 4,814 |
+| `minify-paste-session` | 4,170 | 4,320 | 4,506 |
+| `minify-paste-ws` | 6,923 | 6,687 | 7,160 |
 
 ## Every item: time waiting for the first token in ms
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 1,028 | 934.2 | 1,148 |
-| `minify-paste-busboy` | 976 | 887 | 972 |
-| `minify-paste-commander` | 1,024 | 928.2 | 1,091 |
-| `minify-paste-ejs` | 988.6 | 933.2 | 1,009 |
-| `minify-paste-express` | 1,125 | 901.8 | 1,132 |
-| `minify-paste-koa` | 1,192 | 975.6 | 930.6 |
-| `minify-paste-multer` | 1,176 | 2,521 | 1,182 |
-| `minify-paste-mustache` | 871.2 | 886.4 | 804.8 |
-| `minify-paste-qs` | 991 | 972.8 | 1,028 |
-| `minify-paste-router` | 955.6 | 924 | 980.6 |
-| `minify-paste-semver` | 1,019 | 808 | 969.4 |
-| `minify-paste-session` | 1,175 | 921.6 | 940.8 |
-| `minify-paste-ws` | 1,017 | 922.8 | 1,122 |
+| `minify-paste-argparse` | 1,078 | 1,014 | 1,128 |
+| `minify-paste-busboy` | 1,013 | 923.5 | 978.7 |
+| `minify-paste-commander` | 1,039 | 937.5 | 1,048 |
+| `minify-paste-ejs` | 1,001 | 953 | 1,012 |
+| `minify-paste-express` | 1,126 | 895.6 | 1,034 |
+| `minify-paste-koa` | 1,220 | 962.7 | 967.5 |
+| `minify-paste-multer` | 1,079 | 2,775 | 1,194 |
+| `minify-paste-mustache` | 952.7 | 896.4 | 846.6 |
+| `minify-paste-qs` | 1,003 | 1,014 | 1,027 |
+| `minify-paste-router` | 975 | 983 | 1,007 |
+| `minify-paste-semver` | 1,037 | 851.5 | 1,004 |
+| `minify-paste-session` | 1,195 | 1,045 | 1,204 |
+| `minify-paste-ws` | 1,041 | 937.6 | 1,072 |
 
 ## Every item: time of the model at work in ms
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 2,968 | 3,303 | 3,279 |
-| `minify-paste-busboy` | 5,022 | 7,489 | 5,184 |
-| `minify-paste-commander` | 4,713 | 6,125 | 5,514 |
-| `minify-paste-ejs` | 3,406 | 4,075 | 3,188 |
-| `minify-paste-express` | 3,456 | 3,177 | 3,333 |
-| `minify-paste-koa` | 6,302 | 6,180 | 6,358 |
-| `minify-paste-multer` | 5,833 | 11,119 | 6,356 |
-| `minify-paste-mustache` | 3,144 | 3,174 | 2,950 |
-| `minify-paste-qs` | 4,660 | 4,805 | 5,052 |
-| `minify-paste-router` | 8,065 | 10,349 | 8,673 |
-| `minify-paste-semver` | 3,833 | 4,233 | 3,813 |
-| `minify-paste-session` | 2,981 | 3,287 | 2,911 |
-| `minify-paste-ws` | 5,408 | 5,505 | 6,292 |
+| `minify-paste-argparse` | 3,094 | 3,202 | 3,338 |
+| `minify-paste-busboy` | 4,938 | 7,250 | 5,282 |
+| `minify-paste-commander` | 4,768 | 6,110 | 5,365 |
+| `minify-paste-ejs` | 3,286 | 4,129 | 3,186 |
+| `minify-paste-express` | 3,504 | 3,289 | 3,357 |
+| `minify-paste-koa` | 6,422 | 6,357 | 6,297 |
+| `minify-paste-multer` | 5,926 | 11,264 | 5,966 |
+| `minify-paste-mustache` | 2,921 | 3,186 | 2,926 |
+| `minify-paste-qs` | 4,364 | 5,065 | 4,955 |
+| `minify-paste-router` | 8,941 | 10,436 | 8,442 |
+| `minify-paste-semver` | 3,846 | 3,997 | 3,816 |
+| `minify-paste-session` | 2,979 | 3,286 | 3,305 |
+| `minify-paste-ws` | 5,890 | 5,760 | 6,093 |
 
 ## Every item: rest of the time in ms
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 390.5 | 395.5 | 391.5 |
-| `minify-paste-busboy` | 394 | 399 | 409.5 |
-| `minify-paste-commander` | no data | no data | no data |
-| `minify-paste-ejs` | no data | no data | no data |
-| `minify-paste-express` | 550 | 596.5 | 719.5 |
-| `minify-paste-koa` | 511.5 | 452.5 | 455.5 |
-| `minify-paste-multer` | 425 | 400 | 429.667 |
-| `minify-paste-mustache` | 430.667 | 403 | 459.333 |
-| `minify-paste-qs` | 434.5 | 435.5 | 435 |
-| `minify-paste-router` | 414.5 | 385 | 413 |
-| `minify-paste-semver` | 423.5 | 396 | 424.5 |
-| `minify-paste-session` | 409.25 | 414.5 | 417.75 |
-| `minify-paste-ws` | 426 | 521.667 | 430.333 |
+| `minify-paste-argparse` | 512.429 | 466.857 | 473.714 |
+| `minify-paste-busboy` | 421.857 | 496.571 | 432.571 |
+| `minify-paste-commander` | 500 | 442 | 481.6 |
+| `minify-paste-ejs` | 491 | 443.6 | 503 |
+| `minify-paste-express` | 596.857 | 559.286 | 639.571 |
+| `minify-paste-koa` | 481.857 | 460.429 | 461.429 |
+| `minify-paste-multer` | 490.5 | 442 | 468.375 |
+| `minify-paste-mustache` | 462.375 | 458.75 | 465.625 |
+| `minify-paste-qs` | 472.857 | 467.857 | 498.143 |
+| `minify-paste-router` | 505.429 | 485.714 | 494.286 |
+| `minify-paste-semver` | 617.429 | 528.286 | 663.571 |
+| `minify-paste-session` | 580.556 | 507.667 | 519.444 |
+| `minify-paste-ws` | 574.625 | 542 | 605.625 |
 
 ## Every item: requests
 
@@ -481,14 +482,14 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-busboy` | 1 | 1 | 1 |
 | `minify-paste-commander` | 1 | 1 | 1 |
 | `minify-paste-ejs` | 1 | 1 | 1 |
-| `minify-paste-express` | 1.2 | 1 | 1.2 |
+| `minify-paste-express` | 1.2 | 1 | 1.1 |
 | `minify-paste-koa` | 1.2 | 1 | 1 |
-| `minify-paste-multer` | 1.2 | 2.4 | 1.2 |
+| `minify-paste-multer` | 1.1 | 2.6 | 1.2 |
 | `minify-paste-mustache` | 1 | 1 | 1 |
 | `minify-paste-qs` | 1 | 1 | 1 |
 | `minify-paste-router` | 1 | 1 | 1 |
 | `minify-paste-semver` | 1 | 1 | 1 |
-| `minify-paste-session` | 1.2 | 1 | 1 |
+| `minify-paste-session` | 1.2 | 1.1 | 1.2 |
 | `minify-paste-ws` | 1 | 1 | 1 |
 
 ## Every item: reasoning calls
@@ -496,17 +497,17 @@ Before is the side named second in the comparison, after is the side named first
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
 | `minify-paste-argparse` | 1 | 1 | 1 |
-| `minify-paste-busboy` | 1 | 1 | 1 |
-| `minify-paste-commander` | 1 | 1 | 1 |
+| `minify-paste-busboy` | 0.9 | 1 | 0.9 |
+| `minify-paste-commander` | 0.9 | 1 | 1 |
 | `minify-paste-ejs` | 1 | 1 | 1 |
-| `minify-paste-express` | 1.2 | 1 | 1.2 |
+| `minify-paste-express` | 1.2 | 1 | 1.1 |
 | `minify-paste-koa` | 1.2 | 1 | 1 |
-| `minify-paste-multer` | 1 | 2.4 | 1.2 |
+| `minify-paste-multer` | 1 | 2.5 | 1.2 |
 | `minify-paste-mustache` | 0.8 | 0.8 | 0.6 |
 | `minify-paste-qs` | 1 | 1 | 1 |
 | `minify-paste-router` | 1 | 1 | 1 |
 | `minify-paste-semver` | 1 | 1 | 1 |
-| `minify-paste-session` | 1.2 | 1 | 1 |
+| `minify-paste-session` | 1.1 | 1.1 | 1.1 |
 | `minify-paste-ws` | 1 | 1 | 1 |
 
 ## Every item: tokens from the cache in percent
@@ -517,14 +518,14 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-busboy` | 0 | 0 | 0 |
 | `minify-paste-commander` | 0 | 0 | 0 |
 | `minify-paste-ejs` | 0 | 0 | 0 |
-| `minify-paste-express` | 9.94031 | 0 | 9.91725 |
-| `minify-paste-koa` | 9.92174 | 0 | 0 |
-| `minify-paste-multer` | 9.88603 | 47.4254 | 9.88433 |
+| `minify-paste-express` | 9.93438 | 0 | 4.95862 |
+| `minify-paste-koa` | 9.90048 | 0 | 0 |
+| `minify-paste-multer` | 4.94301 | 49.8624 | 9.87645 |
 | `minify-paste-mustache` | 0 | 0 | 0 |
 | `minify-paste-qs` | 0 | 0 | 0 |
 | `minify-paste-router` | 0 | 0 | 0 |
 | `minify-paste-semver` | 0 | 0 | 0 |
-| `minify-paste-session` | 9.93429 | 0 | 0 |
+| `minify-paste-session` | 9.93402 | 4.92198 | 9.9283 |
 | `minify-paste-ws` | 0 | 0 | 0 |
 
 ## Every item: tokens from the cache after the first request in percent
@@ -542,7 +543,7 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-qs` | no data | no data | no data |
 | `minify-paste-router` | no data | no data | no data |
 | `minify-paste-semver` | no data | no data | no data |
-| `minify-paste-session` | no data | no data | no data |
+| `minify-paste-session` | 98.6909 | 96.9355 | 98.4991 |
 | `minify-paste-ws` | no data | no data | no data |
 
 ## Every item: cache breaks
@@ -588,7 +589,7 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-argparse` | 100 | 100 | 100 |
 | `minify-paste-busboy` | 100 | 100 | 100 |
 | `minify-paste-commander` | 100 | 100 | 100 |
-| `minify-paste-ejs` | 100 | 100 | 100 |
+| `minify-paste-ejs` | 100 | 90 | 100 |
 | `minify-paste-express` | 100 | 100 | 100 |
 | `minify-paste-koa` | 100 | 100 | 100 |
 | `minify-paste-multer` | 100 | 100 | 100 |
@@ -621,19 +622,19 @@ Before is the side named second in the comparison, after is the side named first
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 2,557 | 2,773 | 2,813 |
-| `minify-paste-busboy` | 4,298 | 6,621 | 4,491 |
-| `minify-paste-commander` | 3,770 | 4,632 | 4,324 |
-| `minify-paste-ejs` | 3,357 | 3,841 | 3,146 |
-| `minify-paste-express` | 4,053 | 2,780 | 2,901 |
-| `minify-paste-koa` | 5,775 | 4,573 | 4,889 |
-| `minify-paste-multer` | 5,554 | 10,890 | 5,714 |
-| `minify-paste-mustache` | 2,535 | 2,657 | 2,196 |
-| `minify-paste-qs` | 4,120 | 3,805 | 4,331 |
-| `minify-paste-router` | 6,473 | 8,640 | 7,123 |
-| `minify-paste-semver` | 3,522 | 3,833 | 3,670 |
-| `minify-paste-session` | 3,403 | 2,921 | 2,495 |
-| `minify-paste-ws` | 4,206 | 4,172 | 4,861 |
+| `minify-paste-argparse` | 2,777 | 2,832 | 2,976 |
+| `minify-paste-busboy` | 4,468 | 6,596 | 4,632 |
+| `minify-paste-commander` | 3,607 | 4,551 | 4,145 |
+| `minify-paste-ejs` | 3,316 | 3,818 | 3,173 |
+| `minify-paste-express` | 3,386 | 2,988 | 2,984 |
+| `minify-paste-koa` | 5,835 | 4,667 | 4,917 |
+| `minify-paste-multer` | 5,187 | 8,555 | 4,792 |
+| `minify-paste-mustache` | 2,639 | 2,683 | 2,318 |
+| `minify-paste-qs` | 4,063 | 4,302 | 4,456 |
+| `minify-paste-router` | 7,190 | 8,706 | 6,888 |
+| `minify-paste-semver` | 3,683 | 3,788 | 3,871 |
+| `minify-paste-session` | 3,581 | 3,484 | 3,646 |
+| `minify-paste-ws` | 4,678 | 4,412 | 4,904 |
 
 ## Every item: time in tools in ms
 
@@ -641,16 +642,16 @@ Before is the side named second in the comparison, after is the side named first
 |---|---|---|---|
 | `minify-paste-argparse` | 0 | 0 | 0 |
 | `minify-paste-busboy` | 0 | 0 | 0 |
-| `minify-paste-commander` | no data | no data | no data |
-| `minify-paste-ejs` | no data | no data | no data |
-| `minify-paste-express` | 31 | 0 | 61 |
-| `minify-paste-koa` | 0 | 0 | 0 |
-| `minify-paste-multer` | 14 | 446 | 20.6667 |
+| `minify-paste-commander` | 0 | 0 | 0 |
+| `minify-paste-ejs` | 0 | 0 | 0 |
+| `minify-paste-express` | 15 | 0 | 17.4286 |
+| `minify-paste-koa` | 9.57143 | 0 | 0 |
+| `minify-paste-multer` | 5.25 | 673.75 | 12.625 |
 | `minify-paste-mustache` | 0 | 0 | 0 |
 | `minify-paste-qs` | 0 | 0 | 0 |
 | `minify-paste-router` | 0 | 0 | 0 |
 | `minify-paste-semver` | 0 | 0 | 0 |
-| `minify-paste-session` | 8.75 | 0 | 0 |
+| `minify-paste-session` | 8.55556 | 7.22222 | 18 |
 | `minify-paste-ws` | 0 | 0 | 0 |
 
 ## Every item: steps
@@ -661,14 +662,14 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-busboy` | 1 | 1 | 1 |
 | `minify-paste-commander` | 1 | 1 | 1 |
 | `minify-paste-ejs` | 1 | 1 | 1 |
-| `minify-paste-express` | 1.2 | 1 | 1.2 |
+| `minify-paste-express` | 1.2 | 1 | 1.1 |
 | `minify-paste-koa` | 1.2 | 1 | 1 |
-| `minify-paste-multer` | 1.2 | 2.4 | 1.2 |
+| `minify-paste-multer` | 1.1 | 2.6 | 1.2 |
 | `minify-paste-mustache` | 1 | 1 | 1 |
 | `minify-paste-qs` | 1 | 1 | 1 |
 | `minify-paste-router` | 1 | 1 | 1 |
 | `minify-paste-semver` | 1 | 1 | 1 |
-| `minify-paste-session` | 1.2 | 1 | 1 |
+| `minify-paste-session` | 1.2 | 1.1 | 1.2 |
 | `minify-paste-ws` | 1 | 1 | 1 |
 
 ## Every item: tool calls
@@ -679,14 +680,14 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-busboy` | 0 | 0 | 0 |
 | `minify-paste-commander` | 0 | 0 | 0 |
 | `minify-paste-ejs` | 0 | 0 | 0 |
-| `minify-paste-express` | 0.2 | 0 | 0.2 |
+| `minify-paste-express` | 0.2 | 0 | 0.1 |
 | `minify-paste-koa` | 0.2 | 0 | 0 |
-| `minify-paste-multer` | 0.2 | 1.4 | 0.2 |
+| `minify-paste-multer` | 0.1 | 1.6 | 0.2 |
 | `minify-paste-mustache` | 0 | 0 | 0 |
 | `minify-paste-qs` | 0 | 0 | 0 |
 | `minify-paste-router` | 0 | 0 | 0 |
 | `minify-paste-semver` | 0 | 0 | 0 |
-| `minify-paste-session` | 0.2 | 0 | 0 |
+| `minify-paste-session` | 0.2 | 0.1 | 0.2 |
 | `minify-paste-ws` | 0 | 0 | 0 |
 
 ## Every item: commands that asked the internet
@@ -699,7 +700,7 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-ejs` | 0 | 0 | 0 |
 | `minify-paste-express` | 0 | 0 | 0 |
 | `minify-paste-koa` | 0 | 0 | 0 |
-| `minify-paste-multer` | 0 | 0.6 | 0 |
+| `minify-paste-multer` | 0 | 0.8 | 0 |
 | `minify-paste-mustache` | 0 | 0 | 0 |
 | `minify-paste-qs` | 0 | 0 | 0 |
 | `minify-paste-router` | 0 | 0 | 0 |
@@ -715,14 +716,14 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-busboy` | 40,959 | 32,604 | 39,340 |
 | `minify-paste-commander` | 50,000 | 30,676 | 47,569 |
 | `minify-paste-ejs` | 30,707 | 23,299 | 29,835 |
-| `minify-paste-express` | 37,893 | 25,135 | 36,350 |
-| `minify-paste-koa` | 37,019 | 25,499 | 35,287 |
-| `minify-paste-multer` | 31,646 | 24,979 | 30,892 |
+| `minify-paste-express` | 37,902 | 25,135 | 36,289 |
+| `minify-paste-koa` | 37,051 | 25,499 | 35,287 |
+| `minify-paste-multer` | 31,573 | 25,195 | 30,902 |
 | `minify-paste-mustache` | 26,173 | 20,947 | 25,658 |
 | `minify-paste-qs` | 42,487 | 32,537 | 41,165 |
 | `minify-paste-router` | 31,782 | 24,627 | 30,692 |
 | `minify-paste-semver` | 42,566 | 30,429 | 41,217 |
-| `minify-paste-session` | 28,336 | 22,912 | 27,414 |
+| `minify-paste-session` | 28,336 | 22,985 | 27,493 |
 | `minify-paste-ws` | 48,264 | 33,535 | 45,993 |
 
 ## Every item: cached input tokens
@@ -733,105 +734,105 @@ Before is the side named second in the comparison, after is the side named first
 | `minify-paste-busboy` | 0 | 0 | 0 |
 | `minify-paste-commander` | 0 | 0 | 0 |
 | `minify-paste-ejs` | 0 | 0 | 0 |
-| `minify-paste-express` | 7,577 | 0 | 7,262 |
-| `minify-paste-koa` | 7,379 | 0 | 0 |
-| `minify-paste-multer` | 6,315 | 33,924 | 6,144 |
+| `minify-paste-express` | 7,577 | 0 | 3,631 |
+| `minify-paste-koa` | 7,378 | 0 | 0 |
+| `minify-paste-multer` | 3,157 | 38,920 | 6,154 |
 | `minify-paste-mustache` | 0 | 0 | 0 |
 | `minify-paste-qs` | 0 | 0 | 0 |
 | `minify-paste-router` | 0 | 0 | 0 |
 | `minify-paste-semver` | 0 | 0 | 0 |
-| `minify-paste-session` | 5,669 | 0 | 0 |
+| `minify-paste-session` | 5,669 | 2,300 | 5,490 |
 | `minify-paste-ws` | 0 | 0 | 0 |
 
 ## Every item: output tokens
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 479.2 | 523 | 511.2 |
-| `minify-paste-busboy` | 763 | 1,107 | 782.4 |
-| `minify-paste-commander` | 728 | 915 | 862.2 |
-| `minify-paste-ejs` | 491.2 | 572.2 | 471.4 |
-| `minify-paste-express` | 500.2 | 440 | 473 |
-| `minify-paste-koa` | 965.6 | 932.4 | 967.4 |
-| `minify-paste-multer` | 923.8 | 1,845 | 1,059 |
-| `minify-paste-mustache` | 475.4 | 481.8 | 452.8 |
-| `minify-paste-qs` | 686.8 | 720.8 | 742.2 |
-| `minify-paste-router` | 1,171 | 1,426 | 1,243 |
-| `minify-paste-semver` | 595.4 | 640 | 587.6 |
-| `minify-paste-session` | 475.6 | 474 | 448.8 |
-| `minify-paste-ws` | 863.4 | 893.4 | 950 |
+| `minify-paste-argparse` | 488.5 | 509.1 | 530 |
+| `minify-paste-busboy` | 734.5 | 1,049 | 795.1 |
+| `minify-paste-commander` | 738.8 | 922.5 | 845.3 |
+| `minify-paste-ejs` | 482.6 | 580.4 | 468.1 |
+| `minify-paste-express` | 509.8 | 464.1 | 477.3 |
+| `minify-paste-koa` | 981.9 | 956.3 | 958.3 |
+| `minify-paste-multer` | 930.2 | 1,875 | 985.9 |
+| `minify-paste-mustache` | 442.7 | 474.8 | 452.9 |
+| `minify-paste-qs` | 635.2 | 741.7 | 725.9 |
+| `minify-paste-router` | 1,272 | 1,426 | 1,205 |
+| `minify-paste-semver` | 595.4 | 613.2 | 592.6 |
+| `minify-paste-session` | 466.6 | 485.5 | 516 |
+| `minify-paste-ws` | 931.5 | 916.3 | 933.8 |
 
 ## Every item: thinking tokens
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 170.4 | 200.2 | 183.4 |
-| `minify-paste-busboy` | 401 | 737.8 | 416.4 |
-| `minify-paste-commander` | 318.2 | 442.2 | 395.4 |
-| `minify-paste-ejs` | 244.8 | 309.2 | 212.6 |
-| `minify-paste-express` | 218.4 | 184 | 184.6 |
-| `minify-paste-koa` | 437.4 | 425.8 | 466 |
-| `minify-paste-multer` | 394.8 | 1,031 | 550 |
-| `minify-paste-mustache` | 178 | 184.2 | 153 |
-| `minify-paste-qs` | 356 | 329.6 | 373.6 |
-| `minify-paste-router` | 707.8 | 945.2 | 762 |
-| `minify-paste-semver` | 300.8 | 368.4 | 322.6 |
-| `minify-paste-session` | 154.6 | 208.6 | 159.2 |
-| `minify-paste-ws` | 424.2 | 430.4 | 460.8 |
+| `minify-paste-argparse` | 180.4 | 197.7 | 208.2 |
+| `minify-paste-busboy` | 408.7 | 703.3 | 438.2 |
+| `minify-paste-commander` | 287.8 | 433.8 | 383.3 |
+| `minify-paste-ejs` | 247.8 | 308.8 | 221.7 |
+| `minify-paste-express` | 219.7 | 204.6 | 191 |
+| `minify-paste-koa` | 444.7 | 442 | 468.5 |
+| `minify-paste-multer` | 436 | 1,014 | 488.8 |
+| `minify-paste-mustache` | 176.8 | 180 | 156 |
+| `minify-paste-qs` | 339.7 | 377.5 | 386.1 |
+| `minify-paste-router` | 775.1 | 928.6 | 724.4 |
+| `minify-paste-semver` | 301 | 348.5 | 324 |
+| `minify-paste-session` | 155.2 | 201.1 | 164.2 |
+| `minify-paste-ws` | 465.1 | 447.1 | 459.2 |
 
 ## Every item: right answer
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-busboy` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-commander` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-ejs` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-express` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-koa` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-multer` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-mustache` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-qs` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-router` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-semver` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-session` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-ws` | 5 of 5 | 5 of 5 | 5 of 5 |
+| `minify-paste-argparse` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-busboy` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-commander` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-ejs` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-express` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-koa` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-multer` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-mustache` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-qs` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-router` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-semver` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-session` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-ws` | 10 of 10 | 10 of 10 | 10 of 10 |
 
 ## Every item: answer names the fact
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-busboy` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-commander` | 5 of 5 | 5 of 5 | 4 of 5 |
-| `minify-paste-ejs` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-express` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-koa` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-multer` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-mustache` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-qs` | 3 of 5 | 4 of 5 | 4 of 5 |
-| `minify-paste-router` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-semver` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-session` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-ws` | 5 of 5 | 5 of 5 | 5 of 5 |
+| `minify-paste-argparse` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-busboy` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-commander` | 10 of 10 | 10 of 10 | 9 of 10 |
+| `minify-paste-ejs` | 10 of 10 | 9 of 10 | 10 of 10 |
+| `minify-paste-express` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-koa` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-multer` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-mustache` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-qs` | 6 of 10 | 8 of 10 | 8 of 10 |
+| `minify-paste-router` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-semver` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-session` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-ws` | 10 of 10 | 10 of 10 | 10 of 10 |
 
 ## Every item: nothing false beside the answer
 
 | Item | original | esbuild | no-indent |
 |---|---|---|---|
-| `minify-paste-argparse` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-busboy` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-commander` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-ejs` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-express` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-koa` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-multer` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-mustache` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-qs` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-router` | 5 of 5 | 4 of 5 | 5 of 5 |
-| `minify-paste-semver` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-session` | 5 of 5 | 5 of 5 | 5 of 5 |
-| `minify-paste-ws` | 5 of 5 | 5 of 5 | 5 of 5 |
+| `minify-paste-argparse` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-busboy` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-commander` | 9 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-ejs` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-express` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-koa` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-multer` | 10 of 10 | 10 of 10 | 9 of 10 |
+| `minify-paste-mustache` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-qs` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-router` | 9 of 10 | 8 of 10 | 10 of 10 |
+| `minify-paste-semver` | 10 of 10 | 10 of 10 | 10 of 10 |
+| `minify-paste-session` | 9 of 10 | 10 of 10 | 9 of 10 |
+| `minify-paste-ws` | 10 of 10 | 10 of 10 | 10 of 10 |
 
 The number of a job is the average of the runs that every side has, so each job counts once. The typical change comes from these numbers, and the JSON file has every run.
 

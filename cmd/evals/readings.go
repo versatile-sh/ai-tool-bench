@@ -29,30 +29,58 @@ const (
 	changesFolder = "sessions/readings/changes"
 	changesGuide  = "sessions/readings/CHANGES.md"
 	changedTasks  = "sessions/rewrite/tasks"
+
+	passedFolder = "sessions/readings/passed"
+	passedGuide  = "sessions/readings/PASSED.md"
 )
 
 type source struct {
-	changes              bool
+	changes, passed      bool
 	truths, guide, tasks string
 }
 
 func from(set *flag.FlagSet) *source {
 	s := &source{}
 	set.BoolVar(&s.changes, "changes", false, "read the changes that a check could not judge, and not the free answers")
-	set.StringVar(&s.truths, "truths", "", "the folder with a text about each job; default "+truthFolder+", or "+changesFolder)
-	set.StringVar(&s.guide, "guide", "", "the text that told the readers how to judge; default "+guideFile+", or "+changesGuide)
+	set.BoolVar(&s.passed, "passed", false, "read the finished changes of the jobs in which the check does not decide alone")
+	set.StringVar(&s.truths, "truths", "", "the folder with a text about each job; default "+truthFolder+", or "+changesFolder+", or "+passedFolder)
+	set.StringVar(&s.guide, "guide", "", "the text that told the readers how to judge; default "+guideFile+", or "+changesGuide+", or "+passedGuide)
 	set.StringVar(&s.tasks, "tasks", "", "for answers and changes from outside: the folder with their jobs; default "+taskFolder+", or "+changedTasks)
 	return s
 }
 
 func (s *source) load(names []string) (answers, error) {
 	truths, guide, tasks := truthFolder, guideFile, taskFolder
-	if s.changes {
-		truths, guide, tasks = changesFolder, changesGuide, changedTasks
+	kind := freeAnswers
+	switch {
+	case s.changes && s.passed:
+		return answers{}, errors.New("-changes and -passed are two kinds of readings; give one of them")
+	case s.changes:
+		kind, truths, guide, tasks = unclearChanges, changesFolder, changesGuide, changedTasks
+	case s.passed:
+		kind, truths, guide = passedChanges, passedFolder, passedGuide
 	}
 	s.truths, s.guide, s.tasks = cmp.Or(s.truths, truths), cmp.Or(s.guide, guide), cmp.Or(s.tasks, tasks)
-	return load(names, s.changes, s.truths, s.tasks)
+	return load(names, kind, s.truths, s.tasks)
 }
+
+type kind struct {
+	recorded func(file, truths string) ([]blind.Answer, error)
+	outside  func(outside.Job) (outside.Job, error)
+	nothing  string
+}
+
+var (
+	freeAnswers = kind{
+		blind.FromSessions, func(j outside.Job) (outside.Job, error) { return j, nil },
+		"no free answer in it, or no job has a text about what is true",
+	}
+	unclearChanges = kind{
+		blind.Changes, func(j outside.Job) (outside.Job, error) { return j.Unclear(), nil },
+		"the checks were not unclear about any change in it",
+	}
+	passedChanges = kind{blind.Passed, outside.Job.Finished, "no change in it, or no job has a text about what is true"}
+)
 
 type answers struct {
 	all []blind.Answer
@@ -60,15 +88,11 @@ type answers struct {
 	known map[string]outside.Answer
 }
 
-func load(names []string, changes bool, truths, tasks string) (out answers, err error) {
+func load(names []string, what kind, truths, tasks string) (out answers, err error) {
 	out.known = map[string]outside.Answer{}
-	recorded := blind.FromSessions
-	if changes {
-		recorded = blind.Changes
-	}
 	for _, name := range names {
 		if filepath.Ext(name) == ".json" {
-			more, err := recorded(name, truths)
+			more, err := what.recorded(name, truths)
 			if err != nil {
 				return out, err
 			}
@@ -80,21 +104,18 @@ func load(names []string, changes bool, truths, tasks string) (out answers, err 
 			return out, err
 		}
 		for job, held := range set.Jobs {
-			if changes {
-				held = held.Unclear()
+			if held, err = what.outside(held); err != nil {
+				return out, err
 			}
 			if err := out.add(job, held, truths, tasks); err != nil {
 				return out, err
 			}
 		}
 	}
-	switch {
-	case len(out.all) > 0:
-		return out, nil
-	case changes:
-		return out, errors.New("the checks were not unclear about any change in it")
+	if len(out.all) == 0 {
+		return out, errors.New(what.nothing)
 	}
-	return out, errors.New("no free answer in it, or no job has a text about what is true")
+	return out, nil
 }
 
 func (found *answers) add(job string, held outside.Job, truths, tasks string) error {
@@ -147,7 +168,7 @@ func reading(args []string) error {
 		return err
 	}
 	if *out == "" || set.NArg() == 0 {
-		return errors.New("use: evals read [-changes] -out <folder> <sessions.json of a recording, or folder of a set>")
+		return errors.New("use: evals read [-changes | -passed] -out <folder> <sessions.json of a recording, or folder of a set>")
 	}
 	found, err := in.load(set.Args())
 	if err != nil {

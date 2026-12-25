@@ -244,7 +244,7 @@ func compareChange(t *testing.T, r *Recorder, task Task, change outside.Change) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	in["source"], task.base = in[task.Repo], seed.base
+	in["source"], task.base, task.wording = in[task.Repo], seed.base, change.Request
 	done, err := r.Plan.Check(t.Context(), Containers, in, task, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -299,6 +299,42 @@ func TestEveryFreeAnswerHasATruthForItsReaders(t *testing.T) {
 		}
 		if truth, err := os.ReadFile(filepath.Join("../..", TruthFolder, job+".md")); err != nil || len(strings.TrimSpace(string(truth))) == 0 {
 			t.Errorf("%s: its check reads the free answer, and no truth tells the blind readers what is right: %v", job, err)
+		}
+	}
+}
+
+// TestEveryJobAboutAProjectHasOneTextForItsReaders finds a job whose check would decide alone, and one with two rules.
+func TestEveryJobAboutAProjectHasOneTextForItsReaders(t *testing.T) {
+	const passed = "sessions/readings/passed"
+	texts := map[string][]string{}
+	for _, folder := range []string{TruthFolder, ChangesFolder, passed} {
+		files, err := filepath.Glob(filepath.Join("../..", folder, "*.md"))
+		if err != nil || len(files) == 0 {
+			t.Fatalf("%s has no text: %v", folder, err)
+		}
+		for _, file := range files {
+			job := strings.TrimSuffix(filepath.Base(file), ".md")
+			texts[job] = append(texts[job], folder)
+		}
+	}
+	for _, job := range slices.Sorted(maps.Keys(texts)) {
+		if len(texts[job]) > 1 {
+			t.Errorf("%s has a text in %v, and each folder stands for another rule", job, texts[job])
+		}
+	}
+	jobs, err := filepath.Glob("../../sessions/reading/tasks/*")
+	after, globbed := filepath.Glob("../../sessions/memory/tasks/*/task.toml")
+	if err := errors.Join(err, globbed); err != nil || len(jobs) == 0 || len(after) == 0 {
+		t.Fatalf("no jobs: %v", err)
+	}
+	for _, file := range after {
+		if job := filepath.Base(filepath.Dir(file)); !slices.Equal(texts[job], []string{passed}) {
+			t.Errorf("no text tells the readers of %s what a right change is, so its check would decide alone", job)
+		}
+	}
+	for _, folder := range jobs {
+		if job := filepath.Base(folder); !slices.Equal(texts[job], []string{TruthFolder}) && !slices.Equal(texts[job], []string{passed}) {
+			t.Errorf("no text tells the readers of %s what is right, so its check would decide alone", job)
 		}
 	}
 }

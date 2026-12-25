@@ -31,15 +31,17 @@ describe('the colours of what is published', () => {
     expect(fewer.filter(({ answer }) => toneOf(answer).tone === 'good')).toEqual([])
   })
 
-  test('are never yellow where a change of one per cent or more is proven', () => {
-    const proven = all.filter(({ answer }) => answer.proven && !isSlight(answer.change))
+  test('are never yellow where a change of one per cent or more is proven and nothing is lost', () => {
+    const proven = all.filter(({ answer }) => answer.proven && !isSlight(answer.change) && !answer.lost)
     expect(proven.filter(({ answer }) => toneOf(answer).tone === 'even').map(({ name }) => name)).toEqual([])
   })
 
   test('are the same on the first page, one for each tool', () => {
     const { tools } = landingData()
     expect(new Set(tools.map(({ tool }) => tool)).size).toBe(tools.length)
-    for (const { tool, tone, catch: caught, answer } of tools)
-      expect([tool, tone, caught]).toEqual([tool, ...Object.values(toneOf(answer))])
+    for (const { tool, tone, catch: caught, answer } of tools) {
+      const toned = toneOf(answer)
+      expect([tool, tone, caught]).toEqual([tool, toned.tone, toned.catch])
+    }
   })
 })

@@ -30,19 +30,18 @@ const reasoned = (values: [number, number], proven: boolean): Filled => ({
 })
 
 describe('the average of all jobs', () => {
-  test('has a colour and a word when the difference is more than chance', () => {
+  test('has a colour when the difference is more than chance', () => {
     expect(averageOf('en', 'reasoned', [reasoned([400, 300], true)])).toEqual({
       without: '400',
       own: '300',
       difference: '-25.0%',
       tone: 'good',
-      judged: 'better',
     })
   })
 
-  test('has no colour and no word while the difference may be chance', () => {
+  test('has no colour while the difference may be chance', () => {
     const average = averageOf('pt-br', 'reasoned', [reasoned([400, 500], false)])
-    expect([average?.difference, average?.tone, average?.judged]).toEqual(['+25,0%', undefined, undefined])
+    expect([average?.difference, average?.tone]).toEqual(['+25,0%', undefined])
   })
 
   test('is missing for a measure that nobody took', () => {
@@ -61,21 +60,21 @@ const job = (passed: [number, number]): Proof => ({
   ],
 })
 
-const toneOfJob = (passed: [number, number], doubt: boolean) => jobOf('en', 'price', job(passed), doubt)?.tone
+const toneOfJob = (passed: [number, number]) => jobOf('en', 'price', job(passed))?.tone
 
 describe('one job', () => {
   test('is a gain when it costs less and as many runs come out right', () => {
-    expect([toneOfJob([4, 4], false), toneOfJob([4, 5], false)]).toEqual(['good', 'good'])
+    expect([toneOfJob([4, 4]), toneOfJob([4, 5])]).toEqual(['good', 'good'])
   })
 
-  test('has no colour when fewer runs come out right, or when the work of the test got worse', () => {
-    expect([toneOfJob([4, 3], false), toneOfJob([4, 4], true)]).toEqual([undefined, undefined])
+  test('has no colour when fewer of its own runs come out right', () => {
+    expect(toneOfJob([4, 3])).toBeUndefined()
   })
 })
 
 describe('the answer of a test', () => {
-  test('is a yes with a catch while a small part is lost, and a no when more is gone', () => {
-    expect(answerWords(saving(-1, 0.05)).en).toBe('Yes, with a catch')
+  test('is a saving that loses something while a small part is lost, and a no when more is gone', () => {
+    expect(answerWords(saving(-1, 0.05)).en).toBe('Saves, but loses something')
     expect(answerWords(saving(-1, 0.25)).en).toBe('No')
     expect(said(-30, 0.25, 'names')).toBe('30% less to read, but 1 in 4 names are lost.')
   })

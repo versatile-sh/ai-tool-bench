@@ -98,6 +98,9 @@ type Arm struct {
 	Sentence string `json:"sentence,omitempty"`
 	// Asks says in plain words what an add-on asks the agent to do, when it changes the whole job and no single command.
 	Asks string `json:"asks,omitempty"`
+	// Pasted stands on a way to shorten a text that a person hands over. It names the test and the side that
+	// measured the same way on single texts, as test/side, because only that test knows what the way leaves out.
+	Pasted string `json:"pasted,omitempty"`
 	// ToolRuns says in how many runs the tool was used at all, when somebody counted it.
 	ToolRuns *ToolRuns `json:"tool_runs,omitempty"`
 }
@@ -281,6 +284,7 @@ type Settled struct {
 // The reasons why a verdict that looked proven alone is not proven.
 const (
 	LostToCounter   = "the other token counter"
+	LostToLook      = "the limit for each look"
 	LostToQuestions = "the number of questions"
 	LostToRanks     = "the signed ranks"
 	LostToFirstPart = "the first part of a recording"
@@ -561,6 +565,8 @@ type IndexVerdict struct {
 	Thesis string `json:"thesis"`
 	Main   bool   `json:"main,omitempty"`
 	Metric string `json:"metric"`
+	// ToolRuns says in how many runs the tool of Arm was used at all, when somebody counted it.
+	ToolRuns *ToolRuns `json:"tool_runs,omitempty"`
 	Paired
 	Checked              *Paired  `json:"checked,omitempty"`
 	Unchecked            *Paired  `json:"unchecked,omitempty"`

@@ -5,6 +5,7 @@ import { invented, type InventedSide } from '../machine/invented.ts'
 import { trial } from '../machine/trial.ts'
 import { suites } from '../suites.ts'
 import { candidatesOf, judged } from './answers.server.ts'
+import { toneOf } from './tone.ts'
 
 const HELD = new Set(['held', 'better'])
 
@@ -50,7 +51,8 @@ describe('a simpler way that is shorter than the tool', () => {
     afterAll(end)
 
     test('is named as the better one, and the tool has a catch', () => {
-      expect(answered()).toMatchObject({ pays: 'catch', simpler: { more: true } })
+      expect(toneOf(answered())).toEqual({ tone: 'good', catch: true })
+      expect(answered()).toMatchObject({ simpler: { more: true } })
       expect(answered()?.said).toContain('shortens more')
     })
   })
@@ -61,7 +63,7 @@ describe('a simpler way that is shorter than the tool', () => {
     afterAll(end)
 
     test('is left out, and the tool is judged by what it does against nothing', () => {
-      expect(answered()).toMatchObject({ pays: 'yes' })
+      expect(toneOf(answered())).toEqual({ tone: 'good', catch: false })
       expect(answered()?.simpler).toBeUndefined()
       expect(answered()?.said).toBe('20% less to read, nothing lost.')
     })

@@ -334,9 +334,9 @@ func record(r *rand.Rand, f *fastRule, p recordingPlan, right float64, world str
 		l := &looks[i]
 		low, high := f.hull(l.pairs, l.wins, l.losses, l.jobs, l.projects)
 		up, down, _ := directions(l.price)
-		l.worse = round(high, 1) < 0 && below(McNemar(l.losses, l.wins), eachLook)
+		l.worse = round(high, 1) < 0 && below(McNemar(l.losses, l.wins), EachLook)
 		l.held = round(low, 1) > -MarginPoints && (round(high, 1) >= 0 || below(McNemar(l.wins, l.losses), significant) && l.wins > l.losses)
-		l.saves = down > up && below(SignTest(down, up), eachLook)
+		l.saves = down > up && below(SignTest(down, up), EachLook)
 	}
 	return looks, loss
 }
@@ -349,7 +349,7 @@ func sizeRows() (sizes, steps string) {
 	}
 	for n := FewestItems; n <= 16; n++ {
 		steps += fmt.Sprintf("| %d", n)
-		for _, level := range []float64{eachLook, eachLook / 2, eachLook / 3, significant / 9} {
+		for _, level := range []float64{EachLook, EachLook / 2, EachLook / 3, significant / 9} {
 			if wins := winsNeeded(n, level); wins > 0 {
 				steps += fmt.Sprintf(" | %d", wins)
 			} else {
@@ -362,19 +362,27 @@ func sizeRows() (sizes, steps string) {
 }
 
 func paidByProject(r *rand.Rand, projects [][]int, saved, between, within float64) []float64 {
-	out := make([]float64, len(projects))
-	for l, planned := range projects {
-		project := math.Log1p(-saved) + between*r.NormFloat64()
-		for _, runs := range planned {
+	return paidAtEachLook(r, recordingPlan{projects, projects}, -saved, between, within)[1]
+}
+
+func paidAtEachLook(r *rand.Rand, p recordingPlan, change, between, within float64) (looks [2][]float64) {
+	looks = [2][]float64{make([]float64, len(p.last)), make([]float64, len(p.last))}
+	for l, planned := range p.last {
+		project := math.Log1p(change) + between*r.NormFloat64()
+		for k, last := range planned {
 			effect, reference, candidate := project+between*r.NormFloat64(), 0.0, 0.0
-			for range runs {
+			for run := 1; run <= last; run++ {
 				reference += math.Exp(within * r.NormFloat64())
 				candidate += math.Exp(effect + within*r.NormFloat64())
+				for i, until := range [2]int{p.first[l][k], last} {
+					if run == until {
+						looks[i][l] += balance(reference, candidate) / float64(len(planned))
+					}
+				}
 			}
-			out[l] += balance(reference, candidate) / float64(len(planned))
 		}
 	}
-	return out
+	return looks
 }
 
 type stage struct {
@@ -422,9 +430,9 @@ func savingCells(t *testing.T, c *cells) {
 				c.add(t, "saving", savingCell(s, w, saved), func(r *rand.Rand) []tally {
 					found := [2]int{}
 					for range savingTrials {
-						chance, proven := fastSaving(paidByProject(r, s.projects, saved, w.between, w.within), eachLook)
+						chance, proven := fastSaving(paidByProject(r, s.projects, saved, w.between, w.within), EachLook)
 						found[0] += b2i(proven)
-						found[1] += b2i(proven && below(3*chance, eachLook))
+						found[1] += b2i(proven && below(3*chance, EachLook))
 					}
 					return hits(savingTrials, found[:]...)
 				})
@@ -616,6 +624,83 @@ func lookCells(t *testing.T, c *cells) {
 	}
 }
 
+const realRise = 0.15
+
+func disagreeCell(p recordingPlan, w world, change float64) string {
+	return fmt.Sprintf("%s, %s, %+.0f%%", p.both(), w.name, 100*change)
+}
+
+func provenEitherWay(values []float64) bool {
+	opposite := make([]float64, len(values))
+	for i, value := range values {
+		opposite[i] = -value
+	}
+	_, down := fastSaving(values, EachLook)
+	_, up := fastSaving(opposite, EachLook)
+	return down || up
+}
+
+func disagreeCells(t *testing.T, c *cells) {
+	t.Helper()
+	for _, p := range plansInUse() {
+		for _, w := range worlds()[:2] {
+			for _, change := range []float64{0, realRise} {
+				c.add(t, "disagree", disagreeCell(p, w, change), func(r *rand.Rand) []tally {
+					var first, end, either, lost int
+					for range pairTrials {
+						looks := paidAtEachLook(r, p, change, w.between, w.within)
+						early, late := provenEitherWay(looks[0]), provenEitherWay(looks[1])
+						first, end = first+b2i(early), end+b2i(late)
+						either, lost = either+b2i(early || late), lost+b2i(early && !late)
+					}
+					return hits(pairTrials, first, end, either, lost)
+				})
+			}
+		}
+	}
+}
+
+type disagreement struct {
+	rows                              string
+	falseGone, evenGone, unevenGone   float64
+	end, either, more, unevenAtTheEnd float64
+}
+
+func disagreeRows(t *testing.T, c *cells) disagreement {
+	t.Helper()
+	var out disagreement
+	proven, gone := [3]float64{}, [3]float64{}
+	for i, p := range plansInUse() {
+		for j, change := range []float64{0, realRise} {
+			for k, w := range worlds()[:2] {
+				at := func(n int) float64 { return c.at("disagree", disagreeCell(p, w, change), n) }
+				if i == 3 {
+					what := "nothing"
+					if change > 0 {
+						what = fmt.Sprintf("every job costs %.0f%% more", 100*change)
+					}
+					out.rows += fmt.Sprintf("| %s, %s | %.1f | %.1f | %.1f | %.1f |\n", what, w.name, at(0), at(1), at(2), at(3))
+				}
+				proven[j*(k+1)] += at(0)
+				gone[j*(k+1)] += at(3)
+				if change == 0 {
+					out.end, out.either = max(out.end, at(1)), max(out.either, at(2))
+					continue
+				}
+				out.more = max(out.more, at(2)-at(1))
+				if k == 1 {
+					out.unevenAtTheEnd = max(out.unevenAtTheEnd, at(1))
+				}
+			}
+		}
+	}
+	out.falseGone, out.evenGone, out.unevenGone = 100*gone[0]/proven[0], 100*gone[1]/proven[1], 100*gone[2]/proven[2]
+	if out.end > 2.5 || out.either > 5 {
+		t.Errorf("a change that is not there is proven in %.1f%% at the end and in %.1f%% at either look", out.end, out.either)
+	}
+	return out
+}
+
 type stopping struct{ early, change, missed, heldOfAll, heldOfRest float64 }
 
 func lookRows(t *testing.T, c *cells) (rows string, s stopping) {
@@ -779,15 +864,15 @@ func shapeCells(t *testing.T, c *cells) {
 					votes := stillBalances(smallestInUse).votes(values)
 					up, down, _ := directions(votes)
 					coin, ranks := SignTest(down, up), SignedRank(votes)
-					if !below(min(coin, ranks), eachLook) {
+					if !below(min(coin, ranks), EachLook) {
 						continue
 					}
 					ends := fastEnds(values)
-					whole := below(coin, eachLook) && below(ranks, significant)
+					whole := below(coin, EachLook) && below(ranks, significant)
 					found[0] += b2i(whole && down > up && ends[1] < 0)
 					found[1] += b2i(whole && up > down && ends[0] > 0)
-					found[2] += b2i(ends[1] < 0 && below(ranks, eachLook))
-					found[3] += b2i(ends[0] > 0 && below(ranks, eachLook))
+					found[2] += b2i(ends[1] < 0 && below(ranks, EachLook))
+					found[3] += b2i(ends[0] > 0 && below(ranks, EachLook))
 				}
 				return hits(shapeTrials, found[:]...)
 			})
@@ -886,6 +971,17 @@ All numbers are errors in 100 recordings, with 90%% right answers. In the first 
 
 **Stopping early makes no false claim, but it bends what is shown.** Suppose that a tool without any effect on the price is stopped because its first part looked more than 5%% dearer. In the first recording of the table, the change that stays on the page is then %+.1f%% on average, and its range misses the truth in %.0f of 100 cases instead of about 5. Quality bends too. When every job loses 10 points, "held" is said for %.1f of 100 tools that started, and for %.1f of 100 that went on because their first part showed no loss. So a stopped tool stays on the page as a first part.
 
+### When the first part and the end disagree
+
+[The last look decides](EXACT-RULES.md#when-the-two-looks-disagree). This table counts what that does. Each recording has 13 projects with one job each, 52 pairs in the first part and 130 at the end. The price is its only main question, and the whole rule judges it, in both directions. The numbers say how many of 100 recordings prove a change. We made this table on 2026-12-24, after the two looks at ` + "`comby`" + ` had disagreed, and 15%% is close to the change that we had seen there.
+
+| What really changes | Proven by the first part | Proven at the end | Proven by one of the two or by both | Proven by the first part and not at the end |
+|---|---|---|---|---|
+%s
+**A proof that goes away says neither yes nor no.** Over all sizes in use, the end takes back %.0f of 100 false proofs of a first part. It takes back real ones too: %.0f of 100 when projects are alike and runs are steady, and %.0f of 100 when they are not. In that second world even the end proves a rise of 15%% in at most %.0f of 100 recordings.
+
+**A proof of either look could stand as well.** Such a rule would keep the promise of 5 in 100: over all sizes it proves a change that is not there in up to %.1f of 100 recordings, and the end alone does so in up to %.1f. It would also find up to %.1f more real rises of 15%% in 100 recordings. We chose the end alone, and [the rule](EXACT-RULES.md#when-the-two-looks-disagree) says why.
+
 ### Which test holds for amounts with many zeros and ties
 
 Here nothing changes on average. Each cell says in how many of 100 recordings a test still finds a change, in either direction, at a limit of 5%%. A test that holds stays at or below 5. All recordings have the first size of the table above.
@@ -913,6 +1009,7 @@ func TestTheRulesForPairsAreUpToDate(t *testing.T) {
 		savingCells(t, c)
 		heldCells(t, c)
 		lookCells(t, c)
+		disagreeCells(t, c)
 		amountCells(t, c)
 		shapeCells(t, c)
 	})
@@ -920,10 +1017,12 @@ func TestTheRulesForPairsAreUpToDate(t *testing.T) {
 	one, three, middle := savingRows(c)
 	held := heldRows(t, c)
 	looks, s := lookRows(t, c)
+	two := disagreeRows(t, c)
 	shapes, worst := shapeRows(t, c)
 	got := fmt.Sprintf(pairsText, sizes, steps, one, three, middle[0], middle[1], held.right, held.fifty,
 		held.usual[0], held.usual[1], held.hard[0], held.hard[1], held.wrong, held.halfLost, held.away,
-		JobsForAll, 100*math.Pow(0.9, JobsForAll), held.same, looks, s.early, s.change, s.missed, s.heldOfAll, s.heldOfRest, amountRows(t, c),
+		JobsForAll, 100*math.Pow(0.9, JobsForAll), held.same, looks, s.early, s.change, s.missed, s.heldOfAll, s.heldOfRest,
+		two.rows, two.falseGone, two.evenGone, two.unevenGone, two.unevenAtTheEnd, two.either, two.end, two.more, amountRows(t, c),
 		c.at("amounts", kindsOfAmounts()[0].name, 1), c.at("amounts", kindsOfAmounts()[3].name, 1),
 		shapes, worst.coin, worst.coinDearer, worst.ranks, worst.ranksDearer)
 	if len(c.missing) > 0 {

@@ -56,10 +56,8 @@ func (a *auditor) countFacts(entry node, declared any, texts map[string][]publis
 		read.shared[pair.name()] = entry.at("facts_shared", "all", pair.name()).number()
 	}
 	if len(original) != 1 || original[0].cut {
-		reason := cutShort
-		if len(original) != 1 {
-			reason = "the documents do not say how the facts of several sessions add up"
-		} else {
+		reason := "the documents do not say how the facts of several sessions add up"
+		if len(original) == 1 {
 			reason = original[0].whyNotAll()
 		}
 		a.publishedAfterCut(entry, read)

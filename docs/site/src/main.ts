@@ -5,6 +5,7 @@ import { csp, immutableCache, revalidateCache, securityHeaders } from './headers
 import { dataOf, inMarkdown, markdownPath, pageOfMarkdown, wantsMarkdown } from './machine/address.ts'
 import { toMarkdown } from './machine/markdown.ts'
 import { full as wholeAddress } from './machine/origin.ts'
+import { dayOf } from './next.ts'
 import { pageCache, type Stored } from './page-cache.ts'
 
 /** What the built pages know of the one store of data in this process. */
@@ -116,7 +117,14 @@ async function send(
   })
 }
 
-/** Builds the request handler: built files from disk, every page rendered from the data folder and kept until the data changes. */
+/** The same address without the slashes at its end. Only the path changes, so it can never lead to another site. */
+export function withoutLastSlash(url: URL, path: string): string {
+  const there = new URL(url)
+  there.pathname = path.replace(/\/+$/, '')
+  return there.href
+}
+
+/** Builds the request handler: built files from disk, every page rendered from the data folder and kept until the data or the day changes. */
 export async function createHandler(): Promise<(request: Request) => Promise<Response>> {
   const build = await loadBuild()
   const { dataVersion, datasetOf } = build.entry.module
@@ -156,8 +164,7 @@ export async function createHandler(): Promise<(request: Request) => Promise<Res
       return new Response('ok', { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } })
     if (request.method !== 'GET' && request.method !== 'HEAD')
       return new Response('Method not allowed', { status: 405, headers: securityHeaders })
-    if (path.length > 1 && path.endsWith('/'))
-      return Response.redirect(new URL(path.replace(/\/+$/, ''), url).href, 301)
+    if (path.length > 1 && path.endsWith('/')) return Response.redirect(withoutLastSlash(url, path), 301)
     if (path.includes('.') && !path.endsWith('.data')) {
       const found = await file(request, path)
       if (found) return found
@@ -167,7 +174,7 @@ export async function createHandler(): Promise<(request: Request) => Promise<Res
     const named = pageOfMarkdown(url.pathname)
     const page = named ?? url.pathname
     const markdown = named !== undefined || wantsMarkdown(request.headers.get('accept'))
-    const key = `${dataVersion()}:${markdown ? 'markdown' : 'page'}:${page}${asked}`
+    const key = `${dataVersion()}:${dayOf()}:${markdown ? 'markdown' : 'page'}:${page}${asked}`
     const kept = cache.get(key)
     if (kept) return send(cache, request, kept, true)
 

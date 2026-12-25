@@ -8,6 +8,7 @@ import { llms, llmsFull } from './llms.server.ts'
 import { full } from './origin.ts'
 import { robots, sitemap } from './pages.server.ts'
 import { schemaOf } from './schema.ts'
+import { skillFile } from './skill-file.server.ts'
 import { testFile } from './test.server.ts'
 import { toolFile } from './tool.server.ts'
 
@@ -40,9 +41,12 @@ function dataAt(path: string): MachineFile | undefined {
   if (path === 'index.json') return json(indexFile(), 3)
   if (path === 'best.json') return json(bestFile(), 4)
   if (path === 'schema.json') return json(schemaOf(full(`${DATA}/schema.json`)), 4)
-  const [, folder, tool = '', test] = path.match(/^(tools|tests)\/([\w-]+)(?:\/([\w-]+))?\.json$/) ?? []
-  if (folder === 'tools' && test === undefined) return json(toolFile(tool), 3)
-  return folder === 'tests' && test !== undefined ? json(testFile(tool, test), 2) : undefined
+  const [, folder, name = '', test] =
+    path.match(/^(tools|tests|skills)\/([\w-]+)(?:\/([\w-]+))?\.json$/) ?? []
+  if (folder === 'tests') return test === undefined ? undefined : json(testFile(name, test), 2)
+  if (test !== undefined) return undefined
+  if (folder === 'tools') return json(toolFile(name), 3)
+  return folder === 'skills' ? json(skillFile(name), 3) : undefined
 }
 
 function documentAt(name: string): MachineFile | undefined {

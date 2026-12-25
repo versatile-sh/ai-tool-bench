@@ -82,13 +82,17 @@ type Row struct {
 	Trace  *Trace  `json:"trace,omitempty"`
 	Breaks []Break `json:"cache_breaks,omitempty"`
 	// Internet is what commands asked the internet for. It is missing when none did.
-	Internet *Internet  `json:"internet,omitempty"`
-	Facts    *FactsKept `json:"facts,omitempty"`
+	Internet *Internet `json:"internet,omitempty"`
+	// Program counts how often the agent ran the program of its side. It is missing on a side without one.
+	Program *Calls     `json:"program_calls,omitempty"`
+	Facts   *FactsKept `json:"facts,omitempty"`
 	// Processors is how many this session had for itself.
 	Processors int `json:"processors,omitempty"`
 	// BusyBefore is how busy the computer was right before the round, and StartedBusy says that it did not get quiet in time.
 	BusyBefore  *float64 `json:"busy_before_pct,omitempty"`
 	StartedBusy bool     `json:"started_busy,omitempty"`
+	// BesideGone says that the program beside the agent did not run any more when the agent had ended.
+	BesideGone bool `json:"beside_gone,omitempty"`
 	// Wait is how long the container waited for a processor in the session.
 	Wait      *Wait             `json:"processor_wait,omitempty"`
 	PlanLimit json.RawMessage   `json:"plan_limit,omitempty"`
@@ -112,6 +116,8 @@ type Row struct {
 	// Unchanged stands in a published row when the agent changed no file, and WorkWithheld says why a file is not published.
 	Unchanged    bool   `json:"changed_nothing,omitempty"`
 	WorkWithheld string `json:"work_withheld,omitempty"`
+	// ReadAs is the name of the change in the file of the readers. It stands in a published row of a job in PassedFolder.
+	ReadAs string `json:"read_as,omitempty"`
 	// DiffCut says that the changes were too long to keep, or that Git failed; Ignored names new files that .gitignore keeps out of them.
 	DiffCut     bool     `json:"diff_cut,omitempty"`
 	Ignored     []string `json:"ignored_files,omitempty"`
@@ -180,6 +186,8 @@ type Opening struct {
 	// when some file is loose.
 	Commit string `json:"commit,omitempty"`
 	Beside string `json:"beside,omitempty"`
+	// Refused counts how often a container asked for each host that the plan does not let it reach.
+	Refused map[string]int `json:"refused_hosts,omitempty"`
 }
 
 // TaskText is what the agent was asked, word for word.
@@ -198,6 +206,8 @@ type TaskText struct {
 type ArmCommands struct {
 	Install string `json:"install,omitempty"`
 	Flags   string `json:"flags,omitempty"`
+	Beside  string `json:"beside,omitempty"`
+	Ready   string `json:"ready,omitempty"`
 
 	PromptPrefix string            `json:"prompt_prefix,omitempty"`
 	PromptSuffix string            `json:"prompt_suffix,omitempty"`

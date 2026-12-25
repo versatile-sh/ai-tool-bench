@@ -24,13 +24,6 @@ export type CategoryEntry = {
 /** A test of ours that has no result yet, and with which model it runs. */
 export type Awaited = { model?: string }
 
-/** The size of the test with a model, fixed before any recording. A pair is one job without and with a tool. */
-export type Pairs = {
-  first: { from: number; to: number }
-  larger: { pairs: number; tools: string[] }
-  rest: number
-}
-
 /** A family of benchmarks. Adding one is adding an entry here and its result files; no page changes. */
 export type Suite = {
   id: string
@@ -50,7 +43,6 @@ export type Suite = {
   awaited: Record<string, Awaited>
   /** The tools that get a test of whole jobs with a model; a page says so until it has its result. */
   planned: string[]
-  pairs: Pairs
   /** In the order a page shows them. */
   categories: CategoryEntry[]
   evals: Record<string, Record<LanguageId, string>>
@@ -86,11 +78,6 @@ export const suites: Suite[] = [
       graphify: {},
       comby: {},
       codemod: {},
-    },
-    pairs: {
-      first: { from: 41, to: 67 },
-      larger: { pairs: 144, tools: ['rtk', 'caveman', 'ponytail'] },
-      rest: 130,
     },
     planned: [
       'rtk',
@@ -294,6 +281,10 @@ export const suites: Suite[] = [
       'agent-rewrite-codemod': { en: 'One change in many places', 'pt-br': 'Uma mudança em muitos lugares' },
       'agent-rewrite-comby': { en: 'One change in many places', 'pt-br': 'Uma mudança em muitos lugares' },
       'graphify-sessions': { en: 'Questions about large code', 'pt-br': 'Perguntas sobre um código grande' },
+      'small-start': {
+        en: 'Whole jobs with fewer tools',
+        'pt-br': 'Tarefas inteiras com menos ferramentas',
+      },
       'work-ast-grep-repo': {
         en: 'Questions in a repository, with Claude',
         'pt-br': 'Perguntas num repositório, com o Claude',
@@ -350,6 +341,9 @@ export const suites: Suite[] = [
       'one-sentence': { en: 'One plain sentence', 'pt-br': 'Uma frase simples' },
       'answer-concisely': { en: 'Only: "Answer concisely."', 'pt-br': 'Só: "Answer concisely."' },
       'no-tool': { en: 'No tool', 'pt-br': 'Sem ferramenta' },
+      nothing: { en: 'Claude Code as it comes', 'pt-br': 'O Claude Code como vem' },
+      gentle: { en: 'Without four tools', 'pt-br': 'Sem quatro ferramentas' },
+      'four-tools': { en: 'Only four tools', 'pt-br': 'Só quatro ferramentas' },
       'does-nothing': { en: 'A tool that does nothing', 'pt-br': 'Uma ferramenta que não faz nada' },
       toon: { en: 'TOON', 'pt-br': 'TOON' },
       'answer-concisely-plus-caveman': {
@@ -471,7 +465,6 @@ export const skillSuite: Suite = {
   own: [],
   awaited: {},
   planned: [],
-  pairs: { first: { from: 0, to: 0 }, larger: { pairs: 0, tools: [] }, rest: 60 },
   categories: [],
   tools: {
     unslop: {
@@ -505,6 +498,10 @@ export const skillSuite: Suite = {
   },
   evals: {
     'skill-unslop': { en: 'Rewriting a text written by an AI', 'pt-br': 'Reescrever um texto feito por IA' },
+    'skill-blast-radius': {
+      en: 'Finding what a change breaks somewhere else',
+      'pt-br': 'Achar o que uma mudança quebra em outro lugar',
+    },
   },
   instrument: [],
   labels: {
@@ -514,7 +511,10 @@ export const skillSuite: Suite = {
   brands: ['unslop', 'blast-radius', 'code-review-and-quality', 'security-and-hardening'],
   headline: {},
   reference: {},
-  units: { 'skill-unslop': { en: 'per text', 'pt-br': 'por texto' } },
+  units: {
+    'skill-unslop': { en: 'per text', 'pt-br': 'por texto' },
+    'skill-blast-radius': { en: 'per job', 'pt-br': 'por tarefa' },
+  },
 }
 
 /** Every suite with results of its own: those of the tools, and the skills. */

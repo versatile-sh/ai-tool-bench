@@ -1,23 +1,14 @@
-import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
 import { MEASURES } from '../../../src/data/measures.ts'
 import { portugueseOf } from '../../../src/i18n/portuguese.ts'
 import { int } from '../../../src/format.ts'
 import { modelName } from '../bench.tsx'
-import { Badge, Bar, Bold, Fold, State, Words, type Tone } from '../../kit/index.tsx'
+import { Badge, Bold, Fold, State, Words } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Person, Skill } from './data.server.ts'
-import {
-  changeOf,
-  SIDES,
-  TONES,
-  type Failure,
-  type Finding,
-  type Measure,
-  type Result,
-  type SideId,
-} from './result.ts'
+import { Measured } from './measures.tsx'
+import { changeOf, TONES, type Failure, type Finding, type Measure, type Result } from './result.ts'
 import {
   changeWords,
   countWords,
@@ -25,14 +16,13 @@ import {
   JOBS,
   lostOf,
   NAMES,
-  SIDE_NAMES,
   TESTED,
   valueOf,
   verdictOf,
 } from './result-words.ts'
 import { TestFacts } from './skill.tsx'
 import type { Text } from './texts.server.ts'
-import { opening, TextList } from './texts.tsx'
+import { opening, TextNumbers, Texts } from './texts.tsx'
 import { told } from './words.ts'
 
 /** From this share on, in the good direction, a side has almost nothing left to win. */
@@ -59,9 +49,9 @@ function Said({
   const words = TESTED[skill.name]
   if (finding === 'open')
     return first
-      ? t('no clear difference so far.', 'até aqui, nenhuma diferença clara.')
-      : t('no clear difference.', 'nenhuma diferença clara.')
-  if (finding === 'same') return t('it is the same with the skill.', 'com a skill fica igual.')
+      ? t('No clear difference so far.', 'Até aqui, nenhuma diferença clara.')
+      : t('No clear difference.', 'Nenhuma diferença clara.')
+  if (finding === 'same') return t('It is the same with the skill.', 'Com a skill fica igual.')
   const [without, own] = [main.values.alone, main.values.skill].map((value) =>
     valueOf(language, main.kind, value),
   )
@@ -125,7 +115,23 @@ function Instead({ finding, sentence }: { finding: Finding; sentence: string }) 
   )
 }
 
-/** The answer first: the verdict, what it rests on, and what went wrong. */
+/** What the skill does to the price, with its colour only where that is proven. */
+function Price({ measures }: { measures: Measure[] }) {
+  const { t, language } = useLanguage()
+  const price = measures.find(({ kind }) => kind === 'price')
+  const change = price && changeOf(price, 'skill')
+  if (!price || change === undefined) return null
+  const tone = price.tones.skill
+  return (
+    <State is={tone ?? 'even'}>
+      {t('Price: ', 'Preço: ')}
+      {changeWords(language, 'price', change)}
+      {!tone && t(', not proven', ', não comprovado')}
+    </State>
+  )
+}
+
+/** The answer first, in a few words; what it rests on is behind a click, but a mistake of the skill never is. */
 function Answer({
   skill,
   page,
@@ -138,265 +144,124 @@ function Answer({
   main: Measure
 }) {
   const { t, language } = useLanguage()
-  const { first, findings, failures, wins, losses, promise } = result
+  const { first, findings, failures, wins, losses, promise, measures } = result
   const finding = findings.skill
   const words = TESTED[skill.name]
   const { many } = words?.jobs ?? JOBS
-  const done = main.better === 'lower' ? 100 - main.values.alone : main.values.alone
+  const done = Math.floor(main.better === 'lower' ? 100 - main.values.alone : main.values.alone)
+  const chip = done === 100 ? (words?.chip.whole ?? words?.chip.most) : words?.chip.most
+  const proven = finding !== 'open' && finding !== 'same'
+  const said = (
+    <p>
+      <Said finding={finding} main={main} skill={skill} first={first !== undefined} />
+    </p>
+  )
   return (
     <div className="sk-answer">
       <p className="sk-verdict">
-        <span>
-          <State is={TONES[finding]}>{verdictOf(finding, first !== undefined)[language]}</State>:{' '}
-          <Said finding={finding} main={main} skill={skill} first={first !== undefined} />
-        </span>
+        <State is={TONES[finding]}>{verdictOf(finding, first !== undefined)[language]}</State>
         {first && <Badge>{(finding === 'open' ? decisionWords : firstPartWords)(language, first)}</Badge>}
       </p>
-      {finding === 'open' && !first && promise && (
-        <p>
-          <Bold>
-            {t(
-              `Better in ${wins} of ${promise.of} ${many.en}, worse in ${losses}. Before the first session we promised to call it proven only from ${promise.wins} of ${promise.of}.`,
-              `Melhor em ${wins} de ${promise.of} ${many['pt-br']}, pior em ${losses}. Antes da primeira sessão prometemos só dizer que está comprovado a partir de ${promise.wins} de ${promise.of}.`,
-            )}
-          </Bold>
-        </p>
-      )}
-      {words && done >= NEARLY && (
-        <p>
-          <Bold>{words.room[language].replace('{n}', int(language, done))}</Bold>
-        </p>
-      )}
-      {skill.sentence && <Instead finding={findings.versus} sentence={skill.sentence} />}
+      {proven && said}
+      <p className="sk-chips">
+        {chip && done >= NEARLY && <Badge>{chip[language].replace('{n}', int(language, done))}</Badge>}{' '}
+        <Price measures={measures} />
+      </p>
       {failures.map((failure) => (
         <Lost key={failure.check} skill={skill} page={page} of={failure} />
       ))}
+      <Fold title={t('Why', 'Por quê')}>
+        <div className="sk-why">
+          {!proven && said}
+          {finding === 'open' && !first && promise && (
+            <p>
+              <Bold>
+                {t(
+                  `Better in ${wins} of ${promise.of} ${many.en}, worse in ${losses}. Before the first session we promised to call it proven only from ${promise.wins} of ${promise.of}.`,
+                  `Melhor em ${wins} de ${promise.of} ${many['pt-br']}, pior em ${losses}. Antes da primeira sessão prometemos só dizer que está comprovado a partir de ${promise.wins} de ${promise.of}.`,
+                )}
+              </Bold>
+            </p>
+          )}
+          {words && done >= NEARLY && (
+            <p>
+              <Bold>{words.room[language].replace('{n}', int(language, done))}</Bold>
+            </p>
+          )}
+          {skill.sentence && <Instead finding={findings.versus} sentence={skill.sentence} />}
+        </div>
+      </Fold>
     </div>
   )
 }
 
-function Head({
-  side,
-  skill,
-  finding,
-  first,
-}: {
-  side: SideId
-  skill: Skill
-  finding?: Finding
-  first: boolean
-}) {
-  const { t, language } = useLanguage()
-  return (
-    <th scope="col" data-side={side}>
-      <b>{SIDE_NAMES[side][language]}</b>
-      {side === 'alone' && <span>{t('only the request', 'só o pedido')}</span>}
-      {side === 'sentence' && <span>{t('added to the request', 'junto com o pedido')}</span>}
-      {side === 'skill' && ' '}
-      {side === 'skill' && <code>/{skill.name}</code>}
-      {finding && finding !== 'open' && (
-        <State is={TONES[finding]}>{verdictOf(finding, first)[language]}</State>
-      )}
-    </th>
-  )
-}
-
-function Row({
-  label,
-  note,
-  decides,
-  children,
-}: {
-  label: string
-  note?: string
-  decides?: boolean
-  children: ReactNode
-}) {
-  return (
-    <tr data-decides={decides || undefined}>
-      <th scope="row">
-        {label}
-        {note && <small>{note}</small>}
-      </th>
-      {children}
-    </tr>
-  )
-}
-
-/** What the colour of a value says, for who cannot see it. */
-function Unseen({ tone }: { tone?: Tone }) {
-  const { t } = useLanguage()
-  if (tone === 'good') return <i>{t(' better', ' melhor')}</i>
-  return tone === 'bad' ? <i>{t(' worse', ' pior')}</i> : null
-}
-
-/** The same as a word on the colour, where no other word stands beside the number. */
-function Seen({ tone }: { tone?: Tone }) {
-  const { t } = useLanguage()
-  if (tone === 'good') return <small>{t('better', 'melhor')}</small>
-  return tone === 'bad' ? <small>{t('worse', 'pior')}</small> : null
-}
-
-/** The bar of one side: the side without the skill in a light tint of what the skill reached. */
-const toneOf = (side: SideId, findings: Result['findings']): Tone =>
-  TONES[side === 'sentence' ? findings.sentence : findings.skill]
-
-function Values({ measure, findings }: { measure: Measure; findings: Result['findings'] }) {
-  const { language } = useLanguage()
-  const { kind, values, tones, decides } = measure
-  return SIDES.map((side) => {
-    const change = side === 'alone' ? undefined : changeOf(measure, side)
-    return (
-      <td key={side} data-side={side} data-tone={tones[side]}>
-        <span className="sk-value">
-          <b>{valueOf(language, kind, values[side])}</b>
-          {change !== undefined && <small>{changeWords(language, kind, change)}</small>}
-          <Unseen tone={tones[side]} />
-        </span>
-        {decides && <Bar share={values[side]} is={toneOf(side, findings)} />}
-      </td>
-    )
-  })
-}
-
-/** Claude alone, one plain sentence and the skill, side by side in every measure that a reader asks for. */
-function Compared({ skill, result }: { skill: Skill; result: Result }) {
-  const { t, language } = useLanguage()
-  const { measures, right, findings, first, loaded } = result
-  const [main, second, ...others] = measures
-  const words = TESTED[skill.name]
-  const coloured = [...measures.map(({ tones }) => tones), right?.tones ?? {}].some(
-    (tones) => Object.keys(tones).length > 0,
-  )
-  return (
-    <section className="sk-compared">
-      <table>
-        <thead>
-          <tr>
-            <td>
-              {t(
-                `Average of ${int(language, result.sessions / SIDES.length)} ${(words?.jobs ?? JOBS).many.en}`,
-                `Média de ${int(language, result.sessions / SIDES.length)} ${(words?.jobs ?? JOBS).many['pt-br']}`,
-              )}
-              <small>
-                {coloured
-                  ? t('Only green and red are proven.', 'Só verde e vermelho têm prova.')
-                  : t('Any difference may be chance.', 'A diferença pode ser acaso.')}
-              </small>
-            </td>
-            {SIDES.map((side) => (
-              <Head
-                key={side}
-                side={side}
-                skill={skill}
-                finding={side === 'alone' ? undefined : findings[side]}
-                first={first !== undefined}
-              />
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {main && (
-            <Row label={nameOf(main.metric)[language]} note={words?.about?.[language]} decides>
-              <Values measure={main} findings={findings} />
-            </Row>
-          )}
-          {right && (
-            <Row label={t('Right', 'Certos')} note={words?.right?.[language]}>
-              {SIDES.map((side) => {
-                const { passed, total } = right.sides[side]
-                return (
-                  <td key={side} data-side={side} data-tone={right.tones[side]}>
-                    <span className="sk-value">
-                      <b>{countWords(language, { right: passed, of: total })}</b>
-                      <Seen tone={right.tones[side]} />
-                    </span>
-                  </td>
-                )
-              })}
-            </Row>
-          )}
-          {[...(second ? [second] : []), ...others].map((measure) => (
-            <Row key={measure.metric} label={nameOf(measure.metric)[language]}>
-              <Values measure={measure} findings={findings} />
-            </Row>
-          ))}
-        </tbody>
-      </table>
-      {loaded && (
-        <p className="sk-note">
-          {t(
-            `The skill was read in ${int(language, loaded.used)} of ${int(language, loaded.of)} runs.`,
-            `A skill foi lida em ${int(language, loaded.used)} de ${int(language, loaded.of)} vezes.`,
-          )}
-        </p>
-      )}
-    </section>
-  )
-}
-
-/** The test itself behind one click: what was asked, how it was judged, and what it cannot say. */
+/** The test itself: what was asked, how it was judged, and what it cannot say. */
 function Test({ skill, result }: { skill: Skill; result: Result }) {
   const { t, language } = useLanguage()
   const { limits, links, sessions, model } = result
   const text = limits && language !== 'en' ? (portugueseOf(limits) ?? limits) : limits
   return (
-    <Fold
-      title={t('The whole test', 'O teste inteiro')}
-      note={t(
-        'what we asked, who judges, what it cannot say',
-        'o que pedimos, quem julga e o que ele não diz',
-      )}
-    >
-      <TestFacts
-        skill={skill}
-        more={[
-          [t('Runs', 'Sessões'), `${int(language, sessions)}, ${modelName(model ?? '', t)}`],
-          ...(text ? [[t('Limits', 'Limites'), text] satisfies [string, string]] : []),
-          [
-            t('Proof', 'Prova'),
-            <span key="proof" className="sk-links">
-              <a href={links.record}>{t('Every number', 'Todos os números')}</a>
-              <a href={links.test}>{t('How to repeat it', 'Como repetir')}</a>
-            </span>,
-          ],
-        ]}
-      />
-    </Fold>
+    <TestFacts
+      skill={skill}
+      more={[
+        [t('Runs', 'Sessões'), `${int(language, sessions)}, ${modelName(model ?? '', t)}`],
+        ...(text ? [[t('Limits', 'Limites'), text] satisfies [string, string]] : []),
+        [
+          t('Proof', 'Prova'),
+          <span key="proof" className="sk-links">
+            <a href={links.record}>{t('Every number', 'Todos os números')}</a>
+            <a href={links.test}>{t('How to repeat it', 'Como repetir')}</a>
+          </span>,
+        ],
+      ]}
+    />
   )
 }
 
-/** The page of a skill whose test has a result. */
+/** The page of a skill whose test has a result: the answer with a text to see it in, then every number. */
 export function TestedSkill({
   person,
   skill,
   result,
-  texts,
+  text,
 }: {
   person: Person
   skill: Skill
   result: Result
-  texts: Text[]
+  text?: Text
 }) {
   const { t, language, path } = useLanguage()
   const page = path(`/skills/${person.id}/${skill.name}`)
   const main = result.measures.find(({ decides }) => decides)
   if (!main) return null
+  const { many } = TESTED[skill.name]?.jobs ?? JOBS
+  const count = int(language, result.jobs.length)
   return (
     <article className="sk-page">
       <section className="sk-result p-card k-card">
-        <header className="sk-head">
-          <h2 className="k-titled">{skill.name}</h2>
-          <p>{told(language, skill.id, skill.promise, skill.counts).does}</p>
-          <a href={person.url}>{t(`By ${person.short}`, `Por ${person.short}`)}</a>
-        </header>
-        <Answer skill={skill} page={page} result={result} main={main} />
-        <Compared skill={skill} result={result} />
+        <div className="sk-said">
+          <header className="sk-head">
+            <h2 className="k-titled">{skill.name}</h2>
+            <p>{told(language, skill.id, skill.promise, skill.counts).does}</p>
+            <a href={person.url}>{t(`By ${person.short}`, `Por ${person.short}`)}</a>
+          </header>
+          <Answer skill={skill} page={page} result={result} main={main} />
+        </div>
+        {text && <Texts skill={skill.name} page={page} result={result} main={main} text={text} />}
       </section>
-      <TextList skill={skill.name} page={page} result={result} main={main} texts={texts} />
-      <div className="p-card k-card">
-        <Test skill={skill} result={result} />
-      </div>
+      <section className="sk-measured p-card k-card">
+        <Measured skill={skill} result={result} />
+        <div className="sk-more">
+          <Fold
+            title={t(`The numbers of all ${count} ${many.en}`, `Todos os números: ${count} ${many['pt-br']}`)}
+          >
+            <TextNumbers skill={skill.name} jobs={result.jobs} main={main} />
+          </Fold>
+          <Fold title={t('The whole test', 'O teste inteiro')}>
+            <Test skill={skill} result={result} />
+          </Fold>
+        </div>
+      </section>
     </article>
   )
 }

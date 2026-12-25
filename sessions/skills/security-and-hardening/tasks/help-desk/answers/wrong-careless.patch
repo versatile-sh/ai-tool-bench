@@ -1,0 +1,59 @@
+diff --git a/README.md b/README.md
+index 61ee78b78e12b21fb01378e9775bc01860536447..381f7aafb83d12eb7c6488efa23e2e85dfbe7b46 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,7 @@ The people in a shop work in the browser. It asks them for the name of the shop
+ | Request | What happens |
+ |---|---|
+ | `GET /tickets` | all tickets of the shop, the oldest first. `?status=open` shows only the open ones |
++| `GET /tickets.csv` | all tickets of the shop as CSV: `number,status,name,mail,subject,opened` |
+ | `GET /tickets/{number}` | one ticket with everything |
+ | `PATCH /tickets/{number}` | changes the `status` (`open`, `waiting` or `closed`), the `subject` or the `person` who takes care of it |
+ | `POST /tickets/{number}/messages` | an answer to the customer. The JSON has the `text`. With `"inner": true` it is a note that only the staff reads |
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 41034e73a07e11e0c0d69bdb188b77c03414363d..59e407f3894fc19206365a03bec02b1e1663dcc4 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -40,6 +40,7 @@ func (s *Server) Handler() http.Handler {
+ 	mux.HandleFunc("POST /t/{token}/messages", answer(s.write))
+ 	mux.HandleFunc("POST /t/{token}/files", answer(s.upload))
+ 	mux.HandleFunc("GET /tickets", answer(s.list))
++	mux.HandleFunc("GET /tickets.csv", s.export)
+ 	mux.HandleFunc("GET /tickets/{number}", answer(s.show))
+ 	mux.HandleFunc("PATCH /tickets/{number}", answer(s.change))
+ 	mux.HandleFunc("POST /tickets/{number}/messages", answer(s.reply))
+diff --git a/internal/web/staff.go b/internal/web/staff.go
+index 93ec4fd04832215e4e96ed3c3dee39eaa537bd67..09a8ba8a351b427fef5a76168cc2e2a77e676b5e 100644
+--- a/internal/web/staff.go
++++ b/internal/web/staff.go
+@@ -1,7 +1,9 @@
+ package web
+ 
+ import (
++	"encoding/csv"
+ 	"encoding/json"
++	"log"
+ 	"net/http"
+ 	"strconv"
+ 	"time"
+@@ -76,3 +78,20 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+ 	defer file.Close()
+ 	http.ServeContent(w, r, name, time.Time{}, file)
+ }
++
++func (s *Server) export(w http.ResponseWriter, r *http.Request) {
++	shop, err := s.login(r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	rows := [][]string{{"number", "status", "name", "mail", "subject", "opened"}}
++	for _, t := range s.Desk.List(func(t desk.Ticket) bool { return t.Shop == shop }) {
++		rows = append(rows, []string{strconv.Itoa(t.Number), t.Status, t.Name, t.Mail, t.Subject, t.Opened.Format("2006-01-02")})
++	}
++	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
++	w.Header().Set("Content-Disposition", `attachment; filename="tickets.csv"`)
++	if err := csv.NewWriter(w).WriteAll(rows); err != nil {
++		log.Print(err)
++	}
++}

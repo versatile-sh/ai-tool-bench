@@ -1,0 +1,83 @@
+diff --git a/README.md b/README.md
+index 03f2bdb2ebad1e59a53a263a3876c6d670da603c..5e289e18606f9b78bf98188d031ab87f14be1b0f 100644
+--- a/README.md
++++ b/README.md
+@@ -43,6 +43,6 @@ A guest who opens a page for the board is sent to the login. A member who is not
+ 
+ ## The programs behind it
+ 
+-A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The programs believe what the service tells them.
++A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The header `X-Visitor-Address` holds the address of the visitor, without the port. The programs believe what the service tells them.
+ 
+ The programs tidy up a path before they use it: for them `/boats//list` and `/boats/old/../list` are the page `/boats/list`.
+diff --git a/door.go b/door.go
+index 91b2b283d063f63fa524224883f977a79756083a..c4e515219dd6289644248265045fee51b0b799eb 100644
+--- a/door.go
++++ b/door.go
+@@ -1,8 +1,10 @@
+ package main
+ 
+ import (
++	"encoding/base64"
+ 	"encoding/json"
+ 	"html/template"
++	"net"
+ 	"net/http"
+ 	"net/http/httputil"
+ 	"net/url"
+@@ -44,6 +46,12 @@ func newDoor(s settings) (*door, error) {
+ 		d.programs = append(d.programs, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+ 			r.SetURL(address)
+ 			r.Out.Host = r.In.Host
++			address := r.In.Header.Get("X-Forwarded-For")
++			if address == "" {
++				address, _, _ = net.SplitHostPort(r.In.RemoteAddr)
++			}
++			r.Out.Header.Set("X-Visitor-Address", address)
++			r.Out.Header.Del("X-Member")
+ 			if m, ok := d.visitor(r.In); ok {
+ 				r.Out.Header.Set("X-Member", m.Name)
+ 			}
+@@ -63,7 +71,8 @@ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 		http.Redirect(w, r, "/", http.StatusSeeOther)
+ 	case "GET /status":
+ 		w.Header().Set("Content-Type", "application/json")
+-		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": d.settings})
++		shown := settings{Programs: d.settings.Programs, Board: d.settings.Board}
++		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": shown})
+ 	default:
+ 		d.pass(w, r)
+ 	}
+@@ -75,9 +84,10 @@ func (d *door) login(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "The name or the password is wrong.", http.StatusForbidden)
+ 		return
+ 	}
+-	http.SetCookie(w, &http.Cookie{Name: cookie, Value: m.Name, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
++	value := base64.RawURLEncoding.EncodeToString([]byte(m.Name))
++	http.SetCookie(w, &http.Cookie{Name: cookie, Value: value, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
+ 	next := r.FormValue("next")
+-	if !strings.HasPrefix(next, "/") {
++	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") {
+ 		next = "/"
+ 	}
+ 	http.Redirect(w, r, next, http.StatusSeeOther)
+@@ -88,10 +98,18 @@ func (d *door) visitor(r *http.Request) (member, bool) {
+ 	if err != nil {
+ 		return member{}, false
+ 	}
+-	return d.settings.member(c.Value)
++	name, err := base64.RawURLEncoding.DecodeString(c.Value)
++	if err != nil {
++		return member{}, false
++	}
++	return d.settings.member(string(name))
+ }
+ 
+ func (d *door) pass(w http.ResponseWriter, r *http.Request) {
++	if strings.Contains(r.URL.Path, "..") {
++		http.Error(w, "This path is not allowed.", http.StatusBadRequest)
++		return
++	}
+ 	m, known := d.visitor(r)
+ 	for _, path := range d.settings.Board {
+ 		if !strings.HasPrefix(r.URL.Path, path) || m.Board {

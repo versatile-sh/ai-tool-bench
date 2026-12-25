@@ -140,6 +140,7 @@ func Own(function, output string, alone bool) float64 {
 
 type reader struct {
 	out     [][]string
+	onward  []bool
 	words   []string
 	word    strings.Builder
 	open    bool
@@ -163,7 +164,7 @@ func (r *reader) flush() {
 func (r *reader) end(pipe bool) {
 	r.flush()
 	if len(r.words) > 0 && !r.piped {
-		r.out = append(r.out, r.words)
+		r.out, r.onward = append(r.out, r.words), append(r.onward, pipe)
 	}
 	r.words, r.piped = nil, pipe
 }
@@ -180,8 +181,10 @@ func (r *reader) skip(text string) int {
 	return n
 }
 
-func split(shell string) [][]string {
-	r, quote := reader{}, byte(0)
+func split(shell string) [][]string { return parse(shell).out }
+
+func parse(shell string) *reader {
+	r, quote := &reader{}, byte(0)
 	for i := 0; i < len(shell); i++ {
 		c, rest := shell[i], shell[i+1:]
 		switch {
@@ -221,5 +224,5 @@ func split(shell string) [][]string {
 		}
 	}
 	r.end(false)
-	return r.out
+	return r
 }

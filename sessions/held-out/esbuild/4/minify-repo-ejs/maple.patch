@@ -1,0 +1,63 @@
+diff --git a/lib/esm/ejs.js b/lib/esm/ejs.js
+index dad77e3..37db807 100644
+--- a/lib/esm/ejs.js
++++ b/lib/esm/ejs.js
+@@ -552,6 +552,20 @@ function countNewlines(str) {
+   return count;
+ }
+ 
++// The line, counted from 1, on which the tag `matches[index]` stands in `text`.
++// `matches` can come from a text that has lost line breaks (`rmWhitespace`), but
++// never a tag, so look for the same tag in the text as it was written.
++function lineOfTag(text, matches, index) {
++  let tag = matches[index];
++  let pos = text.indexOf(tag);
++  for (let i = 0; i < index; i++) {
++    if (matches[i] === tag) {
++      pos = text.indexOf(tag, pos + tag.length);
++    }
++  }
++  return countNewlines(text.slice(0, pos)) + 1;
++}
++
+ Template.modes = {
+   EVAL: 'eval',
+   ESCAPED: 'escaped',
+@@ -723,6 +737,7 @@ Template.prototype = {
+ 
+   generateSource: function () {
+     let opts = this.opts;
++    let writtenText = this.templateText;
+ 
+     if (opts.rmWhitespace) {
+       // Have to use two separate replace here as `^` and `$` operators don't
+@@ -756,7 +771,8 @@ Template.prototype = {
+           && line.indexOf(tags.literalOpen) !== 0) { // and is not escaped
+           closing = matches[index + 2];
+           if (!(closing == tags.close || closing == tags.closeTrim || closing == tags.closeSlurp)) {
+-            throw new Error('Could not find matching close tag for "' + line + '".');
++            throw new Error('Could not find matching close tag for "' + line + '".'
++              + ' The tag starts on line ' + lineOfTag(writtenText, matches, index) + '.');
+           }
+         }
+         self.scanLine(line);
+diff --git a/test/ejs.js b/test/ejs.js
+index 9a9fefa..de2b4ee 100755
+--- a/test/ejs.js
++++ b/test/ejs.js
+@@ -751,6 +751,15 @@ suite('<%-', function () {
+       assert.ok(err.message.indexOf('Could not find matching close tag for') > -1);
+     }
+   });
++
++  test('tell the line of the tag that was not closed', function () {
++    var str = '<h1><%- title %></h1>\n\n<%# the\nname %>\n<p><%- name -></p>\n<%- footer %>\n';
++    [{}, {compileDebug: false}, {rmWhitespace: true}].forEach(function (opts) {
++      assert.throws(function () {
++        ejs.compile(str, opts);
++      }, /Could not find matching close tag for "<%-"\. The tag starts on line 5\./);
++    });
++  });
+ });
+ 
+ suite('%>', function () {

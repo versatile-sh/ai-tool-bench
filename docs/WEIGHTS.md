@@ -49,19 +49,19 @@ Graphify against the agent alone, over [15](../results/graphify-sessions.json "c
 
 | Part | Change | Weight |
 |---|---|---|
-| Attempts for one right result | [-3.3%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.attempts_pct") | 50 |
-| Price | [-13.8%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.price_pct") | 30 |
-| Time with the model | [-25.4%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.time_pct") | 20 |
-| **Together** | [-11.3%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.change_pct"), from [-17.3%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.ci95_pct[0]") to [-6.3%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.ci95_pct[1]") | |
+| Attempts for one right result | [-2.3%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.attempts_pct") | 50 |
+| Price | [-14.8%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.price_pct") | 30 |
+| Time with the model | [-22.9%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.time_pct") | 20 |
+| **Together** | [-10.6%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.change_pct"), from [-15.9%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.ci95_pct[0]") to [-6.5%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].weighted.ci95_pct[1]") | |
 
 The three parts give the number back:
 
 ```calc
-0.5 * ln(1 - 3.3%) + 0.3 * ln(1 - 13.8%) + 0.2 * ln(1 - 25.4%) = -0.1199
-e^(-0.1199) - 1 = -11.3%
+0.5 * ln(1 - 2.3%) + 0.3 * ln(1 - 14.8%) + 0.2 * ln(1 - 22.9%) = -0.1117
+e^(-0.1117) - 1 = -10.6%
 ```
 
-The time makes up almost half of it, with the smallest weight. And the price stands on the page as [-13.7%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].metrics.cost in dollars.geomean_change_pct"), because a recording compares its prices [on another scale](EXACT-RULES.md#the-change-of-a-job).
+The time makes up almost half of it, with the smallest weight. And the price stands on the page as [-14.7%](../results/graphify-sessions.json "comparisons[arm=graphify,against=no-tool].metrics.cost in dollars.geomean_change_pct"), because a recording compares its prices [on another scale](EXACT-RULES.md#the-change-of-a-job).
 
 ## An invented example to compute by hand
 

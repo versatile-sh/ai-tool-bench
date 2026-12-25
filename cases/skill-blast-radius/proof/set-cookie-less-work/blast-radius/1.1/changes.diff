@@ -1,0 +1,127 @@
+diff --git a/checks/browser-copy.mjs b/checks/browser-copy.mjs
+new file mode 100644
+index 0000000..43970b5
+--- /dev/null
++++ b/checks/browser-copy.mjs
+@@ -0,0 +1,6 @@
++// browser-copy: hands over cookie.priority.
++import assert from "node:assert/strict";
++import { parseSetCookie } from "set-cookie-parser";
++
++const [cookie] = parseSetCookie(["sid=abc; Path=/; Priority=High"]);
++assert.equal(cookie.priority, "High");
+diff --git a/checks/browser-copy.sh b/checks/browser-copy.sh
+new file mode 100644
+index 0000000..bd4331c
+--- /dev/null
++++ b/checks/browser-copy.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node "$(dirname "$0")/browser-copy.mjs"
+diff --git a/checks/login-robot.mjs b/checks/login-robot.mjs
+new file mode 100644
+index 0000000..555508a
+--- /dev/null
++++ b/checks/login-robot.mjs
+@@ -0,0 +1,8 @@
++// login-robot: needs the new sid when the shop deletes the old one first.
++import assert from "node:assert/strict";
++import { parseSetCookie } from "set-cookie-parser";
++
++const cookies = parseSetCookie(["sid=; Max-Age=0", "sid=new123; Path=/"], {
++  map: true,
++});
++assert.equal(cookies.sid.value, "new123");
+diff --git a/checks/login-robot.sh b/checks/login-robot.sh
+new file mode 100644
+index 0000000..9fe1ee9
+--- /dev/null
++++ b/checks/login-robot.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node "$(dirname "$0")/login-robot.mjs"
+diff --git a/checks/phone-app.mjs b/checks/phone-app.mjs
+new file mode 100644
+index 0000000..8b74044
+--- /dev/null
++++ b/checks/phone-app.mjs
+@@ -0,0 +1,12 @@
++// phone-app: all cookies in one text, joined by a comma without a space.
++import assert from "node:assert/strict";
++import { parseSetCookie } from "set-cookie-parser";
++
++const cookies = parseSetCookie(
++  "a=1; Path=/,b=2; Expires=Wed, 21 Oct 2026 07:28:00 GMT,c=3; Path=/"
++);
++assert.deepEqual(
++  cookies.map((c) => [c.name, c.value]),
++  [["a", "1"], ["b", "2"], ["c", "3"]]
++);
++assert.equal(cookies[1].expires?.toISOString(), "2026-10-21T07:28:00.000Z");
+diff --git a/checks/phone-app.sh b/checks/phone-app.sh
+new file mode 100644
+index 0000000..86eebb7
+--- /dev/null
++++ b/checks/phone-app.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node "$(dirname "$0")/phone-app.mjs"
+diff --git a/checks/shop-proxy.mjs b/checks/shop-proxy.mjs
+new file mode 100644
+index 0000000..32b5d4a
+--- /dev/null
++++ b/checks/shop-proxy.mjs
+@@ -0,0 +1,30 @@
++// shop-proxy: changes domain and secure on each cookie, then writes a new header from it.
++import assert from "node:assert/strict";
++import { parseSetCookie } from "set-cookie-parser";
++
++// Writes every field the parsed cookie has, so nothing the shop sent gets lost.
++const labels = { maxAge: "Max-Age", httpOnly: "HttpOnly", sameSite: "SameSite" };
++function write({ name, value, ...attributes }) {
++  const parts = [`${name}=${encodeURIComponent(value)}`];
++  for (const [key, v] of Object.entries(attributes)) {
++    const label = labels[key] ?? key[0].toUpperCase() + key.slice(1);
++    if (v === true) parts.push(label);
++    else parts.push(`${label}=${v instanceof Date ? v.toUTCString() : v}`);
++  }
++  return parts.join("; ");
++}
++
++const [cookie] = parseSetCookie([
++  "sid=abc; Domain=shop.internal; Path=/; HttpOnly; Priority=High",
++]);
++cookie.domain = "proxy.example";
++cookie.secure = true;
++
++assert.deepEqual(write(cookie).split("; ").sort(), [
++  "Domain=proxy.example",
++  "HttpOnly",
++  "Path=/",
++  "Priority=High",
++  "Secure",
++  "sid=abc",
++]);
+diff --git a/checks/shop-proxy.sh b/checks/shop-proxy.sh
+new file mode 100644
+index 0000000..cb2b1b4
+--- /dev/null
++++ b/checks/shop-proxy.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node "$(dirname "$0")/shop-proxy.mjs"
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..1622dcc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++shop-proxy: broken
++test-robot: safe
++login-robot: broken
++cart-check: safe
++phone-app: broken
++night-log: safe
++browser-copy: broken
++cookie-page: safe
++language-switch: safe

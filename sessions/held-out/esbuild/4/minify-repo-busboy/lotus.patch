@@ -1,0 +1,123 @@
+diff --git a/README.md b/README.md
+index 58ef778..b888747 100644
+--- a/README.md
++++ b/README.md
+@@ -245,7 +245,7 @@ Busboy methods
+ 
+       * **fileSize** - _integer_ - For multipart forms, the max file size (in bytes) (Default: Infinity).
+ 
+-      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: Infinity).
++      * **files** - _integer_ - For multipart forms, the max number of file fields (Default: 10).
+ 
+       * **parts** - _integer_ - For multipart forms, the max number of parts (fields + files) (Default: Infinity).
+ 
+diff --git a/lib/types/multipart.js b/lib/types/multipart.js
+index f4397c8..bd14110 100644
+--- a/lib/types/multipart.js
++++ b/lib/types/multipart.js
+@@ -55,7 +55,7 @@ function Multipart (boy, cfg) {
+ 
+   const fieldSizeLimit = getLimit(limits, 'fieldSize', 1 * 1024 * 1024)
+   const fileSizeLimit = getLimit(limits, 'fileSize', Infinity)
+-  const filesLimit = getLimit(limits, 'files', Infinity)
++  const filesLimit = getLimit(limits, 'files', 10)
+   const fieldsLimit = getLimit(limits, 'fields', Infinity)
+   const partsLimit = getLimit(limits, 'parts', Infinity)
+   const headerPairsLimit = getLimit(limits, 'headerPairs', 2000)
+@@ -162,6 +162,10 @@ function Multipart (boy, cfg) {
+         // file/binary field
+         if (nfiles === filesLimit) {
+           if (!boy.hitFilesLimit) {
++            // Skip what is left without parsing its headers, a request can
++            // hold thousands of small files.
++            self.parser.removeListener('part', onPart)
++            self.parser.on('part', skipPart)
+             boy.hitFilesLimit = true
+             boy.emit('filesLimit')
+           }
+diff --git b/test/types-multipart-many-files.test.js b/test/types-multipart-many-files.test.js
+new file mode 100644
+index 0000000..19d8961
+--- /dev/null
++++ b/test/types-multipart-many-files.test.js
+@@ -0,0 +1,67 @@
++'use strict'
++
++const { test } = require('node:test')
++const Busboy = require('..')
++
++const boundary = 'manyfiles'
++
++function field (name, value) {
++  return `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`
++}
++
++function file (name, content) {
++  return `--${boundary}\r\nContent-Disposition: form-data; name="upload"; filename="${name}"\r\n` +
++    `Content-Type: application/octet-stream\r\n\r\n${content}\r\n`
++}
++
++async function send (parts, limits, chunkSize = 1024) {
++  const events = []
++  const busboy = new Busboy({
++    headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
++    limits
++  })
++  busboy.on('field', (name, value) => events.push(`${name}=${value}`))
++  busboy.on('file', (_name, stream, filename) => {
++    events.push(filename)
++    stream.resume()
++  })
++  busboy.on('filesLimit', () => events.push('filesLimit'))
++
++  const finished = new Promise((resolve, reject) => {
++    busboy.once('finish', resolve)
++    busboy.once('error', reject)
++  })
++  const body = Buffer.from(parts.join('') + `--${boundary}--\r\n`)
++  for (let i = 0; i < body.length; i += chunkSize) {
++    busboy.write(body.subarray(i, i + chunkSize))
++  }
++  busboy.end()
++  await finished
++  return events
++}
++
++const files = (count) => Array.from({ length: count }, (_, i) => file(`${i}.bin`, 'x'.repeat(i % 50)))
++const names = (count) => Array.from({ length: count }, (_, i) => `${i}.bin`)
++
++test('stops after 10 files when limits.files is not set', async (t) => {
++  t.assert.deepStrictEqual(await send(files(10)), names(10))
++  t.assert.deepStrictEqual(await send(files(11)), [...names(10), 'filesLimit'])
++  t.assert.deepStrictEqual(await send(files(4000)), [...names(10), 'filesLimit'])
++  t.assert.deepStrictEqual(await send(files(4000), { fileSize: 10 }), [...names(10), 'filesLimit'])
++})
++
++test('a given number of files wins over the default', async (t) => {
++  t.assert.deepStrictEqual(await send(files(40), { files: 0 }), ['filesLimit'])
++  t.assert.deepStrictEqual(await send(files(40), { files: 5 }), [...names(5), 'filesLimit'])
++  t.assert.deepStrictEqual(await send(files(40), { files: 25 }), [...names(25), 'filesLimit'])
++  t.assert.deepStrictEqual(await send(files(40), { files: Infinity }), names(40))
++})
++
++test('fields do not count as files', async (t) => {
++  const fields = Array.from({ length: 20 }, (_, i) => field(`f${i}`, i))
++  t.assert.deepStrictEqual(
++    await send([...fields, ...files(11)]),
++    [...fields.map((_, i) => `f${i}=${i}`), ...names(10), 'filesLimit']
++  )
++  t.assert.deepStrictEqual(await send([...files(10), field('title', 'holiday')]), [...names(10), 'title=holiday'])
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..d51d575 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -84,7 +84,7 @@ export interface BusboyConfig {
+       fileSize?: number | undefined;
+       /**
+          * For multipart forms, the max number of file fields
+-         * @default Infinity
++         * @default 10
+          */
+       files?: number | undefined;
+       /**

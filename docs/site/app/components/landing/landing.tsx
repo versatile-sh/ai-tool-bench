@@ -1,3 +1,5 @@
+import type { InTest } from '../next/data.server.ts'
+import { TestedNow } from '../next/next.tsx'
 import type { LandingData } from './data.server.ts'
 import { Hero } from './hero.tsx'
 import { Job } from './job.tsx'
@@ -6,11 +8,12 @@ import { Ours } from './ours.tsx'
 import { usePick } from './use-pick.ts'
 
 /** The first page: the answer on one ruler, our own program, the same job twice and the benchmark itself. */
-export function Landing({ data }: { data: LandingData }) {
+export function Landing({ data, inTest }: { data: LandingData; inTest: InTest }) {
   const pick = usePick()
   return (
     <div className="lp">
       <Hero tools={data.tools} waiting={data.waiting} repository={data.repository} pick={pick} />
+      <TestedNow inTest={inTest} />
       <Ours ours={data.ours} pasted={data.pasted} />
       <Job tools={data.tools} pick={pick} />
       <Open data={data} />

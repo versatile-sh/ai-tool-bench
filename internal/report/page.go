@@ -147,6 +147,8 @@ func overturning(r result.Result, c result.Comparison, s result.Paired) string {
 		return fmt.Sprintf("an interval that reaches 0%% (it now ends at %s)", pct(end))
 	case reason == result.LostToCounter:
 		return "the same answer with both token counters"
+	case reason == result.LostToLook:
+		return "a coin test below " + limit + " (now " + probability(s.SignTestP) + ")"
 	case reason == result.LostToQuestions:
 		return "a coin test below " + limit + " after correction for the questions of this test (now " + probability(s.Settled.CorrectedP) + ")"
 	case reason == result.LostToFirstPart:
@@ -209,6 +211,9 @@ func settled(s *result.Settled) []string {
 	var tried []string
 	if s.OtherCounter != "" {
 		tried = append(tried, "count tokens with a second counter: "+s.OtherCounter)
+	}
+	if s.Questions == 1 {
+		return tried
 	}
 	return append(tried, fmt.Sprintf("ask all %s of this test at once: the coin test becomes %s", family(s), probability(s.CorrectedP)))
 }

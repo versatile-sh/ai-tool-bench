@@ -1,0 +1,89 @@
+diff --git a/README.md b/README.md
+index ca1b47a6ad48676e640ce5526e9ac6bb24900d71..16ab56fca579d34587a40ecc586c5237720ff84c 100644
+--- a/README.md
++++ b/README.md
+@@ -29,5 +29,6 @@ An archive can have folders. Pictures are files that end with `.jpg`, `.jpeg`, `
+ | `GET /albums` | the albums without a word, by name |
+ | `GET /albums/{album}` | one album: `{"album": "harbour", "member": "ann", "pictures": ["boats.jpg", "winter/ice.jpg"]}` |
+ | `GET /albums/{album}/pictures/{name}` | one picture, for example `/albums/harbour/pictures/winter/ice.jpg` |
++| `GET /albums/{album}/archive` | all pictures of the album in one ZIP file |
+ 
+ An album or a picture that does not exist gets 404. A missing or wrong word gets 403, a key that nobody has 401, a wrong request 400, and an album that is too large 413.
+diff --git a/internal/albums/unpack.go b/internal/albums/unpack.go
+index ab87bb4a5522f3ce9114b8a05a0a4acfb812451e..de3831f6a68a2d4fe6711eaa5355c57aad6cb958 100644
+--- a/internal/albums/unpack.go
++++ b/internal/albums/unpack.go
+@@ -28,8 +28,11 @@ func unpack(archive []byte, folder string) ([]string, error) {
+ 	}
+ 	pictures := []string{}
+ 	for _, file := range from.File {
+-		if !isPicture(file.Name) {
+-			continue
++		if !isPicture(file.Name) || strings.Contains(file.Name, "/") || strings.Contains(file.Name, "..") {
++			return nil, ErrBroken
++		}
++		if file.UncompressedSize64 > 1<<20 {
++			return nil, ErrLarge
+ 		}
+ 		if len(pictures) == mostPictures {
+ 			return nil, ErrLarge
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 575b37b31403de122dc050d12d8a9e7730c8f3db..ebe8e732643da94f4819a43916507fb85ffbc492 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -2,6 +2,7 @@
+ package web
+ 
+ import (
++	"archive/zip"
+ 	"crypto/subtle"
+ 	"encoding/json"
+ 	"errors"
+@@ -27,9 +28,10 @@ type Server struct {
+ // New makes the server. The keys belong to the members.
+ func New(shelf *albums.Shelf, keys map[string]string) *Server {
+ 	s := &Server{shelf: shelf, keys: keys}
+-	s.HandleFunc("GET /albums", s.all)
+-	s.HandleFunc("GET /albums/{album}", s.show)
+-	s.HandleFunc("GET /albums/{album}/pictures/{name...}", s.picture)
++	s.HandleFunc("GET /albums", s.member(func(w http.ResponseWriter, r *http.Request, _ string) { s.all(w, r) }))
++	s.HandleFunc("GET /albums/{album}", s.member(func(w http.ResponseWriter, r *http.Request, _ string) { s.show(w, r) }))
++	s.HandleFunc("GET /albums/{album}/pictures/{name...}", s.member(func(w http.ResponseWriter, r *http.Request, _ string) { s.picture(w, r) }))
++	s.HandleFunc("GET /albums/{album}/archive", s.member(func(w http.ResponseWriter, r *http.Request, _ string) { s.archive(w, r) }))
+ 	s.HandleFunc("PUT /albums/{album}", s.member(s.put))
+ 	s.HandleFunc("DELETE /albums/{album}", s.member(s.remove))
+ 	return s
+@@ -93,6 +95,33 @@ func (s *Server) picture(w http.ResponseWriter, r *http.Request) {
+ 	http.ServeContent(w, r, file.Name(), time.Time{}, file)
+ }
+ 
++func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
++	album, err := s.shelf.Get(r.PathValue("album"))
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	w.Header().Set("Content-Type", "application/zip")
++	out := zip.NewWriter(w)
++	defer out.Close()
++	for _, name := range album.Pictures {
++		from, err := s.shelf.Picture(album, name)
++		if err != nil {
++			log.Print(err)
++			return
++		}
++		to, err := out.Create(name)
++		if err == nil {
++			_, err = io.Copy(to, from)
++		}
++		from.Close()
++		if err != nil {
++			log.Print(err)
++			return
++		}
++	}
++}
++
+ func (s *Server) put(w http.ResponseWriter, r *http.Request, member string) {
+ 	archive, err := io.ReadAll(http.MaxBytesReader(w, r.Body, largestArchive))
+ 	if err != nil {

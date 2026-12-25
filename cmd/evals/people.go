@@ -75,7 +75,7 @@ func sheet(args []string) error {
 func pooled(folders, sets []string, truths, tasks string) (pools [][]blind.Answer, err error) {
 	known := map[string][]blind.Answer{}
 	if len(sets) > 0 {
-		found, err := load(sets, false, truths, tasks)
+		found, err := load(sets, freeAnswers, truths, tasks)
 		if err != nil {
 			return nil, err
 		}

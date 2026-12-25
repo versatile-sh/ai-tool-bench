@@ -212,20 +212,27 @@ export const sourceOf = (entry: Case): Source => ({
   kind: entry.harness.kind === 'project' ? 'project' : 'bench',
 })
 
+/** The numbers of "9 to 10 per job and side"; a single one is the fewest and the most. */
+function runsOf(said = ''): LedgerSide['runs'] {
+  const [, from, to = from] = /^(\d+)(?: to (\d+))?/.exec(said) ?? []
+  return from === undefined ? undefined : [Number(from), Number(to)]
+}
+
 function sideOf(suite: Suite, entry: Case, standing: Standing): LedgerSide {
-  const runs = Number(entry.harness.runs?.match(/^\d+/)?.[0])
   const reference = referenceOf(suite, entry)
   const role =
     standing.arm === reference ? 'baseline' : standing.role === 'candidate' ? 'candidate' : 'control'
+  const { toolRuns, pasted } = entry.arms.find((arm) => arm.name === standing.arm) ?? {}
   return {
     key: `${entry.id}:${standing.arm}`,
     arm: standing.arm,
     label: labelOf(suite, entry, standing.arm),
     role,
     lines: linesOf(suite, entry, standing.arm),
-    runs: Number.isFinite(runs) ? runs : undefined,
+    runs: runsOf(entry.harness.runs),
     model: entry.harness.model && modelName(entry.harness.model),
-    toolRuns: entry.arms.find((arm) => arm.name === standing.arm)?.toolRuns,
+    toolRuns,
+    ...(pasted && { pasted }),
     source: sourceOf(entry),
     measuredBy: entry.harness.measuredBy,
     date: entry.harness.date,

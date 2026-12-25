@@ -1,0 +1,331 @@
+# ai-memory 3.8.1: the same agent does thirteen jobs, each right after the same earlier session, in four ways: with
+# nothing from before, with ai-memory, with the own memory of Claude Code, and by going on with the old session.
+# This file was written before any session. README.md in this folder explains the choices, the price and the proof.
+# A change is right when the hidden check passes and the readers, who do not know the side, call it right. What the check
+# refuses stays wrong. Decided on 2026-12-24 at 19:03, before the first session; README.md has the reason.
+
+adapter = "claude-code"
+# The first model is the default. Another one needs --model and a recording of its own, so models are never mixed.
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+agent_inputs = ["claude", "go"]
+agent_version = "claude --version"
+agent_release = "2.1.357"
+# --strict-mcp-config stands in the other plans of this project. Here it is missing on every side, because with it
+# Claude Code would not load the tools of ai-memory. No side has another server.
+agent = '''
+claude -p "$PROMPT" --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode bypassPermissions --disallowedTools "WebFetch,WebSearch"
+'''
+# The earlier session of each job is recorded once, before all others: go run ./cmd/earlier
+# The person asks three things in it. Helpers of Claude are off there, because their work cannot be played a second time.
+talk = '''
+claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages \
+  --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --permission-mode bypassPermissions --disallowedTools "WebFetch,WebSearch,Agent,Workflow"
+'''
+# A session can talk to the model and to nobody else. So no side finds the released version of a library on the internet,
+# and nothing that was stored can leave.
+reach = ["api.anthropic.com:443"]
+tasks = "tasks"
+lib = "../lib"
+check = "sh /inputs/lib/check.sh"
+check_inputs = ["go"]
+path = ["/inputs/go/go/bin"]
+# Go keeps what it compiled. Every session and every check starts from a copy of one filled cache.
+prepare = '''
+mkdir -p /work/cache/tmp
+if [ -f go.mod ]; then
+  go vet ./... >/dev/null 2>&1 || true
+  go test -run '^$' ./... >/dev/null
+fi
+'''
+# The seed of two draws: the request of the earlier session that has what a job needs, and the order in which the
+# sides of a job start. `go run ./cmd/evals places sessions/memory/plan.toml` repeats the first one.
+order_seed = "ai-tool-bench memory 1"
+max_session_usd = 1.5
+session_timeout = "15m"
+
+[sign_in]
+licence = "CLAUDE_CODE_OAUTH_TOKEN"
+key = "ANTHROPIC_API_KEY"
+never = ["ANTHROPIC_AUTH_TOKEN"]
+
+[env]
+# No other Go and no module is downloaded. Programs cannot start from /tmp in these containers.
+GOTOOLCHAIN = "local"
+GOPROXY = "off"
+GOCACHE = "/work/cache"
+GOTMPDIR = "/work/cache/tmp"
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+DISABLE_AUTOUPDATER = "1"
+# The connectors of the account that signs in belong to no side.
+ENABLE_CLAUDEAI_MCP_SERVERS = "false"
+# Only the side own-memory switches the memory of Claude Code on again.
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
+# Claude Code can go on with another model by itself; here it must stop instead.
+CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1"
+CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = "1"
+
+# Dollars per million tokens, read on 2026-12-23 at https://platform.claude.com/docs/en/about-claude/pricing
+[prices."claude-sonnet-5-6"]
+input = 2.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.10
+output = 10.0
+
+[prices."claude-opus-5-6"]
+input = 4.0
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+cache_read = 0.20
+output = 20.0
+
+# Prompts up to 100,000 tokens; Claude Code uses this model for small jobs of its own.
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+
+# What is left of the earlier session is mounted at /inputs/old while a side is installed, and not in the session itself.
+# The name -work-repo is how Claude Code calls the project in /work/repo.
+
+[[arms]]
+name = "nothing"
+role = "baseline"
+
+[[arms]]
+name = "own-memory"
+role = "control"
+source = "https://code.claude.com/docs/en/memory"
+install = '''
+mkdir -p ~/.claude/projects/-work-repo
+cp -a /inputs/old/project/. ~/.claude/projects/-work-repo/
+if [ -d /inputs/old/memory ]; then cp -a /inputs/old/memory ~/.claude/projects/-work-repo/memory; fi
+'''
+
+[arms.env]
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "0"
+
+# The single steps of `ai-memory setup` for Claude Code. The three files of its search model lie where its server would
+# have put them, because the container that installs has no network.
+[[arms]]
+name = "ai-memory"
+role = "tool"
+source = "https://github.com/akitaonrails/ai-memory/blob/v3.8.1/docs/install.md"
+inputs = ["ai-memory", "search-model", "search-words", "search-shape"]
+path = ["/inputs/ai-memory"]
+folder = "playback"
+install = '''
+ai-memory init
+model=~/.local/share/ai-memory/models/all-MiniLM-L6-v2
+mkdir -p $model
+ln -s /inputs/search-model/search-model $model/model.safetensors
+ln -s /inputs/search-words/search-words $model/tokenizer.json
+ln -s /inputs/search-shape/search-shape $model/config.json
+ai-memory install-mcp --client claude-code --apply
+ai-memory install-hooks --agent claude-code --apply
+ai-memory install-skills --scope global --agent claude-code
+sh /inputs/playback/fill.sh
+'''
+version = "ai-memory --version"
+release = "3.8.1"
+beside = "ai-memory serve --transport http --enable-web"
+ready = "ai-memory healthcheck"
+
+[arms.env]
+# Its hooks see the earlier session themselves. With this import the server would store the same session a second time.
+AI_MEMORY_BACKFILL_ON_START = "false"
+
+# The file of the old session says at its end what that session cost, and Claude Code adds it to the one that goes on.
+# Without this line both start to count at zero, as every other side does. The model does not see it.
+[[arms]]
+name = "old-session"
+role = "control"
+source = "https://code.claude.com/docs/en/cli-reference"
+install = '''
+mkdir -p ~/.claude/projects/-work-repo
+cp -a /inputs/old/project/. ~/.claude/projects/-work-repo/
+sed -i '/^{"type":"cost-state"/d' ~/.claude/projects/-work-repo/*.jsonl
+'''
+flags = "--continue"
+
+# One job of each group, so one of each part below.
+[sizes.pilot]
+runs = 1
+tasks = ["said-upload-list", "found-zero-divisor", "changed-changelog", "apart-comma-name"]
+max_total_usd = 8
+answers = "Do all four sides run to the end, does the sign-in work through the only way out, and is the earlier session where each side should have it? Its numbers are used nowhere."
+
+# Every job once. It always goes on to the final size and is never a result of its own.
+[sizes.first]
+runs = 1
+max_total_usd = 10
+answers = "The first of five runs. It answers nothing alone."
+
+[sizes.final]
+runs = 5
+max_total_usd = 24
+answers = "The question of its part. README.md has the two main ones and the rule for a proof, fixed before the first session."
+
+# Each group of jobs is a part, with a recording and a page of its own. So nothing here can add the groups up.
+# A round is four sessions and costs $6 at the most. A part stops before a round that could go over its limit.
+#
+# The estimate is the same for each: the mean of 119 sessions of 18 of these jobs, over all sides together. They come from
+# a recording that was stopped on 2026-12-24 and is not published. The slowest session of a round took 64 seconds on
+# average. Other jobs can be heavier, so the limits are well above it. A licence stores the text for one hour, at twice
+# the input.
+
+[[parts]]
+name = "said"
+groups = ["said"]
+arms = ["nothing", "own-memory", "ai-memory", "old-session"]
+
+[parts.estimate]
+input = 9
+cache_write_1h = 20_800
+cache_read = 106_100
+output = 5_070
+group_time = "2m"
+source = "119 sessions of small jobs in a recording that was stopped on 2026-12-24; none of them had an earlier session"
+
+[[parts]]
+name = "found"
+groups = ["found"]
+arms = ["nothing", "own-memory", "ai-memory", "old-session"]
+max_total_usd = {final = 18}
+
+[parts.estimate]
+input = 9
+cache_write_1h = 20_800
+cache_read = 106_100
+output = 5_070
+group_time = "2m"
+source = "119 sessions of small jobs in a recording that was stopped on 2026-12-24; none of them had an earlier session"
+
+[[parts]]
+name = "changed"
+groups = ["changed"]
+arms = ["nothing", "own-memory", "ai-memory", "old-session"]
+max_total_usd = {final = 14}
+
+[parts.estimate]
+input = 9
+cache_write_1h = 20_800
+cache_read = 106_100
+output = 5_070
+group_time = "2m"
+source = "119 sessions of small jobs in a recording that was stopped on 2026-12-24; none of them had an earlier session"
+
+# Not called nothing, because a side has that name.
+[[parts]]
+name = "apart"
+groups = ["nothing"]
+arms = ["nothing", "own-memory", "ai-memory", "old-session"]
+
+[parts.estimate]
+input = 9
+cache_write_1h = 20_800
+cache_read = 106_100
+output = 5_070
+group_time = "2m"
+source = "119 sessions of small jobs in a recording that was stopped on 2026-12-24; none of them had an earlier session"
+
+[inputs.claude]
+kind = "file"
+url = "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude"
+sha256 = "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
+
+[inputs.go]
+kind = "archive"
+url = "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz"
+sha256 = "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+
+[inputs.ai-memory]
+kind = "archive"
+url = "https://github.com/akitaonrails/ai-memory/releases/download/v3.8.1/ai-memory-linux-x86_64.tar.gz"
+sha256 = "f4bf362da64fd72793ad78dddfcdd3328379fc63013546c18df583954113e8af"
+
+# The model with which it searches, all-MiniLM-L6-v2: the three files that it loads at its first start, from this address.
+[inputs.search-model]
+kind = "file"
+url = "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/model.safetensors"
+sha256 = "53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db"
+
+[inputs.search-words]
+kind = "file"
+url = "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/tokenizer.json"
+sha256 = "be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037"
+
+[inputs.search-shape]
+kind = "file"
+url = "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/config.json"
+sha256 = "953f9c0d463486b10a6871cc2fd59f223b2c70184f49815e7efbcab5d8908b41"
+
+[inputs.commander]
+kind = "git"
+url = "https://github.com/tj/commander.js"
+commit = "c807ce933836d0d99719bac82ee477f3d7eb4268"
+
+[inputs.chi]
+kind = "git"
+url = "https://github.com/go-chi/chi"
+commit = "a13852e080eae0ce6855d94aaab2a3e0ce92f23b"
+
+[inputs.picocolors]
+kind = "git"
+url = "https://github.com/alexeyraspopov/picocolors"
+commit = "ef5553ba6fb1eee709a1705f758b286b0e266849"
+
+[inputs.jwt]
+kind = "git"
+url = "https://github.com/golang-jwt/jwt"
+commit = "851a8a957afa44342401fbaa298359ba144a831c"
+
+[inputs.goldmark]
+kind = "git"
+url = "https://github.com/yuin/goldmark"
+commit = "d8b123c855fc895a2c8672c530ba9d9f2382d5ef"
+
+[inputs.humanize-duration]
+kind = "git"
+url = "https://github.com/EvanHahn/HumanizeDuration.js"
+commit = "56cc9c049aa27f948db260a06fba3b0d2fdc7275"
+
+[inputs.decimal]
+kind = "git"
+url = "https://github.com/shopspring/decimal"
+commit = "f658fbf1eb94abc869558633a0b9b239300899f4"
+
+[inputs.suncalc]
+kind = "git"
+url = "https://github.com/mourner/suncalc"
+commit = "4272b206d41bd2c117bfc0553aac38f21e239e83"
+
+[inputs.nodemailer]
+kind = "git"
+url = "https://github.com/nodemailer/nodemailer"
+commit = "1dd8eeb5f7ebd4030858de8894a502014035ac36"
+
+[inputs.cron]
+kind = "git"
+url = "https://github.com/robfig/cron"
+commit = "6a8421bcff44c2a9889075724070baaebf8dcd72"
+
+[inputs.toml]
+kind = "git"
+url = "https://github.com/BurntSushi/toml"
+commit = "75a4f17a6da92eb899b599eafc43a2e7ddd76fc2"
+
+[inputs.bigcache]
+kind = "git"
+url = "https://github.com/allegro/bigcache"
+commit = "14bdca915e1d9b87312dd97573a203b4e07a401e"
+
+[inputs.argparse]
+kind = "git"
+url = "https://github.com/nodeca/argparse"
+commit = "40086eae96bbc62f21d9fb95aea7bf212b05779b"

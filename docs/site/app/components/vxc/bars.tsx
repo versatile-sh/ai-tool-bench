@@ -40,7 +40,7 @@ export function Pair({
   return (
     <div className="vxc-pair">
       <h2>{title}</h2>
-      <p className="vxc-factor" data-tone={clear ? (won ? 'good' : 'bad') : 'mid'}>
+      <p className="vxc-factor" data-tone={clear ? (won ? 'good' : 'bad') : 'even'}>
         {clear ? (
           <>
             <b>{timesOf(language, values)}</b> {won ? said.win : said.lose}

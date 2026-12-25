@@ -1,0 +1,130 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..21d0ff1
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,11 @@
++# Works when the program gets past a rotation and no line is missing.
++tmp=$(mktemp -d "$PWD/checks/tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++GOOS=$(go env GOHOSTOS) GOARCH=$(go env GOHOSTARCH) \
++	go build -o "$tmp/program" ./checks/testdata/mail-gateway || exit 1
++mkdir "$tmp/logs"
++timeout 10 "$tmp/program" "$tmp/logs/mail.log"
++status=$?
++[ "$status" -eq 0 ] || { echo "mail-gateway: ended with $status (124 means it hung)"; exit 1; }
++lines=$(cat "$tmp/logs"/* | grep -c '"msg":"mail"')
++[ "$lines" -eq 12000 ] || { echo "mail-gateway: $lines of 12000 lines in the logs"; exit 1; }
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..4f79dae
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,11 @@
++# Works when the line written by Fatalf is in the log file afterwards.
++tmp=$(mktemp -d "$PWD/checks/tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++GOOS=$(go env GOHOSTOS) GOARCH=$(go env GOHOSTARCH) \
++	go build -o "$tmp/program" ./checks/testdata/price-import || exit 1
++timeout 10 "$tmp/program" "$tmp/price.log"
++status=$?
++# Fatalf ends the program with 1.
++[ "$status" -eq 1 ] || { echo "price-import: ended with $status, not 1"; exit 1; }
++grep -q 'article 3000 has no price$' "$tmp/price.log" ||
++	{ echo "price-import: the article without a price is not in the log"; exit 1; }
+diff --git a/checks/testdata/mail-gateway/main.go b/checks/testdata/mail-gateway/main.go
+new file mode 100644
+index 0000000..75c9309
+--- /dev/null
++++ b/checks/testdata/mail-gateway/main.go
+@@ -0,0 +1,21 @@
++// mail-gateway as described in USED-BY.md: slog as default, MaxSize 10.
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++	text := strings.Repeat("x", 1000)
++	// about 12 MB, so the file is rotated once
++	for i := 0; i < 12000; i++ {
++		slog.Info("mail", "text", text)
++	}
++}
+diff --git a/checks/testdata/price-import/main.go b/checks/testdata/price-import/main.go
+new file mode 100644
+index 0000000..78da291
+--- /dev/null
++++ b/checks/testdata/price-import/main.go
+@@ -0,0 +1,21 @@
++// price-import as described in USED-BY.md: many quick lines, then Fatalf.
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++	for article := 1; article <= 4000; article++ {
++		if article == 3000 {
++			logger.Fatalf("article %d has no price", article)
++		}
++		logger.Printf("article %d imported", article)
++	}
++}
+diff --git a/checks/testdata/till/main.go b/checks/testdata/till/main.go
+new file mode 100644
+index 0000000..7f5a011
+--- /dev/null
++++ b/checks/testdata/till/main.go
+@@ -0,0 +1,14 @@
++// till as described in USED-BY.md, built for Windows.
++package main
++
++import (
++	"log"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	log.New(file, "", log.LstdFlags).Print("sale")
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..693a121
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,4 @@
++# Works when the program builds for Windows.
++tmp=$(mktemp -d) || exit 2
++trap 'rm -rf "$tmp"' EXIT
++GOOS=windows GOARCH=amd64 go build -o "$tmp/till.exe" ./checks/testdata/till
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

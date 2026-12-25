@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/versatile-sh/ai-tool-bench/internal/earlier"
 	"github.com/versatile-sh/ai-tool-bench/internal/sandbox"
 )
 
@@ -79,7 +80,8 @@ func (t Task) apart() (seen Task, checks []Checks) {
 }
 
 func (t Task) handedOver() (map[string]string, error) {
-	files, names := map[string]string{}, []string{startPatch, personFile}
+	files := map[string]string{}
+	names := []string{startPatch, personFile, filepath.Join(earlier.Folder, earlier.Kept)}
 	for _, s := range t.Second {
 		if s.Patch != "" {
 			names = append(names, s.Patch)

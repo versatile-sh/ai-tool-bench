@@ -67,7 +67,7 @@ describe('green in every published test', () => {
         const [without, own] = proof.right ?? []
         const fewer = without && own ? own.passed < without.passed : false
         const worse = score.card.model ? fewer : !isSmallLoss(lostIn(proof))
-        const tone = score.card.model ? jobOf('en', 'price', proof, false)?.tone : toneOfProof(proof)
+        const tone = score.card.model ? jobOf('en', 'price', proof)?.tone : toneOfProof(proof)
         return worse && tone === 'good' ? [`${name} ${proof.id}`] : []
       }),
     )
@@ -103,10 +103,10 @@ describe('green on the pages that sum the tests up', () => {
     expect(green).toEqual([])
   })
 
-  test('never stands in the ranking of all tools while the quality is not held', () => {
-    const green = [...choiceRows().values()].filter(({ choice: { named, test: id, side }, tinted }) => {
+  test('never stands without a catch in the ranking of all tools while the quality is not held', () => {
+    const green = [...choiceRows().values()].filter(({ choice: { named, test: id, side }, toned }) => {
       const held = named ? heldOf(named.test) : heldOf(id, undefined, side)
-      return tinted.some(({ tone }) => tone === 'good') && !held
+      return toned.tone === 'good' && !toned.catch && !held
     })
     expect(green.map(({ choice }) => `${choice.tool}/${choice.test}`)).toEqual([])
   })

@@ -80,8 +80,8 @@ export const BRIEFS: Record<string, Brief> = {
   ),
   'work-esbuild-repo': brief(
     [
-      'When Claude reads code through esbuild, is the whole job cheaper?',
-      'Quando o Claude lê código pelo esbuild, a tarefa inteira sai mais barata?',
+      'Does a whole job get cheaper when Claude is told to read code through esbuild?',
+      'A tarefa inteira fica mais barata quando mandamos o Claude ler o código pelo esbuild?',
     ],
     [
       '{model} did {n} jobs in JavaScript projects: told to read through esbuild, told to read without indentation, and told neither. A program tested every change of code. Without knowing the side, two AI models read {read}.',
@@ -108,16 +108,16 @@ export const BRIEFS: Record<string, Brief> = {
   ),
   'work-ast-grep-repo': brief(
     [
-      'Does an outline from ast-grep make it cheaper to find something in a big file?',
-      'Um resumo da estrutura, feito pelo ast-grep, deixa mais barato achar algo num arquivo grande?',
+      'Does it get cheaper when Claude is told to look at an ast-grep outline first?',
+      'Fica mais barato quando mandamos o Claude olhar primeiro o esboço do ast-grep?',
     ],
     [
       '{model} answered {n} questions about big files: told to look at the outline of ast-grep first, told to list the definitions with grep first, and told neither. Two AI models read every answer without knowing which side it came from.',
-      'O {model} respondeu {n} perguntas sobre arquivos grandes: mandado olhar primeiro a estrutura no ast-grep, mandado listar primeiro as definições com o grep, e sem nenhuma das duas ordens. Dois modelos de IA leram cada resposta sem saber de que lado ela vinha.',
+      'O {model} respondeu {n} perguntas sobre arquivos grandes: mandado olhar primeiro o esboço do ast-grep, mandado listar primeiro as definições com o grep, e sem nenhuma das duas ordens. Dois modelos de IA leram cada resposta sem saber de que lado ela vinha.',
     ],
     [
-      'Every question is about one place in one file. A job that changes code can end differently.',
-      'Cada pergunta é sobre um ponto de um arquivo. Uma tarefa que muda código pode dar outro resultado.',
+      'Every question is about one place in one file. A job that changes code can end differently. The guide of ast-grep also offers a skill for agents, which we did not test.',
+      'Cada pergunta é sobre um ponto de um arquivo. Uma tarefa que muda código pode dar outro resultado. O guia do ast-grep também oferece uma skill para agentes, que não testamos.',
     ],
   ),
   'work-difftastic-repo': brief(
@@ -202,6 +202,20 @@ export const BRIEFS: Record<string, Brief> = {
     [
       'All are changes that one rule can describe, which is what the tool is made for. Other work can turn out differently.',
       'Todas são mudanças que uma regra só descreve, o trabalho para o qual a ferramenta foi feita. Outras tarefas podem dar outro resultado.',
+    ],
+  ),
+  'small-start': brief(
+    [
+      'Is a job cheaper when Claude Code starts with fewer tools?',
+      'Uma tarefa sai mais barata quando o Claude Code começa com menos ferramentas?',
+    ],
+    [
+      '{model} did the same {n} jobs in small libraries three ways at the same time: as Claude Code comes, without four tools that it never called before, and with only four tools. Tests that it never saw checked every change of code, and two AI models read every answer.',
+      'O {model} fez as mesmas {n} tarefas em bibliotecas pequenas de três jeitos ao mesmo tempo: com o Claude Code como ele vem, sem quatro ferramentas que ele nunca tinha chamado e só com quatro ferramentas. Testes que ele nunca viu conferiram cada mudança de código, e dois modelos de IA leram cada resposta.',
+    ],
+    [
+      'Small libraries, one model and one level of effort. These jobs cannot show what a person misses when a tool is gone.',
+      'Bibliotecas pequenas, um modelo e um nível de esforço. Estas tarefas não mostram o que faz falta a uma pessoa quando uma ferramenta some.',
     ],
   ),
   'agent-sessions': brief(

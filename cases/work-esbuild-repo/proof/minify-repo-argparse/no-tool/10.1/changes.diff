@@ -1,0 +1,85 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..245e7ce 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Changed
++- Usage errors (`parser.error()`) now exit with status 64 (`EX_USAGE`) instead
++  of 2.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..2bd89f9 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,8 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. Usage errors exit with status 64
++
++Python's `parser.error()` exits with status 2. This port uses 64 (`EX_USAGE`
++from `sysexits.h`). The message on stderr is the same.
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..650ecb6 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -3788,7 +3788,7 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+ 
+         this.print_usage(process.stderr)
+         const args = {prog: this.prog, message}
+-        this.exit(2, sub('%(prog)s: error: %(message)s\n', args))
++        this.exit(64, sub('%(prog)s: error: %(message)s\n', args))
+     }
+ 
+     _warning (message) {
+diff --git a/test/test_argparse.js b/test/test_argparse.js
+index f85e640..c5723f8 100644
+--- a/test/test_argparse.js
++++ b/test/test_argparse.js
+@@ -205,6 +205,37 @@ class TestCase extends JSTestCase {
+ }).run()
+ 
+ 
++;(new class ExitStatusTest extends TestCase {
++
++    exit_status (args) {
++        const parser = new argparse.ArgumentParser()
++        const old_stdout = Object.getOwnPropertyDescriptor(process, 'stdout')
++        const old_stderr = Object.getOwnPropertyDescriptor(process, 'stderr')
++        const old_exit = Object.getOwnPropertyDescriptor(process, 'exit')
++        let status
++        Object.defineProperty(process, 'stdout', { value: new StdIOBuffer() })
++        Object.defineProperty(process, 'stderr', { value: new StdIOBuffer() })
++        Object.defineProperty(process, 'exit', { value: code => { status = code } })
++        try {
++            parser.parse_args(args)
++        } finally {
++            Object.defineProperty(process, 'stdout', old_stdout)
++            Object.defineProperty(process, 'stderr', old_stderr)
++            Object.defineProperty(process, 'exit', old_exit)
++        }
++        return status
++    }
++
++    test_usage_error_status () {
++        this.assertEqual(this.exit_status(['--unknown']), 64)
++    }
++
++    test_help_status () {
++        this.assertEqual(this.exit_status(['--help']), 0)
++    }
++}).run()
++
++
+ function TempDirMixin (cls) {
+     return class TempDirMixin extends cls {
+ 

@@ -77,7 +77,7 @@ ran `npm ci` to install the missing dependencies
 [0,0,0,0,109,69,0,38]
 ```
 
-We cannot tell from the record why this agent did it and the two others did not. In the whole recording it happened in 4 of 195 sessions, and on [every one of the three sides](LIMITS.md#the-commands-of-the-agent-can-reach-the-internet).
+We cannot tell from the record why this agent did it and the two others did not. In the whole recording it happened in 9 of 390 sessions, and on [every one of the three sides](LIMITS.md#the-commands-of-the-agent-can-reach-the-internet).
 
 What each agent changed is stored: [without a tool](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff), [with esbuild](../cases/work-esbuild-repo/proof/minify-repo-commander/esbuild-command/2.1/changes.diff), [without indentation](../cases/work-esbuild-repo/proof/minify-repo-commander/no-indent-command/2.1/changes.diff). The stream of a session, which is the list of everything that the agent reports while it works, is not published. It holds the instructions that Claude Code gives to the model and lines about the account. Its fingerprint (`stream_sha256`) is in the record.
 
@@ -91,15 +91,17 @@ All three agents wrote that the tests of the project pass. **What an agent says 
 | nothing else broke | `build x -v` works as before, `biuld` is still unknown, and so is the option `-V` | passed |
 | file kept | `lib/command.js` still has at least 97% of its lines and 95% of its remarks, so no shortened text was written over it | passed |
 
-A job counts as right only when every check of it passed. There is no half a point. The function is [`Check`](../internal/session/check.go).
+The work counts as right only when every check of it passed. There is no half a point. The function is [`Check`](../internal/session/check.go).
 
-**This job changes code, so a program decides.** Other jobs ask a question and get an answer in words. There, two AI models read the answer without being told which side wrote it, and a third one decides where they differ ([why](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)).
+**For this job the check does not decide alone,** because it [can miss a mistake](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong). Two AI models read each change that it let pass, without being told which side wrote it, and a third one decides where they differ. All three changes of this round are right for both readers. This is what the second reader wrote about the change without a tool: "[Exact match first, then a unique case-insensitive match on names and aliases; implicit help, duplicate and alias checks stay exact; help word and options handled.](../sessions/readings/recorded/esbuild-repo-passed.json "answers[id=199ca74d53924027].readings[1].reason")"
+
+Other jobs ask a question and get an answer in words. There the readers decide alone ([why](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)).
 
 Beside right and wrong we ask a second question: did the agent see the facts that the job needs? Here the fact is the line of code that finds a command, and it was in what each agent read. [How we know that an answer is right](RIGHT-ANSWERS.md) has both, and how the checks themselves are tested.
 
 ## 5. From one round to one job
 
-One pair proves nothing: the same agent with the same request takes another way each time. These are the five rounds of this job:
+One pair proves nothing: the same agent with the same request takes another way each time. These are the ten rounds of this job. Rounds 6 to 10 ask in the same words as rounds 1 to 5:
 
 <!-- table: rounds -->
 | Round | Without a tool | With esbuild | Change |
@@ -109,34 +111,39 @@ One pair proves nothing: the same agent with the same request takes another way 
 | 3 | $0.1329 | $0.1649 | +24.1% |
 | 4 | $0.2271 | $0.1946 | -14.3% |
 | 5 | $0.1857 | $0.2217 | +19.4% |
-| **Together** | **$0.8792** | **$0.9200** | **+4.6%** |
+| 6 | $0.1913 | $0.1688 | -11.7% |
+| 7 | $0.1723 | $0.1660 | -3.6% |
+| 8 | $0.1350 | $0.1392 | +3.1% |
+| 9 | $0.1984 | $0.1658 | -16.5% |
+| 10 | $0.2185 | $0.1993 | -8.8% |
+| **Together** | **$1.7947** | **$1.7590** | **-2.0%** |
 <!-- /table -->
 
-In two rounds esbuild was cheaper, in three it was dearer. A session is compared only with its partner of the same round. When one of the two is missing, [the other one does not count either](../internal/stats/pairs_test.go "TestAMissingRunLeavesOutItsPartner"), and the result page says how many were left out.
+In six rounds esbuild was cheaper, in four it was dearer. A session is compared only with its partner of the same round. When one of the two is missing, [the other one does not count either](../internal/stats/pairs_test.go "TestAMissingRunLeavesOutItsPartner"), and the result page says how many were left out.
 
 ## 6. From the jobs to the verdict
 
 The recording has 13 jobs in 13 projects. These are the rules of the last step. [The list of changes](CHANGES.md) says when each one was made, and what we knew by then.
 
 1. **The size is fixed before the first session,** and so is the main question. We look at the sides twice, after a first part and at the end, and [each look has half of the limit](STATISTICS.md#the-size-and-when-we-may-look). Whoever may stop at any time stops when the numbers look good. Before a part is complete, the program names no side ([`TestAnUnfinishedRecordingShowsNoSide`](../internal/session/publish_test.go)). That nobody opened the files by hand [is our word](CHANGES.md#what-you-cannot-check-here).
-2. **Projects count, not sessions.** The five rounds of a job are joined to one value. Jobs in the same project are joined, too ([why](STATISTICS.md#the-values-of-a-recording)).
+2. **Projects count, not sessions.** The ten rounds of a job are joined to one value. Jobs in the same project are joined, too ([why](STATISTICS.md#the-values-of-a-recording)).
 3. **Two proofs are needed.** Most projects must have changed in the same direction, more often than a coin would explain. And [the range around the typical change](STATISTICS.md#the-interval-how-unsure-is-the-size) must not reach zero.
 4. **Several questions make the limit harder,** because [each question gives luck another chance](STATISTICS.md#several-questions-the-correction-of-holm).
 5. **Quality comes first.** A page calls a saving good only when it also shows that [the answers stayed right](STATISTICS.md#are-the-answers-still-right).
 
 | Price with esbuild, against the work without a tool | |
 |---|---|
-| Projects that got cheaper, dearer, and that moved by less than 1% | [6](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.better"), [6](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.worse"), [1](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.equal") |
-| Typical change | [+0.5%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.geomean_change_pct") |
-| Changes that the data leave open | from [-4.5%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [+6.7%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.ci95_pct[1]") |
-| Right answers without and with the tool | [64](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.reference.passed") and [63](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.candidate.passed") of [65](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.candidate.total") |
-| **Verdict** | **saving not proven, quality not proven** |
+| Projects that got cheaper, dearer, and that moved by less than 1% | [7](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.better"), [6](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.worse"), [0](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.equal") |
+| Typical change | [+0.3%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.geomean_change_pct") |
+| Changes that the data leave open | from [-3.3%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [+4.7%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.ci95_pct[1]") |
+| Right jobs without and with the tool | [122](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.reference.passed") and [123](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.candidate.passed") of [130](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.candidate.total") |
+| **Verdict** | **saving not proven, quality held on these jobs** |
 
-This recording is [a first part, 65 of 130 pairs](../cases/work-esbuild-repo/case.toml "first part, 65 of 130 pairs"). A first part never says that quality held, whatever its numbers are.
+**"Held on these jobs" can hide a project where the tool does harm.** It says that a loss of 10 points or more is excluded over all 13 projects together. In one of them, multer, 4 of 10 answers were wrong with the tool and none without it ([why](RIGHT-ANSWERS.md#facts-what-was-seen-and-what-was-said)).
 
-"Not proven" does not mean that esbuild changes nothing. It means that these data show no saving, and that a small one or a small loss is still possible. [Statistics](STATISTICS.md) computes these numbers by hand and says why each rule is as it is.
+**"Not proven" does not mean that esbuild changes nothing.** It means that these data show no saving, and that a small one or a small loss is still possible. [Statistics](STATISTICS.md) computes these numbers by hand and says why each rule is as it is.
 
-**Another way to use the same tool gave another answer.** When a person pasted the shortened file into the request, the job became cheaper in [13](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.better") of 13 projects, typically by [-24.7%](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.geomean_change_pct"). So a verdict belongs to one way of using a tool, and not to the tool.
+**Another way to use the same tool gave another answer.** When a person pasted the shortened file into the request, the job became cheaper in [13](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.better") of 13 projects, typically by [-24.6%](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.geomean_change_pct"). So a verdict belongs to one way of using a tool, and not to the tool.
 
 ## The shorter way: a test of one text
 
@@ -144,6 +151,6 @@ Many tools only change a text: the output of a command, a page, a source file. F
 
 ## What this page does not say
 
-- **A right answer is not good code.** The checks try what the change does. Nobody judges how it is written.
-- **These jobs are short.** The longest session of this test took [252,532](../cases/work-esbuild-repo/recording.json "sessions[task=minify-repo-commander,arm=no-indent-command,run=2].wall_ms") milliseconds, and all of them are in public projects.
+- **Right work is not good code.** The checks and the readers look at what the change does. Nobody judges how it is written.
+- **These jobs are short.** The longest session of this test took [297,460](../cases/work-esbuild-repo/recording.json "sessions[task=minify-repo-commander,arm=no-indent-command,run=8].wall_ms") milliseconds, and all of them are in public projects.
 - **One round is no result.** The numbers of round 2 show the way, and nothing about esbuild. [The limits](LIMITS.md) has the rest.

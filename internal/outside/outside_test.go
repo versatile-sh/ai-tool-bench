@@ -112,6 +112,9 @@ func TestAChangeNeedsItsPatchAndIsCountedApart(t *testing.T) {
 	if got := s.Jobs["fix"].Unclear().Answer; len(got) != 0 {
 		t.Errorf("a reader gets %v", got)
 	}
+	if got, err := s.Jobs["fix"].Finished(); err != nil || len(got.Answer) != 2 || got.Answer[0].Kind() != "right change" || got.Answer[1].Kind() != "wrong change" || got.Answer[1].Text != "diff" {
+		t.Errorf("a reader of finished changes gets %+v %v", got, err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "fix", "e.shown"), []byte("a.go, line 1\n+ new\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -141,6 +144,9 @@ func TestAChangeCanBeAPatchForAnotherOne(t *testing.T) {
 	job, err := patches("", "e")
 	if err != nil || len(job.Change[0].Patches) != 1 || len(job.Change[1].Patches) != 2 || filepath.Base(job.Change[1].Patches[0]) != "e.patch" || filepath.Base(job.Change[1].Patches[1]) != "f.patch" {
 		t.Errorf("%v %+v", err, job.Change)
+	}
+	if got, err := job.Finished(); err == nil {
+		t.Errorf("a reader gets one of two patches: %+v", got)
 	}
 	for _, after := range [][2]string{{"", "g"}, {"", "f"}, {"f", "e"}} {
 		if _, err := patches(after[0], after[1]); err == nil {

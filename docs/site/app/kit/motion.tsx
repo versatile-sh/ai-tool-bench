@@ -77,7 +77,7 @@ export function whenSeen(node: Element | null): (() => void) | undefined {
   return () => watcher.disconnect()
 }
 
-/** Eases a box to its new height when its content is swapped, so that late content never jumps. Give it as `ref`. */
+/** Eases a box to its new height when its content is swapped or another part of it gets `data-open`, so that late content never jumps. Give it as `ref`. */
 export function easeHeight(node: HTMLElement | null): (() => void) | undefined {
   if (!node) return undefined
   let last = node.offsetHeight
@@ -92,7 +92,7 @@ export function easeHeight(node: HTMLElement | null): (() => void) | undefined {
       easing: 'cubic-bezier(0.33, 1, 0.68, 1)',
     })
   })
-  watcher.observe(node, { childList: true, subtree: true })
+  watcher.observe(node, { childList: true, subtree: true, attributeFilter: ['data-open'] })
   return () => watcher.disconnect()
 }
 

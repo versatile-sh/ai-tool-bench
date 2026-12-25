@@ -1,0 +1,63 @@
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..c8feca5 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -496,6 +496,15 @@ func (r *Renderer) renderThematicBreak(
+ 	return ast.WalkContinue, nil
+ }
+ 
++// address returns what goes into href or src: the resolved and escaped destination, or nothing if it is dangerous.
++func (r *Renderer) address(destination []byte, resolve bool) []byte {
++	resolved := util.URLEscape(destination, resolve)
++	if !r.Unsafe && IsDangerousURL(resolved) {
++		return nil
++	}
++	return util.EscapeHTML(resolved)
++}
++
+ // LinkAttributeFilter defines attribute names which link elements can have.
+ var LinkAttributeFilter = GlobalAttributeFilter.ExtendString(`download,href,lang,media,ping,referrerpolicy,rel,shape,target`) // nolint:lll
+ 
+@@ -505,13 +514,18 @@ func (r *Renderer) renderAutoLink(
+ 	if !entering {
+ 		return ast.WalkContinue, nil
+ 	}
+-	_, _ = w.WriteString(`<a href="`)
+ 	url := n.URL(source)
+ 	label := n.Label(source)
++	dest := r.address(url, false)
++	if dest == nil {
++		_, _ = w.Write(util.EscapeHTML(label))
++		return ast.WalkContinue, nil
++	}
++	_, _ = w.WriteString(`<a href="`)
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	_, _ = w.Write(dest)
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,9 +595,7 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+-		}
++		_, _ = w.Write(r.address(n.Destination, true))
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+ 			_, _ = w.WriteString(` title="`)
+@@ -609,9 +621,7 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+-	}
++	_, _ = w.Write(r.address(n.Destination, true))
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)
+ 	_ = w.WriteByte('"')

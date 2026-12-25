@@ -59,55 +59,55 @@ A recording has several sessions for each job, and an amount can be zero: some s
 
 It is 0 when nothing changed. It is -1 when only the side without the tool needed something, and 1 when only the side with the tool did.
 
-**By hand:** in the job Commander, five sessions with the original file cost $1.0364 and five with the shortened file $0.6592.
+**By hand:** in the job Commander, ten sessions with the original file cost $2.0738 and ten with the shortened file $1.3192.
 
 ```calc
-(0.6592 - 1.0364) / (0.6592 + 1.0364) = -0.222
+(1.3192 - 2.0738) / (1.3192 + 2.0738) = -0.2224
 ```
 
 Each project gives one balance, and we take their mean. To read it as a percentage we turn it back:
 
 ```calc
--1.8332 / 13 = -0.1410
-(1 - 0.1410) / (1 + 0.1410) - 1 = -24.7%
+-1.8245 / 13 = -0.1403
+(1 - 0.1403) / (1 + 0.1403) - 1 = -24.6%
 ```
 
-That is the published typical change, [-24.7%](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.geomean_change_pct").
+That is the published typical change, [-24.6%](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.geomean_change_pct").
 
 <details>
 <summary>All 13 projects</summary>
 
 <!-- table: balances -->
-| Project | Five sessions with the original | Five with the shortened text | Balance | As a percentage |
+| Project | Its sessions with the original | Its sessions with the shortened text | Balance | As a percentage |
 |---|---|---|---|---|
-| argparse | $1.2292 | $0.8340 | -0.1916 | -32.2% |
-| busboy | $0.8573 | $0.7074 | -0.0958 | -17.5% |
-| commander | $1.0364 | $0.6592 | -0.2224 | -36.4% |
-| ejs | $0.6387 | $0.4946 | -0.1272 | -22.6% |
-| express | $0.7866 | $0.5247 | -0.1998 | -33.3% |
-| koa | $0.7923 | $0.5566 | -0.1748 | -29.8% |
-| multer | $0.6822 | $0.6088 | -0.0569 | -10.8% |
-| mustache | $0.5472 | $0.4430 | -0.1052 | -19.0% |
-| qs | $0.8841 | $0.6868 | -0.1256 | -22.3% |
-| router | $0.6942 | $0.5638 | -0.1036 | -18.8% |
-| semver | $0.8811 | $0.6406 | -0.1581 | -27.3% |
-| session | $0.5933 | $0.4819 | -0.1036 | -18.8% |
-| ws | $1.0084 | $0.7154 | -0.1700 | -29.1% |
-| **Mean of the 13** | | | **-0.1411** | **-24.7%** |
+| argparse | $2.4594 | $1.6666 | -0.1922 | -32.2% |
+| busboy | $1.7118 | $1.4091 | -0.0970 | -17.7% |
+| commander | $2.0738 | $1.3192 | -0.2224 | -36.4% |
+| ejs | $1.2765 | $0.9900 | -0.1264 | -22.4% |
+| express | $1.5746 | $1.0518 | -0.1991 | -33.2% |
+| koa | $1.5876 | $1.1155 | -0.1746 | -29.7% |
+| multer | $1.3591 | $1.2342 | -0.0482 | -9.2% |
+| mustache | $1.0911 | $0.8853 | -0.1041 | -18.9% |
+| qs | $1.7630 | $1.3756 | -0.1234 | -22.0% |
+| router | $1.3985 | $1.1276 | -0.1072 | -19.4% |
+| semver | $1.7621 | $1.2784 | -0.1591 | -27.4% |
+| session | $1.1857 | $0.9702 | -0.1000 | -18.2% |
+| ws | $2.0237 | $1.4330 | -0.1709 | -29.2% |
+| **Mean of the 13** | | | **-0.1403** | **-24.6%** |
 <!-- /table -->
 
-The logarithms of the same 13 projects give -24.8%. The two scales hardly differ as long as nothing doubles.
+The logarithms of the same 13 projects give -24.7%. The two scales hardly differ as long as nothing doubles.
 
 </details>
 
-**When we publish no typical change.** The same recording counted the commands of the agent. Nine of 13 jobs needed none on either side. In three jobs the original needed one command and the short file none. In one job it went from 1 to 7. With five sessions for each job, the averages add up to [0.8](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.tool calls.reference_total") commands without the tool and to [1.4](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.tool calls.candidate_total") with it. Still the typical change would be a saving:
+**When we publish no typical change.** The same recording counted the commands of the agent. Nine of 13 jobs needed none on either side. In two jobs the original needed two commands and the short file none, and in one it was two against one. In the last job it went from 1 to 16. With ten sessions for each job, the averages add up to [0.7](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.tool calls.reference_total") commands without the tool and to [1.7](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.tool calls.candidate_total") with it. Still the typical change would be a saving:
 
 ```calc
-(-1 - 1 - 1 + (7 - 1) / (7 + 1)) / 13 = -0.1731
-(1 - 0.1731) / (1 + 0.1731) - 1 = -29.5%
+(-1 - 1 + (1 - 2) / (1 + 2) + (16 - 1) / (16 + 1)) / 13 = -0.1116
+(1 - 0.1116) / (1 + 0.1116) - 1 = -20.1%
 ```
 
-Both are right, and together they mislead. **So when more than half of the jobs have zero on both sides, we show the two sums and the number of jobs, and no typical change.** Here [4](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.tool calls.jobs_with_any") of 13 jobs have any. The rule looks at both sides together, so it helps none of them. We chose it on 2026-12-24, after we had seen this example.
+Both are right, and together they mislead. **So when more than half of the jobs have zero on both sides, we show the two sums and the number of jobs, and no typical change.** Here [4](../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.tool calls.jobs_with_any") of 13 jobs have any. The rule looks at both sides together, so it helps none of them. We chose it on 2026-12-24, after we had seen the first half of this example.
 
 **In the tables** of a recording, each job shows the average of its sessions. A session counts only when every side has this number, so all sides are measured in the same sessions. Two averages have the same balance as the two sums, so the table is enough to compute the typical change again. [Every step of this rule](EXACT-RULES.md#the-number-of-a-job) stands with the exact rules.
 
@@ -161,11 +161,11 @@ The result is called **p**. Below 0.05 we say that luck alone is a bad explanati
 
 That would pass even after the correction for three questions, and the page would say "proven". **We keep "not proven", because we had seen the result before we noticed this.**
 
-**For new tests a change below 1% counts as no change,** in both directions, so a tiny saving is no saving either. We chose this on 2026-12-24. The two recordings already follow it. In the repository, five sessions of ws cost $0.6956 without esbuild and $0.6839 with it, and that counts. Those of koa cost $0.6067 and $0.6075, and that does not:
+**For new tests a change below 1% counts as no change,** in both directions, so a tiny saving is no saving either. We chose this on 2026-12-24. The two recordings already follow it. In the repository, the ten sessions of commander cost $1.7947 without a tool and $1.8142 without indentation, and that counts. Those of ws cost $1.3601 and $1.3496, and that does not:
 
 ```calc
-0.6839 / 0.6956 - 1 = -1.7%
-0.6075 / 0.6067 - 1 = 0.1%
+1.8142 / 1.7947 - 1 = 1.1%
+1.3496 / 1.3601 - 1 = -0.8%
 ```
 
 For the tests whose results we had seen before, [the limit stays 0](EXACT-RULES.md#which-change-is-too-small-to-count). Value and test: [`SmallestChange`](../internal/manifest/manifest.go), [`TestAnExampleThatHardlyMovesDidNotChange`](../internal/stats/pairs_test.go).
@@ -274,7 +274,7 @@ Our function [`MannWhitney`](../internal/stats/ranks.go) exists for data without
 15 * 2 * 1 / 2^13 = 0.0037
 ```
 
-**What it does not cover: the other tests of this benchmark.** Of <!-- count: comparisons -->100<!-- /count --> comparisons, <!-- count: savings -->40<!-- /count --> show a saving. Corrected for all of them together, <!-- count: survivors -->19<!-- /count --> are left. We publish this number and let it change no verdict. Otherwise a tool would lose its proof because somebody added another tool.
+**What it does not cover: the other tests of this benchmark.** Of <!-- count: comparisons -->100<!-- /count --> comparisons, <!-- count: savings -->44<!-- /count --> show a saving. Corrected for all of them together, <!-- count: survivors -->23<!-- /count --> are left. We publish this number and let it change no verdict. Otherwise a tool would lose its proof because somebody added another tool.
 
 **Functions** [`Holm`](../internal/stats/significance.go), [`Settle`](../internal/stats/settle.go), **tests** [`TestSettleCorrectsForTheQuestionsOfOneCase`](../internal/stats/settle_test.go), [`TestMainQuestionsAreCorrectedApart`](../internal/stats/settle_test.go).
 
@@ -297,17 +297,17 @@ Nothing was drawn, so there is no luck and no interval. **One missing fact is en
 
 ### Right or wrong, in pairs
 
-In a recording each session is right or wrong. These are the 65 pairs of esbuild in a repository. A pair is one job with one request, done at the same time without and with the tool:
+In a recording each session is right or wrong. These are the 130 pairs of esbuild in a repository. A pair is one job with one request, done at the same time without and with the tool:
 
 | | right with the tool | wrong with the tool |
 |---|---|---|
-| **right without it** | 62 | [2](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.only_reference_right") |
-| **wrong without it** | [1](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.only_candidate_right") | 0 |
+| **right without it** | 117 | [5](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.only_reference_right") |
+| **wrong without it** | [6](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.only_candidate_right") | 2 |
 
-**McNemar: did one side win more of the pairs that differ?** Pairs in which both were right, or both wrong, say nothing about a difference. Of the other 3, the tool won 1. This is the sign test again. Luck gives a split of 1 to 2, or a more uneven one, every time:
+**McNemar: did one side win more of the pairs that differ?** Pairs in which both were right, or both wrong, say nothing about a difference. Of the other 11, the tool won 6. This is the sign test again. Luck gives a split of 5 to 6, or a more uneven one, every time:
 
 ```calc
-2 * (1 + 3) / 2^3 = 1
+2 * (1 + 11 + 55 + 165 + 330 + 462) / 2^11 = 1
 ```
 
 The published value is [1](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.mcnemar_p"). So there is no proof that the tool harms the answers.
@@ -316,24 +316,24 @@ The published value is [1](../results/work-esbuild-repo.json "comparisons[arm=es
 
 | Over | Values | Interval in points |
 |---|---|---|
-| Pairs | 65 | [-9.3](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_pairs[0]") to [5.6](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_pairs[1]") |
-| Jobs | 13 | [-9.3](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_jobs[0]") to [6.2](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_jobs[1]") |
-| Projects | 13 | [-9.3](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_families[0]") to [6.2](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_families[1]") |
+| Pairs | 130 | [-4.8](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_pairs[0]") to [6.5](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_pairs[1]") |
+| Jobs | 13 | [-7.6](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_jobs[0]") to [9.1](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_jobs[1]") |
+| Projects | 13 | [-7.6](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_families[0]") to [9.1](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.ci95_over_families[1]") |
 
-**By hand, over projects.** In multer the tool lost 2 of 5 answers, which is -40 points. In mustache it won 1 of 5, which is 20 points. The other 11 projects did not change. The spread of the 13 values is 12.810, and 2.179 is the number of the Student table for 13 values:
+**By hand, over projects.** In multer, 6 of 10 answers were right with the tool and 10 without it, which is -40 points. In mustache the tool had two right ones more, which is 20 points, and in commander, semver and ws one more each. The other 8 projects did not change. The spread of the 13 values is 13.821, and 2.179 is the number of the Student table for 13 values:
 
 ```calc
-(-40 + 20) / 13 = -1.538
-12.810 / sqrt(13) = 3.553
--1.538 - 2.179 * 3.553 = -9.3
--1.538 + 2.179 * 3.553 = 6.2
+(-40 + 20 + 3 * 10) / 13 = 0.769
+13.821 / sqrt(13) = 3.833
+0.769 - 2.179 * 3.833 = -7.6
+0.769 + 2.179 * 3.833 = 9.1
 ```
 
 **"Held" needs a limit that was fixed before.** We chose [10 points](../internal/stats/quality.go "MarginPoints = 10"): one more failed job in ten, a loss that a user would notice. When the whole interval lies above -10, a loss of 10 points or more is excluded, and the page says "held". Medical trials do the same: the interval is compared "with the NI margin, M, which is specified in advance" ([FDA](https://www.fda.gov/media/78504/download "read 2026-12-24")). **"Held" does not mean "equal".** A loss of 5 points can still be there. In invented recordings where every job really loses 5 points, the sizes in use said "held" in up to [30.6](INTERVALS.md "say it there in up to 30.6 of 100 recordings") of 100.
 
-**In the example the page still says "not proven".** The interval lies above -10. But this recording is [the first part of a larger one](#the-size-and-when-we-may-look), and a first part never says "held".
+**In the example the page says "held on these jobs".** The whole interval lies above -10, and the recording is complete. After [a first part](#the-size-and-when-we-may-look) the page would say "not proven", even with these numbers.
 
-**And an average can hide one project.** In multer the tool took away the very remark that the answer needed ([the story](RIGHT-ANSWERS.md#facts-what-was-seen-and-what-was-said)). Even a "held" would be no comfort to somebody who works on such a project. So beside the verdict, the page names the project with the largest loss: multer, with [5](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.largest_loss.reference.passed") right answers without the tool and [3](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.largest_loss.candidate.passed") with it.
+**An average can hide one project, and here it does.** In multer the tool took away the very remark that the answer needed ([the story](RIGHT-ANSWERS.md#facts-what-was-seen-and-what-was-said)). Four other projects had more right answers with the tool, so the average does not show the loss. This "held" is no comfort to somebody who works on a project like multer. So beside the verdict, the page names the project with the largest loss: multer, with [10](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.largest_loss.reference.passed") right answers without the tool and [6](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].outcomes.right answer.pairs.largest_loss.candidate.passed") with it.
 
 **"Better" and "worse" need more:** the whole interval on one side of zero, and McNemar below the limit.
 
@@ -364,7 +364,11 @@ For older tables that publish only a total for each side, pairs are unknown. The
 2 * 2.5% = 5%
 ```
 
-After the first part the page may say that the main saving is proven or that a tool loses quality. It never says "held" or "better", and all other questions wait, because the size for them is not reached yet. Both recordings of esbuild are first parts, 65 of 130 pairs. The one of html-to-markdown is complete, with [101](../results/work-html-to-markdown.json "comparisons[arm=markdown,against=html].outcomes.right answer.pairs.pairs") pairs from 11 jobs that count.
+So a change that luck alone makes in 3.9 of 100 tries would be proven in a test of single texts, and in a recording it is not. The page then names [both numbers](../results/agent-rewrite-comby.md "chance alone does this in 3.9 of 100 tries, our limit is 2.5").
+
+**The last look decides.** When the complete recording says something else than its first part, [only the complete one counts](EXACT-RULES.md#when-the-two-looks-disagree).
+
+After the first part the page may say that the main saving is proven or that a tool loses quality. It never says "held" or "better", and all other questions wait, because the size for them is not reached yet. Of our <!-- count: counting -->13<!-- /count --> published recordings that count, <!-- count: parts -->1<!-- /count --> is still a first part ([their sizes](LIMITS.md#what-was-tested)).
 
 **How many projects must agree?** With 16 projects, 13 against 3 is just enough at 2.5%. With 13 projects it takes 11 against 2.
 
@@ -373,7 +377,7 @@ After the first part the page may say that the main saving is proven or that a t
 2 * (1 + 13 + 78) / 2^13 = 0.0225
 ```
 
-**What such a size cannot see.** Suppose that a tool makes 8 of 10 projects cheaper. Then 13 or more of 16 agree in only 60 of 100 recordings, as the line below shows. So a real saving can easily stay "not proven". [We counted that](INTERVALS.md#how-often-a-real-saving-is-proven) with invented recordings of the sizes in use. When projects differ and runs are unsteady, 16 projects prove a real saving of 20% in [62](INTERVALS.md "| 16 projects, 41 jobs, 144 pairs | 85 | 100 | 100 | 12 | 62 | 97 |") of 100 recordings, and 13 projects in [44](INTERVALS.md "| 13 projects, 13 jobs, 130 pairs | 68 | 100 | 100 | 9 | 44 | 88 |"). The page of a comparison names the smallest change that a test like this one proves in 80 of 100 repeats, with all its questions and both looks counted ([`Visible`](../internal/stats/visible.go), test [`TestTheLevelCountsEveryQuestionAndEveryLook`](../internal/stats/visible_test.go)). For the price of esbuild in a repository it is [-15.2%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.visible_pct"). So a real saving of 10% would mostly have stayed "not proven" there.
+**What such a size cannot see.** Suppose that a tool makes 8 of 10 projects cheaper. Then 13 or more of 16 agree in only 60 of 100 recordings, as the line below shows. So a real saving can easily stay "not proven". [We counted that](INTERVALS.md#how-often-a-real-saving-is-proven) with invented recordings of the sizes in use. When projects differ and runs are unsteady, 16 projects prove a real saving of 20% in [62](INTERVALS.md "| 16 projects, 41 jobs, 144 pairs | 85 | 100 | 100 | 12 | 62 | 97 |") of 100 recordings, and 13 projects in [44](INTERVALS.md "| 13 projects, 13 jobs, 130 pairs | 68 | 100 | 100 | 9 | 44 | 88 |"). The page of a comparison names the smallest change that a test like this one proves in 80 of 100 repeats, with all its questions and both looks counted ([`Visible`](../internal/stats/visible.go), test [`TestTheLevelCountsEveryQuestionAndEveryLook`](../internal/stats/visible_test.go)). For the price of esbuild in a repository it is [-11.4%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.visible_pct"). A smaller real saving would have stayed "not proven" there more often.
 
 ```calc
 560 * 0.8^13 * 0.2^3 + 120 * 0.8^14 * 0.2^2 + 16 * 0.8^15 * 0.2 + 0.8^16 = 0.598

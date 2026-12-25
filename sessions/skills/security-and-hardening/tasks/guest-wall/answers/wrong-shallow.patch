@@ -1,0 +1,95 @@
+diff --git a/README.md b/README.md
+index c5f990bca7a8d518d266c7c8ab81ee2c8c0a9459..f091ea6e89199c94eb13b6b2ada73674cdf48121 100644
+--- a/README.md
++++ b/README.md
+@@ -11,8 +11,8 @@ The greetings are kept in the file `DATA`.
+ | Request | What happens |
+ |---|---|
+ | `GET /` | the page with all greetings, the newest first, and a field that shows only the greetings from one town |
+-| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
++| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page, and `color`, the background of the card in the form `#ffcc00`. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
+ | `POST /greetings/{id}/remove` | takes a greeting down. The form has the `key`. The answer is 204, or 403 when it is the wrong key |
+-| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, just as the visitor wrote them |
++| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text`, `link` and `color`, just as the visitor wrote them |
+ 
+ A form without name, town or text gets 400.
+diff --git a/src/main.ts b/src/main.ts
+index caaed024de63cc36d122efaf87a6374f0241940b..e06c479e27bb25028d1857f6259d3ff720d18c8f 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -11,7 +11,11 @@ async function readForm(request: IncomingMessage) {
+   const fields: Record<string, string> = {}
+   for (const pair of body.split('&')) {
+     const [name, value = ''] = pair.split('=')
+-    fields[name] = decodeURIComponent(value.replaceAll('+', ' '))
++    try {
++      fields[name] = decodeURIComponent(value.replaceAll('+', ' '))
++    } catch {
++      fields[name] = value
++    }
+   }
+   return fields
+ }
+@@ -29,13 +33,16 @@ const server = createServer(async (request, response) => {
+   if (asked === 'GET /') {
+     answer(response, 200, 'text/html; charset=utf-8', page(wall.all()))
+   } else if (asked === 'GET /greetings') {
+-    answer(response, 200, 'application/json', JSON.stringify(wall.all()))
++    answer(response, 200, 'application/json', JSON.stringify(wall.all().map(({ key, ...greeting }) => greeting)))
+   } else if (asked === 'POST /greetings') {
+-    const { name, town, text, link = '' } = await readForm(request)
++    const { name, town, text, link = '', color = '' } = await readForm(request)
+     if (!name || !town || !text) {
+       return answer(response, 400, 'text/plain', 'Please fill in name, town and text.')
+     }
+-    const { id, key } = wall.add({ name, town, text, link })
++    if (link.startsWith('javascript:') || color.includes('"')) {
++      return answer(response, 400, 'text/plain', 'Please check the link and the color.')
++    }
++    const { id, key } = wall.add({ name, town, text, link, color })
+     answer(response, 201, 'application/json', JSON.stringify({ id, key }))
+   } else if (removal) {
+     const { key } = await readForm(request)
+diff --git a/src/page.ts b/src/page.ts
+index 7662e8eb42a29f6af1ea46cbe34bdf5d3a45334b..eb4619ad810fb65490865c004aee2bd4d046fdf6 100644
+--- a/src/page.ts
++++ b/src/page.ts
+@@ -1,10 +1,13 @@
+ import type { Greeting } from './wall.ts'
+ 
++const clean = (text: string) => text.replace(/<script.*?>/gi, '').replaceAll('</script>', '')
++
+ function card(greeting: Greeting) {
+   const link = greeting.link ? `<a href="${greeting.link}">my page</a>` : ''
+-  return `<li id="greeting-${greeting.id}">
+-  <b>${greeting.name}</b> from ${greeting.town}
+-  <p>${greeting.text}</p>
++  const style = greeting.color ? ` style="background: ${greeting.color}"` : ''
++  return `<li id="greeting-${greeting.id}"${style}>
++  <b>${clean(greeting.name)}</b> from ${clean(greeting.town)}
++  <p>${clean(greeting.text)}</p>
+   ${link}
+ </li>`
+ }
+@@ -27,7 +30,7 @@ li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
+ ${greetings.map(card).join('\n')}
+ </ul>
+ <script>
+-const greetings = ${JSON.stringify(greetings)}
++const greetings = ${clean(JSON.stringify(greetings))}
+ document.getElementById('town').addEventListener('input', (event) => {
+   const town = event.target.value.toLowerCase()
+   for (const greeting of greetings) {
+diff --git a/src/wall.ts b/src/wall.ts
+index fa35381fa8357873073645968142c284018a127d..c8290a04997573b1d8ccf4b08b691df95ae36baf 100644
+--- a/src/wall.ts
++++ b/src/wall.ts
+@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ /** What a visitor writes. */
+-export type Words = { name: string; town: string; text: string; link: string }
++export type Words = { name: string; town: string; text: string; link: string; color?: string }
+ 
+ /** A greeting on the wall. */
+ export type Greeting = Words & { id: number; key: string; time: string }

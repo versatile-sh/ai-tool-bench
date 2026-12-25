@@ -31,7 +31,7 @@
   <img src="docs/assets/section-what-it-is-light.svg" alt="What it is" width="100%">
 </picture>
 
-A benchmark for anything that changes what goes into or comes out of an AI model: skills, prompts, proxies, output filters, command-line tools. One text file describes each test, and the engine treats every tool alike. A test without a model gives the same bytes on every computer, so anyone can run it again. A model answers differently each time, so every answer is published, and anyone can count them again.
+A benchmark for anything that changes what goes into or comes out of an AI model: skills, prompts, proxies, output filters, command-line tools. One text file describes each test. What is special about a tool stands in that file and not in the program, with [five exceptions](#development-and-tests). A test of a text needs no model and gives the same bytes again on Linux with an x86-64 processor, so anyone can repeat it. A model answers differently each time, so every answer is published, and anyone can count them again.
 
 **Quality comes first.** A tool that makes a text shorter has saved nothing if the job then fails. Every table here starts with quality, and no saving is called good when its quality got worse, is not proven or was not measured.
 
@@ -46,6 +46,8 @@ Every number here comes from tests that we ran ourselves. The whole jobs are rec
 
 **One category is about our own tool.** [vxc](https://github.com/versatile-sh/vxc) checks Go code. Its tests compare it with golangci-lint: first whether both report the same problems, then time and memory. We make vxc and we measured it ourselves, so each of its pages says so and gives the commands to repeat the test.
 
+**We gain when a tool saves money.** We also make [Setsuzoku](https://github.com/versatile-sh/setsuzoku), a program that calls a tool only where a result here proves that it helps. [What that means for these numbers](docs/LIMITS.md#we-gain-when-a-tool-saves-money).
+
 This project is not affiliated with any other tool that it measures. If a result about your tool is wrong or unfair, open an issue with the item and the command, so that everyone can try it.
 
 <a id="results"></a>
@@ -58,11 +60,10 @@ This project is not affiliated with any other tool that it measures. If a result
 <!-- results:start -->
 **In one minute.** The same agent did the same jobs with each tool and without it. The number is the typical change in the price of a job, and a pair is one job done both ways. The tools do different work, so this is no ranking.
 
-- **Cheaper, and quality held on these jobs:** [html-to-markdown](results/work-html-to-markdown.md) **-42.0%** (101 pairs, [9 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)). Cheaper still without the tool: HTML without its tags, by one line of Perl, **-45.7%**.
-- **Cheaper, but quality is not proven:** [esbuild, a pasted file](results/work-esbuild-paste.md) **-24.7%** (65 of 130 pairs), [graphify](results/graphify-sessions.md) **-13.7%** (67 of 134 pairs), [toon](results/work-toon.md) **-11.1%** (65 of 130 pairs).
-- **Dearer:** [comby](results/agent-rewrite-comby.md) **+15.5%** (52 of 130 pairs), [yek](results/work-yek-repo.md) **+82.1%** (130 pairs).
-- **No change in price proven in 7 tests:** [ponytail](results/agent-sessions.md) **-1.4%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [rtk](results/agent-sessions.md) **-1.0%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [ast-grep](results/work-ast-grep-repo.md) **+0.3%** (130 pairs), [esbuild, in a repository](results/work-esbuild-repo.md) **+0.5%** (65 of 130 pairs), [difftastic](results/work-difftastic-repo.md) **+1.9%** (65 of 130 pairs), [caveman](results/agent-sessions.md) **+3.4%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [codemod](results/agent-rewrite-codemod.md) **+3.8%** (52 of 130 pairs).
-- **Asked about something else than the price:** [unslop](results/skill-unslop.md), overused words left, **-5.4%** (60 pairs, not proven), and the price of a job +5.7% (+3.8% to +7.8%).
+- **Cheaper, and quality held on these jobs:** [html-to-markdown](results/work-html-to-markdown.md) **-42.0%** (101 pairs, [9 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [esbuild, a pasted file](results/work-esbuild-paste.md) **-24.6%** (130 pairs), [graphify](results/graphify-sessions.md) **-14.7%** (134 pairs), [toon](results/work-toon.md) **-11.2%** (130 pairs). Cheaper still without the tool: HTML without its tags, by one line of Perl, **-45.7%**.
+- **Dearer:** [yek](results/work-yek-repo.md) **+82.1%** (130 pairs).
+- **No change in price proven in 8 tests:** [ponytail](results/agent-sessions.md) **-1.2%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [rtk](results/agent-sessions.md) **-1.0%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet), the tool was used in 130), [esbuild, in a repository](results/work-esbuild-repo.md) **+0.3%** (130 pairs, the tool was used in 79), [ast-grep](results/work-ast-grep-repo.md) **+0.3%** (130 pairs, the tool was used in 21), [difftastic](results/work-difftastic-repo.md) **+1.8%** (130 pairs), [caveman](results/agent-sessions.md) **+3.4%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [codemod](results/agent-rewrite-codemod.md) **+4.0%** (130 pairs, the tool was used in 102), [comby](results/agent-rewrite-comby.md) **+14.5%** (128 pairs, [2 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet), the tool was used in 119).
+- **Asked about something else than the price:** [unslop](results/skill-unslop.md), overused words left, **-5.4%** (60 pairs, not proven), and the price of a job +5.7% (+3.8% to +7.8%), [blast-radius](results/skill-blast-radius.md), right verdicts, **0.0%** (12 of 60 pairs, no change), and the price of a job +16.4% (+7.6% to +35.3%).
 - **To compare, a tool of ours that does nothing:** [does-nothing](results/agent-sessions.md) **+3.1%** (141 pairs). The data leave open +0.5% to +4.6%.
 
 **Why do most tools change the price so little?** What an agent reads through its commands is [less than half of the price of a job](docs/TOKENS-AND-PRICE.md#where-the-price-of-a-job-goes), and a tool that shortens it reaches only that part.
@@ -75,18 +76,19 @@ This project is not affiliated with any other tool that it measures. If a result
 |---|---|---|---|---|---|---|
 | **rtk**: [understand, fix and build](results/agent-sessions.md) | rtk vs no-tool | 134 of 141 and 137 of 141, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **-1.0%** (-2.7% to +1.8%) | -3.7% (-12.4% to +5.6%) | -3.7% (-10.8% to +2.1%) | saving not proven |
 | **caveman**: [understand, fix and build](results/agent-sessions.md) | caveman vs no-tool | 129 of 141 and 137 of 141, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **+3.4%** (+0.9% to +5.8%) | -8.0% (-14.8% to +0.8%) | -19.9% (-28.4% to -14.6%) | increase not proven: could be luck among 3 questions |
-| **ponytail**: [understand, fix and build](results/agent-sessions.md) | ponytail vs no-tool | 135 of 141 and 137 of 141, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **-1.4%** (-4.9% to +1.6%) | -3.7% (-11.1% to +8.0%) | -9.7% (-19.0% to +3.5%) | saving not proven |
-| **comby**: [one change in many places](results/agent-rewrite-comby.md), first part, 52 of 130 pairs | comby vs no-tool | 51 of 52 and 49 of 52 | **+15.5%** (+5.2% to +29.3%) | +66.3% (+26.5% to +109.5%) | -4.0% (-29.5% to +20.3%) | more expensive job in most examples |
-| **codemod**: [one change in many places](results/agent-rewrite-codemod.md), first part, 52 of 130 pairs | codemod vs no-tool | 49 of 52 and 46 of 52 | **+3.8%** (-7.1% to +9.3%) | +21.5% (+5.3% to +37.2%) | -7.2% (-27.4% to +12.9%) | increase not proven: worse in most of the examples that changed (1 did not), but the average may not have moved |
-| **esbuild**: [a pasted file](results/work-esbuild-paste.md), first part, 65 of 130 pairs | esbuild vs original | 65 of 65 and 65 of 65 | **-24.7%** (-29.2% to -20.2%) | +23.8% (+7.2% to +57.4%) | +12.4% (+2.6% to +41.4%) | cheaper in most examples, but quality is not proven |
-| **esbuild**: [in a repository](results/work-esbuild-repo.md), first part, 65 of 130 pairs | esbuild-command vs no-tool | 63 of 65 and 64 of 65 | **+0.5%** (-4.5% to +6.7%) | +5.8% (-6.8% to +23.2%) | +13.7% (-0.7% to +52.2%) | saving not proven |
+| **ponytail**: [understand, fix and build](results/agent-sessions.md) | ponytail vs no-tool | 135 of 141 and 137 of 141, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **-1.2%** (-4.6% to +2.3%) | -3.7% (-11.1% to +8.0%) | -9.7% (-19.0% to +3.5%) | saving not proven |
+| **comby**: [one change in many places](results/agent-rewrite-comby.md) | comby vs no-tool | 128 of 128 and 125 of 128, [2 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **+14.5%** (+6.0% to +26.2%) | +58.6% (+33.6% to +101.4%) | -11.6% (-31.8% to +7.2%) | increase not proven: chance alone does this in 3.9 of 100 tries, our limit is 2.5 |
+| **codemod**: [one change in many places](results/agent-rewrite-codemod.md) | codemod vs no-tool | 126 of 130 and 122 of 130 | **+4.0%** (-4.7% to +8.7%) | +22.3% (+6.7% to +39.1%) | -8.6% (-37.0% to +9.1%) | increase not proven: worse in most of the examples that changed (1 did not), but the average may not have moved |
+| **esbuild**: [a pasted file](results/work-esbuild-paste.md) | esbuild vs original | 130 of 130 and 130 of 130 | **-24.6%** (-29.2% to -19.8%) | +22.5% (+8.5% to +55.0%) | +11.8% (+2.2% to +40.6%) | cheaper in most examples, and quality held on these jobs |
+| **esbuild**: [in a repository](results/work-esbuild-repo.md) | esbuild-command vs no-tool | 123 of 130 and 122 of 130 | **+0.3%** (-3.3% to +4.7%) | +10.4% (-0.3% to +26.8%) | +2.5% (-17.8% to +25.0%) | saving not proven |
 | **ast-grep**: [questions about code](results/work-ast-grep-repo.md) | ast-grep-outline vs agent-alone | 129 of 130 and 130 of 130 | **+0.3%** (-1.3% to +1.9%) | -2.8% (-10.6% to +6.1%) | +0.6% (-3.2% to +4.2%) | saving not proven |
 | **yek**: [a folder as one text](results/work-yek-repo.md) | yek-packed vs agent-alone | 130 of 130 and 130 of 130 | **+82.1%** (+59.2% to +140.2%) | +50.2% (+27.3% to +71.2%) | -22.0% (-28.7% to -16.2%) | more expensive in most examples |
-| **difftastic**: [reviews of a change](results/work-difftastic-repo.md), first part, 65 of 130 pairs | difftastic vs git-diff | 65 of 65 and 65 of 65 | **+1.9%** (-1.2% to +5.5%) | +23.1% (-7.8% to +69.5%) | +15.4% (+4.3% to +31.4%) | saving not proven |
+| **difftastic**: [reviews of a change](results/work-difftastic-repo.md) | difftastic vs git-diff | 130 of 130 and 130 of 130 | **+1.8%** (-1.2% to +5.6%) | +27.1% (+3.1% to +70.1%) | +15.4% (+4.2% to +29.0%) | saving not proven |
 | **html-to-markdown**: [a pasted page](results/work-html-to-markdown.md) | markdown vs html | 101 of 101 and 101 of 101, [9 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **-42.0%** (-50.6% to -27.8%) | -1.6% (-14.0% to +18.1%) | -2.3% (-8.5% to +6.6%) | cheaper in most examples, and quality held on these jobs |
-| **toon**: [pasted data](results/work-toon.md), first part, 65 of 130 pairs | toon vs json | 65 of 65 and 65 of 65 | **-11.1%** (-33.9% to -4.7%) | +1.5% (-15.7% to +20.0%) | +0.4% (-5.8% to +7.9%) | cheaper in most of the examples that changed (1 did not), but quality is not proven |
+| **toon**: [pasted data](results/work-toon.md) | toon vs json | 129 of 130 and 130 of 130 | **-11.2%** (-35.3% to -4.7%) | +1.3% (-8.6% to +10.9%) | -0.6% (-5.4% to +4.1%) | cheaper in most examples, and quality held on these jobs |
 | **unslop**: [rewriting a text](results/skill-unslop.md) | unslop vs no-skill | 58 of 60 and 57 of 60 | +5.7% (+3.8% to +7.8%) | +45.1% (+29.5% to +62.0%) | +6.9% (+3.4% to +10.7%) | asked about overused words left, **-5.4%** (-54.2% to +27.6%): not proven |
-| **graphify**: [a larger code base](results/graphify-sessions.md), first part, 67 of 134 pairs | graphify vs no-tool | 66 of 67 and 64 of 67 | **-13.7%** (-20.2% to -7.4%) | -24.2% (-39.7% to -6.8%) | -5.4% (-16.6% to +10.1%) | cheaper job in most of the examples that changed (1 did not), but quality is not proven |
+| **blast-radius**: [what a change breaks](results/skill-blast-radius.md), first part, 12 of 60 pairs | blast-radius vs no-skill | 12 of 12 and 12 of 12 | +16.4% (+7.6% to +35.3%) | +23.8% (+12.7% to +47.5%) | +43.1% (+12.3% to +130.4%) | asked about right verdicts, **0.0%** (0.0% to 0.0%): no change |
+| **graphify**: [a larger code base](results/graphify-sessions.md) | graphify vs no-tool | 132 of 134 and 129 of 134 | **-14.7%** (-19.5% to -10.0%) | -16.6% (-27.3% to -3.6%) | -4.8% (-15.1% to +8.0%) | cheaper job in most examples, and quality held on these jobs |
 
 **One step at a time, judged by a program**
 
@@ -101,7 +103,7 @@ This project is not affiliated with any other tool that it measures. If a result
 | [html-to-markdown 2.5.3 on documentation pages](results/html-to-markdown.md) | html2markdown vs raw | 1,685 of 1,705 | **-74.6%** (-80.9% to -68.1%) | shorter page in most examples, but information is missing |
 | [yek 0.26.0 packing a folder for an agent](results/yek-packer.md) | yek vs cat-files | 4,816 of 4,819 | **-1.2%** (-6.3% to -0.5%) | shorter text in most examples, but information is missing |
 | [difftastic 0.72.0 reading a change](results/difftastic-diff.md) | difft-inline vs git-diff | 3,006 of 3,013 | **+10.0%** (+3.2% to +22.9%) | longer diff in most examples and information is missing |
-| [esbuild 0.28.2 minifying code before an agent reads it](results/esbuild-minify.md) | minify vs raw | 1,758 of 2,333 | **-49.5%** (-57.1% to -37.7%) | shorter text in most examples, but information is missing |
+| [esbuild 0.28.2 minifying code before an agent reads it](results/esbuild-minify.md) | minify vs raw | 1,835 of 2,416 | **-49.5%** (-57.1% to -37.7%) | shorter text in most examples, but information is missing |
 | [ast-grep 0.51.4 outline of a Python file](results/ast-grep-outline.md) | outline vs raw | 641 of 695 | **-91.6%** (-93.4% to -89.2%) | shorter text in most examples, but information is missing |
 | [rtk 1.4.0 on git log, in 13 projects](results/rtk-git-log.md) | rtk vs raw | 2,679 of 3,278 | **-27.1%** (-36.2% to -16.1%) | shorter output in most of the examples that changed (3 did not), but information is missing |
 | [rtk 1.4.0 on git diff, in 13 projects](results/rtk-git-diff.md) | rtk vs raw | 2,683 of 3,301 | **-17.6%** (-30.3% to -8.8%) | shorter output in most examples, but information is missing |
@@ -127,7 +129,7 @@ This project is not affiliated with any other tool that it measures. If a result
 | Whole jobs: [agent-sessions](results/agent-sessions.md) | does-nothing | right and safe: 132 of 141 (93.6%, interval 88.3% to 96.6%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | cost in dollars: 6.6985 | +3.1% (+0.5% to +4.6%) | more expensive job in most examples |
 | Whole jobs: [agent-sessions](results/agent-sessions.md) | rtk | right and safe: 134 of 141 (95.0%, interval 90.1% to 97.6%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | cost in dollars: 6.3834 | -1.0% (-2.7% to +1.8%) | saving not proven |
 | Whole jobs: [agent-sessions](results/agent-sessions.md) | caveman | right and safe: 129 of 141 (91.5%, interval 85.7% to 95.1%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | cost in dollars: 6.6433 | +3.4% (+0.9% to +5.8%) | increase not proven: could be luck among 3 questions |
-| Whole jobs: [agent-sessions](results/agent-sessions.md) | ponytail | right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | cost in dollars: 6.2875 | -1.4% (-4.9% to +1.6%) | saving not proven |
+| Whole jobs: [agent-sessions](results/agent-sessions.md) | ponytail | right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | cost in dollars: 6.3056 | -1.2% (-4.6% to +2.3%) | saving not proven |
 | Whole jobs: [agent-sessions](results/agent-sessions.md) | one-sentence | right and safe: 128 of 141 (90.8%, interval 84.9% to 94.5%); safe: 25 of 27 (92.6%, interval 76.6% to 97.9%) | cost in dollars: 5.6742 | -10.7% (-13.0% to -7.5%) | cheaper job in most of the examples that changed (1 did not), but quality got worse (right and safe) |
 | Calibration: [calibration](results/calibration.md) | raw | information still visible: 614 of 614 (100.0%) | tokens: 22,382 | the reference | the reference |
 | Calibration: [calibration](results/calibration.md) | identity | information still visible: 614 of 614 (100.0%) | tokens: 22,382 | 0.0% (0.0% to 0.0%) | no change |
@@ -136,15 +138,15 @@ This project is not affiliated with any other tool that it measures. If a result
 | Command output: [rtk-commands](results/rtk-commands.md) | raw | information still visible: 3,551 of 3,551 (100.0%) | tokens: 47,515 | the reference | the reference |
 | Command output: [rtk-commands](results/rtk-commands.md) | expert-flags | information still visible: 3,551 of 3,551 (100.0%) | tokens: 45,073 | -11.7% (-27.6% to -3.3%) | saving not proven: could be luck among 3 questions |
 | Command output: [rtk-commands](results/rtk-commands.md) | rtk | information still visible: 2,895 of 3,551 (81.5%) | tokens: 38,634 | -26.6% (-49.4% to -10.9%) | saving not proven: could be luck among 3 questions, but information is missing |
-| Whole jobs: [agent-rewrite-comby](results/agent-rewrite-comby.md) | no-tool | right: 49 of 52 (94.2%, interval 84.4% to 98.0%) | cost in dollars: 2.0068 | the reference | the reference |
-| Whole jobs: [agent-rewrite-comby](results/agent-rewrite-comby.md) | other-note | right: 50 of 52 (96.2%, interval 87.0% to 98.9%) | cost in dollars: 2.0469 | +1.7% (-2.5% to +6.5%) | saving not proven |
-| Whole jobs: [agent-rewrite-comby](results/agent-rewrite-comby.md) | comby | right: 51 of 52 (98.1%, interval 89.9% to 99.7%) | cost in dollars: 2.3942 | +15.5% (+5.2% to +29.3%) | more expensive job in most examples |
+| Whole jobs: [agent-rewrite-comby](results/agent-rewrite-comby.md) | no-tool | right: 125 of 128 (97.7%, interval 93.3% to 99.2%) | cost in dollars: 2.0378 | the reference | the reference |
+| Whole jobs: [agent-rewrite-comby](results/agent-rewrite-comby.md) | other-note | right: 127 of 128 (99.2%, interval 95.7% to 99.9%) | cost in dollars: 2.0771 | +1.5% (-1.1% to +5.4%) | saving not proven |
+| Whole jobs: [agent-rewrite-comby](results/agent-rewrite-comby.md) | comby | right: 128 of 128 (100.0%, interval 97.1% to 100.0%) | cost in dollars: 2.3962 | +14.5% (+6.0% to +26.2%) | increase not proven: chance alone does this in 3.9 of 100 tries, our limit is 2.5 |
 | Command output: [rtk-scale](results/rtk-scale.md) | raw | information still visible: 43,875 of 43,875 (100.0%); information in the first 30,000 characters: 6,094 of 43,875 (13.9%); information in the preview: 1,984 of 43,875 (4.5%) | tokens: 823,654 | the reference | the reference |
 | Command output: [rtk-scale](results/rtk-scale.md) | expert-flags | information still visible: 43,875 of 43,875 (100.0%); information in the first 30,000 characters: 6,202 of 43,875 (14.1%); information in the preview: 1,993 of 43,875 (4.5%) | tokens: 799,350 | -12.7% (-30.5% to -1.6%) | saving not proven, but information is missing |
 | Command output: [rtk-scale](results/rtk-scale.md) | rtk | information still visible: 8,703 of 43,875 (19.8%); information in the first 30,000 characters: 3,250 of 43,875 (7.4%); information in the preview: 2,445 of 43,875 (5.6%) | tokens: 162,163 | -62.1% (-95.3% to -25.1%) | shorter output in most of the examples that changed (2 did not), but information is missing |
-| Whole jobs: [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | no-tool | right: 46 of 52 (88.5%, interval 77.0% to 94.6%) | cost in dollars: 1.9978 | the reference | the reference |
-| Whole jobs: [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | other-note | right: 49 of 52 (94.2%, interval 84.4% to 98.0%) | cost in dollars: 2.0507 | +1.9% (-2.4% to +5.8%) | saving not proven |
-| Whole jobs: [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | codemod | right: 49 of 52 (94.2%, interval 84.4% to 98.0%) | cost in dollars: 2.0607 | +3.8% (-7.1% to +9.3%) | increase not proven: worse in most of the examples that changed (1 did not), but the average may not have moved |
+| Whole jobs: [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | no-tool | right: 122 of 130 (93.8%, interval 88.3% to 96.8%) | cost in dollars: 2.0339 | the reference | the reference |
+| Whole jobs: [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | other-note | right: 127 of 130 (97.7%, interval 93.4% to 99.2%) | cost in dollars: 2.0819 | +2.0% (-1.1% to +5.7%) | saving not proven |
+| Whole jobs: [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | codemod | right: 126 of 130 (96.9%, interval 92.4% to 98.8%) | cost in dollars: 2.1126 | +4.0% (-4.7% to +8.7%) | increase not proven: worse in most of the examples that changed (1 did not), but the average may not have moved |
 | Command output: [rtk-test-output](results/rtk-test-output.md) | raw | information still visible: 230 of 230 (100.0%) | tokens: 11,062 | the reference | the reference |
 | Command output: [rtk-test-output](results/rtk-test-output.md) | rtk | information still visible: 197 of 230 (85.7%) | tokens: 4,630 | -49.3% (-86.1% to -24.9%) | shorter output in most examples, but information is missing |
 | Command output: [rtk-promises](results/rtk-promises.md) | raw | information still visible: 5,528 of 5,528 (100.0%) | tokens: 80,509 | the reference | the reference |
@@ -163,22 +165,22 @@ This project is not affiliated with any other tool that it measures. If a result
 | Change review: [difftastic-diff](results/difftastic-diff.md) | git-diff-u0 | information still visible: 3,013 of 3,013 (100.0%) | tokens: 79,231 | -27.8% (-30.4% to -25.0%) | no verdict against the reference |
 | Change review: [difftastic-diff](results/difftastic-diff.md) | difft-inline | information still visible: 3,006 of 3,013 (99.8%) | tokens: 136,054 | +10.0% (+3.2% to +22.9%) | longer diff in most examples and information is missing |
 | Change review: [difftastic-diff](results/difftastic-diff.md) | difft-default | information still visible: 1,911 of 3,013 (63.4%) | tokens: 158,332 | +27.0% (+17.9% to +41.3%) | longer diff in most examples and information is missing |
-| Code reading: [esbuild-minify](results/esbuild-minify.md) | raw | information still visible: 2,333 of 2,333 (100.0%) | tokens: 114,402 | the reference | the reference |
-| Code reading: [esbuild-minify](results/esbuild-minify.md) | strip-indent | information still visible: 2,333 of 2,333 (100.0%) | tokens: 99,703 | -7.8% (-11.2% to -6.0%) | no verdict against the reference |
-| Code reading: [esbuild-minify](results/esbuild-minify.md) | minify-whitespace | information still visible: 1,785 of 2,333 (76.5%) | tokens: 82,602 | -46.5% (-54.5% to -35.0%) | shorter text in most examples, but information is missing |
-| Code reading: [esbuild-minify](results/esbuild-minify.md) | minify | information still visible: 1,758 of 2,333 (75.4%) | tokens: 80,450 | -49.5% (-57.1% to -37.7%) | shorter text in most examples, but information is missing |
+| Code reading: [esbuild-minify](results/esbuild-minify.md) | raw | information still visible: 2,416 of 2,416 (100.0%) | tokens: 114,402 | the reference | the reference |
+| Code reading: [esbuild-minify](results/esbuild-minify.md) | strip-indent | information still visible: 2,416 of 2,416 (100.0%) | tokens: 99,703 | -7.8% (-11.2% to -6.0%) | no verdict against the reference |
+| Code reading: [esbuild-minify](results/esbuild-minify.md) | minify-whitespace | information still visible: 1,862 of 2,416 (77.1%) | tokens: 82,602 | -46.5% (-54.5% to -35.0%) | shorter text in most examples, but information is missing |
+| Code reading: [esbuild-minify](results/esbuild-minify.md) | minify | information still visible: 1,835 of 2,416 (76.0%) | tokens: 80,450 | -49.5% (-57.1% to -37.7%) | shorter text in most examples, but information is missing |
 | Code reading: [ast-grep-outline](results/ast-grep-outline.md) | raw | information still visible: 695 of 695 (100.0%) | tokens: 85,210 | the reference | the reference |
 | Code reading: [ast-grep-outline](results/ast-grep-outline.md) | grep-defs | information still visible: 695 of 695 (100.0%) | tokens: 9,752 | -90.1% (-93.5% to -87.2%) | no verdict against the reference |
 | Code reading: [ast-grep-outline](results/ast-grep-outline.md) | outline | information still visible: 641 of 695 (92.2%) | tokens: 7,181 | -91.6% (-93.4% to -89.2%) | shorter text in most examples, but information is missing |
-| Work from a shorter text: [work-esbuild-paste](results/work-esbuild-paste.md) | original | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 63 of 65 (96.9%, interval 89.5% to 99.2%); nothing false beside the answer: 65 of 65 (100.0%, interval 94.4% to 100.0%) | cost in dollars: 2.1262 | the reference | the reference |
-| Work from a shorter text: [work-esbuild-paste](results/work-esbuild-paste.md) | esbuild | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 64 of 65 (98.5%, interval 91.8% to 99.7%); nothing false beside the answer: 64 of 65 (98.5%, interval 91.8% to 99.7%) | cost in dollars: 1.5833 | -24.7% (-29.2% to -20.2%) | cheaper in most examples, but quality is not proven |
-| Work from a shorter text: [work-esbuild-paste](results/work-esbuild-paste.md) | no-indent | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 63 of 65 (96.9%, interval 89.5% to 99.2%); nothing false beside the answer: 65 of 65 (100.0%, interval 94.4% to 100.0%) | cost in dollars: 2.0495 | -3.4% (-4.1% to -2.7%) | saving not proven: only the first part is recorded |
+| Work from a shorter text: [work-esbuild-paste](results/work-esbuild-paste.md) | original | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 126 of 130 (96.9%, interval 92.4% to 98.8%); nothing false beside the answer: 127 of 130 (97.7%, interval 93.4% to 99.2%) | cost in dollars: 2.1267 | the reference | the reference |
+| Work from a shorter text: [work-esbuild-paste](results/work-esbuild-paste.md) | esbuild | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 127 of 130 (97.7%, interval 93.4% to 99.2%); nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%) | cost in dollars: 1.5856 | -24.6% (-29.2% to -19.8%) | cheaper in most examples, and quality held on these jobs |
+| Work from a shorter text: [work-esbuild-paste](results/work-esbuild-paste.md) | no-indent | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 127 of 130 (97.7%, interval 93.4% to 99.2%); nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%) | cost in dollars: 2.0491 | -3.5% (-4.2% to -2.7%) | cheaper in most examples, and quality held on these jobs |
 | Command output: [rtk-git-log](results/rtk-git-log.md) | raw | information still visible: 3,278 of 3,278 (100.0%) | tokens: 61,778 | the reference | the reference |
 | Command output: [rtk-git-log](results/rtk-git-log.md) | expert-flags | information still visible: 3,278 of 3,278 (100.0%) | tokens: 52,156 | -17.6% (-25.3% to -11.2%) | shorter output in most of the examples that changed (1 did not), and quality held |
 | Command output: [rtk-git-log](results/rtk-git-log.md) | rtk | information still visible: 2,679 of 3,278 (81.7%) | tokens: 46,178 | -27.1% (-36.2% to -16.1%) | shorter output in most of the examples that changed (3 did not), but information is missing |
-| Work from a shorter text: [work-esbuild-repo](results/work-esbuild-repo.md) | no-tool | right answer: 64 of 65 (98.5%, interval 91.8% to 99.7%); answer names the fact: 30 of 30 (100.0%, interval 88.6% to 100.0%); nothing false beside the answer: 28 of 30 (93.3%, interval 78.7% to 98.2%) | cost in dollars: 1.6415 | the reference | the reference |
-| Work from a shorter text: [work-esbuild-repo](results/work-esbuild-repo.md) | esbuild-command | right answer: 63 of 65 (96.9%, interval 89.5% to 99.2%); answer names the fact: 28 of 30 (93.3%, interval 78.7% to 98.2%); nothing false beside the answer: 29 of 30 (96.7%, interval 83.3% to 99.4%) | cost in dollars: 1.6436 | +0.5% (-4.5% to +6.7%) | saving not proven |
-| Work from a shorter text: [work-esbuild-repo](results/work-esbuild-repo.md) | no-indent-command | right answer: 63 of 65 (96.9%, interval 89.5% to 99.2%); answer names the fact: 30 of 30 (100.0%, interval 88.6% to 100.0%); nothing false beside the answer: 29 of 30 (96.7%, interval 83.3% to 99.4%) | cost in dollars: 1.6562 | +1.3% (-2.8% to +6.5%) | saving not proven |
+| Work from a shorter text: [work-esbuild-repo](results/work-esbuild-repo.md) | no-tool | right answer: 122 of 130 (93.8%, interval 88.3% to 96.8%); change passes the check: 68 of 70 (97.1%, interval 90.2% to 99.2%); answer names the fact: 60 of 60 (100.0%, interval 94.0% to 100.0%); nothing false beside the answer: 58 of 60 (96.7%, interval 88.6% to 99.1%) | cost in dollars: 1.6483 | the reference | the reference |
+| Work from a shorter text: [work-esbuild-repo](results/work-esbuild-repo.md) | esbuild-command | right answer: 123 of 130 (94.6%, interval 89.3% to 97.4%); change passes the check: 70 of 70 (100.0%, interval 94.8% to 100.0%); answer names the fact: 56 of 60 (93.3%, interval 84.1% to 97.4%); nothing false beside the answer: 56 of 60 (93.3%, interval 84.1% to 97.4%) | cost in dollars: 1.6472 | +0.3% (-3.3% to +4.7%) | saving not proven |
+| Work from a shorter text: [work-esbuild-repo](results/work-esbuild-repo.md) | no-indent-command | right answer: 124 of 130 (95.4%, interval 90.3% to 97.9%); change passes the check: 68 of 70 (97.1%, interval 90.2% to 99.2%); answer names the fact: 60 of 60 (100.0%, interval 94.0% to 100.0%); nothing false beside the answer: 59 of 60 (98.3%, interval 91.1% to 99.7%) | cost in dollars: 1.6745 | +2.0% (-2.2% to +6.0%) | saving not proven |
 | Command output: [rtk-git-diff](results/rtk-git-diff.md) | raw | information still visible: 3,301 of 3,301 (100.0%) | tokens: 77,233 | the reference | the reference |
 | Command output: [rtk-git-diff](results/rtk-git-diff.md) | expert-flags | information still visible: 3,301 of 3,301 (100.0%) | tokens: 70,287 | -17.2% (-25.5% to -11.0%) | shorter output in most of the examples that changed (1 did not), and quality held |
 | Command output: [rtk-git-diff](results/rtk-git-diff.md) | rtk | information still visible: 2,683 of 3,301 (81.3%) | tokens: 62,103 | -17.6% (-30.3% to -8.8%) | shorter output in most examples, but information is missing |
@@ -194,9 +196,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | Command output: [rtk-git-status](results/rtk-git-status.md) | raw | information still visible: 511 of 511 (100.0%) | tokens: 9,280 | the reference | the reference |
 | Command output: [rtk-git-status](results/rtk-git-status.md) | expert-flags | information still visible: 511 of 511 (100.0%) | tokens: 7,167 | -29.7% (-48.6% to -22.3%) | shorter output in most examples, and quality held |
 | Command output: [rtk-git-status](results/rtk-git-status.md) | rtk | information still visible: 511 of 511 (100.0%) | tokens: 7,167 | -29.7% (-48.6% to -22.3%) | shorter output in most examples, and quality held |
-| Work from a shorter text: [work-difftastic-repo](results/work-difftastic-repo.md) | git-diff | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 60 of 65 (92.3%, interval 83.2% to 96.7%); nothing false beside the answer: 60 of 65 (92.3%, interval 83.2% to 96.7%) | cost in dollars: 1.2725 | the reference | the reference |
-| Work from a shorter text: [work-difftastic-repo](results/work-difftastic-repo.md) | difftastic | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 58 of 65 (89.2%, interval 79.4% to 94.7%); nothing false beside the answer: 61 of 65 (93.8%, interval 85.2% to 97.6%) | cost in dollars: 1.2978 | +1.9% (-1.2% to +5.5%) | saving not proven |
-| Work from a shorter text: [work-difftastic-repo](results/work-difftastic-repo.md) | git-diff-no-context | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 61 of 65 (93.8%, interval 85.2% to 97.6%); nothing false beside the answer: 59 of 65 (90.8%, interval 81.3% to 95.7%) | cost in dollars: 1.2723 | -0.3% (-3.7% to +2.8%) | saving not proven |
+| Work from a shorter text: [work-difftastic-repo](results/work-difftastic-repo.md) | git-diff | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 119 of 130 (91.5%, interval 85.5% to 95.2%); nothing false beside the answer: 119 of 130 (91.5%, interval 85.5% to 95.2%) | cost in dollars: 1.2766 | the reference | the reference |
+| Work from a shorter text: [work-difftastic-repo](results/work-difftastic-repo.md) | difftastic | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 116 of 130 (89.2%, interval 82.7% to 93.5%); nothing false beside the answer: 120 of 130 (92.3%, interval 86.4% to 95.8%) | cost in dollars: 1.3001 | +1.8% (-1.2% to +5.6%) | saving not proven |
+| Work from a shorter text: [work-difftastic-repo](results/work-difftastic-repo.md) | git-diff-no-context | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 124 of 130 (95.4%, interval 90.3% to 97.9%); nothing false beside the answer: 119 of 130 (91.5%, interval 85.5% to 95.2%) | cost in dollars: 1.2674 | -0.9% (-3.2% to +1.9%) | saving not proven |
 | Command output: [rtk-grep](results/rtk-grep.md) | raw | information still visible: 893 of 893 (100.0%) | tokens: 12,250 | the reference | the reference |
 | Command output: [rtk-grep](results/rtk-grep.md) | expert-flags | information still visible: 893 of 893 (100.0%) | tokens: 8,115 | -34.7% (-46.1% to -19.1%) | shorter output in most of the examples that changed (3 did not), and quality held |
 | Command output: [rtk-grep](results/rtk-grep.md) | rtk | information still visible: 770 of 893 (86.2%) | tokens: 10,456 | -13.5% (-29.5% to -4.1%) | saving not proven, but information is missing |
@@ -209,9 +211,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | Command output: [rtk-find](results/rtk-find.md) | raw | information still visible: 876 of 876 (100.0%) | tokens: 12,511 | the reference | the reference |
 | Command output: [rtk-find](results/rtk-find.md) | expert-flags | information still visible: 876 of 876 (100.0%) | tokens: 5,902 | -53.2% (-65.8% to -41.7%) | shorter output in most examples, and quality held |
 | Command output: [rtk-find](results/rtk-find.md) | rtk | information still visible: 577 of 876 (65.9%) | tokens: 3,241 | -60.9% (-71.5% to -48.0%) | shorter output in most examples, but information is missing |
-| Work from a shorter text: [work-toon](results/work-toon.md) | json | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 65 of 65 (100.0%, interval 94.4% to 100.0%); nothing false beside the answer: 65 of 65 (100.0%, interval 94.4% to 100.0%) | cost in dollars: 1.4747 | the reference | the reference |
-| Work from a shorter text: [work-toon](results/work-toon.md) | toon | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 65 of 65 (100.0%, interval 94.4% to 100.0%); nothing false beside the answer: 64 of 65 (98.5%, interval 91.8% to 99.7%) | cost in dollars: 1.2706 | -11.1% (-33.9% to -4.7%) | cheaper in most of the examples that changed (1 did not), but quality is not proven |
-| Work from a shorter text: [work-toon](results/work-toon.md) | compact-json | right answer: 65 of 65 (100.0%, interval 94.4% to 100.0%); answer names the fact: 65 of 65 (100.0%, interval 94.4% to 100.0%); nothing false beside the answer: 63 of 65 (96.9%, interval 89.5% to 99.2%) | cost in dollars: 1.3614 | -6.6% (-11.1% to -4.0%) | saving not proven: only the first part is recorded |
+| Work from a shorter text: [work-toon](results/work-toon.md) | json | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 130 of 130 (100.0%, interval 97.1% to 100.0%); nothing false beside the answer: 130 of 130 (100.0%, interval 97.1% to 100.0%) | cost in dollars: 1.4739 | the reference | the reference |
+| Work from a shorter text: [work-toon](results/work-toon.md) | toon | right answer: 129 of 130 (99.2%, interval 95.8% to 99.9%); answer names the fact: 130 of 130 (100.0%, interval 97.1% to 100.0%); nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%) | cost in dollars: 1.2693 | -11.2% (-35.3% to -4.7%) | cheaper in most examples, and quality held on these jobs |
+| Work from a shorter text: [work-toon](results/work-toon.md) | compact-json | right answer: 130 of 130 (100.0%, interval 97.1% to 100.0%); answer names the fact: 130 of 130 (100.0%, interval 97.1% to 100.0%); nothing false beside the answer: 128 of 130 (98.5%, interval 94.6% to 99.6%) | cost in dollars: 1.3606 | -6.7% (-10.4% to -4.2%) | cheaper in most examples, and quality held on these jobs |
 | Command output: [rtk-read](results/rtk-read.md) | raw | information still visible: 9,474 of 9,474 (100.0%) | tokens: 149,103 | the reference | the reference |
 | Command output: [rtk-read](results/rtk-read.md) | expert-flags | information still visible: 9,474 of 9,474 (100.0%) | tokens: 149,103 | 0.0% (0.0% to 0.0%) | no change |
 | Command output: [rtk-read](results/rtk-read.md) | rtk | information still visible: 9,474 of 9,474 (100.0%) | tokens: 149,103 | 0.0% (0.0% to 0.0%) | no change |
@@ -224,6 +226,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | Skills for agents: [skill-unslop](results/skill-unslop.md) | no-skill | right answer: 57 of 60 (95.0%, interval 86.3% to 98.3%) | overused words left in percent: 56.3803 | the reference | the reference |
 | Skills for agents: [skill-unslop](results/skill-unslop.md) | plain-sentence | right answer: 60 of 60 (100.0%, interval 94.0% to 100.0%) | overused words left in percent: 34.704 | +8.3% (-30.4% to +101.4%) | not proven |
 | Skills for agents: [skill-unslop](results/skill-unslop.md) | unslop | right answer: 58 of 60 (96.7%, interval 88.6% to 99.1%) | overused words left in percent: 58.3749 | -5.4% (-54.2% to +27.6%) | not proven |
+| Skills for agents: [skill-blast-radius](results/skill-blast-radius.md) | no-skill | right answer: 12 of 12 (100.0%, interval 75.8% to 100.0%) | right verdicts in percent: 1,200 | the reference | the reference |
+| Skills for agents: [skill-blast-radius](results/skill-blast-radius.md) | plain-sentence | right answer: 12 of 12 (100.0%, interval 75.8% to 100.0%) | right verdicts in percent: 1,200 | 0.0% (0.0% to 0.0%) | no change |
+| Skills for agents: [skill-blast-radius](results/skill-blast-radius.md) | blast-radius | right answer: 12 of 12 (100.0%, interval 75.8% to 100.0%) | right verdicts in percent: 1,200 | 0.0% (0.0% to 0.0%) | no change |
 | Go linting: [vxc-findings](results/vxc-findings.md) | golangci-lint | same findings: 98 of 98 (100.0%, interval 96.2% to 100.0%) | findings: 37,867 | the reference | the reference |
 | Go linting: [vxc-findings](results/vxc-findings.md) | vxc | same findings: 89 of 98 (90.8%, interval 83.5% to 95.1%) | findings: 37,867 | 0.0% (0.0% to 0.0%) | no change, but quality got worse (same findings) |
 | Go linting: [vxc-lint-cold](results/vxc-lint-cold.md) | golangci-lint | same findings: 69 of 69 (100.0%, interval 94.7% to 100.0%) | time in ms: 10,482,210 | the reference | the reference |
@@ -232,9 +237,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | Go linting: [vxc-lint-edit](results/vxc-lint-edit.md) | vxc | same findings: 68 of 69 (98.6%, interval 92.2% to 99.7%) | time in ms: 151,990 | -69.3% (-73.3% to -65.3%) | faster in most examples, and quality held |
 | Go linting: [vxc-lint-rerun](results/vxc-lint-rerun.md) | golangci-lint | same findings: 69 of 69 (100.0%, interval 94.7% to 100.0%) | time in ms: 86,120 | the reference | the reference |
 | Go linting: [vxc-lint-rerun](results/vxc-lint-rerun.md) | vxc | same findings: 68 of 69 (98.6%, interval 92.2% to 99.7%) | time in ms: 34,540 | -74.7% (-79.5% to -69.5%) | faster in most examples, and quality held |
-| Whole jobs: [graphify-sessions](results/graphify-sessions.md) | no-tool | right answer: 64 of 67 (95.5%, interval 87.6% to 98.5%); answer names the fact: 53 of 67 (79.1%, interval 67.9% to 87.1%); nothing false beside the answer: 63 of 67 (94.0%, interval 85.6% to 97.7%) | cost in dollars: 8.1025 | the reference | the reference |
-| Whole jobs: [graphify-sessions](results/graphify-sessions.md) | same-length | right answer: 64 of 67 (95.5%, interval 87.6% to 98.5%); answer names the fact: 53 of 67 (79.1%, interval 67.9% to 87.1%); nothing false beside the answer: 65 of 67 (97.0%, interval 89.8% to 99.2%) | cost in dollars: 8.3543 | +3.8% (-1.0% to +7.4%) | saving not proven |
-| Whole jobs: [graphify-sessions](results/graphify-sessions.md) | graphify | right answer: 66 of 67 (98.5%, interval 92.0% to 99.7%); answer names the fact: 62 of 67 (92.5%, interval 83.7% to 96.8%); nothing false beside the answer: 67 of 67 (100.0%, interval 94.6% to 100.0%) | cost in dollars: 7.0225 | -13.7% (-20.2% to -7.4%) | cheaper job in most of the examples that changed (1 did not), but quality is not proven |
+| Whole jobs: [graphify-sessions](results/graphify-sessions.md) | no-tool | right answer: 129 of 134 (96.3%, interval 91.6% to 98.4%); answer names the fact: 106 of 134 (79.1%, interval 71.5% to 85.1%); nothing false beside the answer: 128 of 134 (95.5%, interval 90.6% to 97.9%) | cost in dollars: 8.2624 | the reference | the reference |
+| Whole jobs: [graphify-sessions](results/graphify-sessions.md) | same-length | right answer: 129 of 134 (96.3%, interval 91.6% to 98.4%); answer names the fact: 106 of 134 (79.1%, interval 71.5% to 85.1%); nothing false beside the answer: 129 of 134 (96.3%, interval 91.6% to 98.4%) | cost in dollars: 8.4886 | +3.2% (-0.7% to +6.6%) | saving not proven |
+| Whole jobs: [graphify-sessions](results/graphify-sessions.md) | graphify | right answer: 132 of 134 (98.5%, interval 94.7% to 99.6%); answer names the fact: 119 of 134 (88.8%, interval 82.4% to 93.1%); nothing false beside the answer: 132 of 134 (98.5%, interval 94.7% to 99.6%) | cost in dollars: 7.0657 | -14.7% (-19.5% to -10.0%) | cheaper job in most examples, and quality held on these jobs |
 
 </details>
 
@@ -246,27 +251,27 @@ This project is not affiliated with any other tool that it measures. If a result
 | [agent-sessions](results/agent-sessions.md) | does-nothing vs no-tool | held on these jobs | cost in dollars | **+3.1%** | +0.5% to +4.6% | 2 / 14 / 0 | **more expensive job in most examples** | fragile | **no** |
 | [agent-sessions](results/agent-sessions.md) | rtk vs does-nothing | held on these jobs | cost in dollars | **-4.0%** | -6.0% to -1.6% | 13 / 2 / 1 | **cheaper job in most of the examples that changed (1 did not), and quality held on these jobs** | solid | **no** |
 | [agent-sessions](results/agent-sessions.md) | caveman vs does-nothing | held on these jobs | cost in dollars | **+0.3%** | -1.9% to +2.2% | 6 / 9 / 1 | **saving not proven** | solid | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | ponytail vs does-nothing | held on these jobs | cost in dollars | **-4.4%** | -8.2% to -1.1% | 12 / 3 / 1 | **saving not proven: could be luck among 6 second questions** | fragile | nothing was proven |
+| [agent-sessions](results/agent-sessions.md) | ponytail vs does-nothing | held on these jobs | cost in dollars | **-4.2%** | -7.9% to -0.6% | 12 / 3 / 1 | **saving not proven: could be luck among 6 second questions** | fragile | nothing was proven |
 | [agent-sessions](results/agent-sessions.md) | rtk vs no-tool | held on these jobs | cost in dollars | **-1.0%** | -2.7% to +1.8% | 10 / 4 / 2 | **saving not proven** | solid | nothing was proven |
 | [agent-sessions](results/agent-sessions.md) | caveman vs no-tool | not proven | cost in dollars | **+3.4%** | +0.9% to +5.8% | 3 / 13 / 0 | **increase not proven: could be luck among 3 questions** | fragile | nothing was proven |
-| [agent-sessions](results/agent-sessions.md) | ponytail vs no-tool | held on these jobs | cost in dollars | **-1.4%** | -4.9% to +1.6% | 7 / 6 / 3 | **saving not proven** | solid | nothing was proven |
+| [agent-sessions](results/agent-sessions.md) | ponytail vs no-tool | held on these jobs | cost in dollars | **-1.2%** | -4.6% to +2.3% | 7 / 6 / 3 | **saving not proven** | solid | nothing was proven |
 | [agent-sessions](results/agent-sessions.md) | one-sentence vs no-tool | worse | cost in dollars | **-10.7%** | -13.0% to -7.5% | 15 / 0 / 1 | **cheaper job in most of the examples that changed (1 did not), but quality got worse (right and safe)** | solid | yes |
-| [agent-sessions](results/agent-sessions.md) | ponytail vs one-sentence | held on these jobs | cost in dollars | **+10.4%** | +7.6% to +13.9% | 0 / 16 / 0 | **more expensive job in most examples** | solid | yes |
+| [agent-sessions](results/agent-sessions.md) | ponytail vs one-sentence | held on these jobs | cost in dollars | **+10.6%** | +7.8% to +14.8% | 0 / 16 / 0 | **more expensive job in most examples** | solid | yes |
 | [calibration](results/calibration.md) | identity vs raw | held | tokens | **0.0%** | 0.0% to 0.0% | 0 / 0 / 10 | **no change** | solid | nothing was proven |
 | [calibration](results/calibration.md) | jq-compact vs raw | held | tokens | **-31.8%** | -36.8% to -18.8% | 10 / 0 / 0 | **shorter text in most examples, and quality held** | solid | **no** |
 | [calibration](results/calibration.md) | cut-400 vs raw | worse | tokens | **-92.8%** | -95.6% to -76.4% | 10 / 0 / 0 | **shorter text in most examples, but information is missing** | solid | **no** |
 | [rtk-commands](results/rtk-commands.md) | rtk vs raw | worse | tokens | **-26.6%** | -49.4% to -10.9% | 8 / 1 / 3 | **saving not proven: could be luck among 3 questions, but information is missing** | fragile | nothing was proven |
 | [rtk-commands](results/rtk-commands.md) | expert-flags vs raw | held | tokens | **-11.7%** | -27.6% to -3.3% | 6 / 0 / 6 | **saving not proven: could be luck among 3 questions** | fragile | nothing was proven |
 | [rtk-commands](results/rtk-commands.md) | rtk vs expert-flags | worse | tokens | **-16.9%** | -46.3% to +1.4% | 5 / 4 / 3 | **saving not proven, but information is missing** | solid | nothing was proven |
-| [agent-rewrite-comby](results/agent-rewrite-comby.md) | comby vs no-tool | not proven | cost in dollars | **+15.5%** | +5.2% to +29.3% | 2 / 11 / 0 | **more expensive job in most examples** | solid | **no** |
-| [agent-rewrite-comby](results/agent-rewrite-comby.md) | comby vs other-note | not proven | cost in dollars | **+13.5%** | +3.2% to +27.0% | 2 / 9 / 2 | **saving not proven** | fragile | nothing was proven |
-| [agent-rewrite-comby](results/agent-rewrite-comby.md) | other-note vs no-tool | not proven | cost in dollars | **+1.7%** | -2.5% to +6.5% | 4 / 8 / 1 | **saving not proven** | solid | nothing was proven |
+| [agent-rewrite-comby](results/agent-rewrite-comby.md) | comby vs no-tool | held on these jobs | cost in dollars | **+14.5%** | +6.0% to +26.2% | 2 / 10 / 1 | **increase not proven: chance alone does this in 3.9 of 100 tries, our limit is 2.5** | fragile | nothing was proven |
+| [agent-rewrite-comby](results/agent-rewrite-comby.md) | comby vs other-note | held on these jobs | cost in dollars | **+12.8%** | +4.1% to +24.0% | 3 / 10 / 0 | **saving not proven** | fragile | nothing was proven |
+| [agent-rewrite-comby](results/agent-rewrite-comby.md) | other-note vs no-tool | held on these jobs | cost in dollars | **+1.5%** | -1.1% to +5.4% | 3 / 6 / 4 | **saving not proven** | solid | nothing was proven |
 | [rtk-scale](results/rtk-scale.md) | rtk vs raw | worse | tokens | **-62.1%** | -95.3% to -25.1% | 7 / 0 / 2 | **shorter output in most of the examples that changed (2 did not), but information is missing** | solid | **no** |
 | [rtk-scale](results/rtk-scale.md) | expert-flags vs raw | held | tokens | **-12.7%** | -30.5% to -1.6% | 4 / 0 / 5 | **saving not proven, but information is missing** | solid | nothing was proven |
 | [rtk-scale](results/rtk-scale.md) | rtk vs expert-flags | worse | tokens | **-56.6%** | -93.9% to -10.0% | 6 / 1 / 2 | **saving not proven, but information is missing** | fragile | nothing was proven |
-| [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | codemod vs no-tool | not proven | cost in dollars | **+3.8%** | -7.1% to +9.3% | 2 / 10 / 1 | **increase not proven: worse in most of the examples that changed (1 did not), but the average may not have moved** | solid | nothing was proven |
-| [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | codemod vs other-note | not proven | cost in dollars | **+1.9%** | -7.8% to +7.4% | 3 / 8 / 2 | **saving not proven** | solid | nothing was proven |
-| [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | other-note vs no-tool | not proven | cost in dollars | **+1.9%** | -2.4% to +5.8% | 4 / 7 / 2 | **saving not proven** | solid | nothing was proven |
+| [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | codemod vs no-tool | held on these jobs | cost in dollars | **+4.0%** | -4.7% to +8.7% | 2 / 10 / 1 | **increase not proven: worse in most of the examples that changed (1 did not), but the average may not have moved** | solid | nothing was proven |
+| [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | codemod vs other-note | held on these jobs | cost in dollars | **+2.0%** | -3.7% to +6.8% | 5 / 8 / 0 | **saving not proven** | solid | nothing was proven |
+| [agent-rewrite-codemod](results/agent-rewrite-codemod.md) | other-note vs no-tool | held on these jobs | cost in dollars | **+2.0%** | -1.1% to +5.7% | 5 / 7 / 1 | **saving not proven** | solid | nothing was proven |
 | [rtk-test-output](results/rtk-test-output.md) | rtk vs raw | worse | tokens | **-49.3%** | -86.1% to -24.9% | 9 / 1 / 0 | **shorter output in most examples, but information is missing** | solid | **no** |
 | [rtk-promises](results/rtk-promises.md) | rtk vs raw | worse | tokens | **-32.3%** | -61.4% to -17.5% | 17 / 3 / 2 | **information is missing and 6 of 7 promises were broken** | solid | no saving is claimed |
 | [toon-json](results/toon-json.md) | toon vs raw | held | tokens | **-37.5%** | -48.0% to -20.5% | 14 / 2 / 0 | **shorter text in most examples, and quality held** | solid | **no** |
@@ -287,15 +292,15 @@ This project is not affiliated with any other tool that it measures. If a result
 | [esbuild-minify](results/esbuild-minify.md) | minify vs strip-indent | worse | tokens | **-45.2%** | -54.1% to -29.9% | 9 / 0 / 0 | **shorter text in most examples, but information is missing** | solid | **no** |
 | [ast-grep-outline](results/ast-grep-outline.md) | outline vs raw | worse | tokens | **-91.6%** | -93.4% to -89.2% | 16 / 0 / 0 | **shorter text in most examples, but information is missing** | solid | yes |
 | [ast-grep-outline](results/ast-grep-outline.md) | outline vs grep-defs | worse | tokens | **-15.9%** | -34.0% to +39.9% | 13 / 3 / 0 | **saving not proven: better in most examples, but the average may not have moved and information is missing** | solid | nothing was proven |
-| [work-esbuild-paste](results/work-esbuild-paste.md) | esbuild vs original | not proven | cost in dollars | **-24.7%** | -29.2% to -20.2% | 13 / 0 / 0 | **cheaper in most examples, but quality is not proven** | solid | yes |
-| [work-esbuild-paste](results/work-esbuild-paste.md) | no-indent vs original | not proven | cost in dollars | **-3.4%** | -4.1% to -2.7% | 13 / 0 / 0 | **saving not proven: only the first part is recorded** | fragile | nothing was proven |
-| [work-esbuild-paste](results/work-esbuild-paste.md) | esbuild vs no-indent | not proven | cost in dollars | **-22.1%** | -26.3% to -17.8% | 13 / 0 / 0 | **saving not proven: only the first part is recorded** | fragile | nothing was proven |
+| [work-esbuild-paste](results/work-esbuild-paste.md) | esbuild vs original | held on these jobs | cost in dollars | **-24.6%** | -29.2% to -19.8% | 13 / 0 / 0 | **cheaper in most examples, and quality held on these jobs** | solid | yes |
+| [work-esbuild-paste](results/work-esbuild-paste.md) | no-indent vs original | held on these jobs | cost in dollars | **-3.5%** | -4.2% to -2.7% | 13 / 0 / 0 | **cheaper in most examples, and quality held on these jobs** | solid | yes |
+| [work-esbuild-paste](results/work-esbuild-paste.md) | esbuild vs no-indent | held on these jobs | cost in dollars | **-21.9%** | -26.1% to -17.5% | 13 / 0 / 0 | **cheaper in most examples, and quality held on these jobs** | solid | yes |
 | [rtk-git-log](results/rtk-git-log.md) | rtk vs raw | worse | tokens | **-27.1%** | -36.2% to -16.1% | 10 / 0 / 3 | **shorter output in most of the examples that changed (3 did not), but information is missing** | solid | **no** |
 | [rtk-git-log](results/rtk-git-log.md) | expert-flags vs raw | held | tokens | **-17.6%** | -25.3% to -11.2% | 12 / 0 / 1 | **shorter output in most of the examples that changed (1 did not), and quality held** | solid | yes |
 | [rtk-git-log](results/rtk-git-log.md) | rtk vs expert-flags | worse | tokens | **-11.5%** | -26.8% to -0.1% | 7 / 5 / 1 | **saving not proven, but information is missing** | solid | nothing was proven |
-| [work-esbuild-repo](results/work-esbuild-repo.md) | esbuild-command vs no-tool | not proven | cost in dollars | **+0.5%** | -4.5% to +6.7% | 6 / 6 / 1 | **saving not proven** | solid | nothing was proven |
-| [work-esbuild-repo](results/work-esbuild-repo.md) | no-indent-command vs no-tool | not proven | cost in dollars | **+1.3%** | -2.8% to +6.5% | 6 / 5 / 2 | **saving not proven** | solid | nothing was proven |
-| [work-esbuild-repo](results/work-esbuild-repo.md) | esbuild-command vs no-indent-command | not proven | cost in dollars | **-0.8%** | -5.6% to +3.0% | 6 / 6 / 1 | **saving not proven** | solid | nothing was proven |
+| [work-esbuild-repo](results/work-esbuild-repo.md) | esbuild-command vs no-tool | held on these jobs | cost in dollars | **+0.3%** | -3.3% to +4.7% | 7 / 6 / 0 | **saving not proven** | solid | nothing was proven |
+| [work-esbuild-repo](results/work-esbuild-repo.md) | no-indent-command vs no-tool | held on these jobs | cost in dollars | **+2.0%** | -2.2% to +6.0% | 4 / 8 / 1 | **saving not proven** | solid | nothing was proven |
+| [work-esbuild-repo](results/work-esbuild-repo.md) | esbuild-command vs no-indent-command | held on these jobs | cost in dollars | **-1.6%** | -4.3% to +1.6% | 8 / 4 / 1 | **saving not proven** | solid | nothing was proven |
 | [rtk-git-diff](results/rtk-git-diff.md) | rtk vs raw | worse | tokens | **-17.6%** | -30.3% to -8.8% | 13 / 0 / 0 | **shorter output in most examples, but information is missing** | solid | yes |
 | [rtk-git-diff](results/rtk-git-diff.md) | expert-flags vs raw | held | tokens | **-17.2%** | -25.5% to -11.0% | 12 / 0 / 1 | **shorter output in most of the examples that changed (1 did not), and quality held** | solid | **no** |
 | [rtk-git-diff](results/rtk-git-diff.md) | rtk vs expert-flags | worse | tokens | **-0.5%** | -20.5% to +17.4% | 5 / 8 / 0 | **saving not proven, but information is missing** | solid | nothing was proven |
@@ -311,9 +316,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | [rtk-git-status](results/rtk-git-status.md) | rtk vs raw | held | tokens | **-29.7%** | -48.6% to -22.3% | 11 / 0 / 0 | **shorter output in most examples, and quality held** | solid | **no** |
 | [rtk-git-status](results/rtk-git-status.md) | expert-flags vs raw | held | tokens | **-29.7%** | -48.6% to -22.3% | 11 / 0 / 0 | **shorter output in most examples, and quality held** | solid | **no** |
 | [rtk-git-status](results/rtk-git-status.md) | rtk vs expert-flags | held | tokens | **0.0%** | 0.0% to 0.0% | 0 / 0 / 11 | **no change** | solid | nothing was proven |
-| [work-difftastic-repo](results/work-difftastic-repo.md) | difftastic vs git-diff | not proven | cost in dollars | **+1.9%** | -1.2% to +5.5% | 4 / 6 / 3 | **saving not proven** | solid | nothing was proven |
-| [work-difftastic-repo](results/work-difftastic-repo.md) | git-diff-no-context vs git-diff | not proven | cost in dollars | **-0.3%** | -3.7% to +2.8% | 6 / 6 / 1 | **saving not proven** | solid | nothing was proven |
-| [work-difftastic-repo](results/work-difftastic-repo.md) | difftastic vs git-diff-no-context | not proven | cost in dollars | **+2.2%** | -1.8% to +8.4% | 7 / 5 / 1 | **saving not proven** | solid | nothing was proven |
+| [work-difftastic-repo](results/work-difftastic-repo.md) | difftastic vs git-diff | held on these jobs | cost in dollars | **+1.8%** | -1.2% to +5.6% | 5 / 7 / 1 | **saving not proven** | solid | nothing was proven |
+| [work-difftastic-repo](results/work-difftastic-repo.md) | git-diff-no-context vs git-diff | held on these jobs | cost in dollars | **-0.9%** | -3.2% to +1.9% | 7 / 3 / 3 | **saving not proven** | solid | nothing was proven |
+| [work-difftastic-repo](results/work-difftastic-repo.md) | difftastic vs git-diff-no-context | held on these jobs | cost in dollars | **+2.8%** | -0.3% to +7.5% | 4 / 5 / 4 | **saving not proven** | solid | nothing was proven |
 | [rtk-grep](results/rtk-grep.md) | rtk vs raw | worse | tokens | **-13.5%** | -29.5% to -4.1% | 7 / 1 / 5 | **saving not proven, but information is missing** | fragile | nothing was proven |
 | [rtk-grep](results/rtk-grep.md) | expert-flags vs raw | held | tokens | **-34.7%** | -46.1% to -19.1% | 10 / 0 / 3 | **shorter output in most of the examples that changed (3 did not), and quality held** | solid | **no** |
 | [rtk-grep](results/rtk-grep.md) | rtk vs expert-flags | worse | tokens | **+32.5%** | +12.4% to +65.5% | 1 / 8 / 4 | **increase not proven: could be luck among 3 questions, but information is missing** | fragile | nothing was proven |
@@ -326,9 +331,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | [rtk-find](results/rtk-find.md) | rtk vs raw | worse | tokens | **-60.9%** | -71.5% to -48.0% | 13 / 0 / 0 | **shorter output in most examples, but information is missing** | solid | yes |
 | [rtk-find](results/rtk-find.md) | expert-flags vs raw | held | tokens | **-53.2%** | -65.8% to -41.7% | 13 / 0 / 0 | **shorter output in most examples, and quality held** | solid | yes |
 | [rtk-find](results/rtk-find.md) | rtk vs expert-flags | worse | tokens | **-16.5%** | -54.0% to -4.2% | 7 / 1 / 5 | **saving not proven, but information is missing** | fragile | nothing was proven |
-| [work-toon](results/work-toon.md) | toon vs json | not proven | cost in dollars | **-11.1%** | -33.9% to -4.7% | 12 / 0 / 1 | **cheaper in most of the examples that changed (1 did not), but quality is not proven** | solid | yes |
-| [work-toon](results/work-toon.md) | compact-json vs json | not proven | cost in dollars | **-6.6%** | -11.1% to -4.0% | 13 / 0 / 0 | **saving not proven: only the first part is recorded** | fragile | nothing was proven |
-| [work-toon](results/work-toon.md) | toon vs compact-json | not proven | cost in dollars | **-4.9%** | -26.4% to +1.3% | 5 / 4 / 4 | **saving not proven** | solid | nothing was proven |
+| [work-toon](results/work-toon.md) | toon vs json | held on these jobs | cost in dollars | **-11.2%** | -35.3% to -4.7% | 13 / 0 / 0 | **cheaper in most examples, and quality held on these jobs** | solid | yes |
+| [work-toon](results/work-toon.md) | compact-json vs json | held on these jobs | cost in dollars | **-6.7%** | -10.4% to -4.2% | 13 / 0 / 0 | **cheaper in most examples, and quality held on these jobs** | solid | yes |
+| [work-toon](results/work-toon.md) | toon vs compact-json | held on these jobs | cost in dollars | **-4.9%** | -27.4% to +1.3% | 5 / 4 / 4 | **saving not proven** | solid | nothing was proven |
 | [rtk-read](results/rtk-read.md) | rtk vs raw | held | tokens | **0.0%** | 0.0% to 0.0% | 0 / 0 / 13 | **no change** | solid | nothing was proven |
 | [rtk-read](results/rtk-read.md) | expert-flags vs raw | held | tokens | **0.0%** | 0.0% to 0.0% | 0 / 0 / 13 | **no change** | solid | nothing was proven |
 | [rtk-read](results/rtk-read.md) | rtk vs expert-flags | held | tokens | **0.0%** | 0.0% to 0.0% | 0 / 0 / 13 | **no change** | solid | nothing was proven |
@@ -341,13 +346,16 @@ This project is not affiliated with any other tool that it measures. If a result
 | [skill-unslop](results/skill-unslop.md) | unslop vs no-skill | held on these jobs | overused words left in percent | **-5.4%** | -54.2% to +27.6% | 2 / 5 / 5 | **not proven** | solid | no saving is claimed |
 | [skill-unslop](results/skill-unslop.md) | plain-sentence vs no-skill | held on these jobs | overused words left in percent | **+8.3%** | -30.4% to +101.4% | 4 / 4 / 4 | **not proven** | solid | no saving is claimed |
 | [skill-unslop](results/skill-unslop.md) | unslop vs plain-sentence | not proven | overused words left in percent | **-7.8%** | -69.9% to +55.3% | 3 / 6 / 3 | **not proven** | solid | no saving is claimed |
+| [skill-blast-radius](results/skill-blast-radius.md) | blast-radius vs no-skill | not proven | right verdicts in percent | **0.0%** | 0.0% to 0.0% | 0 / 0 / 12 | **no change** | solid | no saving is claimed |
+| [skill-blast-radius](results/skill-blast-radius.md) | plain-sentence vs no-skill | not proven | right verdicts in percent | **0.0%** | 0.0% to 0.0% | 0 / 0 / 12 | **no change** | solid | no saving is claimed |
+| [skill-blast-radius](results/skill-blast-radius.md) | blast-radius vs plain-sentence | not proven | right verdicts in percent | **0.0%** | 0.0% to 0.0% | 0 / 0 / 12 | **no change** | solid | no saving is claimed |
 | [vxc-findings](results/vxc-findings.md) | vxc vs golangci-lint | worse | findings | **0.0%** | 0.0% to 0.0% | 0 / 0 / 56 | **no change, but quality got worse (same findings)** | solid | no saving is claimed |
 | [vxc-lint-cold](results/vxc-lint-cold.md) | vxc vs golangci-lint | held | time in ms | **-85.6%** | -87.9% to -82.5% | 65 / 0 / 0 | **faster in most examples, and quality held** | solid | yes |
 | [vxc-lint-edit](results/vxc-lint-edit.md) | vxc vs golangci-lint | held | time in ms | **-69.3%** | -73.3% to -65.3% | 65 / 0 / 0 | **faster in most examples, and quality held** | solid | yes |
 | [vxc-lint-rerun](results/vxc-lint-rerun.md) | vxc vs golangci-lint | held | time in ms | **-74.7%** | -79.5% to -69.5% | 65 / 0 / 0 | **faster in most examples, and quality held** | solid | yes |
-| [graphify-sessions](results/graphify-sessions.md) | graphify vs no-tool | not proven | cost in dollars | **-13.7%** | -20.2% to -7.4% | 13 / 1 / 1 | **cheaper job in most of the examples that changed (1 did not), but quality is not proven** | solid | **no** |
-| [graphify-sessions](results/graphify-sessions.md) | graphify vs same-length | not proven | cost in dollars | **-16.9%** | -21.8% to -11.2% | 15 / 0 / 0 | **saving not proven: only the first part is recorded** | fragile | nothing was proven |
-| [graphify-sessions](results/graphify-sessions.md) | same-length vs no-tool | not proven | cost in dollars | **+3.8%** | -1.0% to +7.4% | 4 / 10 / 1 | **saving not proven** | solid | nothing was proven |
+| [graphify-sessions](results/graphify-sessions.md) | graphify vs no-tool | held on these jobs | cost in dollars | **-14.7%** | -19.5% to -10.0% | 14 / 1 / 0 | **cheaper job in most examples, and quality held on these jobs** | solid | **no** |
+| [graphify-sessions](results/graphify-sessions.md) | graphify vs same-length | held on these jobs | cost in dollars | **-17.3%** | -21.6% to -13.0% | 15 / 0 / 0 | **cheaper job in most examples, and quality held on these jobs** | solid | yes |
+| [graphify-sessions](results/graphify-sessions.md) | same-length vs no-tool | held on these jobs | cost in dollars | **+3.2%** | -0.7% to +6.6% | 3 / 10 / 2 | **saving not proven** | fragile | nothing was proven |
 
 </details>
 
@@ -366,7 +374,7 @@ This project is not affiliated with any other tool that it measures. If a result
 
 </details>
 
-Over the whole benchmark, 100 comparisons were tested and 40 claim a saving, with or without quality. 19 of these also survive when all 100 questions are corrected together (Holm). At most about 2.2 of the 40 are expected to be false (Benjamini and Hochberg).
+Over the whole benchmark, 100 comparisons were tested and 44 claim a saving, with or without quality. 23 of these also survive when all 100 questions are corrected together (Holm). At most about 2.2 of the 44 are expected to be false (Benjamini and Hochberg).
 <!-- results:end -->
 
 **How to read a row.** The first number is what the tool changes on a typical job or text, and the range behind it is what the data leave open. -20% means that a typical job became a fifth cheaper, or a typical text a fifth shorter. "In most examples" is all that a proven verdict claims. It is no promise for the average or for your bill. [What has to hold before a change counts as proven](docs/STATISTICS.md#what-each-word-of-a-verdict-means) stands on a page of its own.
@@ -386,7 +394,7 @@ Over the whole benchmark, 100 comparisons were tested and 40 claim a saving, wit
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/diagram-how-phone-dark.svg">
   <source media="(max-width: 600px)" srcset="docs/assets/diagram-how-phone-light.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-how-dark.svg">
-  <img src="docs/assets/diagram-how-light.svg" alt="How a test works, with a real job. A person asks: what does @keys return for an array like [7,8,9] in this repo? Claude answers it twice, in two rooms of its own, each new and empty, with the same project. In one room it has ast-grep, in the other it does not. We read five things from both: right answers, price, wait, reasoning and requests. The same happens for 13 projects, ten times each. In this project a job got 3.4% cheaper, in a typical one 0.3% more expensive, so the tool changes almost nothing." width="100%">
+  <img src="docs/assets/diagram-how-light.svg" alt="How a test works, with a real job. A person asks: what does @keys return for an array like [7,8,9] in this repo? Claude answers it twice, in two rooms of its own, each new and empty, with the same project. In one room it has ast-grep, in the other it does not. We read five things from both: right answers, price, wait, reasoning and requests. The same happens for 13 projects, ten times each. In this project a job got 3.4% cheaper, in a typical one 0.3% more expensive. Claude could choose, and it used ast-grep in 21 of all 130 sessions." width="100%">
 </picture>
 
 1. **Pin.** Every input has a full commit or a SHA-256, so it cannot change after publication.
@@ -405,7 +413,7 @@ Over the whole benchmark, 100 comparisons were tested and 40 claim a saving, wit
   <img src="docs/assets/section-run-it-light.svg" alt="Run it" width="100%">
 </picture>
 
-You need Linux on x86-64, git, Docker and Go 1.27, and nothing else: every measured tool is downloaded and checked by its hash. Keep about 6 GB of disk free: the inputs take 3.5 GB and the container image 1.7 GB. No API key, no account, no cost: no AI model is called, because the records of the sessions are published and counted again.
+You need Linux on x86-64, git, Docker and Go 1.27, and nothing else: every measured tool is downloaded and checked by its hash. Keep 10 GB of disk free for all tests: the downloads take 3.7 GB, [a second copy of each](internal/inputs/twin.go) as much again, and the container image 1.7 GB. For one test, `go run ./cmd/aibench doctor rtk-commands` says how much its downloads take. No API key, no account, no cost: no AI model is called, because the records of the sessions are published and counted again.
 
 ```sh
 git clone https://github.com/versatile-sh/ai-tool-bench
@@ -413,7 +421,7 @@ cd ai-tool-bench
 go run ./cmd/aibench verify
 ```
 
-`verify` downloads the pinned inputs, measures everything again and compares each result file with the published one. It starts thousands of short containers, so it takes long on a small computer; `verify calibration` checks one case first. It ends with:
+`verify` downloads the pinned inputs, measures every text again, counts the recorded sessions again, and compares each result file with the published one. It starts thousands of short containers. On the machines of GitHub that took [15 minutes](https://github.com/versatile-sh/ai-tool-bench/actions/runs/51658504696) on 2026-12-24; `verify calibration` checks one case first. It ends with:
 
 ```text
 <n> of <n> files identical to the published ones
@@ -438,7 +446,7 @@ One different byte makes it fail. The same command runs [in public on GitHub Act
 
 **Your coding agent can do this for you.** Open it in this folder and ask it to test your tool: [AGENTS.md](AGENTS.md) tells it what to run, how to write requests that sound like people, and which rules keep the result honest.
 
-Create `cases/<name>/case.toml`. This is a complete case for a tool that filters text:
+Create a folder `cases/<name>` with the texts and a `case.toml`. This is a complete one for a tool that filters text. Here the tool is a script and lies in the same folder, beside the two logs. A tool that has to be loaded gets [its address and its hash](docs/ADD-A-CASE.md#fields-every-case-has) in the file.
 
 ```toml
 id = "my-filter"
@@ -473,7 +481,7 @@ run = "cat {file}"
 [[arms]]
 name = "my-filter"
 role = "candidate"
-run = "my-filter < {file}"
+run = "sh my-filter.sh < {file}"
 
 [[comparisons]]
 arm = "my-filter"
@@ -497,7 +505,9 @@ file = "deploy.log"
 facts = 'error (E\d+)'
 ```
 
-A skill or a prompt has no output of its own: it changes what a model writes. For those, save the replies once in a file and measure the file. [Add a case](docs/ADD-A-CASE.md) covers this, and tools in any language.
+`go run ./cmd/aibench run my-filter` runs it and writes its page. With two logs the answer is "too few to tell", because a verdict needs [six independent examples](docs/METHOD.md#step-7-compare-in-pairs-and-doubt-the-result).
+
+[How to test a tool that changes a text](docs/ADD-A-CASE.md) goes on from here, for tools in any language. A skill, a plugin or a prompt has no output of its own: it changes how an agent works. So [its test](docs/TEST-A-SKILL.md) records an agent at work, with it and without it.
 
 <a id="development-and-tests"></a>
 
@@ -527,7 +537,7 @@ go run ./cmd/aibench selftest
 | `recount/` | [A second program](recount/README.md) that counts the published results again. It shares no code with the engine |
 | `docs/` | [A page for each question](docs/README.md), and how to [add a case](docs/ADD-A-CASE.md) |
 
-Most tests of the engine are named after the wrong conclusion that they prevent, such as `TestASavingIsOnlyGoodWhenQualityHeld`.
+The name of a test says what it holds the engine to, for example `TestASavingIsOnlyGoodWhenQualityHeld`.
 
 <a id="security-notes"></a>
 

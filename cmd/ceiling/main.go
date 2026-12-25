@@ -49,14 +49,14 @@ func run(root string, args []string) error {
 		if row.Arm != args[1] {
 			continue
 		}
-		if row.CostUSD == nil {
+		if row.AloneUSD == nil || row.CostUSD == nil {
 			return fmt.Errorf("%s has no price", row.Stream)
 		}
 		one, err := ceiling.Count(args[2], row.Stream, row.StreamSHA256, price)
 		if err != nil {
 			return err
 		}
-		one.PriceUSD = *row.CostUSD
+		one.PriceUSD, one.GiftUSD = *row.AloneUSD, *row.CostUSD
 		counted.Sessions = append(counted.Sessions, one)
 	}
 	if len(counted.Sessions) == 0 {

@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os/exec"
 	"slices"
 	"strings"
 	"unicode"
 
+	"github.com/versatile-sh/ai-tool-bench/internal/inputs"
 	"github.com/versatile-sh/ai-tool-bench/internal/session"
 )
 
@@ -36,9 +38,9 @@ const (
 	gigabyte = 1 << 30
 
 	perContainer = 2 * gigabyte
-	allCases     = 3 * gigabyte
-	oneCase      = 1 * gigabyte
 	processors   = 2
+
+	hundredMegabytes = 100_000_000
 )
 
 // Host is the computer as the looks see it. OnThisComputer fills it, and a test invents one.
@@ -48,8 +50,12 @@ type Host struct {
 	// Cache is the folder of the downloads, and Missing names the servers of those that are not there yet.
 	Cache   string
 	Missing []string
+	// Needs is the room on the disk that everything takes which is not in that folder yet.
+	Needs inputs.Need
 	// Licence and Key name the variables that can hold a sign-in; their values are never shown.
 	Licence, Key string
+	// Sides is how many sessions of a plan start together.
+	Sides int
 
 	Lookup func(name string) (string, bool)
 	Run    func(ctx context.Context, name string, args ...string) (string, error)
@@ -83,7 +89,19 @@ func (h Host) Look(ctx context.Context, sessions bool) (tests, recordings []Find
 	if works {
 		recordings = append([]Finding{h.workspace(ctx)}, h.quiet(ctx)...)
 	}
-	return tests, append(recordings, h.signIn())
+	return tests, append(recordings, h.sides(), h.signIn())
+}
+
+func (h Host) sides() Finding {
+	f := Finding{Name: "sides", State: Fine, Says: fmt.Sprintf("%d start together, and each gets %d processors", h.Sides, processors)}
+	if need := h.Sides * processors; need > h.Processors {
+		f.State, f.Says = Note, fmt.Sprintf("%d start together and need %d processors, %d each; there are %d", h.Sides, need, processors, h.Processors)
+		f.Repair = "add --processors-each 1 to record and to judge"
+	}
+	if h.Sides > h.Processors {
+		f.Repair = "use a computer with more processors; here sessions share them, so most times are left out, and prices and answers still count"
+	}
+	return f
 }
 
 func (h Host) system() Finding {
@@ -135,17 +153,27 @@ func (h Host) disk() Finding {
 	f := Finding{Name: "disk", State: Fine}
 	free, err := h.Room(h.Cache)
 	if err != nil {
-		f.State, f.Says, f.Repair = Note, "unknown: "+err.Error(), "all tests together need about "+size(allCases)
+		f.State, f.Says, f.Repair = Note, "unknown: "+err.Error(), "the missing downloads take up to "+decimal(h.Needs.Together)
 		return f
 	}
-	f.Says = fmt.Sprintf("%s free for downloads", size(free))
+	f.Says = decimal(free) + " free, and "
 	elsewhere := "free some room, or keep the downloads on another disk with --cache <folder>"
 	switch {
-	case len(h.Missing) == 0:
-	case free < oneCase:
-		f.State, f.Says, f.Repair = Fault, f.Says+fmt.Sprintf(", and one test can need %s", size(oneCase)), elsewhere
-	case free < allCases:
-		f.State, f.Says, f.Repair = Note, f.Says+fmt.Sprintf("; that is enough for one test, and all of them need about %s", size(allCases)), elsewhere
+	case free < h.Needs.Largest:
+		f.State, f.Repair = Fault, elsewhere
+		f.Says += "the missing downloads of one test alone take up to " + decimal(h.Needs.Largest)
+	case free < h.Needs.Together:
+		f.State, f.Repair = Note, elsewhere
+		f.Says += "the missing downloads take up to " + decimal(h.Needs.Together) + " together; each test alone has room"
+	case h.Needs.Together > 0:
+		f.Says += "the missing downloads take up to " + decimal(h.Needs.Together)
+	case len(h.Needs.Unmeasured) == 0:
+		f.Says += "every download is there"
+	default:
+		f.Says += "some downloads are missing"
+	}
+	if len(h.Needs.Unmeasured) > 0 {
+		f.Says += "; nobody has measured how much these take: " + strings.Join(h.Needs.Unmeasured, ", ")
 	}
 	return f
 }
@@ -261,7 +289,7 @@ func (h Host) signIn() Finding {
 	switch {
 	case len(set) == 0:
 		f.State, f.Says = Note, "neither "+h.Licence+" nor "+h.Key+" is set in this terminal"
-		f.Repair = "for a Claude licence, run `claude setup-token` and then `export " + h.Licence + "=...` here; keep it out of every file"
+		f.Repair = "for a Claude licence, run `claude setup-token`, then `read -rs " + h.Licence + " && export " + h.Licence + "` and paste the token; so it stands in no file and in no history"
 	case len(set) == 2:
 		f.Says = "both are set; the licence is used unless you add --api-key"
 	default:
@@ -282,6 +310,10 @@ func size(bytes int64) string {
 		return fmt.Sprintf("%.1f GB", float64(bytes)/gigabyte)
 	}
 	return fmt.Sprintf("%d GB", bytes/gigabyte)
+}
+
+func decimal(bytes int64) string {
+	return fmt.Sprintf("%.1f GB", math.Ceil(float64(bytes)/hundredMegabytes)/10)
 }
 
 func short(out string, err error) string {

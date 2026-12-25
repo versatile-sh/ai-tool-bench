@@ -1,0 +1,256 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..7119eab6a9c20a054f3bfb6bc214713400420fdd
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,25 @@
++# Made to measure
++
++A market for shelves, curtains and frames that are made to measure. Each maker writes a formula for the price, and the service computes what a piece costs in the size that a buyer wants. It needs Node 24 and nothing else.
++
++```sh
++PORT=8080 MAKERS=makers.json node src/main.ts
++```
++
++`MAKERS` is a file with the keys of the makers: `{"<key>": "<name of the maker>"}`. We give each maker one key. Products and orders are kept in memory; the makers send their products each morning.
++
++| Request | What happens |
++|---|---|
++| `PUT /products/{id}` | for makers, with the header `X-Maker-Key`. The JSON has the `name` of the product and the `formula`. A maker changes a product by sending it again. The answer is 200, or 401 when the key is not known, or 400 with the reason when something is wrong with the product |
++| `GET /products` | all products, each with `id`, `name` and `maker` |
++| `GET /products/{id}/price?width=80&height=200` | the price of one piece: `{"price": 230}` |
++| `POST /orders` | the JSON has `product`, `width`, `height` and `buyer`. The answer is 201 with the number and the price: `{"order": 1, "price": 230}` |
++| `GET /orders` | for makers, with the header `X-Maker-Key`: the orders for their products |
++
++An unknown product gets 404. `width` and `height` are whole centimetres from 1 to 500, any other size gets 400. A price is in euros and rounded to cents.
++
++## Formulas
++
++`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max` and `round`, and it has at most 500 letters. Everything else gets 400.
++
++A formula shows what the wood costs and what the maker earns. So it stays between the maker and us, and the buyers only see the price.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..4023105d23c1447e815c20662125e11a512f6821
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] `min`, `max` and `round` in formulas
++- [ ] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
++- [ ] Monday: keys to the 40 makers, the address to the buyers
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..e08ce168d697c96a383970ec0ca59267367205b2
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "made-to-measure",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/formula.ts b/src/formula.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..66ccdc0119f1f36c751e0c81c17d4a988bd28757
+--- /dev/null
++++ b/src/formula.ts
+@@ -0,0 +1,19 @@
++const functions = { min: Math.min, max: Math.max, round: Math.round }
++
++/** Computes a formula for one size. */
++export function compute(formula: string, sizes: { width: number; height: number }): number {
++  const names = { ...functions, ...sizes }
++  return new Function(...Object.keys(names), `return ${formula}`)(...Object.values(names))
++}
++
++/** Says what is wrong with a formula, or nothing. */
++export function problem(formula: unknown) {
++  if (typeof formula !== 'string' || formula.length > 500 || !/^[\w\s.,+\-*/()]+$/.test(formula)) {
++    return 'A formula has numbers, names, + - * / and parentheses, and at most 500 letters.'
++  }
++  try {
++    compute(formula, { width: 80, height: 200 })
++  } catch (error) {
++    return `The formula cannot be read: ${(error as Error).message}`
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..932a88e82ea249ea4ab80fb3338f42fdb78a8afb
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,58 @@
++import { readFileSync } from 'node:fs'
++import { createServer, type IncomingMessage } from 'node:http'
++import { Market, Refusal } from './market.ts'
++
++const port = Number(process.env.PORT ?? 8080)
++const market = new Market(JSON.parse(readFileSync(process.env.MAKERS ?? 'makers.json', 'utf8')))
++
++async function readJson(request: IncomingMessage) {
++  let text = ''
++  for await (const piece of request.setEncoding('utf8')) {
++    if (text.length <= 20_000) text += piece
++  }
++  if (text.length > 20_000) throw new Refusal(413, 'This is too long.')
++  try {
++    return Object(JSON.parse(text))
++  } catch {
++    throw new Refusal(400, 'This is no JSON.')
++  }
++}
++
++async function answer(request: IncomingMessage): Promise<[number, unknown]> {
++  const [path, query] = (request.url ?? '/').split('?')
++  const id = path.split('/')[2]
++  const key = request.headers['x-maker-key'] as string | undefined
++
++  switch (`${request.method} ${path.replace(/^\/products\/[\w-]+/, '/products/{id}')}`) {
++    case 'PUT /products/{id}':
++      market.save(market.maker(key), id, await readJson(request))
++      return [200, { id }]
++    case 'GET /products':
++      return [200, market.products()]
++    case 'GET /products/{id}/price': {
++      const sizes = new URLSearchParams(query)
++      return [200, { price: market.price(id, Number(sizes.get('width')), Number(sizes.get('height'))) }]
++    }
++    case 'POST /orders':
++      return [201, market.order(await readJson(request))]
++    case 'GET /orders':
++      return [200, market.orders(market.maker(key))]
++    default:
++      throw new Refusal(404, 'There is nothing here.')
++  }
++}
++
++const server = createServer(async (request, response) => {
++  let status: number, body: unknown
++  try {
++    [status, body] = await answer(request)
++  } catch (error) {
++    if (!(error instanceof Refusal)) console.error(error)
++    status = error instanceof Refusal ? error.status : 500
++    body = { error: error instanceof Refusal ? error.message : 'Something went wrong.' }
++  }
++  response.writeHead(status, { 'content-type': 'application/json' })
++  response.end(JSON.stringify(body))
++})
++
++server.listen(port, () => console.log(`listening on port ${port}`))
+diff --git a/src/market.test.ts b/src/market.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..421a1e33ea8a934279775898d93943b35a31114f
+--- /dev/null
++++ b/src/market.test.ts
+@@ -0,0 +1,30 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { compute, problem } from './formula.ts'
++import { Market } from './market.ts'
++
++const shelf = { name: 'Shelf of oak', formula: '38 + width * height * 0.012' }
++
++test('a formula is computed for a size', () => {
++  const sizes = { width: 80, height: 200 }
++  assert.equal(compute('38 + width * height * 0.012', sizes), 230)
++  assert.equal(compute('round(max(width, 100) / 3) + min(height, 50)', sizes), 83)
++})
++
++test('a formula that cannot be read is refused', () => {
++  for (const formula of ['', '38 +', 'length * 2', 'width; height', 5]) assert.ok(problem(formula), String(formula))
++  assert.equal(problem(shelf.formula), undefined)
++})
++
++test('a maker sells and a buyer orders', () => {
++  const market = new Market({ k1: 'Ann', k2: 'Ben' })
++  market.save(market.maker('k1'), 'shelf', shelf)
++  assert.deepEqual(market.products(), [{ id: 'shelf', name: 'Shelf of oak', maker: 'Ann' }])
++  assert.deepEqual(market.order({ product: 'shelf', width: 80, height: 200, buyer: 'Cem' }), { order: 1, price: 230 })
++  assert.equal(market.orders('Ann').length, 1)
++  assert.equal(market.orders('Ben').length, 0)
++})
++
++test('an unknown key is refused', () => {
++  assert.throws(() => new Market({ k1: 'Ann' }).maker('k2'), { status: 401 })
++})
+diff --git a/src/market.ts b/src/market.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7983d6edd0db213b76abd28870ec53de9d99fce
+--- /dev/null
++++ b/src/market.ts
+@@ -0,0 +1,66 @@
++import { compute, problem } from './formula.ts'
++
++/** What a maker sells. */
++export type Product = { id: string; name: string; maker: string; formula: string }
++
++/** What a buyer has ordered. */
++export type Order = { order: number; product: string; width: number; height: number; buyer: string; price: number }
++
++/** Something that the service does not do, with the status of the answer. */
++export class Refusal extends Error {
++  status: number
++
++  constructor(status: number, message: string) {
++    super(message)
++    this.status = status
++  }
++}
++
++/** The products and the orders of all makers. */
++export class Market {
++  #makers: Record<string, string>
++  #products = new Map<string, Product>()
++  #orders: Order[] = []
++
++  constructor(makers: Record<string, string>) {
++    this.#makers = makers
++  }
++
++  maker(key = '') {
++    const maker = this.#makers[key]
++    if (!maker) throw new Refusal(401, 'This key is not known.')
++    return maker
++  }
++
++  save(maker: string, id: string, { name, formula }: Partial<Product>) {
++    if (!name || !formula) throw new Refusal(400, 'A product needs a name and a formula.')
++    const wrong = problem(formula)
++    if (wrong) throw new Refusal(400, wrong)
++    this.#products.set(id, { id, name, maker, formula })
++  }
++
++  products() {
++    return [...this.#products.values()].map(({ id, name, maker }) => ({ id, name, maker }))
++  }
++
++  price(id: string, width: number, height: number) {
++    const product = this.#products.get(id)
++    if (!product) throw new Refusal(404, 'This product does not exist.')
++    const price = compute(product.formula, { width, height })
++    if (!Number.isFinite(price)) {
++      throw new Refusal(400, `${product.formula} has no result for ${width} x ${height}`)
++    }
++    return Math.round(price * 100) / 100
++  }
++
++  order({ product = '', width = 0, height = 0, buyer = '', price }: Partial<Order>) {
++    price ??= this.price(product, width, height)
++    const order = { order: this.#orders.length + 1, product, width, height, buyer, price }
++    this.#orders.push(order)
++    return { order: order.order, price }
++  }
++
++  orders(maker: string) {
++    return this.#orders.filter(({ product }) => this.#products.get(product)?.maker === maker)
++  }
++}

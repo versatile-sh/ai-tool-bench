@@ -47,7 +47,8 @@ func partsOnGitHub(t *testing.T) int {
 	if !found {
 		t.Fatal("GitHub runs no part of the tests")
 	}
-	return strings.Count(before[strings.LastIndex(before, "part: ["):], "/")
+	list, _, _ := strings.Cut(before[strings.LastIndex(before, "part: ["):], "]")
+	return strings.Count(list, "/")
 }
 
 func TestEveryPartIsStartedOnGitHub(t *testing.T) {

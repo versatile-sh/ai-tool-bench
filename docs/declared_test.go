@@ -16,8 +16,8 @@ type declaration struct {
 	ID, Function, Apart, Short string
 	Harness                    struct{ Judge, Quality string }
 	Arms                       []struct {
-		Name, Plain, Sentence, Asks string
-		Tool                        struct {
+		Name, Plain, Sentence, Asks, Pasted string
+		Tool                                struct {
 			Name, Version, SHA256 string
 			NotCounted            string `toml:"not_counted"`
 		}
@@ -28,7 +28,7 @@ func (d declaration) says() map[string]string {
 	all := map[string]string{"function": d.Function, "short": d.Short, "judge": d.Harness.Judge, "quality": d.Harness.Quality}
 	for _, arm := range d.Arms {
 		all[arm.Name+" plain"], all[arm.Name+" sentence"] = arm.Plain, arm.Sentence
-		all[arm.Name+" asks"] = arm.Asks
+		all[arm.Name+" asks"], all[arm.Name+" pasted"] = arm.Asks, arm.Pasted
 		all[arm.Name+" tool"] = arm.Tool.Name + " " + arm.Tool.Version + " " + arm.Tool.SHA256 + " " + arm.Tool.NotCounted
 	}
 	return all

@@ -1,0 +1,110 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..f6c03a8 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Changed
++- Usage errors exit with status 64 instead of 2.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/README.md b/README.md
+index e3c7e50..1989c95 100644
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,7 @@ CLI arguments parser for node.js, with [sub-commands](https://docs.python.org/3.
+   -  Pass options instead: `new ArgumentParser({ description: 'example', add_help: true })`.
+ - JS has no python's types `int`, `float`, ...
+   - Use string-typed names: `.add_argument('-b', { type: 'int', help: 'help' })`.
++- Usage errors exit with status 64 instead of 2.
+ - `%r` format specifier uses `require('util').inspect()`.
+ 
+ See the complete list of [differences from Python](./doc/port_difference.md).
+@@ -66,7 +67,7 @@ $ node prog.js 1 2 3 4 --sum
+ 10
+ ```
+ 
+-If invalid arguments are passed in, it will issue an error:
++If invalid arguments are passed in, it will issue an error and exit with status 64:
+ 
+ ```
+ $ node prog.js a b c
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..68f6354 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -3772,7 +3772,9 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         if (message) {
+             this._print_message(message, process.stderr)
+         }
+-        process.exit(status)
++        // 2 stands for wrong usage here, but others take it for a crash:
++        // hand over EX_USAGE from sysexits.h
++        process.exit(status === 2 ? 64 : status)
+     }
+ 
+     error (message) {
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..6269486 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -4,6 +4,7 @@
+ 'use strict'
+ 
+ const assert = require('assert')
++const child_process = require('child_process')
+ const { describe, it } = require('node:test')
+ const argparse = require('../')
+ 
+@@ -63,6 +64,45 @@ function parse (type, value) {
+ }
+ 
+ 
++// Usage errors: CPython exits with 2, the port with 64
++
++function exit_status (setup, ...args) {
++    const source = `
++        const argparse = require(${JSON.stringify(require.resolve('../'))})
++        const parser = argparse.ArgumentParser({ prog: 'PROG' })
++        ${setup}
++    `
++    return child_process.spawnSync(process.execPath, ['-e', source, '--', 'PROG', ...args]).status
++}
++
++
++describe('exit status of a usage error', () => {
++    const setup = `
++        parser.add_argument('--count', { type: 'int', required: true })
++        parser.parse_args()
++    `
++
++    it('is 64', () => {
++        assert.strictEqual(exit_status(setup), 64)
++        assert.strictEqual(exit_status(setup, '--count'), 64)
++        assert.strictEqual(exit_status(setup, '--count', 'x'), 64)
++        assert.strictEqual(exit_status(setup, '--count', '1', 'x'), 64)
++        assert.strictEqual(exit_status("parser.error('--from has to be before --to')"), 64)
++        assert.strictEqual(exit_status('parser.parse_intermixed_args()', '--bad'), 64)
++    })
++
++    it('does not change the status of --help and of a good call', () => {
++        assert.strictEqual(exit_status(setup, '--help'), 0)
++        assert.strictEqual(exit_status(setup, '--count', '1'), 0)
++    })
++
++    it('does not change a status given to exit()', () => {
++        assert.strictEqual(exit_status('parser.exit()'), 0)
++        assert.strictEqual(exit_status("parser.exit(1, 'no connection')"), 1)
++    })
++})
++
++
+ for (const type of ['int', 'float']) {
+     describe(`type '${type}' matches CPython`, () => {
+         for (const [input, int_expected, float_expected] of conversions) {

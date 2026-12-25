@@ -3,7 +3,7 @@ import { $ } from 'bun'
 import { GAUGE, gaugeFile } from '../src/gauge.ts'
 import { LETTERS } from '../src/word.ts'
 
-const WARM = { light: '#f2600c', dark: '#ff7a2f' }
+const PINK = { fill: '#ffc4d4', light: '#ff6d9b', dark: '#ff7ca4' }
 const INK = { light: '#111113', dark: '#fafafb' }
 const QUIET = { light: '#c6c6cd', dark: '#4a4b52' }
 const GROUND = { light: '#ffffff', dark: '#010101' }
@@ -17,7 +17,7 @@ const letters = (fill: string) =>
 
 /** The person at the gauge with the word under it, for a light or a dark page. */
 function logo(theme: 'light' | 'dark'): string {
-  const inks = { person: INK[theme], needle: WARM[theme], quiet: QUIET[theme], ground: GROUND[theme] }
+  const inks = { person: INK[theme], needle: PINK[theme], quiet: QUIET[theme], ground: GROUND[theme] }
   const drawing = gaugeFile(ANGLE, inks).replace(/^<svg[^>]*>|<\/svg>\n$/g, '')
   const [, , width = '140'] = GAUGE.viewBox.split(' ')
   const middle = Number(width) / 2
@@ -29,12 +29,12 @@ function logo(theme: 'light' | 'dark'): string {
   ].join('')
 }
 
-/** The first letter alone on a warm tile, readable at the size of a browser tab. */
+/** The first letter alone on a tile in the pink of the pages, readable at the size of a browser tab. */
 function icon(radius: number): string {
   const [, shape] = LETTERS[0] ?? [0, '']
   return [
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="bench">',
-    `<rect width="32" height="32" rx="${radius}" fill="${WARM.dark}"/>`,
+    `<rect width="32" height="32" rx="${radius}" fill="${PINK.fill}"/>`,
     `<path fill="#111113" fill-rule="evenodd" transform="translate(6.9 2.9) scale(1.72)" d="${shape}"/>`,
     '</svg>\n',
   ].join('')

@@ -23,6 +23,7 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/report"
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 	"github.com/versatile-sh/ai-tool-bench/internal/sandbox"
+	"github.com/versatile-sh/ai-tool-bench/internal/session"
 )
 
 type published map[string][]byte
@@ -268,6 +269,12 @@ func leftovers(root string, files published, chosen []manifest.Case, everything 
 			folders = append(folders, "results/evidence/"+c.ID)
 		}
 	}
+	kept := map[string]bool{selftestFile: true}
+	for _, c := range chosen {
+		if c.Source.Evidence == manifest.Recorded {
+			kept[place(c.ID, session.ExamplesFile)] = true
+		}
+	}
 	var extra []string
 	for _, folder := range folders {
 		err := filepath.WalkDir(filepath.Join(root, folder), func(path string, entry fs.DirEntry, err error) error {
@@ -278,7 +285,7 @@ func leftovers(root string, files published, chosen []manifest.Case, everything 
 				return err
 			}
 			name, err := filepath.Rel(root, path)
-			if _, known := files[filepath.ToSlash(name)]; !known && filepath.ToSlash(name) != selftestFile {
+			if _, known := files[filepath.ToSlash(name)]; !known && !kept[filepath.ToSlash(name)] {
 				extra = append(extra, filepath.ToSlash(name))
 			}
 			return err

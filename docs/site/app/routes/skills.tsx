@@ -7,7 +7,7 @@ import { SkillNav } from '../components/people/nav.tsx'
 import { resultOf, testedSkills } from '../components/people/result.server.ts'
 import { TestedSkill } from '../components/people/result.tsx'
 import { PlannedSkill } from '../components/people/skill.tsx'
-import { openedTexts } from '../components/people/texts.server.ts'
+import { openedText } from '../components/people/texts.server.ts'
 import { noResult } from '../components/results/words.ts'
 import { useLanguage } from '../components/use-language.ts'
 import { Marked, PageHead } from '../kit/index.tsx'
@@ -32,7 +32,7 @@ export function loader({ params, request }: Route.LoaderArgs) {
     opened: chosen && {
       ...chosen,
       result,
-      texts: result ? openedTexts(chosen.skill.name, openedIn(searchParams, result.example)) : [],
+      text: result && openedText(chosen.skill.name, openedIn(searchParams, result.example), result.example),
     },
   }
 }
@@ -86,7 +86,7 @@ export default function Skills({ loaderData: { people, tested, opened } }: Route
                 person={opened.person}
                 skill={opened.skill}
                 result={opened.result}
-                texts={opened.texts}
+                text={opened.text}
               />
             ) : (
               <PlannedSkill skill={opened.skill} />

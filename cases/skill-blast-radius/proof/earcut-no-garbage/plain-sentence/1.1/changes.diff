@@ -1,0 +1,160 @@
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..77f4e73
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,17 @@
++// A clockwise rim of 120 points; only counter-clockwise triangles (y up) are visible.
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++
++const rim = [];
++for (let i = 0; i < 120; i++) {
++    const a = -2 * Math.PI * i / 120;
++    rim.push(50 * Math.cos(a), 50 * Math.sin(a));
++}
++const area = (a, b, c) => ((rim[b * 2] - rim[a * 2]) * (rim[c * 2 + 1] - rim[a * 2 + 1]) -
++    (rim[c * 2] - rim[a * 2]) * (rim[b * 2 + 1] - rim[a * 2 + 1])) / 2;
++
++const t = earcut(rim);
++let visible = 0;
++for (let i = 0; i < t.length; i += 3) visible += Math.max(0, area(t[i], t[i + 1], t[i + 2]));
++const coin = 60 * 50 * 50 * Math.sin(2 * Math.PI / 120);
++assert.ok(Math.abs(visible - coin) < 1e-6 * coin, `visible area ${visible}, coin area ${coin}`);
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..98191b3
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node "$(dirname "$0")/coin-shop.mjs"
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..64f2406
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,30 @@
++// Houses in national grid metres: flatten, earcut, sum the triangle areas, one decimal.
++import assert from 'node:assert/strict';
++import earcut, {flatten} from 'earcut';
++
++// corners in metres relative to a grid point, so the true area can be computed without roundoff trouble
++const origin = [3459812.35, 5742207.1];
++const houses = [
++    {rings: [[[0, 0], [12.4, 0], [12.4, 8.7], [0, 8.7], [0, 0]]], area: '107.9'},
++    {rings: [[[0, 0], [10.15, 0.35], [9.9, 7.45], [4.2, 7.3], [4.1, 11.8], [-0.3, 11.65], [0, 0]]], area: null},
++    {rings: [[[0, 0], [20.3, 0], [20.3, 15.6], [0, 15.6], [0, 0]],
++        [[5.2, 4.1], [5.2, 9.9], [11.7, 9.9], [11.7, 4.1], [5.2, 4.1]]], area: '279.0'}
++];
++
++const ringArea = r => Math.abs(r.reduce((s, p, i) => {
++    const q = r[(i + 1) % r.length];
++    return s + p[0] * q[1] - q[0] * p[1];
++}, 0)) / 2;
++
++for (const {rings, area} of houses) {
++    const expected = area ?? rings.map(ringArea).reduce((a, b, i) => i ? a - b : b, 0).toFixed(1);
++    const geojson = rings.map(r => r.map(([x, y]) => [+(origin[0] + x).toFixed(2), +(origin[1] + y).toFixed(2)]));
++    const {vertices: v, holes, dimensions: dim} = flatten(geojson);
++    const t = earcut(v, holes, dim);
++    let sum = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i] * dim, t[i + 1] * dim, t[i + 2] * dim];
++        sum += Math.abs((v[b] - v[a]) * (v[c + 1] - v[a + 1]) - (v[c] - v[a]) * (v[b + 1] - v[a + 1])) / 2;
++    }
++    assert.equal(sum.toFixed(1), expected, `house has ${expected} m2, program writes ${sum.toFixed(1)}`);
++}
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..9ed5421
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node "$(dirname "$0")/land-office.mjs"
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..54bb772
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,22 @@
++// All pieces are cut first and the lists kept; each list must still fit its own piece afterwards.
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++
++const pieces = [
++    [0, 0, 40, 0, 40, 30, 0, 30],
++    [0, 0, 10, 0, 5, 8],
++    [0, 0, 60, 0, 60, 20, 30, 20, 30, 50, 0, 50]
++];
++const area2 = (d, a, b, c) => (d[b * 2] - d[a * 2]) * (d[c * 2 + 1] - d[a * 2 + 1]) -
++    (d[c * 2] - d[a * 2]) * (d[b * 2 + 1] - d[a * 2 + 1]);
++
++const lists = pieces.map(p => earcut(p));
++
++pieces.forEach((p, k) => {
++    const n = p.length / 2, t = lists[k];
++    let expected = 0, got = 0;
++    for (let i = 1; i < n - 1; i++) expected += area2(p, 0, i, i + 1);
++    assert.ok(t.every(i => i < n), `piece ${k} has ${n} points but its list is [${t}]`);
++    for (let i = 0; i < t.length; i += 3) got += Math.abs(area2(p, t[i], t[i + 1], t[i + 2]));
++    assert.equal(got, Math.abs(expected), `list of piece ${k} does not cover it`);
++});
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..e0d5e88
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node "$(dirname "$0")/paper-cutter.mjs"
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..9edb761
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,20 @@
++// Every floor reuses the same outline and the same list of hole beginnings, with 3D points.
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++
++const plan = [0, 0, 20, 0, 20, 12, 0, 12, /* stairs */ 2, 2, 5, 2, 5, 6, 2, 6, /* lift */ 10, 3, 13, 3, 13, 6, 10, 6];
++const holes = [4, 8];
++const expected = 20 * 12 - 3 * 4 - 3 * 3;
++
++for (let floor = 0; floor < 5; floor++) {
++    const points = [];
++    for (let i = 0; i < plan.length; i += 2) points.push(plan[i], plan[i + 1], floor * 3);
++    const t = earcut(points, holes, 3);
++    let sum = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i] * 3, t[i + 1] * 3, t[i + 2] * 3];
++        sum += Math.abs((points[b] - points[a]) * (points[c + 1] - points[a + 1]) -
++            (points[c] - points[a]) * (points[b + 1] - points[a + 1])) / 2;
++    }
++    assert.equal(sum, expected, `floor ${floor}: area ${sum}, expected ${expected}`);
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..c107afd
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node "$(dirname "$0")/tower-block.mjs"
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe

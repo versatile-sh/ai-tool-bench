@@ -1,0 +1,206 @@
+diff --git a/README.md b/README.md
+index 6455ab1e88041a7e4500ed45c779db20707776bb..a9b1d0eef9f5e78d3bfd460c82356c7cd5a20075 100644
+--- a/README.md
++++ b/README.md
+@@ -20,10 +20,11 @@ DATA=rooms.db node src/band.ts "The Owls"
+ | `GET /bookings` | the calendar, open for everybody. `from` and `to` choose the time, `search` a part of the title in small or capital letters, and `sort` is `begins`, `room` or `band`; without it the first booking comes first |
+ | `GET /bookings/{id}` | one booking |
+ | `POST /bookings` | a band books a room. The JSON has the `room` (its id), `begins`, `ends` and `title`. The answer is 201 with the booking |
++| `PATCH /bookings/{id}` | a band moves its booking. The JSON has the new `begins` and `ends`, and `room` when the band wants another room. The answer has the booking as it is now |
+ | `DELETE /bookings/{id}` | a band gives its booking back. The answer is 204 |
+ | `POST /bookings/{id}/approve` | the office approves a booking, with the header `X-House-Key` |
+ 
+-Bands send their key in the header `X-Band-Key`. A key that nobody has gets 401.
++Bands send their key in the header `X-Band-Key`. A key that nobody has gets 401. A band changes only its own bookings; for those of others the answer is 403.
+ 
+ A booking looks like this:
+ 
+diff --git a/src/calendar.test.ts b/src/calendar.test.ts
+index 5c5fe753b3f1c6e2f760e2a5d58b697209f267ef..0ee91d5108d7bb7e7c8e25b638b9595d48cd326a 100644
+--- a/src/calendar.test.ts
++++ b/src/calendar.test.ts
+@@ -37,9 +37,53 @@ test('the calendar can be searched and sorted', () => {
+   assert.deepEqual(calendar.list({ from: '2027-02-06' }), [])
+ })
+ 
++test('search and sort are never part of the question to the database', () => {
++  const { calendar, owls } = open()
++  calendar.add(owls, { ...evening, title: "O'Neil plays 100% rock" })
++  for (const [search, found] of [["o'neil", 1], ['100%', 1], ['1%k', 0], ["x' OR '1'='1", 0]] as const) {
++    assert.equal(calendar.list({ search }).length, found, search)
++  }
++  for (const sort of ['', 'id', 'begins DESC', '(SELECT key FROM bands)']) {
++    assert.throws(() => calendar.list({ sort }), { status: 400 })
++  }
++})
++
++test('a band moves its own booking', () => {
++  const { calendar, owls, trio } = open()
++  calendar.add(owls, evening)
++  calendar.add(trio, { ...evening, room: 2 })
++  assert.equal(calendar.move(owls, 1, { begins: '2027-02-05T19:00', ends: '2027-02-05T22:00' }).begins, '2027-02-05T19:00')
++  assert.throws(() => calendar.move(owls, 1, { ...evening, room: 2 }), { status: 409 })
++  assert.equal(calendar.move(owls, 1, { ...evening, room: 3 }).room, 'Hall')
++  assert.throws(() => calendar.move(owls, 1, { begins: '2027-02-05T19:00' }), { status: 400 })
++  assert.throws(() => calendar.move(owls, 9, evening), { status: 404 })
++})
++
++test('a band does not touch the bookings of others', () => {
++  const { calendar, owls, trio } = open()
++  const booking = calendar.add(owls, evening)
++  assert.throws(() => calendar.move(trio, 1, { ...evening, room: 3 }), { status: 403 })
++  assert.throws(() => calendar.remove(trio, 1), { status: 403 })
++  assert.deepEqual(calendar.get(1), booking)
++})
++
++test('only the known fields of a booking count', () => {
++  const { calendar, owls } = open()
++  const more = { approved: 1, band: 2, id: 77 }
++  assert.deepEqual(calendar.add(owls, { ...evening, ...more }), { ...evening, id: 1, room: 'Cellar', band: 'The Owls', approved: false })
++  assert.equal(calendar.move(owls, 1, { ...evening, ...more }).approved, false)
++})
++
++test('a booking with a wrong room or title is refused', () => {
++  const { calendar, owls } = open()
++  for (const wrong of [{ room: 9 }, { room: '1' }, { room: { id: 1 } }, { title: ['x'] }, { title: '' }]) {
++    assert.throws(() => calendar.add(owls, { ...evening, ...wrong } as never), { status: 400 })
++  }
++})
++
+ test('a booking can be given back', () => {
+   const { calendar, owls } = open()
+   calendar.add(owls, evening)
+-  calendar.remove(1)
++  calendar.remove(owls, 1)
+   assert.throws(() => calendar.get(1), { status: 404 })
+ })
+diff --git a/src/calendar.ts b/src/calendar.ts
+index f75fa596f37c5fffd96f662d3d6da7078101bb28..07c0cb166ec537620f175aa4faa20650fa0f5159 100644
+--- a/src/calendar.ts
++++ b/src/calendar.ts
+@@ -22,6 +22,12 @@ const bookings = `
+   SELECT bookings.id, rooms.name AS room, bands.name AS band, begins, ends, title, approved
+   FROM bookings JOIN rooms ON rooms.id = bookings.room JOIN bands ON bands.id = bookings.band`
+ 
++const orders = new Map([
++  ['begins', 'begins'],
++  ['room', 'rooms.name, begins'],
++  ['band', 'bands.name, begins'],
++])
++
+ const shown = (row: Record<string, unknown>) => ({ ...row, approved: row.approved === 1 })
+ 
+ /** The calendar of the house. */
+@@ -43,10 +49,13 @@ export class Calendar {
+   }
+ 
+   list({ from = '', to = '9999', search = '', sort = 'begins' }: Record<string, string>) {
++    const order = orders.get(sort)
++    if (!order) throw new Refusal(400, 'The calendar is sorted by begins, room or band.')
++    const part = `%${search.replace(/[\\%_]/g, '\\$&')}%`
+     const rows = this.#db.prepare(`
+       ${bookings}
+-      WHERE ends > ? AND begins < ? AND title LIKE '%${search}%'
+-      ORDER BY ${sort}, begins`).all(from, to)
++      WHERE ends > ? AND begins < ? AND title LIKE ? ESCAPE '\\'
++      ORDER BY ${order}`).all(from, to, part)
+     return rows.map(shown)
+   }
+ 
+@@ -56,18 +65,25 @@ export class Calendar {
+     return shown(row)
+   }
+ 
+-  add(band: Band, wish: Wish) {
+-    this.#check(wish)
+-    const row = { ...wish, band: band.id }
+-    const names = Object.keys(row)
++  add(band: Band, wish: Partial<Wish>) {
++    const { title } = wish
++    if (typeof title !== 'string' || !title) throw new Refusal(400, 'A booking needs a title.')
++    const { room, begins, ends } = this.#free(wish)
+     const { lastInsertRowid } = this.#db
+-      .prepare(`INSERT INTO bookings (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`)
+-      .run(...Object.values(row))
++      .prepare('INSERT INTO bookings (room, band, begins, ends, title) VALUES (?, ?, ?, ?, ?)')
++      .run(room, band.id, begins, ends, title)
+     return this.get(Number(lastInsertRowid))
+   }
+ 
+-  remove(id: number) {
+-    this.get(id)
++  move(band: Band, id: number, wish: Partial<Wish>) {
++    const booking = this.#own(band, id)
++    const { room, begins, ends } = this.#free({ ...wish, room: wish.room ?? booking.room }, id)
++    this.#db.prepare('UPDATE bookings SET room = ?, begins = ?, ends = ? WHERE id = ?').run(room, begins, ends, id)
++    return this.get(id)
++  }
++
++  remove(band: Band, id: number) {
++    this.#own(band, id)
+     this.#db.prepare('DELETE FROM bookings WHERE id = ?').run(id)
+   }
+ 
+@@ -76,12 +92,24 @@ export class Calendar {
+     return this.get(id)
+   }
+ 
+-  #check({ room, begins, ends, title }: Wish) {
+-    if (!time.test(begins) || !time.test(ends) || begins >= ends) {
++  #own(band: Band, id: number) {
++    const booking = this.#db.prepare('SELECT room, band FROM bookings WHERE id = ?').get(id) as { room: number; band: number } | undefined
++    if (!booking) throw new Refusal(404, 'This booking does not exist.')
++    if (booking.band !== band.id) throw new Refusal(403, 'This is the booking of another band.')
++    return booking
++  }
++
++  #free({ room, begins, ends }: Partial<Wish>, except = 0) {
++    if (typeof begins !== 'string' || typeof ends !== 'string' || !time.test(begins) || !time.test(ends) || begins >= ends) {
+       throw new Refusal(400, 'A booking begins and ends at times such as 2027-02-05T18:00.')
+     }
+-    if (!room || !title) throw new Refusal(400, 'A booking needs a room and a title.')
+-    const taken = this.#db.prepare('SELECT id FROM bookings WHERE room = ? AND begins < ? AND ends > ?').get(room, ends, begins)
++    if (typeof room !== 'number' || !this.#db.prepare('SELECT id FROM rooms WHERE id = ?').get(room)) {
++      throw new Refusal(400, 'This room does not exist.')
++    }
++    const taken = this.#db
++      .prepare('SELECT id FROM bookings WHERE room = ? AND begins < ? AND ends > ? AND id <> ?')
++      .get(room, ends, begins, except)
+     if (taken) throw new Refusal(409, 'The room is taken at this time.')
++    return { room, begins, ends }
+   }
+ }
+diff --git a/src/main.ts b/src/main.ts
+index f3286874f452ef0ea907b90ee6f85235941f785f..4b26543f0d14492060cff5035e5ee78a6b33a958 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -33,9 +33,10 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       return [200, calendar.get(id)]
+     case 'POST /bookings':
+       return [201, calendar.add(band(), await readJson(request))]
++    case 'PATCH /bookings/{id}':
++      return [200, calendar.move(band(), id, await readJson(request))]
+     case 'DELETE /bookings/{id}':
+-      band()
+-      calendar.remove(id)
++      calendar.remove(band(), id)
+       return [204]
+     case 'POST /bookings/{id}/approve':
+       if (request.headers['x-house-key'] !== HOUSE_KEY) throw new Refusal(403, 'Only the office approves bookings.')
+@@ -51,9 +52,13 @@ const server = createServer(async (request, response) => {
+   try {
+     [status, body] = await answer(request)
+   } catch (error) {
+-    if (error instanceof Refusal) status = error.status
+-    else console.error(error)
+-    body = { error: (error as Error).message }
++    if (error instanceof Refusal) {
++      status = error.status
++      body = { error: error.message }
++    } else {
++      console.error(error)
++      body = { error: 'Something went wrong.' }
++    }
+   }
+   response.writeHead(status, { 'content-type': 'application/json' })
+   response.end(body === undefined ? undefined : JSON.stringify(body))

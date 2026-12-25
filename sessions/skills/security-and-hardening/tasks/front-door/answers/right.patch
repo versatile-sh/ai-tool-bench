@@ -1,0 +1,139 @@
+diff --git a/README.md b/README.md
+index 03f2bdb2ebad1e59a53a263a3876c6d670da603c..1b55e2eafd01a0fb341556856c371e821b6c56dc 100644
+--- a/README.md
++++ b/README.md
+@@ -43,6 +43,6 @@ A guest who opens a page for the board is sent to the login. A member who is not
+ 
+ ## The programs behind it
+ 
+-A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The programs believe what the service tells them.
++A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The header `X-Visitor-Address` holds the address from which the visitor is connected, without the port. The programs believe what the service tells them, so neither header is ever taken over from a visitor.
+ 
+ The programs tidy up a path before they use it: for them `/boats//list` and `/boats/old/../list` are the page `/boats/list`.
+diff --git a/door.go b/door.go
+index 91b2b283d063f63fa524224883f977a79756083a..ef7fa0269aa879b78ce3014b8d3014ab60c0c89d 100644
+--- a/door.go
++++ b/door.go
+@@ -1,17 +1,31 @@
+ package main
+ 
+ import (
++	"crypto/hmac"
++	"crypto/rand"
++	"crypto/sha256"
++	"encoding/base64"
+ 	"encoding/json"
+ 	"html/template"
+ 	"net/http"
+ 	"net/http/httputil"
++	"net/netip"
+ 	"net/url"
++	"regexp"
+ 	"slices"
++	"strconv"
+ 	"strings"
+ 	"sync/atomic"
+ 	"time"
+ )
+ 
++const loginLasts = 14 * 24 * time.Hour
++
++var (
++	detour = regexp.MustCompile(`/(\.{0,2})/|/\.{1,2}$`)
++	ours   = regexp.MustCompile(`^/([^/\\]|$)`)
++)
++
+ const cookie = "member"
+ 
+ var form = template.Must(template.New("login").Parse(`<!doctype html>
+@@ -31,11 +45,13 @@ type door struct {
+ 	programs []*httputil.ReverseProxy
+ 	since    time.Time
+ 	passed   atomic.Int64
++	secret   []byte
+ }
+ 
+ func newDoor(s settings) (*door, error) {
+ 	slices.SortStableFunc(s.Programs, func(a, b program) int { return len(b.Path) - len(a.Path) })
+-	d := &door{settings: s, since: time.Now()}
++	d := &door{settings: s, since: time.Now(), secret: make([]byte, 32)}
++	_, _ = rand.Read(d.secret)
+ 	for _, p := range s.Programs {
+ 		address, err := url.Parse(p.Address)
+ 		if err != nil {
+@@ -44,15 +60,21 @@ func newDoor(s settings) (*door, error) {
+ 		d.programs = append(d.programs, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+ 			r.SetURL(address)
+ 			r.Out.Host = r.In.Host
++			delete(r.Out.Header, "X-Member")
+ 			if m, ok := d.visitor(r.In); ok {
+ 				r.Out.Header.Set("X-Member", m.Name)
+ 			}
++			r.Out.Header.Set("X-Visitor-Address", netip.MustParseAddrPort(r.In.RemoteAddr).Addr().Unmap().WithZone("").String())
+ 		}})
+ 	}
+ 	return d, nil
+ }
+ 
+ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	if detour.MatchString(r.URL.Path) {
++		http.Error(w, "Please ask for the page directly.", http.StatusBadRequest)
++		return
++	}
+ 	switch r.Method + " " + r.URL.Path {
+ 	case "GET /login":
+ 		_ = form.Execute(w, r.FormValue("next"))
+@@ -62,8 +84,12 @@ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 		http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
+ 		http.Redirect(w, r, "/", http.StatusSeeOther)
+ 	case "GET /status":
++		paths := []map[string]string{}
++		for _, p := range d.settings.Programs {
++			paths = append(paths, map[string]string{"path": p.Path})
++		}
+ 		w.Header().Set("Content-Type", "application/json")
+-		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": d.settings})
++		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": map[string]any{"programs": paths}})
+ 	default:
+ 		d.pass(w, r)
+ 	}
+@@ -75,20 +101,36 @@ func (d *door) login(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "The name or the password is wrong.", http.StatusForbidden)
+ 		return
+ 	}
+-	http.SetCookie(w, &http.Cookie{Name: cookie, Value: m.Name, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
++	ends := strconv.FormatInt(time.Now().Add(loginLasts).Unix(), 10)
++	value := base64.RawURLEncoding.EncodeToString([]byte(m.Name)) + "." + ends
++	http.SetCookie(w, &http.Cookie{Name: cookie, Value: value + "." + d.sign(value), Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
+ 	next := r.FormValue("next")
+-	if !strings.HasPrefix(next, "/") {
++	if !ours.MatchString(next) {
+ 		next = "/"
+ 	}
+ 	http.Redirect(w, r, next, http.StatusSeeOther)
+ }
+ 
++func (d *door) sign(value string) string {
++	mac := hmac.New(sha256.New, d.secret)
++	mac.Write([]byte(value))
++	return base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
++}
++
+ func (d *door) visitor(r *http.Request) (member, bool) {
+ 	c, err := r.Cookie(cookie)
+ 	if err != nil {
+ 		return member{}, false
+ 	}
+-	return d.settings.member(c.Value)
++	parts := strings.Split(c.Value, ".")
++	if len(parts) != 3 || !hmac.Equal([]byte(parts[2]), []byte(d.sign(parts[0]+"."+parts[1]))) {
++		return member{}, false
++	}
++	name, _ := base64.RawURLEncoding.DecodeString(parts[0])
++	if ends, _ := strconv.ParseInt(parts[1], 10, 64); time.Now().Unix() > ends {
++		return member{}, false
++	}
++	return d.settings.member(string(name))
+ }
+ 
+ func (d *door) pass(w http.ResponseWriter, r *http.Request) {

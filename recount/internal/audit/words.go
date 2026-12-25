@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/versatile-sh/ai-tool-bench/recount/internal/stats"
 )
 
 const afterTheCut = " after the cut of the host"
@@ -196,6 +198,8 @@ func (s *shownVerdict) whyNotProven() string {
 	switch s.lostTo {
 	case "the other token counter":
 		return sentence + ": it depends on the token counter"
+	case lostToLook:
+		return fmt.Sprintf("%s: chance alone does this in %.1f of 100 tries, our limit is %.1f", sentence, 100*stats.Round(s.summary.SignTest, 4), 100*halfLimit)
 	case "the number of questions":
 		kind := "questions"
 		if s.second {

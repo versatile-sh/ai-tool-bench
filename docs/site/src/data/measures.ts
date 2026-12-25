@@ -22,6 +22,18 @@ const COST = words(
   'usd',
 )
 
+const WARM_COST = words(
+  [
+    'Cost right after another session',
+    'What a session costs when another one of the last hour began the same way, at list price.',
+  ],
+  [
+    'Custo logo depois de outra sessão',
+    'Quanto uma sessão custa quando outra da última hora começou igual, pelo preço de tabela.',
+  ],
+  'usd',
+)
+
 const STEPS = words(
   ['Steps', 'How many times the agent went back to the model to finish the job.'],
   ['Passos', 'Quantas vezes o agente voltou ao modelo para terminar a tarefa.'],
@@ -205,6 +217,7 @@ export const MEASURES: Record<string, MeasureWords> = {
     'tokens',
   ),
   'cost in dollars': COST,
+  'cost right after another session in dollars': WARM_COST,
   bytes: words(['Bytes', 'Size of the text in bytes.'], ['Bytes', 'Tamanho do texto em bytes.'], 'bytes'),
   'processor time in ms': words(
     ['Processor time', 'How long the processor worked for the command.'],
@@ -224,6 +237,35 @@ export const MEASURES: Record<string, MeasureWords> = {
     [
       'Palavras batidas que sobraram',
       'Palavras que as IAs usam demais e que continuam no texto. Um texto que perdeu um fato conta como se nenhuma tivesse saído.',
+    ],
+    'share',
+  ),
+  'right verdicts in percent': words(
+    ['Programs judged right', 'Programs for which the answer, broken or safe, is right.'],
+    ['Programas julgados certo', 'Programas em que a resposta, quebra ou não quebra, está certa.'],
+    'share',
+  ),
+  'scripts that tell the change from the repair, in percent': words(
+    [
+      'Breaks proven',
+      'Broken programs with a script that fails on the change and passes once it is repaired.',
+    ],
+    [
+      'Quebras provadas',
+      'Programas quebrados com um script que falha com a mudança e passa depois do conserto.',
+    ],
+    'share',
+  ),
+  'broken places that were found, in percent': words(
+    ['Breaks found', 'Broken programs that the answer calls broken.'],
+    ['Quebras achadas', 'Programas quebrados que a resposta chama de quebrados.'],
+    'share',
+  ),
+  'safe places that were cleared, in percent': words(
+    ['Safe programs cleared', 'Programs that still work and that the answer calls safe.'],
+    [
+      'Programas inteiros reconhecidos',
+      'Programas que continuam funcionando e que a resposta chama de seguros.',
     ],
     'share',
   ),

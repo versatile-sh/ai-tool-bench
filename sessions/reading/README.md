@@ -7,13 +7,13 @@ The plan is `../reading.toml`. It was written before the first session, and so w
 **Published so far:**
 
 <!-- table: published -->
-- [Working from code that esbuild made shorter: the file is pasted](../../results/work-esbuild-paste.md), first part, 65 of 130 pairs
-- [Working with esbuild in a repository](../../results/work-esbuild-repo.md), first part, 65 of 130 pairs
+- [Working from code that esbuild made shorter: the file is pasted](../../results/work-esbuild-paste.md)
+- [Working with esbuild in a repository](../../results/work-esbuild-repo.md)
 - [Working with the ast-grep outline in a repository](../../results/work-ast-grep-repo.md)
 - [Asking about a folder that yek packed into one text](../../results/work-yek-repo.md)
-- [Reviewing a change that difftastic shows by structure](../../results/work-difftastic-repo.md), first part, 65 of 130 pairs
+- [Reviewing a change that difftastic shows by structure](../../results/work-difftastic-repo.md)
 - [Working from a page that html-to-markdown made shorter: the page is pasted](../../results/work-html-to-markdown.md)
-- [Working from data that TOON made shorter: the data is pasted](../../results/work-toon.md), first part, 65 of 130 pairs
+- [Working from data that TOON made shorter: the data is pasted](../../results/work-toon.md)
 <!-- /table -->
 
 These things are proven without a model, by the tests in [`reading_test.go`](../../internal/session/reading_test.go):
@@ -106,7 +106,7 @@ jq -s 'map(select(.tool_calls > 0)) | length' sessions/reading/led-to-a-call.jso
 
 `TestTheRequestsForAstGrepAndYekLedToACallOfATool` compares the number with the record. A request that changes after its proof counts as one without proof.
 
-Four of the 65 requests for difftastic can be answered without a look at the change, by our reading: 4 and 5 of `diff-gjson`, 5 of `diff-ky` and 1 of `diff-requests`. They are the same on every side, so they could hide a difference but not make one. It did not happen in the first part: none of its 195 sessions ended without a call of a tool.
+Four of the 65 requests for difftastic can be answered without a look at the change, by our reading: 4 and 5 of `diff-gjson`, 5 of `diff-ky` and 1 of `diff-requests`. They are the same on every side, so they could hide a difference but not make one. It did not happen: none of the 390 sessions ended without a call of a tool ([`TestNobodyAnsweredWithoutALookIntoTheFolder`](../../docs/plans_test.go)).
 
 ### What is special about yek and difftastic
 
@@ -297,7 +297,7 @@ Right answers, facts, times, reasoning and requests are published beside the pri
 
 ## What the size can show
 
-Before the first session we had only an estimate from trials: 130 pairs show a change in price of about 11% to 16%, and stage 1 alone one of about 14% to 20%. The first two recordings say more. A real change of [this size](../../docs/EXACT-RULES.md#the-smallest-change-that-a-test-could-have-seen) would be proven after stage 1 in about four of five recordings: [-11.8%](../../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.visible_pct") for pasted files, [-15.2%](../../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.visible_pct") in the repository. **A real change of 10% can stay unseen.** "Not proven" never means that there is none.
+Before the first session we had only an estimate from trials: 130 pairs show a change in price of about 11% to 16%, and stage 1 alone one of about 14% to 20%. The recordings say more. A real change of [this size](../../docs/EXACT-RULES.md#the-smallest-change-that-a-test-could-have-seen) would be proven in about four of five recordings like these: [-12.1%](../../results/work-esbuild-paste.json "comparisons[arm=esbuild,against=original].metrics.cost in dollars.visible_pct") for pasted files, [-11.4%](../../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.visible_pct") in the repository. **A real change of 10% can stay unseen.** "Not proven" never means that there is none.
 
 ## Start
 
@@ -314,4 +314,4 @@ go run ./cmd/sessions record --plan sessions/reading.toml --part esbuild-paste -
 
 **The planted facts and the listed facts** of the 26 jobs for esbuild did not change. That is our word: our working history would show it, and it is not public.
 
-**The plan grew** by the parts of the other tools, and it got new estimates of what a session costs. One thing changed for an old part. Both recordings for esbuild ran in the home folder `/home/bench`. Now it is `/home/dev`, because the old name speaks of a test. The published recording still has the old one: [/home/bench/chat](../../cases/work-esbuild-paste/recording.json "commands.original.env.CHAT").
+**The plan grew** by the parts of the other tools, and it got new estimates of what a session costs. One thing changed for an old part. Stage 1 of both recordings for esbuild ran in the home folder `/home/bench`. Since then it is `/home/dev`, as the [/home/dev/chat](../../cases/work-esbuild-paste/recording.json "commands.original.env.CHAT") of the published recording shows, because the old name speaks of a test. [Whether that changed anything](../../docs/LIMITS.md#the-agent-can-notice-that-it-is-tested).

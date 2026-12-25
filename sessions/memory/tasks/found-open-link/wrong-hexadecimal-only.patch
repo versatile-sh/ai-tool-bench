@@ -1,0 +1,57 @@
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..870566b 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -4,6 +4,7 @@ package html
+ import (
+ 	"bytes"
+ 	"fmt"
++	"regexp"
+ 	"strconv"
+ 	"unicode"
+ 	"unicode/utf8"
+@@ -13,6 +14,15 @@ import (
+ 	"github.com/yuin/goldmark/util"
+ )
+ 
++var hexadecimalReference = regexp.MustCompile(`&#[xX]([0-9a-fA-F]+);`)
++
++func decoded(address []byte) []byte {
++	return hexadecimalReference.ReplaceAllFunc(address, func(found []byte) []byte {
++		code, _ := strconv.ParseInt(string(found[3:len(found)-1]), 16, 32)
++		return []byte(string(rune(code)))
++	})
++}
++
+ // A Config struct has configurations for the HTML based renderers.
+ type Config struct {
+ 	Writer              Writer
+@@ -511,7 +521,9 @@ func (r *Renderer) renderAutoLink(
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	if r.Unsafe || !IsDangerousURL(url) {
++		_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	}
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,7 +593,7 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
++		if r.Unsafe || !IsDangerousURL(decoded(n.Destination)) {
+ 			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+ 		}
+ 		_ = w.WriteByte('"')
+@@ -609,7 +621,7 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
++	if r.Unsafe || !IsDangerousURL(decoded(n.Destination)) {
+ 		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)

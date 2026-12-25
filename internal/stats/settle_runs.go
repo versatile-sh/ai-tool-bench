@@ -2,14 +2,15 @@ package stats
 
 import "github.com/versatile-sh/ai-tool-bench/internal/result"
 
-const eachLook = significant / 2
+// EachLook is the limit of the coin test for a main question of a recording, whose data are looked at twice.
+const EachLook = significant / 2
 
 func inPairs(c result.Comparison) bool { return len(c.Metrics) > 0 && c.Metrics[0].Value.Checks != nil }
 
 func lookLimit(r *result.Result) float64 {
 	for _, c := range r.Comparisons {
 		if inPairs(c) {
-			return eachLook
+			return EachLook
 		}
 	}
 	return significant
@@ -62,7 +63,9 @@ func settleQuality(q *result.Quality, corrected float64, questions int, firstPar
 	p.Questions, p.CorrectedP, p.LostTo = questions, round(corrected, 4), ""
 	q.Verdict = p.Alone
 	switch {
-	case p.Alone == result.QualityWorse && !below(corrected, eachLook):
+	case p.Alone == result.QualityWorse && !below(McNemar(p.OnlyReference, p.OnlyCandidate), EachLook):
+		q.Verdict, p.LostTo = result.QualityNotProven, result.LostToLook
+	case p.Alone == result.QualityWorse && !below(corrected, EachLook):
 		q.Verdict, p.LostTo = result.QualityNotProven, result.LostToQuestions
 	case p.Alone == result.QualityNotProven || p.Alone == result.QualityWorse:
 	case firstPart:

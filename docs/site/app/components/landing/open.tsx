@@ -1,4 +1,5 @@
 import { Link } from 'react-router'
+import { Button } from '../../kit/index.tsx'
 import { int } from '../../../src/format.ts'
 import { useLanguage } from '../use-language.ts'
 import type { LandingData } from './data.server.ts'
@@ -50,9 +51,9 @@ export function Open({ data }: { data: Pick<LandingData, 'claude' | 'examples' |
         ))}
       </dl>
       <p className="lp-doors">
-        <a className="lp-door" href={repository}>
+        <Button icon="github-logo" href={repository}>
           {t('Code on GitHub', 'Código no GitHub')}
-        </a>
+        </Button>
       </p>
       <ul className="lp-pages">
         {pages.map(([to, name, about]) => (

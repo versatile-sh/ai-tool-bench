@@ -1,0 +1,92 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..a1c2e24 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -555,6 +555,8 @@ subcommand is specified. (Example file: [defaultCommand.js](./examples/defaultCo
+ 
+ You can add alternative names for a command with `.alias()`. (Example file: [alias.cjs](./examples/alias.cjs).)
+ 
++When the command line is parsed, command names and aliases are matched ignoring upper and lower case, so `Build` runs `build`. Options remain case sensitive.
++
+ `.command()` automatically copies the inherited settings from the parent command to the newly created subcommand. This is only done during creation; any later setting changes to the parent are not inherited.
+ 
+ For safety, `.addCommand()` does not automatically copy the inherited settings from the parent command. There is a helper routine `.copyInheritedSettings()` for copying the settings when they are wanted.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..d1bcd71 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -1362,7 +1362,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    */
+ 
+   _dispatchSubcommand(commandName, operands, unknown) {
+-    const subCommand = this._findCommand(commandName);
++    const subCommand = this._findCommand(commandName, { ignoreCase: true });
+     if (!subCommand) this.help({ error: true });
+ 
+     subCommand._prepareForParse();
+@@ -1393,7 +1393,9 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (!subcommandName) {
+       this.help();
+     }
+-    const subCommand = this._findCommand(subcommandName);
++    const subCommand = this._findCommand(subcommandName, {
++      ignoreCase: true,
++    });
+     if (subCommand && !subCommand._executableHandler) {
+       subCommand.help();
+     }
+@@ -1567,12 +1569,13 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     unknown = parsed.unknown;
+     this.args = operands.concat(unknown);
+ 
+-    if (operands && this._findCommand(operands[0])) {
++    if (operands && this._findCommand(operands[0], { ignoreCase: true })) {
+       return this._dispatchSubcommand(operands[0], operands.slice(1), unknown);
+     }
+     if (
+       this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
++      operands[0]?.toString().toLowerCase() ===
++        this._getHelpCommand().name().toLowerCase()
+     ) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+@@ -1658,11 +1661,19 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    * @private
+    * @return {Command | undefined}
+    */
+-  _findCommand(name) {
++  _findCommand(name, { ignoreCase = false } = {}) {
+     if (!name) return undefined;
+-    return this.commands.find(
++    const exact = this.commands.find(
+       (cmd) => cmd._name === name || cmd._aliases.includes(name),
+     );
++    if (exact || !ignoreCase) return exact;
++
++    const wanted = String(name).toLowerCase();
++    return this.commands.find(
++      (cmd) =>
++        cmd._name.toLowerCase() === wanted ||
++        cmd._aliases.some((alias) => alias.toLowerCase() === wanted),
++    );
+   }
+ 
+   /**
+@@ -1877,13 +1888,14 @@ Expecting one of '${allowedValues.join("', '")}'`);
+         operands.length === 0 &&
+         unknown.length === 0
+       ) {
+-        if (this._findCommand(arg)) {
++        if (this._findCommand(arg, { ignoreCase: true })) {
+           operands.push(arg);
+           unknown.push(...args.slice(i));
+           break;
+         } else if (
+           this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          String(arg).toLowerCase() ===
++            this._getHelpCommand().name().toLowerCase()
+         ) {
+           operands.push(arg, ...args.slice(i));
+           break;

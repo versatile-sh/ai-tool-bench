@@ -328,9 +328,6 @@ export function stretches(rows: Row[]): Stretch[] {
   return out
 }
 
-/** `catch`: it saves and loses something. The words of the older pages; the colour of a result is `toneOf`. */
-export type Pays = 'yes' | 'catch' | 'no' | 'unproven'
-
 /**
  * Where the two numbers on the screen and the item by item comparison disagree: they point in different
  * directions, or the numbers say it saves and the verdict does not.
@@ -342,10 +339,8 @@ export type Simpler = { name: { en: string; 'pt-br': string }; more: boolean }
 
 /** What a test answers: the change of its main number in per cent, below zero when the tool saves. Its colour is `toneOf`. */
 export type Answer = {
-  /** An older name, until /best has moved to `toneOf`. */
-  pays?: Pays
   main: 'read' | 'price'
-  /** Why it costs more, in plain words, where the test has such a reason. */
+  /** What a reader has to know beside the number: why it costs more, or that Claude hardly used the tool. */
   because?: Words
   /** What the count of right answers leaves out, where all that stands in it is right. */
   leftOut?: Words
@@ -394,13 +389,6 @@ export function conflictOf(change: number, compared: Compared | undefined): Conf
     return 'direction'
   if (verdict === undefined || Math.abs(change) < FLAT) return undefined
   return saves !== (verdict === 'improves') && (saves || verdict === 'improves') ? 'verdict' : undefined
-}
-
-function paysOf(change: number, proven: boolean, lost: boolean, held: boolean): Pays {
-  if (!proven) return 'unproven'
-  if (change > 0) return 'no'
-  if (lost) return 'catch'
-  return held ? 'yes' : 'unproven'
 }
 
 type Kept = {
@@ -455,13 +443,11 @@ export function answerOf(card: Scorecard, simpler?: Simpler, first?: FirstPart):
   const conflict = conflictOf(change, row.compared)
   const proven = row.proven && !conflict
   const { failed, lost, loss, spoiled, fewer, doubt } = keptIn(card, first)
-  const found = paysOf(change, proven, lost, !model || of('right')?.held === true)
   const waiting = first !== undefined && model && proven && change < 0 && !lost && !fewer
-  const pays = waiting || (simpler && found === 'yes') ? 'catch' : found
   const { typical, interval, median, same, of: items, mostOnly } = row.compared ?? {}
   const onTheseJobs = model && of('right')?.onTheseJobs === true
   return Object.assign(
-    { pays, main, change, proven, failed, lost } satisfies Answer,
+    { main, change, proven, failed, lost } satisfies Answer,
     first && { early: first },
     waiting && { waiting },
     loss > 0 && { loss },

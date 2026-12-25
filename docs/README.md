@@ -20,7 +20,7 @@ Each page answers one question, begins with the answer, and puts the proof besid
 
 **What came out so far:** [one row for each test](../README.md#results), [the findings](FINDINGS.md), [every comparison in one chart](CHART.md) and [all results](../results).
 
-**To take part:** [let your coding agent do it](../AGENTS.md) · [add a case](ADD-A-CASE.md) · [add a job](ADD-A-JOB.md) · [write its requests and checks](REQUESTS-AND-CHECKS.md).
+**To take part:** [let your coding agent do it](../AGENTS.md) · [test a tool that changes a text](ADD-A-CASE.md) · [test a skill, a plugin or a prompt](TEST-A-SKILL.md) · [add a job](ADD-A-JOB.md) · [write its requests and checks](REQUESTS-AND-CHECKS.md) · [record it yourself](RECORD-IT-YOURSELF.md).
 
 ## How we prove a sentence
 
@@ -31,6 +31,6 @@ Each page answers one question, begins with the answer, and puts the proof besid
 | A fact from outside | The first source of it, and the day on which we read it | ["The match is exact"](https://code.claude.com/docs/en/prompt-caching "read 2026-12-24") |
 | A choice of ours | "We chose", the reason, and what speaks against it | [How we look for a busy computer](TIME.md#why-a-busy-computer-spoils-a-time) |
 
-**A program checks this in every test run.** Every link must lead somewhere ([`TestEveryLinkInsideTheRepositoryLeadsSomewhere`](links_test.go)). Every number with a link must be the stored one, and every address outside needs its day ([`TestEveryStatementOfAPageHasItsProof`](proof_test.go)). Every calculation is computed again ([`TestEveryCalculationIsRight`](calc_test.go)), and every short command is run ([`TestEveryQuotedCommandRuns`](commands_test.go)).
+**A program checks this in every test run.** Every link must lead somewhere ([`TestEveryLinkInsideTheRepositoryLeadsSomewhere`](links_test.go)). Every number with a link must be the stored one, and every address outside needs its day ([`TestEveryStatementOfAPageHasItsProof`](proof_test.go)). Every calculation is computed again ([`TestEveryCalculationIsRight`](calc_test.go)), and every short command is run ([`TestEveryQuotedCommandRuns`](commands_test.go)). A command that is too long for that must at least exist, with every flag that the page gives it ([`TestEveryCommandOfOursThatAPageNamesExists`](guides_test.go)).
 
 **What the program cannot check:** whether a source really says what we take from it, and whether a sentence without a link should have one. For that, somebody has to read. If you find such a sentence, [tell us](https://github.com/versatile-sh/ai-tool-bench/issues).

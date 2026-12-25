@@ -1,0 +1,145 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index cab3345..0859a6d 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.
+ <!-- markdownlint-disable MD024 -->
+ <!-- markdownlint-disable MD004 -->
+ 
++## [Unreleased]
++
++### Changed
++
++- command names and aliases typed on the command line are matched ignoring case (options are still case sensitive)
++
+ ## [15.0.0] (2026-05-29)
+ 
+ Commander 15 is ESM only. This is expected to be seamless for ESM consumers, but some CommonJS consumers may hit issues with tooling requiring configuration for ESM-only dependencies. See Migration Tips below.
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..a1c2e24 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -555,6 +555,8 @@ subcommand is specified. (Example file: [defaultCommand.js](./examples/defaultCo
+ 
+ You can add alternative names for a command with `.alias()`. (Example file: [alias.cjs](./examples/alias.cjs).)
+ 
++When the command line is parsed, command names and aliases are matched ignoring upper and lower case, so `Build` runs `build`. Options remain case sensitive.
++
+ `.command()` automatically copies the inherited settings from the parent command to the newly created subcommand. This is only done during creation; any later setting changes to the parent are not inherited.
+ 
+ For safety, `.addCommand()` does not automatically copy the inherited settings from the parent command. There is a helper routine `.copyInheritedSettings()` for copying the settings when they are wanted.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..84072d5 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -11,6 +11,13 @@ import { Help } from './help.js';
+ import { Option, DualOptions } from './option.js';
+ import { suggestSimilar } from './suggestSimilar.js';
+ 
++/**
++ * Compare command words ignoring case.
++ */
++function sameWord(a, b) {
++  return a.toLowerCase() === b?.toString().toLowerCase();
++}
++
+ export class Command extends EventEmitter {
+   /**
+    * Initialize a new `Command`.
+@@ -466,7 +473,7 @@ export class Command extends EventEmitter {
+       this._addImplicitHelpCommand ??
+       (this.commands.length &&
+         !this._actionHandler &&
+-        !this._findCommand('help'));
++        !this._findRegisteredCommand('help'));
+ 
+     if (hasImplicitHelpCommand) {
+       if (this._helpCommand === undefined) {
+@@ -648,10 +655,12 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     const alreadyUsed = knownBy(command).find((name) =>
+-      this._findCommand(name),
++      this._findRegisteredCommand(name),
+     );
+     if (alreadyUsed) {
+-      const existingCmd = knownBy(this._findCommand(alreadyUsed)).join('|');
++      const existingCmd = knownBy(
++        this._findRegisteredCommand(alreadyUsed),
++      ).join('|');
+       const newCmd = knownBy(command).join('|');
+       throw new Error(
+         `cannot add command '${newCmd}' as already have command '${existingCmd}'`,
+@@ -1572,7 +1581,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     }
+     if (
+       this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
++      sameWord(this._getHelpCommand().name(), operands[0])
+     ) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+@@ -1660,6 +1669,21 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    */
+   _findCommand(name) {
+     if (!name) return undefined;
++    return (
++      this._findRegisteredCommand(name) ??
++      this.commands.find((cmd) =>
++        [cmd._name, ...cmd._aliases].some((known) => sameWord(known, name)),
++      )
++    );
++  }
++
++  /**
++   * Find command registered with exactly this name or alias.
++   *
++   * @private
++   * @return {Command | undefined}
++   */
++  _findRegisteredCommand(name) {
+     return this.commands.find(
+       (cmd) => cmd._name === name || cmd._aliases.includes(name),
+     );
+@@ -1883,7 +1907,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           break;
+         } else if (
+           this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          sameWord(this._getHelpCommand().name(), arg)
+         ) {
+           operands.push(arg, ...args.slice(i));
+           break;
+@@ -2276,7 +2300,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+ 
+     if (alias === command._name)
+       throw new Error("Command alias can't be the same as its name");
+-    const matchingCommand = this.parent?._findCommand(alias);
++    const matchingCommand = this.parent?._findRegisteredCommand(alias);
+     if (matchingCommand) {
+       // c.f. _registerCommand
+       const existingCmd = [matchingCommand.name()]
+diff --git a/tests/command.commandCase.test.js b/tests/command.commandCase.test.js
+new file mode 100644
+index 0000000..baca1db
+--- /dev/null
++++ b/tests/command.commandCase.test.js
+@@ -0,0 +1,18 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Command } from '../index.js';
++
++for (const word of ['build', 'Build', 'BUILD', 'bd', 'BD']) {
++  test(`when typed '${word}' then build runs`, () => {
++    let called = false;
++    const program = new Command();
++    program
++      .command('build')
++      .alias('bd')
++      .action(() => {
++        called = true;
++      });
++    program.parse([word], { from: 'user' });
++    assert.ok(called);
++  });
++}

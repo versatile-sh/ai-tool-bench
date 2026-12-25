@@ -148,7 +148,7 @@ func TestTheIndexChecksTheWholeBenchmarkAndChangesNoVerdict(t *testing.T) {
 }
 
 func TestAnUnprovenAnswerIsNeverSolid(t *testing.T) {
-	for _, reason := range []string{result.LostToCounter, result.LostToQuestions} {
+	for _, reason := range []string{result.LostToCounter, result.LostToLook, result.LostToQuestions} {
 		s := result.Paired{Effect: &result.Effect{}, Stress: &result.Stress{Robust: true}, Settled: &result.Settled{LostTo: reason}}
 		if got := strength(result.Comparison{Metrics: result.Ordered[result.Paired]{{Key: "tokens", Value: s}}}); got != "fragile" {
 			t.Errorf("lost to %s: got %q", reason, got)
@@ -159,13 +159,14 @@ func TestAnUnprovenAnswerIsNeverSolid(t *testing.T) {
 func TestAnUnprovenAnswerSaysItsDirectionAndItsReason(t *testing.T) {
 	for want, settled := range map[string]*result.Settled{
 		"saving not proven": {Alone: "not proven"},
-		"saving not proven: only the first part is recorded":        {Alone: improves, LostTo: result.LostToFirstPart},
-		"increase not proven: only the first part is recorded":      {Alone: worsens, LostTo: result.LostToFirstPart},
-		"increase not proven: it depends on the token counter":      {Alone: worsens, LostTo: result.LostToCounter},
-		"increase not proven: could be luck among 4 questions":      {Alone: worsens, Questions: 4, LostTo: result.LostToQuestions},
-		"saving not proven: could be luck among 6 second questions": {Alone: improves, Questions: 6, Second: true, LostTo: result.LostToQuestions},
+		"saving not proven: only the first part is recorded":                                {Alone: improves, LostTo: result.LostToFirstPart},
+		"increase not proven: only the first part is recorded":                              {Alone: worsens, LostTo: result.LostToFirstPart},
+		"increase not proven: it depends on the token counter":                              {Alone: worsens, LostTo: result.LostToCounter},
+		"increase not proven: could be luck among 4 questions":                              {Alone: worsens, Questions: 4, LostTo: result.LostToQuestions},
+		"increase not proven: chance alone does this in 3.9 of 100 tries, our limit is 2.5": {Alone: worsens, Questions: 1, LostTo: result.LostToLook},
+		"saving not proven: could be luck among 6 second questions":                         {Alone: improves, Questions: 6, Second: true, LostTo: result.LostToQuestions},
 	} {
-		if got := unproven(result.Paired{Effect: &result.Effect{}, Settled: settled}); got != want {
+		if got := unproven(result.Paired{Effect: &result.Effect{SignTestP: 0.0386}, Settled: settled}); got != want {
 			t.Errorf("got %q want %q", got, want)
 		}
 	}
@@ -466,6 +467,7 @@ func TestAPageSaysWhatWouldChangeTheAnswer(t *testing.T) {
 		"a coin test below 0.025 after correction for the questions of this test (now 0.0256)": {Checks: &result.RunChecks{}, Settled: &result.Settled{LostTo: result.LostToQuestions, CorrectedP: 0.0256}},
 		"a coin test below 0.05 after correction for the questions of this test (now 0.0512)":  {Checks: &result.RunChecks{}, Settled: &result.Settled{LostTo: result.LostToQuestions, CorrectedP: 0.0512, Second: true}},
 		"the same answer at the final size of the recording":                                   {Checks: &result.RunChecks{}, Settled: &result.Settled{LostTo: result.LostToFirstPart, Second: true}},
+		"a coin test below 0.025 (now 0.0386)":                                                 {Checks: &result.RunChecks{}, Effect: &result.Effect{SignTestP: 0.0386}, Settled: &result.Settled{LostTo: result.LostToLook, Questions: 1, CorrectedP: 0.0386}},
 		"signed ranks below 0.05 (now 0.0703)":                                                 {Checks: &result.RunChecks{TookAway: result.LostToRanks, SignedRankP: new(0.0703)}, Settled: &result.Settled{}},
 		"an interval entirely on one side of 0%":                                               {MostOnly: true, Settled: &result.Settled{}},
 		"an interval entirely on one side of 0% together with a coin test below 0.05":          {Settled: &result.Settled{}},
@@ -473,6 +475,14 @@ func TestAPageSaysWhatWouldChangeTheAnswer(t *testing.T) {
 	} {
 		if got := overturning(result.Result{}, result.Comparison{}, c); got != want {
 			t.Errorf("got  %s\nwant %s", got, want)
+		}
+	}
+}
+
+func TestOneQuestionIsNoAttemptToAskSeveral(t *testing.T) {
+	for questions, want := range map[int][]string{1: nil, 2: {"ask all 2 questions of this test at once: the coin test becomes 0.0386"}} {
+		if got := settled(&result.Settled{Questions: questions, CorrectedP: 0.0386}); !slices.Equal(got, want) {
+			t.Errorf("%d: got %q want %q", questions, got, want)
 		}
 	}
 }

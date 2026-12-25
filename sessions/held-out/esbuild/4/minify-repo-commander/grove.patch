@@ -1,0 +1,177 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..5d256cc 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -555,6 +555,8 @@ subcommand is specified. (Example file: [defaultCommand.js](./examples/defaultCo
+ 
+ You can add alternative names for a command with `.alias()`. (Example file: [alias.cjs](./examples/alias.cjs).)
+ 
++Upper and lower case do not matter when a user types the name or an alias of a command, so `BUILD` runs `build`. Options are case-sensitive.
++
+ `.command()` automatically copies the inherited settings from the parent command to the newly created subcommand. This is only done during creation; any later setting changes to the parent are not inherited.
+ 
+ For safety, `.addCommand()` does not automatically copy the inherited settings from the parent command. There is a helper routine `.copyInheritedSettings()` for copying the settings when they are wanted.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..367c4e6 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -1362,7 +1362,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    */
+ 
+   _dispatchSubcommand(commandName, operands, unknown) {
+-    const subCommand = this._findCommand(commandName);
++    const subCommand = this._findTypedCommand(commandName);
+     if (!subCommand) this.help({ error: true });
+ 
+     subCommand._prepareForParse();
+@@ -1393,7 +1393,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     if (!subcommandName) {
+       this.help();
+     }
+-    const subCommand = this._findCommand(subcommandName);
++    const subCommand = this._findTypedCommand(subcommandName);
+     if (subCommand && !subCommand._executableHandler) {
+       subCommand.help();
+     }
+@@ -1567,13 +1567,10 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     unknown = parsed.unknown;
+     this.args = operands.concat(unknown);
+ 
+-    if (operands && this._findCommand(operands[0])) {
++    if (operands && this._findTypedCommand(operands[0])) {
+       return this._dispatchSubcommand(operands[0], operands.slice(1), unknown);
+     }
+-    if (
+-      this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
+-    ) {
++    if (this._isHelpCommand(operands[0])) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+     if (this._defaultCommandName) {
+@@ -1665,6 +1662,32 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     );
+   }
+ 
++  /**
++   * Find the command for a name or alias from the command line, whether it was
++   * typed in upper or lower case. An exact match wins, so commands which differ
++   * only in case can still be told apart.
++   *
++   * @param {string} name
++   * @private
++   * @return {Command | undefined}
++   */
++  _findTypedCommand(name) {
++    return this._findCommand(name) ?? this._findCommand(name?.toLowerCase());
++  }
++
++  /**
++   * Whether a name from the command line is the help command, in upper or lower case.
++   *
++   * @param {string} name
++   * @private
++   * @return {boolean}
++   */
++  _isHelpCommand(name) {
++    const helpName = this._getHelpCommand()?.name();
++    if (!name || !helpName) return false;
++    return name === helpName || name.toLowerCase() === helpName;
++  }
++
+   /**
+    * Return an option matching `arg` if any.
+    *
+@@ -1877,14 +1900,11 @@ Expecting one of '${allowedValues.join("', '")}'`);
+         operands.length === 0 &&
+         unknown.length === 0
+       ) {
+-        if (this._findCommand(arg)) {
++        if (this._findTypedCommand(arg)) {
+           operands.push(arg);
+           unknown.push(...args.slice(i));
+           break;
+-        } else if (
+-          this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
+-        ) {
++        } else if (this._isHelpCommand(arg)) {
+           operands.push(arg, ...args.slice(i));
+           break;
+         } else if (this._defaultCommandName) {
+diff --git b/tests/command.upperCase.test.js b/tests/command.upperCase.test.js
+new file mode 100644
+index 0000000..2d41cec
+--- /dev/null
++++ b/tests/command.upperCase.test.js
+@@ -0,0 +1,70 @@
++import { createTestCommand } from './testHelpers.js';
++import { test, describe } from 'node:test';
++import assert from 'node:assert/strict';
++
++describe('command names and aliases typed in upper case', () => {
++  for (const typed of ['build', 'Build', 'BUILD', 'b', 'B', 'bld', 'Bld']) {
++    test(`when type "${typed}" then build is run`, (t) => {
++      const program = createTestCommand();
++      const build = t.mock.fn();
++      program
++        .command('build')
++        .aliases(['b', 'bld'])
++        .argument('[file]')
++        .action(build);
++      program.command('serve').action(() => {
++        throw new Error('wrong command');
++      });
++      program.parse([typed, 'README.md'], { from: 'user' });
++      assert.equal(build.mock.callCount(), 1);
++      assert.equal(build.mock.calls[0].arguments[0], 'README.md');
++    });
++  }
++
++  test('when type nested commands in upper case then nested command is run', (t) => {
++    const program = createTestCommand();
++    const add = t.mock.fn();
++    program.command('remote').command('add').action(add);
++    program.parse(['REMOTE', 'ADD'], { from: 'user' });
++    assert.equal(add.mock.callCount(), 1);
++  });
++
++  test('when commands differ only in case then exact match is run', (t) => {
++    const program = createTestCommand();
++    const small = t.mock.fn();
++    const big = t.mock.fn();
++    program.command('run').alias('r').action(small);
++    program.command('restart').alias('R').action(big);
++    program.parse(['R'], { from: 'user' });
++    assert.equal(small.mock.callCount(), 0);
++    assert.equal(big.mock.callCount(), 1);
++  });
++
++  test('when type HELP then help is displayed', () => {
++    const program = createTestCommand();
++    program.command('build');
++    assert.throws(() => program.parse(['HELP'], { from: 'user' }), {
++      code: 'commander.help',
++    });
++  });
++
++  test('when options differ only in case then they stay different options', () => {
++    const program = createTestCommand();
++    const build = program
++      .command('build')
++      .option('-v, --verbose')
++      .option('-V, --validate')
++      .action(() => {});
++    program.parse(['BUILD', '-V'], { from: 'user' });
++    assert.deepEqual(build.opts(), { validate: true });
++  });
++
++  test('when command is unknown then error shows what was typed', () => {
++    const program = createTestCommand();
++    program.command('build');
++    assert.throws(() => program.parse(['Deploy'], { from: 'user' }), {
++      code: 'commander.unknownCommand',
++      message: "error: unknown command 'Deploy'",
++    });
++  });
++});

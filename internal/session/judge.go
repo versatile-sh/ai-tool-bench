@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -21,14 +22,20 @@ const (
 	changesFile  = "changes.diff"
 )
 
+const wholeHash = 40
+
 const applyChanges = `cd /work/repo || exit 1
+git config core.abbrev no
+mkdir -p .git/info
+awk '/^diff --git /{name = NF == 4 ? substr($4, 3) : ""} /^GIT binary patch$/ && name {print name, "-diff"}' /work/` + changesFile + ` >>.git/info/attributes
 git update-index -q --refresh
 git apply --index --allow-empty --whitespace=nowarn /work/` + changesFile + ` 2>&1
 `
 
 var (
 	errUnusable = errors.New("its finished work cannot be built again")
-	indexLine   = regexp.MustCompile(`^index ([0-9a-f]+)\.\.([0-9a-f]+)(.*)$`)
+	indexLine   = regexp.MustCompile(`(?m)^index ([0-9a-f]+)\.\.([0-9a-f]+)(.*)\n`)
+	bodyStart   = regexp.MustCompile(`(?m)^(--- |GIT binary patch$)`)
 )
 
 // Judging lets the checks of a plan judge the saved work of a recording again. It starts no session of an agent.
@@ -93,26 +100,37 @@ func (j *Judging) Judge(ctx context.Context) (out Judgement, err error) {
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(j.temp)) }()
 	j.inputs, j.seeds = map[string]string{}, map[string]start{}
-	for _, task := range j.Plan.Queue {
-		if len(rows[task.ID]) == 0 {
-			continue
+	queue := slices.DeleteFunc(slices.Clone(j.Plan.Queue), func(task Task) bool { return len(rows[task.ID]) == 0 })
+	both, ctx := errgroup.WithContext(ctx)
+	both.Go(func() error { return j.prepare(ctx, queue) })
+	both.Go(func() error { return j.judgeEach(ctx, queue, rows, now, &out) })
+	return out, both.Wait()
+}
+
+func (j *Judging) prepare(ctx context.Context, queue []Task) error {
+	for _, task := range queue {
+		if _, err := j.seed(ctx, task); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+func (j *Judging) judgeEach(ctx context.Context, queue []Task, rows map[string][]*Row, now prints, out *Judgement) error {
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(max(1, j.AtOnce))
+	for _, task := range queue {
 		seed, err := j.seed(ctx, task)
 		if err != nil {
-			return out, err
+			return cmp.Or(group.Wait(), err)
 		}
 		task.base = seed.base
 		by := Judged{At: j.Now().UTC().Format(time.RFC3339), Commit: j.Commit}
-		group, ctx := errgroup.WithContext(ctx)
-		group.SetLimit(max(1, j.AtOnce))
 		for _, row := range rows[task.ID] {
-			group.Go(func() error { return j.one(ctx, &cell{task: task, seed: seed.dir}, row, now, by, &out) })
-		}
-		if err := group.Wait(); err != nil {
-			return out, err
+			group.Go(func() error { return j.one(ctx, &cell{task: task, seed: seed.dir}, row, now, by, out) })
 		}
 	}
-	return out, nil
+	return group.Wait()
 }
 
 func (j *Judging) stored() string {
@@ -169,7 +187,7 @@ func (r *Recording) outdated(then, now prints, all bool) (filled bool, rows map[
 				return false, nil, fmt.Errorf("more than the checks of the job %s changed since the recording, so its sessions belong to another plan", job)
 			}
 		}
-		if all || first.CheckSettings != now.checks[job] {
+		if all || first.CheckSettings != now.checks[job] || first.CheckBroken != "" {
 			if len(first.Second) > 0 {
 				return false, nil, fmt.Errorf("the job %s has a second session, and only the work of a first one can be built again", job)
 			}
@@ -256,6 +274,9 @@ func unlike(a, b []Verdict) bool {
 
 func (j *Judging) again(ctx context.Context, c *cell, row Row) (done Checked, err error) {
 	c.work = filepath.Join(j.temp, strings.ReplaceAll(row.folder(), "/", "-"))
+	if row.Request != nil {
+		c.task.wording = row.Request.ID
+	}
 	defer func() { err = errors.Join(err, os.RemoveAll(c.work)) }()
 	kept, err := j.rebuild(ctx, c, row)
 	if err != nil {
@@ -293,11 +314,39 @@ func (j *Judging) rebuild(ctx context.Context, c *cell, row Row) ([]byte, error)
 }
 
 func sameChanges(kept, again string) bool {
-	return slices.EqualFunc(strings.Split(kept, "\n"), strings.Split(again, "\n"), func(a, b string) bool {
-		if a == b {
-			return true
-		}
-		short, long := indexLine.FindStringSubmatch(a), indexLine.FindStringSubmatch(b)
-		return short != nil && long != nil && strings.HasPrefix(long[1], short[1]) && strings.HasPrefix(long[2], short[2]) && short[3] == long[3]
-	})
+	return slices.EqualFunc(changedFiles(kept), changedFiles(again), sameFile)
 }
+
+func changedFiles(changes string) []string {
+	out, from := []string{}, 0
+	for _, at := range fileOfChange.FindAllStringIndex(changes, -1) {
+		out, from = append(out, changes[from:at[0]]), at[0]
+	}
+	return append(out, changes[from:])
+}
+
+func sameFile(kept, again string) bool {
+	if kept == again {
+		return true
+	}
+	kept, body := headOf(kept)
+	again, bodyAgain := headOf(again)
+	short, long := indexLine.FindStringSubmatch(kept), indexLine.FindStringSubmatch(again)
+	if short == nil || long == nil || strings.Replace(kept, short[0], "", 1) != strings.Replace(again, long[0], "", 1) ||
+		!strings.HasPrefix(long[1], short[1]) || !strings.HasPrefix(long[2], short[2]) || short[3] != long[3] {
+		return false
+	}
+	if isBinary(body) == isBinary(bodyAgain) {
+		return body == bodyAgain
+	}
+	return min(len(short[1]), len(short[2])) >= wholeHash
+}
+
+func headOf(file string) (head, body string) {
+	if at := bodyStart.FindStringIndex(file); at != nil {
+		return file[:at[0]], file[at[0]:]
+	}
+	return file, ""
+}
+
+func isBinary(body string) bool { return strings.HasPrefix(body, "GIT binary patch") }

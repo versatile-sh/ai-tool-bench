@@ -19,8 +19,9 @@ const (
 )
 
 type armSpec struct {
-	Name, Role, Run, Hook, Key, Plain, Sentence, Asks string
-	Tool                                              *toolSpec
+	Name, Role, Run, Hook, Key, Plain, Sentence, Asks, Pasted string
+	Tool                                                      *toolSpec
+	ToolRuns                                                  *toolRuns `toml:"tool_runs"`
 }
 
 type comparisonSpec struct {
@@ -37,6 +38,10 @@ type metricSpec struct {
 }
 
 func (m metricSpec) asked() bool { return m.Question == nil || *m.Question }
+
+func (c caseFile) reads(field string) bool {
+	return slices.ContainsFunc(c.Metrics, func(m metricSpec) bool { return m.Field == field })
+}
 
 type claimSpec struct {
 	Arm, Against, Metric, Stat string
@@ -97,6 +102,7 @@ type auditor struct {
 	stats    map[string]float64
 	verdicts []*shownVerdict
 	judged   []measure
+	kept     keptRecording
 }
 
 // All recomputes every case and the index that repeats them. A case that stands apart has no place in the index.
@@ -204,6 +210,9 @@ func (a *auditor) run() error {
 		return err
 	}
 	if err := a.recording(); err != nil {
+		return err
+	}
+	if err := a.examples(); err != nil {
 		return err
 	}
 	a.promises()

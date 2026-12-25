@@ -2,6 +2,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"fmt"
 	"io"
@@ -12,12 +13,12 @@ import (
 )
 
 func main() {
-	os.Exit(recount(os.Args[1:], audit.LoadCounters, os.Stdout, os.Stderr))
+	os.Exit(recount(context.Background(), os.Args[1:], audit.LoadCounters, os.Stdout, os.Stderr))
 }
 
-type loader func(cache string) (audit.Counters, error)
+type loader func(ctx context.Context, cache string) (audit.Counters, error)
 
-func recount(arguments []string, load loader, out, problems io.Writer) int {
+func recount(ctx context.Context, arguments []string, load loader, out, problems io.Writer) int {
 	flags := flag.NewFlagSet("recount", flag.ContinueOnError)
 	flags.SetOutput(problems)
 	verbose := flags.Bool("v", false, "print exact values and why some values cannot be checked")
@@ -32,7 +33,7 @@ func recount(arguments []string, load loader, out, problems io.Writer) int {
 		}
 		return 2
 	}
-	counters, err := load(*cache)
+	counters, err := load(ctx, *cache)
 	if err != nil {
 		fmt.Fprintln(problems, "recount:", err)
 		return 2

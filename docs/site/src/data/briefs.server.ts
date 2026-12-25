@@ -3,15 +3,16 @@ import type { LanguageId } from '../languages.ts'
 import { BRIEFS } from '../i18n/briefs.ts'
 import { en } from '../i18n/en.ts'
 import { pt } from '../i18n/pt.ts'
-import { suites, type Suite } from '../suites.ts'
+import { suites } from '../suites.ts'
 import { judged, speaker } from './answers.server.ts'
 import { FIRST_CHECK, sentenceOf } from './answers.ts'
 import { groupOf, ledger } from './ledger.server.ts'
 import { modelName } from './model-name.ts'
-import type { Group } from './ledger.ts'
+import type { Group, LedgerSide } from './ledger.ts'
 import type { Case } from './model.ts'
 import type { Words } from './status.ts'
 import { caseOf } from './store.server.ts'
+import { toolUseOf } from './tool-use.ts'
 import { versionOf } from './version.ts'
 
 /** The short words of one test, ready to show: `shows` is built from what was measured. */
@@ -51,8 +52,7 @@ const filled = (language: LanguageId, entry: Case, text: string): string => {
     .replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? '')
 }
 
-const shown = (suite: Suite, entry: Case, group: Group): Words => {
-  const side = speaker(suite, group) ?? group.sides.find((other) => other.role !== 'baseline')
+const shown = (entry: Case, group: Group, side: LedgerSide | undefined): Words => {
   if (!side) return { en: '', 'pt-br': '' }
   const reference = group.sides.find((other) => other.role === 'baseline')
   const { facts, caveat } = judged({ group, entry, side, reference })
@@ -62,6 +62,10 @@ const shown = (suite: Suite, entry: Case, group: Group): Words => {
     'pt-br': [sentence['pt-br'], caveat?.['pt-br']].filter(Boolean).join(' '),
   }
 }
+
+/** What stays open, with a tool that most sessions left alone said first. */
+const openOf = (open: Words, hardly: Words | undefined): Words =>
+  hardly ? { en: `${hardly.en} ${open.en}`, 'pt-br': `${hardly['pt-br']} ${open['pt-br']}` } : open
 
 /** The words of one test by the id of its case; none while the case has no short words. */
 export function briefFor(id: string, tool?: string): TestWords | undefined {
@@ -78,6 +82,8 @@ export function briefFor(id: string, tool?: string): TestWords | undefined {
       en: filled('en', entry, text.en),
       'pt-br': filled('pt-br', entry, text['pt-br']),
     })
+    const side = speaker(suite, group) ?? group.sides.find((other) => other.role !== 'baseline')
+    const use = side && toolUseOf(suite.tools[entry.tool]?.name ?? entry.tool, side, true)
     const check = group.quality
     const label = check ? { en: en.ledger.measures[check], 'pt-br': pt.ledger.measures[check] } : undefined
     return {
@@ -85,8 +91,8 @@ export function briefFor(id: string, tool?: string): TestWords | undefined {
       name: suite.evals[id] ?? { en: entry.title, 'pt-br': entry.title },
       question: both(words.question),
       how: both(words.how),
-      shows: shown(suite, entry, group),
-      open: both(words.open),
+      shows: shown(entry, group, side),
+      open: openOf(both(words.open), use?.hardly),
       check:
         label?.en && label['pt-br'] ? { en: capital(label.en), 'pt-br': capital(label['pt-br']) } : undefined,
     }

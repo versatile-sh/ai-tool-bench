@@ -162,6 +162,8 @@ func (q question) settle(corrected float64, questions int, second bool, limit fl
 		switch {
 		case q.other != "" && q.other != alone:
 			settled.LostTo = result.LostToCounter
+		case !below(q.p, limit):
+			settled.LostTo = result.LostToLook
 		case !below(corrected, limit):
 			settled.LostTo = result.LostToQuestions
 		}

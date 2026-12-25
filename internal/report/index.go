@@ -64,7 +64,7 @@ func indexed(arms []result.Arm, c result.Comparison) result.IndexVerdict {
 	}
 	v.Quality = stats.FirstCheck(c.Outcomes)
 	if i := slices.IndexFunc(arms, func(a result.Arm) bool { return a.Name == c.Arm }); i >= 0 {
-		if v.Plain = arms[i].Plain; arms[i].Tool != nil {
+		if v.Plain, v.ToolRuns = arms[i].Plain, arms[i].ToolRuns; arms[i].Tool != nil {
 			v.Tool = arms[i].Tool.Name
 		}
 	}

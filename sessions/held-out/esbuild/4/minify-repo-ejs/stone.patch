@@ -1,0 +1,84 @@
+diff --git a/lib/esm/ejs.js b/lib/esm/ejs.js
+index dad77e3..f156478 100644
+--- a/lib/esm/ejs.js
++++ b/lib/esm/ejs.js
+@@ -552,6 +552,16 @@ function countNewlines(str) {
+   return count;
+ }
+ 
++// Line number (from 1) of the tag that has `tagsBefore` other tags in front of it
++function getTagLine(text, regex, tagsBefore) {
++  let pattern = new RegExp(regex.source, 'g');
++  let tag = pattern.exec(text);
++  for (let i = 0; i < tagsBefore; i++) {
++    tag = pattern.exec(text);
++  }
++  return countNewlines(text.slice(0, tag.index)) + 1;
++}
++
+ Template.modes = {
+   EVAL: 'eval',
+   ESCAPED: 'escaped',
+@@ -723,6 +733,8 @@ Template.prototype = {
+ 
+   generateSource: function () {
+     let opts = this.opts;
++    // Lines are looked up here, `rmWhitespace` removes line breaks below
++    let originalText = this.templateText;
+ 
+     if (opts.rmWhitespace) {
+       // Have to use two separate replace here as `^` and `$` operators don't
+@@ -744,6 +756,7 @@ Template.prototype = {
+         .replace(new RegExp(closeWhitespaceSlurpTag + '[ \\t]*', 'gm'), closeWhitespaceSlurpReplacement);
+ 
+     let matches = this.parseTemplateText();
++    let tagCount = 0;
+ 
+     if (matches && matches.length) {
+       matches.forEach(function (line, index) {
+@@ -756,9 +769,13 @@ Template.prototype = {
+           && line.indexOf(tags.literalOpen) !== 0) { // and is not escaped
+           closing = matches[index + 2];
+           if (!(closing == tags.close || closing == tags.closeTrim || closing == tags.closeSlurp)) {
+-            throw new Error('Could not find matching close tag for "' + line + '".');
++            throw new Error('Could not find a matching close tag for "' + line + '". '
++              + 'It was opened on line ' + getTagLine(originalText, self.regex, tagCount) + '.');
+           }
+         }
++        if (self.regex.test(line)) {
++          tagCount++;
++        }
+         self.scanLine(line);
+       });
+     }
+diff --git a/test/ejs.js b/test/ejs.js
+index 9a9fefa..7ccee28 100755
+--- a/test/ejs.js
++++ b/test/ejs.js
+@@ -748,9 +748,25 @@ suite('<%-', function () {
+       throw new Error('Expected parse failure');
+     }
+     catch (err) {
+-      assert.ok(err.message.indexOf('Could not find matching close tag for') > -1);
++      assert.ok(err.message.indexOf('Could not find a matching close tag for') > -1);
++      assert.ok(err.message.indexOf('line 1') > -1);
+     }
+   });
++
++  test('include the line of the open tag if no close tag is found', function () {
++    var template = '<% if (title) { %>\n\n  <h1><%= title %></h1>\n<% } %>\n<%- name ->\n<%= end %>';
++    [undefined, {compileDebug: false}, {rmWhitespace: true}].forEach(function (opts) {
++      try {
++        ejs.compile(template, opts);
++      }
++      catch (err) {
++        assert.equal(err.message,
++          'Could not find a matching close tag for "<%-". It was opened on line 5.');
++        return;
++      }
++      throw new Error('Expected parse failure');
++    });
++  });
+ });
+ 
+ suite('%>', function () {

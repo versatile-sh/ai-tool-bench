@@ -4,7 +4,7 @@ import { TESTED } from './result-words.ts'
 import { resultOf, testedSkills } from './result.server.ts'
 import { SIDES } from './result.ts'
 import { textOf } from './texts.server.ts'
-import { countOver } from './texts.ts'
+import { countOver } from '../before-after-pages.ts'
 
 const names = Object.keys(testedSkills())
 const texts = names.flatMap((name) =>

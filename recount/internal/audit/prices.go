@@ -1,5 +1,11 @@
 package audit
 
+import (
+	"fmt"
+	"maps"
+	"slices"
+)
+
 type price struct{ fresh, short, long, again, written float64 }
 
 var listPrices = map[string]price{
@@ -13,38 +19,107 @@ type stores struct{ short, long int }
 func storedIn(sessions []recordedSession, model string) (all stores) {
 	for _, session := range sessions {
 		for _, one := range session.parts() {
-			all.short, all.long = all.short+one.Models[model].Short, all.long+one.Models[model].Long
+			used := one.used()[model]
+			all.short, all.long = all.short+used.Short, all.long+used.Long
 		}
 	}
 	return all
 }
 
-func (s recordedSession) dollars(model string, usual stores) (usd any, known bool) {
-	total, priced := 0.0, true
+func (s recordedSession) dollars(model string, usual stores) (usd, warm any, known bool) {
+	total, gift, priced := 0.0, 0.0, true
 	for _, one := range s.parts() {
-		if priced = priced && len(one.Models) > 0; !priced {
+		used := one.used()
+		if priced = priced && len(used) > 0; !priced {
 			break
 		}
-		for name, tokens := range one.Models {
+		for name, tokens := range used {
 			at, listed := listPrices[name]
 			priced = priced && listed
 			total += float64(tokens.Input)*at.fresh + float64(tokens.Short)*at.short + float64(tokens.Long)*at.long + float64(tokens.Cached)*at.again + float64(tokens.Output)*at.written
 		}
-		own := stores{one.Models[model].Short, one.Models[model].Long}
+		own := stores{used[model].Short, used[model].Long}
 		if own.short == own.long {
 			own = usual
 		}
 		if one.Borrowed > 0 && own.short == own.long {
-			return nil, false
+			return nil, nil, false
 		}
 		store := listPrices[model].long
 		if own.short > own.long {
 			store = listPrices[model].short
 		}
-		total += float64(one.Borrowed) * (store - listPrices[model].again)
+		gift += float64(one.Borrowed) * (store - listPrices[model].again)
 	}
 	if !priced {
-		return nil, true
+		return nil, nil, true
 	}
-	return total / 1e6, true
+	return (total + gift) / 1e6, total / 1e6, true
+}
+
+func (s recordedSession) used() map[string]recordedTokens {
+	counted := s.requested()
+	if len(s.Models) == 0 || len(counted) == 0 {
+		return s.Models
+	}
+	all := maps.Clone(s.Models)
+	maps.Copy(all, counted)
+	return all
+}
+
+func (s recordedSession) requested() map[string]recordedTokens {
+	if s.Trace == nil || slices.ContainsFunc(s.Trace.Requests, func(r recordedRequest) bool { return r.Helper }) {
+		return nil
+	}
+	out := map[string]recordedTokens{}
+	for _, request := range s.Trace.Requests {
+		sum := out[request.Model]
+		sum.add(request.Tokens)
+		out[request.Model] = sum
+	}
+	for model := range s.brokeOff() {
+		sum, said := out[model], s.Models[model]
+		sum.Output, sum.Reason = max(sum.Output, said.Output), max(sum.Reason, said.Reason)
+		out[model] = sum
+	}
+	return out
+}
+
+func (s recordedSession) brokeOff() map[string]bool {
+	out := map[string]bool{}
+	for i := 1; i < len(s.Trace.Requests); i++ {
+		if before := s.Trace.Requests[i-1]; s.Trace.Requests[i].Retries > 0 && before.Model != "" && before.Tokens.Output == 0 {
+			out[before.Model] = true
+		}
+	}
+	return out
+}
+
+func (a *auditor) totalsOfRequests(sessions []recordedSession) {
+	for _, session := range sessions {
+		for _, one := range session.parts() {
+			counted := one.requested()
+			if len(counted) == 0 {
+				continue
+			}
+			if len(one.brokeOff()) > 0 {
+				a.report.unchecked("an answer broke off, and only the agent knows how much of it was written")
+			}
+			var all recordedTokens
+			for model, tokens := range counted {
+				all.add(tokens)
+				a.sameTokens(session.place()+", "+model, one.Models[model], tokens)
+			}
+			a.sameTokens(session.place(), one.Tokens, all)
+		}
+	}
+}
+
+func (a *auditor) sameTokens(where string, published, counted recordedTokens) {
+	for kind, both := range map[string][2]int{
+		"input": {published.Input, counted.Input}, "cache_write_5m": {published.Short, counted.Short}, "cache_write_1h": {published.Long, counted.Long},
+		"cache_read": {published.Cached, counted.Cached}, "output": {published.Output, counted.Output}, "thinking": {published.Reason, counted.Reason},
+	} {
+		a.report.verify(both[0] == both[1], "recording.json, "+where+": "+kind+" of all requests", fmt.Sprint(both[0]), fmt.Sprint(both[1]))
+	}
 }

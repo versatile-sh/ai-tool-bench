@@ -17,15 +17,36 @@ describe('how much a whole job can save at most', () => {
     ).toEqual([{ read: 40.4, written: 25.5, beginning: 23.1, reasoning: 11 }, undefined])
   })
 
+  test('has the shares of a session soon after another one whole, or not at all', () => {
+    const whole = { test: 'a', usual: true, jobs: 'any', sessions: 2, read_pct: 26, most_pct: 1.4 }
+    const parts = { read_pct: 40, written_pct: 25, beginning_pct: 23, reasoning_pct: 12 }
+    const soon = { most_pct: 2.2, parts }
+    expect(
+      readCeilings([
+        { ...whole, with_gift: soon },
+        { ...whole, with_gift: { ...soon, most_pct: undefined } },
+        { ...whole, with_gift: { ...soon, parts: { ...parts, read_pct: undefined } } },
+      ]).map((one) => one.soonAfter),
+    ).toEqual([
+      { most: 2.2, parts: { read: 40, written: 25, beginning: 23, reasoning: 12 } },
+      undefined,
+      undefined,
+    ])
+  })
+
   test('has parts of the price that add up to the whole price, in every published recording', () => {
-    for (const { test: id, parts, read } of ceilings()) {
-      if (!parts) continue
-      const { written, beginning, reasoning } = parts
-      expect(`${id} ${Math.abs(parts.read + written + beginning + reasoning - 100) < 0.25}`).toBe(
-        `${id} true`,
-      )
-      expect(`${id} ${Math.abs(parts.read - read) <= 0.2}`).toBe(`${id} true`)
+    for (const { test: id, parts, soonAfter, read } of ceilings()) {
+      for (const shares of [parts, soonAfter?.parts].flatMap((one) => one ?? [])) {
+        const all = shares.read + shares.written + shares.beginning + shares.reasoning
+        expect([id, Math.abs(all - 100) < 0.25]).toEqual([id, true])
+      }
+      expect([id, Math.abs((parts?.read ?? read) - read) <= 0.2]).toEqual([id, true])
     }
+  })
+
+  test('has a beginning that is cheaper soon after another session, in every published recording', () => {
+    for (const { test: id, parts, soonAfter } of ceilings())
+      if (parts && soonAfter) expect([id, soonAfter.parts.beginning < parts.beginning]).toEqual([id, true])
   })
 
   test('is read with every number, and a recording without one is left out', () => {

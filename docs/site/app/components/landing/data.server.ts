@@ -6,8 +6,8 @@ import { toneOf, type Toned } from '../../../src/data/tone.ts'
 import { verdictOf } from '../../../src/machine/verdict.server.ts'
 import { homeData } from '../home/data.server.ts'
 import { briefScoreOf } from '../score/data.server.ts'
-import { select, type CallRow, type PastedRow, type Select } from '../select/data.server.ts'
-import { PASTED, type Counts, type Standing } from '../select/words.ts'
+import { select, type CallRow, type PastedRow } from '../select/data.server.ts'
+import { PASTED, type Said } from '../select/words.ts'
 
 /** One tool as the first page shows it: its answer and every measure of the test behind it. */
 export type Tool = Toned & {
@@ -19,8 +19,8 @@ export type Tool = Toned & {
   rows: Filled[]
 }
 
-/** A call that our own tool makes today, would ask about, or holds back until a last proof. */
-export type Made = { id: string; typed?: Words; to: Words; standing: Exclude<Standing, 'off'> }
+/** A command that our own tool answers today, would ask about, or holds back until a last proof. */
+export type Made = { id: string; typed: Words; standing: Said }
 
 /** A kind of text that a person pastes, with what our tool does with it and what a whole job then costs less. */
 export type Pasted = { id: string; name: Words; standing: 'on' | 'asks'; change: number }
@@ -60,31 +60,13 @@ export function onRuler<T extends { tool: string; answer: Pick<Answer, 'main'> }
   }
 }
 
-/**
- * What our own tool does with each command today, every command once with the way that came furthest. The calls
- * come in that order, so the first of a command is its best.
- */
-export function commandsOf(found: Pick<Select, 'on' | 'asks' | 'waits' | 'off'>): {
-  counts: Counts
-  made: Made[]
-} {
-  const all = [...found.on, ...found.asks, ...found.waits, ...found.off.flatMap(({ rows }) => rows)]
-  const commands = new Map<string, CallRow>()
-  for (const row of all) if (row.typed && !commands.has(row.typed.en)) commands.set(row.typed.en, row)
-  const rows = [...commands.values()]
-  const count = (standing: Standing): number => rows.filter((row) => row.standing === standing).length
-  return {
-    counts: {
-      all: rows.length,
-      on: count('on'),
-      asks: count('asks'),
-      waits: count('waits'),
-      off: count('off'),
-    },
-    made: rows.flatMap(({ id, typed, to, standing }) =>
-      standing === 'off' ? [] : [{ id, typed, to, standing }],
-    ),
-  }
+/** The commands of the calls that are not off, each once with the way that came furthest, which stands first. */
+export function commandsOf(rows: CallRow[]): Made[] {
+  const commands = new Map<string, Made>()
+  for (const { id, typed, standing } of rows)
+    if (typed && standing !== 'off' && !commands.has(typed.en))
+      commands.set(typed.en, { id, typed, standing })
+  return [...commands.values()]
 }
 
 function collect() {
@@ -101,7 +83,7 @@ function collect() {
     claude: home.claude,
     examples: home.examples,
     repository: home.repository,
-    ours: found && commandsOf(found),
+    ours: found && { counts: found.counts, made: commandsOf(found.rows) },
     pasted: pastedOf(found?.pasted ?? []),
   }
 }

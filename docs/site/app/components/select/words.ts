@@ -1,5 +1,5 @@
-import { PROGRAM } from '../../../src/data/program.ts'
-import { installLine } from '../../../src/data/select.ts'
+import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
+import { installLine, type Source, type Standing } from '../../../src/data/select.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
@@ -7,8 +7,8 @@ import { suites } from '../../../src/suites.ts'
 import type { Tone } from '../../kit/index.tsx'
 import { ofPrice } from '../best/words.ts'
 
-/** Where a call stands today: it is on, it asks a person first, it lacks the last proof, or it is off. */
-export type Standing = 'on' | 'asks' | 'waits' | 'off'
+/** Where a call can stand, in the order of every list and of every count. */
+export const ORDER: Standing[] = ['on', 'asks', 'waits', 'off']
 
 /** How many calls stand where; the four together are `all`. */
 export type Counts = Record<Standing | 'all', number>
@@ -16,16 +16,32 @@ export type Counts = Record<Standing | 'all', number>
 /** The name of our own program for a page, the same in every language. */
 export const NAME: Words = { en: PROGRAM, 'pt-br': PROGRAM }
 
-/** Where the list of what it calls stands on its page. */
-export const LIST = 'today'
+/** The parts of its page, in their order; the first one stands at the address of the page itself. */
+export const PARTS = ['how', 'calls', 'install', 'questions'] as const
 
-/** Where its page says how one installs it. */
-export const INSTALL = 'install'
+export type PartId = (typeof PARTS)[number]
 
-/** What it is, for somebody who never heard of it. */
+/** Where the card with the parts stands on its page. */
+export const CARD = 'parts'
+
+/** The address of one part of its page. */
+export const partPath = (part: PartId): string =>
+  part === PARTS[0] ? PROGRAM_PAGE : `${PROGRAM_PAGE}/${part}`
+
+/** Older places on its page, which links from elsewhere may still name. */
+export const PLACES_BEFORE: Partial<Record<string, PartId>> = { today: 'calls', install: 'install' }
+
+/** All that its first screen says: what it promises in a few words, and where it stands. */
+export const CLAIM: Words = { en: 'Tools, only where they win.', 'pt-br': 'Cada ferramenta, só onde ganha.' }
+export const BETWEEN: Words = {
+  en: 'It sits between Claude Code and your tools.',
+  'pt-br': 'Fica entre o Claude Code e as suas ferramentas.',
+}
+
+/** What it is, for somebody who never heard of it and wants all of it. */
 export const WHAT: Words = {
-  en: `Many tools promise to save money with Claude. ${PROGRAM} is one program that calls each of them only where our tests prove that it helps, and leaves everything else alone.`,
-  'pt-br': `Muitas ferramentas prometem economizar com o Claude. O ${PROGRAM} é um programa só, que chama cada uma apenas onde os nossos testes provam que ela ajuda, e não mexe no resto.`,
+  en: `${PROGRAM} sits between Claude Code and your tools. Where our tests prove that a tool saves and the work stays right, Claude reads the shorter text of that tool. Everything else runs as always.`,
+  'pt-br': `O ${PROGRAM} fica entre o Claude Code e as suas ferramentas. Onde os nossos testes provam que uma ferramenta economiza e o trabalho continua certo, o Claude lê o texto mais curto dela. O resto roda como sempre.`,
 }
 
 /** What it does, in one sentence: the same on its page, on the home and for programs. */
@@ -34,19 +50,35 @@ export const DOES: Words = {
   'pt-br': 'Um programa que chama cada ferramenta só onde ela ganha.',
 }
 
-/** Said wherever one would look for a way to install it. */
+/** Said wherever one would look for a way to install it, as long as nobody else can read its code. */
 export const NOT_PUBLIC: Words = {
   en: 'Not public yet. It opens soon.',
   'pt-br': 'Ainda não é público. Abre em breve.',
 }
 
-/** Where one gets it: its address with the line that installs it, or that nobody can have it yet. */
-export function whereSaid(language: LanguageId, repository: string): string {
+/** Said where the install line will stand, from the day on which the code is public to the first release. */
+export const NOT_RELEASED: Record<'soon' | 'today', Words> = {
+  soon: {
+    en: 'The first version to install comes soon.',
+    'pt-br': 'A primeira versão para instalar sai em breve.',
+  },
+  today: {
+    en: 'Today you can build it: Docker and `./build.sh`.',
+    'pt-br': 'Hoje dá para compilar: Docker e `./build.sh`.',
+  },
+}
+
+/** What the button to its code says. */
+export const CODE: Words = { en: 'Code on GitHub', 'pt-br': 'Código no GitHub' }
+
+/** Where one gets it: its address with the line that installs it, how one builds it, or that nobody can have it yet. */
+export function whereSaid(language: LanguageId, { repository, released }: Source): string {
+  const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   if (!repository) return NOT_PUBLIC[language]
-  const install = `\`${installLine(repository)}\``
-  return language === 'en'
-    ? `Code: ${repository}. To install it: ${install}.`
-    : `Código: ${repository}. Para instalar: ${install}.`
+  const install = released
+    ? `${t('To install it', 'Para instalar')}: \`${installLine(repository)}\`.`
+    : `${NOT_RELEASED.soon[language]} ${NOT_RELEASED.today[language]}`
+  return `${t('Code', 'Código')}: ${repository}. ${install}`
 }
 
 /** What a person pastes, by the name of that job in the table: its own name, the words inside a sentence and on the first page. */
@@ -93,84 +125,77 @@ const [suite] = suites
 export const OWN_TEST_AT = `${suite?.repository}#test-your-own-tool`
 export const REPEAT_AT = `${suite?.repository}#run-it`
 
-/** The words for many calls and for one, and the look of a call that stands there. */
-export const STANDINGS: Record<Standing, { tone: Tone; many: Words; one: Words }> = {
-  on: { tone: 'good', many: { en: 'on', 'pt-br': 'ligadas' }, one: { en: 'on', 'pt-br': 'ligada' } },
+/** What stands after a number of calls, for one and for many, and their colour. */
+export const COUNTED: Record<Standing, { tone: Tone; one: Words; many: Words }> = {
+  on: { tone: 'good', one: { en: 'on', 'pt-br': 'ligada' }, many: { en: 'on', 'pt-br': 'ligadas' } },
   asks: {
-    tone: 'mid',
-    many: { en: 'wait for your yes', 'pt-br': 'esperam o seu sim' },
-    one: { en: 'waits for your yes', 'pt-br': 'espera o seu sim' },
+    tone: 'even',
+    one: { en: 'asks you first', 'pt-br': 'pergunta antes' },
+    many: { en: 'ask you first', 'pt-br': 'perguntam antes' },
   },
   waits: {
-    tone: 'unknown',
-    many: { en: 'wait for the last proof', 'pt-br': 'esperam a última prova' },
-    one: { en: 'waits for the last proof', 'pt-br': 'espera a última prova' },
+    tone: 'even',
+    one: { en: 'waits for a last proof', 'pt-br': 'espera a última prova' },
+    many: { en: 'wait for a last proof', 'pt-br': 'esperam a última prova' },
   },
-  off: { tone: 'none', many: { en: 'off', 'pt-br': 'desligadas' }, one: { en: 'off', 'pt-br': 'desligada' } },
+  off: { tone: 'none', one: { en: 'off', 'pt-br': 'desligada' }, many: { en: 'off', 'pt-br': 'desligadas' } },
 }
 
-/** A number of calls with its words, right for one and for many. */
+/** The words after a number of calls, right for one and for many. */
 export const countWords = (standing: Standing, count: number): Words =>
-  STANDINGS[standing][count === 1 ? 'one' : 'many']
+  COUNTED[standing][count === 1 ? 'one' : 'many']
 
-/** What is said today of the calls that are not off. */
-export type Said = Exclude<Standing, 'off'>
+/** A number of calls with where they stand. */
+export const countSaid = (language: LanguageId, standing: Standing, count: number): string =>
+  `${int(language, count)} ${countWords(standing, count)[language]}`
 
-type Forms = Record<'one' | 'many', Words>
-
-/** What came out for the calls that stand there, and what they wait for. */
-const LINES: Record<Said, { what: Forms; waits?: Forms }> = {
-  waits: {
-    what: {
-      one: { en: 'shorter, nothing lost', 'pt-br': 'mais curta, nada se perde' },
-      many: { en: 'shorter, nothing lost', 'pt-br': 'mais curtas, nada se perde' },
-    },
-    waits: STANDINGS.waits,
-  },
-  asks: {
-    what: {
-      one: { en: 'cheaper', 'pt-br': 'mais barata' },
-      many: { en: 'cheaper', 'pt-br': 'mais baratas' },
-    },
-    waits: STANDINGS.asks,
-  },
-  on: {
-    what: {
-      one: { en: 'on today', 'pt-br': 'ligada hoje' },
-      many: { en: 'on today', 'pt-br': 'ligadas hoje' },
-    },
-  },
-}
-
-/** The counts of today in their order: what is on leads as soon as there is any, and a zero stands last. */
-export const saidOf = (counts: Counts): Said[] =>
-  (counts.on > 0 ? (['on', 'waits', 'asks'] as const) : (['waits', 'asks', 'on'] as const)).filter(
-    (standing) => standing === 'on' || counts[standing] > 0,
-  )
-
-/** One count as a person reads it: the number with what came out, and what those calls wait for. */
-export function lineWords(
-  language: LanguageId,
-  standing: Said,
-  count: number,
-): { what: string; waits?: string } {
-  const { what, waits } = LINES[standing]
-  const form = count === 1 ? 'one' : 'many'
-  return { what: `${int(language, count)} ${what[form][language]}`, waits: waits?.[form][language] }
-}
+/** What the counts of today name: what is on, also when that is nothing, and everything else that there is. */
+export const saidOf = (counts: Counts): Standing[] =>
+  ORDER.filter((standing) => standing === 'on' || counts[standing] > 0)
 
 /** All counts of today in one line of text. */
 export const countsSaid = (language: LanguageId, counts: Counts): string =>
   saidOf(counts)
-    .map((standing) => lineWords(language, standing, counts[standing]))
-    .map(({ what, waits }) => (waits ? `${what}: ${waits}` : what))
-    .join('; ')
+    .map((standing) => countSaid(language, standing, counts[standing]))
+    .join(', ')
+
+/** Where a call stands that is not off. */
+export type Said = Exclude<Standing, 'off'>
+
+/** How many whole jobs were right with a call and without it; the two never stand alone. */
+export function rightWords(
+  language: LanguageId,
+  { with: own, without, of }: Record<'with' | 'without' | 'of', number>,
+): string {
+  const [some, others, all] = [own, without, of].map((count) => int(language, count))
+  return language === 'en'
+    ? `Whole jobs that came out right: ${some} of ${all} with it, ${others} of ${all} without it.`
+    : `Tarefas inteiras certas: ${some} de ${all} com, ${others} de ${all} sem.`
+}
+
+/** Said where fewer jobs were right with a call that is on or asks: the rule lets it pass only while no loss is proven. */
+export const MAYBE_LUCK: Words = {
+  en: 'So small a difference may be luck.',
+  'pt-br': 'Uma diferença tão pequena pode ser acaso.',
+}
+
+/** What it decides about a call, in a badge: for a row and for the picture. */
+export const DECISIONS: Record<Standing, Words> = {
+  on: { en: 'On', 'pt-br': 'Ligada' },
+  asks: { en: 'Asks you first', 'pt-br': 'Pergunta antes' },
+  waits: { en: 'Waits for a proof', 'pt-br': 'Espera a prova' },
+  off: { en: 'Off', 'pt-br': 'Desligada' },
+}
+
+/** The colour of a decision: what is off is red where the work gets worse, and yellow where it only does not help. */
+export function toneFor(standing: Standing, result: Tone): Tone {
+  if (standing === 'on') return 'good'
+  if (standing !== 'off') return 'even'
+  return result === 'good' ? 'even' : result
+}
 
 /** The most that everything without a loss can save, so that nobody expects more. */
 export const mostWords = (language: LanguageId, most: number): string =>
   language === 'en'
     ? `All shorter ways without a loss take at most ${ofPrice(language, most)} off the price of a usual job.`
     : `Todas as formas mais curtas sem perda tiram no máximo ${ofPrice(language, most)} do preço de uma tarefa comum.`
-
-/** What the way to the list says, wherever it stands. */
-export const SEE: Words = { en: 'See what it calls today', 'pt-br': 'Ver o que ele chama hoje' }

@@ -2,6 +2,7 @@ import type { KeyboardEvent } from 'react'
 import { Link } from 'react-router'
 import { Dot, placeIn, Ruler, styleOf, Verdict } from '../../kit/figures.tsx'
 import { Bold } from '../../kit/marks.tsx'
+import { Phosphor } from '../../kit/phosphor.tsx'
 import { ToolMark, toolName } from '../../kit/tools.tsx'
 import { WITH_CATCH, type Tone } from '../../../src/data/tone.ts'
 import { useLanguage } from '../use-language.ts'
@@ -26,8 +27,6 @@ const ROW = 23
 const ZERO_LINE = TALL.label + TALL.drop + TALL.ruler / 2
 
 const UNDER_TOP = TALL.label + TALL.drop + TALL.middle + TALL.under
-
-const TARGET = 24
 
 export type Spot = { label: number; side: 'top' | 'bottom' }
 
@@ -61,34 +60,6 @@ export function placed(points: { x: number; width: number }[], wide = FLAT): Spo
     }
   }
   return spots.map(({ centre, side }) => ({ label: Math.round((10_000 * centre) / wide) / 100, side }))
-}
-
-/**
- * The one large target of a tool as a clip path: its label, the line down to the ruler and the point. Targets on
- * one side of the ruler meet and never overlap.
- */
-export function targetOf(index: number, spots: Spot[], ats: number[], widths: number[]): string {
-  const { label = 0, side = 'top' } = spots[index] ?? {}
-  const at = ats[index] ?? 0
-  const before = spots.findLastIndex((spot, other) => other < index && spot.side === side)
-  const after = spots.findIndex((spot, other) => other > index && spot.side === side)
-  const edges = (centre: number, centres: number[], reach: number): [string, string] => {
-    const [low, high] = [`calc(${centre}% - ${reach}px)`, `calc(${centre}% + ${reach}px)`]
-    const [left, right] = [centres[before], centres[after]]
-    return [
-      left === undefined ? low : `max(${(left + centre) / 2}%, ${low})`,
-      right === undefined ? high : `min(${(right + centre) / 2}%, ${high})`,
-    ]
-  }
-  const labels = spots.map((spot) => spot.label)
-  const [a, b] = edges(label, labels, (widths[index] ?? 0) / 2)
-  const [c, d] = edges(at, ats, TARGET)
-  if (side === 'top') {
-    const low = `${TALL.label}px`
-    return `polygon(${a} 0, ${b} 0, ${b} ${low}, ${d} 100%, ${c} 100%, ${a} ${low})`
-  }
-  const high = `${UNDER_TOP - ZERO_LINE}px`
-  return `polygon(${c} 0, ${d} 0, ${b} ${high}, ${b} 100%, ${a} 100%, ${a} ${high})`
 }
 
 /** The ends of the ruler: the furthest tool on each side and some room, never less than half as much again. */
@@ -226,7 +197,6 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
                 to={path(href)}
                 data-mark
                 data-picked={pick.picked === tool || undefined}
-                style={styleOf({ '--target': targetOf(index, spots, ats, widths) })}
                 aria-label={`${toolName(tool)}: ${figureOf(language, answer)}. ${verdictWord(language, answer)}.`}
                 {...pick.on(tool)}
               >
@@ -262,8 +232,14 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
           <Needle />
         </span>
         <p className="lp-ends" aria-hidden="true">
-          <span>← {t('cheaper', 'mais barato')}</span>
-          <span>{t('more expensive', 'mais caro')} →</span>
+          <span>
+            <Phosphor name="arrow-right" />
+            {t('cheaper', 'mais barato')}
+          </span>
+          <span>
+            {t('more expensive', 'mais caro')}
+            <Phosphor name="arrow-right" />
+          </span>
         </p>
         <div className="lp-slot lp-flat">{reading}</div>
       </div>

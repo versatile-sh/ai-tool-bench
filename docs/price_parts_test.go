@@ -51,7 +51,23 @@ func partsOfTheSession(asked []session.Ask, price session.Price) priceParts {
 	return priceParts{is.Read / 1e6, is.Written / 1e6, is.Beginning / 1e6, is.Reasoning / 1e6}
 }
 
-func partsOfThePrice(t *testing.T, recording, side string) (is priceParts, paid float64, sessions int) {
+func (p priceParts) withoutGift(tokens int, price session.Price) priceParts {
+	p.Beginning += float64(tokens) * (price.CacheWrite1h - price.CacheRead) / 1e6
+	return p
+}
+
+type spent struct {
+	parts    priceParts
+	paid     float64
+	sessions int
+}
+
+func (s *spent) add(one priceParts, usd float64) {
+	s.parts = priceParts{s.parts.Read + one.Read, s.parts.Written + one.Written, s.parts.Beginning + one.Beginning, s.parts.Reasoning + one.Reasoning}
+	s.paid, s.sessions = s.paid+usd, s.sessions+1
+}
+
+func partsOfThePrice(t *testing.T, recording, side string) (alone, gift spent) {
 	t.Helper()
 	rows, price := pricesOf(t, recording)
 	for _, row := range rows {
@@ -59,10 +75,10 @@ func partsOfThePrice(t *testing.T, recording, side string) (is priceParts, paid 
 			continue
 		}
 		one := partsOfTheSession(row.Trace.Requests, price)
-		is = priceParts{is.Read + one.Read, is.Written + one.Written, is.Beginning + one.Beginning, is.Reasoning + one.Reasoning}
-		paid, sessions = paid+*row.CostUSD, sessions+1
+		alone.add(one.withoutGift(row.BorrowedTokens, price), *row.AloneUSD)
+		gift.add(one, *row.CostUSD)
 	}
-	return is, paid, sessions
+	return alone, gift
 }
 
 func priceTable(t *testing.T) string {
@@ -71,9 +87,10 @@ func priceTable(t *testing.T) string {
 	load(t, ceiling.File, &stored)
 	out := []string{"| Recording | Jobs | Sessions | The agent read | The model wrote | The beginning | Reasoning |", "|---|---|---|---|---|---|---|"}
 	for _, one := range stored {
-		is, paid, sessions := partsOfThePrice(t, one.Case, one.Side)
-		pct := is.of(paid, 0)
-		out = append(out, fmt.Sprintf("| `%s` | %s | %d | %.0f%% | %.0f%% | %.0f%% | %.0f%% |", one.Case, kinds[one.Case], sessions, pct.Read, pct.Written, pct.Beginning, pct.Reasoning))
+		alone, gift := partsOfThePrice(t, one.Case, one.Side)
+		a, b := alone.parts.of(alone.paid, 0), gift.parts.of(gift.paid, 0)
+		out = append(out, fmt.Sprintf("| `%s` | %s | %d | %.0f%% (%.0f%%) | %.0f%% (%.0f%%) | %.0f%% (%.0f%%) | %.0f%% (%.0f%%) |",
+			one.Case, kinds[one.Case], alone.sessions, a.Read, b.Read, a.Written, b.Written, a.Beginning, b.Beginning, a.Reasoning, b.Reasoning))
 	}
 	return strings.Join(out, "\n")
 }
@@ -83,13 +100,18 @@ func TestThePartsOfAPriceAddUpToIt(t *testing.T) {
 	var stored []ceiling.Recording
 	load(t, ceiling.File, &stored)
 	for i, one := range stored {
-		is, paid, _ := partsOfThePrice(t, one.Case, one.Side)
-		if off := is.sum()/paid - 1; math.Abs(off) > 0.001 {
-			t.Errorf("%s: the four parts are %.2f%% away from the price", one.Case, 100*off)
-		}
-		fromStreams := all[names[i]].read / all[names[i]].price
-		if off := is.Read/paid - fromStreams; math.Abs(off) > 0.002 {
-			t.Errorf("%s: the agent read %.1f%% by its requests and %.1f%% by its commands", one.Case, 100*is.Read/paid, 100*fromStreams)
+		alone, gift := partsOfThePrice(t, one.Case, one.Side)
+		counted := all[names[i]]
+		for name, by := range map[string]struct {
+			spent
+			price float64
+		}{"the published price": {alone, counted.price}, "the price with the gift": {gift, counted.gift}} {
+			if off := by.parts.sum()/by.paid - 1; math.Abs(off) > 0.001 {
+				t.Errorf("%s: the four parts are %.2f%% away from %s", one.Case, 100*off, name)
+			}
+			if off := by.parts.Read/by.paid - counted.read/by.price; math.Abs(off) > 0.002 {
+				t.Errorf("%s, %s: the agent read %.1f%% by its requests and %.1f%% by its commands", one.Case, name, 100*by.parts.Read/by.paid, 100*counted.read/by.price)
+			}
 		}
 	}
 }
@@ -116,5 +138,9 @@ func TestThePartsOfASmallSession(t *testing.T) {
 	paid := ((1000+600+250)*4 + (1000+1600)*0.10 + (100+50+10)*10) / 1e6
 	if math.Abs(got.sum()-paid) > 1e-12 {
 		t.Errorf("the parts are %g, the session costs %g", got.sum(), paid)
+	}
+	asked[0].Tokens.CacheWrite1h, asked[0].Tokens.CacheRead = 300, 700
+	if alone := partsOfTheSession(asked, price).withoutGift(700, price); math.Abs(alone.Beginning-want.Beginning) > 1e-12 || math.Abs(alone.sum()-paid) > 1e-12 {
+		t.Errorf("with 700 tokens that another session stored, the beginning is %g and the session costs %g", alone.Beginning, alone.sum())
 	}
 }

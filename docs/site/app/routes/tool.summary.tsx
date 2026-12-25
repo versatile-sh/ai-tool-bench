@@ -2,8 +2,12 @@ import { Navigate, redirect, useOutletContext } from 'react-router'
 import { testPath } from '../../src/data/paths.ts'
 import { languageOf } from '../../src/languages.ts'
 import { ToolCall } from '../components/select/call.tsx'
-import { selectOfTool } from '../components/select/data.server.ts'
+import { callOfTool } from '../components/select/tool-call.server.ts'
 import { digestOf } from '../components/summary/data.server.ts'
+import { examplesOf } from '../components/summary/example.server.ts'
+import { Example } from '../components/summary/example.tsx'
+import { sessionsOf } from '../components/summary/session.server.ts'
+import { Session } from '../components/summary/session.tsx'
 import { Summary } from '../components/summary/summary.tsx'
 import { leadTest, notHere, toolHead, type ToolHead } from '../components/tool/data.server.ts'
 import { Waiting } from '../components/tool/waiting.tsx'
@@ -15,7 +19,13 @@ export function loader(args: Route.LoaderArgs) {
   const { params, request } = args
   const { suite, tool } = params
   const digest = digestOf(suite, tool)
-  if (digest) return { digest, ours: selectOfTool(tool) }
+  if (digest)
+    return {
+      digest,
+      ours: callOfTool(tool),
+      examples: examplesOf(suite, tool),
+      sessions: sessionsOf(suite, tool),
+    }
   const test = leadTest(suite, tool)
   if (!test) return toolHead(suite, tool)?.awaited ? undefined : notHere(args)
   throw redirect(languageOf(new URL(request.url).pathname).prefix + testPath(suite, tool, test))
@@ -29,7 +39,15 @@ export default function SummaryPage({ loaderData }: Route.ComponentProps) {
     return <Navigate replace to={path(`/${head.suite}/${head.tool}/tests/${named}`)} />
   if (loaderData)
     return (
-      <Summary digest={loaderData.digest}>
+      <Summary
+        digest={loaderData.digest}
+        example={
+          <>
+            <Session pairs={loaderData.sessions} tool={head.tool} name={loaderData.digest.name} />
+            <Example examples={loaderData.examples} name={loaderData.digest.name} />
+          </>
+        }
+      >
         <ToolCall of={loaderData.ours} />
       </Summary>
     )

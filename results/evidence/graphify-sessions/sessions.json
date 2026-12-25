@@ -1,0 +1,203 @@
+{
+ "case": "graphify-sessions",
+ "tools": [
+  {
+   "tool": "graphify",
+   "against": "no-tool",
+   "total_change_pct": -14.5,
+   "pairs": [
+    {
+     "chosen_as": [
+      "typical"
+     ],
+     "job": "whisper-breaks-2",
+     "change_pct": -14.4,
+     "run": 1,
+     "request": "set_alignment_heads on the model, who calls it and what calls that function?",
+     "without": {
+      "calls": [
+       {
+        "tool": "Bash",
+        "call": "grep -rnI \"set_alignment_heads\" . ; git ls-files | head -50"
+       },
+       {
+        "tool": "Bash",
+        "call": "sed -n 100,165p whisper/__init__.py; grep -rnIE \"load_model|alignment_heads\" . --exclude=*.tiktoken; sed -n 270,295p whisper/model.py"
+       },
+       {
+        "tool": "Bash",
+        "call": "grep -rnwI \"cli\" whisper pyproject.toml tests"
+       }
+      ],
+      "answer": "`set_alignment_heads` has one caller, `load_model` (`whisper/__init__.py:159`). It's defined at `whisper/model.py:285`.\n\n**The call is conditional.** It runs only when `name` is one of the official models in `_MODELS`, which supplies `_ALIGNMENT_HEADS[name]`. If you load a checkpoint from a file path, `alignment_heads` is `None` and the call is skipped. The model then keeps the default set in the `Whisper` constructor: all heads in the last half of the decoder layers (`whisper/model.py:277-283`).\n\n**What calls `load_model`:**\n\n- **The command-line tool:** `cli()` calls it at `whisper/transcribe.py:595`. `cli()` is in turn reached through:\n  - the `whisper` command (`pyproject.toml:35`)\n  - `python -m whisper` (`whisper/__main__.py:3`)\n  - running `transcribe.py` as a script (`whisper/transcribe.py:623`)\n- **Tests:** `tests/test_transcribe.py:13`\n- **Docs and examples:** `README.md:120` and `:132`, `notebooks/LibriSpeech.ipynb` and `notebooks/Multilingual_ASR.ipynb`\n\n`load_model` is also the public `whisper.load_model` API, so code outside this repo can call it too. This comes from a text search of the repo, which wouldn't catch dynamic calls such as `getattr`.\n\nThe resulting `model.alignment_heads` buffer is read at `whisper/timing.py:207`, where it selects the attention weights used for timing alignment.",
+      "tokens": {
+       "input": 8,
+       "cache_write_5m": 0,
+       "cache_write_1h": 7005,
+       "cache_read": 68946,
+       "output": 992,
+       "thinking": 168
+      },
+      "price_usd": 0.09705989999999999,
+      "passed": true,
+      "correct": true
+     },
+     "with": {
+      "calls": [
+       {
+        "tool": "Bash",
+        "call": "graphify callers set_alignment_heads --depth 2"
+       }
+      ],
+      "answer": "`set_alignment_heads` has one caller, `load_model()`, at `whisper/__init__.py:159`.\n\n`load_model()` is called by:\n- `cli()` at `whisper/transcribe.py:595`\n- `test_transcribe()` at `tests/test_transcribe.py:13`\n\nSo the chains are `cli` / `test_transcribe` → `load_model` → `set_alignment_heads`.\n\nThe only other match for a call was a comment at `whisper/model.py:278` that mentions `set_alignment_heads()`, so it isn't a real caller.",
+      "tokens": {
+       "input": 4,
+       "cache_write_5m": 0,
+       "cache_write_1h": 5251,
+       "cache_read": 31761,
+       "output": 512,
+       "thinking": 217
+      },
+      "price_usd": 0.08151739999999999,
+      "passed": true,
+      "correct": true
+     }
+    },
+    {
+     "chosen_as": [
+      "largest saving"
+     ],
+     "job": "frp-breaks-2",
+     "change_pct": -39.74,
+     "run": 1,
+     "request": "if escapeHelp changes what is affected? callers and callers of callers",
+     "without": {
+      "calls": [
+       {
+        "tool": "Bash",
+        "call": "grep -rnw escapeHelp . ;"
+       },
+       {
+        "tool": "Bash",
+        "call": "cat pkg/metrics/text/text.go; ls pkg/metrics/text; grep -rn 'metrics/text\"' --include=*.go ."
+       },
+       {
+        "tool": "Bash",
+        "call": "cat pkg/metrics/text/registry.go; grep -rnE '\\bencode\\(' pkg/metrics/text; grep -n 'text\\.' client/service.go; grep -n 'Handler\\|HELP\\|func Test\\|encode' pkg/me …"
+       },
+       {
+        "tool": "Bash",
+        "call": "grep -rnE 'WritePrometheus|metricsRegistry|\\.Handler\\(\\)|MetricsHandler|metricsHandler' --include=*.go . ; sed -n 200,250p client/service.go; sed -n 50,135p pkg …"
+       },
+       {
+        "tool": "Bash",
+        "call": "grep -n '\\\\' pkg/metrics/text/runtime.go; echo \"exit=$?\""
+       }
+      ],
+      "answer": "Changing `escapeHelp` (`pkg/metrics/text/text.go:140`) can affect the `# HELP` lines of frpc's `/metrics` output. It has one caller.\n\n| Level | Function | Location |\n|---|---|---|\n| Target | `escapeHelp` | `text.go:140` |\n| Caller | `encode` | `text.go:66` |\n| Caller of caller | `(*Registry).WritePrometheus` | `registry.go:52` |\n| Caller of caller (test) | `TestEscaping` | `text_test.go:116` |\n\n**Further up the chain**\n- `WritePrometheus` is called by `(*Registry).Handler` (`registry.go:60`).\n- `NewService` creates that handler (`client/service.go:215`) when `metricsServer.port \u003e 0`, and passes it to `NewMetricsServer`, which serves it at `/metrics`.\n\n**Tests that reach it indirectly**\n- `TestMatchesClientGolang` compares `go_*` help text with `client_golang`'s. It's the most relevant one besides `TestEscaping`.\n- `TestHandler`, `TestNoBusinessMetrics`, `TestEmptyRegistry` and `TestConcurrentScrapes` also go through `WritePrometheus`. `TestEmptyRegistry` has no families, so it never calls `escapeHelp`.\n\n**Not affected**\n- **frps:** it uses `promhttp.Handler()` from `client_golang`.\n- **Label values:** they go through the separate `escapeLabelValue`.\n\n**Practical impact:** `runtime.go`, which supplies the help strings for the only registered collector, contains no backslashes. Today `escapeHelp` therefore returns every string unchanged through its early return. A change to how it escapes `\\` or newlines would show up in `TestEscaping`, but not in frpc's current output. A change to the early return or to how other characters are handled could alter every `# HELP` line.\n\nI traced this by searching the source and didn't run any tests.",
+      "tokens": {
+       "input": 12,
+       "cache_write_5m": 0,
+       "cache_write_1h": 14156,
+       "cache_read": 122137,
+       "output": 1899,
+       "thinking": 478
+      },
+      "price_usd": 0.140061,
+      "passed": true,
+      "correct": true
+     },
+     "with": {
+      "calls": [
+       {
+        "tool": "Bash",
+        "call": "graphify def escapeHelp; graphify callers escapeHelp --depth 2"
+       }
+      ],
+      "answer": "Changing `escapeHelp` (`pkg/metrics/text/text.go:140`) affects these, two levels up:\n\n- **Direct caller:** `encode()` at `pkg/metrics/text/text.go:66`\n- **Callers of `encode()`:**\n  - `WritePrometheus()` at `pkg/metrics/text/registry.go:52`\n  - `TestEscaping()` at `pkg/metrics/text/text_test.go:116`\n\nSo the runtime effect reaches the Prometheus text output through `WritePrometheus()`, and `TestEscaping()` is the test to run after the change. `graphify` reports that `rg` agrees on the callers. I didn't trace above `WritePrometheus()` or run any tests.",
+      "tokens": {
+       "input": 4,
+       "cache_write_5m": 0,
+       "cache_write_1h": 6086,
+       "cache_read": 32597,
+       "output": 547,
+       "thinking": 183
+      },
+      "price_usd": 0.085291,
+      "passed": true,
+      "correct": true
+     }
+    },
+    {
+     "chosen_as": [
+      "largest loss"
+     ],
+     "job": "tauri-path",
+     "change_pct": 12.14,
+     "run": 1,
+     "request": "Trace command in crates/tauri-cli/src/dev.rs to builtin_dev_server::start, whats in between",
+     "without": {
+      "calls": [
+       {
+        "tool": "Bash",
+        "call": "cd crates/tauri-cli/src; wc -l dev.rs; ls . helpers; grep -rn \"builtin_dev_server\\|dev::command\\|fn command_internal\\|fn setup\\b\\|fn setup(\" --include=*.rs ."
+       },
+       {
+        "tool": "Read",
+        "call": "crates/tauri-cli/src/dev.rs"
+       },
+       {
+        "tool": "Bash",
+        "call": "cd crates/tauri-cli/src; grep -rnE \"\\bsetup\\(|dev::\\{[^}]*setup|dev::setup\" mobile; ls dev"
+       }
+      ],
+      "answer": "The path is `dev::command` → `command_internal` → `setup` → `builtin_dev_server::start`. All line numbers are in `crates/tauri-cli/src/dev.rs` unless noted.\n\n**1. Entry:** `lib.rs:279` dispatches `Commands::Dev(options)` to `dev::command` (line 99).\n\n**2. `command` (99–107)**\n- `resolve_dirs()` locates the Tauri and frontend directories.\n- It calls `command_internal`, and kills the `beforeDevCommand` process if that returns an error.\n\n**3. `command_internal` (109–124)**\n- Picks the target: `--target`, or the current platform.\n- `get_config(...)` loads the config and merges any `--config` values.\n- `AppInterface::new(...)` creates the build interface.\n- Calls `setup(...)` (line 124).\n\n**4. `setup` (136–248), before the server starts**\n- Spawns a background thread for `check_mismatched_packages`, which only logs errors (142–146).\n- Changes the working directory to the Tauri directory (148).\n- Runs `beforeDevCommand`, if there is one (150–231):\n  - With `wait: true`, it blocks until the command finishes and fails on a non-zero exit.\n  - Otherwise it spawns the command, watches it from a thread and installs a Ctrl-C handler.\n- Takes the runner from the config if `--runner` wasn't given (233–235).\n- Reads `build.devUrl` and `build.frontendDist` (237–238).\n\n**5. Conditions for reaching `start` (239–248).** All of these must hold:\n- `--no-dev-server` is not set.\n- `devUrl` is not set.\n- `frontendDist` is a `Directory`.\n- That path exists.\n\nThe path is then canonicalized, and the IP is `options.host` or `127.0.0.1`. Line 248 calls `builtin_dev_server::start(path, ip, options.port)`, defined in `dev/builtin_dev_server.rs`.\n\n**After it returns (250–262),** the server address becomes `devUrl`. It is also pushed into `options.config`, and the config is reloaded so later steps see it.\n\n**Other callers:** `mobile/android/dev.rs:265` and `mobile/ios/dev.rs:318` also call `dev::setup`, so they can reach the built-in server without going through `command_internal`.",
+      "tokens": {
+       "input": 8,
+       "cache_write_5m": 0,
+       "cache_write_1h": 9859,
+       "cache_read": 71540,
+       "output": 1406,
+       "thinking": 280
+      },
+      "price_usd": 0.1128753,
+      "passed": true,
+      "correct": true
+     },
+     "with": {
+      "calls": [
+       {
+        "tool": "Bash",
+        "call": "graphify chain command builtin_dev_server::start; graphify def command; graphify callers start"
+       },
+       {
+        "tool": "Bash",
+        "call": "graphify callers crates/tauri-cli/src/dev/builtin_dev_server.rs:start --depth 3; graphify callees crates/tauri-cli/src/dev.rs:command"
+       },
+       {
+        "tool": "Bash",
+        "call": "sed -n 99,135p crates/tauri-cli/src/dev.rs; echo ----; sed -n 136,420p crates/tauri-cli/src/dev.rs | grep -nE 'fn |setup\\(|builtin_dev_server|dev_url|frontend_d …"
+       },
+       {
+        "tool": "Bash",
+        "call": "sed -n 233,256p crates/tauri-cli/src/dev.rs"
+       }
+      ],
+      "answer": "Only one function sits between `command` and `builtin_dev_server::start` on the desktop path besides `command_internal`: `setup`.\n\n```\ncommand              crates/tauri-cli/src/dev.rs:99\n└─ command_internal  crates/tauri-cli/src/dev.rs:102 (call), defined at :109\n   └─ setup          crates/tauri-cli/src/dev.rs:124 (call), defined at :136\n      └─ builtin_dev_server::start\n                     crates/tauri-cli/src/dev.rs:248 (call), defined in dev/builtin_dev_server.rs:30\n```\n\n**What each step does on the way**\n\n1. **`command`** resolves the app directories and calls `command_internal`. If that returns an error, it kills the `beforeDevCommand` process.\n2. **`command_internal`** picks the target, loads the config and creates the `AppInterface`. It then calls `setup`, and only afterwards `interface.dev(...)`, so the built-in server starts before the app is run.\n3. **`setup`** runs `beforeDevCommand` if one is configured, then reaches the server branch.\n\n**Conditions for reaching `start`** (`dev.rs:239-248`):\n- `--no-dev-server` is not set.\n- `build.devUrl` is unset.\n- `build.frontendDist` is a directory, and that path exists.\n\nThe path is then canonicalized, and the IP is `options.host`, falling back to `127.0.0.1`. `start` receives the path, IP and `options.port`. The returned address becomes `dev_url` and is also pushed into `options.config` as `build.devUrl`.\n\n`setup` is also called by the `run_dev` functions in `mobile/android/dev.rs` and `mobile/ios/dev.rs`, so mobile dev reaches the same server through a different entry point.",
+      "tokens": {
+       "input": 10,
+       "cache_write_5m": 0,
+       "cache_write_1h": 11350,
+       "cache_read": 97881,
+       "output": 1470,
+       "thinking": 296
+      },
+      "price_usd": 0.1221174,
+      "passed": true,
+      "correct": true
+     }
+    }
+   ]
+  }
+ ]
+}

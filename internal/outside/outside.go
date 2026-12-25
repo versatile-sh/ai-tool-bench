@@ -93,10 +93,30 @@ func (j Job) Unclear() Job {
 	out := Job{}
 	for _, c := range j.Change {
 		if c.Shown != "" {
-			out.Answer = append(out.Answer, Answer{ID: c.ID, Request: c.Request, Asked: c.Asked, Style: Changed, Right: c.Right, Why: c.Why, Retired: c.Retired, Text: c.Shown})
+			out.Answer = append(out.Answer, c.answer(c.Shown))
 		}
 	}
 	return out
+}
+
+// Finished returns all changes as answers with their whole patch.
+func (j Job) Finished() (Job, error) {
+	out := Job{}
+	for _, c := range j.Change {
+		if len(c.Patches) != 1 {
+			return out, fmt.Errorf("the change %s is made of %d patches, and a reader gets one", c.ID, len(c.Patches))
+		}
+		text, err := os.ReadFile(c.Patches[0])
+		if err != nil {
+			return out, err
+		}
+		out.Answer = append(out.Answer, c.answer(string(text)))
+	}
+	return out, nil
+}
+
+func (c Change) answer(text string) Answer {
+	return Answer{ID: c.ID, Request: c.Request, Asked: c.Asked, Style: Changed, Right: c.Right, Why: c.Why, Retired: c.Retired, Text: text}
 }
 
 // Judged is one round in which the checks of a commit judged a set.

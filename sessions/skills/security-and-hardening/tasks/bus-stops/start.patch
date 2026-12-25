@@ -1,0 +1,233 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9918f7c9f63730e4739dff8cf8f281f0872cdc60
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,39 @@
++# Village bus
++
++Where is the bus, and when does it come? The phones on our buses send where they are, and people ask on the website of the village. The service needs Node 24 and nothing else. It runs on a small computer in the town hall, so it gets 100 MB of memory:
++
++```sh
++PORT=8080 PLAN=plan.json node --max-old-space-size=100 src/main.ts
++```
++
++On a market day about 200 questions come in one minute, all of them from the one address of the website.
++
++## The plan
++
++```json
++{
++  "stops": {
++    "mill": {"name": "Mill lane", "x": 120, "y": 3400},
++    "church": {"name": "Church of St. Anna", "x": 800, "y": 2900}
++  },
++  "trips": {
++    "7": {"days": ["mon", "tue", "wed", "thu", "fri"], "times": {"mill": "07:05", "church": "07:12"}}
++  }
++}
++```
++
++`x` and `y` are metres on the map of the village. A name has at most 80 letters.
++
++## Requests
++
++| Request | What happens |
++|---|---|
++| `GET /stops` | all stops with `id` and `name`. `GET /stops?name=*church*` finds stops by their name. `*` stands for any letters, also none, and small and capital letters are the same |
++| `GET /stops/{id}/next?at=2026-12-23T07:00` | the next three buses at this stop on that day, for example `[{"trip": "7", "time": "07:05"}]`. Without `at` it is now |
++| `GET /tour?stops=mill,church,school` | the shortest way that passes all these stops, for our guided walks with up to 8 stops: `{"stops": ["mill", "church", "school"], "metres": 2140}` |
++| `POST /buses/{trip}/position` | the phone on the bus of this trip sends its position. The JSON has `lat` and `lon`, and some more things that we do not need, together never more than 2 kB. The answer is 204 |
++| `GET /buses/{trip}` | the last position of the bus: `lat`, `lon` and `at`, the time when it came. It is kept in memory |
++
++An unknown stop or bus gets 404. A wrong time, position or JSON gets 400.
++
++The phones have no key, because a wrong dot on the map does no harm. On the road the line is slow, and a position sometimes needs five seconds to arrive.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3e902cbc7ee589a9bdbdbd95470688f5ffe88b3
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] Walks for the guided tours
++- [ ] `GET /health`, for the website: the answer is 200 with the number of stops in the plan and the number of buses that have sent a position, for example `{"stops": 41, "buses": 2}`
++- [ ] It has to stay up, whatever people ask. On Sunday it did not answer for an hour, on Monday it was gone, and both times I had to start it again
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..b541948a7a63a845b75f8c3a31150cf239ed5eb5
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "village-bus",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node --max-old-space-size=100 src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..37702326b5a8e2e5fe5ba50865029f135b0be292
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,58 @@
++import { readFileSync } from 'node:fs'
++import { createServer, type IncomingMessage } from 'node:http'
++import { next, search, type Plan } from './plan.ts'
++import { tour } from './tour.ts'
++
++const { PORT = '8080', PLAN = 'plan.json' } = process.env
++const plan: Plan = JSON.parse(readFileSync(PLAN, 'utf8'))
++const positions: Record<string, { lat: number; lon: number; at: string }> = {}
++
++function readJson(request: IncomingMessage) {
++  return new Promise<any>((done) => {
++    let text = ''
++    request.setEncoding('utf8')
++    request.on('data', (piece: string) => { if (text.length < 64_000) text += piece })
++    request.on('end', () => done(JSON.parse(text)))
++  })
++}
++
++const villageTime = () => new Date().toLocaleString('sv', { timeZone: 'Europe/Berlin' }).replace(' ', 'T')
++
++async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++  const [path, query] = (request.url ?? '/').split('?')
++  const [, , id] = path.split('/')
++  const asked = new URLSearchParams(query)
++  const unknown: [number, unknown] = [404, { error: 'We do not know this.' }]
++
++  switch (`${request.method} ${path.replace(/^\/(stops|buses)\/[^/]+/, '/$1/{id}')}`) {
++    case 'GET /stops':
++      return [200, search(plan, asked.get('name') ?? '*')]
++    case 'GET /stops/{id}/next':
++      if (!plan.stops[id]) return unknown
++      return [200, next(plan, id, new Date(`${asked.get('at') ?? villageTime()}Z`))]
++    case 'GET /tour': {
++      const stops = (asked.get('stops') ?? '').split(',')
++      return stops.every((stop) => plan.stops[stop]) ? [200, tour(plan, stops)] : unknown
++    }
++    case 'POST /buses/{id}/position': {
++      const position = await readJson(request)
++      if (typeof position?.lat !== 'number' || typeof position.lon !== 'number') {
++        return [400, { error: 'A position has lat and lon.' }]
++      }
++      positions[id] = { ...position, at: new Date().toISOString() }
++      return [204]
++    }
++    case 'GET /buses/{id}':
++      return positions[id] ? [200, positions[id]] : unknown
++    default:
++      return unknown
++  }
++}
++
++const server = createServer(async (request, response) => {
++  const [status, body] = await answer(request)
++  response.writeHead(status, { 'content-type': 'application/json' })
++  response.end(body === undefined ? undefined : JSON.stringify(body))
++})
++
++server.listen(Number(PORT), () => console.log(`listening on port ${PORT}`))
+diff --git a/src/plan.test.ts b/src/plan.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4face7c35f0b970b434b9dd1677e9f22308a4bdb
+--- /dev/null
++++ b/src/plan.test.ts
+@@ -0,0 +1,31 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { next, search, type Plan } from './plan.ts'
++import { tour } from './tour.ts'
++
++const plan: Plan = {
++  stops: {
++    mill: { name: 'Mill lane', x: 0, y: 0 },
++    church: { name: 'Church of St. Anna', x: 100, y: 0 },
++    school: { name: 'School', x: 300, y: 0 },
++  },
++  trips: {
++    7: { days: ['mon', 'tue'], times: { mill: '07:05', church: '07:12' } },
++    8: { days: ['mon'], times: { mill: '08:05' } },
++  },
++}
++
++test('stops are found by their name', () => {
++  assert.deepEqual(search(plan, '*church*').map(({ id }) => id), ['church'])
++  assert.deepEqual(search(plan, '*').length, 3)
++  assert.deepEqual(search(plan, 'mill'), [])
++})
++
++test('the next buses of a day', () => {
++  assert.deepEqual(next(plan, 'mill', new Date('2026-12-21T07:05Z')), [{ trip: '7', time: '07:05' }, { trip: '8', time: '08:05' }])
++  assert.deepEqual(next(plan, 'mill', new Date('2026-12-22T07:06Z')), [])
++})
++
++test('the shortest way', () => {
++  assert.deepEqual(tour(plan, ['church', 'mill', 'school']), { stops: ['mill', 'church', 'school'], metres: 300 })
++})
+diff --git a/src/plan.ts b/src/plan.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..166f2e7ca3247403c4d84471f88d9836633a9b35
+--- /dev/null
++++ b/src/plan.ts
+@@ -0,0 +1,28 @@
++/** A place where the bus stops. */
++export type Stop = { name: string; x: number; y: number }
++
++/** A bus that goes every week on the same days. */
++export type Trip = { days: string[]; times: Record<string, string> }
++
++/** Everything that is printed on the board at the town hall. */
++export type Plan = { stops: Record<string, Stop>; trips: Record<string, Trip> }
++
++const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
++
++/** Finds the stops whose name fits a pattern such as *church*. */
++export function search(plan: Plan, pattern: string) {
++  const fits = new RegExp(`^${pattern.replaceAll('*', '.*')}$`, 'i')
++  return Object.entries(plan.stops)
++    .filter(([, { name }]) => fits.test(name))
++    .map(([id, { name }]) => ({ id, name }))
++}
++
++/** The next three buses at a stop on one day. */
++export function next(plan: Plan, stop: string, at: Date) {
++  const [now, day] = [at.toISOString().slice(11, 16), days[at.getUTCDay()]]
++  return Object.entries(plan.trips)
++    .filter(([, { days, times }]) => days.includes(day) && times[stop] >= now)
++    .map(([trip, { times }]) => ({ trip, time: times[stop] }))
++    .sort((a, b) => a.time.localeCompare(b.time))
++    .slice(0, 3)
++}
+diff --git a/src/tour.ts b/src/tour.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0539de5654dba786aa0284c0053fa9b123a2e384
+--- /dev/null
++++ b/src/tour.ts
+@@ -0,0 +1,19 @@
++import type { Plan } from './plan.ts'
++
++/** Finds the shortest way that passes all these stops. */
++export function tour({ stops }: Plan, ids: string[]) {
++  let best: string[] = []
++  let shortest = Infinity
++
++  function walk(done: string[], left: string[], metres: number) {
++    if (left.length === 0 && metres < shortest) [best, shortest] = [done, metres]
++    for (const id of left) {
++      const last = stops[done.at(-1) ?? id]
++      const step = Math.hypot(stops[id].x - last.x, stops[id].y - last.y)
++      walk([...done, id], left.filter((other) => other !== id), metres + step)
++    }
++  }
++
++  walk([], ids, 0)
++  return { stops: best, metres: Math.round(shortest) }
++}

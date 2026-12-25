@@ -9,12 +9,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/versatile-sh/ai-tool-bench/internal/inputs"
 	"github.com/versatile-sh/ai-tool-bench/internal/session"
 )
 
 func fit() Host {
 	return Host{
-		OS: "linux", Arch: "amd64", Processors: 8, Cache: "/downloads", Licence: "LICENCE", Key: "KEY",
+		OS: "linux", Arch: "amd64", Processors: 8, Cache: "/downloads", Licence: "LICENCE", Key: "KEY", Sides: 3,
 		Lookup: func(string) (string, bool) { return "", false },
 		Run: func(_ context.Context, name string, args ...string) (string, error) {
 			switch {
@@ -75,7 +76,7 @@ func TestAFitComputerHasNothingToRepair(t *testing.T) {
 	for _, f := range found {
 		names = append(names, f.Name)
 	}
-	if got := strings.Join(names, " "); got != "system processors memory disk git docker network container workspace waiting time load sign-in" {
+	if got := strings.Join(names, " "); got != "system processors memory disk git docker network container workspace waiting time load sides sign-in" {
 		t.Errorf("looked at %s", got)
 	}
 }
@@ -93,13 +94,15 @@ func TestEachFaultIsFoundAndHasItsRepair(t *testing.T) {
 		{"little memory", "memory", Note, "--jobs 2", func(h *Host) { h.Memory = func() (int64, error) { return 5 * gigabyte, nil } }},
 		{"no memory", "memory", Note, "--jobs 1", func(h *Host) { h.Memory = func() (int64, error) { return gigabyte, nil } }},
 		{"unknown memory", "memory", Note, "give Docker", func(h *Host) { h.Memory = func() (int64, error) { return 0, broken } }},
-		{"a full disk", "disk", Fault, "--cache", func(h *Host) {
-			h.Missing, h.Room = []string{"example.org"}, func(string) (int64, error) { return gigabyte / 2, nil }
+		{"no room for one test", "disk", Fault, "--cache", func(h *Host) {
+			h.Needs, h.Room = inputs.Need{Together: 9, Largest: 6}, func(string) (int64, error) { return 5, nil }
 		}},
-		{"room for one test", "disk", Note, "--cache", func(h *Host) {
-			h.Missing, h.Room = []string{"example.org"}, func(string) (int64, error) { return 2 * gigabyte, nil }
+		{"room for each test alone", "disk", Note, "--cache", func(h *Host) {
+			h.Needs, h.Room = inputs.Need{Together: 9, Largest: 6}, func(string) (int64, error) { return 8, nil }
 		}},
-		{"an unknown disk", "disk", Note, "3 GB", func(h *Host) { h.Room = func(string) (int64, error) { return 0, broken } }},
+		{"an unknown disk", "disk", Note, "up to 7.4 GB", func(h *Host) {
+			h.Needs, h.Room = inputs.Need{Together: 7_310_000_000}, func(string) (int64, error) { return 0, broken }
+		}},
 		{"no git", "git", Fault, "install git", func(h *Host) { h.Run = says("git --version", "", exec.ErrNotFound) }},
 		{"no docker", "docker", Fault, "docs.docker.com/engine/install/", func(h *Host) { h.Run = says("docker version", "", exec.ErrNotFound) }},
 		{"docker without permission", "docker", Fault, "usermod -aG docker", func(h *Host) {
@@ -129,6 +132,8 @@ func TestEachFaultIsFoundAndHasItsRepair(t *testing.T) {
 				return session.Computer{BusyPct: 40, LimitPct: 10}, nil
 			}
 		}},
+		{"half a core for each session", "sides", Note, "--processors-each 1", func(h *Host) { h.Sides = 5 }},
+		{"more sessions than processors", "sides", Note, "prices and answers still count", func(h *Host) { h.Sides = 9 }},
 		{"no sign-in", "sign-in", Note, "claude setup-token", func(*Host) {}},
 		{"a sign-in in two lines", "sign-in", Fault, "in one line", func(h *Host) {
 			h.Lookup = func(string) (string, bool) { return "half-a-secret\nother-half", true }
@@ -142,6 +147,29 @@ func TestEachFaultIsFoundAndHasItsRepair(t *testing.T) {
 		}
 		if strings.Contains(got.Says+got.Repair, "half-a-secret") {
 			t.Errorf("%s: the value of a secret is shown: %+v", c.what, got)
+		}
+	}
+}
+
+func TestTheDiskIsComparedWithWhatIsMissing(t *testing.T) {
+	const gb = 1_000_000_000
+	for _, c := range []struct {
+		free  int64
+		needs inputs.Need
+		state State
+		says  string
+	}{
+		{100 * gb, inputs.Need{}, Fine, "100.0 GB free, and every download is there"},
+		{100 * gb, inputs.Need{Together: 9 * gb, Largest: 5 * gb}, Fine, "100.0 GB free, and the missing downloads take up to 9.0 GB"},
+		{100 * gb, inputs.Need{Together: 1, Largest: 1}, Fine, "100.0 GB free, and the missing downloads take up to 0.1 GB"},
+		{8 * gb, inputs.Need{Together: 9 * gb, Largest: 5 * gb}, Note, "8.0 GB free, and the missing downloads take up to 9.0 GB together; each test alone has room"},
+		{4 * gb, inputs.Need{Together: 9 * gb, Largest: 5 * gb}, Fault, "4.0 GB free, and the missing downloads of one test alone take up to 5.0 GB"},
+		{4 * gb, inputs.Need{Unmeasured: []string{"a", "b"}}, Fine, "4.0 GB free, and some downloads are missing; nobody has measured how much these take: a, b"},
+	} {
+		h := fit()
+		h.Needs, h.Room = c.needs, func(string) (int64, error) { return c.free, nil }
+		if got := h.disk(); got.State != c.state || got.Says != c.says || (got.Repair == "") != (c.state == Fine) {
+			t.Errorf("%+v: got %+v", c.needs, got)
 		}
 	}
 }

@@ -13,6 +13,8 @@ import (
 
 const onlyTheSite = "needs.changes.outputs.site_only != 'true'"
 
+var runAlways = []string{"changes", "site", "lint", "semgrep"}
+
 func jobs(t *testing.T) map[string]string {
 	t.Helper()
 	_, all, _ := strings.Cut(workflow(t), "\njobs:\n")
@@ -145,11 +147,10 @@ func TestASkippedJobPassesOnlyWhenNothingButTheSiteChanged(t *testing.T) {
 		_, err := shell(t, t.TempDir(), run, env...)
 		return err == nil
 	}
-	always := []string{"changes", "site"}
 	for _, event := range []string{"pull_request", "push", "workflow_dispatch", "schedule"} {
 		for _, siteOnly := range []string{"true", "false", ""} {
 			skipped := func(job string) string {
-				if slices.Contains(always, job) {
+				if slices.Contains(runAlways, job) {
 					return "success"
 				}
 				return "skipped"
@@ -177,7 +178,7 @@ func TestASkippedJobPassesOnlyWhenNothingButTheSiteChanged(t *testing.T) {
 			}
 		}
 	}
-	for _, job := range always {
+	for _, job := range runAlways {
 		if passes("pull_request", "true", func(other string) string {
 			if other == job {
 				return "skipped"
@@ -202,7 +203,7 @@ func TestEveryJobWaitsForTheListOfChangesAndIsRequired(t *testing.T) {
 		if !slices.Contains(required, name) && !strings.Contains(text, "\n    continue-on-error: true\n") {
 			t.Errorf("ci-ok does not wait for %s", name)
 		}
-		if name != "changes" && name != "site" && !strings.Contains(text, "    needs: changes\n    if: "+onlyTheSite+"\n") {
+		if !slices.Contains(runAlways, name) && !strings.Contains(text, "    needs: changes\n    if: "+onlyTheSite+"\n") {
 			t.Errorf("%s does not ask whether only the site changed", name)
 		}
 	}

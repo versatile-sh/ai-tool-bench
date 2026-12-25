@@ -1,0 +1,98 @@
+diff --git a/doc/ws.md b/doc/ws.md
+index 56f8091..1dbf352 100644
+--- a/doc/ws.md
++++ b/doc/ws.md
+@@ -123,6 +123,10 @@ started manually. The "noServer" mode allows the WebSocket server to be
+ completely detached from the HTTP/S server. This makes it possible, for example,
+ to share a single HTTP/S server between multiple WebSocket servers.
+ 
++The HTTP server that is created if `port` is set answers a plain `GET /health`
++request with a 200 response, so that a load balancer can use it as a health
++check. All other plain requests get a 426 response.
++
+ > **NOTE:** Use of `verifyClient` is discouraged. Rather handle client
+ > authentication in the `'upgrade'` event of the HTTP server. See examples for
+ > more details.
+diff --git a/lib/websocket-server.js b/lib/websocket-server.js
+index 0112ed8..31156da 100644
+--- a/lib/websocket-server.js
++++ b/lib/websocket-server.js
+@@ -104,6 +104,22 @@ class WebSocketServer extends EventEmitter {
+ 
+     if (options.port != null) {
+       this._server = http.createServer((req, res) => {
++        const { pathname } = new URL(req.url, `http://${req.headers.host}`);
++
++        //
++        // Health check of a load balancer.
++        //
++        if (req.method === 'GET' && pathname === '/health') {
++          const body = http.STATUS_CODES[200];
++
++          res.writeHead(200, {
++            'Content-Length': body.length,
++            'Content-Type': 'text/plain'
++          });
++          res.end(body);
++          return;
++        }
++
+         const body = http.STATUS_CODES[426];
+ 
+         res.writeHead(426, {
+diff --git a/test/websocket-server.test.js b/test/websocket-server.test.js
+index b29509e..adfa801 100644
+--- a/test/websocket-server.test.js
++++ b/test/websocket-server.test.js
+@@ -278,6 +278,51 @@ describe('WebSocketServer', () => {
+       });
+     });
+ 
++    it('200s for the health check', (done) => {
++      const wss = new WebSocket.Server({ port: 0 }, () => {
++        const { port } = wss.address();
++
++        http.get(`http://localhost:${port}/health`, (res) => {
++          let body = '';
++
++          assert.strictEqual(res.statusCode, 200);
++          assert.strictEqual(res.headers.upgrade, undefined);
++          res.on('data', (chunk) => {
++            body += chunk;
++          });
++          res.on('end', () => {
++            assert.strictEqual(body, 'OK');
++            wss.close(done);
++          });
++        });
++      });
++    });
++
++    it('426s for requests similar to the health check', (done) => {
++      const wss = new WebSocket.Server({ port: 0 }, () => {
++        const { port } = wss.address();
++        const requests = [
++          { method: 'POST', path: '/health' },
++          { method: 'GET', path: '/healthz' },
++          { method: 'GET', path: '/health/' },
++          { method: 'GET', path: '/foo?bar=/health' }
++        ];
++        let pending = requests.length;
++
++        for (const options of requests) {
++          const req = http.request({ port, ...options }, (res) => {
++            assert.strictEqual(res.statusCode, 426);
++            res.resume();
++            res.on('end', () => {
++              if (--pending === 0) wss.close(done);
++            });
++          });
++
++          req.end();
++        }
++      });
++    });
++
+     it('uses a precreated http server listening on IPC', (done) => {
+       const randomString = crypto.randomBytes(4).toString('hex');
+       const ipcPath =

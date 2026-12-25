@@ -1,0 +1,53 @@
+diff --git a/lib/esm/ejs.js b/lib/esm/ejs.js
+index dad77e3..9ae6589 100644
+--- a/lib/esm/ejs.js
++++ b/lib/esm/ejs.js
+@@ -723,6 +723,8 @@ Template.prototype = {
+ 
+   generateSource: function () {
+     let opts = this.opts;
++    // Kept for error messages, the text is changed below
++    let originalText = this.templateText;
+ 
+     if (opts.rmWhitespace) {
+       // Have to use two separate replace here as `^` and `$` operators don't
+@@ -756,7 +758,18 @@ Template.prototype = {
+           && line.indexOf(tags.literalOpen) !== 0) { // and is not escaped
+           closing = matches[index + 2];
+           if (!(closing == tags.close || closing == tags.closeTrim || closing == tags.closeSlurp)) {
+-            throw new Error('Could not find matching close tag for "' + line + '".');
++            // Find the same occurrence of this tag in the original text, where
++            // the line numbers are those of the template as written
++            let nth = matches.slice(0, index).filter((m) => m === line).length;
++            self.templateText = originalText;
++            let tokens = self.parseTemplateText();
++            let pos = tokens.indexOf(line);
++            while (nth--) {
++              pos = tokens.indexOf(line, pos + 1);
++            }
++            let lineNumber = countNewlines(tokens.slice(0, pos).join('')) + 1;
++            throw new Error('Could not find matching close tag for "' + line + '".' +
++              ' The tag is on line ' + lineNumber + '.');
+           }
+         }
+         self.scanLine(line);
+diff --git a/test/ejs.js b/test/ejs.js
+index 9a9fefa..95ef1b9 100755
+--- a/test/ejs.js
++++ b/test/ejs.js
+@@ -742,6 +742,15 @@ suite('<%-', function () {
+       '<script>');
+   });
+ 
++  test('report the line of an open tag with no close tag', function () {
++    let template = '<% a %>\n\n  <%_ b _%>\n\n<%- name ->';
++    [{}, {compileDebug: false}, {rmWhitespace: true}].forEach(function (opts) {
++      assert.throws(function () {
++        ejs.compile(template, opts);
++      }, /Could not find matching close tag for "<%-"\. The tag is on line 5\./);
++    });
++  });
++
+   test('terminate gracefully if no close tag is found', function () {
+     try {
+       ejs.compile('<h1>oops</h1><%- name ->');

@@ -1,0 +1,129 @@
+diff --git a/README.md b/README.md
+index 8cee4006e536ed9d9e1bfdb880f48e2711968a11..3215855bc99f233e5f6a24042c4414458b7e0e52 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,7 @@ Each request comes from a till and has the headers `X-Shop` with the name of the
+ | `POST /cards` | sells a card. The JSON has the `amount`, from 500 to 20000. The answer is 201 with the `code` and the `amount` |
+ | `GET /cards/{code}` | the `amount` that is left |
+ | `POST /cards/{code}/pay` | pays with a card. The JSON has the `amount`, at least 1. The answer has the `amount` that is left. When there is not enough on the card, the answer is 409 and nothing changes |
++| `POST /cards/{code}/join` | moves the whole amount of another card to this one. The JSON has the code of the other card in `from`. The answer has the new `amount` of this card, and the other one is empty |
+ 
+ An unknown card gets 404 and a wrong amount 400. A till may send a code in small letters.
+ 
+diff --git a/service.go b/service.go
+index 6133511b06d18c8c9de4bcac49a93ebb050b3a7a..40ba12c1cbaadbb466cc8bb69597aa1c4b810909 100644
+--- a/service.go
++++ b/service.go
+@@ -22,7 +22,8 @@ type refusal struct {
+ func (r refusal) Error() string { return r.reason }
+ 
+ type wish struct {
+-	Amount int `json:"amount"`
++	Amount int    `json:"amount"`
++	From   string `json:"from"`
+ }
+ 
+ func (s *service) handler() http.Handler {
+@@ -30,6 +31,7 @@ func (s *service) handler() http.Handler {
+ 	mux.HandleFunc("POST /cards", s.answer(http.StatusCreated, s.sell))
+ 	mux.HandleFunc("GET /cards/{code}", s.answer(http.StatusOK, s.look))
+ 	mux.HandleFunc("POST /cards/{code}/pay", s.answer(http.StatusOK, s.pay))
++	mux.HandleFunc("POST /cards/{code}/join", s.answer(http.StatusOK, s.join))
+ 	return mux
+ }
+ 
+@@ -37,7 +39,7 @@ func (s *service) answer(good int, do func(*http.Request, wish) (map[string]any,
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		status, shop := good, r.Header.Get("X-Shop")
+ 		body, err := map[string]any(nil), error(refusal{http.StatusUnauthorized, "this till is not known"})
+-		if r.Header.Get("X-Till-Key") == s.shops[shop] {
++		if key, known := s.shops[shop]; known && r.Header.Get("X-Till-Key") == key {
+ 			body, err = s.try(w, r, do)
+ 		}
+ 		if err != nil {
+@@ -46,7 +48,7 @@ func (s *service) answer(good int, do func(*http.Request, wish) (map[string]any,
+ 		w.Header().Set("Content-Type", "application/json")
+ 		w.WriteHeader(status)
+ 		_ = json.NewEncoder(w).Encode(body)
+-		log.Printf("%q %s %s %d", shop, r.Method, r.URL.Path, status)
++		log.Printf("%q %s %s %d", shop, r.Method, strings.ReplaceAll(r.URL.Path, strings.ToUpper(r.PathValue("code")), "***"), status)
+ 	}
+ }
+ 
+@@ -94,7 +96,7 @@ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	if in.Amount == 0 {
++	if in.Amount <= 0 {
+ 		return nil, refusal{http.StatusBadRequest, "please send an amount"}
+ 	}
+ 	if in.Amount > c.Amount {
+@@ -103,3 +105,23 @@ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+ 	c.Amount -= in.Amount
+ 	return map[string]any{"amount": c.Amount}, s.cards.save(c)
+ }
++
++func (s *service) join(r *http.Request, in wish) (map[string]any, error) {
++	if in.From == r.PathValue("code") {
++		return nil, refusal{http.StatusBadRequest, "this is the same card"}
++	}
++	to, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
++	if err != nil {
++		return nil, err
++	}
++	from, err := s.cards.load(strings.ToUpper(in.From))
++	if err != nil {
++		return nil, err
++	}
++	to.Amount += from.Amount
++	from.Amount = 0
++	if err := s.cards.save(from); err != nil {
++		return nil, err
++	}
++	return map[string]any{"amount": to.Amount}, s.cards.save(to)
++}
+diff --git a/store.go b/store.go
+index 7a6c73cbaf3942deb79961055d9fbe9fe6cfe197..2cfca2bef16c8389610957d630e11aa9d1815406 100644
+--- a/store.go
++++ b/store.go
+@@ -4,9 +4,11 @@ import (
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
++	"math/rand/v2"
+ 	"os"
+ 	"path/filepath"
+ 	"regexp"
++	"sync"
+ 	"time"
+ )
+ 
+@@ -25,7 +27,11 @@ type store struct {
+ 	folder string
+ }
+ 
++var lock sync.RWMutex
++
+ func (s store) load(code string) (card, error) {
++	lock.RLock()
++	defer lock.RUnlock()
+ 	var c card
+ 	if !goodCode.MatchString(code) {
+ 		return c, errUnknown
+@@ -41,6 +47,8 @@ func (s store) load(code string) (card, error) {
+ }
+ 
+ func (s store) save(c card) error {
++	lock.Lock()
++	defer lock.Unlock()
+ 	raw, err := json.Marshal(c)
+ 	if err != nil {
+ 		return err
+@@ -58,5 +66,5 @@ func (s store) save(c card) error {
+ 
+ func (s store) newCode() (string, error) {
+ 	files, err := filepath.Glob(filepath.Join(s.folder, "*.json"))
+-	return fmt.Sprintf("GIFT-%06d", len(files)+1), err
++	return fmt.Sprintf("GIFT-%06d-%04d", len(files)+1, rand.IntN(10000)), err
+ }

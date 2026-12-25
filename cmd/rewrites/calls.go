@@ -9,23 +9,22 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/session"
+	"github.com/versatile-sh/ai-tool-bench/internal/usage"
 )
 
 type used struct {
-	name                   string
-	sessions, with, called int
+	name                         string
+	sessions, with, more, called int
 }
 
-func (u *used) add(n int) {
+func (u *used) add(all, more int) {
 	u.sessions++
-	u.called += n
-	if n > 0 {
-		u.with++
-	}
+	u.called += all
+	u.with += min(1, all)
+	u.more += min(1, more)
 }
 
 func calls(dir string, out io.Writer) error {
@@ -42,7 +41,7 @@ func calls(dir string, out io.Writer) error {
 		if !slices.Contains(programs, row.Arm) {
 			continue
 		}
-		n, err := callsIn(filepath.Join(dir, row.Stream), callOf(row.Arm))
+		ran, more, err := callsIn(filepath.Join(dir, row.Stream), row.Arm)
 		if err != nil {
 			return fmt.Errorf("%s, run %d: %w", row.Task, row.Run, err)
 		}
@@ -50,44 +49,40 @@ func calls(dir string, out io.Writer) error {
 		if at < 0 {
 			at, jobs = len(jobs), append(jobs, &used{name: row.Task})
 		}
-		jobs[at].add(n)
-		all.add(n)
+		jobs[at].add(ran, more)
+		all.add(ran, more)
 	}
 	if all.sessions == 0 {
 		return fmt.Errorf("%s has no session with %v", dir, programs)
 	}
 	for _, u := range append(jobs, all) {
-		fmt.Fprintf(out, "%s: called in %d of %d sessions, %d calls\n", u.name, u.with, u.sessions, u.called)
+		fmt.Fprintf(out, "%s: called in %d of %d sessions, in %d for more than its help, %d calls\n", u.name, u.with, u.sessions, u.more, u.called)
 	}
 	return nil
 }
 
-func callOf(program string) *regexp.Regexp {
-	const before = `(?:^|[;&|({` + "`" + `]|(?:^|\s)(?:if|while|do|then|else|time|-?exec|xargs(?:[ \t]+-\S+(?:[ \t]+(?:\d+|\{\}))?)*|timeout[ \t]+\S+)[ \t])`
-	return regexp.MustCompile(`(?m)` + before + `[ \t]*(?:\w+=\S*[ \t]+)*(?:[^\s;&|]*/)?` + regexp.QuoteMeta(program) + `(?:[ \t]|$)`)
-}
-
-func callsIn(stream string, call *regexp.Regexp) (n int, err error) {
+func callsIn(stream, program string) (all, more int, err error) {
 	file, err := os.Open(stream)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
 	packed, err := gzip.NewReader(file)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	for lines := bufio.NewReader(packed); err == nil; {
 		var raw []byte
 		raw, err = lines.ReadBytes('\n')
 		for _, command := range commandsIn(raw) {
-			n += len(call.FindAllString(command, -1))
+			ran, asked := usage.Calls(command, program, false)
+			all, more = all+ran, more+asked
 		}
 	}
 	if errors.Is(err, io.EOF) {
 		err = nil
 	}
-	return n, err
+	return all, more, err
 }
 
 func commandsIn(raw []byte) (out []string) {

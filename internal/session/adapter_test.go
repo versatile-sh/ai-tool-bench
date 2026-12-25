@@ -62,9 +62,9 @@ func TestEveryPartOfAClaudeSessionByHand(t *testing.T) {
 
 func TestASessionThatIsCutStillCountsItsTimeAndTokens(t *testing.T) {
 	lines := []timedLine{
-		{0, stream(`{"type":"message_start","message":{"id":"m1","model":"a","usage":{"input_tokens":5,"output_tokens":1}}}`)},
+		{0, stream(`{"type":"message_start","message":{"id":"m1","model":"a","usage":{"input_tokens":5,"output_tokens":1,"cache_read_input_tokens":40,"cache_creation_input_tokens":8,"cache_creation":{"ephemeral_1h_input_tokens":3}}}}`)},
 		{100, `{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"t1"}]}}`},
-		{150, `{"type":"stream_event","api_message_id":"m1","event":{"type":"message_delta","usage":{"input_tokens":5,"output_tokens":9,"cache_read_input_tokens":40,"cache_creation_input_tokens":8,"cache_creation":{"ephemeral_1h_input_tokens":3},"output_tokens_details":{"thinking_tokens":6}}}}`},
+		{150, `{"type":"stream_event","api_message_id":"m1","event":{"type":"message_delta","usage":{"input_tokens":5,"output_tokens":9,"cache_read_input_tokens":40,"cache_creation_input_tokens":8,"output_tokens_details":{"thinking_tokens":6}}}}`},
 		{200, stream(`{"type":"content_block_start","index":2,"content_block":{"type":"text"}}`)},
 	}
 	got := Summarise(eventsOf(ClaudeCode, lines), 1000)

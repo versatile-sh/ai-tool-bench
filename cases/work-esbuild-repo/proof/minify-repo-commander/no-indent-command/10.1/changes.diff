@@ -1,0 +1,129 @@
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..88b858a 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -1572,7 +1572,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     }
+     if (
+       this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
++      this._isSameCommandName(operands[0], this._getHelpCommand().name())
+     ) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+@@ -1653,7 +1653,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+   }
+ 
+   /**
+-   * Find matching command.
++   * Find matching command by name or alias, ignoring case.
+    *
+    * @private
+    * @return {Command | undefined}
+@@ -1661,10 +1661,24 @@ Expecting one of '${allowedValues.join("', '")}'`);
+   _findCommand(name) {
+     if (!name) return undefined;
+     return this.commands.find(
+-      (cmd) => cmd._name === name || cmd._aliases.includes(name),
++      (cmd) =>
++        this._isSameCommandName(name, cmd._name) ||
++        cmd._aliases.some((alias) => this._isSameCommandName(name, alias)),
+     );
+   }
+ 
++  /**
++   * Compare command names (or aliases), ignoring case.
++   *
++   * @private
++   * @param {string | undefined} given
++   * @param {string} name
++   * @return {boolean}
++   */
++  _isSameCommandName(given, name) {
++    return given?.toLowerCase() === name.toLowerCase();
++  }
++
+   /**
+    * Return an option matching `arg` if any.
+    *
+@@ -1883,7 +1897,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           break;
+         } else if (
+           this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          this._isSameCommandName(arg, this._getHelpCommand().name())
+         ) {
+           operands.push(arg, ...args.slice(i));
+           break;
+diff --git a/tests/command.ignoreCase.test.js b/tests/command.ignoreCase.test.js
+new file mode 100644
+index 0000000..c640d44
+--- /dev/null
++++ b/tests/command.ignoreCase.test.js
+@@ -0,0 +1,66 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Command } from '../index.js';
++
++function makeProgram() {
++  const program = new Command();
++  program.exitOverride().configureOutput({
++    writeOut: () => {},
++    writeErr: () => {},
++  });
++  const calls = [];
++  const action = (options) => calls.push(options);
++  program
++    .command('build')
++    .alias('mk')
++    .option('-v, --verbose')
++    .option('-V, --very')
++    .action(action);
++  return { program, calls };
++}
++
++for (const name of ['Build', 'BUILD', 'Mk', 'MK']) {
++  test(`when command is ${name} then runs build`, () => {
++    const { program, calls } = makeProgram();
++    program.parse([name], { from: 'user' });
++    assert.equal(calls.length, 1);
++  });
++}
++
++test('when option case differs then options stay distinct', () => {
++  const { program, calls } = makeProgram();
++  program.parse(['Build', '-V'], { from: 'user' });
++  assert.deepEqual({ ...calls[0] }, { very: true });
++});
++
++test('when long option has wrong case then unknown option', () => {
++  const { program } = makeProgram();
++  assert.throws(
++    () => program.parse(['build', '--Verbose'], { from: 'user' }),
++    /unknown option '--Verbose'/,
++  );
++});
++
++test('when command is unknown then error shows name as typed', () => {
++  const { program } = makeProgram();
++  assert.throws(() => program.parse(['Biuld'], { from: 'user' }), {
++    code: 'commander.unknownCommand',
++    message: /unknown command 'Biuld'/,
++  });
++});
++
++for (const positional of [false, true]) {
++  test(`when Help with positional options ${positional} then shows command help`, () => {
++    const { program } = makeProgram();
++    program.enablePositionalOptions(positional);
++    assert.throws(
++      () => program.parse(['Help', 'Build'], { from: 'user' }),
++      /\(outputHelp\)/,
++    );
++  });
++}
++
++test('when add command differing only in case then throws', () => {
++  const { program } = makeProgram();
++  assert.throws(() => program.command('Build'), /already have command/);
++});

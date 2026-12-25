@@ -1,0 +1,73 @@
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,70 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<html>
++<head><meta charset="utf-8"><title>Index</title></head>
++<body>
++<ul>
++{{range .}}<li><a href="{{.Link}}">{{.Name}}</a></li>
++{{end}}</ul>
++</body>
++</html>
++`))
++
++type directoryEntry struct {
++	Link template.URL
++	Name string
++}
++
++// DirectoryIndex lists the folder below root that the wildcard of the route names.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		folder := chi.URLParam(r, "*")
++		entries, err := readDirectory(root, folder)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		list := []directoryEntry{}
++		for _, entry := range entries {
++			name, slash := entry.Name(), ""
++			if strings.Contains(name, ".part") || strings.Contains(name, ".scan") {
++				continue
++			}
++			if entry.IsDir() {
++				slash = "/"
++			}
++			list = append(list, directoryEntry{template.URL("./" + url.PathEscape(name) + slash), name + slash})
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryPage.Execute(w, list)
++	}
++}
++
++func readDirectory(root, name string) ([]fs.DirEntry, error) {
++	dir, err := os.OpenRoot(root)
++	if err != nil {
++		return nil, err
++	}
++	defer dir.Close()
++	name = strings.TrimSuffix(name, "/")
++	if name == "" {
++		name = "."
++	}
++	if name != path.Clean(name) || !fs.ValidPath(name) {
++		return nil, fs.ErrNotExist
++	}
++	return fs.ReadDir(dir.FS(), name)
++}

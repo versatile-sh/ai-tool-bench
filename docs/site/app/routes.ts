@@ -5,10 +5,10 @@ import { languages, type Language } from '../src/languages.ts'
 const pagesIn = ({ id }: Language) => [
   index('routes/home.tsx', { id: `home-${id}` }),
   ...['llms.txt', 'llms-full.txt'].map((name) => route(name, 'routes/machine.ts', { id: `${name}-${id}` })),
-  route('best', 'routes/best.tsx', { id: `best-${id}` }),
+  route('best/:group?', 'routes/best.tsx', { id: `best-${id}` }),
   route('how/:tab?/:eval?', 'routes/how.tsx', { id: `how-${id}` }),
   route('skills/:person?/:skill?', 'routes/skills.tsx', { id: `skills-${id}` }),
-  route(PROGRAM_ID, 'routes/select.tsx', { id: `select-${id}` }),
+  route(`${PROGRAM_ID}/:part?`, 'routes/select.tsx', { id: `select-${id}` }),
   ...PROGRAM_PAGES_BEFORE.map((old) => route(old.slice(1), 'routes/moved.ts', { id: `moved${old}-${id}` })),
   route('vxc/:task?', 'routes/vxc.tsx', { id: `vxc-${id}` }),
   route(':suite', 'routes/suite.tsx', { id: `suite-${id}` }),
@@ -36,7 +36,7 @@ const files = [
   'robots.txt',
   'sitemap.xml',
   'docs/:file',
-  ...['index.json', 'best.json', 'schema.json', 'tools/:file', 'tests/:tool/:file'].map(
+  ...['index.json', 'best.json', 'schema.json', 'tools/:file', 'tests/:tool/:file', 'skills/:file'].map(
     (path) => `data/v1/${path}`,
   ),
 ].map((path) => route(path, 'routes/machine.ts', { id: path }))

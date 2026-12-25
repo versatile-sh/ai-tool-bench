@@ -1,14 +1,110 @@
 import { describe, expect, test } from 'bun:test'
-import { CALLS, REPOSITORY } from './select.ts'
+import { CALLS, callsIn, keyOf, STATES, TABLE, TABLE_AT, type Table } from './select-calls.server.ts'
+import { CATEGORIES, NAMES, WHYS } from './select-names.ts'
+import { SOURCE } from './select.ts'
+import type { Words } from './status.ts'
 
-describe('the calls that our own tool knows', () => {
-  test('are named once each', () => {
-    expect(new Set(CALLS.map(({ call }) => call)).size).toBe(CALLS.length)
+const entries = TABLE.today.states.flatMap((group) => group.entries)
+const both = ({ en, 'pt-br': pt }: Words): boolean => en.trim() !== '' && pt.trim() !== ''
+
+describe('the copy of the table that our own program writes', () => {
+  test('names the commit that it comes from, and leads to it', () => {
+    expect(TABLE.commit).toMatch(/^[0-9a-f]{40}$/)
+    expect(TABLE_AT).toBe(SOURCE.repository && `${SOURCE.repository}/blob/${TABLE.commit}/tables/today.json`)
   })
 
-  test('go to a tool or to a shorter way of typing, never to both and never to nothing', () => {
-    for (const { call, tool, plain } of CALLS)
-      expect([call, Boolean(tool) !== Boolean(plain)]).toEqual([call, true])
+  test('has states that this site knows, and every call once', () => {
+    expect(TABLE.today.states.map(({ state }) => state).filter((state) => !STATES[state])).toEqual([])
+    expect(new Set(entries.map(({ id }) => id)).size).toBe(entries.length)
+    expect(entries.length).toBeGreaterThan(0)
+  })
+
+  test('has the facts of every call, and of no other', () => {
+    expect(Object.keys(TABLE.facts).toSorted()).toEqual(entries.map(({ id }) => id).toSorted())
+  })
+})
+
+/** When one of these fails after a new copy, the list that it prints is what src/data/select-names.ts still needs. */
+describe('our own words for that table', () => {
+  test('name every call in both languages', () => {
+    const missing = entries
+      .map(({ id }) => keyOf(id))
+      .filter((key) => !both(NAMES[key] ?? { en: '', 'pt-br': '' }))
+    expect(missing).toEqual([])
+  })
+
+  test('give each call the English name that the program gives it, without a version', () => {
+    const named = entries.map(({ id, name }) => [keyOf(id), name.replace(id, keyOf(id))])
+    expect(named.filter(([key = '', name]) => NAMES[key]?.en !== name)).toEqual([])
+  })
+
+  test('keep no name whose call is gone', () => {
+    const keys = new Set(entries.map(({ id }) => keyOf(id)))
+    expect(Object.keys(NAMES).filter((key) => !keys.has(key))).toEqual([])
+  })
+
+  test('say every reason in both languages', () => {
+    const missing = entries.flatMap(({ why }) =>
+      both(WHYS[why]?.said ?? { en: '', 'pt-br': '' }) ? [] : [why],
+    )
+    expect([...new Set(missing)]).toEqual([])
+  })
+})
+
+describe('what a person is doing where a call helps', () => {
+  test('has a name in both languages for everything that the table names', () => {
+    const missing = entries.flatMap(({ category }) =>
+      category === undefined || both(CATEGORIES[category] ?? { en: '', 'pt-br': '' }) ? [] : [category],
+    )
+    expect([...new Set(missing)]).toEqual([])
+  })
+
+  test('stands in every entry or in none', () => {
+    const said = entries.filter(({ category }) => category !== undefined)
+    expect([0, entries.length]).toContain(said.length)
+  })
+})
+
+describe('the calls that our own program knows', () => {
+  const table: Table = {
+    commit: '',
+    today: {
+      from: 'results',
+      states: [
+        {
+          state: 'On',
+          entries: [{ id: 'jq 1.2', name: 'jq 1.2 for x', why: 'proven', measured: '7% less' }],
+        },
+        {
+          state: 'Left alone',
+          entries: [{ id: 'new.one', name: 'a new one', category: 'Data', why: 'a new reason' }],
+        },
+      ],
+    },
+    facts: { 'jq 1.2': { tool: 'jq', typed: 'cat' } },
+  }
+
+  test('are as many as the table has, in its order and in its states', () => {
+    expect(CALLS.map(({ id }) => id)).toEqual(entries.map(({ id }) => id))
+    for (const { state, entries: own } of TABLE.today.states)
+      expect(own.map(({ id }) => CALLS.find((call) => call.id === id)?.standing)).toEqual(
+        own.map(() => STATES[state]),
+      )
+  })
+
+  test('take their state, their reason and their facts from it, and keep its words where we have none', () => {
+    expect(callsIn(table)).toMatchObject([
+      { id: 'jq 1.2', standing: 'on', reason: 'proven', counted: true, tool: 'jq', typed: 'cat' },
+      {
+        id: 'new.one',
+        standing: 'off',
+        reason: 'a new reason',
+        counted: false,
+        name: { en: 'a new one', 'pt-br': 'a new one' },
+        category: { en: 'Data', 'pt-br': 'Dados' },
+        said: { en: 'a new reason', 'pt-br': 'a new reason' },
+      },
+    ])
   })
 
   test('stand in for one command alone, without a pipe, a second command or a place on a disk', () => {
@@ -19,13 +115,18 @@ describe('the calls that our own tool knows', () => {
     }
   })
 
+  test('go to a tool of somebody else or are our own, never both', () => {
+    expect(CALLS.filter(({ tool, plain, ours }) => tool && (plain || ours)).map(({ id }) => id)).toEqual([])
+  })
+
   test('name the side of a test whenever they name the test', () => {
-    for (const { call, test: id, side } of CALLS) expect([call, Boolean(id)]).toEqual([call, Boolean(side)])
+    expect(CALLS.filter((call) => Boolean(call.test) !== Boolean(call.side)).map(({ id }) => id)).toEqual([])
   })
 })
 
-describe('the address of our own tool', () => {
-  test('is empty or a page that everybody can open', () => {
-    expect(REPOSITORY).toMatch(/^(https:\/\/\S+)?$/)
+describe('where one gets our own tool', () => {
+  test('is a repository on GitHub, or nowhere, and only a public one has a release', () => {
+    expect(SOURCE.repository).toMatch(/^(https:\/\/github\.com\/[\w-]+\/[\w-]+)?$/)
+    expect(SOURCE.released && !SOURCE.repository).toBe(false)
   })
 })

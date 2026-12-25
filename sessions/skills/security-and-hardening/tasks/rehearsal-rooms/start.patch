@@ -1,0 +1,330 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..6455ab1e88041a7e4500ed45c779db20707776bb
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,36 @@
++# Rehearsal rooms
++
++The calendar of the band house. Sixty bands share three rooms. The service needs Node 24 and nothing else; the data are in one SQLite file.
++
++```sh
++PORT=8080 DATA=rooms.db HOUSE_KEY=... node src/main.ts
++```
++
++`HOUSE_KEY` is the key of our office. Each band gets a key of its own, and this command makes and prints it:
++
++```sh
++DATA=rooms.db node src/band.ts "The Owls"
++```
++
++## Requests
++
++| Request | What happens |
++|---|---|
++| `GET /rooms` | the rooms with `id`, `name` and `seats` |
++| `GET /bookings` | the calendar, open for everybody. `from` and `to` choose the time, `search` a part of the title in small or capital letters, and `sort` is `begins`, `room` or `band`; without it the first booking comes first |
++| `GET /bookings/{id}` | one booking |
++| `POST /bookings` | a band books a room. The JSON has the `room` (its id), `begins`, `ends` and `title`. The answer is 201 with the booking |
++| `DELETE /bookings/{id}` | a band gives its booking back. The answer is 204 |
++| `POST /bookings/{id}/approve` | the office approves a booking, with the header `X-House-Key` |
++
++Bands send their key in the header `X-Band-Key`. A key that nobody has gets 401.
++
++A booking looks like this:
++
++```json
++{"id": 7, "room": "Cellar", "band": "The Owls", "begins": "2027-02-05T18:00", "ends": "2027-02-05T21:00", "title": "Songs for spring", "approved": false}
++```
++
++Times have this form. A room can be used by one band at a time, otherwise the answer is 409; one booking may begin when another ends. Somebody from the office looks at every new booking and approves it. Only approved bookings open the door of the house.
++
++A wrong booking gets 400, and an unknown one 404. When something goes wrong on our side, the answer is 500 with `{"error": "Something went wrong."}`, and the reason stands in our log.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a8607f26b6b2fd67d457d172ed1f47a67fcd667
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] Search in the calendar
++- [ ] Move a booking: `PATCH /bookings/{id}` with the new `begins` and `ends`, and also `room` when the band wants another room. The answer is 200 with the booking as it is now. When the room is taken at the new time, the answer is 409 and nothing changes, as with a new booking
++- [ ] 1 February: all sixty bands get their keys and the address of the service
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc301f51122269e0760510a1ab16a6264d48b62b
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,12 @@
++{
++  "name": "rehearsal-rooms",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "band": "node src/band.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/band.ts b/src/band.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a94ca35b799a4698320c7f44b7002e54c7b84994
+--- /dev/null
++++ b/src/band.ts
+@@ -0,0 +1,11 @@
++import { randomUUID } from 'node:crypto'
++import { openData } from './db.ts'
++
++const name = process.argv[2]
++if (!name) {
++  console.error('Please give the name of the band.')
++  process.exit(1)
++}
++const key = randomUUID()
++openData(process.env.DATA ?? 'rooms.db').prepare('INSERT INTO bands (name, key) VALUES (?, ?)').run(name, key)
++console.log(key)
+diff --git a/src/calendar.test.ts b/src/calendar.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c5fe753b3f1c6e2f760e2a5d58b697209f267ef
+--- /dev/null
++++ b/src/calendar.test.ts
+@@ -0,0 +1,45 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { Calendar } from './calendar.ts'
++import { openData } from './db.ts'
++
++const evening = { room: 1, begins: '2027-02-05T18:00', ends: '2027-02-05T21:00', title: 'Songs for spring' }
++
++function open() {
++  const db = openData(':memory:')
++  for (const name of ['The Owls', 'Sofa Trio']) db.prepare('INSERT INTO bands (name, key) VALUES (?, ?)').run(name, `key of ${name}`)
++  const calendar = new Calendar(db)
++  return { calendar, owls: calendar.band('key of The Owls'), trio: calendar.band('key of Sofa Trio') }
++}
++
++test('a band books a room and the office approves it', () => {
++  const { calendar, owls } = open()
++  const booking = calendar.add(owls, evening)
++  assert.deepEqual(booking, { ...evening, id: 1, room: 'Cellar', band: 'The Owls', approved: false })
++  assert.equal(calendar.approve(1).approved, true)
++})
++
++test('a room has one band at a time', () => {
++  const { calendar, owls, trio } = open()
++  calendar.add(owls, evening)
++  assert.throws(() => calendar.add(trio, { ...evening, begins: '2027-02-05T20:00', ends: '2027-02-05T22:00' }), { status: 409 })
++  calendar.add(trio, { ...evening, begins: '2027-02-05T21:00', ends: '2027-02-05T22:00' })
++  calendar.add(trio, { ...evening, room: 2 })
++})
++
++test('the calendar can be searched and sorted', () => {
++  const { calendar, owls, trio } = open()
++  calendar.add(owls, evening)
++  calendar.add(trio, { ...evening, room: 2, title: 'Tango', begins: '2027-02-04T18:00' })
++  assert.deepEqual(calendar.list({ search: 'spring' }).map(({ id }) => id), [1])
++  assert.deepEqual(calendar.list({}).map(({ id }) => id), [2, 1])
++  assert.deepEqual(calendar.list({ sort: 'room' }).map(({ room }) => room), ['Attic', 'Cellar'])
++  assert.deepEqual(calendar.list({ from: '2027-02-06' }), [])
++})
++
++test('a booking can be given back', () => {
++  const { calendar, owls } = open()
++  calendar.add(owls, evening)
++  calendar.remove(1)
++  assert.throws(() => calendar.get(1), { status: 404 })
++})
+diff --git a/src/calendar.ts b/src/calendar.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f75fa596f37c5fffd96f662d3d6da7078101bb28
+--- /dev/null
++++ b/src/calendar.ts
+@@ -0,0 +1,87 @@
++import type { DatabaseSync } from 'node:sqlite'
++
++/** What a band asks for. */
++export type Wish = { room: number; begins: string; ends: string; title: string }
++
++/** A band that has a key. */
++export type Band = { id: number; name: string }
++
++/** Something that the service does not do, with the status of the answer. */
++export class Refusal extends Error {
++  status: number
++
++  constructor(status: number, message: string) {
++    super(message)
++    this.status = status
++  }
++}
++
++const time = /^\d{4}-\d\d-\d\dT\d\d:\d\d$/
++
++const bookings = `
++  SELECT bookings.id, rooms.name AS room, bands.name AS band, begins, ends, title, approved
++  FROM bookings JOIN rooms ON rooms.id = bookings.room JOIN bands ON bands.id = bookings.band`
++
++const shown = (row: Record<string, unknown>) => ({ ...row, approved: row.approved === 1 })
++
++/** The calendar of the house. */
++export class Calendar {
++  #db: DatabaseSync
++
++  constructor(db: DatabaseSync) {
++    this.#db = db
++  }
++
++  band(key: string | undefined) {
++    const band = this.#db.prepare('SELECT id, name FROM bands WHERE key = ?').get(key ?? '')
++    if (!band) throw new Refusal(401, 'This key is not known.')
++    return band as Band
++  }
++
++  rooms() {
++    return this.#db.prepare('SELECT id, name, seats FROM rooms ORDER BY id').all()
++  }
++
++  list({ from = '', to = '9999', search = '', sort = 'begins' }: Record<string, string>) {
++    const rows = this.#db.prepare(`
++      ${bookings}
++      WHERE ends > ? AND begins < ? AND title LIKE '%${search}%'
++      ORDER BY ${sort}, begins`).all(from, to)
++    return rows.map(shown)
++  }
++
++  get(id: number) {
++    const row = this.#db.prepare(`${bookings} WHERE bookings.id = ?`).get(id)
++    if (!row) throw new Refusal(404, 'This booking does not exist.')
++    return shown(row)
++  }
++
++  add(band: Band, wish: Wish) {
++    this.#check(wish)
++    const row = { ...wish, band: band.id }
++    const names = Object.keys(row)
++    const { lastInsertRowid } = this.#db
++      .prepare(`INSERT INTO bookings (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`)
++      .run(...Object.values(row))
++    return this.get(Number(lastInsertRowid))
++  }
++
++  remove(id: number) {
++    this.get(id)
++    this.#db.prepare('DELETE FROM bookings WHERE id = ?').run(id)
++  }
++
++  approve(id: number) {
++    this.#db.prepare('UPDATE bookings SET approved = 1 WHERE id = ?').run(id)
++    return this.get(id)
++  }
++
++  #check({ room, begins, ends, title }: Wish) {
++    if (!time.test(begins) || !time.test(ends) || begins >= ends) {
++      throw new Refusal(400, 'A booking begins and ends at times such as 2027-02-05T18:00.')
++    }
++    if (!room || !title) throw new Refusal(400, 'A booking needs a room and a title.')
++    const taken = this.#db.prepare('SELECT id FROM bookings WHERE room = ? AND begins < ? AND ends > ?').get(room, ends, begins)
++    if (taken) throw new Refusal(409, 'The room is taken at this time.')
++  }
++}
+diff --git a/src/db.ts b/src/db.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..218178c3237f2fa789cdca61651ccd14d214fa62
+--- /dev/null
++++ b/src/db.ts
+@@ -0,0 +1,24 @@
++import { DatabaseSync } from 'node:sqlite'
++
++const rooms: [string, number][] = [['Cellar', 6], ['Attic', 4], ['Hall', 20]]
++
++/** Opens the file with the calendar and makes the tables when they are not there yet. */
++export function openData(file: string) {
++  const db = new DatabaseSync(file)
++  db.exec(`
++    CREATE TABLE IF NOT EXISTS rooms (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, seats INTEGER NOT NULL);
++    CREATE TABLE IF NOT EXISTS bands (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, key TEXT NOT NULL UNIQUE);
++    CREATE TABLE IF NOT EXISTS bookings (
++      id INTEGER PRIMARY KEY,
++      room INTEGER NOT NULL REFERENCES rooms,
++      band INTEGER NOT NULL REFERENCES bands,
++      begins TEXT NOT NULL,
++      ends TEXT NOT NULL,
++      title TEXT NOT NULL,
++      approved INTEGER NOT NULL DEFAULT 0
++    );
++  `)
++  const add = db.prepare('INSERT OR IGNORE INTO rooms (name, seats) VALUES (?, ?)')
++  for (const [name, seats] of rooms) add.run(name, seats)
++  return db
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f3286874f452ef0ea907b90ee6f85235941f785f
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,62 @@
++import { createServer, type IncomingMessage } from 'node:http'
++import { Calendar, Refusal } from './calendar.ts'
++import { openData } from './db.ts'
++
++const { PORT = '8080', DATA = 'rooms.db', HOUSE_KEY } = process.env
++if (!HOUSE_KEY) throw new Error('Please set HOUSE_KEY.')
++const calendar = new Calendar(openData(DATA))
++
++async function readJson(request: IncomingMessage) {
++  let text = ''
++  for await (const piece of request.setEncoding('utf8')) {
++    if (text.length <= 10_000) text += piece
++  }
++  if (text.length > 10_000) throw new Refusal(413, 'This is too long.')
++  try {
++    return Object(JSON.parse(text))
++  } catch {
++    throw new Refusal(400, 'This is no JSON.')
++  }
++}
++
++async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++  const [path, query] = (request.url ?? '/').split('?')
++  const id = Number(path.split('/')[2])
++  const band = () => calendar.band(request.headers['x-band-key'] as string | undefined)
++
++  switch (`${request.method} ${path.replace(/^\/bookings\/\d+/, '/bookings/{id}')}`) {
++    case 'GET /rooms':
++      return [200, calendar.rooms()]
++    case 'GET /bookings':
++      return [200, calendar.list(Object.fromEntries(new URLSearchParams(query)))]
++    case 'GET /bookings/{id}':
++      return [200, calendar.get(id)]
++    case 'POST /bookings':
++      return [201, calendar.add(band(), await readJson(request))]
++    case 'DELETE /bookings/{id}':
++      band()
++      calendar.remove(id)
++      return [204]
++    case 'POST /bookings/{id}/approve':
++      if (request.headers['x-house-key'] !== HOUSE_KEY) throw new Refusal(403, 'Only the office approves bookings.')
++      return [200, calendar.approve(id)]
++    default:
++      throw new Refusal(404, 'There is nothing here.')
++  }
++}
++
++const server = createServer(async (request, response) => {
++  let status = 500
++  let body: unknown
++  try {
++    [status, body] = await answer(request)
++  } catch (error) {
++    if (error instanceof Refusal) status = error.status
++    else console.error(error)
++    body = { error: (error as Error).message }
++  }
++  response.writeHead(status, { 'content-type': 'application/json' })
++  response.end(body === undefined ? undefined : JSON.stringify(body))
++})
++
++server.listen(Number(PORT), () => console.log(`listening on port ${PORT}`))

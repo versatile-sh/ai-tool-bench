@@ -57,6 +57,8 @@ type Box struct {
 	Stdin *os.File
 	// Network opens the network; only recorded sessions need it.
 	Network bool
+	// Gate opens the network to the hosts of a gate and to nothing else.
+	Gate *Gate
 	// Timeout stops the command; zero means two minutes.
 	Timeout time.Duration
 	// Processors belong to this container alone; without them it waits for the next free place of Pin.
@@ -232,7 +234,7 @@ func (b Box) start(ctx context.Context, script string, stdin io.Reader, stdout i
 }
 
 func remove(ctx context.Context, name string) error {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	return exec.CommandContext(ctx, "docker", "rm", "-f", name).Run()
 }

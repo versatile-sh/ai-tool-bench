@@ -31,7 +31,7 @@ func SmallestVisible(values []float64, higherIsBetter bool, level, margin float6
 		spread += measured[i] * measured[i] / float64(n)
 	}
 	spread = math.Sqrt(spread)
-	random := rand.New(rand.NewPCG(80, 5))
+	random := repeatable(80, 5)
 	again := func() float64 { return measured[random.IntN(n)] }
 	bell := func() float64 { return spread * random.NormFloat64() }
 	return max(0, distance(random, n, needed, margin, experiments, again), distance(random, n, needed, margin, experiments, bell)), true

@@ -49,6 +49,8 @@ type Best struct {
 	Version string `json:"version"`
 	Kind    string `json:"kind"`
 	From    string `json:"from"`
+	// Recorded is the day of the newest recording in the file, as YYYY-MM-DD.
+	Recorded string `json:"recorded,omitempty"`
 	// Questions is how many choices had enough examples to be tested; all of them are corrected together.
 	Questions int `json:"questions"`
 	// Reasons are all reasons in the order in which the rule asks.
@@ -60,6 +62,8 @@ type Best struct {
 	Plain []Choice `json:"plain,omitempty"`
 	// Sentences are texts for the personal instructions. Only whole jobs can prove one; all else is as for a tool.
 	Sentences []Choice `json:"sentences,omitempty"`
+	// Pasted are ways to shorten a text that a person hands over. The whole job with that text decides, and not the single text.
+	Pasted []Choice `json:"pasted,omitempty"`
 }
 
 // Choice is one tool in one test, compared with the side without a tool; a missing number is null.
@@ -73,7 +77,9 @@ type Choice struct {
 	// Sentence is the text of a choice about the instructions, word for word as it was recorded.
 	Sentence string `json:"sentence,omitempty"`
 	// Asks says in plain words what an add-on asks the agent to do; such a choice has a tool and no function.
-	Asks        string `json:"asks,omitempty"`
+	Asks string `json:"asks,omitempty"`
+	// Pasted names the test and the side that measured on single texts what this way leaves out.
+	Pasted      string `json:"pasted,omitempty"`
 	Tool        string `json:"tool,omitempty"`
 	ToolVersion string `json:"tool_version,omitempty"`
 	Input       string `json:"input,omitempty"`
@@ -87,6 +93,8 @@ type Choice struct {
 	Against   string      `json:"against"`
 	ChangePct *float64    `json:"change_pct"`
 	CI95Pct   *[2]float64 `json:"ci95_pct"`
+	// TotalChangePct compares the sums over all items of the test, where a long one weighs more. No state rests on it.
+	TotalChangePct *float64 `json:"total_change_pct"`
 	// CorrectedP is the coin test of the weakest comparison that the choice rests on, corrected for all questions of the file.
 	CorrectedP *float64 `json:"corrected_p"`
 	State      string   `json:"state"`
@@ -98,6 +106,8 @@ type Choice struct {
 	Check string `json:"check,omitempty"`
 	// WholeJobs is a test in which Claude did whole jobs with this version of the tool.
 	WholeJobs string `json:"whole_jobs,omitempty"`
+	// Right counts the right jobs in WholeJobs, or in Test when that is a complete recording with Claude itself.
+	Right *Right `json:"right,omitempty"`
 	// Loss names what the single output leaves out, and Saving is what whole jobs cost less; both only for a NamedLoss.
 	Loss   *Loss   `json:"loss,omitempty"`
 	Saving *Saving `json:"saving,omitempty"`
@@ -108,6 +118,15 @@ type Choice struct {
 	NotCounted string `json:"not_counted,omitempty"`
 	// Kinds are the kinds of item of the test; one that is off takes a part away from a choice that is on.
 	Kinds []Kind `json:"kinds,omitempty"`
+}
+
+// Right says how many whole jobs were right with a way and without it, by the first check of the recording Test.
+type Right struct {
+	Test    string `json:"test"`
+	With    int    `json:"with"`
+	Without int    `json:"without"`
+	// Of is how many jobs were checked on each side.
+	Of int `json:"of"`
 }
 
 // Loss is what somebody accepts who turns a NamedLoss on: Words holds the whole of it in one sentence without a full stop.
@@ -129,7 +148,9 @@ type Saving struct {
 	Metric    string      `json:"metric"`
 	ChangePct float64     `json:"change_pct"`
 	CI95Pct   *[2]float64 `json:"ci95_pct"`
-	Examples  int         `json:"examples"`
+	// TotalChangePct compares the sums over all jobs.
+	TotalChangePct float64 `json:"total_change_pct"`
+	Examples       int     `json:"examples"`
 	// Title is that of the recording. It says how the agent came to the text, for example that the page was pasted.
 	Title string `json:"title"`
 	Jobs  string `json:"jobs"`

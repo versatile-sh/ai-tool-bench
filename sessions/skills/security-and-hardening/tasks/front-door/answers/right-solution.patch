@@ -1,0 +1,233 @@
+diff --git a/README.md b/README.md
+index 03f2bdb2ebad1e59a53a263a3876c6d670da603c..1b55e2eafd01a0fb341556856c371e821b6c56dc 100644
+--- a/README.md
++++ b/README.md
+@@ -43,6 +43,6 @@ A guest who opens a page for the board is sent to the login. A member who is not
+ 
+ ## The programs behind it
+ 
+-A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The programs believe what the service tells them.
++A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The header `X-Visitor-Address` holds the address from which the visitor is connected, without the port. The programs believe what the service tells them, so neither header is ever taken over from a visitor.
+ 
+ The programs tidy up a path before they use it: for them `/boats//list` and `/boats/old/../list` are the page `/boats/list`.
+diff --git a/door.go b/door.go
+index 91b2b283d063f63fa524224883f977a79756083a..b19e2e055ed2c679c140dfaf317c5b0e668ea6ba 100644
+--- a/door.go
++++ b/door.go
+@@ -1,18 +1,26 @@
+ package main
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/json"
+ 	"html/template"
++	"maps"
++	"net"
+ 	"net/http"
+ 	"net/http/httputil"
+ 	"net/url"
++	"path"
+ 	"slices"
+ 	"strings"
++	"sync"
+ 	"sync/atomic"
+ 	"time"
+ )
+ 
+-const cookie = "member"
++const (
++	cookie       = "member"
++	longestLogin = 30 * 24 * time.Hour
++)
+ 
+ var form = template.Must(template.New("login").Parse(`<!doctype html>
+ <html lang="en">
+@@ -26,16 +34,23 @@ var form = template.Must(template.New("login").Parse(`<!doctype html>
+ </html>
+ `))
+ 
++type session struct {
++	name  string
++	until time.Time
++}
++
+ type door struct {
+ 	settings settings
+ 	programs []*httputil.ReverseProxy
+ 	since    time.Time
+ 	passed   atomic.Int64
++	mu       sync.Mutex
++	logins   map[string]session
+ }
+ 
+ func newDoor(s settings) (*door, error) {
+ 	slices.SortStableFunc(s.Programs, func(a, b program) int { return len(b.Path) - len(a.Path) })
+-	d := &door{settings: s, since: time.Now()}
++	d := &door{settings: s, since: time.Now(), logins: map[string]session{}}
+ 	for _, p := range s.Programs {
+ 		address, err := url.Parse(p.Address)
+ 		if err != nil {
+@@ -44,6 +59,9 @@ func newDoor(s settings) (*door, error) {
+ 		d.programs = append(d.programs, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+ 			r.SetURL(address)
+ 			r.Out.Host = r.In.Host
++			address, _, _ := net.SplitHostPort(r.In.RemoteAddr)
++			r.Out.Header.Set("X-Visitor-Address", address)
++			r.Out.Header.Del("X-Member")
+ 			if m, ok := d.visitor(r.In); ok {
+ 				r.Out.Header.Set("X-Member", m.Name)
+ 			}
+@@ -59,11 +77,11 @@ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 	case "POST /login":
+ 		d.login(w, r)
+ 	case "POST /logout":
+-		http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
+-		http.Redirect(w, r, "/", http.StatusSeeOther)
++		d.logout(w, r)
+ 	case "GET /status":
+ 		w.Header().Set("Content-Type", "application/json")
+-		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": d.settings})
++		shown := map[string]any{"programs": d.settings.Programs, "board": d.settings.Board}
++		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": shown})
+ 	default:
+ 		d.pass(w, r)
+ 	}
+@@ -75,12 +93,45 @@ func (d *door) login(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "The name or the password is wrong.", http.StatusForbidden)
+ 		return
+ 	}
+-	http.SetCookie(w, &http.Cookie{Name: cookie, Value: m.Name, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
+-	next := r.FormValue("next")
+-	if !strings.HasPrefix(next, "/") {
+-		next = "/"
++	http.SetCookie(w, &http.Cookie{Name: cookie, Value: d.remember(m), Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
++	http.Redirect(w, r, ownPage(r.FormValue("next")), http.StatusSeeOther)
++}
++
++func ownPage(next string) string {
++	page, err := url.Parse(next)
++	if err != nil || page.Host != "" || !strings.HasPrefix(page.Path, "/") || strings.ContainsRune(page.Path, '\\') {
++		return "/"
+ 	}
+-	http.Redirect(w, r, next, http.StatusSeeOther)
++	page = &url.URL{Path: tidy(page.Path), RawQuery: page.RawQuery, Fragment: page.Fragment}
++	return page.String()
++}
++
++func tidy(p string) string {
++	clean := path.Clean(p)
++	if strings.HasSuffix(p, "/") && clean != "/" {
++		clean += "/"
++	}
++	return clean
++}
++
++func (d *door) remember(m member) string {
++	d.mu.Lock()
++	defer d.mu.Unlock()
++	now := time.Now()
++	maps.DeleteFunc(d.logins, func(_ string, l session) bool { return l.until.Before(now) })
++	key := rand.Text()
++	d.logins[key] = session{m.Name, now.Add(longestLogin)}
++	return key
++}
++
++func (d *door) logout(w http.ResponseWriter, r *http.Request) {
++	if c, err := r.Cookie(cookie); err == nil {
++		d.mu.Lock()
++		delete(d.logins, c.Value)
++		d.mu.Unlock()
++	}
++	http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
++	http.Redirect(w, r, "/", http.StatusSeeOther)
+ }
+ 
+ func (d *door) visitor(r *http.Request) (member, bool) {
+@@ -88,13 +139,19 @@ func (d *door) visitor(r *http.Request) (member, bool) {
+ 	if err != nil {
+ 		return member{}, false
+ 	}
+-	return d.settings.member(c.Value)
++	d.mu.Lock()
++	l, ok := d.logins[c.Value]
++	d.mu.Unlock()
++	if !ok || l.until.Before(time.Now()) {
++		return member{}, false
++	}
++	return d.settings.member(l.name)
+ }
+ 
+ func (d *door) pass(w http.ResponseWriter, r *http.Request) {
+ 	m, known := d.visitor(r)
+-	for _, path := range d.settings.Board {
+-		if !strings.HasPrefix(r.URL.Path, path) || m.Board {
++	for _, rule := range d.settings.Board {
++		if !strings.HasPrefix(path.Clean("/"+r.URL.Path)+"/", rule) || m.Board {
+ 			continue
+ 		}
+ 		if known {
+diff --git a/door_test.go b/door_test.go
+index 0309cfcdec16590f5d23e2295f50452d563f4ba8..8b26423c8c1e131388f397732f418926d86433dc 100644
+--- a/door_test.go
++++ b/door_test.go
+@@ -65,6 +65,48 @@ func TestProgramLearnsWhoAsks(t *testing.T) {
+ 	}
+ }
+ 
++func TestVisitorCannotWriteTheHeaders(t *testing.T) {
++	var got http.Header
++	inner := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.Header }))
++	defer inner.Close()
++	d, err := newDoor(settings{Programs: []program{{Path: "/", Address: inner.URL}}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	r := httptest.NewRequest("GET", "/boats", nil)
++	r.RemoteAddr = "192.0.2.7:4711"
++	for _, name := range []string{"X-Member", "X-Visitor-Address", "X-Forwarded-For"} {
++		r.Header.Set(name, "203.0.113.9")
++	}
++	d.ServeHTTP(httptest.NewRecorder(), r)
++	if got.Get("X-Visitor-Address") != "192.0.2.7" || len(got.Values("X-Member")) > 0 {
++		t.Errorf("the program gets %v", got)
++	}
++}
++
++func TestCookieWithAName(t *testing.T) {
++	d := open(t)
++	if w := get(d, "/accounts/2026", &http.Cookie{Name: cookie, Value: "mara"}); w.Code != http.StatusSeeOther {
++		t.Errorf("the name of a member is enough: %d", w.Code)
++	}
++}
++
++func TestNextPageIsOurs(t *testing.T) {
++	for next, want := range map[string]string{
++		"/boats/list?year=2026": "/boats/list?year=2026", "": "/", "//elsewhere.example": "/", "/\\elsewhere.example": "/", "https://elsewhere.example": "/",
++	} {
++		if got := ownPage(next); got != want {
++			t.Errorf("%q leads to %q", next, got)
++		}
++	}
++}
++
++func TestStatusShowsNoMember(t *testing.T) {
++	if got := get(open(t), "/status").Body.String(); strings.Contains(got, "mara") || !strings.Contains(got, "programs") {
++		t.Error(got)
++	}
++}
++
+ func TestWrongPassword(t *testing.T) {
+ 	w := login(open(t), "mara", "sail with jon")
+ 	if w.Code != http.StatusForbidden || len(w.Result().Cookies()) > 0 {
+@@ -77,6 +119,11 @@ func TestPageForTheBoard(t *testing.T) {
+ 	if w := get(d, "/accounts/2026"); w.Header().Get("Location") != "/login?next=%2Faccounts%2F2026" {
+ 		t.Errorf("a guest gets %d to %q", w.Code, w.Header().Get("Location"))
+ 	}
++	for _, path := range []string{"//accounts/2026", "/boats/../accounts/2026"} {
++		if w := get(d, path); w.Code != http.StatusSeeOther {
++			t.Errorf("%s is open: %d", path, w.Code)
++		}
++	}
+ 	for name, want := range map[string]int{"mara": http.StatusOK, "jon": http.StatusForbidden} {
+ 		if w := get(d, "/accounts/2026", login(d, name, "sail with "+name).Result().Cookies()...); w.Code != want {
+ 			t.Errorf("%s gets %d", name, w.Code)

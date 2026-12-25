@@ -1,0 +1,65 @@
+diff --git a/README.md b/README.md
+index ca1b47a6ad48676e640ce5526e9ac6bb24900d71..16ab56fca579d34587a40ecc586c5237720ff84c 100644
+--- a/README.md
++++ b/README.md
+@@ -29,5 +29,6 @@ An archive can have folders. Pictures are files that end with `.jpg`, `.jpeg`, `
+ | `GET /albums` | the albums without a word, by name |
+ | `GET /albums/{album}` | one album: `{"album": "harbour", "member": "ann", "pictures": ["boats.jpg", "winter/ice.jpg"]}` |
+ | `GET /albums/{album}/pictures/{name}` | one picture, for example `/albums/harbour/pictures/winter/ice.jpg` |
++| `GET /albums/{album}/archive` | all pictures of the album in one ZIP file |
+ 
+ An album or a picture that does not exist gets 404. A missing or wrong word gets 403, a key that nobody has 401, a wrong request 400, and an album that is too large 413.
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 575b37b31403de122dc050d12d8a9e7730c8f3db..e353db8d094b7e1948daa9510d8ac37026e6d608 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -2,6 +2,7 @@
+ package web
+ 
+ import (
++	"archive/zip"
+ 	"crypto/subtle"
+ 	"encoding/json"
+ 	"errors"
+@@ -30,6 +31,7 @@ func New(shelf *albums.Shelf, keys map[string]string) *Server {
+ 	s.HandleFunc("GET /albums", s.all)
+ 	s.HandleFunc("GET /albums/{album}", s.show)
+ 	s.HandleFunc("GET /albums/{album}/pictures/{name...}", s.picture)
++	s.HandleFunc("GET /albums/{album}/archive", s.archive)
+ 	s.HandleFunc("PUT /albums/{album}", s.member(s.put))
+ 	s.HandleFunc("DELETE /albums/{album}", s.member(s.remove))
+ 	return s
+@@ -93,6 +95,33 @@ func (s *Server) picture(w http.ResponseWriter, r *http.Request) {
+ 	http.ServeContent(w, r, file.Name(), time.Time{}, file)
+ }
+ 
++func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
++	album, err := s.shelf.Get(r.PathValue("album"))
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	w.Header().Set("Content-Type", "application/zip")
++	out := zip.NewWriter(w)
++	defer out.Close()
++	for _, name := range album.Pictures {
++		from, err := s.shelf.Picture(album, name)
++		if err != nil {
++			log.Print(err)
++			return
++		}
++		to, err := out.Create(name)
++		if err == nil {
++			_, err = io.Copy(to, from)
++		}
++		from.Close()
++		if err != nil {
++			log.Print(err)
++			return
++		}
++	}
++}
++
+ func (s *Server) put(w http.ResponseWriter, r *http.Request, member string) {
+ 	archive, err := io.ReadAll(http.MaxBytesReader(w, r.Body, largestArchive))
+ 	if err != nil {

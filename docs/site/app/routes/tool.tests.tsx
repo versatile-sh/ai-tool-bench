@@ -17,7 +17,7 @@ export default function TestsPage({ loaderData }: Route.ComponentProps) {
   const head = useOutletContext<ToolHead>()
   return (
     <Beside head={head} section="tests" opened={id}>
-      <TestPanel key={id} test={loaderData} />
+      <TestPanel key={id} test={loaderData} row={head.tests.find((test) => test.id === id)} />
     </Beside>
   )
 }

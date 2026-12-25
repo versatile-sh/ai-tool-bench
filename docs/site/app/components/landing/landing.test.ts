@@ -2,18 +2,40 @@ import { describe, expect, test } from 'bun:test'
 import { select } from '../select/data.server.ts'
 import { PASTED } from '../select/words.ts'
 import { homeData } from '../home/data.server.ts'
-import type { Filled } from '../../../src/data/scorecard.ts'
+import type { Answer, Filled } from '../../../src/data/scorecard.ts'
 import type { Toned } from '../../../src/data/tone.ts'
 import type { CallRow } from '../select/data.server.ts'
-import { endsOf, placed, targetOf } from './board.tsx'
+import { endsOf, placed } from './board.tsx'
 import { commandsOf, completeTools, landingData, onRuler, pastedOf, stillInTest } from './data.server.ts'
-import { judged, summaryOf } from './words.ts'
+import { judged, noteOf, summaryOf } from './words.ts'
 
 const row = (id: Filled['id'], without: number, own: number, proven = true): Filled => ({
   id,
   sides: [{ value: without }, { value: own }],
   mark: own < without ? 'better' : 'worse',
   proven,
+})
+
+const unproven = (change: number, more: Partial<Answer> = {}): Answer => ({
+  main: 'price',
+  change,
+  proven: false,
+  failed: false,
+  lost: false,
+  ...more,
+})
+
+describe('the small line under a headline', () => {
+  test('names the number of a whole recording that proves nothing, and says that it may be chance', () => {
+    expect(noteOf('en', unproven(17.6), 'facts')).toBe('Not proven: 18% more expensive, may be chance.')
+    expect(noteOf('pt-br', unproven(17.6), 'dados')).toBe('Não comprovado: 18% mais caro, pode ser acaso.')
+  })
+
+  test('names no number where nearly nothing moved or the recording goes on', () => {
+    const early = { pairs: 40, of: 130 }
+    expect(noteOf('en', unproven(0.4), 'facts')).not.toContain('%')
+    expect(noteOf('en', unproven(-12, { early }), 'facts')).not.toContain('%')
+  })
 })
 
 describe('one measure', () => {
@@ -103,17 +125,12 @@ describe('the ruler', () => {
     )
   })
 
-  test('gives each tool one target from its label to its point, which stops where the next one starts', () => {
-    const spots = [
-      { label: 20, side: 'top' as const },
-      { label: 40, side: 'top' as const },
-    ]
-    const first = targetOf(0, spots, [30, 31], [100, 100])
-    const second = targetOf(1, spots, [30, 31], [100, 100])
-    expect(first).toContain('min(30%, calc(20% + 50px))')
-    expect(second).toContain('max(30%, calc(40% - 50px))')
-    expect(first).toContain('min(30.5%, calc(30% + 24px))')
-    expect(second).toContain('max(30.5%, calc(31% - 24px))')
+  test('lets only the name and its badges answer to the mouse, never the line below them', async () => {
+    const css = await Bun.file(new URL('../../styles/landing.css', import.meta.url)).text()
+    const flat = css.slice(css.indexOf('.lp-pins li[data-side]'))
+    expect(flat).toMatch(/\.lp-pins a \{[^}]*pointer-events: none/)
+    expect(flat).toMatch(/\.lp-tag \{[^}]*pointer-events: auto/)
+    expect(css).not.toContain('clip-path: var(')
   })
 
   test('holds only the price of whole jobs; a tool with another measure waits below', () => {
@@ -125,31 +142,40 @@ describe('the ruler', () => {
   })
 })
 
-const call = (typed: string, standing: CallRow['standing']): CallRow => ({
+const call = (typed: string | undefined, standing: CallRow['standing']): CallRow => ({
   id: `${typed} ${standing}`,
-  typed: { en: typed, 'pt-br': typed },
+  name: { en: `x for ${typed}`, 'pt-br': `x em ${typed}` },
+  typed: typed === undefined ? undefined : { en: typed, 'pt-br': typed },
   to: { en: 'x', 'pt-br': 'x' },
   standing,
   reason: '',
   no: { en: '', 'pt-br': '' },
+  said: { en: '', 'pt-br': '' },
   why: { en: '', 'pt-br': '' },
-  tinted: [],
+  toned: { tone: 'none', catch: false },
   passed: 0,
   change: 0,
 })
 
 describe('the commands of our own tool', () => {
-  test('are each shown once, with the way that came furthest', () => {
-    const rows = [call('wc -l', 'on'), call('wc -l', 'waits'), call('find', 'waits'), call('find', 'off')]
-    const { counts, made } = commandsOf({
-      on: rows.slice(0, 1),
-      asks: [],
-      waits: rows.slice(1, 3),
-      off: [{ reason: '', no: { en: '', 'pt-br': '' }, who: { en: '', 'pt-br': '' }, rows: rows.slice(3) }],
-    })
-    expect(counts).toEqual({ all: 2, on: 1, asks: 0, waits: 1, off: 0 })
-    expect(made.map(({ standing }) => standing)).toEqual(['on', 'waits'])
+  test('are each shown once, with the way that came furthest, and none that is off', () => {
+    const rows = [
+      call('wc -l', 'on'),
+      call(undefined, 'waits'),
+      call('wc -l', 'waits'),
+      call('find', 'waits'),
+      call('find', 'off'),
+      call('diff', 'off'),
+    ]
+    expect(commandsOf(rows).map(({ typed, standing }) => [typed.en, standing])).toEqual([
+      ['wc -l', 'on'],
+      ['find', 'waits'],
+    ])
   })
+
+  test('stand beside the counts of every call, as on its own page', () => {
+    expect(landingData().ours?.counts).toEqual(select()?.counts)
+  }, 240_000)
 })
 
 describe('the tools that wait for a result', () => {

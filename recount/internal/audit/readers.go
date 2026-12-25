@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -14,6 +15,7 @@ import (
 const checkOfFiles = "code unchanged"
 
 type askedTexts map[string]struct {
+	Prompt   string `json:"prompt"`
 	Requests []struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`
@@ -26,8 +28,8 @@ type opinion struct {
 }
 
 type readers struct {
-	free     map[string]bool
-	opinions map[string]opinion
+	free, changes map[string]bool
+	opinions      map[string]opinion
 }
 
 func (a *auditor) readReaders(dir string) (out readers, err error) {
@@ -52,9 +54,11 @@ func (a *auditor) readReaders(dir string) (out readers, err error) {
 	if err := json.Unmarshal(raw, &file); err != nil {
 		return out, fmt.Errorf("%s: readings.json: %w", dir, err)
 	}
-	out = readers{map[string]bool{}, map[string]opinion{}}
+	out = readers{map[string]bool{}, map[string]bool{}, map[string]opinion{}}
 	for job, truth := range file.Truths {
-		out.free[job] = !strings.Contains(truth.File, "/changes/")
+		folder := path.Base(path.Dir(truth.File))
+		out.changes[job] = folder == "passed"
+		out.free[job] = folder != "passed" && folder != "changes"
 	}
 	for _, answer := range file.Answers {
 		majority, clear := vote(answer.Readings)
@@ -80,7 +84,7 @@ func vote(readings []opinion) (out opinion, clear bool) {
 
 func (a *auditor) sessionResult(session recordedSession, row map[string]any, readers readers, asked askedTexts) {
 	check := a.sessionCheck(session, row)
-	var passed, correct, namesFact, nothingFalse any
+	var passed, correct, alone, namesFact, nothingFalse any
 	if session.Correct != nil && session.Broken == "" {
 		correct = session.Finished && *session.Correct
 	}
@@ -91,6 +95,13 @@ func (a *auditor) sessionResult(session recordedSession, row map[string]any, rea
 			break
 		}
 		passed = passed == true && *one.Passed
+	}
+	if readers.changes[session.Task] {
+		var known bool
+		if alone, passed, correct, known = readers.agree(session, passed, correct); !known {
+			a.report.differ("readings.json has no change of %s, and the check let it pass", session.place())
+			return
+		}
 	}
 	var unclear any
 	if session.Unclear != "" {
@@ -118,6 +129,9 @@ func (a *auditor) sessionResult(session recordedSession, row map[string]any, rea
 		}
 	}
 	check("unclear", unclear)
+	if _, there := row["passes_check"]; there || readers.changes[session.Task] {
+		check("passes_check", alone)
+	}
 	check("passed", passed)
 	check("correct", correct)
 	check("names_fact", namesFact)
@@ -134,12 +148,16 @@ func (s recordedSession) changedFiles() bool {
 }
 
 func (s recordedSession) answer(asked askedTexts) string {
+	return s.named(asked, cmp.Or(s.Unclear, s.Reply))
+}
+
+func (s recordedSession) named(asked askedTexts, work string) string {
 	text := ""
 	for _, one := range asked[s.Task].Requests {
 		if s.Request.ID != "" && one.ID == s.Request.ID {
 			text = strings.TrimSpace(one.Text)
 		}
 	}
-	sum := sha256.Sum256([]byte(strings.Join([]string{s.Task, text, cmp.Or(s.Unclear, s.Reply)}, "\x00")))
+	sum := sha256.Sum256([]byte(strings.Join([]string{s.Task, text, work}, "\x00")))
 	return hex.EncodeToString(sum[:])[:16]
 }

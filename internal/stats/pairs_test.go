@@ -541,6 +541,37 @@ func TestAMainSavingOfARecordingUsesHalfTheLimit(t *testing.T) {
 	}
 }
 
+func TestALossNamesTheLimitThatItMissed(t *testing.T) {
+	for _, c := range []struct {
+		better, worse, questions int
+		verdict, lostTo          string
+	}{
+		{10, 2, 1, notProven, result.LostToLook},
+		{10, 2, 3, notProven, result.LostToLook},
+		{9, 1, 1, improves, ""},
+		{9, 1, 3, notProven, result.LostToQuestions},
+	} {
+		r := result.Result{Comparisons: []result.Comparison{{Metrics: metrics("cost", recorded(improves, c.better, c.worse))}}}
+		for range c.questions - 1 {
+			r.Comparisons = append(r.Comparisons, result.Comparison{Metrics: metrics("cost", recorded(notProven, 5, 4))})
+		}
+		Settle(&r)
+		if got := r.Comparisons[0].Metrics[0].Value; got.Verdict != c.verdict || got.Settled.LostTo != c.lostTo {
+			t.Errorf("%d against %d among %d: %s, %+v", c.better, c.worse, c.questions, got.Verdict, *got.Settled)
+		}
+	}
+	for lost, want := range map[int]string{6: result.LostToLook, 7: result.LostToQuestions, 12: ""} {
+		one := result.Comparison{Metrics: metrics("cost", recorded(improves, 9, 0), recorded(notProven, 5, 4))}
+		one.Metrics.Set("calls", recorded(notProven, 5, 4))
+		one.Outcomes.Set("right", quality(result.QualityWorse, lost, 0))
+		r := result.Result{Comparisons: []result.Comparison{one}}
+		Settle(&r)
+		if got := r.Comparisons[0].Outcomes[0].Value.Pairs; got.LostTo != want {
+			t.Errorf("%d answers lost: %+v, want %q", lost, *got, want)
+		}
+	}
+}
+
 func TestQualityHasToSurviveTheOtherQuestions(t *testing.T) {
 	for _, c := range []struct {
 		alone            string

@@ -232,10 +232,13 @@ export const isOpen = (answer: Answer): boolean =>
 /** What a first part says so far: that no saving is clear, or no difference where the question is no price. */
 const openWords = ({ main }: Answer): Words => (main === 'price' ? NO_SAVING : NO_DIFFERENCE)
 
+const LOSSY: Words = { en: 'Saves, but loses something', 'pt-br': 'Economiza, mas perde algo' }
+
 /** The words above the number: the verdict, what is known so far, or that the number is too small. */
 export function headlineOf(answer: Answer): Words {
-  const { tone } = toneOf(answer)
+  const { tone, lossy } = toneOf(answer)
   if (tone === 'good' || tone === 'bad') return PAYS[tone]
+  if (lossy) return LOSSY
   return isOpen(answer) ? openWords(answer) : isSmall(answer) ? ALMOST : PAYS.even
 }
 
@@ -352,16 +355,6 @@ export function sentenceOf(language: LanguageId, answer: Answer, kept: string): 
     : t(' and nothing is lost.', ' e nada se perde.')
   return { before: '', figure, after: ` ${way}${rest}${simplerOf(language, answer)}`, ...(bad && { bad }) }
 }
-
-/** Older names, until /best has moved to `toneOf` of src/data/tone.ts. */
-export const COLOURS = { better: 'good', mid: 'mid', worse: 'bad' } as const
-
-const movedOf = (answer: Answer): keyof typeof COLOURS | undefined => {
-  if (!answer.proven || isSmall(answer)) return undefined
-  return answer.change > 0 ? 'worse' : answer.doubt ? 'mid' : 'better'
-}
-
-export { movedOf as toneOf }
 
 /** What has to be said beside the number of an answer: the doubt, the loss and the simpler way. */
 export function notesOf(

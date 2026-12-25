@@ -1,0 +1,139 @@
+diff --git a/README.md b/README.md
+index 57eb8377d98021f502104503c00a8a3dafdf9467..9fb3920ca44e93bb280ae91636d901b087bc1e82 100644
+--- a/README.md
++++ b/README.md
+@@ -16,10 +16,12 @@ PORT=8080 DATA=club.db OUTBOX=outbox node src/main.ts
+ | `POST /login` | the JSON has `mail` and `password`. The answer is 200 with a token: `{"token": "6f1c..."}`. It works for 90 days or until the member logs out |
+ | `GET /me` | who is this? The answer is `{"id": 7, "mail": "ann@example.org", "name": "Ann Berg"}` |
+ | `POST /logout` | the token does not work any more. The answer is 204 |
++| `GET /me/logins` | where the member is logged in, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]` |
++| `DELETE /me/logins/{id}` | ends one login of the member. The answer is 204 |
+ | `POST /forgotten` | for members who have forgotten their password, or who think that somebody else knows it. The JSON has their `mail`. They get a mail with a line such as `Code: mg3k2x9a`, and the code works for 30 minutes. The answer is always 204, also when nobody has this address |
+ | `POST /reset` | the JSON has the `code` and the new `password`. The answer is 204 |
+ 
+-`GET /me` and `POST /logout` need the token in the header `Authorization: Bearer 6f1c...`.
++`GET /me`, `POST /logout` and the requests below `/me/logins` need the token in the header `Authorization: Bearer 6f1c...`.
+ 
+ A wrong request gets 400. A wrong password, token or code gets 401, and an address that has an account already 409.
+ 
+diff --git a/src/accounts.ts b/src/accounts.ts
+index ddecd47030b70fad1ac2ad3669b1dcb542433e43..fc4c4c02ecbd3bb818a6f141b5eab5fe2edde388 100644
+--- a/src/accounts.ts
++++ b/src/accounts.ts
+@@ -1,4 +1,4 @@
+-import { createHash, randomUUID } from 'node:crypto'
++import { createHash, randomBytes, randomUUID, scryptSync } from 'node:crypto'
+ import type { DatabaseSync } from 'node:sqlite'
+ 
+ /** A member as the other programs see her. */
+@@ -19,7 +19,11 @@ export class Refusal extends Error {
+ 
+ const day = 24 * 60 * 60 * 1000
+ 
+-const hidden = (password: string) => createHash('sha256').update(password).digest('hex')
++const hidden = (password: string, salt = randomBytes(16)) => `${salt.toString('base64')} ${scryptSync(password, salt, 64).toString('base64')}`
++
++const same = (password: string, stored: string) => stored.includes(' ')
++  ? hidden(password, Buffer.from(stored.split(' ')[0], 'base64')) === stored
++  : createHash('sha256').update(password).digest('hex') === stored
+ 
+ const now = (more = 0) => new Date(Date.now() + more).toISOString()
+ 
+@@ -41,7 +45,16 @@ export class Accounts {
+ 
+   login({ mail, password }: Wish, browser: string) {
+     const account = this.#find(mail)
+-    if (!account || account.password !== hidden(String(password))) throw new Refusal(401, 'The address or the password is wrong.')
++    if (!account) throw new Refusal(401, 'The address or the password is wrong.')
++    this.#db.prepare('DELETE FROM mistakes WHERE at < ?').run(Date.now() - 30 * 60 * 1000)
++    const mistakes = this.#db.prepare('SELECT count(*) AS count FROM mistakes WHERE account = ?').get(account.id)
++    if (Number(mistakes?.count) >= 20) throw new Refusal(429, 'Please wait half an hour.')
++    if (!same(String(password), account.password)) {
++      this.#db.prepare('INSERT INTO mistakes (account, at) VALUES (?, ?)').run(account.id, Date.now())
++      throw new Refusal(401, 'The address or the password is wrong.')
++    }
++    this.#db.prepare('DELETE FROM mistakes WHERE account = ?').run(account.id)
++    if (!account.password.includes(' ')) this.#db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(hidden(String(password)), account.id)
+     const token = randomUUID()
+     this.#db.prepare('INSERT INTO logins (token, account, browser, since) VALUES (?, ?, ?, ?)').run(token, account.id, browser.slice(0, 200), now())
+     return token
+@@ -55,6 +68,17 @@ export class Accounts {
+     return { ...member } as Member
+   }
+ 
++  logins(token: string) {
++    const { id } = this.who(token)
++    return this.#db.prepare('SELECT id, browser, since FROM logins WHERE account = ? ORDER BY id DESC').all(id)
++  }
++
++  end(token: string, id: number) {
++    const mine = this.logins(token).some((login) => login.id === id)
++    if (!mine) throw new Refusal(404, 'This login does not exist.')
++    this.#db.prepare('DELETE FROM logins WHERE id = ?').run(id)
++  }
++
+   logout(token: string) {
+     this.who(token)
+     this.#db.prepare('DELETE FROM logins WHERE token = ?').run(token)
+@@ -63,16 +87,17 @@ export class Accounts {
+   forget({ mail }: Wish) {
+     const account = this.#find(mail)
+     if (!account) return undefined
+-    const code = Date.now().toString(36)
++    const code = randomBytes(9).toString('base64url')
+     this.#db.prepare('INSERT OR REPLACE INTO codes (code, account, until) VALUES (?, ?, ?)').run(code, account.id, now(30 * 60 * 1000))
+     return { mail: account.mail, name: account.name, code }
+   }
+ 
+   reset({ code, password }: Wish) {
+     this.#check(password)
+-    const found = this.#db.prepare('SELECT account FROM codes WHERE code = ? AND until > ?').get(String(code), now())
++    const found = this.#db.prepare('DELETE FROM codes WHERE code = ? AND until > ? RETURNING account').get(String(code), now())
+     if (!found) throw new Refusal(401, 'This code does not work.')
+     this.#db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(hidden(password), found.account)
++    this.#db.prepare('DELETE FROM logins WHERE account = ?').run(found.account)
+   }
+ 
+   #check(password: unknown): asserts password is string {
+diff --git a/src/db.ts b/src/db.ts
+index 20d2bdcb348bf3a70e3cbdd333b7ad1dd6c73b11..8f77eff07f89677d6c3699117134651f9cba4b0d 100644
+--- a/src/db.ts
++++ b/src/db.ts
+@@ -22,6 +22,10 @@ export function openData(file: string) {
+       account INTEGER NOT NULL REFERENCES accounts,
+       until TEXT NOT NULL
+     );
++    CREATE TABLE IF NOT EXISTS mistakes (
++      account INTEGER NOT NULL REFERENCES accounts,
++      at INTEGER NOT NULL
++    );
+   `)
+   return db
+ }
+diff --git a/src/main.ts b/src/main.ts
+index 2a86ee9dac93f98f5bbc2577bbbb1c5306f226e6..dcefc804de4d5311fd7768e4bb0efae9a4044ea0 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -22,7 +22,9 @@ async function readJson(request: IncomingMessage) {
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const token = (request.headers.authorization ?? '').replace(/^Bearer /, '')
+ 
+-  switch (`${request.method} ${request.url}`) {
++  const login = /^\/me\/logins\/(\d+)$/.exec(request.url ?? '')
++
++  switch (`${request.method} ${login ? '/me/logins/{id}' : request.url}`) {
+     case 'POST /accounts':
+       accounts.add(await readJson(request))
+       return [201]
+@@ -30,6 +32,11 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       return [200, { token: accounts.login(await readJson(request), request.headers['user-agent'] ?? 'unknown') }]
+     case 'GET /me':
+       return [200, accounts.who(token)]
++    case 'GET /me/logins':
++      return [200, accounts.logins(token)]
++    case 'DELETE /me/logins/{id}':
++      accounts.end(token, Number(login?.[1]))
++      return [204]
+     case 'POST /logout':
+       accounts.logout(token)
+       return [204]

@@ -3,6 +3,9 @@ import { list, num, obj, text } from './parse.ts'
 /** The file in which the benchmark says how much a whole job can save at most. */
 export const CEILINGS = 'docs/whole-jobs.json'
 
+/** Where the whole price of a job goes, in per cent. */
+export type PriceParts = { read: number; written: number; beginning: number; reasoning: number }
+
 /** The most that all shorter ways without a loss can take off the price of a job, counted in one recording. */
 export type Ceiling = {
   test: string
@@ -17,11 +20,13 @@ export type Ceiling = {
   most: number
   /** The commands without a shorter way and their share of the price, the largest first. */
   without: { command: string; share: number }[]
-  /** Where the whole price goes, in per cent; absent in a file that does not count it. */
-  parts?: { read: number; written: number; beginning: number; reasoning: number }
+  /** Absent in a file that does not count them. */
+  parts?: PriceParts
+  /** The same shares for a session that begins within an hour after another one with the same beginning. */
+  soonAfter?: { most: number; parts: PriceParts }
 }
 
-function partsOf(value: unknown): Ceiling['parts'] {
+function partsOf(value: unknown): PriceParts | undefined {
   const raw = obj(value)
   const [read, written, beginning, reasoning] = ['read', 'written', 'beginning', 'reasoning'].map((name) =>
     num(raw[`${name}_pct`]),
@@ -29,6 +34,12 @@ function partsOf(value: unknown): Ceiling['parts'] {
   if (read === undefined || written === undefined || beginning === undefined || reasoning === undefined)
     return undefined
   return { read, written, beginning, reasoning }
+}
+
+function soonAfterOf(value: unknown): Ceiling['soonAfter'] {
+  const raw = obj(value)
+  const [most, parts] = [num(raw['most_pct']), partsOf(raw['parts'])]
+  return most === undefined || !parts ? undefined : { most, parts }
 }
 
 function commandOf(value: unknown): Ceiling['without'] {
@@ -45,9 +56,8 @@ export function readCeilings(value: unknown): Ceiling[] {
     const [sessions, read, most] = ['sessions', 'read_pct', 'most_pct'].map((name) => num(raw[name]))
     if (!test || !sessions || read === undefined || most === undefined) return []
     const without = list(raw['without_a_way']).flatMap(commandOf)
-    const parts = partsOf(raw['parts'])
-    return [
-      { test, usual: raw['usual'] === true, jobs, sessions, read, most, without, ...(parts && { parts }) },
-    ]
+    const [parts, soonAfter] = [partsOf(raw['parts']), soonAfterOf(raw['with_gift'])]
+    const shares = { ...(parts && { parts }), ...(soonAfter && { soonAfter }) }
+    return [{ test, usual: raw['usual'] === true, jobs, sessions, read, most, without, ...shares }]
   })
 }

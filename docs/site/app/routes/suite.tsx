@@ -2,6 +2,8 @@ import { data } from 'react-router'
 import { languageOf, plainPath } from '../../src/languages.ts'
 import { pageMeta } from '../../src/meta.ts'
 import { suiteById } from '../../src/suites.ts'
+import { inTest } from '../components/next/data.server.ts'
+import { TestedNow } from '../components/next/next.tsx'
 import { kindAt, TABS } from '../components/results/kinds.ts'
 import { entries, waiting } from '../components/results/list.server.ts'
 import { ToolPanel, WaitingPanel } from '../components/results/panel.tsx'
@@ -26,6 +28,7 @@ export function loader({ params, url }: Route.LoaderArgs) {
       .filter(inKind(kind))
       .map((entry) => ({ entry, score: briefScoreOf(entry.test, entry.tool) })),
     waiting: open.filter(inKind(kind)),
+    inTest: inTest(),
   }
 }
 
@@ -70,6 +73,7 @@ export default function Results({ loaderData }: Route.ComponentProps) {
       {loaderData.waiting.map((entry) => (
         <WaitingPanel key={entry.tool} entry={entry} />
       ))}
+      <TestedNow inTest={loaderData.inTest} />
     </div>
   )
 }

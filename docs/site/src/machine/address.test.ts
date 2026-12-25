@@ -65,8 +65,13 @@ describe('the file with the numbers of a page', () => {
     expect(dataOf('/vxc/edit')).toBe('/data/v1/tools/vxc.json')
   })
 
-  test('is missing for a page about several tools', () => {
-    for (const page of ['/', '/ai', '/ai/files', '/how/proof', '/skills'])
+  test('is the one of the skill on the page of a skill, in any language', () => {
+    expect(dataOf('/skills/poteto/unslop')).toBe('/data/v1/skills/unslop.json')
+    expect(dataOf('/pt-br/skills/poteto/unslop')).toBe('/data/v1/skills/unslop.json')
+  })
+
+  test('is missing for a page about several tools or skills', () => {
+    for (const page of ['/', '/ai', '/ai/files', '/how/proof', '/skills', '/skills/poteto'])
       expect(dataOf(page)).toBeUndefined()
   })
 })

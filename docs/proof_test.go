@@ -13,6 +13,9 @@ import (
 )
 
 var proved = []string{
+	"AGENTS.md",
+	"docs/ADD-A-CASE.md",
+	"docs/ADD-A-JOB.md",
 	"docs/CHANGES.md",
 	"docs/CHART.md",
 	"docs/CHECK-A-NUMBER.md",
@@ -26,9 +29,11 @@ var proved = []string{
 	"docs/LIMITS.md",
 	"docs/METHOD.md",
 	"docs/README.md",
+	"docs/RECORD-IT-YOURSELF.md",
 	"docs/RIGHT-ANSWERS.md",
 	"docs/SOURCES.md",
 	"docs/STATISTICS.md",
+	"docs/TEST-A-SKILL.md",
 	"docs/TIME.md",
 	"docs/TOKENS-AND-PRICE.md",
 	"docs/WEIGHTS.md",
@@ -154,7 +159,7 @@ func projects(t *testing.T) []string {
 }
 
 func ours(address string, all []string) bool {
-	if strings.HasPrefix(address, "https://github.com/versatile-sh/ai-tool-bench") {
+	if strings.HasPrefix(address, "https://github.com/versatile-sh/") {
 		return true
 	}
 	for _, one := range all {

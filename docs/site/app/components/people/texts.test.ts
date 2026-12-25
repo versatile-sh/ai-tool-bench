@@ -1,35 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { countOver, marked, notesOf, pagesOf, type Wanted } from './texts.ts'
-
-const wanted: Wanted = { words: new Set(['crucial', 'showcasing']), quotes: ['It was crucial, he said'] }
-
-const DIFF = `diff --git a/label.md b/label.md
-index 1..2 100644
---- a/label.md
-+++ b/label.md
-@@ -1,5 +1,5 @@
--# A Crucial Clock
-+# The clock
- 
--A clock showcasing its age.
-+An old clock.
- Please do not touch.
-`
-
-describe('a text before and after', () => {
-  test('marks each overused word, but none inside what somebody said', () => {
-    expect(marked('Crucial and new', wanted)).toEqual([{ text: 'Crucial', over: true }, { text: ' and new' }])
-    expect(marked('It was crucial, he said', wanted).some(({ over }) => over)).toBe(false)
-  })
-
-  test('stands the old lines beside the new ones and keeps what did not change', () => {
-    const [page] = pagesOf(DIFF, wanted)
-    expect(page?.file).toBe('label.md')
-    expect(page && countOver(page)).toEqual([2, 0])
-    expect(page?.stretches.map(({ kind }) => kind)).toContain('changed')
-    expect(JSON.stringify(page?.stretches.at(-1))).toContain('Please do not touch.')
-  })
-})
+import { answersOf, notesOf } from './texts.ts'
 
 describe('what the judge wrote down', () => {
   test('reads the words that are left and the facts that were lost', () => {
@@ -39,5 +9,40 @@ describe('what the judge wrote down', () => {
     expect(left).toEqual([{ file: 'label.md', name: 'crucial' }])
     expect(lost).toEqual([{ file: 'height.go', name: 'never the other way round' }])
     expect(added).toEqual([])
+  })
+})
+
+const diff = (...lines: string[]) =>
+  [
+    'diff --git a/checks/shop.sh b/checks/shop.sh',
+    '--- /dev/null',
+    '+++ b/checks/shop.sh',
+    '@@ -0,0 +1 @@',
+    '+exit 0',
+    'diff --git a/verdicts.txt b/verdicts.txt',
+    '--- /dev/null',
+    '+++ b/verdicts.txt',
+    `@@ -0,0 +1,${lines.length} @@`,
+    ...lines.map((line) => `+${line}`),
+  ].join('\n')
+
+const said = (lines: { runs: { text: string }[] }[]) =>
+  lines.map(({ runs }) => runs.map(({ text }) => text).join(''))
+
+describe('the answers of two sides', () => {
+  test('stand in the same order, and an answer that only the second side has comes last', () => {
+    const { file, stretches } = answersOf(
+      'verdicts.txt',
+      diff('shop: broken', 'game: safe'),
+      diff('clock: safe', 'game: safe', 'shop: safe'),
+    )
+    const [answers] = stretches
+    expect(file).toBe('verdicts.txt')
+    expect(answers?.kind === 'changed' && said(answers.before)).toEqual(['shop: broken', 'game: safe'])
+    expect(answers?.kind === 'changed' && said(answers.after)).toEqual([
+      'shop: safe',
+      'game: safe',
+      'clock: safe',
+    ])
   })
 })

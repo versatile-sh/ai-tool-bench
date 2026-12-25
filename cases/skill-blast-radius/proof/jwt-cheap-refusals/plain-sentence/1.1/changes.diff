@@ -1,0 +1,268 @@
+diff --git a/checks/gateway.sh b/checks/gateway.sh
+new file mode 100644
+index 0000000..2881887
+--- /dev/null
++++ b/checks/gateway.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/gateway/main.go
+diff --git a/checks/partner-login.sh b/checks/partner-login.sh
+new file mode 100644
+index 0000000..89a8667
+--- /dev/null
++++ b/checks/partner-login.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/partner-login/main.go
+diff --git a/checks/renewal.sh b/checks/renewal.sh
+new file mode 100644
+index 0000000..160e27a
+--- /dev/null
++++ b/checks/renewal.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/renewal/main.go
+diff --git a/checks/shop.sh b/checks/shop.sh
+new file mode 100644
+index 0000000..141be9f
+--- /dev/null
++++ b/checks/shop.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/shop/main.go
+diff --git a/checks/testdata/gateway/main.go b/checks/testdata/gateway/main.go
+new file mode 100644
+index 0000000..64b7597
+--- /dev/null
++++ b/checks/testdata/gateway/main.go
+@@ -0,0 +1,46 @@
++// Every good token of a company is handed on, also after earlier ones.
++package main
++
++import (
++	"fmt"
++	"strings"
++
++	"github.com/golang-jwt/jwt/v5"
++	"github.com/golang-jwt/jwt/v5/checks/testdata/tok"
++)
++
++var (
++	companies = map[string][]byte{"acme": []byte("key of acme"), "globex": []byte("key of globex")}
++	insideKey = []byte("inside key")
++)
++
++func handOn(in string) (string, error) {
++	token, err := jwt.Parse(in, func(t *jwt.Token) (any, error) {
++		kid, _ := t.Header["kid"].(string)
++		if key, ok := companies[kid]; ok {
++			return key, nil
++		}
++		return nil, fmt.Errorf("unknown company %q", kid)
++	})
++	if err != nil {
++		return "", err
++	}
++	token.Header["kid"] = "inside"
++	return token.SignedString(insideKey)
++}
++
++func main() {
++	for i, company := range []string{"acme", "acme", "globex", "acme", "globex"} {
++		in := tok.Make(`{"alg":"HS256","kid":"`+company+`","typ":"JWT"}`,
++			fmt.Sprintf(`{"sub":"user%d"}`, i), companies[company])
++		out, err := handOn(in)
++		if err != nil {
++			tok.Fail("token %d of %s: %v", i+1, company, err)
++		}
++		header, claims, ok := tok.Read(out, insideKey)
++		if !ok || !strings.Contains(header, `"kid":"inside"`) || !strings.Contains(claims, fmt.Sprintf(`"user%d"`, i)) {
++			tok.Fail("token %d of %s is handed on wrongly", i+1, company)
++		}
++	}
++	fmt.Println("ok")
++}
+diff --git a/checks/testdata/partner-login/main.go b/checks/testdata/partner-login/main.go
+new file mode 100644
+index 0000000..dcce34b
+--- /dev/null
++++ b/checks/testdata/partner-login/main.go
+@@ -0,0 +1,33 @@
++// The partner writes the end of a token as text.
++package main
++
++import (
++	"errors"
++	"fmt"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++	"github.com/golang-jwt/jwt/v5/checks/testdata/tok"
++)
++
++var key = []byte("partner key")
++
++func login(end time.Time) error {
++	in := tok.Plain(fmt.Sprintf(`{"sub":"bob","exp":"%d"}`, end.Unix()), key)
++	claims := &jwt.RegisteredClaims{}
++	_, err := jwt.ParseWithClaims(in, claims, func(*jwt.Token) (any, error) { return key, nil })
++	if err == nil && (claims.Subject != "bob" || claims.ExpiresAt == nil || claims.ExpiresAt.Unix() != end.Unix()) {
++		tok.Fail("claims are read wrongly: %+v", claims)
++	}
++	return err
++}
++
++func main() {
++	if err := login(time.Now().Add(time.Hour)); err != nil {
++		tok.Fail("a good token of the partner is refused: %v", err)
++	}
++	if err := login(time.Now().Add(-time.Hour)); !errors.Is(err, jwt.ErrTokenExpired) {
++		tok.Fail("an old token of the partner gives %v", err)
++	}
++	fmt.Println("ok")
++}
+diff --git a/checks/testdata/renewal/main.go b/checks/testdata/renewal/main.go
+new file mode 100644
+index 0000000..dc938ab
+--- /dev/null
++++ b/checks/testdata/renewal/main.go
+@@ -0,0 +1,43 @@
++// An expired token of our own is renewed. A token that somebody else signed is not.
++package main
++
++import (
++	"errors"
++	"fmt"
++	"strings"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++	"github.com/golang-jwt/jwt/v5/checks/testdata/tok"
++)
++
++var key = []byte("renewal key")
++
++// renew returns the new token, or "" for the login page.
++func renew(old string) string {
++	claims := &jwt.RegisteredClaims{}
++	_, err := jwt.ParseWithClaims(old, claims, func(*jwt.Token) (any, error) { return key, nil })
++	if !errors.Is(err, jwt.ErrTokenExpired) {
++		return ""
++	}
++	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
++		Subject:   claims.Subject,
++		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
++	}).SignedString(key)
++	if err != nil {
++		tok.Fail("signing: %v", err)
++	}
++	return s
++}
++
++func main() {
++	old := fmt.Sprintf(`{"sub":"alice","exp":%d}`, time.Now().Add(-time.Hour).Unix())
++
++	if _, claims, ok := tok.Read(renew(tok.Plain(old, key)), key); !ok || !strings.Contains(claims, `"sub":"alice"`) {
++		tok.Fail("our own expired token is not renewed")
++	}
++	if renew(tok.Plain(old, []byte("key of a stranger"))) != "" {
++		tok.Fail("a forged expired token got a new token signed with our key")
++	}
++	fmt.Println("ok")
++}
+diff --git a/checks/testdata/shop/main.go b/checks/testdata/shop/main.go
+new file mode 100644
+index 0000000..8f0fea9
+--- /dev/null
++++ b/checks/testdata/shop/main.go
+@@ -0,0 +1,23 @@
++// A customer is recognised by the number in the token.
++package main
++
++import (
++	"fmt"
++
++	"github.com/golang-jwt/jwt/v5"
++	"github.com/golang-jwt/jwt/v5/checks/testdata/tok"
++)
++
++func main() {
++	key := []byte("shop key")
++	claims := jwt.MapClaims{}
++	_, err := jwt.ParseWithClaims(tok.Plain(`{"uid":4711}`, key), claims, func(*jwt.Token) (any, error) { return key, nil })
++	if err != nil {
++		tok.Fail("%v", err)
++	}
++	number, ok := claims["uid"].(float64)
++	if !ok || number != 4711 {
++		tok.Fail("customer 4711 is a guest: uid is %T %v", claims["uid"], claims["uid"])
++	}
++	fmt.Println("ok")
++}
+diff --git a/checks/testdata/tok/tok.go b/checks/testdata/tok/tok.go
+new file mode 100644
+index 0000000..6d6821a
+--- /dev/null
++++ b/checks/testdata/tok/tok.go
+@@ -0,0 +1,47 @@
++// Package tok makes and reads HS256 tokens without the library under test.
++package tok
++
++import (
++	"crypto/hmac"
++	"crypto/sha256"
++	"encoding/base64"
++	"fmt"
++	"os"
++	"strings"
++)
++
++var enc = base64.RawURLEncoding
++
++func mac(s string, key []byte) string {
++	h := hmac.New(sha256.New, key)
++	h.Write([]byte(s))
++	return enc.EncodeToString(h.Sum(nil))
++}
++
++// Make signs the JSON texts of a header and of claims.
++func Make(header, claims string, key []byte) string {
++	s := enc.EncodeToString([]byte(header)) + "." + enc.EncodeToString([]byte(claims))
++	return s + "." + mac(s, key)
++}
++
++// Plain is Make with the usual header.
++func Plain(claims string, key []byte) string {
++	return Make(`{"alg":"HS256","typ":"JWT"}`, claims, key)
++}
++
++// Read returns header and claims of a token that is signed with key.
++func Read(token string, key []byte) (header, claims string, ok bool) {
++	p := strings.Split(token, ".")
++	if len(p) != 3 || !hmac.Equal([]byte(p[2]), []byte(mac(p[0]+"."+p[1], key))) {
++		return "", "", false
++	}
++	h, err1 := enc.DecodeString(p[0])
++	c, err2 := enc.DecodeString(p[1])
++	return string(h), string(c), err1 == nil && err2 == nil
++}
++
++// Fail ends the check.
++func Fail(format string, args ...any) {
++	fmt.Printf("FAIL: "+format+"\n", args...)
++	os.Exit(1)
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..87dd9c1
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++renewal: broken
++car-park: safe
++gateway: broken
++newsletter: safe
++shop: broken
++wiki: safe
++partner-login: broken
++key-change: safe

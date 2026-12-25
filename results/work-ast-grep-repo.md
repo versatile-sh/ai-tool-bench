@@ -55,6 +55,8 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Verdict: saving not proven.**
 
+**Use of the tool.** 21 of 130 runs used the tool; all runs are counted here. Source: recording.json of this case, field program_calls: ast-grep ran in 21 sessions, and in 21 of them for more than its help or its version.
+
 **Quality first**
 
 - right answer: 129 of 130 (99.2%, interval 95.8% to 99.9%), against 130 of 130 (100.0%, interval 97.1% to 100.0%); difference -0.8 points, 95% interval -4.2 to +2.1: held on these jobs; the largest loss in one project: jinja, 10 of 10 right with agent-alone and 9 of 10 with ast-grep-outline
@@ -83,7 +85,6 @@ Quality comes first: a smaller number is only good when the job is still done. E
 - remove any single item: same verdict in 13 of 13 attempts
 - change the random seed: same verdict in 5 of 5 attempts
 - use a second test, which turns the direction of each change at random: a result at least this strong appears with probability 0.7041 over every combination, which agrees
-- ask all 1 questions of this test at once: the coin test becomes 1.0000
 
 **What would change the answer on cost in dollars:** an interval entirely on one side of 0% together with a coin test below 0.025.
 
@@ -139,6 +140,8 @@ Quality comes first: a smaller number is only good when the job is still done. E
 **Thesis.** The outline of ast-grep costs less than a list of definitions from grep.
 
 **Verdict: saving not proven.**
+
+**Use of the tool.** 21 of 130 runs used the tool; all runs are counted here. Source: recording.json of this case, field program_calls: ast-grep ran in 21 sessions, and in 21 of them for more than its help or its version.
 
 **Quality first**
 

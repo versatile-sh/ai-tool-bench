@@ -5,18 +5,28 @@ import { Icon } from '../bench.tsx'
 import { kindOf, type Kind } from '../outcome.ts'
 import { vars } from '../../kit/vars.ts'
 import type { LanguageId } from '../../../src/languages.ts'
+import type { Answer } from '../../../src/data/scorecard.ts'
 import { toneOf, type Tone } from '../../../src/data/tone.ts'
-import { answerWords } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Section, TestRow, ToolHead } from './data.server.ts'
 import { CommandLine } from '../../kit/code.tsx'
 import { entriesOf } from './entries.ts'
+import { shortName } from './short-names.ts'
 
 const SHORT: Record<Kind, [string, string]> = {
   saved: ['Saves', 'Economiza'],
   catch: ['With a catch', 'Com ressalva'],
   unproven: ['Not proven', 'Não comprovado'],
   more: ['Uses more', 'Gasta mais'],
+}
+
+/** Why a row has the colour it has, in two or three words. */
+export function reasonOf(answer: Answer): [string, string] {
+  const { tone, catch: caught, lossy } = toneOf(answer)
+  if (tone === 'good') return caught ? SHORT.catch : SHORT.saved
+  if (lossy) return SHORT.catch
+  if (tone !== 'bad') return SHORT.unproven
+  return answer.spoiled || answer.fewer ? ['Loses something', 'Perde algo'] : SHORT.more
 }
 
 const PANE = 'test'
@@ -28,7 +38,7 @@ function showStart() {
 }
 
 /** The change and its colour as the answer of the test has them, or as its two main numbers do. */
-function changeOf(row: TestRow, language: LanguageId): { change: number; tone?: Tone } | undefined {
+export function changeOf(row: TestRow, language: LanguageId): { change: number; tone?: Tone } | undefined {
   if (row.word) return undefined
   if (row.answer) return { change: row.answer.change, tone: toneOf(row.answer).tone }
   const metric = row.line?.measures[row.deciding]
@@ -56,29 +66,28 @@ function Change({ row }: { row: TestRow }) {
   return <b data-tone={row.unused ? undefined : shown.tone}>{text}%</b>
 }
 
+/** One test of the list: its name, its change and, for a screen reader and as a title, why it has its colour. */
 function Row({ row, to, opened }: { row: TestRow; to: string; opened: boolean }) {
   const { t, language } = useLanguage()
+  const why = row.word
+    ? row.word[language]
+    : row.unused
+      ? t('Never used', 'Nunca usado')
+      : t(...(row.answer ? reasonOf(row.answer) : SHORT[kindOf(row.line, row.deciding)]))
   return (
     <li>
       <Link
         to={to}
         aria-current={opened ? 'page' : undefined}
+        title={`${row.name[language]}. ${why}.`}
         preventScrollReset
         prefetch="intent"
         viewTransition
         onClick={showStart}
       >
-        <span className="t-name">{row.name[language]}</span>
-        <Change row={row} />
-        <small>
-          {row.word
-            ? row.word[language]
-            : row.unused
-              ? t('Never used', 'Nunca usado')
-              : row.answer
-                ? answerWords(row.answer)[language]
-                : t(...SHORT[kindOf(row.line, row.deciding)])}
-        </small>
+        <span className="t-name">{shortName(row)[language]}</span>
+        {row.word ? <b>{row.word[language]}</b> : <Change row={row} />}
+        {!row.word && <span className="p-hidden">, {why}</span>}
       </Link>
     </li>
   )
@@ -132,7 +141,7 @@ export function Beside({
     ['pieces', t('Single steps', 'Uma etapa só')],
   ]
   const commands = head.tests.filter((row) => row.command).length
-  const height = `${3.625 * entriesOf(head.tests) + 2.25 * commands + 5}rem`
+  const height = `${2.5 * entriesOf(head.tests) + 2.25 * commands + 5}rem`
   if (head.tests.length === 1) return <div id={PANE}>{children}</div>
   return (
     <div className="t-tests" data-open={named ? 'test' : 'list'} style={vars({ '--list': height })}>

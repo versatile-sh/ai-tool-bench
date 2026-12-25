@@ -2,10 +2,12 @@ package inputs
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +20,8 @@ var connection = []string{
 	"PATH", "http_proxy", "https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY",
 	"SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO",
 }
+
+var refusedForNow = regexp.MustCompile(`returned error: (429|5\d\d)`)
 
 func clone(ctx context.Context, spec result.Input, into string, depth int) error {
 	steps := [][]string{{"init", "-q", "--template="}}
@@ -34,11 +38,18 @@ func clone(ctx context.Context, spec result.Input, into string, depth int) error
 		[]string{"checkout", "-q", spec.Commit},
 	)
 	for _, step := range steps {
-		if err := git(ctx, into, step...); err != nil {
+		if err := patiently(ctx, func() error { return unlessBusy(git(ctx, into, step...)) }); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func unlessBusy(err error) error {
+	if err != nil && refusedForNow.MatchString(err.Error()) {
+		return busy{answer: err.Error()}
+	}
+	return err
 }
 
 func refresh(ctx context.Context, dir string) error {
@@ -57,9 +68,14 @@ func refresh(ctx context.Context, dir string) error {
 }
 
 func git(ctx context.Context, dir string, args ...string) error {
+	_, err := gitOutput(ctx, dir, args...)
+	return err
+}
+
+func gitOutput(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	home, err := os.MkdirTemp("", "aibench-home-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(home) }()
 	cmd := exec.CommandContext(ctx, "git", slices.Concat([]string{"-C", dir}, args)...)
@@ -72,8 +88,12 @@ func git(ctx context.Context, dir string, args ...string) error {
 		"HOME="+home, "LC_ALL=C", "TZ=UTC", "GIT_TERMINAL_PROMPT=0",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1", "GIT_ATTR_NOSYSTEM=1",
 	)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out[:min(len(out), 300)])))
+	out, err := cmd.Output()
+	if ended := (*exec.ExitError)(nil); errors.As(err, &ended) {
+		out = append(out, ended.Stderr...)
 	}
-	return nil
+	if err != nil {
+		return nil, fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(string(out[:min(len(out), 300)])))
+	}
+	return out, nil
 }

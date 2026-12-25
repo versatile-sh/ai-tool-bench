@@ -1,7 +1,9 @@
 import type { Words } from '../../../src/data/status.ts'
 import { amount, decimal, int, percent } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import type { Amount, Failure, Finding, MeasureKind, SideId } from './result.ts'
+import type { Tone } from '../../../src/data/tone.ts'
+import type { Amount, Failure, Finding, Job, Measure, MeasureKind, SideId } from './result.ts'
+import { outcomeOf } from './result.ts'
 
 export const SIDE_NAMES: Record<SideId, Words> = {
   alone: { en: 'Claude alone', 'pt-br': 'Só o Claude' },
@@ -13,7 +15,7 @@ export const SIDE_NAMES: Record<SideId, Words> = {
 const VERDICTS: Record<Finding, Words> = {
   better: { en: 'It helps', 'pt-br': 'Ajuda' },
   worse: { en: 'Worse', 'pt-br': 'Piora' },
-  same: { en: 'No difference', 'pt-br': 'Não muda nada' },
+  same: { en: 'Changes nothing', 'pt-br': 'Não muda nada' },
   caught: { en: 'More mistakes', 'pt-br': 'Mais erros' },
   open: { en: 'Not proven', 'pt-br': 'Não comprovado' },
 }
@@ -35,17 +37,34 @@ export const NAMES: Record<string, Words> = {
   requests: { en: 'Requests to the AI', 'pt-br': 'Pedidos à IA' },
 }
 
+/** The measures on a slider, where a long name has no room. */
+export const SHORT_NAMES: Record<string, Words> = {
+  'overused words left in percent': { en: 'Overused words', 'pt-br': 'Palavras batidas' },
+  'thinking tokens': { en: 'Reasoning', 'pt-br': 'Raciocínio' },
+  requests: { en: 'Requests', 'pt-br': 'Pedidos' },
+  'right verdicts in percent': { en: 'Programs', 'pt-br': 'Programas' },
+  'scripts that tell the change from the repair, in percent': { en: 'Proofs', 'pt-br': 'Provas' },
+}
+
 export const verdictOf = (finding: Finding, first: boolean): Words =>
   finding === 'open' && first ? LATER : VERDICTS[finding]
 
 /** One job, several of them, and none, as a sentence needs them. */
 type Nouns = { many: Words; one: Words; none: Words }
 
+export const JOBS: Nouns = {
+  many: { en: 'jobs', 'pt-br': 'tarefas' },
+  one: { en: 'one job', 'pt-br': 'uma tarefa' },
+  none: { en: 'none', 'pt-br': 'nenhuma' },
+}
+
 export type Tested = {
   /** What the share of the deciding measure is a share of, after the number. */
   share: Words
   /** Said when Claude alone is already nearly perfect, so that a skill has little left to do; `{n}` is its share. */
   room: Words
+  /** The same in a few words, beside the verdict; `whole` is for a share of 100. */
+  chip: { most: Words; whole?: Words }
   /** What a job is called. */
   jobs: Nouns
   /** What the deciding measure counts, for somebody who meets the word here for the first time. */
@@ -62,6 +81,12 @@ export const TESTED: Record<string, Tested> = {
     room: {
       en: 'Claude alone already takes out {n}% of the overused words. Little is left for a skill to do.',
       'pt-br': 'O Claude sozinho já tira {n}% das palavras batidas. Sobra pouco para uma skill fazer.',
+    },
+    chip: {
+      most: {
+        en: 'Claude alone takes out {n}% of the overused words',
+        'pt-br': 'O Claude sozinho tira {n}% das palavras batidas',
+      },
     },
     jobs: {
       many: { en: 'texts', 'pt-br': 'textos' },
@@ -94,12 +119,65 @@ export const TESTED: Record<string, Tested> = {
       'walking-trail': { en: 'The website of a walking trail', 'pt-br': 'O site de uma trilha' },
     },
   },
-}
-
-export const JOBS: Nouns = {
-  many: { en: 'jobs', 'pt-br': 'tarefas' },
-  one: { en: 'one job', 'pt-br': 'uma tarefa' },
-  none: { en: 'none', 'pt-br': 'nenhuma' },
+  'blast-radius': {
+    share: { en: 'of the programs are judged right', 'pt-br': 'dos programas são julgados certo' },
+    room: {
+      en: 'Claude alone already judges {n}% of the programs right. Little is left for a skill to find.',
+      'pt-br': 'O Claude sozinho já julga certo {n}% dos programas. Sobra pouco para uma skill achar.',
+    },
+    chip: {
+      most: { en: 'Claude alone finds {n}%', 'pt-br': 'O Claude sozinho acha {n}%' },
+      whole: { en: 'Claude alone found everything', 'pt-br': 'O Claude sozinho achou tudo' },
+    },
+    jobs: JOBS,
+    about: {
+      en: 'Each job is a change to a library and a list of programs that use it. Which ones break? More right answers are better.',
+      'pt-br':
+        'Cada tarefa é uma mudança numa biblioteca e uma lista de programas que usam ela. Quais quebram? Mais respostas certas é melhor.',
+    },
+    right: {
+      en: 'Every program is judged right, and a script proves every break.',
+      'pt-br': 'Todos os programas foram julgados certo, e um script prova cada quebra.',
+    },
+    names: {
+      'decimal-fewer-copies': {
+        en: 'Exact numbers, copied less',
+        'pt-br': 'Números exatos, com menos cópias',
+      },
+      'earcut-no-garbage': { en: 'Cutting areas into triangles', 'pt-br': 'Cortar áreas em triângulos' },
+      'envconfig-once': {
+        en: 'Reading the settings of a program',
+        'pt-br': 'Ler as configurações de um programa',
+      },
+      'flatted-smaller-files': { en: 'A shorter file format', 'pt-br': 'Um formato de arquivo mais curto' },
+      'httprouter-less-garbage': {
+        en: 'Finding the page for an address',
+        'pt-br': 'Achar a página de um endereço',
+      },
+      'jwt-cheap-refusals': {
+        en: 'Refusing old logins sooner',
+        'pt-br': 'Recusar logins vencidos mais cedo',
+      },
+      'kdbush-lazy': { en: 'Finding points on a map', 'pt-br': 'Achar pontos num mapa' },
+      'lumberjack-buffer': { en: 'Writing log files in blocks', 'pt-br': 'Gravar logs em blocos' },
+      'nanoevents-cleanup': {
+        en: 'Tidying up an event library',
+        'pt-br': 'Arrumar uma biblioteca de eventos',
+      },
+      'pbf-fewer-bytes': {
+        en: 'A compact format in fewer bytes',
+        'pt-br': 'Um formato compacto com menos bytes',
+      },
+      'scs-improvements': {
+        en: 'Five changes to web sessions',
+        'pt-br': 'Cinco mudanças nas sessões de sites',
+      },
+      'set-cookie-less-work': {
+        en: 'Reading cookies with less work',
+        'pt-br': 'Ler cookies com menos trabalho',
+      },
+    },
+  },
 }
 
 type Lost = { one: Words; many: Words; short: Words }
@@ -121,6 +199,16 @@ export const LOST: Record<string, Lost> = {
     many: { en: 'kept most of the overused words', 'pt-br': 'ficaram com a maioria das palavras batidas' },
     short: { en: 'Most of the overused words stayed', 'pt-br': 'A maioria das palavras batidas ficou' },
   },
+  'every verdict is right': {
+    one: { en: 'judged a program wrong', 'pt-br': 'julgou um programa errado' },
+    many: { en: 'judged a program wrong', 'pt-br': 'julgaram um programa errado' },
+    short: { en: 'A program was judged wrong', 'pt-br': 'Um programa foi julgado errado' },
+  },
+  'every broken place has a proof': {
+    one: { en: 'left a break without proof', 'pt-br': 'deixou uma quebra sem prova' },
+    many: { en: 'left a break without proof', 'pt-br': 'deixaram uma quebra sem prova' },
+    short: { en: 'A break has no proof', 'pt-br': 'Uma quebra ficou sem prova' },
+  },
 }
 
 const WRONG: Lost = {
@@ -136,6 +224,27 @@ export function shortOf(language: LanguageId, { check, skill, of }: Failure): st
   const short = lostOf(check).short[language]
   if (of === 1) return `${short}.`
   return language === 'en' ? `${short} in ${skill} of ${of} tries.` : `${short} em ${skill} de ${of} vezes.`
+}
+
+const OUTCOMES: Record<'better' | 'worse', Record<'plain' | 'slight', Words>> = {
+  better: {
+    plain: { en: 'Better', 'pt-br': 'Melhor' },
+    slight: { en: 'A bit better', 'pt-br': 'Pouco melhor' },
+  },
+  worse: {
+    plain: { en: 'Worse', 'pt-br': 'Pior' },
+    slight: { en: 'A bit worse', 'pt-br': 'Pouco pior' },
+  },
+}
+
+/** What the skill made of one job, as one badge: a mistake first, and yellow for what is less than one thing. */
+export function badgeOf(job: Job, better: Measure['better']): { tone: Tone; words: Words } {
+  const [failure] = job.failures
+  if (failure) return { tone: 'bad', words: lostOf(failure.check).short }
+  const { is, slight } = outcomeOf(job, better)
+  if (is === 'same') return { tone: 'even', words: { en: 'The same', 'pt-br': 'Igual' } }
+  if (slight) return { tone: 'even', words: OUTCOMES[is].slight }
+  return { tone: is === 'better' ? 'good' : 'bad', words: OUTCOMES[is].plain }
 }
 
 export const jobName = (skill: string, job: string): Words => {
@@ -158,12 +267,16 @@ export function valueOf(language: LanguageId, kind: MeasureKind, value: number):
   return kind === 'count' ? decimal(language, value, 1) : int(language, value)
 }
 
-/** A difference: in points for a share, in percent for everything else, and in words when there is none. */
+/** A difference as a sentence says it: in points for a share, in percent for everything else, or none. */
 export function changeWords(language: LanguageId, kind: MeasureKind, change: number): string {
-  if (Math.abs(change) < 0.05) return language === 'en' ? 'same' : 'igual'
-  if (kind !== 'share') return percent(language, change)
-  const points = `${change > 0 ? '+' : '-'}${decimal(language, Math.abs(change), 1)}`
-  return language === 'en' ? `${points} points` : `${points} pontos`
+  const english = language === 'en'
+  if (Math.abs(change) < 0.05) return english ? 'the same' : 'igual'
+  const size = Math.abs(change)
+  const points = english ? 'points' : 'pontos'
+  const much =
+    kind === 'share' ? `${decimal(language, size, 1)} ${points}` : percent(language, size).replace('+', '')
+  if (change > 0) return `${much} ${english ? 'more' : 'a mais'}`
+  return `${much} ${english ? 'less' : 'a menos'}`
 }
 
 /** So many of so many; an average of several texts keeps one digit. */

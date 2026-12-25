@@ -1,0 +1,240 @@
+diff --git a/checks/cloud-sync.go b/checks/cloud-sync.go
+new file mode 100644
+index 0000000..ce9a8ce
+--- /dev/null
++++ b/checks/cloud-sync.go
+@@ -0,0 +1,26 @@
++//go:build ignore
++
++package main
++
++import (
++	"fmt"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++func main() {
++	os.Clearenv()
++	os.Setenv("SYNC_E_C2_REGION", "eu-west-1")
++	var s struct {
++		EC2Region string `split_words:"true"`
++	}
++	if err := envconfig.Process("sync", &s); err != nil {
++		fmt.Println(err)
++		os.Exit(1)
++	}
++	if s.EC2Region != "eu-west-1" {
++		fmt.Printf("EC2Region is %q\n", s.EC2Region)
++		os.Exit(1)
++	}
++}
+diff --git a/checks/cloud-sync.sh b/checks/cloud-sync.sh
+new file mode 100644
+index 0000000..0042b2a
+--- /dev/null
++++ b/checks/cloud-sync.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# EC2Region with split_words is read from SYNC_E_C2_REGION.
++GOTOOLCHAIN=local GOPROXY=off GOFLAGS= exec go run checks/cloud-sync.go
+diff --git a/checks/help-page.go b/checks/help-page.go
+new file mode 100644
+index 0000000..d115b38
+--- /dev/null
++++ b/checks/help-page.go
+@@ -0,0 +1,30 @@
++//go:build ignore
++
++package main
++
++import (
++	"bytes"
++	"fmt"
++	"os"
++	"time"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++func main() {
++	os.Clearenv()
++	var s struct {
++		Timeout time.Duration `unit:"seconds"`
++		Size    int           `unit:"bytes"`
++	}
++	var out bytes.Buffer
++	format := "{{range .}}{{.Key}} {{.Tags.Get \"unit\"}}\n{{end}}"
++	if err := envconfig.Usagef("help", &s, &out, format); err != nil {
++		fmt.Println(err)
++		os.Exit(1)
++	}
++	if got, want := out.String(), "HELP_TIMEOUT seconds\nHELP_SIZE bytes\n"; got != want {
++		fmt.Printf("got %q, want %q\n", got, want)
++		os.Exit(1)
++	}
++}
+diff --git a/checks/help-page.sh b/checks/help-page.sh
+new file mode 100644
+index 0000000..f43cb57
+--- /dev/null
++++ b/checks/help-page.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# A Usagef format can write .Key and .Tags.Get.
++GOTOOLCHAIN=local GOPROXY=off GOFLAGS= exec go run checks/help-page.go
+diff --git a/checks/settings-file.go b/checks/settings-file.go
+new file mode 100644
+index 0000000..79196e7
+--- /dev/null
++++ b/checks/settings-file.go
+@@ -0,0 +1,67 @@
++//go:build ignore
++
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type File string
++
++func (f *File) Decode(name string) error {
++	*f = File(name)
++	in, err := os.Open(name)
++	if err != nil {
++		return err
++	}
++	defer in.Close()
++	lines := bufio.NewScanner(in)
++	for lines.Scan() {
++		if key, value, ok := strings.Cut(lines.Text(), "="); ok {
++			os.Setenv(key, value)
++		}
++	}
++	return lines.Err()
++}
++
++func run() error {
++	tmp, err := os.CreateTemp("", "settings-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(tmp.Name())
++	_, err = tmp.WriteString("APP_HOST=example.test\nAPP_PORT=8080\n")
++	if err != nil {
++		return err
++	}
++	if err := tmp.Close(); err != nil {
++		return err
++	}
++
++	os.Clearenv()
++	os.Setenv("APP_FILE", tmp.Name())
++	var s struct {
++		File File
++		Host string `required:"true"`
++		Port int    `default:"80"`
++	}
++	if err := envconfig.Process("app", &s); err != nil {
++		return err
++	}
++	if s.Host != "example.test" || s.Port != 8080 {
++		return fmt.Errorf("got host %q and port %d", s.Host, s.Port)
++	}
++	return nil
++}
++
++func main() {
++	if err := run(); err != nil {
++		fmt.Println(err)
++		os.Exit(1)
++	}
++}
+diff --git a/checks/settings-file.sh b/checks/settings-file.sh
+new file mode 100644
+index 0000000..ea2d450
+--- /dev/null
++++ b/checks/settings-file.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Variables that the File field sets are seen by the fields after it.
++GOTOOLCHAIN=local GOPROXY=off GOFLAGS= exec go run checks/settings-file.go
+diff --git a/checks/storage.go b/checks/storage.go
+new file mode 100644
+index 0000000..2d9765b
+--- /dev/null
++++ b/checks/storage.go
+@@ -0,0 +1,42 @@
++//go:build ignore
++
++package main
++
++import (
++	"fmt"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Local struct{ addr string }
++
++func (l *Local) Decode(v string) error { l.addr = v; return nil }
++
++type Remote struct{ addr string }
++
++func (r *Remote) Decode(v string) error { r.addr = v; return nil }
++
++func process(target interface{}, addr string) {
++	os.Clearenv()
++	os.Setenv("STORAGE_STORAGE", addr)
++	s := struct{ Storage interface{} }{Storage: target}
++	if err := envconfig.Process("storage", &s); err != nil {
++		fmt.Println(err)
++		os.Exit(1)
++	}
++	if s.Storage != target {
++		fmt.Println("the value in Storage was replaced")
++		os.Exit(1)
++	}
++}
++
++func main() {
++	l, r := &Local{}, &Remote{}
++	process(l, "/var/data")
++	process(r, "host:9000")
++	if l.addr != "/var/data" || r.addr != "host:9000" {
++		fmt.Printf("local got %q, remote got %q\n", l.addr, r.addr)
++		os.Exit(1)
++	}
++}
+diff --git a/checks/storage.sh b/checks/storage.sh
+new file mode 100644
+index 0000000..c2124da
+--- /dev/null
++++ b/checks/storage.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# A decoder held in a field of type any receives the address.
++GOTOOLCHAIN=local GOPROXY=off GOFLAGS= exec go run checks/storage.go
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..df4cbfc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++storage: broken
++queue: safe
++settings-file: broken
++reload: safe
++two-databases: safe
++help-page: broken
++manual: safe
++cloud-sync: broken
++web-crawler: safe

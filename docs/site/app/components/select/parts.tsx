@@ -1,48 +1,40 @@
-import { Words } from '../../kit/index.tsx'
 import { displayTool, ToolIcon } from '../bench.tsx'
+import { capital } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
-import type { Brief, CallRow } from './data.server.ts'
+import type { CallRow } from './data.server.ts'
+import { Coded } from './line.tsx'
 import './parts.css'
 
-/** Every tool that our own tool can call; where some are `lit`, the others step back. */
-export function Tools({ tools, lit = tools }: { tools: string[]; lit?: string[] }) {
-  const { t } = useLanguage()
-  return (
-    <ul
-      className="sel-tools"
-      aria-label={t('The tools that it can call', 'As ferramentas que ele pode chamar')}
-    >
-      {tools.map((tool) => (
-        <li key={tool} title={displayTool(tool)} data-lit={lit.includes(tool) || undefined}>
-          <ToolIcon tool={tool} />
-          <span className="p-hidden">{displayTool(tool)}</span>
-        </li>
-      ))}
-    </ul>
-  )
-}
+/** The sign of a tool, or a quiet one for a way without any. */
+const Sign = ({ tool }: Pick<CallRow, 'tool'>) =>
+  tool ? <ToolIcon tool={tool} /> : <i className="sel-plain" aria-hidden="true" />
 
 /** Where a call goes: a tool with its icon, or a shorter way of typing the same command. */
-export function Goes({ to, tool, setting }: Pick<CallRow, 'to' | 'tool' | 'setting'>) {
+export function Goes({ to, tool }: Pick<CallRow, 'to' | 'tool'>) {
   const { language } = useLanguage()
   const name = to[language]
   return (
     <span className="sel-goes">
-      {tool ? <ToolIcon tool={tool} /> : <i className="sel-plain" aria-hidden="true" />}
-      <span>
-        {tool || name.includes(', ') ? <b>{name}</b> : <code>{name}</code>}
-        {setting && <small> {setting[language]}</small>}
-      </span>
+      <Sign tool={tool} />
+      <span>{tool || name.includes(', ') ? <b>{name}</b> : <code>{name}</code>}</span>
     </span>
   )
 }
 
-/** The number of a call and what it is of; only the number carries the colour. */
-export function Change({ brief: { number, of, tone } }: { brief: Brief }) {
-  const { language } = useLanguage()
+/** The name of a call with its icon, its commands as code and a small word where we made it; a tool keeps its own first letter. */
+export function Named({ name, tool, ours }: Pick<CallRow, 'name' | 'tool' | 'ours'>) {
+  const { t, language } = useLanguage()
+  const said = name[language]
+  const own = tool !== undefined && said.startsWith(displayTool(tool))
   return (
-    <span className="sel-change">
-      {tone ? <Words is={tone}>{number[language]}</Words> : <b>{number[language]}</b>} {of[language]}
+    <span className="sel-goes">
+      <Sign tool={tool} />
+      <span>
+        <b>
+          <Coded>{own ? said : capital(said)}</Coded>
+        </b>
+        {ours && <small> {t('ours', 'nosso')}</small>}
+      </span>
     </span>
   )
 }

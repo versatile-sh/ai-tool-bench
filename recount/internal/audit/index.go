@@ -161,6 +161,9 @@ func indexVerdict(report *Report, entry node, a *auditor, deciding *decidingVerd
 	} else if entry.has("quality") {
 		report.differ("%s: no check of the quality was made", entry.at("quality").path)
 	}
+	if runs := a.result.at("arms").named(shown.arm).at("tool_runs"); runs.value != nil || entry.has("tool_runs") {
+		report.repeats(entry.at("tool_runs"), runs)
+	}
 	report.text(entry.at("label"), shown.sentence())
 	if shown.known {
 		report.text(entry.at("strength"), shown.strength())

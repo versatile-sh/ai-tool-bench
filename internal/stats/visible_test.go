@@ -83,7 +83,7 @@ func TestTheLevelCountsEveryQuestionAndEveryLook(t *testing.T) {
 }
 
 func TestHowManyExamplesHaveToAgree(t *testing.T) {
-	main, others := eachLook, significant/10
+	main, others := EachLook, significant/10
 	for _, c := range []struct {
 		examples     int
 		level        float64
@@ -101,11 +101,11 @@ func TestHowManyExamplesHaveToAgree(t *testing.T) {
 func TestTheSmallestVisibleSavingOfRunsUsesTheirScale(t *testing.T) {
 	r := rand.New(rand.NewPCG(8, 9))
 	runs := amounts(16, func(int, int) float64 { return 100 * math.Exp(0.2*r.NormFloat64()) }, func(int, int) float64 { return 100 * math.Exp(0.2*r.NormFloat64()) }, 4, func(int) string { return "" })
-	cheaper, dearer := VisibleInRuns(runs, "lower", 0.01, eachLook), VisibleInRuns(runs, higher, 0.01, eachLook)
+	cheaper, dearer := VisibleInRuns(runs, "lower", 0.01, EachLook), VisibleInRuns(runs, higher, 0.01, EachLook)
 	if cheaper == nil || dearer == nil || *cheaper > -5 || *cheaper < -40 || *dearer < 5 || *dearer > 60 {
 		t.Fatalf("got %v and %v", cheaper, dearer)
 	}
-	if got := VisibleInRuns(runs[:6*4], "lower", 0.01, eachLook); got != nil {
+	if got := VisibleInRuns(runs[:6*4], "lower", 0.01, EachLook); got != nil {
 		t.Errorf("six jobs cannot prove a saving at 2.5 percent: got %v", *got)
 	}
 }

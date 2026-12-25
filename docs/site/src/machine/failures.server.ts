@@ -75,8 +75,8 @@ export function worstJob({ suite, entry, meta }: Known) {
         }
   const because = why ?? reason
   const said = {
-    en: `${jobs === 1 ? 'One job went wrong' : `${int('en', jobs)} jobs did worse. The worst`}: ${name.en}. With ${tool} it was right in ${own.passed} of ${own.total} sessions, without in ${without.passed} of ${without.total}.`,
-    'pt-br': `${jobs === 1 ? 'Uma tarefa deu errado' : `${int('pt-br', jobs)} tarefas saíram piores. A pior`}: ${name['pt-br']}. Com ${tool} acertou em ${own.passed} de ${own.total} vezes, sem em ${without.passed} de ${without.total}.`,
+    en: `${jobs === 1 ? 'One job did worse' : `${int('en', jobs)} jobs did worse. The worst`}: ${name.en}. With ${tool} it was right in ${own.passed} of ${own.total} sessions, without in ${without.passed} of ${without.total}.`,
+    'pt-br': `${jobs === 1 ? 'Uma tarefa saiu pior' : `${int('pt-br', jobs)} tarefas saíram piores. A pior`}: ${name['pt-br']}. Com ${tool} acertou em ${own.passed} de ${own.total} vezes, sem em ${without.passed} de ${without.total}.`,
   }
   return Object.assign(
     {

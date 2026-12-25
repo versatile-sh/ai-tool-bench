@@ -98,7 +98,9 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
         name={missing ? copy.notFound.title : t('Error', 'Erro')}
         say={missing ? copy.notFound.lead : error instanceof Error ? error.message : ''}
       >
-        <Button to={path('/ai')}>{t('See the results', 'Ver os resultados')}</Button>
+        <Button to={path('/ai')} icon="list-checks">
+          {t('See the results', 'Ver os resultados')}
+        </Button>
       </PageHead>
     </div>
   )

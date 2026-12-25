@@ -1,0 +1,102 @@
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..d94cf3f 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -1572,7 +1572,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     }
+     if (
+       this._getHelpCommand() &&
+-      operands[0] === this._getHelpCommand().name()
++      this._getHelpCommand()._isCalled(operands[0])
+     ) {
+       return this._dispatchHelpCommand(operands[1]);
+     }
+@@ -1660,8 +1660,20 @@ Expecting one of '${allowedValues.join("', '")}'`);
+    */
+   _findCommand(name) {
+     if (!name) return undefined;
+-    return this.commands.find(
+-      (cmd) => cmd._name === name || cmd._aliases.includes(name),
++    return this.commands.find((cmd) => cmd._isCalled(name));
++  }
++
++  /**
++   * Check whether name matches the command name or an alias, ignoring case.
++   *
++   * @param {string} name
++   * @return {boolean}
++   * @private
++   */
++  _isCalled(name) {
++    const lowerName = name?.toLowerCase();
++    return [this._name, ...this._aliases].some(
++      (candidate) => candidate.toLowerCase() === lowerName,
+     );
+   }
+ 
+@@ -1883,7 +1895,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+           break;
+         } else if (
+           this._getHelpCommand() &&
+-          arg === this._getHelpCommand().name()
++          this._getHelpCommand()._isCalled(arg)
+         ) {
+           operands.push(arg, ...args.slice(i));
+           break;
+@@ -2274,7 +2286,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       command = this.commands[this.commands.length - 1];
+     }
+ 
+-    if (alias === command._name)
++    if (alias.toLowerCase() === command._name.toLowerCase())
+       throw new Error("Command alias can't be the same as its name");
+     const matchingCommand = this.parent?._findCommand(alias);
+     if (matchingCommand) {
+diff --git a/tests/command.ignoreCase.test.js b/tests/command.ignoreCase.test.js
+new file mode 100644
+index 0000000..3d0859c
+--- /dev/null
++++ b/tests/command.ignoreCase.test.js
+@@ -0,0 +1,42 @@
++import * as commander from '../index.js';
++import { test, describe } from 'node:test';
++import assert from 'node:assert/strict';
++
++describe('command names and aliases ignore case', () => {
++  for (const arg of ['build', 'BUILD', 'Build', 'b', 'B']) {
++    test(`when "${arg}" then build action called`, (t) => {
++      const program = new commander.Command();
++      const actionMock = t.mock.fn();
++      program.command('build').alias('b').action(actionMock);
++      program.parse([arg], { from: 'user' });
++      assert.equal(actionMock.mock.callCount(), 1);
++    });
++  }
++
++  test('when options differ only in case then they stay distinct', () => {
++    const program = new commander.Command();
++    const build = program
++      .command('build')
++      .option('-v')
++      .option('-V')
++      .action(() => {});
++    program.parse(['BUILD', '-V'], { from: 'user' });
++    assert.deepEqual(build.opts(), { V: true });
++  });
++
++  test('when HELP then help for subcommand', () => {
++    const program = new commander.Command()
++      .exitOverride()
++      .configureOutput({ writeOut: () => {} });
++    program.command('build');
++    assert.throws(() => program.parse(['HELP', 'BUILD'], { from: 'user' }), {
++      code: 'commander.help',
++    });
++  });
++
++  test('when command names differ only in case then error', () => {
++    const program = new commander.Command();
++    program.command('build');
++    assert.throws(() => program.command('BUILD'), /already have command/);
++  });
++});

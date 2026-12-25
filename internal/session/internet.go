@@ -80,12 +80,6 @@ func newNetwork(noGo bool) *network {
 
 func (p *Plan) noGo() bool { return p.Env["GOPROXY"] == "off" }
 
-func (n *network) called(b claudeBlock) {
-	if line, ok := usage.Line(map[string]any{"command": b.Input.Command}); ok {
-		n.open[b.ID] = line
-	}
-}
-
 func (n *network) answered(call, said string) {
 	if line, ok := n.open[call]; ok {
 		delete(n.open, call)

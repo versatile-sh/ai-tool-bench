@@ -44,6 +44,7 @@ type recorded struct {
 	Request struct{ ID string } `json:"request"`
 	Reply   string              `json:"reply"`
 	Unclear string              `json:"unclear"`
+	Diff    string              `json:"diff"`
 	Correct bool                `json:"correct"`
 }
 
@@ -111,6 +112,37 @@ func Changes(file, truths string) ([]Answer, error) {
 			return nil, fmt.Errorf("the readers of an unclear change need a text about its job: %w", err)
 		}
 		out = append(out, Answer{Job: s.Task, Request: s.Request.ID, Asked: request, Truth: truth, Text: s.Unclear})
+	}
+	return out, nil
+}
+
+// Passed reads the finished changes of a recording, for the jobs that have a text about what is true in the folder of truths.
+// It also has those that the check refused, so that a reader cannot tell them from the others. An empty change has nothing to read.
+func Passed(file, truths string) ([]Answer, error) {
+	rows, asked, err := sessions(file)
+	if err != nil {
+		return nil, err
+	}
+	out := []Answer{}
+	for _, s := range rows {
+		truth, err := Truth(truths, s.Task)
+		if errors.Is(err, os.ErrNotExist) || s.Diff == "" {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		request := asked[s.Task+"/"+s.Request.ID]
+		if request == "" {
+			return nil, fmt.Errorf("%s has a change and no request %q", s.Task, s.Request.ID)
+		}
+		changes, err := os.ReadFile(filepath.Join(filepath.Dir(file), s.Diff))
+		if err != nil {
+			return nil, err
+		}
+		if len(changes) > 0 {
+			out = append(out, Answer{Job: s.Task, Request: s.Request.ID, Asked: request, Truth: truth, Text: string(changes), Passed: s.Correct})
+		}
 	}
 	return out, nil
 }

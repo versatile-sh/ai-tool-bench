@@ -1,18 +1,17 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
-import { CALLS, type Call } from '../../../src/data/select.ts'
-import { choice, tableOf } from '../../../src/machine/invented-best.ts'
+import { CALLS, type Call } from '../../../src/data/select-calls.server.ts'
+import { WHYS } from '../../../src/data/select-names.ts'
+import type { Standing } from '../../../src/data/select.ts'
 import { toMarkdown } from '../../../src/machine/markdown.ts'
-import { trial } from '../../../src/machine/trial.ts'
-import { best, choiceRows } from '../best/data.server.ts'
-import { QUESTIONS } from '../best/words.ts'
 import { displayTool } from '../bench.tsx'
-import { BECAUSE, callOf, EVERY, USE } from './call-words.ts'
+import { EVERY, USE } from './call-words.ts'
 import { ProgramCall, ToolCall } from './call.tsx'
-import { ofTool, select, selectOf, type OfTool, type Select } from './data.server.ts'
+import { selectOf, type Select } from './data.server.ts'
+import { callOf } from './tool-call.server.ts'
 
 const read = (page: string, part: ReactElement): string =>
   toMarkdown(
@@ -20,129 +19,182 @@ const read = (page: string, part: ReactElement): string =>
     () => [],
   )
 
-const named = {
-  reason: 'named-loss',
-  state: 'named_loss',
-  loss: { words: 'titles', parts: [{ kind: 'titles', lost: 4, of: 48 }] },
-  saving: { test: 'work-pages', change_pct: -42, examples: 11 },
-} as const
+const WHY = new Map(Object.values(WHYS).map((why) => [why.reason, why]))
 
-const TABLE = tableOf(
-  [
-    choice('esbuild-minify', 'read a JavaScript file', 'minify', 'esbuild', {
-      reason: 'proven',
-      state: 'on',
-    }),
-    choice('toon-json', 'read a JSON file', 'toon', 'toon', { reason: 'simpler-way', behind: 'jq-compact' }),
-    choice('rtk-wc', 'count lines', 'rtk', 'rtk', { reason: 'proven', state: 'on' }),
-    choice('rtk-grep', 'search in files', 'rtk', 'rtk', { reason: 'no-saving' }),
-    choice('html-to-markdown', 'read a web page', 'html2markdown', 'html-to-markdown', named),
-    choice('yek', 'read a folder', 'yek', 'yek', { change_pct: -16 }),
-    choice('caveman', 'answer in few words', 'caveman', 'caveman', { reason: 'no-saving' }),
-    choice('graph-a', 'ask about code', 'graph', 'graphify', { reason: 'too-few' }),
-    choice('graph-b', 'find a caller', 'graph', 'graphify', { reason: 'no-quality' }),
-  ],
-  [],
-  [
-    choice('work-toon', 'read a JSON file, pasted', 'compact-json', 'jq', { reason: 'proven', state: 'on' }),
-    choice('work-js', 'read a JavaScript file, pasted', 'minify', 'esbuild', named),
-    choice('work-pages', 'read a web page, pasted', 'markdown', 'comby', named),
-  ],
-)
+/** One call as the table of our program gives it: `place` is a command, a pasted text or the question that it answers. */
+function call(tool: string, standing: Standing, reason: string, place: Partial<Call> = {}): Call {
+  const why = WHY.get(reason)
+  if (!why) throw new Error(`no words for ${reason}`)
+  const id = `${tool}.${place.typed ?? place.test ?? reason}`
+  const name = { en: `${tool} for ${id}`, 'pt-br': `${tool} para ${id}` }
+  return { id, name, tool, standing, counted: true, ...why, ...place }
+}
 
-const call = (tool: string, id: string, side: string, typed?: string): Call => ({
-  call: `${tool}.${id}`,
-  tool,
-  typed,
-  test: id,
-  side,
+const pasted = (text: string): Partial<Call> => ({
+  pasted: true,
+  test: text,
+  name: { en: `pasted ${text}`, 'pt-br': `${text} colado` },
+})
+const asked = (question: string): Partial<Call> => ({
+  test: question,
+  name: { en: `Graphify for "${question}"`, 'pt-br': `Graphify para "${question}"` },
 })
 
 const KNOWN: Call[] = [
-  call('esbuild', 'esbuild-minify', 'minify', 'cat a.js'),
-  call('toon', 'toon-json', 'toon', 'cat a.json'),
-  call('rtk', 'rtk-wc', 'rtk', 'wc -l'),
-  call('rtk', 'rtk-grep', 'rtk', 'grep'),
-  call('html-to-markdown', 'html-to-markdown', 'html2markdown', 'cat a.html'),
-  call('yek', 'yek', 'yek', 'cat folder'),
-  call('caveman', 'caveman', 'caveman'),
-  { call: 'caveman.other', tool: 'caveman' },
-  call('graphify', 'graph-a', 'graph', 'ask'),
-  call('graphify', 'graph-b', 'graph', 'callers'),
-  { call: 'comby.swap', tool: 'comby', typed: 'sed' },
-  { call: 'ponytail.lazy', tool: 'ponytail' },
+  call('esbuild', 'on', 'proven', { typed: 'cat a.js' }),
+  call('esbuild', 'asks', 'named-loss', pasted('code')),
+  call('jq', 'on', 'proven', pasted('data')),
+  call('jq', 'waits', 'candidate', { typed: 'cat a.json' }),
+  call('ast-grep', 'on', 'proven', { typed: 'cat a.py' }),
+  call('toon', 'off', 'simpler-way', { typed: 'cat a.json' }),
+  call('rtk', 'on', 'proven', { typed: 'wc -l' }),
+  call('rtk', 'off', 'no-saving', { typed: 'grep' }),
+  call('rtk', 'off', 'no-quality', { typed: 'ls' }),
+  call('rtk', 'off', 'no-quality', { typed: 'find' }),
+  call('html-to-markdown', 'asks', 'named-loss', { typed: 'cat a.html' }),
+  call('comby', 'asks', 'named-loss', pasted('page')),
+  call('comby', 'off', 'no-test', { typed: 'sed' }),
+  call('yek', 'waits', 'candidate', { typed: 'cat folder' }),
+  call('caveman', 'off', 'no-saving'),
+  call('caveman', 'off', 'no-test'),
+  call('graphify', 'waits', 'own-way', asked('who reaches this?')),
+  call('graphify', 'off', 'no-saving', asked('who calls this?')),
+  call('codemod', 'off', 'too-few', { typed: 'one' }),
+  call('codemod', 'off', 'no-quality', { typed: 'two' }),
+  call('codemod', 'off', 'no-quality', { typed: 'three' }),
+  call('ponytail', 'off', 'no-test'),
 ]
 
-const { begin, end } = trial({ 'results/best.json': JSON.stringify(TABLE) })
-let found: Omit<Select, 'questions' | 'near' | 'most'>
-beforeAll(() => {
-  begin()
-  found = selectOf(KNOWN, choiceRows(), best()?.pasted)
-})
-afterAll(end)
+const found: Pick<Select, 'rows'> = selectOf(KNOWN, new Map())
 
 const at = (tool: string, page: string): string =>
-  read(page, createElement(ToolCall, { of: ofTool(tool, found) }))
+  read(page, createElement(ToolCall, { of: callOf(tool, found) }))
 
-/** What stands for each tool with the data of the site, where a decision is published. */
-function published(): OfTool[] {
-  end()
-  const today = select()
-  begin()
-  const tools = new Set([...CALLS.flatMap(({ tool }) => tool ?? []), 'comby', 'codemod', 'yek', 'graphify'])
-  return today ? [...tools].map((tool) => ofTool(tool, today)) : []
-}
-
-describe('the call to our own program under a result', () => {
-  test.each<[tool: string, kind: string, en: string, pt: string]>([
-    ['rtk', 'wins', 'calls rtk only for `wc -l`, where it wins.', 'só chama rtk em `wc -l`, onde ganha.'],
-    ['jq', 'wins', 'calls jq for pasted JSON data, where it wins.', 'chama jq com JSON colado, onde ganha.'],
+describe('the call to our own program on the page of a tool', () => {
+  test.each<[tool: string, en: [title: string, why?: string], pt: [title: string, why?: string]]>([
+    [
+      'rtk',
+      [
+        'Setsuzoku calls rtk only for `wc -l`, where it wins.',
+        'It stays off for 3 other commands, mainly because something gets lost.',
+      ],
+      [
+        'O Setsuzoku só chama o rtk em `wc -l`, onde ganha.',
+        'O rtk fica de fora em 3 outros comandos, principalmente porque algo se perde.',
+      ],
+    ],
+    [
+      'jq',
+      [
+        'Setsuzoku calls jq only for pasted data, where it wins.',
+        'Not yet for `cat a.json`: the saving on the command is proven, and a test with whole jobs is missing.',
+      ],
+      [
+        'O Setsuzoku só chama o jq com data colado, onde ganha.',
+        'Em `cat a.json`, ainda não: a economia no comando está comprovada, e falta um teste com tarefas inteiras.',
+      ],
+    ],
+    [
+      'ast-grep',
+      ['Setsuzoku calls ast-grep for `cat a.py`, where it wins.'],
+      ['O Setsuzoku chama o ast-grep em `cat a.py`, onde ganha.'],
+    ],
     [
       'esbuild',
-      'wins',
-      'calls esbuild only for `cat a.js`, where it wins. It asks you first for pasted JavaScript code.',
-      'só chama esbuild em `cat a.js`, onde ganha. Ele pergunta antes com código JavaScript colado.',
+      [
+        'Setsuzoku calls esbuild only for `cat a.js`, where it wins.',
+        'It asks you first for pasted code: whole jobs were cheaper and as good, but the text loses something.',
+      ],
+      [
+        'O Setsuzoku só chama o esbuild em `cat a.js`, onde ganha.',
+        'Com code colado, pergunta antes: as tarefas inteiras saíram mais baratas e tão certas quanto antes, mas o texto perde algo.',
+      ],
     ],
     [
       'html-to-markdown',
-      'asks',
-      'asks you before it calls html-to-markdown, because something gets lost.',
-      'pergunta antes de chamar html-to-markdown, porque algo se perde.',
+      [
+        'Setsuzoku asks you before it calls html-to-markdown.',
+        'Whole jobs were cheaper and as good, but the text loses something.',
+      ],
+      [
+        'O Setsuzoku pergunta antes de chamar o html-to-markdown.',
+        'As tarefas inteiras saíram mais baratas e tão certas quanto antes, mas o texto perde algo.',
+      ],
     ],
     [
       'comby',
-      'asks',
-      'asks you before it calls comby for pasted web pages, because something gets lost.',
-      'pergunta antes de chamar comby com páginas web coladas, porque algo se perde.',
-    ],
-    [
-      'yek',
-      'waits',
-      'does not call yek yet: the last proof is missing, a test with whole jobs.',
-      'ainda não chama yek: falta a última prova, um teste com tarefas inteiras.',
-    ],
-    [
-      'caveman',
-      'off',
-      'leaves caveman off, because no saving is proven.',
-      'deixa caveman de fora, porque nenhuma economia está comprovada.',
+      [
+        'Setsuzoku asks you before it calls comby for pasted page.',
+        'Whole jobs were cheaper and as good, but the text loses something. It stays off for `sed`, because there is no test yet.',
+      ],
+      [
+        'O Setsuzoku pergunta antes de chamar o comby com page colado.',
+        'As tarefas inteiras saíram mais baratas e tão certas quanto antes, mas o texto perde algo. O comby fica de fora em `sed`, porque ainda não há teste.',
+      ],
     ],
     [
       'graphify',
-      'off',
-      'leaves Graphify off, because no call has passed every question.',
-      'deixa Graphify de fora, porque nenhuma chamada passou em todas as perguntas.',
+      [
+        'Setsuzoku does not call Graphify by itself yet.',
+        'It won in our test, but it is not proven yet that Claude asks it at the right time; that test comes now.',
+      ],
+      [
+        'O Setsuzoku ainda não chama o Graphify sozinho.',
+        'Ganhou no nosso teste, mas falta provar que o Claude pergunta na hora certa; esse teste vem agora.',
+      ],
+    ],
+    [
+      'caveman',
+      ['Setsuzoku does not call caveman.', 'No saving is proven.'],
+      ['O Setsuzoku não chama o caveman.', 'Nenhuma economia está comprovada.'],
+    ],
+    [
+      'codemod',
+      ['Setsuzoku does not call codemod.', 'The main reason: something gets lost.'],
+      ['O Setsuzoku não chama o codemod.', 'O motivo principal: algo se perde.'],
     ],
     [
       'ponytail',
-      'off',
-      'leaves ponytail off, because there is no test yet.',
-      'deixa ponytail de fora, porque ainda não há teste.',
+      ['Setsuzoku does not call ponytail yet.', 'There is no test yet.'],
+      ['O Setsuzoku ainda não chama o ponytail.', 'Ainda não há teste.'],
     ],
-    ['difftastic', 'off', 'does not call difftastic yet.', 'ainda não chama difftastic.'],
-  ])('says for %s what the list of decisions says, in both languages', (tool, kind, en, pt) => {
-    const said = callOf(ofTool(tool, found))
-    expect(said).toMatchObject({ kind, sentence: { en: `${PROGRAM} ${en}`, 'pt-br': `O ${PROGRAM} ${pt}` } })
+    [
+      'difftastic',
+      ['Setsuzoku does not call difftastic yet.'],
+      ['O Setsuzoku ainda não chama o difftastic.'],
+    ],
+  ])('says for %s what it does and then why, in both languages', (tool, en, pt) => {
+    const { title, why } = callOf(tool, found)
+    expect([title.en, why?.en]).toEqual([en[0], en[1]])
+    expect([title['pt-br'], why?.['pt-br']]).toEqual([pt[0], pt[1]])
+  })
+
+  test('names a question by its own words, without the name of the tool twice', () => {
+    const rows = selectOf(
+      [
+        call('graphify', 'on', 'proven', asked('who reaches this?')),
+        call('graphify', 'off', 'no-saving', asked('who calls this?')),
+      ],
+      new Map(),
+    )
+    expect(callOf('graphify', rows)).toEqual({
+      title: {
+        en: 'Setsuzoku calls Graphify only for "who reaches this?", where it wins.',
+        'pt-br': 'O Setsuzoku só chama o Graphify para "who reaches this?", onde ganha.',
+      },
+      why: {
+        en: 'It stays off for "who calls this?", because no saving is proven.',
+        'pt-br': 'O Graphify fica de fora para "who calls this?", porque nenhuma economia está comprovada.',
+      },
+    })
+  })
+
+  test('sets a command as code, and keeps the reason behind a click but in the page', () => {
+    const card = createElement(ToolCall, { of: callOf('rtk', found) })
+    const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: ['/ai/rtk'] }, card))
+    expect(html).toContain('calls rtk only for <code>wc -l</code>, where it wins.</p>')
+    expect(html).toMatch(/<details class="k-fold"><summary>.*>Why<.*<p>It stays off for 3 other commands/)
+    expect(at('rtk', '/ai/rtk')).toContain('It stays off for 3 other commands')
   })
 
   test('has one filled button for every tool, to the page of our program in the same language', () => {
@@ -163,24 +215,51 @@ describe('the call to our own program under a result', () => {
     expect(text).toContain(`[${USE['pt-br']}](/pt-br${PROGRAM_PAGE}.md)`)
   })
 
-  test('knows why for every question that can say no', () => {
-    const never = new Set(['candidate', 'named-loss'])
-    expect(Object.keys(QUESTIONS).filter((reason) => !never.has(reason) && !BECAUSE[reason])).toEqual([])
+  test.each<[Standing, reason: string, en: string, pt: string]>([
+    [
+      'on',
+      'proven',
+      'calls Graphify for "why?", where it wins.',
+      'chama o Graphify para "why?", onde ganha.',
+    ],
+    ['asks', 'named-loss', 'asks you before it calls Graphify.', 'pergunta antes de chamar o Graphify.'],
+    ['waits', 'first-part', 'does not call Graphify by itself yet.', 'ainda não chama o Graphify sozinho.'],
+    ['off', 'loses-in-whole-jobs', 'does not call Graphify.', 'não chama o Graphify.'],
+  ])('follows the table when a call that answers questions is %s', (standing, reason, en, pt) => {
+    const moved = selectOf([call('graphify', standing, reason, asked('why?'))], new Map())
+    expect(callOf('graphify', moved).title).toEqual({
+      en: `${PROGRAM} ${en}`,
+      'pt-br': `O ${PROGRAM} ${pt}`,
+    })
   })
 })
 
 describe('the call for every tool of the published list', () => {
+  const today = selectOf(CALLS, new Map())
+  const said = [...new Set(CALLS.flatMap(({ tool }) => tool ?? []))].map((tool) =>
+    Object.assign({ tool, own: CALLS.filter((one) => one.tool === tool) }, callOf(tool, today)),
+  )
+
   test('says that it calls a tool exactly when a call of it is on, and then where', () => {
-    for (const of of published()) {
-      const { kind, sentence } = callOf(of)
-      const on = of.counts.on + of.pasted.filter(({ standing }) => standing === 'on').length
-      expect([of.tool, kind === 'wins']).toEqual([of.tool, on > 0])
-      for (const { en } of of.typed.on) expect(sentence.en).toContain(`\`${en}\``)
-      for (const words of [sentence.en, sentence['pt-br']]) {
-        expect(words).toContain(displayTool(of.tool))
-        expect(words).toMatch(/^(O )?\S+ .+\.$/)
-      }
-      expect(sentence.en).not.toBe(sentence['pt-br'])
+    for (const { tool, own, title } of said) {
+      const on = own.filter(({ standing }) => standing === 'on')
+      expect([tool, title.en.includes('where it wins')]).toEqual([tool, on.length > 0])
+      for (const { typed } of on) if (typed) expect(title.en).toContain(typed)
+      expect(title.en).toContain(displayTool(tool))
+      expect(title['pt-br']).toContain(displayTool(tool))
     }
+  })
+
+  test('says one thing in the title and another one under it, in few words and without numbers in brackets', () => {
+    for (const { tool, title, why } of said)
+      for (const [head, under] of [
+        [title.en, why?.en],
+        [title['pt-br'], why?.['pt-br']],
+      ]) {
+        expect([tool, head]).toEqual([tool, expect.stringMatching(/^(O )?Setsuzoku .+\.$/)])
+        expect([tool, under]).toEqual([tool, expect.stringMatching(/^[A-ZÀ-Ú].+\.$/)])
+        expect([tool, under]).not.toEqual([tool, expect.stringMatching(/Setsuzoku|\(\d/)])
+        expect([tool, (under ?? '').length <= 240]).toEqual([tool, true])
+      }
   })
 })

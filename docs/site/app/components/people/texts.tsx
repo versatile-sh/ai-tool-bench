@@ -1,11 +1,13 @@
-import { useState, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, useNavigation, useSearchParams, type LinkProps } from 'react-router'
+import type { ReactNode } from 'react'
+import { Link, useLocation, useNavigation, useSearchParams, type LinkProps } from 'react-router'
 import { MEASURES } from '../../../src/data/measures.ts'
 import { int } from '../../../src/format.ts'
-import { easeHeight, Fold, State, Words } from '../../kit/index.tsx'
+import { easeHeight, State, Words } from '../../kit/index.tsx'
+import { BeforeAfter } from '../before-after.tsx'
 import { useLanguage } from '../use-language.ts'
-import { SIDES, toneIn, type Job, type Measure, type Result, type SideId } from './result.ts'
+import { SIDES, outcomeOf, type Amount, type Job, type Measure, type Result, type SideId } from './result.ts'
 import {
+  badgeOf,
   changeWords,
   countWords,
   jobName,
@@ -18,105 +20,25 @@ import {
   WRITTEN,
 } from './result-words.ts'
 import type { Text } from './texts.server.ts'
-import { alone, openedIn, searchOf, toggled, type Opened } from './address.ts'
-import { countOver, type Line, type Page, type Stretch } from './texts.ts'
+import { openedIn, searchOf, type Opened } from './address.ts'
 
-/** The address of one opened text, for a link from another place of the page. */
+/** The address of one text, for a link from another place of the page. */
 export const opening = (page: string, job: string) => ({
   pathname: page,
-  search: `?text=${job}`,
-  hash: `#text-${job}`,
+  search: searchOf({ job, side: 'skill' }),
+  hash: '#texts',
 })
 
-type Go = Omit<LinkProps, 'to'> & { page: string; job: string; next: Opened }
-
-/** A link that changes what is open. Its address names one text; a click keeps the other ones open as well. */
-function Go({ page, job, next, ...rest }: Go) {
-  const navigate = useNavigate()
+/** A link that changes what is shown and leaves the page where it is. */
+function Go({ page, next, ...rest }: Omit<LinkProps, 'to'> & { page: string; next: Opened }) {
   return (
     <Link
       {...rest}
-      to={{ pathname: page, search: searchOf(alone(next, job)) }}
-      onClick={(event) => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-        event.preventDefault()
-        void navigate({ pathname: page, search: searchOf(next) }, { preventScrollReset: true, replace: true })
-      }}
+      to={{ pathname: page, search: searchOf(next) }}
+      preventScrollReset
+      replace
+      prefetch="intent"
     />
-  )
-}
-
-function Row({ line: { runs, is } }: { line: Line }) {
-  const inside = runs.map(({ text, over }, index) => (over ? <mark key={index}>{text}</mark> : text))
-  if (is === 'code') return <code>{inside}</code>
-  return is === 'head' ? <strong>{inside}</strong> : <p>{inside}</p>
-}
-
-const Lines = ({ of }: { of: Line[] }) => of.map((line, index) => <Row key={index} line={line} />)
-
-function Part({ of }: { of: Stretch }) {
-  const { t } = useLanguage()
-  if (of.kind === 'gap')
-    return <p className="sk-gap">{t('… the same on both sides', '… igual dos dois lados')}</p>
-  if (of.kind === 'same')
-    return (
-      <div className="sk-pair" data-same>
-        <div>
-          <Lines of={of.lines} />
-        </div>
-        <div aria-hidden="true">
-          <Lines of={of.lines} />
-        </div>
-      </div>
-    )
-  return (
-    <div className="sk-pair">
-      <div data-half="before">
-        <small>{t('Before', 'Antes')}</small>
-        <Lines of={of.before} />
-      </div>
-      <div data-half="after">
-        <small>{t('After', 'Depois')}</small>
-        <Lines of={of.after} />
-      </div>
-    </div>
-  )
-}
-
-const Parts = ({ of }: { of: Page }) =>
-  of.stretches.map((stretch, index) => <Part key={index} of={stretch} />)
-
-function Pages({ pages, side, lost }: { pages: Page[]; side: SideId; lost: Set<string> }) {
-  const { t, language } = useLanguage()
-  const worst = pages.find(({ file }) => lost.has(file)) ?? pages[0]
-  return (
-    <div className="sk-pages" lang="en">
-      <div className="sk-pair sk-pair-head" lang={language}>
-        <h4>{t('Before', 'Antes')}</h4>
-        <h4>{WRITTEN[side][language]}</h4>
-      </div>
-      {pages.length === 1 && worst ? (
-        <Parts of={worst} />
-      ) : (
-        pages.map((page) => {
-          const [before, after] = countOver(page)
-          return (
-            <Fold
-              key={page.file}
-              open={page === worst}
-              title={<code>{page.file}</code>}
-              side={
-                <span className="sk-file" lang={language}>
-                  {t('overused words', 'palavras batidas')} {int(language, before)} → {int(language, after)}
-                </span>
-              }
-            >
-              <Parts of={page} />
-            </Fold>
-          )
-        })
-      )}
-    </div>
   )
 }
 
@@ -132,7 +54,8 @@ function Turn({ label, children }: { label: string; children: ReactNode }) {
 /** What the judge found in the text that is open: the facts that stayed or went, and the words that are left. */
 function Judged({ text }: { text: Text }) {
   const { t, language } = useLanguage()
-  const { counts, notes, facts, failed } = text
+  const { counts, notes, facts, failed, beside } = text
+  const { proofs } = counts
   const [kept, removed, counted] = [counts['kept'], counts['removed'], counts['left']]
   const wanted = kept && kept.of - notes.added.length
   const left = removed && removed.of - removed.right
@@ -158,7 +81,17 @@ function Judged({ text }: { text: Text }) {
         <State is={failed.length > 0 ? 'bad' : 'good'}>
           {failed.length > 0
             ? failed.map((check) => `${lostOf(check).short[language]}.`).join(' ')
-            : t('Everything right', 'Tudo certo')}
+            : beside?.right
+              ? t('Both right', 'Os dois acertaram')
+              : t('Everything right', 'Tudo certo')}
+        </State>
+      )}
+      {proofs && (
+        <State is={proofs.right < proofs.of ? 'bad' : 'good'}>
+          {t(
+            `${countWords(language, proofs)} breaks proven with a script`,
+            `${countWords(language, proofs)} quebras provadas com um script`,
+          )}
         </State>
       )}
       {[
@@ -198,20 +131,25 @@ function Judged({ text }: { text: Text }) {
   )
 }
 
+/** One text in full: who wrote it, what was asked, what the judge found, and both versions side by side. */
 function Whole({ text, opened, page }: { text: Text; opened: Opened; page: string }) {
   const { t, language } = useLanguage()
-  const { job, side, way, ways, asked, pages, notes } = text
+  const { job, side, way, ways, asked, pages, notes, counts, beside } = text
+  const chosen = opened.job === job ? (opened.way ?? way) : way
+  const from = beside && opened.side === 'alone' ? side : opened.side
+  const scored = (one: SideId, count?: Amount): string =>
+    SIDE_NAMES[one][language] +
+    (count ? t(`: ${countWords(language, count)} right`, `: ${countWords(language, count)} certos`) : '')
   return (
-    <div className="sk-text" ref={easeHeight}>
+    <div className="sk-text">
       <div className="sk-turns">
-        <Turn label={t('Written by', 'Escrito por')}>
-          {SIDES.map((one) => (
+        <Turn label={beside ? t('Beside Claude alone', 'Ao lado do Claude') : t('Written by', 'Escrito por')}>
+          {SIDES.filter((one) => !beside || one !== 'alone').map((one) => (
             <Go
               key={one}
               page={page}
-              job={job}
               next={{ ...opened, side: one }}
-              aria-current={one === side ? 'true' : undefined}
+              aria-current={one === from ? 'true' : undefined}
             >
               {SIDE_NAMES[one][language]}
             </Go>
@@ -223,9 +161,8 @@ function Whole({ text, opened, page }: { text: Text; opened: Opened; page: strin
               <Go
                 key={id}
                 page={page}
-                job={job}
-                next={{ ...opened, ways: { ...opened.ways, [job]: id } }}
-                aria-current={id === way ? 'true' : undefined}
+                next={{ ...opened, way: id }}
+                aria-current={id === chosen ? 'true' : undefined}
                 data-tone={wrong ? 'bad' : undefined}
                 aria-label={wrong ? t(`${id}, went wrong`, `${id}, deu errado`) : undefined}
               >
@@ -235,91 +172,22 @@ function Whole({ text, opened, page }: { text: Text; opened: Opened; page: strin
           </Turn>
         )}
       </div>
-      {asked && (
-        <blockquote className="sk-asked" lang="en">
-          {asked}
-        </blockquote>
-      )}
-      <Judged text={text} />
-      <Pages pages={pages} side={side} lost={new Set(notes.lost.map(({ file }) => file))} />
-    </div>
-  )
-}
-
-function Cell({ name, tone, children }: { name: string; tone?: string; children: ReactNode }) {
-  return (
-    <span data-tone={tone}>
-      <i>{name}</i>
-      {children}
-    </span>
-  )
-}
-
-function Item({
-  skill,
-  job,
-  main,
-  text,
-  opened,
-  page,
-}: {
-  skill: string
-  job: Job
-  main: Measure
-  text?: Text
-  opened: Opened
-  page: string
-}) {
-  const { t, language } = useLanguage()
-  const isOpen = opened.jobs.includes(job.id)
-  const missed = job.failures.length > 0
-  const shownOf = (side: SideId): string => {
-    const count = job.counts[side]
-    return count ? countWords(language, count) : valueOf(language, main.kind, job.values[side])
-  }
-  return (
-    <li id={`text-${job.id}`} data-open={(isOpen && text !== undefined) || undefined}>
-      <Go
-        className="sk-row"
-        page={page}
-        job={job.id}
-        next={toggled(opened, job.id)}
-        aria-expanded={isOpen}
-        data-turned={isOpen || undefined}
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-          <path d="m6 3.5 4.5 4.5L6 12.5" />
-        </svg>
-        <span className="sk-name">
-          <b>{jobName(skill, job.id)[language]}</b>
-          {missed ? (
-            <Words is="bad">{job.failures.map((failure) => shortOf(language, failure)).join(' ')}</Words>
-          ) : (
-            job.asked && <q lang="en">{job.asked.short}</q>
-          )}
-        </span>
-        <span className="sk-cells">
-          {SIDES.map((side) => {
-            const shown = shownOf(side)
-            const tone = shown === shownOf('alone') ? undefined : toneIn(job, side, main.better)
-            return (
-              <Cell key={side} name={SIDE_NAMES[side][language]} tone={tone}>
-                {shown}
-              </Cell>
-            )
-          })}
-          <Cell name={t('Price', 'Preço')}>
-            {job.price === undefined ? '' : changeWords(language, 'price', job.price)}
-          </Cell>
-          <Cell name={t('Time', 'Tempo')}>
-            {job.time === undefined ? '' : changeWords(language, 'time', job.time)}
-          </Cell>
-        </span>
-      </Go>
-      <div className="sk-body" inert={!isOpen}>
-        <div>{text && <Whole text={text} opened={opened} page={page} />}</div>
+      <div className="sk-arrives" key={`${job}-${side}-${way}`}>
+        {asked && (
+          <blockquote className="sk-asked" lang="en">
+            {asked}
+          </blockquote>
+        )}
+        <Judged text={text} />
+        <BeforeAfter
+          pages={pages}
+          before={beside && scored('alone', beside.counts['verdicts'])}
+          after={beside ? scored(side, counts['verdicts']) : WRITTEN[side][language]}
+          counted={t('overused words', 'palavras batidas')}
+          lost={new Set(notes.lost.map(({ file }) => file))}
+        />
       </div>
-    </li>
+    </div>
   )
 }
 
@@ -334,21 +202,12 @@ function useOpened(page: string, example?: string): Opened {
   )
 }
 
-/** The texts that were loaded so far, so that a closing one stays readable until it is shut. */
-function useLoaded(texts: Text[]): Text[] {
-  const [loaded, setLoaded] = useState(texts)
-  if (texts.every((text) => loaded.includes(text))) return loaded
-  const next = [...texts, ...loaded.filter(({ job }) => !texts.some((text) => text.job === job))]
-  setLoaded(next)
-  return next
-}
-
-/** Every job of the test with what each side made of it; each one opens to the text before and after. */
-export function TextList({
+/** One text of the test, before and after, and the list of all of them, which changes the text in its place. */
+export function Texts({
   skill,
   result,
   main,
-  texts,
+  text,
   page,
 }: {
   skill: string
@@ -356,34 +215,84 @@ export function TextList({
   page: string
   result: Result
   main: Measure
-  texts: Text[]
+  text: Text
 }) {
   const { t, language } = useLanguage()
-  const opened = useOpened(page, result.example)
-  const loaded = useLoaded(texts)
+  const found = useOpened(page, result.example)
   const { jobs } = result
-  const noun = (TESTED[skill]?.jobs ?? JOBS).many[language]
+  const opened = jobs.some(({ id }) => id === found.job) ? found : { ...found, job: text.job }
+  const noun = (TESTED[skill]?.jobs ?? JOBS).many
   const ways = result.sessions / SIDES.length / jobs.length
   return (
-    <section className="sk-texts p-card k-card">
+    <section className="sk-texts" id="texts">
       <header>
         <h3>
-          <span className="k-titled">
-            {t(
-              `All ${int(language, jobs.length)} ${noun}, before and after`,
-              `Todos os ${int(language, jobs.length)} ${noun}, antes e depois`,
-            )}
-          </span>
-          {ways > 1 && (
-            <small>
-              {t(
-                `each asked in ${int(language, ways)} ways`,
-                `cada um pedido de ${int(language, ways)} jeitos`,
-              )}
-            </small>
-          )}
+          {`${int(language, jobs.length)} ${noun[language]}, `}
+          {text.beside ? t('side by side', 'lado a lado') : t('before and after', 'antes e depois')}
         </h3>
+        <p>
+          {ways > 1
+            ? t(
+                `The skill against Claude alone, on average of ${int(language, ways)} ways to ask`,
+                `A skill contra só o Claude, na média de ${int(language, ways)} jeitos de pedir`,
+              )
+            : t('The skill against Claude alone', 'A skill contra só o Claude')}
+        </p>
       </header>
+      <nav
+        className="sk-choose"
+        aria-label={
+          text.beside ? t('Choose a job', 'Escolha uma tarefa') : t('Choose a text', 'Escolha um texto')
+        }
+      >
+        <ul>
+          {jobs.map((job) => {
+            const { tone, words } = badgeOf(job, main.better)
+            return (
+              <li key={job.id}>
+                <Go
+                  page={page}
+                  next={{ job: job.id, side: opened.side }}
+                  aria-current={job.id === opened.job ? 'true' : undefined}
+                >
+                  <span>
+                    {jobName(skill, job.id)[language]}
+                    <span className="p-hidden">:</span>
+                  </span>{' '}
+                  <State is={tone}>{words[language]}</State>
+                </Go>
+              </li>
+            )
+          })}
+        </ul>
+      </nav>
+      <div className="sk-shown" ref={easeHeight}>
+        <Whole text={text} opened={opened} page={page} />
+      </div>
+    </section>
+  )
+}
+
+function Cell({ name, tone, children }: { name: string; tone?: string; children: ReactNode }) {
+  return (
+    <span>
+      <i>{name} </i>
+      <b data-tone={tone}>{children}</b>
+    </span>
+  )
+}
+
+/** The numbers of every text: what each side left in it, and what the skill cost and took. */
+export function TextNumbers({ skill, jobs, main }: { skill: string; jobs: Job[]; main: Measure }) {
+  const { t, language } = useLanguage()
+  const shownOf = (job: Job, side: SideId): string => {
+    const count = job.counts[side]
+    return count ? countWords(language, count) : valueOf(language, main.kind, job.values[side])
+  }
+  const change = (kind: 'price' | 'time', value?: number) =>
+    value === undefined ? t('not measured', 'não medido') : changeWords(language, kind, value)
+  return (
+    <div className="sk-numbers">
       <p className="sk-heads" aria-hidden="true">
         <span />
         <span className="sk-cells">
@@ -398,17 +307,32 @@ export function TextList({
       </p>
       <ul>
         {jobs.map((job) => (
-          <Item
-            key={job.id}
-            skill={skill}
-            job={job}
-            main={main}
-            text={loaded.find((text) => text.job === job.id)}
-            opened={opened}
-            page={page}
-          />
+          <li key={job.id} className="sk-row">
+            <span className="sk-name">
+              <b>{jobName(skill, job.id)[language]}</b>
+              {job.failures.length > 0 ? (
+                <Words is="bad">{job.failures.map((failure) => shortOf(language, failure)).join(' ')}</Words>
+              ) : (
+                job.asked && <q lang="en">{job.asked.short}</q>
+              )}
+            </span>
+            <span className="sk-cells">
+              {SIDES.map((side) => {
+                const shown = shownOf(job, side)
+                const { is, slight } = outcomeOf(job, main.better, side)
+                const tone = is === 'same' ? undefined : slight ? 'even' : is === 'better' ? 'good' : 'bad'
+                return (
+                  <Cell key={side} name={SIDE_NAMES[side][language]} tone={tone}>
+                    {shown}
+                  </Cell>
+                )
+              })}
+              <Cell name={t('Price', 'Preço')}>{change('price', job.price)}</Cell>
+              <Cell name={t('Time', 'Tempo')}>{change('time', job.time)}</Cell>
+            </span>
+          </li>
         ))}
       </ul>
-    </section>
+    </div>
   )
 }

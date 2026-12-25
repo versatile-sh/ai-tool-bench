@@ -1,0 +1,91 @@
+diff --git a/README.md b/README.md
+index 5e03abc..413bc06 100644
+--- a/README.md
++++ b/README.md
+@@ -435,7 +435,7 @@ strings that they parse.
+ * `valid(v)`: Return the parsed version, or null if it's not valid.
+ * `inc(v, releaseType, options, identifier, identifierBase)`: 
+   Return the version incremented by the release
+-  type (`major`, `premajor`, `minor`, `preminor`, `patch`,
++  type (`major`, `premajor`, `minor`, `preminor`, `patch`, `hotfix`,
+   `prepatch`, `prerelease`, or `release`), or null if it's not valid
+   * `premajor` in one call will bump the version up to the next major
+     version and down to a prerelease of that major version.
+@@ -444,6 +444,8 @@ strings that they parse.
+     same as `prepatch`. It increments the patch version and then makes a
+     prerelease. If the input version is already a prerelease it simply
+     increments it.
++  * `hotfix` is another word for `patch`. It works the same for prerelease
++    versions: `1.2.4-beta.1` becomes `1.2.4`.
+   * `release` will remove any prerelease part of the version.
+   * `identifier` can be used to prefix `premajor`, `preminor`,
+     `prepatch`, or `prerelease` version increments. `identifierBase`
+diff --git a/classes/semver.js b/classes/semver.js
+index 5438127..f5b86d2 100644
+--- a/classes/semver.js
++++ b/classes/semver.js
+@@ -208,6 +208,11 @@ class SemVer {
+   // preminor will bump the version up to the next minor release, and immediately
+   // down to pre-release. premajor and prepatch work the same way.
+   inc (release, identifier, identifierBase) {
++    // hotfix is another word for patch.
++    if (release === 'hotfix') {
++      return new SemVer(this.raw, this.options).inc('patch', identifier, identifierBase)
++    }
++
+     if (release.startsWith('pre')) {
+       if (!identifier && identifierBase === false) {
+         throw new Error('invalid increment argument: identifier is empty')
+diff --git a/test/classes/semver.js b/test/classes/semver.js
+index 6111974..07ba005 100644
+--- a/test/classes/semver.js
++++ b/test/classes/semver.js
+@@ -123,6 +123,29 @@ test('incrementing', t => {
+   }))
+ })
+ 
++test('hotfix increments like patch', (t) => {
++  const versions = [
++    '1.2.3',
++    '1.2.0',
++    '1.2.4-beta.1',
++    '1.3.0-beta.1',
++    '1.2.3+build.5',
++  ]
++  versions.forEach((version) => {
++    const hotfix = new SemVer(version).inc('hotfix')
++    const patch = new SemVer(version).inc('patch')
++    t.equal(hotfix.version, patch.version, `${version} version`)
++    t.equal(hotfix.raw, patch.raw, `${version} raw`)
++    t.same(hotfix.build, patch.build, `${version} build`)
++  })
++  t.throws(
++    () => new SemVer('1.2.3').inc('hotfixes'),
++    Error('invalid increment argument: hotfixes')
++  )
++
++  t.end()
++})
++
+ test('invalid increments', (t) => {
+   t.throws(
+     () => new SemVer('1.2.3').inc('prerelease', '', false),
+diff --git a/test/functions/inc.js b/test/functions/inc.js
+index 8c5f9ea..e003351 100644
+--- a/test/functions/inc.js
++++ b/test/functions/inc.js
+@@ -45,3 +45,14 @@ test('increment versions test', (t) => {
+ 
+   t.end()
+ })
++
++test('hotfix is another word for patch', (t) => {
++  t.equal(inc('1.2.3', 'hotfix'), '1.2.4')
++  t.equal(inc('1.2.4-beta.1', 'hotfix'), '1.2.4')
++  t.equal(inc('1.3.0-beta.1', 'hotfix'), '1.3.0')
++  t.equal(inc('1.2.3', 'hotfix', 'beta'), '1.2.4', 'does not use the identifier')
++  t.equal(inc('1.2.3beta', 'hotfix', { loose: true }), '1.2.3', 'uses the options')
++  t.equal(inc('1.2.3', 'hotfixes'), null, 'unknown release type')
++
++  t.end()
++})

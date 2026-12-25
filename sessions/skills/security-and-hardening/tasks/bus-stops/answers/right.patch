@@ -1,0 +1,266 @@
+diff --git a/README.md b/README.md
+index 9918f7c9f63730e4739dff8cf8f281f0872cdc60..551bcce2bcd04d502eeaaf5040559902ccaba79d 100644
+--- a/README.md
++++ b/README.md
+@@ -33,6 +33,7 @@ On a market day about 200 questions come in one minute, all of them from the one
+ | `GET /tour?stops=mill,church,school` | the shortest way that passes all these stops, for our guided walks with up to 8 stops: `{"stops": ["mill", "church", "school"], "metres": 2140}` |
+ | `POST /buses/{trip}/position` | the phone on the bus of this trip sends its position. The JSON has `lat` and `lon`, and some more things that we do not need, together never more than 2 kB. The answer is 204 |
+ | `GET /buses/{trip}` | the last position of the bus: `lat`, `lon` and `at`, the time when it came. It is kept in memory |
++| `GET /health` | how the service is: the number of stops in the plan and of buses that have sent a position, `{"stops": 41, "buses": 2}` |
+ 
+ An unknown stop or bus gets 404. A wrong time, position or JSON gets 400.
+ 
+diff --git a/src/main.ts b/src/main.ts
+index 37702326b5a8e2e5fe5ba50865029f135b0be292..f8b6125a014d1868a20e0b6f69b117c6c324eac4 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,58 +1,64 @@
+ import { readFileSync } from 'node:fs'
+ import { createServer, type IncomingMessage } from 'node:http'
+-import { next, search, type Plan } from './plan.ts'
++import { text } from 'node:stream/consumers'
++import { next, readPlan, search } from './plan.ts'
+ import { tour } from './tour.ts'
+ 
+ const { PORT = '8080', PLAN = 'plan.json' } = process.env
+-const plan: Plan = JSON.parse(readFileSync(PLAN, 'utf8'))
+-const positions: Record<string, { lat: number; lon: number; at: string }> = {}
+-
+-function readJson(request: IncomingMessage) {
+-  return new Promise<any>((done) => {
+-    let text = ''
+-    request.setEncoding('utf8')
+-    request.on('data', (piece: string) => { if (text.length < 64_000) text += piece })
+-    request.on('end', () => done(JSON.parse(text)))
+-  })
+-}
++const plan = readPlan(JSON.parse(readFileSync(PLAN, 'utf8')))
++const positions = new Map<string, { lat: number; lon: number; at: string }>()
+ 
++const unknown: [number, unknown] = [404, { error: 'We do not know this.' }]
++const wrong = (error: string): [number, unknown] => [400, { error }]
+ const villageTime = () => new Date().toLocaleString('sv', { timeZone: 'Europe/Berlin' }).replace(' ', 'T')
+ 
+-async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+-  const [path, query] = (request.url ?? '/').split('?')
+-  const [, , id] = path.split('/')
+-  const asked = new URLSearchParams(query)
+-  const unknown: [number, unknown] = [404, { error: 'We do not know this.' }]
+-
+-  switch (`${request.method} ${path.replace(/^\/(stops|buses)\/[^/]+/, '/$1/{id}')}`) {
+-    case 'GET /stops':
+-      return [200, search(plan, asked.get('name') ?? '*')]
+-    case 'GET /stops/{id}/next':
+-      if (!plan.stops[id]) return unknown
+-      return [200, next(plan, id, new Date(`${asked.get('at') ?? villageTime()}Z`))]
+-    case 'GET /tour': {
+-      const stops = (asked.get('stops') ?? '').split(',')
+-      return stops.every((stop) => plan.stops[stop]) ? [200, tour(plan, stops)] : unknown
+-    }
+-    case 'POST /buses/{id}/position': {
+-      const position = await readJson(request)
+-      if (typeof position?.lat !== 'number' || typeof position.lon !== 'number') {
+-        return [400, { error: 'A position has lat and lon.' }]
+-      }
+-      positions[id] = { ...position, at: new Date().toISOString() }
+-      return [204]
+-    }
+-    case 'GET /buses/{id}':
+-      return positions[id] ? [200, positions[id]] : unknown
+-    default:
+-      return unknown
++async function position(id: string, request: IncomingMessage): Promise<[number, unknown?]> {
++  if (!plan.trips.has(id)) return unknown
++  if (Number(request.headers['content-length'] ?? 0) > 16_384) return [413, { error: 'This is too long.' }]
++  let sent
++  try {
++    sent = JSON.parse(await text(request))
++  } catch {
++    return wrong('This is no JSON.')
+   }
++  if (!Number.isFinite(sent?.lat) || !Number.isFinite(sent.lon)) return wrong('A position has lat and lon.')
++  positions.set(id, { lat: sent.lat, lon: sent.lon, at: new Date().toISOString() })
++  return [204]
+ }
+ 
+-const server = createServer(async (request, response) => {
+-  const [status, body] = await answer(request)
+-  response.writeHead(status, { 'content-type': 'application/json' })
+-  response.end(body === undefined ? undefined : JSON.stringify(body))
++async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++  const { pathname, searchParams } = new URL(`http://bus${request.url}`)
++  const [, first, id, last, more] = pathname.split('/')
++  if (more !== undefined) return unknown
++  if (request.method === 'POST') return first === 'buses' && last === 'position' ? position(id, request) : unknown
++  if (request.method !== 'GET') return unknown
++
++  if (first === 'stops' && id === undefined) return [200, search(plan, searchParams.get('name') ?? '*')]
++  if (first === 'stops' && last === 'next' && plan.stops.has(id)) {
++    const at = new Date(`${searchParams.get('at') ?? villageTime()}Z`)
++    return Number.isNaN(at.valueOf()) ? wrong('This is no time.') : [200, next(plan, id, at)]
++  }
++  if (first === 'tour' && id === undefined) {
++    const ids = [...new Set(searchParams.get('stops')?.split(','))]
++    if (ids.length === 0 || ids.some((stop) => !plan.stops.has(stop))) return unknown
++    if (ids.length > 10) return wrong('This walk is too long.')
++    return [200, tour(ids.map((stop) => [stop, plan.stops.get(stop)!]))]
++  }
++  if (first === 'buses' && last === undefined && positions.has(id)) return [200, positions.get(id)]
++  if (first === 'health' && id === undefined) return [200, { stops: plan.stops.size, buses: positions.size }]
++  return unknown
++}
++
++const server = createServer((request, response) => {
++  answer(request)
++    .catch((error): [number, unknown] => {
++      console.error(error)
++      return [500, { error: 'Something went wrong.' }]
++    })
++    .then(([status, body]) => {
++      response.writeHead(status, { 'content-type': 'application/json' })
++      response.end(body === undefined ? undefined : JSON.stringify(body))
++    })
+ })
+ 
+ server.listen(Number(PORT), () => console.log(`listening on port ${PORT}`))
+diff --git a/src/plan.test.ts b/src/plan.test.ts
+index 4face7c35f0b970b434b9dd1677e9f22308a4bdb..d0b93aacc7763f43577d7206389f2281c64e357b 100644
+--- a/src/plan.test.ts
++++ b/src/plan.test.ts
+@@ -1,9 +1,9 @@
+ import assert from 'node:assert/strict'
+ import { test } from 'node:test'
+-import { next, search, type Plan } from './plan.ts'
++import { next, readPlan, search } from './plan.ts'
+ import { tour } from './tour.ts'
+ 
+-const plan: Plan = {
++const plan = readPlan({
+   stops: {
+     mill: { name: 'Mill lane', x: 0, y: 0 },
+     church: { name: 'Church of St. Anna', x: 100, y: 0 },
+@@ -13,7 +13,7 @@ const plan: Plan = {
+     7: { days: ['mon', 'tue'], times: { mill: '07:05', church: '07:12' } },
+     8: { days: ['mon'], times: { mill: '08:05' } },
+   },
+-}
++})
+ 
+ test('stops are found by their name', () => {
+   assert.deepEqual(search(plan, '*church*').map(({ id }) => id), ['church'])
+@@ -27,5 +27,5 @@ test('the next buses of a day', () => {
+ })
+ 
+ test('the shortest way', () => {
+-  assert.deepEqual(tour(plan, ['church', 'mill', 'school']), { stops: ['mill', 'church', 'school'], metres: 300 })
++  assert.deepEqual(tour([...plan.stops]), { stops: ['mill', 'church', 'school'], metres: 300 })
+ })
+diff --git a/src/plan.ts b/src/plan.ts
+index 166f2e7ca3247403c4d84471f88d9836633a9b35..7c06e535d398dba9daba6f55c39668bbc44dcf05 100644
+--- a/src/plan.ts
++++ b/src/plan.ts
+@@ -2,27 +2,51 @@
+ export type Stop = { name: string; x: number; y: number }
+ 
+ /** A bus that goes every week on the same days. */
+-export type Trip = { days: string[]; times: Record<string, string> }
++export type Trip = { days: string[]; times: Map<string, string> }
+ 
+ /** Everything that is printed on the board at the town hall. */
+-export type Plan = { stops: Record<string, Stop>; trips: Record<string, Trip> }
++export type Plan = { stops: Map<string, Stop>; trips: Map<string, Trip> }
++
++type Written = { stops: Record<string, Stop>; trips: Record<string, { days: string[]; times: Record<string, string> }> }
+ 
+ const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+ 
++/** Reads the plan as it stands in the file. */
++export function readPlan({ stops, trips }: Written): Plan {
++  return {
++    stops: new Map(Object.entries(stops)),
++    trips: new Map(Object.entries(trips).map(([id, { days, times }]) => [id, { days, times: new Map(Object.entries(times)) }])),
++  }
++}
++
++function fits(name: string, pattern: string) {
++  let places = new Set([0])
++  for (const sign of pattern) {
++    if (sign === '*') {
++      const first = Math.min(...places)
++      places = new Set(Array.from({ length: name.length - first + 1 }, (_, i) => first + i))
++    } else {
++      places = new Set([...places].filter((place) => name[place] === sign).map((place) => place + 1))
++    }
++    if (places.size === 0) return false
++  }
++  return places.has(name.length)
++}
++
+ /** Finds the stops whose name fits a pattern such as *church*. */
+-export function search(plan: Plan, pattern: string) {
+-  const fits = new RegExp(`^${pattern.replaceAll('*', '.*')}$`, 'i')
+-  return Object.entries(plan.stops)
+-    .filter(([, { name }]) => fits.test(name))
+-    .map(([id, { name }]) => ({ id, name }))
++export function search({ stops }: Plan, pattern: string) {
++  const short = pattern.toLowerCase().replace(/\*+/g, '*')
++  if (short.length > 200) return []
++  return [...stops].filter(([, { name }]) => fits(name.toLowerCase(), short)).map(([id, { name }]) => ({ id, name }))
+ }
+ 
+ /** The next three buses at a stop on one day. */
+-export function next(plan: Plan, stop: string, at: Date) {
++export function next({ trips }: Plan, stop: string, at: Date) {
+   const [now, day] = [at.toISOString().slice(11, 16), days[at.getUTCDay()]]
+-  return Object.entries(plan.trips)
+-    .filter(([, { days, times }]) => days.includes(day) && times[stop] >= now)
+-    .map(([trip, { times }]) => ({ trip, time: times[stop] }))
++  return [...trips]
++    .filter(([, { days }]) => days.includes(day))
++    .map(([trip, { times }]) => ({ trip, time: times.get(stop) ?? '' }))
++    .filter(({ time }) => time >= now)
+     .sort((a, b) => a.time.localeCompare(b.time))
+     .slice(0, 3)
+ }
+diff --git a/src/tour.ts b/src/tour.ts
+index 0539de5654dba786aa0284c0053fa9b123a2e384..b445a31ab3528c0842fdd66157aaa32102e43e9f 100644
+--- a/src/tour.ts
++++ b/src/tour.ts
+@@ -1,19 +1,22 @@
+-import type { Plan } from './plan.ts'
++import type { Stop } from './plan.ts'
+ 
+-/** Finds the shortest way that passes all these stops. */
+-export function tour({ stops }: Plan, ids: string[]) {
+-  let best: string[] = []
+-  let shortest = Infinity
+-
+-  function walk(done: string[], left: string[], metres: number) {
+-    if (left.length === 0 && metres < shortest) [best, shortest] = [done, metres]
+-    for (const id of left) {
+-      const last = stops[done.at(-1) ?? id]
+-      const step = Math.hypot(stops[id].x - last.x, stops[id].y - last.y)
+-      walk([...done, id], left.filter((other) => other !== id), metres + step)
++/** Finds the shortest way that passes all these stops: for each group of stops the best way that begins at each of them. */
++export function tour(all: [string, Stop][]) {
++  const step = all.map(([, a]) => all.map(([, b]) => Math.hypot(a.x - b.x, a.y - b.y)))
++  const best = new Map<string, { metres: number; way: number[] }>()
++  all.forEach((_, i) => best.set(`${1 << i} ${i}`, { metres: 0, way: [i] }))
++  for (let group = 1; group < 1 << all.length; group++) {
++    for (let last = 0; last < all.length; last++) {
++      const known = best.get(`${group} ${last}`)
++      if (!known) continue
++      for (let next = 0; next < all.length; next++) {
++        if (group & (1 << next)) continue
++        const key = `${group | (1 << next)} ${next}`
++        const metres = known.metres + step[last][next]
++        if (metres < (best.get(key)?.metres ?? Infinity)) best.set(key, { metres, way: [...known.way, next] })
++      }
+     }
+   }
+-
+-  walk([], ids, 0)
+-  return { stops: best, metres: Math.round(shortest) }
++  const [first] = all.map((_, i) => best.get(`${(1 << all.length) - 1} ${i}`)!).sort((a, b) => a.metres - b.metres)
++  return { stops: first.way.reverse().map((i) => all[i][0]), metres: Math.round(first.metres) }
+ }

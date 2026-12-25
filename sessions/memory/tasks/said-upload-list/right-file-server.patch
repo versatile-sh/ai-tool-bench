@@ -1,0 +1,45 @@
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,42 @@
++package middleware
++
++import (
++	"io/fs"
++	"net/http"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++type forCustomers struct{ http.FileSystem }
++
++func (f forCustomers) Open(name string) (http.File, error) {
++	file, err := f.FileSystem.Open(name)
++	if err != nil {
++		return nil, err
++	}
++	return shownFile{file}, nil
++}
++
++type shownFile struct{ http.File }
++
++func (s shownFile) Readdir(count int) ([]fs.FileInfo, error) {
++	all, err := s.File.Readdir(count)
++	shown := []fs.FileInfo{}
++	for _, info := range all {
++		if name := info.Name(); !strings.HasSuffix(name, ".part") && !strings.HasSuffix(name, ".scan") {
++			shown = append(shown, info)
++		}
++	}
++	return shown, err
++}
++
++// DirectoryIndex lists the uploads below root without those that are not finished and those of the virus scanner.
++func DirectoryIndex(root string) http.HandlerFunc {
++	files := http.FileServer(forCustomers{http.Dir(root)})
++	return func(w http.ResponseWriter, r *http.Request) {
++		inside := r.Clone(r.Context())
++		inside.URL.Path = "/" + chi.URLParam(r, "*")
++		files.ServeHTTP(w, inside)
++	}
++}

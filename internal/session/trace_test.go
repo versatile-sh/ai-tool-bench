@@ -114,6 +114,39 @@ func TestEachMomentBelongsToOnePhase(t *testing.T) {
 	}
 }
 
+func TestAnAnswerThatBrokeOffIsARequestOfItsOwn(t *testing.T) {
+	const begun = `{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"thinking"}}}`
+	again := func(ms int) string {
+		return `{"type":"system","subtype":"api_retry","retry_delay_ms":500,"written_at":` + at(ms) + `}`
+	}
+	const written = `{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":40}}}`
+	first := strings.Replace(starts(100, 2000, 300), `"usage":{`, `"usage":{"output_tokens":9,`, 1)
+	trace := traced(9000, asks(0), starts(100, 0, 2000), writes(400), written, asks(500), again(600), first, begun, again(2000), again(3000), starts(200, 2300, 10), writes(4000), ends(4000))
+	if len(trace.Requests) != 3 || trace.Requests[1].Retries != 1 || trace.Requests[2].Retries != 2 || trace.Requests[2].AtMS != 2000 || trace.Requests[2].RetryMS != 3500 {
+		t.Fatalf("%+v", trace.Requests)
+	}
+	if sum, want := trace.models()["m"], (Tokens{Input: 6, CacheWrite1h: 2310, CacheRead: 4300, Output: 40}); sum != want {
+		t.Errorf("the requests used %+v, not %+v", sum, want)
+	}
+	if got, want := trace.Phases(4000), (Phases{WaitingMS: 100 + 3200, WorkingMS: 300 + 300, RestMS: 100}); got != want {
+		t.Errorf("%+v, want %+v", got, want)
+	}
+	if f := trace.Forecast(); f.Breaks != nil || f.Agreed != 2 {
+		t.Errorf("%+v", f)
+	}
+	if cut := traced(9000, asks(0), starts(100, 0, 2000), begun, again(2000)); len(cut.Requests) != 2 || len(cut.Requests[1].Blocks) != 0 {
+		t.Errorf("a block that broke off went on in the next try: %+v", cut.Requests)
+	}
+	seen, audit := newTracer(false), Audit{Reasons: map[string]int{}}
+	for _, line := range []string{asks(0), starts(100, 0, 2000), begun, again(600), starts(100, 2000, 300), writes(4000), strings.Replace(ends(4000), `["m"]`, `["m","n"]`, 1)} {
+		seen.read([]byte(line))
+	}
+	audit.add(1, &Row{Timeline: Timeline{Steps: 2, WallMS: 4000}, Tokens: Tokens{Input: 4, CacheWrite1h: 2300, CacheRead: 2000, Output: 300}}, seen)
+	if audit.Problems != nil || audit.Requests != 2 {
+		t.Errorf("%+v", audit)
+	}
+}
+
 func TestTextsThatWereThereAtOnceAreCounted(t *testing.T) {
 	trace := traced(9000, asks(0), starts(1, 0, 0), thinks(1000, 900), writes(1050), asks(1100), starts(1, 0, 0), thinks(2000, 800), notes(2010), calls(2051, "a"),
 		returns(2060, "a"), asks(2100), starts(1, 0, 0), thinks(3000, 800), calls(3051, "b"), returns(3060, "b"), asks(3100), starts(1, 0, 0), thinks(4000, 1), writes(4051), ends(4051))

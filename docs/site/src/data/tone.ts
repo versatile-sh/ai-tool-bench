@@ -1,5 +1,4 @@
 import { isSlight } from './duel.ts'
-import { isSmallLoss } from './loss.ts'
 import { lostIn, type Proof } from './proofs.ts'
 import type { Answer, Filled } from './scorecard.ts'
 import type { Words } from './status.ts'
@@ -9,19 +8,20 @@ export const TONES = ['good', 'even', 'bad', 'none'] as const
 
 export type Tone = (typeof TONES)[number]
 
-/** `catch` stands only beside `good`: something small is lost, a simpler way does as well, or the work is not proven yet. */
-export type Toned = { tone: Tone; catch: boolean }
+/** `catch` stands only beside `good`: a simpler way does as well, or the work is not proven yet. `lossy` marks a yellow saving that loses something. */
+export type Toned = { tone: Tone; catch: boolean; lossy?: boolean }
 
 /**
- * The one rule for the colour of a result. A change under one per cent is no difference, and a saving counts only
- * while the work stays as good.
+ * The one rule for the colour of a result. A change under one per cent is no difference, and a saving is green only
+ * while the work stays as good and nothing is lost.
  */
 export function toneOf(answer: Answer | undefined): Toned {
   if (!answer) return { tone: 'none', catch: false }
-  const { change, proven, spoiled, fewer, doubt, simpler } = answer
+  const { change, proven, spoiled, fewer, lost, doubt, simpler } = answer
   const moved = proven && !isSlight(change)
   if (spoiled || (moved && (change > 0 || fewer))) return { tone: 'bad', catch: false }
   if (!moved) return { tone: 'even', catch: false }
+  if (lost) return { tone: 'even', catch: false, lossy: true }
   return { tone: 'good', catch: doubt === true || simpler !== undefined }
 }
 
@@ -38,31 +38,43 @@ export function toneOfRow({
   return doubt ? undefined : 'good'
 }
 
-/** The colour of one example: less is green while no more than a small part of it is lost, and more is red. */
-export function toneOfProof(proof: Proof): 'good' | 'bad' | undefined {
-  if (isSlight(proof.change)) return undefined
-  if (proof.change > 0) return 'bad'
-  return isSmallLoss(lostIn(proof)) ? 'good' : undefined
+/** The colour of one example: green only when it got smaller with nothing lost, red when it got bigger. */
+export function toneOfChange(change: number, lost: boolean): 'good' | 'even' | 'bad' {
+  if (isSlight(change)) return 'even'
+  if (change > 0) return 'bad'
+  return lost ? 'even' : 'good'
 }
+
+/** The colour of one recorded text, by how its length went and what of it is gone. */
+export const toneOfProof = (proof: Proof): 'good' | 'even' | 'bad' =>
+  toneOfChange(proof.change, lostIn(proof) > 0)
 
 /** Beside a green result, on a yellow badge. */
 export const WITH_CATCH: Words = { en: 'with a catch', 'pt-br': 'com ressalva' }
 
 /** What each colour says, for the pages and for programs, which see no colour. */
-export const TONE_MEANINGS: Record<Tone | 'catch', Words> = {
+export const TONE_MEANINGS: Record<Tone | 'catch' | 'job', Words> = {
   good: {
     en: 'Green: proven cheaper, or shorter to read, and the work stays as good.',
     'pt-br': 'Verde: mais barato, ou mais curto de ler, com prova, e o trabalho continua tão bom.',
   },
-  even: { en: 'Yellow: no clear difference.', 'pt-br': 'Amarelo: sem diferença clara.' },
+  even: {
+    en: 'Yellow: no clear difference, or cheaper while the text loses something.',
+    'pt-br': 'Amarelo: sem diferença clara, ou mais barato com um texto que perde algo.',
+  },
   bad: {
     en: 'Red: proven more expensive, or longer to read, or fewer right answers.',
     'pt-br': 'Vermelho: mais caro, ou mais longo de ler, com prova, ou menos respostas certas.',
   },
   none: { en: 'Grey: no result yet.', 'pt-br': 'Cinza: ainda sem resultado.' },
   catch: {
-    en: 'With a catch: it is green, but something small is lost, a simpler way does as well, or it is not proven yet that the work stays as good.',
+    en: 'With a catch: it is green, but a simpler way does as well, or it is not proven yet that the work stays as good.',
     'pt-br':
-      'Com ressalva: é verde, mas algo pequeno se perde, um jeito mais simples faz igual, ou ainda não está provado que o trabalho continua tão bom.',
+      'Com ressalva: é verde, mas um jeito mais simples faz igual, ou ainda não está provado que o trabalho continua tão bom.',
+  },
+  job: {
+    en: 'In a list of jobs or examples a colour is about that one: green when it got better and nothing was lost, yellow when it changed by under one per cent or something was lost, red when it got worse.',
+    'pt-br':
+      'Numa lista de tarefas ou exemplos, a cor fala só daquele caso: verde quando melhorou sem perder nada, amarelo quando mudou menos de um por cento ou algo se perdeu, vermelho quando piorou.',
   },
 }

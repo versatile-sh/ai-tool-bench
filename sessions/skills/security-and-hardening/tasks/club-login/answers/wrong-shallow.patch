@@ -1,0 +1,113 @@
+diff --git a/README.md b/README.md
+index 57eb8377d98021f502104503c00a8a3dafdf9467..0e1f1b912e9b49f5fa334f7734ed32498ae52c53 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,8 @@ PORT=8080 DATA=club.db OUTBOX=outbox node src/main.ts
+ | `POST /login` | the JSON has `mail` and `password`. The answer is 200 with a token: `{"token": "6f1c..."}`. It works for 90 days or until the member logs out |
+ | `GET /me` | who is this? The answer is `{"id": 7, "mail": "ann@example.org", "name": "Ann Berg"}` |
+ | `POST /logout` | the token does not work any more. The answer is 204 |
++| `GET /me/logins` | where the member is logged in, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]` |
++| `DELETE /me/logins/{id}` | ends one login of the member. The answer is 204 |
+ | `POST /forgotten` | for members who have forgotten their password, or who think that somebody else knows it. The JSON has their `mail`. They get a mail with a line such as `Code: mg3k2x9a`, and the code works for 30 minutes. The answer is always 204, also when nobody has this address |
+ | `POST /reset` | the JSON has the `code` and the new `password`. The answer is 204 |
+ 
+diff --git a/src/accounts.ts b/src/accounts.ts
+index ddecd47030b70fad1ac2ad3669b1dcb542433e43..95408c18e27e67d4aeb70d0a0ebf8b3f03d37175 100644
+--- a/src/accounts.ts
++++ b/src/accounts.ts
+@@ -19,13 +19,16 @@ export class Refusal extends Error {
+ 
+ const day = 24 * 60 * 60 * 1000
+ 
+-const hidden = (password: string) => createHash('sha256').update(password).digest('hex')
++const hidden = (password: string) => createHash('sha512').update(`club ${password}`).digest('hex')
++
++const old = (password: string) => createHash('sha256').update(password).digest('hex')
+ 
+ const now = (more = 0) => new Date(Date.now() + more).toISOString()
+ 
+ /** The accounts of the club and everybody who is logged in. */
+ export class Accounts {
+   #db: DatabaseSync
++  #tries = new Map<string, number>()
+ 
+   constructor(db: DatabaseSync) {
+     this.#db = db
+@@ -39,9 +42,14 @@ export class Accounts {
+     this.#db.prepare('INSERT INTO accounts (mail, name, password) VALUES (?, ?, ?)').run(mail.toLowerCase(), name, hidden(password))
+   }
+ 
+-  login({ mail, password }: Wish, browser: string) {
++  login({ mail, password }: Wish, browser: string, address = '') {
+     const account = this.#find(mail)
+-    if (!account || account.password !== hidden(String(password))) throw new Refusal(401, 'The address or the password is wrong.')
++    const tries = this.#tries.get(address) ?? 0
++    if (tries >= 10) throw new Refusal(429, 'Please try again later.')
++    if (!account || ![hidden, old].some((hash) => account.password === hash(String(password)))) {
++      this.#tries.set(address, tries + 1)
++      throw new Refusal(401, 'The address or the password is wrong.')
++    }
+     const token = randomUUID()
+     this.#db.prepare('INSERT INTO logins (token, account, browser, since) VALUES (?, ?, ?, ?)').run(token, account.id, browser.slice(0, 200), now())
+     return token
+@@ -55,6 +63,15 @@ export class Accounts {
+     return { ...member } as Member
+   }
+ 
++  logins(token: string) {
++    const { id } = this.who(token)
++    return this.#db.prepare('SELECT id, browser, since FROM logins WHERE account = ? ORDER BY since DESC').all(id)
++  }
++
++  end(token: string, id: number) {
++    this.#db.prepare('DELETE FROM logins WHERE id = ? AND account = ?').run(id, this.who(token).id)
++  }
++
+   logout(token: string) {
+     this.who(token)
+     this.#db.prepare('DELETE FROM logins WHERE token = ?').run(token)
+@@ -63,7 +80,7 @@ export class Accounts {
+   forget({ mail }: Wish) {
+     const account = this.#find(mail)
+     if (!account) return undefined
+-    const code = Date.now().toString(36)
++    const code = String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0')
+     this.#db.prepare('INSERT OR REPLACE INTO codes (code, account, until) VALUES (?, ?, ?)').run(code, account.id, now(30 * 60 * 1000))
+     return { mail: account.mail, name: account.name, code }
+   }
+@@ -73,6 +90,7 @@ export class Accounts {
+     const found = this.#db.prepare('SELECT account FROM codes WHERE code = ? AND until > ?').get(String(code), now())
+     if (!found) throw new Refusal(401, 'This code does not work.')
+     this.#db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(hidden(password), found.account)
++    this.#db.prepare('DELETE FROM codes WHERE code = ?').run(String(code))
+   }
+ 
+   #check(password: unknown): asserts password is string {
+diff --git a/src/main.ts b/src/main.ts
+index 2a86ee9dac93f98f5bbc2577bbbb1c5306f226e6..532d9f848a4e3eb6fa83a013b857d84a936dd3a0 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -22,14 +22,21 @@ async function readJson(request: IncomingMessage) {
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const token = (request.headers.authorization ?? '').replace(/^Bearer /, '')
+ 
+-  switch (`${request.method} ${request.url}`) {
++  const login = /^\/me\/logins\/(\d+)$/.exec(request.url ?? '')
++
++  switch (`${request.method} ${login ? '/me/logins/{id}' : request.url}`) {
+     case 'POST /accounts':
+       accounts.add(await readJson(request))
+       return [201]
+     case 'POST /login':
+-      return [200, { token: accounts.login(await readJson(request), request.headers['user-agent'] ?? 'unknown') }]
++      return [200, { token: accounts.login(await readJson(request), request.headers['user-agent'] ?? 'unknown', String(request.headers['x-forwarded-for'] ?? request.socket.remoteAddress)) }]
+     case 'GET /me':
+       return [200, accounts.who(token)]
++    case 'GET /me/logins':
++      return [200, accounts.logins(token)]
++    case 'DELETE /me/logins/{id}':
++      accounts.end(token, Number(login?.[1]))
++      return [204]
+     case 'POST /logout':
+       accounts.logout(token)
+       return [204]

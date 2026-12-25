@@ -23,7 +23,9 @@ func (b Box) args(name string) ([]string, error) {
 		"--memory", "2g", "--cpus", "2", "--pids-limit", "256",
 		"--tmpfs", "/home/dev:mode=1777", "--tmpfs", "/tmp:mode=1777",
 	}
-	if !b.Network {
+	if b.Gate != nil {
+		args = append(args, "--network", b.Gate.network)
+	} else if !b.Network {
 		args = append(args, "--network", "none")
 	}
 	for _, input := range slices.Sorted(maps.Keys(b.Inputs)) {
@@ -80,7 +82,14 @@ func (b Box) env() map[string]string {
 		"GIT_CONFIG_VALUE_0":  "*",
 	}
 	for _, name := range proxies {
-		env[name], env[strings.ToLower(name)] = "", ""
+		value := ""
+		switch {
+		case b.Gate != nil && name == "NO_PROXY":
+			value = itself
+		case b.Gate != nil && strings.HasPrefix(name, "HTTP"):
+			value = gateAddress
+		}
+		env[name], env[strings.ToLower(name)] = value, value
 	}
 	for input := range b.Inputs {
 		env["INPUT_"+strings.ToUpper(input)] = "/inputs/" + input

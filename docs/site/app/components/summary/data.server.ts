@@ -6,6 +6,7 @@ import type { FirstPart } from '../../../src/data/first-part.ts'
 import { labelOf } from '../../../src/data/labels.ts'
 import type { Case } from '../../../src/data/model.ts'
 import { modelName } from '../../../src/data/model-name.ts'
+import type { Proof } from '../../../src/data/proofs.ts'
 import { report } from '../../../src/data/report.server.ts'
 import { METRICS, type Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
@@ -19,6 +20,7 @@ import type { Painted } from '../../kit/painted.ts'
 import { HOW_WORDS, lostParts } from '../best/words.ts'
 import { entries } from '../results/list.server.ts'
 import { answerOfSide, briefScoreOf, scoreOf } from '../score/data.server.ts'
+import { jobOf } from '../score/job-cells.tsx'
 import { toolHead, type TestRow, type ToolHead } from '../tool/data.server.ts'
 import { adviceOf, type Advice, type Fact } from './advice.ts'
 import { extremes, stripOf, type Point, type Strip } from './strip.ts'
@@ -147,10 +149,15 @@ function sideOf({ row, entry, place }: Test, { tool, name }: ToolHead, suite: Su
 }
 
 /** What a job is called: the library or file it is about, after what was asked of it where a test asks several things. */
-const pointOf = (proof: { job: string; asks?: string; change: number }): Point => {
+const pointOf = (proof: Proof): Point => {
   const asks = proof.asks === undefined ? undefined : JOBS[proof.asks]
   const job = proof.job.replace(/-\d$/, '')
-  return { name: both((language) => (asks ? `${asks[language]} \u00b7 ${job}` : job)), change: proof.change }
+  const tone = jobOf('en', 'price', proof)?.tone
+  return {
+    name: both((language) => (asks ? `${asks[language]} \u00b7 ${job}` : job)),
+    change: proof.change,
+    ...((tone === 'good' || tone === 'bad') && { tone }),
+  }
 }
 
 function jobsOf(test: Test, tool: string, sides: Side[]): Jobs[] {
