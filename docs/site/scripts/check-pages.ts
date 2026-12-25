@@ -70,7 +70,10 @@ const here = (href: string): string =>
 
 function follow(href: string, page: string): void {
   const url = new URL(here(href.replaceAll('&amp;', '&')), new URL(page, origin))
-  if (url.origin !== new URL(origin).origin) return repositoryFile(url, page)
+  if (url.origin !== new URL(origin).origin) {
+    repositoryFile(url, page)
+    return
+  }
   const target = `${url.pathname}${url.search}`
   if (url.hash) anchors.set(`${target}${url.hash}`, page)
   if (!from.has(target)) from.set(target, page)
@@ -115,7 +118,10 @@ async function visit(page: string): Promise<void> {
   const html = await response.text()
   const line = nameOn?.(html)
   if (line !== undefined) failures.push(`${page} holds the name in line ${line} of the file in BENCH_NAMES`)
-  if (!type.startsWith('text/html')) return followText(html, type, page)
+  if (!type.startsWith('text/html')) {
+    followText(html, type, page)
+    return
+  }
   ids.set(page, new Set([...html.matchAll(/\sid="([^"]+)"/g)].flatMap((match) => match[1] ?? [])))
   for (const [, href] of html.matchAll(/<(?:a|link|script|img|source)\b[^>]*?\s(?:href|src)="([^"]+)"/g))
     if (href && !/^(mailto|data):/.test(href)) follow(href, page)
