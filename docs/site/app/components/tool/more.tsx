@@ -94,12 +94,12 @@ function setupOf(test: OpenedTest, words: Language): Line[] {
 
 /** The verdict of the test as one sentence, or what is said where there is no verdict. */
 function answerOfTest(score: Score, words: Language): ReactNode {
-  const { language } = words
+  const { t, language } = words
   const { answer, task, unused, first, findings } = score
   if (findings) return findings.sentence[language]
   if (unused) return unused[language]
-  if (!answer || !task) return undefined
-  const said = sentenceOf(language, answer, task.kept[language])
+  if (!answer) return undefined
+  const said = sentenceOf(language, answer, task?.kept[language] ?? t('facts', 'fatos'))
   return (
     <>
       <Stated answer={answer} />: <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />
