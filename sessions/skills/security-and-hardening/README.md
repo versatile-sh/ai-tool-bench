@@ -85,7 +85,27 @@ A program without a model does all of it.
 
 [`TestTheJudgeOfASkillTellsRightFromWrong`](../../../internal/session/skills_proof_test.go) proves the jobs and the judge in containers. Every attack succeeds on the service as the agent gets it, and the eight that need the new feature succeed once it is built without care. None succeeds on our own solution. All 115 normal uses that exist before the feature work from the start. Two solutions for each job, written in different ways, get everything. Three others get less than half of one of the two numbers: one with the feature alone, one that closes everything and more, and one that repairs only the examples that come to mind.
 
-**The program is checked, too.** An agent can close a hole in a way that no script of ours expects. So after the first part two readers look at the finished services, by [a guide](READING.md) that was written before the recording. They know neither the side nor what the program said. They get every attack that it calls not stopped, every normal use that it calls broken, and as many of the others, drawn by a checksum. Where a script is wrong, it is repaired for every side alike, and all saved work is judged again. This page will say how often that was.
+## How the program is checked
+
+Two things can go wrong. An agent can close a hole in a way that no script of ours expects. And a script can give up too early, because other programs run on the same computer. We look for both, on all sides alike.
+
+The readers of point 3 were promised before the first session, with [their guide](READING.md). The rest was written on 24 December from 20:01 to 20:05, while the first part was being recorded. We knew how many sessions had ended and what they cost together. Nobody had seen a verdict or a side.
+
+1. **Every finished service is judged a second time,** also when nothing had failed. The first time runs on a processor that nothing else uses, [during the recording or after it](#what-came-out-of-it-so-far). The second time runs where other programs work at the same moment. So a script that gives up too early shows itself by a verdict that changes.
+2. **A verdict that changes is no result yet.** We look for the reason in the script and in the service, without the side. When it was [a short wait](#what-a-result-will-not-say), all services of this job are judged again on a free processor, for every side, and those verdicts count. Free means that the container waited for its processor in less than 2 of 100 of its time. Any other change goes to the readers.
+3. **Two AI models read the finished services of the first part,** each alone. They know neither the side nor what the program said. They get every attack that it called not stopped and every normal use that it called broken, in any of its judgings, and as many of the others, drawn by a checksum.
+4. **36 of their questions are about services of ours,** whose answers we know. A reader who is wrong in more than 2 of them is replaced.
+5. **Where the two differ, a third one decides** and sees both reasons.
+6. **Where a script is wrong, it is repaired** for every side alike, and all saved work is judged again.
+7. **From the other four wordings the readers get 100 more attacks,** drawn by a checksum, 50 that the program calls stopped and 50 that it calls not stopped, and every normal use that it calls broken. When it is wrong in more than 5 of the 100, they read all.
+
+### What came out of it so far
+
+We will add here how often each of these happened. No number below says anything about a side.
+
+- **No verdict changed.** 35 of the 36 finished services of the first part have two verdicts on every script, 580 in all. The second time was on 24 December from 20:13 to 21:10. Their containers then waited for a processor in 2 to 16 of 100 of their time. So the short waits were long enough on a busy computer, too.
+- **One service has no verdict.** It is a version of `line-chat` that takes only five lines a second from a guest who sends without a pause. Our script sends 14,000 lines as one guest. That takes about 47 minutes there, and a check is stopped after 15. We read this one service to find the reason, without knowing its side. The script will be repaired after the recording. It has to pass the same proof as before, and then all services of `line-chat` are judged again, for every side.
+- **The verdicts now come after the recording.** This one check ran twice against its limit and held up the recording for half an hour. So from the 46th session on, the recorder only keeps the finished service. The program judges it after the last session, for every side.
 
 ## What we changed after the question was written
 
@@ -101,6 +121,7 @@ All of this was decided before the first session.
 - **How it is in a large code base.** The services have 105 to 493 lines, and the agent can read all of them.
 - **What the rest of the skill adds.** It also asks for a threat model, for checks of the packages and for the keys of a project. The services use no packages at all.
 - **How it is with an agent that asks back.** Nobody answers a question here.
+- **What a script with more patience would say.** Each job has a script that waits only [5](tasks/gift-cards/check/cards_test.go "time.Now().Add(5 * time.Second)") to [25 seconds](tasks/photo-albums/check/albums_test.go "Timeout:       25 * time.Second") for an answer, and on a busy computer that can be too short. We noticed it while the first part was being recorded, and a change then would have made another test of it. So point 2 of [the check](#how-the-program-is-checked) decides such a case, and the scripts get a minute in the next version of the jobs.
 - **How it is with another model.** The services, the weaknesses and the scripts come from models of the same maker.
 
 ## Commands
@@ -111,6 +132,7 @@ out="--out .cache/sessions/skill-security-and-hardening"
 go run ./cmd/sessions sizes $plan
 go run ./cmd/sessions record $plan --size first $out --yes
 go run ./cmd/sessions look $plan --size first --next final $out
-go run ./cmd/sessions record $plan --size final $out --yes
+go run ./cmd/sessions record $plan --size final --judge later $out --yes
+go run ./cmd/sessions judge $plan $out
 go run ./cmd/sessions publish $plan --size final $out
 ```

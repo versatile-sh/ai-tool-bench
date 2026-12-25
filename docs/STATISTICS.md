@@ -368,7 +368,7 @@ So a change that luck alone makes in 3.9 of 100 tries would be proven in a test 
 
 **The last look decides.** When the complete recording says something else than its first part, [only the complete one counts](EXACT-RULES.md#when-the-two-looks-disagree).
 
-After the first part the page may say that the main saving is proven or that a tool loses quality. It never says "held" or "better", and all other questions wait, because the size for them is not reached yet. Of our <!-- count: counting -->12<!-- /count --> published recordings that count, <!-- count: parts -->0<!-- /count --> is still a first part ([their sizes](LIMITS.md#what-was-tested)).
+After the first part the page may say that the main saving is proven or that a tool loses quality. It never says "held" or "better", and all other questions wait, because the size for them is not reached yet. Of our <!-- count: counting -->13<!-- /count --> published recordings that count, <!-- count: parts -->1<!-- /count --> is still a first part ([their sizes](LIMITS.md#what-was-tested)).
 
 **How many projects must agree?** With 16 projects, 13 against 3 is just enough at 2.5%. With 13 projects it takes 11 against 2.
 

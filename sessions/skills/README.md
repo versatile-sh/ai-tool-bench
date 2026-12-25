@@ -1,6 +1,6 @@
 # Tests of skills
 
-A skill is a text that tells an agent how to work. A test of it gives real jobs to the same agent in three ways, all at the same moment, and a program that uses no model judges the result.
+A skill is a text that tells an agent how to work. A test of it gives real jobs to the same agent in three ways, all at the same moment, and a program that uses no model judges the result. To test a skill of your own, begin with [a small example](../../docs/TEST-A-SKILL.md). This page is about ours.
 
 | Side | What it gets |
 |---|---|

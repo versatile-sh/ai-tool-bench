@@ -75,7 +75,7 @@ A check of finished code can say `UNCLEAR`: the code builds and passes its tests
 ```sh
 go run ./cmd/evals read -changes -out <new folder> <folder of the recording>/sessions.json
 go run ./cmd/evals join -changes -first <model>=<folder> -second <model>=<folder> -open <new folder> -date <day> -out readings.json <folder of the recording>/sessions.json
-go run ./cmd/sessions publish --plan <plan> --size <size> --case <case> --out <folder of the recording> --readings readings.json
+go run ./cmd/sessions publish --plan <plan> --size <size> --out <folder of the recording> --readings readings.json
 ```
 
 We tested the readers of changes as well, before they saw a recorded one. Our own [set of changes](../held-out/rewrite/1/set.toml) has some that the check cannot judge, each with a label. The row `rewrite` of [the test](#the-test-of-the-readers) has the result. `go run ./cmd/evals read -changes -out <new folder> sessions/held-out/rewrite/1` writes the files for the readers.
@@ -90,6 +90,8 @@ The readers get [a guide of their own](PASSED.md), a text about [the job](passed
 go run ./cmd/evals read -passed -out <new folder> <folder of the case>/recording.json
 go run ./cmd/evals join -passed -first <model>=<folder> -second <model>=<folder> -open <new folder> -date <day> -out readings.json <folder of the case>/recording.json
 ```
+
+**The same rule holds for the 13 jobs of [the test of ai-memory](../memory/README.md)** since [24 December, 19:03](DECISIONS.md#24-december-2026-1903-readers-also-judge-the-changes-of-ai-memory), before its first session. The person says "as we agreed" there. So the text about the job also tells the readers what was said in the earlier session, for example [how a link without colors looks](passed/said-plain-link.md "docs -> https://example.com/docs").
 
 To make a finished copy, apply the change to the project that the `task.toml` of the job names. Known changes from outside, 21 right and 41 wrong, lay among the recorded ones. The row `passed` of [the test](#the-test-of-the-readers) has what the readers made of them. `go run ./cmd/evals read -passed -out <new folder> sessions/held-out/esbuild/3 sessions/held-out/esbuild/4 sessions/held-out/esbuild/5` writes these for the readers. The job about commander was read twice, because [its text had left out a case](DECISIONS.md "what the truth of commander did not say").
 

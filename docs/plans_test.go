@@ -24,6 +24,7 @@ var casesOfPlan = map[string][]string{
 	"sessions/skills/code-review-and-quality/README.md": {"sessions/skills/code-review-and-quality/cases/*.toml"},
 	"sessions/skills/security-and-hardening/README.md":  {"sessions/skills/security-and-hardening/case.toml"},
 	"sessions/skills/unslop/README.md":                  {"sessions/skills/unslop/case.toml"},
+	"sessions/small-start/README.md":                    {"sessions/small-start-case.toml"},
 }
 
 var listed = regexp.MustCompile(`(?s)<!-- table: (published) -->\n(.*?)\n?<!-- /table -->`)

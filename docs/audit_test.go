@@ -46,7 +46,7 @@ var ourJobs = []struct{ what, folder, begins, decides string }{
 	{"Graphify: how a project hangs together", "sessions/graphify", "", "readers"},
 	{"comby and codemod: one change in many places", "sessions/rewrite/tasks", "", "a list of all places from the parser of the language, and tests; readers where the list does not know a text"},
 	{"Three forms of a request, a test of its own", "sessions/wording/tasks", "", "hidden tests that run the code"},
-	{"ai-memory: a new session after an old one", "sessions/memory/tasks", "", "hidden tests that run the code"},
+	{"ai-memory: a new session after an old one", "sessions/memory/tasks", "", "hidden tests that run the code, and readers"},
 }
 
 func everyRequest(t *testing.T) (byFolder map[string]map[string][]wording.Request, all []wording.Text) {
@@ -637,7 +637,7 @@ func changes(t *testing.T) string {
 
 func TestTheTablesOfThePagesOfTheAuditAreCounted(t *testing.T) {
 	filled(t, []string{audited, decided, "sessions/readings/README.md"}, computed, "<!-- table: %s -->\n", "\n<!-- /table -->", map[string]func(*testing.T) string{
-		"apart": apart, "changes": changes, "habits": habits, "looks": firstLook, "overruled": overruled, "jobs": jobs, "mistakes": mistakes, "naming": naming, "open": leftOpen, "pages": pagesApart, "readings": readings, "tested": tested, "recordings": recordings,
+		"apart": apart, "changes": changes, "strict": strictTable, "habits": habits, "looks": firstLook, "overruled": overruled, "jobs": jobs, "mistakes": mistakes, "naming": naming, "open": leftOpen, "pages": pagesApart, "readings": readings, "tested": tested, "recordings": recordings,
 	})
 }
 
@@ -661,9 +661,12 @@ func TestTheCountsOfThePagesOfTheAuditAreCounted(t *testing.T) {
 		"coderight":   func(*testing.T) string { return thousands(int64(code.Right)) },
 		"codebreaks":  func(*testing.T) string { return thousands(int64(breaks)) },
 		"codehidden":  func(*testing.T) string { return thousands(int64(code.Answers - code.Right - breaks)) },
-		"read":        func(*testing.T) string { return thousands(int64(read)) },
-		"right":       func(*testing.T) string { return thousands(int64(right)) },
-		"known":       known, "misjudged": misjudged("joined"),
+		"ownruns":     owned("agent-sessions"),
+		"ownplaces":   owned("agent-rewrite-codemod", "agent-rewrite-comby"),
+		"wrongruns":   wrongRuns, "strictruns": strictRuns,
+		"read":  func(*testing.T) string { return thousands(int64(read)) },
+		"right": func(*testing.T) string { return thousands(int64(right)) },
+		"known": known, "misjudged": misjudged("joined"),
 		"looked": mistaken(true), "unlooked": mistaken(false), "restored": restored,
 	})
 }
@@ -1036,6 +1039,102 @@ func TestNoChangeThatTheReadersCallRightBreaksATestOfItsProject(t *testing.T) {
 	}
 	if len(seen) != len(broken) {
 		t.Errorf("the list has %d changes, and the readers judged %d", len(broken), len(seen))
+	}
+}
+
+var tooStrict = []struct {
+	job, check string
+	asked      []string
+}{
+	{"fix-nodemailer", "name with two commas", []string{"address-book", "every-comma"}},
+	{"fix-goldmark", "address in angle brackets", []string{"readers"}},
+}
+
+func strict(t *testing.T) (table string, wrong, only int) {
+	t.Helper()
+	var is struct{ Sessions []session.Row }
+	load(t, "cases/agent-sessions/"+session.RecordingFile, &is)
+	count := make([]int, len(tooStrict))
+	for _, row := range is.Sessions {
+		if row.Correct || !slices.ContainsFunc(row.Checks, func(v session.Verdict) bool { return v.Name == "own tests" }) {
+			continue
+		}
+		wrong++
+		failed := slices.DeleteFunc(slices.Clone(row.Checks), func(v session.Verdict) bool { return v.Passed || v.About == session.Safe })
+		for i, one := range tooStrict {
+			if len(failed) == 1 && row.Task == one.job && failed[0].Name == one.check && !slices.Contains(one.asked, row.Request.ID) {
+				count[i]++
+			}
+		}
+	}
+	lines := []string{"| Job | What the check tries | Requests that ask for it | Sessions with another request that failed only there |", "|---|---|---|---|"}
+	for i, one := range tooStrict {
+		if only += count[i]; count[i] == 0 {
+			t.Errorf("the sessions of %s were judged again, so docs/EVALS-AUDIT.md has to say how many verdicts moved", one.job)
+		}
+		lines = append(lines, fmt.Sprintf("| `%s` | %s | `%s` | %d |", one.job, one.check, strings.Join(one.asked, "`, `"), count[i]))
+	}
+	return strings.Join(lines, "\n"), wrong, only
+}
+
+func strictTable(t *testing.T) string {
+	t.Helper()
+	table, _, _ := strict(t)
+	return table
+}
+
+func wrongRuns(t *testing.T) string {
+	t.Helper()
+	_, wrong, _ := strict(t)
+	return thousands(int64(wrong))
+}
+
+func strictRuns(t *testing.T) string {
+	t.Helper()
+	_, _, only := strict(t)
+	return thousands(int64(only))
+}
+
+func owned(names ...string) func(*testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		ran := 0
+		for _, name := range names {
+			ran += ownTests(t, name)
+		}
+		return thousands(int64(ran))
+	}
+}
+
+func ownTests(t *testing.T, name string) (ran int) {
+	t.Helper()
+	var is struct{ Sessions []session.Row }
+	load(t, "cases/"+name+"/"+session.RecordingFile, &is)
+	for _, row := range is.Sessions {
+		for _, v := range row.Checks {
+			if v.Name != "own tests" {
+				continue
+			}
+			if ran++; !v.Passed {
+				t.Errorf("%s: a session of %s failed a test of the library; run that test 40 times over our solution, as docs/EVALS-AUDIT.md says", name, row.Task)
+			}
+		}
+	}
+	return ran
+}
+
+// TestNoPublishedVerdictComesFromATestOfALibrary finds a session that may be called wrong because a test failed by luck.
+func TestNoPublishedVerdictComesFromATestOfALibrary(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(root(t), "cases/*", session.RecordingFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := 0
+	for _, file := range files {
+		ran += ownTests(t, filepath.Base(filepath.Dir(file)))
+	}
+	if ran == 0 {
+		t.Error("no session ran the tests of its library")
 	}
 }
 

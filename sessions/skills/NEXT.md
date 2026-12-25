@@ -1,21 +1,12 @@
 # Which skills we can test next
 
-**Three more skills can get a fair test now: `tdd`, `performance-optimization` and `typescript-best-practices`.** Three others need more than one session for each job. Our recorder can do that, but no test has used it yet. For one it still lacks something, and for the last four we know no fair test.
+**Two more skills can get a fair test now: `performance-optimization` and `typescript-best-practices`.** Three others need more than one session for each job. Our recorder can do that, but no test has used it yet. For one it still lacks something, for four we know no fair test, and for `tdd` too little is left to add.
 
 On 23 December 2026 we chose fifteen skills, five each by Matt Pocock, Lauren Tan and Addy Osmani. Four have a test: [blast-radius](blast-radius/README.md), [code-review-and-quality](code-review-and-quality/README.md), [security-and-hardening](security-and-hardening/README.md) and [unslop](unslop/README.md). This page is about the other eleven. We wrote it on 24 December, before any session with one of them, and nothing here is built.
 
-## The three
+## The two
 
 A program computes each number from the finished work. No model and no reader decides. A first part costs less than $15: every job once on [each of the three sides](README.md), 36 sessions with Claude Sonnet 5.6. Somebody with three years of practice would expect everything that we check, from the request and the project alone.
-
-### `tdd`: do its tests notice a mistake?
-
-- **The job:** one more function for a library, "with tests". The guide of the project says where tests belong.
-- **The number:** planted mistakes that the agent's own tests notice. A program puts them into the finished code, one at a time, for example `<=` in place of `<`. A mistake counts only when our hidden tests notice it, too.
-- **The second number:** hidden tests that pass.
-- **Not measured:** whether a test really came before the code.
-- **Still open:** [the skill](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/tdd/SKILL.md) wants a person to agree to the places of the tests before it writes one, and in our tests of skills nobody answers. If it stops there, its jobs need [a person played by a program](../README.md "**A person played by a program.** `person.toml` beside `task.toml` is never visible to the agent:"), which says "Yes, that is right. Go on." to a question that only asks for agreement.
-- **Price:** about $9.
 
 ### `performance-optimization`: is the extra work gone?
 
@@ -33,7 +24,19 @@ A program computes each number from the finished work. No model and no reader de
 - **Not measured:** about half of the sixteen rules of [the skill](https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/harness/pstack/claude-code/skills/typescript-best-practices/SKILL.md), for example one object in place of many arguments.
 - **Price:** about $7.
 
-**Before each recording comes a trial** of twelve sessions, for $2 to $4. It counts nowhere, and it shows whether the jobs are hard enough: with [more than 85 of 100](code-review-and-quality/README.md "**Too easy** is more than 85 of 100.") right, over all sides together, too little is left for a skill to add. We would begin with `tdd`, because its trial also answers the open question. All prices are estimates from the sessions of our other tests of skills, and each plan gets a stop at $15.
+**Before each recording comes a trial** of twelve sessions, for $2 to $4. It counts nowhere, and it shows whether the jobs are hard enough: with [more than 85 of 100](code-review-and-quality/README.md "**Too easy** is more than 85 of 100.") right, over all sides together, too little is left for a skill to add. All prices are estimates from the sessions of our other tests of skills, and each plan gets a stop at $15.
+
+## Too little left to add: `tdd`
+
+We would have counted planted mistakes that the agent's own tests notice. A program puts them into the finished code, one at a time, for example `<=` in place of `<`. A mistake counts only when our hidden tests notice it, too.
+
+**Claude's own tests notice nearly all of them without the skill.** Before we built anything, we looked at work that was already there. In [our test of whole jobs](../../results/agent-sessions.md) Claude Sonnet 5.6 had written one more function for each of nine libraries. We took three finished versions of each, [27](tdd-look.json "sessions") in all, drawn by a checksum. Only two of their requests ask for tests, for example with ["Add some tests for it"](../tasks/build-argparse/requests.toml "Add some tests for it"). On 24 December a program planted mistakes in them:
+
+- [117](tdd-look.json "counted") of the mistakes broke something that a hidden test of ours looks for.
+- [112](tdd-look.json "noticed") of these made the tests of the finished project fail. That is 96 of 100. In [10](tdd-look.json "old_tests_notice") cases the tests that the project had before would have been enough.
+- [More than 85 of 100](code-review-and-quality/README.md "**Too easy** is more than 85 of 100.") is too easy by our own rule. We said before the first mistake was planted that this limit decides here, too.
+
+[One file](tdd-look.json) has every mistake with its line, the code before and after it, and whether a test noticed it. **What this look does not show:** the functions are small, and a program chose the mistakes. We did not ask whether a test came before the code, and that is what [the skill](https://github.com/mattpocock/skills/blob/688f28b1fffc493a91d0d92f4a41ec1a8a853194/skills/engineering/tdd/SKILL.md) is about.
 
 ## With more than one session for each job
 

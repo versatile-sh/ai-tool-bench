@@ -46,6 +46,8 @@ Every number here comes from tests that we ran ourselves. The whole jobs are rec
 
 **One category is about our own tool.** [vxc](https://github.com/versatile-sh/vxc) checks Go code. Its tests compare it with golangci-lint: first whether both report the same problems, then time and memory. We make vxc and we measured it ourselves, so each of its pages says so and gives the commands to repeat the test.
 
+**We gain when a tool saves money.** We also make [Setsuzoku](https://github.com/versatile-sh/setsuzoku), a program that calls a tool only where a result here proves that it helps. [What that means for these numbers](docs/LIMITS.md#we-gain-when-a-tool-saves-money).
+
 This project is not affiliated with any other tool that it measures. If a result about your tool is wrong or unfair, open an issue with the item and the command, so that everyone can try it.
 
 <a id="results"></a>
@@ -61,7 +63,7 @@ This project is not affiliated with any other tool that it measures. If a result
 - **Cheaper, and quality held on these jobs:** [html-to-markdown](results/work-html-to-markdown.md) **-42.0%** (101 pairs, [9 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [esbuild, a pasted file](results/work-esbuild-paste.md) **-24.6%** (130 pairs), [graphify](results/graphify-sessions.md) **-14.7%** (134 pairs), [toon](results/work-toon.md) **-11.2%** (130 pairs). Cheaper still without the tool: HTML without its tags, by one line of Perl, **-45.7%**.
 - **Dearer:** [yek](results/work-yek-repo.md) **+82.1%** (130 pairs).
 - **No change in price proven in 8 tests:** [ponytail](results/agent-sessions.md) **-1.2%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [rtk](results/agent-sessions.md) **-1.0%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet), the tool was used in 130), [esbuild, in a repository](results/work-esbuild-repo.md) **+0.3%** (130 pairs, the tool was used in 79), [ast-grep](results/work-ast-grep-repo.md) **+0.3%** (130 pairs, the tool was used in 21), [difftastic](results/work-difftastic-repo.md) **+1.8%** (130 pairs), [caveman](results/agent-sessions.md) **+3.4%** (141 pairs, [3 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)), [codemod](results/agent-rewrite-codemod.md) **+4.0%** (130 pairs, the tool was used in 102), [comby](results/agent-rewrite-comby.md) **+14.5%** (128 pairs, [2 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet), the tool was used in 119).
-- **Asked about something else than the price:** [unslop](results/skill-unslop.md), overused words left, **-5.4%** (60 pairs, not proven), and the price of a job +5.7% (+3.8% to +7.8%).
+- **Asked about something else than the price:** [unslop](results/skill-unslop.md), overused words left, **-5.4%** (60 pairs, not proven), and the price of a job +5.7% (+3.8% to +7.8%), [blast-radius](results/skill-blast-radius.md), right verdicts, **0.0%** (12 of 60 pairs, no change), and the price of a job +16.4% (+7.6% to +35.3%).
 - **To compare, a tool of ours that does nothing:** [does-nothing](results/agent-sessions.md) **+3.1%** (141 pairs). The data leave open +0.5% to +4.6%.
 
 **Why do most tools change the price so little?** What an agent reads through its commands is [less than half of the price of a job](docs/TOKENS-AND-PRICE.md#where-the-price-of-a-job-goes), and a tool that shortens it reaches only that part.
@@ -85,6 +87,7 @@ This project is not affiliated with any other tool that it measures. If a result
 | **html-to-markdown**: [a pasted page](results/work-html-to-markdown.md) | markdown vs html | 101 of 101 and 101 of 101, [9 left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) | **-42.0%** (-50.6% to -27.8%) | -1.6% (-14.0% to +18.1%) | -2.3% (-8.5% to +6.6%) | cheaper in most examples, and quality held on these jobs |
 | **toon**: [pasted data](results/work-toon.md) | toon vs json | 129 of 130 and 130 of 130 | **-11.2%** (-35.3% to -4.7%) | +1.3% (-8.6% to +10.9%) | -0.6% (-5.4% to +4.1%) | cheaper in most examples, and quality held on these jobs |
 | **unslop**: [rewriting a text](results/skill-unslop.md) | unslop vs no-skill | 58 of 60 and 57 of 60 | +5.7% (+3.8% to +7.8%) | +45.1% (+29.5% to +62.0%) | +6.9% (+3.4% to +10.7%) | asked about overused words left, **-5.4%** (-54.2% to +27.6%): not proven |
+| **blast-radius**: [what a change breaks](results/skill-blast-radius.md), first part, 12 of 60 pairs | blast-radius vs no-skill | 12 of 12 and 12 of 12 | +16.4% (+7.6% to +35.3%) | +23.8% (+12.7% to +47.5%) | +43.1% (+12.3% to +130.4%) | asked about right verdicts, **0.0%** (0.0% to 0.0%): no change |
 | **graphify**: [a larger code base](results/graphify-sessions.md) | graphify vs no-tool | 132 of 134 and 129 of 134 | **-14.7%** (-19.5% to -10.0%) | -16.6% (-27.3% to -3.6%) | -4.8% (-15.1% to +8.0%) | cheaper job in most examples, and quality held on these jobs |
 
 **One step at a time, judged by a program**
@@ -223,6 +226,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | Skills for agents: [skill-unslop](results/skill-unslop.md) | no-skill | right answer: 57 of 60 (95.0%, interval 86.3% to 98.3%) | overused words left in percent: 56.3803 | the reference | the reference |
 | Skills for agents: [skill-unslop](results/skill-unslop.md) | plain-sentence | right answer: 60 of 60 (100.0%, interval 94.0% to 100.0%) | overused words left in percent: 34.704 | +8.3% (-30.4% to +101.4%) | not proven |
 | Skills for agents: [skill-unslop](results/skill-unslop.md) | unslop | right answer: 58 of 60 (96.7%, interval 88.6% to 99.1%) | overused words left in percent: 58.3749 | -5.4% (-54.2% to +27.6%) | not proven |
+| Skills for agents: [skill-blast-radius](results/skill-blast-radius.md) | no-skill | right answer: 12 of 12 (100.0%, interval 75.8% to 100.0%) | right verdicts in percent: 1,200 | the reference | the reference |
+| Skills for agents: [skill-blast-radius](results/skill-blast-radius.md) | plain-sentence | right answer: 12 of 12 (100.0%, interval 75.8% to 100.0%) | right verdicts in percent: 1,200 | 0.0% (0.0% to 0.0%) | no change |
+| Skills for agents: [skill-blast-radius](results/skill-blast-radius.md) | blast-radius | right answer: 12 of 12 (100.0%, interval 75.8% to 100.0%) | right verdicts in percent: 1,200 | 0.0% (0.0% to 0.0%) | no change |
 | Go linting: [vxc-findings](results/vxc-findings.md) | golangci-lint | same findings: 98 of 98 (100.0%, interval 96.2% to 100.0%) | findings: 37,867 | the reference | the reference |
 | Go linting: [vxc-findings](results/vxc-findings.md) | vxc | same findings: 89 of 98 (90.8%, interval 83.5% to 95.1%) | findings: 37,867 | 0.0% (0.0% to 0.0%) | no change, but quality got worse (same findings) |
 | Go linting: [vxc-lint-cold](results/vxc-lint-cold.md) | golangci-lint | same findings: 69 of 69 (100.0%, interval 94.7% to 100.0%) | time in ms: 10,482,210 | the reference | the reference |
@@ -340,6 +346,9 @@ This project is not affiliated with any other tool that it measures. If a result
 | [skill-unslop](results/skill-unslop.md) | unslop vs no-skill | held on these jobs | overused words left in percent | **-5.4%** | -54.2% to +27.6% | 2 / 5 / 5 | **not proven** | solid | no saving is claimed |
 | [skill-unslop](results/skill-unslop.md) | plain-sentence vs no-skill | held on these jobs | overused words left in percent | **+8.3%** | -30.4% to +101.4% | 4 / 4 / 4 | **not proven** | solid | no saving is claimed |
 | [skill-unslop](results/skill-unslop.md) | unslop vs plain-sentence | not proven | overused words left in percent | **-7.8%** | -69.9% to +55.3% | 3 / 6 / 3 | **not proven** | solid | no saving is claimed |
+| [skill-blast-radius](results/skill-blast-radius.md) | blast-radius vs no-skill | not proven | right verdicts in percent | **0.0%** | 0.0% to 0.0% | 0 / 0 / 12 | **no change** | solid | no saving is claimed |
+| [skill-blast-radius](results/skill-blast-radius.md) | plain-sentence vs no-skill | not proven | right verdicts in percent | **0.0%** | 0.0% to 0.0% | 0 / 0 / 12 | **no change** | solid | no saving is claimed |
+| [skill-blast-radius](results/skill-blast-radius.md) | blast-radius vs plain-sentence | not proven | right verdicts in percent | **0.0%** | 0.0% to 0.0% | 0 / 0 / 12 | **no change** | solid | no saving is claimed |
 | [vxc-findings](results/vxc-findings.md) | vxc vs golangci-lint | worse | findings | **0.0%** | 0.0% to 0.0% | 0 / 0 / 56 | **no change, but quality got worse (same findings)** | solid | no saving is claimed |
 | [vxc-lint-cold](results/vxc-lint-cold.md) | vxc vs golangci-lint | held | time in ms | **-85.6%** | -87.9% to -82.5% | 65 / 0 / 0 | **faster in most examples, and quality held** | solid | yes |
 | [vxc-lint-edit](results/vxc-lint-edit.md) | vxc vs golangci-lint | held | time in ms | **-69.3%** | -73.3% to -65.3% | 65 / 0 / 0 | **faster in most examples, and quality held** | solid | yes |
@@ -498,7 +507,7 @@ facts = 'error (E\d+)'
 
 `go run ./cmd/aibench run my-filter` runs it and writes its page. With two logs the answer is "too few to tell", because a verdict needs [six independent examples](docs/METHOD.md#step-7-compare-in-pairs-and-doubt-the-result).
 
-A skill or a prompt has no output of its own: it changes what a model writes. For those, save the replies once in a file and measure the file. [Add a case](docs/ADD-A-CASE.md) covers this, and tools in any language.
+[How to test a tool that changes a text](docs/ADD-A-CASE.md) goes on from here, for tools in any language. A skill, a plugin or a prompt has no output of its own: it changes how an agent works. So [its test](docs/TEST-A-SKILL.md) records an agent at work, with it and without it.
 
 <a id="development-and-tests"></a>
 

@@ -115,25 +115,25 @@ The counts of each session are in [commands.json](commands.json), made by `go ru
 
 A program can call these ways by itself, after a command ran, and give Claude the shorter text. Ours is called [Setsuzoku](https://github.com/versatile-sh/setsuzoku). Its code is public, and on 24 December 2026 it had no release. Such a program must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
 
-We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->1,474<!-- /count --> sessions with <!-- count: actlines -->3,369<!-- /count --> lines of shell. Only <!-- count: alonelines -->168<!-- /count --> of the lines are one simple command.
+We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->1,486<!-- /count --> sessions with <!-- count: actlines -->3,445<!-- /count --> lines of shell. Only <!-- count: alonelines -->172<!-- /count --> of the lines are one simple command.
 
 <!-- table: acts -->
 | Command | Sessions where it acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |
 |---|---|---|---|---|---|
 | `wc -l FILE` | 0 | 0 | 38 | 5,573 | 10 |
-| `git status` | 0 | 0 | 0 | 0 | 284 |
-| `git show` | 0 | 0 | 39 | 36,601 | 7 |
-| `git log` | 0 | 0 | 32 | 13,517 | 103 |
-| `grep -rn WORD FOLDER` | 2 | 409 | 881 | 1,556,984 | 0 |
-| `find FOLDER -name NAME` | 0 | 0 | 37 | 38,007 | 0 |
-| `ls -R FOLDER` | 0 | 0 | 6 | 3,982 | 0 |
-| `cat FILE.json` | 0 | 0 | 132 | 149,942 | 0 |
-| `git diff` (could be luck) | 35 | 32,382 | 514 | 321,525 | 81 |
+| `git status` | 0 | 0 | 0 | 0 | 296 |
+| `git show` | 1 | 3,821 | 47 | 52,344 | 7 |
+| `git log` | 0 | 0 | 42 | 22,389 | 104 |
+| `grep -rn WORD FOLDER` | 2 | 409 | 882 | 1,566,784 | 0 |
+| `find FOLDER -name NAME` | 0 | 0 | 38 | 44,934 | 0 |
+| `ls -R FOLDER` | 0 | 0 | 7 | 4,172 | 0 |
+| `cat FILE.json` | 0 | 0 | 133 | 149,942 | 0 |
+| `git diff` (could be luck) | 36 | 33,681 | 518 | 325,953 | 81 |
 | `cat FILE.html` (leaves something out) | 0 | 0 | 0 | 0 | 0 |
 <!-- /table -->
 
-- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->499 of 499<!-- /count --> calls, `git log` in <!-- count: shortlog -->118 of 150<!-- /count -->.
-- **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`grep -rn WORD FOLDER` in 2 of 134 sessions of `graphify-sessions`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
+- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->521 of 521<!-- /count --> calls, `git log` in <!-- count: shortlog -->119 of 161<!-- /count -->.
+- **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`git show` in 1 of 12 sessions of `skill-blast-radius`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
 - A way that is not proven on its command got further: <!-- count: bestwaiting -->`git diff` in 35 of 130 sessions of `work-difftastic-repo`<!-- /count -->, in jobs that are made for this command.
 
 The first part of a recording counts too. A command in front of a pipe counts as one beside others. The characters are those that the command printed, times the change of [the table above](#shorter-with-the-same-facts), and they are too many rather than too few where commands share a line. The counts are in [wrapper-acts.json](wrapper-acts.json), made by `go run ./cmd/acts`.
@@ -147,7 +147,7 @@ The first part of a recording counts too. A command in front of a pipe counts as
 | Command | In usual jobs | In the recording with the most |
 |---|---|---|
 | `wc -l FILE` | 4 of 141 | 14 of 130, `agent-rewrite-codemod` |
-| `git show` | 0 of 141 | 24 of 130, `work-esbuild-repo` |
+| `git show` | 0 of 141 | 9 of 12, `skill-blast-radius` |
 | `grep -rn WORD FOLDER` | 1 of 141 | 15 of 128, `agent-rewrite-comby` |
 | `find FOLDER -name NAME` | 0 of 141 | 5 of 130, `work-yek-repo` |
 | `ls -R FOLDER` | 0 of 141 | 2 of 134, `graphify-sessions` |

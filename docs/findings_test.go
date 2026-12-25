@@ -263,7 +263,7 @@ func TestTheFindingsSayWhatTheWholeJobsShow(t *testing.T) {
 			sorted["used"] = append(sorted["used"], fmt.Sprintf("%s %d", q.tool, 100*q.runs.Used/q.runs.Of))
 		}
 	}
-	if is, want := fmt.Sprint(sorted["used"]), "[codemod 78 comby 92 rtk 92 graphify 100 unslop 100 ast-grep 16 difftastic 100 esbuild 60]"; is != want {
+	if is, want := fmt.Sprint(sorted["used"]), "[codemod 78 comby 92 rtk 92 graphify 100 blast-radius 100 unslop 100 ast-grep 16 difftastic 100 esbuild 60]"; is != want {
 		t.Errorf("the pages say that the agent hardly used ast-grep and left four other tools unused now and then, and the shares are %s", is)
 	}
 	delete(sorted, "used")

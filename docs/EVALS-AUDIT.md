@@ -27,7 +27,7 @@
 | Graphify: how a project hangs together | [`graphify/`](../sessions/graphify) | 67 | 134 | readers |
 | comby and codemod: one change in many places | [`rewrite/tasks/`](../sessions/rewrite/tasks) | 13 | 65 | a list of all places from the parser of the language, and tests; readers where the list does not know a text |
 | Three forms of a request, a test of its own | [`wording/tasks/`](../sessions/wording/tasks) | 3 | 15 | hidden tests that run the code |
-| ai-memory: a new session after an old one | [`memory/tasks/`](../sessions/memory/tasks) | 13 | 65 | hidden tests that run the code |
+| ai-memory: a new session after an old one | [`memory/tasks/`](../sessions/memory/tasks) | 13 | 65 | hidden tests that run the code, and readers |
 | Together | | 226 | 925 | |
 <!-- /table -->
 
@@ -162,6 +162,56 @@ In the recordings, the checks left these changes to the readers, all sides toget
 | [codemod](../sessions/readings/recorded/codemod.json) | 44 | 5 | 37 | 7 |
 | [comby](../sessions/readings/recorded/comby.json) | 37 | 2 | 33 | 4 |
 <!-- /table -->
+
+## Can a check fail by luck?
+
+The check of a coding job also runs the tests that the library brings along, and such a test can depend on the machine. On 24 December our own right solution of `fix-bigcache` failed once on GitHub and passed in other runs of the same files. The test was `TestClosing` of BigCache. It counts the goroutines of the whole program, opens and closes 100 caches, and [wants no fewer goroutines at the end](https://github.com/allegro/bigcache/blob/14bdca915e1d9b87312dd97573a203b4e07a401e/bigcache_test.go#L1185 "read 2026-12-24"). There were fewer that time. We could not repeat it: in the untouched library the test passed 200 times alone, and 20 times together with the others that the check runs. So such a failure can be rare.
+
+**The rule.** We wrote it down at 20:28 on that day, before anybody had looked at a session for this question:
+
+1. A check is steady when it passes 20 of 20 times over our own right solution of the job.
+2. A test of the library that fails in one of these runs does not count. The check leaves it out by its name, and this page names it.
+3. A check of our own that fails in one of these runs is repaired. It is the question of the job, so it cannot be left out.
+4. Then the saved work of every session of that job is judged again, on all sides, the right ones as well as the wrong ones.
+5. 20 runs can miss a rare failure. When only a test of the library calls a session wrong, that test runs 40 more times over our solution. If it fails there once, it does not count. If it never does, the session stays wrong.
+
+So `TestClosing` does not count any more in our two jobs about BigCache, [`fix-bigcache`](../sessions/tasks/fix-bigcache/check/own_test.go "TestClosing") and [`build-bigcache`](../sessions/tasks/build-bigcache/check/own_test.go "TestClosing"). This has a price: these checks no longer see a change that leaves goroutines behind after `Close`.
+
+**No published verdict came from a test of a library.** The recording of [rtk, caveman and ponytail](../results/agent-sessions.md) has <!-- count: ownruns -->492<!-- /count --> sessions that had to change code, all six sides together. The tests of the library passed in every one of them. In the recordings of [codemod](../results/agent-rewrite-codemod.md) and [comby](../results/agent-rewrite-comby.md) they passed in all <!-- count: ownplaces -->540<!-- /count -->. A test fails when a recording comes that has another case ([`TestNoPublishedVerdictComesFromATestOfALibrary`](audit_test.go)).
+
+This runs the check of a job 20 times over our solution. We have not done it for all 25 jobs yet.
+
+```sh
+STEADY_RUNS=20 go test ./internal/session -run 'TestARightSolutionPassesEveryTime/fix-bigcache' -timeout 5h
+```
+
+## Can a check ask for more than the request?
+
+Yes, and at least two of ours do. One check serves the five wordings of a coding job, and in some jobs it asks for the most that any of the five wants. So a session could fail at something that its own request never said. An example: two of the five requests about nodemailer want [the whole name](../sessions/tasks/fix-nodemailer/requests.toml "Each of them should keep the whole name"), however many commas it has. The other three only say that a last name gets lost. The check tries `Smith, John, PhD <john@example.com>` on all five.
+
+We found this on 24 December, after the results were published. The recording of [rtk, caveman and ponytail](../results/agent-sessions.md) has <!-- count: ownruns -->492<!-- /count --> sessions that had to change code, all six sides together, and <!-- count: wrongruns -->29<!-- /count --> of them count as wrong. For at most <!-- count: strictruns -->12<!-- /count --> of these, one such check is the only reason:
+
+<!-- table: strict -->
+| Job | What the check tries | Requests that ask for it | Sessions with another request that failed only there |
+|---|---|---|---|
+| `fix-nodemailer` | name with two commas | `address-book`, `every-comma` | 9 |
+| `fix-goldmark` | address in angle brackets | `readers` | 3 |
+<!-- /table -->
+
+For goldmark nobody has decided yet. [One request](../sessions/tasks/fix-goldmark/requests.toml "nothing a reader writes can become such a link, however it is written") asks for it in plain words, and the other four name one kind of link.
+
+**The rule.** We wrote it down at 21:11 on that day. We knew all published results, and nobody had looked on which sides these sessions were:
+
+1. What a request leaves open cannot make a change wrong. What it asks for in plain words, the check has to see.
+2. For each of the 25 coding jobs, an AI model writes down what every request asks for and what it leaves open. It has seen no check, no recorded change and no result, and it does not learn why we ask.
+3. The checks follow these texts in both directions. Where a request leaves something open, the check gets smaller for that request. Where a request asks for something that no check sees, the check gets larger. Whoever repairs a check sees no recorded change.
+4. Another model that has not seen the checks writes right and wrong changes for each job, and the new checks have to judge these.
+5. Then the saved work of all these sessions is judged again at once, the right ones as well as the wrong ones. Nobody looks at a side before that is done.
+6. [What we changed](CHANGES.md) and [the corrections](CORRECTIONS.md) say how many verdicts moved on every side, in both directions, also when we do not like the answer.
+
+**This is not done yet.** Until then the published numbers stay as they are, and a small difference in the number of right coding jobs says little.
+
+A check learns the request from the variable `REQUEST` ([`Check`](../internal/session/check.go)), and a test looks for typing errors in the names ([`TestACheckNamesOnlyRequestsOfItsJob`](../internal/session/steady_test.go)).
 
 ## Do the readers judge right?
 

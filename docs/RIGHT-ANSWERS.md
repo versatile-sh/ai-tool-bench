@@ -18,7 +18,7 @@ The job: "users type Deploy and get unknown command, upper and lower case should
 
 After the session, a new container without network gets the changed project. Only now the check is added to it ([`Check`](../internal/session/check.go)). It calls the library as a person would and looks which command runs. One line of it says that the words `Build App.js` must start the command `build` ([the whole check](../sessions/reading/tasks/minify-repo-commander/check/check.mjs "assert.deepEqual(run('Build', 'App.js'), ['build', 'App.js', undefined])")).
 
-What the agent says about its work does not count, and neither do tests that it wrote. Where a job also runs the tests of the project, it runs them [as they were before the session](../sessions/lib/helpers.mjs "Runs the tests of the project as they were before the agent started.").
+What the agent says about its work does not count, and neither do tests that it wrote. Where a job also runs the tests of the project, it runs them [as they were before the session](../sessions/lib/helpers.mjs "Runs the tests of the project as they were before the agent started."). A test of the project that can fail by luck [does not count](EVALS-AUDIT.md#can-a-check-fail-by-luck).
 
 **Before a job is used, its check has to pass this test:**
 

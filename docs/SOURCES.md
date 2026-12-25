@@ -118,6 +118,18 @@ These pages describe a product, and its maker writes them. Nobody outside can ch
 - **We take:** that a second, small model can do work in the background.
 - **Against us:** the page does not say which work that is, or when. We count what every model reports, so a small one would show up in the record.
 
+**[Signing in to Claude Code](https://code.claude.com/docs/en/authentication "read 2026-12-24")**
+- **We take:** a token for a recording "requires a Pro, Max, Ultra, Team, or Enterprise plan". A key in the variable `ANTHROPIC_API_KEY` comes before such a token, so the recorder hands over [only one of the two](../internal/session/record_test.go "func TestTheLicenceIsTheDefaultAndTheKeyNeedsItsFlag").
+- **Against us:** the page offers the token for "CI pipelines, scripts, or other environments where interactive browser login isn't available", and says nothing about a benchmark. Nor does it say how to take a token back, and it is good for a year.
+
+**[The rules for signing in](https://code.claude.com/docs/en/legal-and-compliance "read 2026-12-24")**
+- **We take:** the sign-in with a subscription "is designed to support ordinary use of Claude Code and other native Anthropic applications", and Anthropic may enforce its rules "without prior notice". [Whoever records](RECORD-IT-YOURSELF.md#step-2-sign-in-without-your-ai-agent) should know that before.
+- **Against us:** we made all our recordings with such a sign-in. The page does not say whether so many sessions in a row are ordinary use.
+
+**[Usage credits](https://support.claude.com/en/articles/12429409-manage-usage-credits-for-paid-claude-plans "read 2026-12-24")**
+- **We take:** how to make sure that [a recording](RECORD-IT-YOURSELF.md#step-2-sign-in-without-your-ai-agent) charges nothing beyond the plan: "Once disabled, you'll only have access to your plan's included usage."
+- **Against us:** this is a setting of the account, and our program cannot see it. It only sees that a session has used credits, and then it is too late for that session.
+
 **[What costs tokens in Claude Code](https://code.claude.com/docs/en/costs "read 2026-12-24")**
 - **We take:** "Claude Code sends your full conversation with every request". So a text at the beginning is paid for [again and again](TOKENS-AND-PRICE.md#what-is-a-saved-token-worth).
 - **Against us:** we cannot see the requests themselves in a recording, only the numbers that come back.

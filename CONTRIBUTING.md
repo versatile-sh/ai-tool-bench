@@ -23,9 +23,7 @@ GitHub runs the same tests in parts that take about the same time, for example `
 
 Each part starts on a computer that has never seen this repository. So a test gets what it needs by itself: `sandbox.Box` gets the container image, and `inputs.Fetch` gets the downloads. A test that cannot run is skipped with its reason. The subtests of a slow test can have lines of their own in the list of times, and then they run on several computers. So no test may add up what its subtests found. Each subtest judges alone.
 
-When you change the website, run `bun install` and `bun run check` in `docs/site`. That checks types, lint, format and tests, and builds the site. The job `site` does the same on GitHub, and then it asks for every link of every page in the image that the site runs in. You can do that with `bun run check:image` when you have Docker. The job runs on every pull request, because a new result can break a page. A pull request that changes nothing outside `docs/site` skips the tests of the instrument, but not the linters and not [Semgrep](lint/semgrep.sh). The first job on GitHub compares the changed files with the base and says so.
-
-To write a case, see [Add a case](docs/ADD-A-CASE.md).
+How to test [a tool that changes a text](docs/ADD-A-CASE.md) and [a skill, a plugin or a prompt](docs/TEST-A-SKILL.md), and how to [add a job](docs/ADD-A-JOB.md), stands on pages of their own.
 
 ## Pull requests
 

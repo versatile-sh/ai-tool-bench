@@ -16,6 +16,7 @@ They do not say whether a tool pays for you: every recording uses one agent, pro
 | ["Not proven" is mostly a lack of size](#not-proven-is-mostly-a-lack-of-size) | A tool that helps in 8 of 10 projects stays unproven in half of all recordings |
 | [The agent may leave the tool unused](#the-agent-may-leave-the-tool-unused) | With `ast-grep` it did so in 109 of 130 sessions. That test says what an instruction does, and hardly anything about the tool |
 | [Our own checks can be wrong](#our-own-checks-can-be-wrong) | Somebody tried to fool seven of them, and 10 of 21 wrong changes got through. Readers judge every change of these seven jobs now, too |
+| [Some checks of code ask for more than the request](#some-checks-of-code-ask-for-more-than-the-request) | At most 12 wrong verdicts are known so far, on all sides together. We judge 492 sessions again, and until then a small difference in right coding jobs says nothing |
 | [One request can make the difference](#one-request-can-make-the-difference-in-right-jobs) | In one recording, one side has three right answers more, and they say nothing about the tool. In another, a single round decides about the word "worse" |
 | [AI models read the answers](#ai-models-read-the-answers) | Two models can share one mistake, and no person has looked so far |
 | [A shorter text is no cheaper job](#a-shorter-text-is-no-cheaper-job) | Most of our tests measure only texts. `rtk`, esbuild and ast-grep make texts much shorter, and for an agent that works in a whole project no saving is proven with any of them |
@@ -31,6 +32,7 @@ These recordings of whole jobs are published so far. "Projects" counts the code 
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | all | `claude-sonnet-5-6` | 13 | 390 | 1129 seconds | 70 of 128 | 39 |
 | [agent-sessions](../results/agent-sessions.md) | all | `claude-sonnet-5-6` | 16 | 864 | 900 seconds | 0 of 141 | 0 |
 | [graphify-sessions](../results/graphify-sessions.md) | all | `claude-sonnet-5-6` | 15 | 402 | 149 seconds | 0 of 134 | 0 |
+| [skill-blast-radius](../results/skill-blast-radius.md) | first part, 12 of 60 pairs | `claude-sonnet-5-6` | 12 | 36 | 1186 seconds | 2 of 12 | 2 |
 | [skill-unslop](../results/skill-unslop.md) | all | `claude-sonnet-5-6` | 1 | 180 | 73 seconds | 0 of 60 | 0 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 22 seconds | 2 of 130 | 2 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 72 seconds | 30 of 130 | 7 |
@@ -61,7 +63,7 @@ All whole jobs run in [Claude Code 2.1.357](../sessions/reading.toml "agent_rele
 
 ### The jobs are small, and nobody answers back
 
-Half of the <!-- count: published -->4,896<!-- /count --> published sessions took less than <!-- count: median -->10<!-- /count --> seconds. The longest one took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes and was stopped, so its job counts as not right. In [588,790](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].tool_ms") of them a command was running that the agent had started. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
+Half of the <!-- count: published -->4,932<!-- /count --> published sessions took less than <!-- count: median -->11<!-- /count --> seconds. The longest one took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes and was stopped, so its job counts as not right. In [588,790](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].tool_ms") of them a command was running that the agent had started. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
 
 - **How large:** unknown, and it does not hit all tools alike. A tool that adds instructions pays for them at the start: an add-on of ours that only adds text and asks for nothing typically changed the price of these jobs by [+3.1%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and that is proven. A tool can win this back only while the work goes on. So in a short job it can look worse than in a long day. A tool that slowly loses what matters can look better.
 - **What we do:** the tokens and requests of every session are published, so you can compare them with your own.
@@ -194,7 +196,7 @@ Most recordings are published twice: after a first part, which has half of the p
   2 cheaper, 9 dearer, 2 equal
   ```
 
-- **What we do:** one rule for every recording, whichever way it goes: [the complete one decides alone](EXACT-RULES.md#when-the-two-looks-disagree), and its page takes the place of the first part. The plans said before the first session that a first part is [never a result of its own](../sessions/reading.toml "never a result of its own"). What counts when the two looks disagree stood nowhere, and we wrote it down [after `comby`](CHANGES.md#after-the-first-results). The page of a first part says "not proven" about quality, also where every answer was right, and its second questions wait ([why](STATISTICS.md#the-size-and-when-we-may-look)). Of our <!-- count: counting -->12<!-- /count --> published recordings that count, <!-- count: parts -->0<!-- /count --> is still a first part, and [the table](#what-was-tested) says which.
+- **What we do:** one rule for every recording, whichever way it goes: [the complete one decides alone](EXACT-RULES.md#when-the-two-looks-disagree), and its page takes the place of the first part. The plans said before the first session that a first part is [never a result of its own](../sessions/reading.toml "never a result of its own"). What counts when the two looks disagree stood nowhere, and we wrote it down [after `comby`](CHANGES.md#after-the-first-results). The page of a first part says "not proven" about quality, also where every answer was right, and its second questions wait ([why](STATISTICS.md#the-size-and-when-we-may-look)). Of our <!-- count: counting -->13<!-- /count --> published recordings that count, <!-- count: parts -->1<!-- /count --> is still a first part, and [the table](#what-was-tested) says which.
 - **Open:** whether `comby` makes such jobs dearer. The range of the complete recording, from [+6.0%](../results/agent-rewrite-comby.json "comparisons[arm=comby,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [+26.2%](../results/agent-rewrite-comby.json "comparisons[arm=comby,against=no-tool].metrics.cost in dollars.ci95_pct[1]"), says so, and the number of projects does not. More projects could settle it. A proof that goes away [says neither yes nor no](INTERVALS.md#when-the-first-part-and-the-end-disagree "A proof that goes away says neither yes nor no."): in recordings that a program invented, it happens to real changes and to changes that are not there. And a proof of either look could stand as well, because luck gets only 5 in 100 for both looks together. Then we would say that `comby` makes such jobs dearer.
 
 ### "Held" still allows a loss
@@ -291,18 +293,6 @@ Where the agent answers in words, [two models read each answer](RIGHT-ANSWERS.md
   10 * (1 - 1 / 156 - 30 / 156) = 8.0
   ```
 
-  A check can also ask for more than the request says. In `fix-nodemailer` a name with a comma loses its first part. The requests have names with [one comma each](../sessions/tasks/fix-nodemailer/requests.toml "Smith, John <john@example.com>"), and one of the checks tries [a name with two](../sessions/tasks/fix-nodemailer/check/check.mjs "Smith, John, PhD <john@example.com>"). In 9 sessions this was the only check that said no:
-
-  ```sh
-  jq -r '[.sessions[] | select([.checks[]? | select(.passed | not) | .name] == ["name with two commas"]) | .arm] | group_by(.) | map("\(.[0]) \(length)") | join(", ")' cases/agent-sessions/recording.json
-  ```
-
-  ```text
-  caveman 2, does-nothing 2, no-tool 1, one-sentence 1, ponytail 1, rtk 2
-  ```
-
-  We count that as a careless mistake. Whoever finds it too strict adds one or two right jobs to each side.
-
   And the text with the truth, which the readers get for each job, can say too little. In the recording of TOON one answer counts as wrong. It named the package, the version in use and the version with the fix, all three right. Then it added some advice:
 
   ```sh
@@ -318,6 +308,24 @@ Where the agent answers in words, [two models read each answer](RIGHT-ANSWERS.md
 
 - **What we do:** for answers in words that program no longer decides. For code, a check must refuse the untouched project and accept two different right solutions before we use it. Every change from outside [stays as its test](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong).
 - **Open:** the mistakes that neither the author of a check nor the writer from outside has thought of. For `rtk`, `caveman` and `ponytail` [nobody has tried to fool the checks yet](EVALS-AUDIT.md "For rtk, caveman and ponytail nobody has tried to fool the tests yet."). And the same kind of model wrote the checks, our solutions and the changes from outside.
+
+### Some checks of code ask for more than the request
+
+One check serves the five wordings of a coding job. In some jobs it asks for the most that any of the five wants. So a session could fail at something that its own request never said.
+
+- **How large:** in the recording of [rtk, caveman and ponytail](../results/agent-sessions.md), as far as we know today, at most 12 sessions count as wrong for this reason alone. In 9 of them the job was `fix-nodemailer`, where a name with a comma loses its first part. [Two of the five requests](../sessions/tasks/fix-nodemailer/requests.toml "each with the whole text in front of the address as the name") want the whole name back. The other three only show names with [one comma](../sessions/tasks/fix-nodemailer/requests.toml "Lind, Eva <eva@example.com>"), and these 9 sessions had one of the three. The check also tries [a name with two](../sessions/tasks/fix-nodemailer/check/check.mjs "Smith, John, PhD <john@example.com>"). In the other 3 sessions it was a link [in angle brackets](../sessions/tasks/fix-goldmark/task.toml "address in angle brackets") in `fix-goldmark`. All sides have some of them:
+
+  ```sh
+  jq -r '[.sessions[] | select(.group != "understand")] | length as $all | map(select([.checks[]? | select(.passed | not) | .name] | . == ["name with two commas"] or . == ["address in angle brackets"]) | .arm) | "\(length) of \($all) sessions that had to change code", (group_by(.) | map("\(.[0]) \(length)") | join(", "))' cases/agent-sessions/recording.json
+  ```
+
+  ```text
+  12 of 492 sessions that had to change code
+  caveman 2, does-nothing 3, no-tool 1, one-sentence 3, ponytail 1, rtk 2
+  ```
+
+- **What we do:** somebody who has seen no change, no check and no result writes down for each coding job what every request asks for and what it leaves open. The checks then follow these texts, and they judge the saved work of all 492 sessions again, the right ones as well as the wrong ones. [The list of changes](CHANGES.md) will say how many verdicts moved on which side.
+- **Open:** a right verdict can also become a wrong one, where a request asks for something that no check looks at. **Until all this is done, do not build on a small difference in the number of right coding jobs.** With `codemod` and `comby`, nobody has read the changes that a check refused. For esbuild, readers did, and [the check had refused none that they call right](EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code "| 0 of 143 | 13 of 14 |").
 
 ### One request can make the difference in right jobs
 
@@ -377,7 +385,7 @@ A question only tests a tool when the agent has to read the text that the tool m
 
 ### Some jobs are too easy to show a loss
 
-- **How large:** in <!-- count: easy -->4<!-- /count --> of the <!-- count: counting -->12<!-- /count --> recordings that count, every answer was right on every side ([the table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)). In others hardly any was wrong: with ast-grep, [388](../sessions/readings/recorded/ast-grep-repo.json "counts.right") of [390](../sessions/readings/recorded/ast-grep-repo.json "counts.answers") were right. Such a test can show a difference in price and hardly one in quality.
+- **How large:** in <!-- count: easy -->5<!-- /count --> of the <!-- count: counting -->13<!-- /count --> recordings that count, every answer was right on every side ([the table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)). In others hardly any was wrong: with ast-grep, [388](../sessions/readings/recorded/ast-grep-repo.json "counts.right") of [390](../sessions/readings/recorded/ast-grep-repo.json "counts.answers") were right. Such a test can show a difference in price and hardly one in quality.
 - **What we do:** we say so here. The page of a first part says "not proven" about quality. The page of a complete recording can say "held on these jobs", and after easy jobs that says nothing about hard ones.
 - **Open:** harder questions about the same files. They could show a loss that these cannot.
 
@@ -412,8 +420,8 @@ Whoever writes or repairs a check after the sessions can bend the result, even w
 ### Nobody judges the code itself
 
 - **How large:** unknown. A change can pass every check and still be hard to read or slow. Only what it does counts. In answers, only the last message is read. When the agent ends its turn while one of its commands still runs in the background, Claude Code lets it speak once more after the command, and that later message is the last one. In the complete recording of the tools this happened in 5 of 864 sessions, all in jobs whose code is tested and none in a job that asks for an answer. We counted that in the streams, which are not public.
-- **What we do:** we publish what the agent changed, so everybody can read it ([an example](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff)). Three things are missing there. In <!-- count: withheld -->65<!-- /count --> of the <!-- count: published -->4,896<!-- /count --> sessions that count, the change holds the e-mail address of a person. We keep it back, and the record of the session says so ([`TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot`](limits_test.go)). The record only names new files that `.gitignore` hides. And a change of more than 64 kB is published without a folder of new files that a tool filled. Its first line then says how many files are missing, how many bytes, and their checksum ([`shortened`](../internal/session/work.go)). That is so in all 134 sessions with Graphify, for the map that it makes ([one of them](../cases/graphify-sessions/proof/dive-breaks-1/graphify/1.1/changes.diff "Left out: 209 new files in graphify-out/, 800246 bytes of this change")).
-- **Open:** nobody has compared how the changes of the sides are written.
+- **What we do:** we publish what the agent changed, so everybody can read it ([an example](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff)). Three things are missing there. In <!-- count: withheld -->65<!-- /count --> of the <!-- count: published -->4,932<!-- /count --> sessions that count, the change holds the e-mail address of a person. We keep it back, and the record of the session says so ([`TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot`](limits_test.go)). The record only names new files that `.gitignore` hides. And a change of more than 64 kB is published without a folder of new files that a tool filled. Its first line then says how many files are missing, how many bytes, and their checksum ([`shortened`](../internal/session/work.go)). That is so in all 134 sessions with Graphify, for the map that it makes ([one of them](../cases/graphify-sessions/proof/dive-breaks-1/graphify/1.1/changes.diff "Left out: 209 new files in graphify-out/, 800246 bytes of this change")).
+- **Open:** nobody has compared how the changes of the sides are written. We only counted [how many of them have a new test](FINDINGS.md#whole-jobs-of-an-agent), and only in one recording.
 
 ### Facts are found by patterns
 
@@ -436,6 +444,7 @@ The two web tools of the agent are [off](../sessions/reading.toml "--disallowedT
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 390 | 175 | `git clone` 9, `go download` 59, `npm ci` 97, `npm install` 22, `npm pack` 1, `npx` 28 | 2 of 130 |
 | [agent-sessions](../results/agent-sessions.md) | 864 | 72 | `curl` 1, `gh issue` 1, `gh pr` 1, `npm ci` 34, `npm install` 9, `npm pack` 6, `npm view` 1, `npx` 41 | 3 of 144 |
 | [graphify-sessions](../results/graphify-sessions.md) | 402 | 3 | `curl` 3 | 0 of 134 |
+| [skill-blast-radius](../results/skill-blast-radius.md) | 36 | 1 | `npm ci` 3 | 0 of 12 |
 | [skill-unslop](../results/skill-unslop.md) | 180 | 0 | none | 0 of 60 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 390 | 0 | none | 0 of 130 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | 390 | 3 | `go mod` 1, `npx` 2 | 0 of 130 |
@@ -538,8 +547,8 @@ Each session starts in an empty home folder, so every tool meets a new user ther
 ### One computer, one account, a few hours, the prices of one day
 
 - **How large:** in our example [73%](TOKENS-AND-PRICE.md "stored text is 73% of the price") of the price is text that Claude Code stores in the cache. A new rule for the cache would change every price here. [With an API key](TOKENS-AND-PRICE.md#with-a-subscription-or-with-an-api-key) the prices are already others today. How far times differ from place to place, we did not measure.
-- **What we do:** tokens stand beside each price, so you can use today's prices.
-- **Open:** other places, other hours and later prices.
+- **What we do:** tokens stand beside each price, so you can use today's prices. The recorder is public, and [a page](RECORD-IT-YOURSELF.md) says how to use it.
+- **Open:** other places, other hours and later prices. As far as we know, nobody but us has recorded with it yet.
 
 ## The tests of single texts
 
@@ -587,6 +596,14 @@ We make `vxc`, a program that checks Go code. We compared it ourselves with gola
   ```
 
 - **Open:** whether the raw runs are honest. Nobody else has made such a run and compared it with ours, as far as we know.
+
+### We gain when a tool saves money
+
+We also make [Setsuzoku](https://github.com/versatile-sh/setsuzoku), a program that calls a measured tool only where [a result here](../results/best.json) proves that it helps. It earns its place only when a tool saves money, so we have an interest in proven savings. Some of the ways that it can call are our own, for example [a smaller start of Claude Code](../sessions/small-start/README.md).
+
+- **How large:** unknown. A wish can work long before a number is counted: in the tools, the jobs and the checks that we choose.
+- **What we do:** the question, the sides and the size of a recording are fixed before its first session, and [each later change of a rule stands in a list](CHANGES.md); [the readers of the answers do not know the side](RIGHT-ANSWERS.md#two-ai-models-read-every-answer); [the last answer of each session is public](CHECK-A-NUMBER.md#the-same-way-for-a-whole-job); and [a second program](../recount/README.md) counts again. A way of our own gets no easier rule. [The same questions](EXACT-RULES.md#when-a-tool-should-be-called) decide about it, and it stays off when another proven way in the same test saves more ([`TestOneFunctionHasOneToolAndASecondTestIsAPlus`](../internal/choice/choice_test.go)).
+- **Open:** these questions let a small loss pass, for every tool and for our own ways. In whole jobs they stop only at a proven one, and [that is not the same as proven to be harmless](EXACT-RULES.md "No proven loss is not the same as proven to be harmless.").
 
 ### AI models wrote most of it
 

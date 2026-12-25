@@ -73,7 +73,7 @@ Look at the column "Read again". Each request finds exactly what the request bef
 26354 + 1403 = 27757
 ```
 
-**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->11,607<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
+**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->11,820<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
 
 The price, with 2, 4, 0.10 and 10 dollars for a million:
 
@@ -116,6 +116,7 @@ We record with a subscription. So the published price has the store of one hour,
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +3.4% | +1.5% |
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.2% | -2.6% |
 | [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | -14.7% | -15.4% |
+| [Finding what a change breaks somewhere else, with the skill blast-radius](../results/skill-blast-radius.md) | `blast-radius` | +16.4% | +18.4% |
 | [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | +5.7% | +5.9% |
 | [Working with the ast-grep outline in a repository](../results/work-ast-grep-repo.md) | `ast-grep` | +0.3% | +0.4% |
 | [Reviewing a change that difftastic shows by structure](../results/work-difftastic-repo.md) | `difftastic` | +1.8% | +2.3% |
@@ -126,7 +127,7 @@ We record with a subscription. So the published price has the store of one hour,
 | [Asking about a folder that yek packed into one text](../results/work-yek-repo.md) | `yek` | +82.1% | +75.2% |
 <!-- /table -->
 
-The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->26<!-- /count --> of the <!-- count: published -->4,896<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
+The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->35<!-- /count --> of the <!-- count: published -->4,932<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
 
 **Nobody got a bill for these amounts.** With a subscription a person uses up a limit. We found no page of the maker that says how this limit weighs the kinds of tokens.
 

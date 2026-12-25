@@ -1,6 +1,6 @@
 # How to add a job
 
-A job is a folder: a request in the words of five people, right and wrong solutions, and a hidden check that has to tell them apart. Two commands and one test prove it, and none of them starts an agent or costs money. This page goes through [a small example](../sessions/example-plan/plan.toml "An example to copy: one job and two sides.") that you can copy.
+A job is a folder: a request in the words of five people, right and wrong solutions, and a hidden check that has to tell them apart. Two commands and one test prove it, and none of them starts an agent or costs money. This page goes through [a small example](../sessions/example-plan/plan.toml "An example to copy: one job and three sides.") that you can copy.
 
 You need Go and Docker. To test a tool that only changes a text or the output of a command, you need no job but [a case](ADD-A-CASE.md).
 
@@ -12,7 +12,7 @@ A plan is the file that names the sides, the jobs, the sizes and the limits. No 
 cp -r sessions/example-plan sessions/my-plan # long: this writes a folder of yours
 ```
 
-The example asks for a function that the project [picocolors](../sessions/example-plan/plan.toml "https://github.com/alexeyraspopov/picocolors") does not have: `strip(text)`, which takes the color codes out of a text. Change it one file after the other, and run the commands of this page after each step. In `plan.toml` you change three things: `[[arms]]` holds the sides, and what you want to test is one of them, `[inputs.<name>]` pins the project at one commit, and `order_seed` is a text of your own.
+The example asks for a function that the project [picocolors](../sessions/example-plan/plan.toml "https://github.com/alexeyraspopov/picocolors") does not have: `strip(text)`, which takes the color codes out of a text. Change it one file after the other, and run the commands of this page after each step. `[inputs.<name>]` in `plan.toml` pins the project at one commit. What you want to test, and the question about it, stand on [another page](TEST-A-SKILL.md).
 
 ## The files
 
@@ -67,7 +67,7 @@ A job counts as right when every check of the first two groups passes ([`Correct
 
 **What a check may ask:**
 
-- Only what stands in all five requests, or what is plain from the situation.
+- Only what stands in all five requests, or what is plain from the situation. What one request says and the others do not, the check asks only from that one: [`REQUEST`](../sessions/README.md "The variable `REQUEST` has the `id` of the request") tells it which one it judges.
 - It runs the finished code and does not read it. A right solution that looks quite different has to pass.
 - It uses no network and no clock, and it never gives up in less than a minute ([`TestNoHiddenCheckGivesUpInLessThanAMinute`](../internal/session/limits_test.go)). A slow computer must not turn a right answer into a wrong one.
 
@@ -112,13 +112,13 @@ go run ./cmd/sessions sizes --plan sessions/example-plan/plan.toml
 
 ```text
 size   sessions  per arm  tokens       hours  list price  stops at
-trial  2         1        0.2 million  0.0    $0.26       $4.00
+trial  3         1        0.3 million  0.0    $0.38       $4.00
 ```
 
 ## What this does not prove
 
 - **You wrote the check and the solutions,** with the same mistakes in mind. Somebody who has not seen the check has to try it, too. [How we do that](REQUESTS-AND-CHECKS.md#the-test-of-the-check).
 - **Nobody knows yet how an agent answers.** It may know the answer from memory, or read a request in a way that you did not think of. Let the model answer each job once before you record, and count that answer nowhere.
-- **A job alone compares nothing.** What a recording needs besides its jobs, from the first session to the published page, stands in [Recording](../sessions/README.md#recording) and [From a recording to a published case](../sessions/README.md#from-a-recording-to-a-published-case). A recording costs money or a share of a licence, and nothing starts without `--yes`.
+- **A job alone compares nothing.** Several jobs in several projects do, and [recording them](RECORD-IT-YOURSELF.md) costs money or a share of a licence. Nothing starts without `--yes`.
 
 One job is one commit. [CONTRIBUTING.md](../CONTRIBUTING.md) says how to send it.

@@ -429,9 +429,11 @@ func rights(t *testing.T, name string, read blind.Readings, onPage bool) string 
 }
 
 type recorded struct {
-	name, part, model, agent, client            string
+	name, part, model, agent, client, signIn    string
 	projects, sessions, rounds, noTools, noWait int
-	longest                                     time.Duration
+	// followed counts the sessions that came after another one of the same job.
+	followed int
+	longest  time.Duration
 	// took has the length of every session, and paused counts those whose commands together ran longer than the cache of a key lives.
 	took   []time.Duration
 	paused int
@@ -473,11 +475,12 @@ func loadRecordings(t *testing.T) []recorded {
 		one.name = filepath.Base(filepath.Dir(file))
 		var is struct {
 			Model, Agent string
+			SignIn       string `json:"sign_in"`
 			Versions     map[string]string
 			Sessions     []session.Row
 		}
 		load(t, "cases/"+one.name+"/"+session.RecordingFile, &is)
-		one.model, one.agent, one.client, one.sessions = is.Model, is.Agent, is.Versions["agent"], len(is.Sessions)
+		one.model, one.agent, one.client, one.sessions, one.signIn = is.Model, is.Agent, is.Versions["agent"], len(is.Sessions), is.SignIn
 		projects, loaded := map[string]bool{}, map[string]bool{}
 		one.asked, one.ofSide, one.addOns = map[string]int{}, map[string]int{}, map[string]int{}
 		for _, row := range is.Sessions {
@@ -498,6 +501,7 @@ func loadRecordings(t *testing.T) []recorded {
 				one.silent = append(one.silent, fmt.Sprint(row.Task, " ", row.Arm, " ", row.Run))
 			}
 			online := 0
+			one.followed += len(row.Second)
 			for _, part := range append([]session.Row{row}, row.Second...) {
 				if part.Trace != nil {
 					ahead := part.Trace.Forecast()
@@ -873,7 +877,8 @@ func TestTheCountsOfThePagesAreThoseOfTheRepository(t *testing.T) {
 			_, jobs := inTwoWays(t)
 			return thousands(int64(len(jobs)))
 		},
-		"known": known, "firstmissed": misjudged(blind.First), "secondmissed": misjudged(blind.Second), "misjudged": misjudged("joined"),
+		"newtests": newTests("`"),
+		"known":    known, "firstmissed": misjudged(blind.First), "secondmissed": misjudged(blind.Second), "misjudged": misjudged("joined"),
 	})
 }
 

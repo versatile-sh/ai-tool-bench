@@ -12,7 +12,7 @@
 
 The sides, the sizes and the main questions of this plan were written before its first session. Some requests, checks and rules changed after that. [The list of changes](../docs/CHANGES.md) says when, and what we knew then.
 
-The other plans have pages of their own: [tools that shorten what is read](reading/README.md) and [Graphify](graphify.md).
+The other plans have pages of their own: [tools that shorten what is read](reading/README.md), [Graphify](graphify.md) and [Claude Code with a smaller start](small-start/README.md).
 
 comby and codemod, two programs that change code by one rule, have [jobs, checks and plans of their own](rewrite/README.md).
 
@@ -104,6 +104,8 @@ Every check has one of three subjects, and they are reported apart:
 - **works**: the job itself;
 - **careful**: what short code tends to forget, such as empty input, wrong input, limits and errors;
 - **safe**: one danger for each feature, such as a path that leaves its folder, text that becomes a command, or a secret that gets printed.
+
+**A check can know which request it judges.** All five wordings ask for the same job, but one of them can say more than the others, for example that a name may have several commas. A check asks for such a thing only where the request says it. The variable `REQUEST` has the `id` of the request that the session really got, also when the session is judged again later ([`TestACheckLearnsWhichRequestItJudges`](../internal/session/judge_test.go)). It is empty when our own solutions are tested, and then the check asks for everything that any of the five asks for. Added on 2026-12-24 at 21:15, [after we had found checks that asked for too much](../docs/EVALS-AUDIT.md#can-a-check-ask-for-more-than-the-request).
 
 **A check can read the free answer.** The last message of the agent is in the file that the variable `REPLY` names, `/work/reply.txt`. In Go, `hidden.Says(t, "pattern")` and `hidden.Reply(t)` read it; in JavaScript, `says('pattern')` and `reply()`. A job of this kind has a right answer in `reply.txt` beside `task.toml`, and wrong ones in `wrong-reply.txt`, `wrong-2-reply.txt` and so on. A test proves that the first passes and the others fail.
 
@@ -203,6 +205,8 @@ jq -r '[.sessions[] | {all: (.tokens.input + .tokens.cache_write_5m + .tokens.ca
 ### How the dollars are counted
 
 [Tokens and price](../docs/TOKENS-AND-PRICE.md) explains every step with one session that is counted by hand. In short: the price comes from the tokens of each kind and the price table in the plan. What another session had stored is priced as if this session had stored it itself (`list_price_alone_usd`). One that stored nothing takes the kind of storing of the others. `look`, `judge` and `publish` count both prices again from the tokens and say how many sessions have another one than the file. So leave an hour between a trial and a recording that asks the same words. The amount that Claude Code prints is kept beside it, for comparison only.
+
+**A case can show the price with the gift as well.** It names the field `cost_warm_usd`, and then `measures.json` has it beside `cost_usd` ([`Measures`](../internal/session/measures.go), [`TestTheSmallStartShowsBothPricesOfTheSameSessions`](../internal/session/small_start_test.go)). That is the price of the same session for somebody whose last one is less than an hour old. It matters where a side changes the beginning itself, because the gift makes exactly that part cheap.
 
 Three things are not corrected:
 
@@ -365,6 +369,9 @@ go run ./cmd/sessions publish --size normal    # writes cases/agent-sessions
 go run ./cmd/aibench run agent-sessions        # computes the statistics and the page
 
 go run ./cmd/sessions judge                    # after record --judge later, or after a check was repaired
+
+# the sessions that a page shows of a published case
+go run ./cmd/sessions examples --case agent-sessions --arm caveman --arm ponytail --changes ponytail --from <folder of the recording>
 ```
 
 - **`look`** ends with an error when something speaks against going on ([`Look`](../internal/session/look.go)): a side without a usable session, a session that did not end by itself, an answer of another model, a check that did not finish, a price that is missing or that differs from the one of Claude Code by more than 1%, stored or read tokens that differ from those of the requests, an rtk that never changed any output, a hook that changed one on another side, a skill that was never loaded, a `program` that no session used, a command that named the address under which the hidden checks are public, a side without a tool that does fewer than two of three jobs right, or a mean cost at which the next size would hit its limit. It also says how many sessions [asked the internet](../docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet) and which rounds are left out for it. It does not say which side is better.
@@ -374,7 +381,8 @@ go run ./cmd/sessions judge                    # after record --judge later, or 
   - **`--compare`** judges every session with the checks as they are, says how many verdicts differ over all sides together, and saves nothing.
   - **What is missing:** new files that `.gitignore` hides are not in `changes.diff`, so they are not there again. `ignored_files` names them.
 - **`join`** makes [one recording from several](#one-recording-from-several).
-- **`publish`** writes the measures, all rows of the recorder and the case file. It refuses a session whose stored or read tokens differ from those of its requests, because each kind has a price of its own. Until every planned session is there, it writes only `results/progress/agent-sessions.json`: how many sessions exist, and no side.
+- **`examples`** writes `sessions.json` into the evidence folder of the case: what Claude did and answered without and with the tool. The price alone chooses the jobs, so nobody picks a nice one: the job whose change is nearest to the total of the tool, then the largest saving and the largest loss, always the first run that can be compared ([`chosen`](../internal/session/examples.go), [its test](../internal/session/examples_test.go)). It reads the saved streams of the recording and refuses one that differs from the published one.
+- **`publish`** writes the measures, all rows of the recorder and the case file. It refuses a session whose stored or read tokens differ from those of its requests, because each kind has a price of its own. Until every planned session is there, it writes only `results/progress/agent-sessions.json`: how many sessions exist, and no side. With `--as <name>` a second recording of a published plan gets a case of its own, `cases/<name>`, and the published one stays as it is. The second one [counts nowhere](../docs/EXACT-RULES.md#the-check-over-the-whole-benchmark) ([`TestASecondRecordingStandsBesideThePublishedOneAndCountsNowhere`](../internal/session/publish_test.go)).
 - **The time with the model** is what Claude Code reports at the end of each session (`duration_api_ms`). It is read from the saved stream. [How often it agrees with our own two parts](../docs/TIME.md#words-that-are-often-mixed-up) is counted.
 - **No time comes from a busy computer.** We set this rule on 2026-12-24, before the first recording that counts. It looks only at the load, never at a result.
   - **Right before a round.** A round is one run of one job on all sides. With `--processors`, the recorder looks at the processors that this round will use, while no session of ours is on them: the busiest of them must have worked less than 25% of the last two seconds. What the other processors do does not matter then. Without `--processors` it looks at the whole computer: programs must have waited for a processor in less than 25% of the last minute (`some avg60` in `/proc/pressure/cpu`). Each row keeps the value as `busy_before_pct`. The 25% are a choice of 2026-12-24 and not a measurement: a program that works all the time fills one processor, so 25% still shows it, and a smaller one that stays shows in the wait during the session. The first recording of that day waited below 10%; its rows keep the same value.
@@ -434,6 +442,17 @@ Some tools are made for a talk with a person, or for a handover to somebody else
 **A skill that a person calls by its name.** An arm can have `prompt_prefix = "/name "`, which is put before the prompt, and `skill = "name"`. After the session the recorder reads the log of the agent, which has every text that the model got. `skills_loaded` names the skills whose text is there, however they were started, and `started` says whether the one of the arm is among them. `skills_called` has only those that the model started by itself.
 
 **A sentence instead of a skill.** `prompt_suffix` is put after the prompt. So one side can get the short sentence with which a person would ask for the same thing.
+
+**A program beside the agent.** Some tools need a server that runs all the time. `beside` of an arm is its command, and `ready` is a command that succeeds as soon as the server answers. The recorder starts the server in the container of the session, asks `ready` again and again, and starts the agent only then. The time of the session begins after that. A server that is not ready in half a minute stops the recording. It never gets the sign-in or the request. When it no longer answers after the agent has ended, the row says `beside_gone`.
+
+**Where a session can go.** `reach` in the plan names hosts with their port, such as `api.anthropic.com:443`. The container of the agent then has no other way out. It sits in a network of its own, and [a small proxy](../internal/sandbox/gate.mjs) leads to these hosts and refuses every other one. `refused_hosts` in `sessions.json` counts who was asked for. A plan without `reach` leaves the internet open, and the plan above is one of them.
+
+**An old session that goes on.** With `--continue` in its `flags`, a side goes on with the last session in its folder instead of beginning a new one. Two lines in the file of that session change what is measured. Both are easy to miss. We found them in Claude Code 2.1.357:
+
+- **`cost-state`** is the last line and says what the old session has cost. Claude Code adds these tokens and dollars to the new session, so `modelUsage` and `total_cost_usd` at its end count the old session once more. Whoever compares going on with a fresh start then finds it too dear. [The side `old-session`](memory/plan.toml) deletes the line before it starts.
+- **`prompt_snapshot`** has the instructions of Claude Code from the old session, and they are used again. A switch that changes them does nothing then, for example the one for its own memory. [`cmd/earlier`](../cmd/earlier/record.go) gives the line another name in the one copy where the memory has to be on.
+
+[`TestATalkIsRecordedOnceAndEverySideStartsFromItsPart`](../cmd/earlier/chain_test.go) counts the tokens of each side with the real client. It fails when one of the two repairs is missing.
 
 **A judge of its own.** `judge = "judge"` names a folder beside the plan that holds a Go program. The recorder builds it once for each version of its source, and the check starts it as `/inputs/judge/judge`. [skills/README.md](skills/README.md) says what a test of a skill needs.
 

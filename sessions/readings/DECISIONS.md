@@ -237,3 +237,15 @@ Two readers had judged all 39 changes of this job, 30 recorded ones and nine tha
 **What came out.** The two new readers differ about none of the 39 changes. The joined verdict is the known one for all nine that we know. Of the 30 recorded changes, eight are wrong now. The first two readers had both called one of them wrong, and they had differed about seven.
 
 **What speaks against it.** We knew that at least ten changes hang on this point when we asked. The answer is the stricter one, so more changes of this job count as wrong now. And the types of the library ask for texts, so somebody can say that nobody should hand over a number.
+
+## 24 December 2026, 19:03: readers also judge the changes of ai-memory
+
+The 13 jobs of [the test of ai-memory](../memory/README.md) ask for a change in a library, some days after an earlier session in the same project. At this hour no session of it had been recorded.
+
+**The rule** is the one of [15:17](#24-december-2026-1517-readers-also-judge-the-code-of-seven-jobs). A change is right when the check passes and the readers call it right. Two readers judge each change, each alone, and a third one decides where they differ. A change that the check refuses stays wrong. This holds for all four sides.
+
+**Why.** An AI model that had not seen the checks had written right and wrong changes for the first jobs, to fool them. Many of the wrong ones passed. The checks saw whether the words of the earlier session are used, and little of whether the rest works. We repair them, but the repaired checks of esbuild [let 10 of 21 new wrong changes pass](../held-out/esbuild/4/set.toml "It called all 21 wrong."), too.
+
+**The texts.** [Each job has one](passed): what the person asks for, what was said in the earlier session, how the library works today, what has to come out, what has to stay, and where more than one way is right. An AI model wrote them that had seen no change, no check and no result. That is what we told it; no program enforced it.
+
+**What speaks against it.** The rule can only take right changes away: one that the check refuses by mistake stays wrong. So the changes from outside have right ones among them, too, and [the check may not refuse any of these](../../docs/REQUESTS-AND-CHECKS.md#the-test-of-the-check).
