@@ -63,7 +63,7 @@ func (r *Recorder) handOver(ctx context.Context, c *cell) ([]handed, error) {
 	out := []handed{}
 	for i, s := range c.task.Second {
 		next := *c
-		next.talk, next.asked, next.task.part, next.task.Prompt, next.task.Checks, next.task.Person = nil, nil, i+1, s.Prompt, s.Checks, nil
+		next.talk, next.asked, next.task.part, next.task.wording, next.task.Prompt, next.task.Checks, next.task.Person = nil, nil, i+1, "", s.Prompt, s.Checks, nil
 		next.task.Second = []Second{s}
 		if s.Side == "none" {
 			next.arm = r.Plan.Arms[0]

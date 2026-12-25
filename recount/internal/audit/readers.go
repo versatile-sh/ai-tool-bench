@@ -15,6 +15,7 @@ import (
 const checkOfFiles = "code unchanged"
 
 type askedTexts map[string]struct {
+	Prompt   string `json:"prompt"`
 	Requests []struct {
 		ID   string `json:"id"`
 		Text string `json:"text"`

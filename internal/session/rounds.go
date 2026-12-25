@@ -182,6 +182,9 @@ func (r *Recorder) ended(row Row, cells []*cell) (stop, err error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.rec.Sessions = append(r.rec.Sessions, row)
+	if r.gate != nil {
+		r.rec.Starts[len(r.rec.Starts)-1].Refused = r.gate.Refused()
+	}
 	if err := r.rec.price(r.Plan); err != nil {
 		fmt.Fprintln(r.Log, err)
 	}

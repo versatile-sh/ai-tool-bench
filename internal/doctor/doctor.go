@@ -54,6 +54,8 @@ type Host struct {
 	Needs inputs.Need
 	// Licence and Key name the variables that can hold a sign-in; their values are never shown.
 	Licence, Key string
+	// Sides is how many sessions of a plan start together.
+	Sides int
 
 	Lookup func(name string) (string, bool)
 	Run    func(ctx context.Context, name string, args ...string) (string, error)
@@ -87,7 +89,19 @@ func (h Host) Look(ctx context.Context, sessions bool) (tests, recordings []Find
 	if works {
 		recordings = append([]Finding{h.workspace(ctx)}, h.quiet(ctx)...)
 	}
-	return tests, append(recordings, h.signIn())
+	return tests, append(recordings, h.sides(), h.signIn())
+}
+
+func (h Host) sides() Finding {
+	f := Finding{Name: "sides", State: Fine, Says: fmt.Sprintf("%d start together, and each gets %d processors", h.Sides, processors)}
+	if need := h.Sides * processors; need > h.Processors {
+		f.State, f.Says = Note, fmt.Sprintf("%d start together and need %d processors, %d each; there are %d", h.Sides, need, processors, h.Processors)
+		f.Repair = "add --processors-each 1 to record and to judge"
+	}
+	if h.Sides > h.Processors {
+		f.Repair = "use a computer with more processors; here sessions share them, so most times are left out, and prices and answers still count"
+	}
+	return f
 }
 
 func (h Host) system() Finding {
@@ -275,7 +289,7 @@ func (h Host) signIn() Finding {
 	switch {
 	case len(set) == 0:
 		f.State, f.Says = Note, "neither "+h.Licence+" nor "+h.Key+" is set in this terminal"
-		f.Repair = "for a Claude licence, run `claude setup-token` and then `export " + h.Licence + "=...` here; keep it out of every file"
+		f.Repair = "for a Claude licence, run `claude setup-token`, then `read -rs " + h.Licence + " && export " + h.Licence + "` and paste the token; so it stands in no file and in no history"
 	case len(set) == 2:
 		f.Says = "both are set; the licence is used unless you add --api-key"
 	default:

@@ -24,12 +24,18 @@ import (
 
 const ownPlan, ownCase = "../../sessions/plan.toml", "../../sessions/case.toml"
 
-func realPlan(t *testing.T) *Plan {
+func onlyTheFile(t *testing.T, path string) *Plan {
 	t.Helper()
-	p, err := Load(t.Context(), ownPlan, func(context.Context, string, result.Input) (string, error) { return "", errors.New("nothing to fetch") })
+	p, err := Load(t.Context(), path, func(context.Context, string, result.Input) (string, error) { return "", errors.New("nothing to fetch") })
 	if err != nil {
 		t.Fatal(err)
 	}
+	return p
+}
+
+func realPlan(t *testing.T) *Plan {
+	t.Helper()
+	p := onlyTheFile(t, ownPlan)
 	for _, id := range p.Later {
 		group, repo, _ := strings.Cut(id, "-")
 		if !slices.ContainsFunc(p.Queue, func(task Task) bool { return task.ID == id }) {
@@ -125,8 +131,13 @@ func clearChanged(r *Recording) {
 
 func publish(t *testing.T, p *Plan, rec *Recording) (manifest.Case, result.Result, string) {
 	t.Helper()
+	return publishAs(t, p, rec, ownCase, "normal")
+}
+
+func publishAs(t *testing.T, p *Plan, rec *Recording, declared, size string) (manifest.Case, result.Result, string) {
+	t.Helper()
 	cases := t.TempDir()
-	id, err := Publication{Plan: p, Size: p.Sizes["normal"], Declared: ownCase, Cases: cases}.Write(rec)
+	id, err := Publication{Plan: p, Size: p.Sizes[size], Declared: declared, Cases: cases}.Write(rec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -245,6 +256,31 @@ func TestASmallerSizeIsPublishedAsAFirstPart(t *testing.T) {
 	}
 }
 
+func TestASecondRecordingStandsBesideThePublishedOneAndCountsNowhere(t *testing.T) {
+	p, cases := realPlan(t), t.TempDir()
+	rec, apart := madeUp(t, p, p.Sizes["normal"]), map[string]string{}
+	for _, name := range []string{"", "agent-sessions-again"} {
+		id, err := Publication{Plan: p, Size: p.Sizes["normal"], Declared: ownCase, Cases: cases, As: name}.Write(rec)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := manifest.Load(filepath.Join(cases, id))
+		if err != nil || c.ID != id {
+			t.Fatalf("%s holds the case %s, %v", id, c.ID, err)
+		}
+		apart[id] = c.Apart
+	}
+	if first, stands := apart["agent-sessions"]; !stands || first != "" {
+		t.Errorf("the first one says %q", first)
+	}
+	if !strings.Contains(apart["agent-sessions-again"], "another recording of agent-sessions,") {
+		t.Errorf("the cases are %v", apart)
+	}
+	if id, err := (Publication{Plan: p, Size: p.Sizes["normal"], Declared: ownCase, Cases: cases, As: "../again"}).Write(rec); err == nil {
+		t.Errorf("a path was taken as the name %s", id)
+	}
+}
+
 func TestTheTimesOfADisturbedRoundAreLeftOutOnEverySide(t *testing.T) {
 	p := realPlan(t)
 	rec := madeUp(t, p, p.Sizes["normal"])
@@ -315,7 +351,7 @@ func countsOfTheChecks(t *testing.T) map[string]any {
 }
 
 func TestEveryCaseReadsFieldsThatARowHas(t *testing.T) {
-	raw, err := json.Marshal(Measures{PassesCheck: new(false)})
+	raw, err := json.Marshal(Measures{PassesCheck: new(false), WarmUSD: new(0.0)})
 	if err != nil {
 		t.Fatal(err)
 	}

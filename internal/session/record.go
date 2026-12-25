@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/sync/singleflight"
 
+	"github.com/versatile-sh/ai-tool-bench/internal/earlier"
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 	"github.com/versatile-sh/ai-tool-bench/internal/sandbox"
 )
@@ -31,6 +32,20 @@ const (
 	sayExit    = `printf '\n{"aibench":"exit","code":%d}\n' $?` + "\n"
 	exitTime   = 124
 	exitKilled = 137
+	neverReady = 75
+	goneLine   = "aibench-gone"
+
+	startBeside = `alone="env -u %s -u PROMPT -u MODEL -u MAX_USD -u AGENT -u BESIDE -u READY" ready=$READY looks=0
+$alone sh -c "$BESIDE" </dev/null >/tmp/beside.log 2>&1 &
+until $alone sh -c "$ready" </dev/null >/dev/null 2>&1; do
+  looks=$((looks + 1))
+  [ $looks -lt 300 ] || { tail -n 20 /tmp/beside.log; exit %d; }
+  sleep 0.1
+done
+rm /tmp/beside.log
+unset BESIDE READY
+`
+	sayGone = `$alone sh -c "$ready" </dev/null >/dev/null 2>&1 || echo ` + goneLine + "\n"
 )
 
 // ErrBudget stops a recording before the next group of sessions could pass the limit.
@@ -95,6 +110,7 @@ type Recorder struct {
 	temp   string
 	gaveUp bool
 	prints prints
+	gate   *sandbox.Gate
 
 	free      chan []string
 	failed    []error
@@ -157,7 +173,13 @@ func (r *Recorder) Record(ctx context.Context) (rec *Recording, err error) {
 	if err := saysItsWaits(ctx, r.Engine); err != nil {
 		return nil, err
 	}
-	r.rec.Starts = append(r.rec.Starts, Opening{r.Now().UTC().Format(time.RFC3339), r.Processors, r.Commit, r.Beside})
+	if len(r.Plan.Reach) > 0 && !r.Offline {
+		if r.gate, err = sandbox.OpenGate(ctx, r.Plan.Reach...); err != nil {
+			return nil, err
+		}
+		defer func() { err = errors.Join(err, r.gate.Close(ctx)) }()
+	}
+	r.rec.Starts = append(r.rec.Starts, Opening{Since: r.Now().UTC().Format(time.RFC3339), Processors: r.Processors, Commit: r.Commit, Beside: r.Beside})
 	if r.temp, err = os.MkdirTemp("", "aibench-sessions-"); err != nil {
 		return nil, err
 	}
@@ -182,11 +204,24 @@ func (r *Recorder) fitsTogether() error {
 				return fmt.Errorf("the job %s has no request yet for the style that run %d asks for", task.ID, run+1)
 			}
 		}
+		if err := r.Plan.afterItsTalk(task); err != nil {
+			return err
+		}
 		if r.JudgeLater && len(task.Second) > 0 {
 			return fmt.Errorf("the job %s has a second session, and only the work of a first one can be judged later", task.ID)
 		}
 	}
 	return nil
+}
+
+func (p *Plan) afterItsTalk(t Task) error {
+	switch {
+	case !t.has(earlier.File):
+		return nil
+	case !t.has(filepath.Join(earlier.Folder, earlier.Kept)):
+		return fmt.Errorf("the talk before the job %s is not recorded yet; go run ./cmd/earlier does that", t.ID)
+	}
+	return earlier.Check(t.Dir, p.Model, p.AgentRelease)
 }
 
 func (r *Recorder) most(cells []*cell) float64 {
@@ -255,7 +290,7 @@ func (r *Recorder) describe() error {
 		r.rec.Tasks.Set(task.ID, TaskText{Group: task.Group, Origin: task.Origin, Prompt: task.Prompt, Requests: task.Requests, Person: task.Person, Second: task.Second})
 	}
 	for _, arm := range r.Plan.Arms {
-		r.rec.Commands.Set(arm.Name, ArmCommands{Install: arm.Install, Flags: arm.Flags, PromptPrefix: arm.PromptPrefix, PromptSuffix: arm.PromptSuffix, Env: arm.Env})
+		r.rec.Commands.Set(arm.Name, ArmCommands{Install: arm.Install, Flags: arm.Flags, Beside: arm.Beside, Ready: arm.Ready, PromptPrefix: arm.PromptPrefix, PromptSuffix: arm.PromptSuffix, Env: arm.Env})
 	}
 	return nil
 }
@@ -396,6 +431,10 @@ func (r *Recorder) install(ctx context.Context, c *cell, seed string) error {
 		return err
 	}
 	maps.Copy(box.Env, c.task.Env)
+	if c.task.has(filepath.Join(earlier.Folder, earlier.Kept)) {
+		box.Inputs[earlier.Folder], box.Timeout = filepath.Join(c.task.Dir, earlier.Folder), unhurried
+		maps.Copy(box.Env, map[string]string{"TALK": r.Plan.Talk, "MODEL": r.Plan.Model, "MAX_USD": r.Plan.maxUSD()})
+	}
 	command := "set -e\ncd /work/repo\n( " + orTrue(r.Plan.AgentVersion) + " ) | sed 's/^/agent /'\n"
 	command += "( " + orTrue(c.arm.Install) + "\n) >/tmp/install.log 2>&1 || { sed 's/^/log /' /tmp/install.log; exit 1; }\n"
 	command += "( " + orTrue(c.arm.Version) + "\n) | sed 's/^/arm /'\nmkdir /work/home\ncp -a " + homeDir + "/. /work/home/\n"
@@ -473,7 +512,7 @@ func (r *Recorder) agent(ctx context.Context, c *cell, row *Row) error {
 		return err
 	}
 	limit := r.Plan.SessionTimeout.Duration
-	box.PassEnv, box.Network, box.Timeout = []string{r.pass}, !r.Offline, limit+time.Minute
+	box.PassEnv, box.Network, box.Gate, box.Timeout = []string{r.pass}, !r.Offline, r.gate, limit+time.Minute
 	prompt, agent, input := strings.TrimSpace(c.task.Prompt), r.Plan.Agent, "</dev/null "
 	if c.task.part == 0 {
 		prompt = c.arm.PromptPrefix + prompt + c.arm.PromptSuffix
@@ -487,14 +526,24 @@ func (r *Recorder) agent(ctx context.Context, c *cell, row *Row) error {
 	}
 	box.Env["PROMPT"] = noOption(prompt)
 	box.Env["MODEL"] = r.Plan.Model
-	box.Env["MAX_USD"] = strconv.FormatFloat(r.Plan.MaxSessionUSD, 'f', -1, 64)
+	box.Env["MAX_USD"] = r.Plan.maxUSD()
 	box.Env["AGENT"] = "PROMPT=$1 MODEL=$2 MAX_USD=$3\n" + strings.TrimSpace(agent) + " " + c.arm.Flags
-	command := fmt.Sprintf("find /work/home -mindepth 1 -maxdepth 1 -exec cp -a -t %s {} + && rm -rf /work/home && cd /work/repo || exit 1\n%swaits\necho '%s'\n", homeDir, sayWaits, startLine)
+	command := fmt.Sprintf("find /work/home -mindepth 1 -maxdepth 1 -exec cp -a -t %s {} + && rm -rf /work/home && cd /work/repo || exit 1\n", homeDir)
+	if c.arm.Beside != "" {
+		box.Env["BESIDE"], box.Env["READY"] = c.arm.Beside, c.arm.Ready
+		command += fmt.Sprintf(startBeside, r.pass, neverReady)
+	}
+	command += fmt.Sprintf("%swaits\necho '%s'\n", sayWaits, startLine)
 	command += fmt.Sprintf("timeout -k 2 %.3f env -u PROMPT -u MODEL -u MAX_USD -u AGENT ", limit.Seconds())
 	command += `sh -c "$AGENT" agent "$PROMPT" "$MODEL" "$MAX_USD" ` + input + "2>/work/stderr\n"
 	command += sayExit + "waits || :\n" + r.Plan.sayLoaded(c.arm)
+	if c.arm.Beside != "" {
+		command += sayGone
+	}
 	return r.watch(ctx, row, c, box, command)
 }
+
+func (p *Plan) maxUSD() string { return strconv.FormatFloat(p.MaxSessionUSD, 'f', -1, 64) }
 
 func noOption(request string) string {
 	if strings.HasPrefix(request, "-") {
@@ -504,7 +553,7 @@ func noOption(request string) string {
 }
 
 func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box, command string) error {
-	var lines [][]byte
+	var lines, early [][]byte
 	events, zero, wall, exit := []Event{}, time.Duration(-1), time.Duration(-1), 0
 	read, before, after := adapters[r.Plan.Adapter], waits{}, waits{}
 	code, err := r.on(c.task.place)(ctx, box, command, func(at time.Duration, raw []byte) {
@@ -513,6 +562,7 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 				zero = at
 			}
 			before.hear(raw)
+			early = append(early, bytes.Clone(raw))
 			return
 		}
 		if len(raw) == 0 {
@@ -526,6 +576,7 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 			name, ok := loadedSkill(raw)
 			if !ok {
 				after.hear(raw)
+				row.BesideGone = row.BesideGone || string(raw) == goneLine
 				return
 			}
 			row.SkillsLoaded = append(row.SkillsLoaded, name)
@@ -541,6 +592,9 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 	})
 	if c.talk != nil {
 		err = errors.Join(err, c.talk.err)
+	}
+	if zero < 0 && code == neverReady {
+		return fmt.Errorf("what runs beside the agent of %s was not ready in time:\n%s", c.arm.Name, bytes.Join(early, []byte("\n")))
 	}
 	if err := must(code, err); err != nil {
 		return err

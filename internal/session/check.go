@@ -163,7 +163,7 @@ func (p *Plan) Check(ctx context.Context, engine Engine, inputs map[string]strin
 	if env == nil {
 		env = map[string]string{}
 	}
-	env["TASK"], env["PART"], env["BASE"], env["REPLY"] = task.ID, strconv.Itoa(task.part), task.base, "/work/"+replyFile
+	env["TASK"], env["PART"], env["REQUEST"], env["BASE"], env["REPLY"] = task.ID, strconv.Itoa(task.part), task.wording, task.base, "/work/"+replyFile
 	limit := cmp.Or(p.CheckSeconds, checkSeconds)
 	box := sandbox.Box{Work: work, Inputs: inputs, Path: p.Path, Env: env, Timeout: time.Duration(2*limit+60) * time.Second}
 	command := fmt.Sprintf("%sjudge() {\ntimeout -k 2 %d %s >/work/out/check 2>&1\n}\n%s", prepareCheck, limit, p.CheckCommand, checkTwice)

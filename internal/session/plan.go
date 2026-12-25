@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 
+	"github.com/versatile-sh/ai-tool-bench/internal/earlier"
 	"github.com/versatile-sh/ai-tool-bench/internal/result"
 	"github.com/versatile-sh/ai-tool-bench/internal/sandbox"
 )
@@ -38,6 +40,8 @@ type Plan struct {
 	AgentInputs  []string `toml:"agent_inputs"`
 	// Path lists more folders with programs, for the agent and for the hidden check.
 	Path []string `toml:"path"`
+	// Reach names the hosts, with their port, that a session can talk to. Without it the whole internet is open.
+	Reach []string `toml:"reach" json:",omitempty"`
 	// Prepare runs once in the first workspace of a repository; every session starts from a copy of what it leaves.
 	Prepare string            `toml:"prepare"`
 	SignIn  SignIn            `toml:"sign_in"`
@@ -123,6 +127,10 @@ type Arm struct {
 	// Release must be part of what Version prints, or nothing starts.
 	Release string `toml:"release"`
 	Flags   string `toml:"flags"`
+	// Beside is a program that runs in the container of a session, from before the agent starts until it has ended.
+	// Ready is asked again and again until it succeeds, and only then does the agent start.
+	Beside string `toml:"beside" json:",omitempty"`
+	Ready  string `toml:"ready" json:",omitempty"`
 	// PromptPrefix is put before the prompt of a task, for a skill that a person calls by its name.
 	PromptPrefix string `toml:"prompt_prefix"`
 	// PromptSuffix is put after the prompt, for a sentence that a person adds.
@@ -169,6 +177,7 @@ type Task struct {
 
 	base     string
 	part     int
+	wording  string
 	place    []string
 	together []string
 	order    []int
@@ -333,6 +342,9 @@ func (p *Plan) validate() error {
 			return fmt.Errorf("input %s is not pinned", name)
 		}
 	}
+	if slices.ContainsFunc(p.Reach, func(host string) bool { _, _, err := net.SplitHostPort(host); return err != nil }) {
+		return fmt.Errorf("reach has %q, and it needs hosts with their port, such as api.anthropic.com:443", p.Reach)
+	}
 	if p.OrderSeed == "" {
 		return errors.New("order_seed is needed, so that the random order of the arms can be repeated")
 	}
@@ -358,6 +370,9 @@ func (p *Plan) validate() error {
 		}
 		if a.Role == "tool" && len(a.Path)+len(a.Inputs) > 0 && a.Version != "" && a.Release == "" {
 			return fmt.Errorf("arm %s prints its version, so it also needs the release that it must be", a.Name)
+		}
+		if (a.Beside == "") != (a.Ready == "") {
+			return fmt.Errorf("arm %s needs beside and ready together", a.Name)
 		}
 		if err := p.validateSkill(a); err != nil {
 			return err
@@ -539,8 +554,10 @@ func (p *Plan) lib() string { return filepath.Join(p.Dir, p.Lib) }
 
 func hashDir(sum interface{ Write([]byte) (int, error) }, dir string) error {
 	root, hidden := os.DirFS(dir), filepath.Base(dir) == checkFolder
+	kept := earlier.Folder + "/" + earlier.Kept
+	_, none := fs.Stat(root, kept)
 	return fs.WalkDir(root, ".", func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || path == factsFile && !hidden {
+		if err != nil || d.IsDir() || path == factsFile && !hidden || none == nil && path != kept && strings.HasPrefix(path, earlier.Folder+"/") {
 			return err
 		}
 		raw, err := fs.ReadFile(root, path)

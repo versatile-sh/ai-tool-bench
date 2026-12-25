@@ -154,6 +154,20 @@ func TestAnEarlierSessionHasItsFactWhereTheDrawPutIt(t *testing.T) {
 	}
 }
 
+func TestEveryRecordedTalkBelongsToItsJob(t *testing.T) {
+	p, recorded := sessionPlan(t, memoryPlan), 0
+	for _, task := range p.Queue {
+		if !task.has(filepath.Join(earlier.Folder, earlier.Kept)) {
+			continue
+		}
+		recorded++
+		if err := p.afterItsTalk(task); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Error(err)
+		}
+	}
+	t.Logf("%d of %d jobs have their talk", recorded, len(p.Queue))
+}
+
 func standsIn(t *testing.T, root, words string) string {
 	t.Helper()
 	found := errors.New("found")

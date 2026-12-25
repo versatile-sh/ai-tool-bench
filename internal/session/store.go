@@ -91,6 +91,8 @@ type Row struct {
 	// BusyBefore is how busy the computer was right before the round, and StartedBusy says that it did not get quiet in time.
 	BusyBefore  *float64 `json:"busy_before_pct,omitempty"`
 	StartedBusy bool     `json:"started_busy,omitempty"`
+	// BesideGone says that the program beside the agent did not run any more when the agent had ended.
+	BesideGone bool `json:"beside_gone,omitempty"`
 	// Wait is how long the container waited for a processor in the session.
 	Wait      *Wait             `json:"processor_wait,omitempty"`
 	PlanLimit json.RawMessage   `json:"plan_limit,omitempty"`
@@ -184,6 +186,8 @@ type Opening struct {
 	// when some file is loose.
 	Commit string `json:"commit,omitempty"`
 	Beside string `json:"beside,omitempty"`
+	// Refused counts how often a container asked for each host that the plan does not let it reach.
+	Refused map[string]int `json:"refused_hosts,omitempty"`
 }
 
 // TaskText is what the agent was asked, word for word.
@@ -202,6 +206,8 @@ type TaskText struct {
 type ArmCommands struct {
 	Install string `json:"install,omitempty"`
 	Flags   string `json:"flags,omitempty"`
+	Beside  string `json:"beside,omitempty"`
+	Ready   string `json:"ready,omitempty"`
 
 	PromptPrefix string            `json:"prompt_prefix,omitempty"`
 	PromptSuffix string            `json:"prompt_suffix,omitempty"`

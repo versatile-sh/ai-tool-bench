@@ -54,7 +54,7 @@ func Make(results []result.Result) (result.Best, error) {
 		r.Reason, r.Why = r.judge(results, rows, len(asked))
 	}
 	keepOne(rows)
-	out := result.Best{Schema: result.BestSchema, Kind: result.Measured, Questions: len(asked), Reasons: result.Reasons(), Choices: []result.Choice{}}
+	out := result.Best{Schema: result.BestSchema, Kind: result.Measured, Recorded: newest(results), Questions: len(asked), Reasons: result.Reasons(), Choices: []result.Choice{}}
 	untimed := 0
 	for _, r := range rows {
 		r.State = result.Off
@@ -68,7 +68,7 @@ func Make(results []result.Result) (result.Best, error) {
 			r.Kinds[k].State = kindState(r.Kinds[k], r.State)
 		}
 		r.Kinds = rounded(r.Kinds)
-		r.AddedMs = added(results, r.Choice)
+		r.AddedMs, r.Right = added(results, r.Choice), r.right(results)
 		r.CorrectedP = shown(r.CorrectedP)
 		if r.AddedMs == nil {
 			untimed++

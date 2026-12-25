@@ -257,6 +257,9 @@ func auditBest(root string, audited []*auditor) (*Report, error) {
 	oneSideEach(all)
 	report.number(file.at("questions"), float64(len(tested)))
 	report.text(file.at("kind"), "measured")
+	if day := newestDay(audited); day != "" || file.has("recorded") {
+		report.text(file.at("recorded"), day)
+	}
 	for list, belongs := range map[string]func(armSpec) bool{
 		"choices":   func(arm armSpec) bool { return arm.Tool != nil && arm.Pasted == "" },
 		"plain":     func(arm armSpec) bool { return arm.Plain != "" && arm.Pasted == "" },
@@ -348,6 +351,7 @@ func (c *candidate) compare(report *Report, entry node) {
 		}
 	}
 	c.compareKinds(report, entry, state)
+	c.compareRight(report, entry)
 	first := c.audited.versus(c.arm.Name, c.reference).saving()
 	report.text(entry.at("metric"), first.metric.Name)
 	report.number(entry.at("examples"), float64(len(first.summary.Values)))

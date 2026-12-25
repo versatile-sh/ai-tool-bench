@@ -165,6 +165,7 @@ func (a *auditor) recording() error {
 	if err := decoder.Decode(&rows); err != nil {
 		return fmt.Errorf("%s: measures.json: %w", dir, err)
 	}
+	a.kept = keptRecording{kept.Sessions, kept.Tasks, rows}
 	readers, err := a.readReaders(dir)
 	if err != nil {
 		return err
@@ -192,8 +193,11 @@ func (a *auditor) recording() error {
 		a.sessionMeasures(session, rows[next], worst[session.round()])
 		a.sessionCounts(session, rows[next])
 		a.sessionTokens(session, rows[next])
-		if usd, known := session.dollars(kept.Model, usual); known {
+		if usd, warm, known := session.dollars(kept.Model, usual); known {
 			a.sessionCheck(session, rows[next])("cost_usd", usd)
+			if a.spec.reads("cost_warm_usd") {
+				a.sessionCheck(session, rows[next])("cost_warm_usd", warm)
+			}
 		} else {
 			a.report.unchecked("a session began with text of the cache, in a recording that stored none, so its price is not known")
 		}

@@ -244,7 +244,7 @@ func compareChange(t *testing.T, r *Recorder, task Task, change outside.Change) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	in["source"], task.base = in[task.Repo], seed.base
+	in["source"], task.base, task.wording = in[task.Repo], seed.base, change.Request
 	done, err := r.Plan.Check(t.Context(), Containers, in, task, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -323,8 +323,14 @@ func TestEveryJobAboutAProjectHasOneTextForItsReaders(t *testing.T) {
 		}
 	}
 	jobs, err := filepath.Glob("../../sessions/reading/tasks/*")
-	if err != nil || len(jobs) == 0 {
+	after, globbed := filepath.Glob("../../sessions/memory/tasks/*/task.toml")
+	if err := errors.Join(err, globbed); err != nil || len(jobs) == 0 || len(after) == 0 {
 		t.Fatalf("no jobs: %v", err)
+	}
+	for _, file := range after {
+		if job := filepath.Base(filepath.Dir(file)); !slices.Equal(texts[job], []string{passed}) {
+			t.Errorf("no text tells the readers of %s what a right change is, so its check would decide alone", job)
+		}
 	}
 	for _, folder := range jobs {
 		if job := filepath.Base(folder); !slices.Equal(texts[job], []string{TruthFolder}) && !slices.Equal(texts[job], []string{passed}) {

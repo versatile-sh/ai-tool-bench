@@ -49,6 +49,8 @@ type Best struct {
 	Version string `json:"version"`
 	Kind    string `json:"kind"`
 	From    string `json:"from"`
+	// Recorded is the day of the newest recording in the file, as YYYY-MM-DD.
+	Recorded string `json:"recorded,omitempty"`
 	// Questions is how many choices had enough examples to be tested; all of them are corrected together.
 	Questions int `json:"questions"`
 	// Reasons are all reasons in the order in which the rule asks.
@@ -104,6 +106,8 @@ type Choice struct {
 	Check string `json:"check,omitempty"`
 	// WholeJobs is a test in which Claude did whole jobs with this version of the tool.
 	WholeJobs string `json:"whole_jobs,omitempty"`
+	// Right counts the right jobs in WholeJobs, or in Test when that is a complete recording with Claude itself.
+	Right *Right `json:"right,omitempty"`
 	// Loss names what the single output leaves out, and Saving is what whole jobs cost less; both only for a NamedLoss.
 	Loss   *Loss   `json:"loss,omitempty"`
 	Saving *Saving `json:"saving,omitempty"`
@@ -114,6 +118,15 @@ type Choice struct {
 	NotCounted string `json:"not_counted,omitempty"`
 	// Kinds are the kinds of item of the test; one that is off takes a part away from a choice that is on.
 	Kinds []Kind `json:"kinds,omitempty"`
+}
+
+// Right says how many whole jobs were right with a way and without it, by the first check of the recording Test.
+type Right struct {
+	Test    string `json:"test"`
+	With    int    `json:"with"`
+	Without int    `json:"without"`
+	// Of is how many jobs were checked on each side.
+	Of int `json:"of"`
 }
 
 // Loss is what somebody accepts who turns a NamedLoss on: Words holds the whole of it in one sentence without a full stop.

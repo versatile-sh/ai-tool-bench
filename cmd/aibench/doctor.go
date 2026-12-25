@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/url"
@@ -15,51 +16,40 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/session"
 )
 
-const (
-	planFile      = "sessions/plan.toml"
-	copiesOfATest = 2
-)
+const copiesOfATest = 2
 
-func looked(ctx context.Context, root string, ids []string, sessions bool) error {
-	_, chosen, err := choose(root, ids)
-	if err != nil {
-		return err
-	}
-	host := doctor.OnThisComputer()
-	host.Lookup = os.LookupEnv
-	if host.Cache, err = inputs.Folder(); err != nil {
-		return err
-	}
+func looked(ctx context.Context, root string, ids []string, plan string) error {
 	lists := []result.Ordered[result.Input]{}
-	for _, c := range chosen {
-		lists = append(lists, c.Inputs)
-	}
-	if host.Needs, err = inputs.Needed(copiesOfATest, lists...); err != nil {
-		return err
-	}
-	if sessions {
-		plan, err := session.Load(ctx, filepath.Join(root, planFile), inputs.Fetch)
+	if plan == "" || len(ids) > 0 {
+		_, chosen, err := choose(root, ids)
 		if err != nil {
 			return err
 		}
-		host.Licence, host.Key = plan.SignIn.Licence, plan.SignIn.Key
-		list := result.Ordered[result.Input]{}
-		for name, in := range plan.Inputs {
-			list.Set(name, in.Pin())
+		for _, c := range chosen {
+			lists = append(lists, c.Inputs)
 		}
-		recording, err := inputs.Needed(1, list)
+	}
+	host := doctor.OnThisComputer()
+	host.Lookup = os.LookupEnv
+	var err, unknown error
+	host.Cache, err = inputs.Folder()
+	host.Needs, unknown = inputs.Needed(copiesOfATest, lists...)
+	if err := errors.Join(err, unknown); err != nil {
+		return err
+	}
+	if plan != "" {
+		list, err := toRecord(ctx, &host, root, plan)
 		if err != nil {
 			return err
 		}
 		lists = append(lists, list)
-		host.Needs = host.Needs.And(recording)
 	}
 	host.Missing = missing(slices.Concat(lists...))
 
-	tests, recordings := host.Look(ctx, sessions)
+	tests, recordings := host.Look(ctx, plan != "")
 	doctor.Print(os.Stdout, "Repeat a result, or test a tool without a model:", tests)
-	if sessions {
-		doctor.Print(os.Stdout, "Record sessions with Claude Code:", recordings)
+	if plan != "" {
+		doctor.Print(os.Stdout, "Record "+plan+" with Claude Code:", recordings)
 	}
 	found := append(tests, recordings...)
 	if faults := doctor.Count(found, doctor.Fault); faults > 0 {
@@ -71,6 +61,24 @@ func looked(ctx context.Context, root string, ids []string, sessions bool) error
 	}
 	fmt.Println("No fault. This computer is fit for it.")
 	return nil
+}
+
+func toRecord(ctx context.Context, host *doctor.Host, root, path string) (result.Ordered[result.Input], error) {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(root, path)
+	}
+	plan, err := session.Load(ctx, path, inputs.Fetch)
+	if err != nil {
+		return nil, err
+	}
+	host.Licence, host.Key, host.Sides = plan.SignIn.Licence, plan.SignIn.Key, len(plan.Arms)
+	list := result.Ordered[result.Input]{}
+	for _, name := range slices.Sorted(maps.Keys(plan.Inputs)) {
+		list.Set(name, plan.Inputs[name].Pin())
+	}
+	recording, err := inputs.Needed(1, list)
+	host.Needs = host.Needs.And(recording)
+	return list, err
 }
 
 func missing(needed result.Ordered[result.Input]) []string {

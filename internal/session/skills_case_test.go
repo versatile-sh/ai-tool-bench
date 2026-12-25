@@ -43,10 +43,12 @@ func withCounts(t *testing.T, p *Plan, size Size, declared string) *Recording {
 	return rec
 }
 
-func publishMadeUp(t *testing.T, p *Plan, size Size) (manifest.Case, result.Result) {
+func publishMadeUp(t *testing.T, p *Plan, size Size, prepare func(*Publication, *Recording)) (manifest.Case, result.Result) {
 	t.Helper()
 	declared, cases := Declared(filepath.Join(p.Dir, "plan.toml"), p.Part), t.TempDir()
-	id, err := Publication{Plan: p, Size: size, Declared: declared, Cases: cases}.Write(withCounts(t, p, size, declared))
+	publication, rec := Publication{Plan: p, Size: size, Declared: declared, Cases: cases}, withCounts(t, p, size, declared)
+	prepare(&publication, rec)
+	id, err := publication.Write(rec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +74,8 @@ func publishMadeUp(t *testing.T, p *Plan, size Size) (manifest.Case, result.Resu
 	}
 	return c, out
 }
+
+func asItIs(*Publication, *Recording) {}
 
 func everyPartOfASkill(t *testing.T) map[string]*Plan {
 	t.Helper()
@@ -107,11 +111,11 @@ func TestTheCaseOfASkillCanBePublishedBeforeAnythingIsRecorded(t *testing.T) {
 	for name, p := range everyPartOfASkill(t) {
 		t.Run(strings.TrimPrefix(name, "../../sessions/skills/"), func(t *testing.T) {
 			jobs := len(p.Queue)
-			c, _ := publishMadeUp(t, p, p.Sizes["first"])
+			c, _ := publishMadeUp(t, p, p.Sizes["first"], asItIs)
 			if want := fmt.Sprintf("first part, %d of %d pairs", jobs, 5*jobs); c.Harness.Provisional != want {
 				t.Errorf("the first part says %q", c.Harness.Provisional)
 			}
-			c, out := publishMadeUp(t, p, p.Sizes["final"])
+			c, out := publishMadeUp(t, p, p.Sizes["final"], asItIs)
 			if c.Harness.Provisional != "" || len(c.Arms) != len(p.Arms) {
 				t.Errorf("%q, with the sides %+v", c.Harness.Provisional, c.Arms)
 			}

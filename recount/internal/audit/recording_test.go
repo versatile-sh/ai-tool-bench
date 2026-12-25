@@ -204,6 +204,14 @@ func TestThePriceOfASessionIsCountedAgainFromItsTokens(t *testing.T) {
 	}
 }
 
+func TestThePriceWithTheGiftIsCountedWhereACaseAsksForIt(t *testing.T) {
+	asks, both := metricSpec{Field: "cost_warm_usd"}, swap(t, oneRow, `"cost_usd": 0.00959`, `"cost_usd": 0.00959, "cost_warm_usd": 0.00569`)
+	differs(t, "both prices", auditRecording(t, oneRecording, both, "", asks))
+	differs(t, "the same price twice", auditRecording(t, oneRecording, swap(t, both, "0.00569", "0.00959"), "", asks), "cost_warm_usd")
+	differs(t, "asked and not there", auditRecording(t, oneRecording, oneRow, "", asks), "cost_warm_usd")
+	differs(t, "nobody asked", auditRecording(t, oneRecording, oneRow, ""))
+}
+
 func TestARoundWithTheLibraryFromTheInternetHasNoRow(t *testing.T) {
 	loaded := swap(t, oneRecording, `"npm view": 1}}`, `"npm view": 1}, "library": true}`)
 	differs(t, "no row", auditRecording(t, loaded, "[]", ""))

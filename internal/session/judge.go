@@ -274,6 +274,9 @@ func unlike(a, b []Verdict) bool {
 
 func (j *Judging) again(ctx context.Context, c *cell, row Row) (done Checked, err error) {
 	c.work = filepath.Join(j.temp, strings.ReplaceAll(row.folder(), "/", "-"))
+	if row.Request != nil {
+		c.task.wording = row.Request.ID
+	}
 	defer func() { err = errors.Join(err, os.RemoveAll(c.work)) }()
 	kept, err := j.rebuild(ctx, c, row)
 	if err != nil {

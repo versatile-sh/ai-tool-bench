@@ -112,6 +112,9 @@ func TestAVaguePlanIsRefused(t *testing.T) {
 		"no check":          {"task", `works = ["job"]`, ""},
 		"another id":        {"task", `"one"`, `"two"`},
 		"undeclared source": {"task", `repo = "repo"`, `repo = "other"`},
+		"a port is missing": {"plan", `agent = "agent"`, "agent = \"agent\"\nreach = ['a.example:443', 'b.example']"},
+		"nobody asks it":    {"plan", `folder = "control"`, "folder = \"control\"\nbeside = 'serve'"},
+		"nothing to ask":    {"plan", `folder = "control"`, "folder = \"control\"\nready = 'ask'"},
 	} {
 		plan, task := smallPlan, smallTask
 		if c.file == "plan" {

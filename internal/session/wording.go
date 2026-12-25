@@ -107,7 +107,7 @@ func (t Task) asked(run int) (Task, *Asked) {
 		return t, &Asked{}
 	}
 	one := t.Requests[at]
-	t.Prompt = strings.TrimSpace(one.Text)
+	t.Prompt, t.wording = strings.TrimSpace(one.Text), one.ID
 	sum := sha256.Sum256([]byte(t.Prompt))
 	return t, &Asked{one.ID, one.Style, hex.EncodeToString(sum[:])}
 }

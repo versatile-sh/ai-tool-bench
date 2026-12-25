@@ -146,6 +146,35 @@ func TestAChangedCheckChangesOnlyItsVerdict(t *testing.T) {
 	}
 }
 
+func TestACheckLearnsWhichRequestItJudges(t *testing.T) {
+	s := newStage()
+	r := recorder(t, s, 3, 100)
+	job := &r.Plan.Queue[0]
+	job.Dir, job.Prompt, job.order = filepath.Join(r.Plan.Dir, "tasks", "t"), "", []int{1, 0}
+	job.Requests = []Wording{{"rough", "short", "fix my parser pls"}, {"long", "detailed", "Please repair the parser."}}
+	write(t, filepath.Join(job.Dir, "check/check.sh"), "1")
+	rec := record(t, r)
+	for i, box := range s.boxes["check"] {
+		if want := []string{"long", "rough", "long"}[i/3]; box.Env["REQUEST"] != want {
+			t.Errorf("check %d gets the request %q, and the session got %s", i+1, box.Env["REQUEST"], want)
+		}
+	}
+	write(t, filepath.Join(job.Dir, "check/check.sh"), "2")
+	before := len(s.boxes["check"])
+	if out := judged(t, judging(r, nil)); before != 9 || out.Judged != 9 {
+		t.Fatalf("%d sessions were judged, and then %d", before, out.Judged)
+	}
+	again := map[string]string{}
+	for _, box := range s.boxes["check"][before:] {
+		again[filepath.Base(box.Work)] = box.Env["REQUEST"]
+	}
+	for _, row := range rec.Sessions {
+		if got, ok := again[strings.ReplaceAll(row.folder(), "/", "-")]; !ok || got != row.Request.ID {
+			t.Errorf("judged again, the check of %s gets the request %q, and the session got %s", row.folder(), got, row.Request.ID)
+		}
+	}
+}
+
 func TestOnlyChecksMayChangeAfterARecording(t *testing.T) {
 	same := func(*Plan) {}
 	for name, c := range map[string]struct {

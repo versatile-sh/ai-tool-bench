@@ -32,6 +32,8 @@ It also decides again which times a busy computer spoiled, from the wait and the
 
 In some jobs a change is right only when [the check and the readers](../docs/EXACT-RULES.md#how-right-answers-are-counted) both say so. The readers know a change by a name: the first 16 signs of the SHA-256 of its job, its request and its text. This program computes that name again from the published change, so nobody can have read something else. A change that passed its check and that nobody has read is a difference. The name of a change is not checkable when its text is withheld, or published without its new folders.
 
+A page can show a few sessions word for word. They are in `results/evidence/<case>/sessions.json`, and the price alone has to choose them: the job whose change is nearest to the total of the tool, the largest saving and the largest loss, each in the first run that can be compared. This program chooses them again with its own code. Then it compares every request, answer, change to the code, token count, price and verdict with the recording. The commands of a session come from a file that is not published, so only their number is compared.
+
 ## Random numbers
 
 Above 10 values the 95% interval, and above 20 values the random-sign test, come from 10,000 random draws. This program does not copy the generator. It computes the true value and accepts what 10,000 draws can give:

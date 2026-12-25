@@ -22,9 +22,12 @@ type Measures struct {
 	// PassesCheck is what the check alone said about a change, once Passed and Correct also need the word of the readers.
 	PassesCheck *bool `json:"passes_check,omitempty"`
 	// Unclear says that the check could not judge the work, so that Passed and Correct are what readers decided about it.
-	Unclear       bool     `json:"unclear,omitempty"`
-	CheckBroken   bool     `json:"check_broken"`
-	CostUSD       *float64 `json:"cost_usd"`
+	Unclear     bool     `json:"unclear,omitempty"`
+	CheckBroken bool     `json:"check_broken"`
+	CostUSD     *float64 `json:"cost_usd"`
+	// WarmUSD is the price with that gift: the beginning came from the cache, because a session of the last hour had the same
+	// one. Only a case that asks for it has it in its published rows.
+	WarmUSD       *float64 `json:"cost_warm_usd,omitempty"`
 	TotalMS       *int64   `json:"total_ms"`
 	ModelMS       *int64   `json:"model_ms"`
 	FirstAnswerMS *int64   `json:"first_answer_ms"`
@@ -79,7 +82,7 @@ func (r *Recording) Measures() []Measures {
 		out = append(out, Measures{
 			Task: row.Task, Library: row.Library, Group: row.Group, Arm: row.Arm, Run: row.Run, Request: asked.ID, RequestStyle: asked.Style,
 			Passed: known(all.Passed, all.CheckBroken || slices.ContainsFunc(row.parts(), (*Row).undecided)), Correct: known(row.Finished && row.Correct, row.CheckBroken != "" || row.undecided()),
-			Safe: row.Safe, Unclear: row.Unclear != "", CheckBroken: all.CheckBroken, CostUSD: all.AloneUSD,
+			Safe: row.Safe, Unclear: row.Unclear != "", CheckBroken: all.CheckBroken, CostUSD: all.AloneUSD, WarmUSD: all.CostUSD,
 			TotalMS: &all.WallMS, ModelMS: all.ModelMS, FirstAnswerMS: row.FirstTextMS, ToolMS: &all.ToolMS,
 			Steps: all.Steps, ToolCalls: all.ToolCalls,
 			FreshInput:  t.Input + t.CacheWrite5m + t.CacheWrite1h + all.BorrowedTokens,

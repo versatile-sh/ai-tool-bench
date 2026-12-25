@@ -15,7 +15,7 @@ import (
 
 func fit() Host {
 	return Host{
-		OS: "linux", Arch: "amd64", Processors: 8, Cache: "/downloads", Licence: "LICENCE", Key: "KEY",
+		OS: "linux", Arch: "amd64", Processors: 8, Cache: "/downloads", Licence: "LICENCE", Key: "KEY", Sides: 3,
 		Lookup: func(string) (string, bool) { return "", false },
 		Run: func(_ context.Context, name string, args ...string) (string, error) {
 			switch {
@@ -76,7 +76,7 @@ func TestAFitComputerHasNothingToRepair(t *testing.T) {
 	for _, f := range found {
 		names = append(names, f.Name)
 	}
-	if got := strings.Join(names, " "); got != "system processors memory disk git docker network container workspace waiting time load sign-in" {
+	if got := strings.Join(names, " "); got != "system processors memory disk git docker network container workspace waiting time load sides sign-in" {
 		t.Errorf("looked at %s", got)
 	}
 }
@@ -132,6 +132,8 @@ func TestEachFaultIsFoundAndHasItsRepair(t *testing.T) {
 				return session.Computer{BusyPct: 40, LimitPct: 10}, nil
 			}
 		}},
+		{"half a core for each session", "sides", Note, "--processors-each 1", func(h *Host) { h.Sides = 5 }},
+		{"more sessions than processors", "sides", Note, "prices and answers still count", func(h *Host) { h.Sides = 9 }},
 		{"no sign-in", "sign-in", Note, "claude setup-token", func(*Host) {}},
 		{"a sign-in in two lines", "sign-in", Fault, "in one line", func(h *Host) {
 			h.Lookup = func(string) (string, bool) { return "half-a-secret\nother-half", true }

@@ -3,6 +3,7 @@ package session
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -37,6 +38,9 @@ func (p *Plan) Read(dir string) (*Recording, error) {
 	}
 	path := filepath.Join(dir, sessionsFile)
 	raw, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("nothing is recorded in %s; when the recording has another folder, name it with --out", dir)
+	}
 	if err != nil {
 		return nil, err
 	}

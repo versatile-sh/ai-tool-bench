@@ -26,8 +26,8 @@ func storedIn(sessions []recordedSession, model string) (all stores) {
 	return all
 }
 
-func (s recordedSession) dollars(model string, usual stores) (usd any, known bool) {
-	total, priced := 0.0, true
+func (s recordedSession) dollars(model string, usual stores) (usd, warm any, known bool) {
+	total, gift, priced := 0.0, 0.0, true
 	for _, one := range s.parts() {
 		used := one.used()
 		if priced = priced && len(used) > 0; !priced {
@@ -43,18 +43,18 @@ func (s recordedSession) dollars(model string, usual stores) (usd any, known boo
 			own = usual
 		}
 		if one.Borrowed > 0 && own.short == own.long {
-			return nil, false
+			return nil, nil, false
 		}
 		store := listPrices[model].long
 		if own.short > own.long {
 			store = listPrices[model].short
 		}
-		total += float64(one.Borrowed) * (store - listPrices[model].again)
+		gift += float64(one.Borrowed) * (store - listPrices[model].again)
 	}
 	if !priced {
-		return nil, true
+		return nil, nil, true
 	}
-	return total / 1e6, true
+	return (total + gift) / 1e6, total / 1e6, true
 }
 
 func (s recordedSession) used() map[string]recordedTokens {

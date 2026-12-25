@@ -7,5 +7,5 @@ import (
 )
 
 func TestOwnTests(t *testing.T) {
-	hidden.Suite(t, "^(TestParallelSetAndIteration|TestRemoveNonExpiredData)$")
+	hidden.Suite(t, "^(TestParallelSetAndIteration|TestRemoveNonExpiredData|TestClosing)$")
 }

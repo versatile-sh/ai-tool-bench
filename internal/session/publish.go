@@ -25,12 +25,14 @@ const (
 )
 
 var (
-	timeMetric = regexp.MustCompile(`(?m)^field = "[a-z_]+_ms"$`)
-	toolMetric = regexp.MustCompile(`(?m)^field = "(tool_ms|phase_tool_ms|phase_rest_ms)"$`)
-	metricHead = regexp.MustCompile(`(?m)^\[\[metrics\]\]$`)
-	caseID     = regexp.MustCompile(`(?m)^id = "([\w-]+)"$`)
-	expected   = regexp.MustCompile(`(?m)^expect_items = (\d+)$`)
-	toolRuns   = regexp.MustCompile(`(?m)^tool_runs = \{used = \d+, of = \d+, where = "(.*)"\}$`)
+	timeMetric  = regexp.MustCompile(`(?m)^field = "[a-z_]+_ms"$`)
+	toolMetric  = regexp.MustCompile(`(?m)^field = "(tool_ms|phase_tool_ms|phase_rest_ms)"$`)
+	metricHead  = regexp.MustCompile(`(?m)^\[\[metrics\]\]$`)
+	caseID      = regexp.MustCompile(`(?m)^id = "([\w-]+)"$`)
+	standsApart = regexp.MustCompile(`(?m)^apart = `)
+	expected    = regexp.MustCompile(`(?m)^expect_items = (\d+)$`)
+	warmMetric  = regexp.MustCompile(`(?m)^field = "cost_warm_usd"$`)
+	toolRuns    = regexp.MustCompile(`(?m)^tool_runs = \{used = \d+, of = \d+, where = "(.*)"\}$`)
 )
 
 // Publication turns a recording into the folder of a case.
@@ -47,6 +49,8 @@ type Publication struct {
 	Readings []string
 	// From is the folder of the recording, with the work of every session.
 	From string
+	// As is another id for the case. A second recording then stands beside the published one and counts nowhere.
+	As string
 }
 
 // Declared is the case file of a plan, or of one part of it: case.toml beside plan.toml, cases/<part>.toml with parts.
@@ -78,8 +82,24 @@ type Progress struct {
 	Date        string  `json:"date"`
 }
 
-func (p Publication) declared() (id string, jobs int, err error) {
+func (p Publication) text() ([]byte, error) {
 	text, err := os.ReadFile(p.Declared)
+	id := caseID.FindSubmatch(text)
+	if err != nil || id == nil || p.As == "" || p.As == string(id[1]) {
+		return text, err
+	}
+	name := fmt.Sprintf("id = %q", p.As)
+	if !caseID.MatchString(name) {
+		return nil, fmt.Errorf("the name %q may have letters, digits, - and _", p.As)
+	}
+	if !standsApart.Match(text) {
+		name += fmt.Sprintf("\napart = \"This is another recording of %s, and the sums and charts of the benchmark have only that one.\"", id[1])
+	}
+	return caseID.ReplaceAllLiteral(text, []byte(name)), nil
+}
+
+func (p Publication) declared() (id string, jobs int, err error) {
+	text, err := p.text()
 	if err != nil {
 		return "", 0, err
 	}
@@ -140,7 +160,7 @@ func (p Publication) Progress(rec *Recording, dir string) (string, error) {
 
 // Write creates or replaces the case of a finished recording and returns its id.
 func (p Publication) Write(rec *Recording) (string, error) {
-	text, err := os.ReadFile(p.Declared)
+	text, err := p.text()
 	if err != nil {
 		return "", err
 	}
@@ -172,6 +192,7 @@ func (p Publication) Write(rec *Recording) (string, error) {
 	if err := onlyCompared(measures, filled); err != nil {
 		return "", fmt.Errorf("%s: %w", p.Declared, err)
 	}
+	onlyAsked(measures, filled)
 	id := caseID.FindStringSubmatch(filled)
 	if id == nil {
 		return "", fmt.Errorf("%s has no id", p.Declared)
@@ -210,6 +231,15 @@ func (p Publication) Write(rec *Recording) (string, error) {
 		return "", fmt.Errorf("the case is declared for %s and %s was recorded", c.Harness.Model, rec.Model)
 	}
 	return id[1], writeStyles(dir, byStyle(measures, c.Comparisons))
+}
+
+func onlyAsked(rows []Measures, declared string) {
+	if warmMetric.MatchString(declared) {
+		return
+	}
+	for i := range rows {
+		rows[i].WarmUSD = nil
+	}
 }
 
 func (r *Recording) judged() error {
@@ -474,6 +504,7 @@ func Recount(dir string) error {
 	if err != nil {
 		return err
 	}
+	onlyAsked(rows, string(declared))
 	if err := errors.Join(onlyCompared(rows, string(declared)), follows(dir, MeasuresFile, rows)); err != nil {
 		return err
 	}

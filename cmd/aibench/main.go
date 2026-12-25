@@ -42,7 +42,7 @@ const (
   test     [log ...]   run every test with the race detector, or keep the times that such runs printed into these logs
   selftest             break the engine on purpose and check that the tests notice
   questions <case>     ask language servers for the questions of a case and their right answers, and print its items
-  doctor   [case ...]  look whether this computer can do all that, with the repair for each fault
+  doctor   [case ...]  look whether this computer can do all that, with the repair for each fault; with --plan, whether it can record that plan
 
 flags:
 `
@@ -70,7 +70,7 @@ func run(ctx context.Context, args []string) error {
 	jobs := flags.Int("jobs", max(1, runtime.NumCPU()/2), "containers that run at once")
 	cache := flags.String("cache", os.Getenv(cacheVariable), "folder of the downloads (or "+cacheVariable+"); default .cache/inputs")
 	write := flags.Bool("write", false, "with derive: write the files instead of comparing them")
-	sessions := flags.Bool("sessions", false, "with doctor: look also at what a recording with Claude Code needs")
+	plan := flags.String("plan", "", "with doctor: a plan that you want to record, such as sessions/plan.toml; then only the cases that you name are looked at besides")
 	some := flags.String("part", "", "with verify, test or selftest: only this part of the work, such as 2/4, for several machines side by side")
 	flags.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
@@ -114,7 +114,7 @@ func run(ctx context.Context, args []string) error {
 	case "speed":
 		return timed(ctx, root, flags.Args())
 	case "doctor":
-		return looked(ctx, root, flags.Args(), *sessions)
+		return looked(ctx, root, flags.Args(), *plan)
 	case "test":
 		if flags.NArg() > 0 {
 			return suite.Learn(ctx, root, flags.Args()...)
