@@ -30,8 +30,15 @@ describe('the colour of a result', () => {
     expect(toneOf(answer(-40))).toEqual({ tone: 'good', catch: false })
   })
 
+  test('is yellow where it is proven cheaper and something is lost, however little', () => {
+    expect(toneOf(answer(-14, { lost: true, loss: 0.005, doubt: true }))).toEqual({
+      tone: 'even',
+      catch: false,
+      lossy: true,
+    })
+  })
+
   test.each<[string, Partial<Answer>]>([
-    ['a link or a heading is lost', { lost: true, loss: 0.05, doubt: true }],
     ['it is early to say that the work stays as good', { waiting: true, doubt: true }],
     ['a simpler way shortens more', { simpler: { name: page, more: true } }],
   ])('is green with a catch where %s', (_, more) => {
@@ -96,12 +103,12 @@ const text = (change: number, own: number) =>
   })
 
 describe('the colour of one example', () => {
-  test('is green while no more than a small part of a shorter text is lost', () => {
-    expect([text(-40, 20), text(-40, 19), text(-40, 15)]).toEqual(['good', 'good', undefined])
+  test('is green only while a shorter text loses nothing', () => {
+    expect([text(-40, 20), text(-40, 19), text(-40, 15)]).toEqual(['good', 'even', 'even'])
   })
 
-  test('is red for a longer text and missing for a trifle', () => {
-    expect([text(40, 15), text(-0.4, 15)]).toEqual(['bad', undefined])
+  test('is red for a longer text and yellow for a trifle', () => {
+    expect([text(40, 15), text(-0.4, 15)]).toEqual(['bad', 'even'])
   })
 })
 

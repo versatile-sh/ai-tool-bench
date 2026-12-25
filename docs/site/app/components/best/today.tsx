@@ -1,126 +1,114 @@
-import { Fragment, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { int } from '../../../src/format.ts'
-import { Words, type Tone } from '../../kit/index.tsx'
+import { Fold } from '../../kit/index.tsx'
 import { Badges } from '../badges.tsx'
-import { capital, share } from '../score/words.ts'
+import { share } from '../score/words.ts'
+import { TwoBars } from '../two-bars.tsx'
 import { useLanguage } from '../use-language.ts'
-import type { Offer, Today as Said } from './data.server.ts'
-import { lossBadge, savedWords, spokenWay } from './words.ts'
+import { badgesOf, type Badge } from './badges.ts'
+import { Bars, Behind, Facts, Name, WHOLE } from './behind.tsx'
+import type { Dearer, JobRow } from './data.server.ts'
+import { shownOf } from './groups.ts'
+import { listedJob } from './words.ts'
 
-const NAMED = 3
-
-/** A label and what is said about it, the louder the surer: `proven` before what `helps` before the rest. */
-const Line = ({
-  is,
-  label,
-  as,
+/** One answer in large letters: the job, what to use for it and what comes out; a click opens the rest. */
+const Answer = ({
+  job,
+  name,
+  of,
   children,
 }: {
-  is: Tone
-  label: string
-  as?: 'proven' | 'helps'
+  job: string
+  name: ReactNode
+  of: Badge[]
   children: ReactNode
 }) => (
-  <div data-as={as}>
-    <dt>
-      <Badges of={[{ tone: is, text: label }]} />
-    </dt>
-    {children}
-  </div>
+  <li>
+    <Fold
+      title={
+        <span className="job-answer">
+          <span>{job}</span> <b>{name}</b> <Badges of={of} />
+        </span>
+      }
+    >
+      {children}
+    </Fold>
+  </li>
 )
 
-/** A gain, and behind it in a badge what speaks against it. */
-const Caught = ({ by, children }: { by?: string; children: ReactNode }) => (
-  <dd className="best-caught">
-    <span>{children}</span>
-    {by && (
-      <>
-        <span className="p-hidden">, </span>
-        <Badges of={[{ tone: 'even', text: by }]} />
-      </>
-    )}
-  </dd>
-)
-
-function Name({ text, href }: { text: string; href?: string }) {
-  const { path } = useLanguage()
-  return href ? <Link to={path(href)}>{text}</Link> : <b>{text}</b>
-}
-
-/** One way that won in whole jobs: what it saves there, and in a badge what its text loses. */
-function Way({ way }: { way: Offer }) {
-  const { t, language } = useLanguage()
-  const saved = share(language, way.change)
-  const name = (spokenWay(way.name) ?? way.name)[language]
+/** A tool that costs more than it saves, with its two bars and the way to its test. */
+function Costs({ of: { name, version, job, change, why, test } }: { of: Dearer }) {
+  const { t, language, path } = useLanguage()
+  const more = share(language, change)
   return (
-    <Caught by={lossBadge(language, way.parts)}>
-      <Name text={way.plain ? capital(name) : name} href={way.href} />
-      {t(' makes a job ', ' deixa a tarefa ')}
-      <Words is="good">{t(`${saved} cheaper`, `${saved} mais barata`)}</Words>
-    </Caught>
+    <Answer
+      job={job[language]}
+      name={name}
+      of={[{ tone: 'bad', text: t(`${more} more expensive`, `${more} mais cara`) }]}
+    >
+      <div className="job-behind">
+        <TwoBars
+          before={t('without it', 'sem ela')}
+          after={name}
+          left={WHOLE + change}
+          tone="bad"
+          most={WHOLE + change}
+        />
+        {why && <p>{why[language]}</p>}
+        <Facts of={[[t('Tested', 'Testado'), version && `${name} ${version}`]]} />
+        <Link to={path(test.href)} viewTransition>
+          {t('Open the test', 'Abrir o teste')}: {test.name[language]}
+        </Link>
+      </div>
+    </Answer>
   )
 }
 
-/** What helps a person today, before what is not proven: each line stands only while the data says it. */
-export function Today({ proven, offers, free, dearer }: Said) {
+/** The answers of today, the surest first, and at the end the tools that make a job cost more. */
+export function Today({
+  jobs,
+  plain,
+  dearer,
+  asked,
+}: {
+  jobs: JobRow[]
+  /** The ways without a tool, which stand beside a tool for the same job. */
+  plain: JobRow[]
+  dearer: Dearer[]
+  asked: number
+}) {
   const { t, language } = useLanguage()
-  const [shorter, rest] = [free.typed.length, free.typed.length - NAMED]
   return (
-    <dl className="best-today p-card k-card">
-      {proven.map(({ name, job, change, metric, href }) => (
-        <Line key={`${name} ${job.en}`} is="good" label={job[language]} as="proven">
-          <dd>
-            <Name text={name} href={href} />
-            {t(' is proven: ', ' está comprovada: ')}
-            <Words is="good">{savedWords(language, metric, change)}</Words>
-          </dd>
-        </Line>
-      ))}
-      {offers.map(({ id, kind, ways }) => (
-        <Line key={id} is="good" label={kind[language]} as="helps">
-          {ways.map((way) => (
-            <Way key={way.name.en} way={way} />
-          ))}
-        </Line>
-      ))}
-      {shorter > 0 && (
-        <Line is="good" label={t('Without installing', 'Sem instalar nada')}>
-          <Caught
-            by={free.untried ? t('not tried in whole jobs yet', 'ainda sem tarefas inteiras') : undefined}
-          >
-            {int(language, shorter)}{' '}
-            {shorter === 1
-              ? t('shorter way loses nothing: ', 'jeito mais curto não perde nada: ')
-              : t('shorter ways lose nothing: ', 'jeitos mais curtos não perdem nada: ')}
-            {free.typed.slice(0, NAMED).map((typed, index) => (
-              <Fragment key={typed}>
-                {index > 0 && ', '}
-                <code>{typed}</code>
-              </Fragment>
-            ))}
-            {rest > 0 && t(` and ${int(language, rest)} more`, ` e mais ${int(language, rest)}`)}
-          </Caught>
-        </Line>
+    <>
+      {jobs.every(({ known }) => known !== 'proven') && (
+        <p>
+          {t('No tool is proven for a job yet.', 'Nenhuma ferramenta está comprovada para uma tarefa ainda.')}
+        </p>
       )}
-      {proven.length === 0 && (
-        <Line is="even" label={t('Not proven yet', 'Ainda sem prova')}>
-          <dd>{t('No tool is proven for a job.', 'Nenhuma ferramenta está comprovada para uma tarefa.')}</dd>
-        </Line>
-      )}
-      {dearer.length > 0 && (
-        <Line is="bad" label={t('Costs more', 'Encarece')}>
-          {dearer.map(({ name, change, href }) => (
-            <dd key={name}>
-              <Name text={name} href={href} />
-              {t(' makes a whole job ', ' deixa a tarefa ')}
-              <Words is="bad">
-                {t(`${share(language, change)} more expensive`, `${share(language, change)} mais cara`)}
-              </Words>
-            </dd>
-          ))}
-        </Line>
-      )}
-    </dl>
+      <ul className="jobs job-answers">
+        {jobs.flatMap((job) =>
+          shownOf(job).map((row) => (
+            <Answer
+              key={`${row.choice.test} ${row.choice.side}`}
+              job={listedJob(job.id)[language]}
+              name={<Name row={row} />}
+              of={badgesOf(language, row)}
+            >
+              <Behind
+                job={job}
+                row={row}
+                asked={asked}
+                simpler={row.way ? undefined : plain.find(({ id }) => id === job.id)?.closest}
+              >
+                <Bars job={job} row={row} />
+              </Behind>
+            </Answer>
+          )),
+        )}
+        {dearer.map((one) => (
+          <Costs key={one.tool} of={one} />
+        ))}
+      </ul>
+    </>
   )
 }

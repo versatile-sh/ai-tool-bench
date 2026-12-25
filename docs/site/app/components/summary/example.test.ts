@@ -113,6 +113,13 @@ describe('the examples of a tool', () => {
       for (const one of examplesOf('ai', tool)) if (one.facts?.lost) expect(marks(one)).toBe(true)
   })
 
+  test('say of yek that only the headers of files differ, not lines of code', () => {
+    const lossy = examplesOf('ai', 'yek').find(({ facts }) => facts?.lost)!
+    const page = drawn([lossy])
+    expect(page).toContain('only 3 file headers differ')
+    expect(page).not.toContain('lines lost')
+  })
+
   test('show one that got longer in red', () => {
     const longer = examplesOf('ai', 'difftastic').find(({ change }) => change > 0)
     expect(longer?.tone).toBe('bad')

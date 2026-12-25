@@ -26,9 +26,9 @@ describe('the badge of a job', () => {
     ])
   })
 
-  test('says the price of whole jobs where a named loss was weighed against it', () => {
+  test('says the price of whole jobs where a named loss was weighed against it, all of it in yellow', () => {
     const named = { test: 'whole', change: -20, examples: 1, parts: [] }
-    expect(said({ change: -70, tone: 'good', named, caught: true })[0]).toBe('good: 20% cheaper')
+    expect(said({ change: -70, tone: 'even', named })).toEqual(['even: 20% cheaper', 'even: with a catch'])
   })
 
   test('says what is lost and not what is saved, where the work gets worse', () => {

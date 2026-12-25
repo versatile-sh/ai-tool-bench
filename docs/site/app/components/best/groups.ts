@@ -8,13 +8,11 @@ const ORDER = ['today', 'plain', 'commands', 'code', 'web', 'data', 'other'] as 
 /** What helps today, or the other jobs of one kind. */
 export type GroupId = (typeof ORDER)[number]
 
+const TODAY: Words = { en: 'Today', 'pt-br': 'Hoje' }
+
 /** A group on the selector: its name, a short one for a phone, and the end of its address. */
 export const GROUPS: Record<GroupId, { name: Words; short: Words; place: string }> = {
-  today: {
-    name: { en: 'What helps today', 'pt-br': 'O que ajuda hoje' },
-    short: { en: 'Today', 'pt-br': 'Hoje' },
-    place: 'today',
-  },
+  today: { name: TODAY, short: TODAY, place: 'today' },
   plain: {
     name: { en: 'Without installing', 'pt-br': 'Sem instalar nada' },
     short: { en: 'No install', 'pt-br': 'Sem instalar' },
@@ -41,7 +39,7 @@ const helps = ({ known, kind }: JobRow): number | undefined => {
   return (known === 'proven' ? 0 : 2) + (kind === 'plain' ? 1 : 0)
 }
 
-/** The jobs in their groups. What helps today comes first, with each job once and its best way; the rest stands by kind. */
+/** The jobs in their groups. Today comes first, also when nothing helps, with each job once and its best way; the rest stands by kind. */
 export function groupsOf(jobs: JobRow[]): Group[] {
   const helping = jobs
     .flatMap((job) => {
@@ -55,7 +53,7 @@ export function groupsOf(jobs: JobRow[]): Group[] {
   return ORDER.map((id) => ({
     id,
     jobs: id === 'today' ? today : rest.filter(({ kind }) => kind === id),
-  })).filter((group) => group.jobs.length > 0)
+  })).filter((group) => group.id === 'today' || group.jobs.length > 0)
 }
 
 /** The page itself opens the first group; every other one has an address below it. */
@@ -66,5 +64,5 @@ export const groupPath = (groups: Group[], id: GroupId): string =>
 export const isPlace = (place: string): boolean => ORDER.some((id) => GROUPS[id].place === place)
 
 /** The group that an address opens: the one it names while that has jobs, or else the first one. */
-export const openedBy = (groups: Group[], place?: string): GroupId | undefined =>
-  (groups.find(({ id }) => GROUPS[id].place === place) ?? groups[0])?.id
+export const openedBy = (groups: Group[], place?: string): GroupId =>
+  groups.find(({ id }) => GROUPS[id].place === place)?.id ?? 'today'

@@ -1,5 +1,5 @@
 import { isSlight } from '../../../src/data/duel.ts'
-import type { Proof } from '../../../src/data/proofs.ts'
+import { lostIn, type Proof } from '../../../src/data/proofs.ts'
 import { isFilled, type Filled, type MeasureId, type Row } from '../../../src/data/scorecard.ts'
 import { toneOfRow } from '../../../src/data/tone.ts'
 import { decimal, int, percent } from '../../../src/format.ts'
@@ -48,12 +48,10 @@ const priceIn = (language: LanguageId, value: number): string => decimal(languag
 
 const tenths = (gap: number): number => Math.round(gap * 10) / 10
 
-/** What one job says about itself alone; a gain where fewer of its own runs came out right has no colour. */
+/** What one job says about itself alone; a gain where something of its own was lost has no green. */
 export function jobOf(language: LanguageId, column: JobColumn, proof: Proof): Said | undefined {
   const said = saidOf(language, column, proof)
-  const [without, own] = proof.right ?? []
-  const fewer = without !== undefined && own !== undefined && own.passed < without.passed
-  return said?.tone === 'good' && column !== 'right' && fewer
+  return said?.tone === 'good' && column !== 'right' && lostIn(proof) > 0
     ? { ...said, tone: undefined, sure: true }
     : said
 }

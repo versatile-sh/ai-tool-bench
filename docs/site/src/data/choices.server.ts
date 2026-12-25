@@ -1,5 +1,5 @@
 import { CEILINGS, readCeilings, type Ceiling } from './ceilings.ts'
-import { readChoices, type Choices } from './choices.ts'
+import { NAMED_LOSS, readChoices, type Choices } from './choices.ts'
 import { dataVersion, readDocument } from './store.server.ts'
 
 const FILE = 'results/best.json'
@@ -27,6 +27,12 @@ function decided(): Decided {
 
 /** The table of the benchmark that says which tool to call for which job; nothing before it is written. */
 export const choiceTable = (): Choices | undefined => decided().table
+
+/** Whether the tool saves in this test only with a text that loses named things. */
+export const losesNamed = (test: string, tool: string): boolean =>
+  choiceTable()?.choices.some(
+    (one) => one.reason === NAMED_LOSS && one.tool === tool && (one.test === test || one.wholeJobs === test),
+  ) === true
 
 /** How much a whole job can save at most, for each recording that was counted; empty before one is. */
 export const ceilings = (): Ceiling[] => decided().ceilings

@@ -3,7 +3,7 @@ import { Fold, Part, whenSeen } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Limit } from './data.server.ts'
-import { PriceBar } from './price-bar.tsx'
+import { PriceBar, PriceWords } from './price-bar.tsx'
 import { atMost, ofPrice } from './words.ts'
 
 const PARTS = ['read', 'most'] as const
@@ -35,6 +35,18 @@ function Behind({ usual, rows, counted }: Limit) {
   const { because, follows } = atMost(language, usual)
   return (
     <div className="best-most">
+      <p>
+        {t(
+          'That is all shorter ways without a loss, together, of the price of a usual job.',
+          'São todos os jeitos mais curtos sem perda, juntos, no preço de uma tarefa comum.',
+        )}
+        {usual.parts &&
+          t(
+            ' A tool that shortens what commands print reaches only the first part.',
+            ' Quem encurta a saída dos comandos só mexe na primeira parte.',
+          )}
+      </p>
+      {usual.parts && <PriceWords soon={usual.soonAfter?.parts.beginning} />}
       <p>
         <Coded text={because} />
       </p>
@@ -73,35 +85,29 @@ function Behind({ usual, rows, counted }: Limit) {
   )
 }
 
-/** Where the price of a usual job goes and how much of it can be saved at most; the reason is one click away. */
+/** Where the price of a usual job goes and how much of it can be saved at most; everything else is one click away. */
 export function AtMost(limit: Limit) {
   const { t, language } = useLanguage()
   const { usual } = limit
-  const { figure, says } = atMost(language, usual)
   return (
     <Part
       id="best-price"
       title={
         usual.parts
-          ? t('Where the price of a usual job goes', 'Para onde vai o preço de uma tarefa comum')
-          : t('What a whole job can save at most', 'Quanto uma tarefa inteira pode poupar no máximo')
+          ? t('Where the price goes', 'Para onde vai o preço')
+          : t('How much one can save', 'Quanto dá para poupar')
       }
-      say={
-        usual.parts &&
-        t(
-          'A tool that shortens what commands print reaches only the first part.',
-          'Quem encurta a saída dos comandos só mexe na primeira parte.',
-        )
-      }
+      say={t('In a usual job with Claude.', 'Em uma tarefa comum com o Claude.')}
     >
-      {usual.parts && <PriceBar parts={usual.parts} soon={usual.soonAfter?.parts.beginning} />}
+      {usual.parts && <PriceBar parts={usual.parts} />}
       <p className="best-most-says">
-        <b>{figure}</b> {says}
+        <b>{ofPrice(language, usual.most)}</b>{' '}
+        {t(
+          'is the most that shorter commands save without a loss.',
+          'é o máximo que comandos mais curtos poupam sem perda.',
+        )}
       </p>
-      <Fold
-        title={t('Why so little', 'Por que tão pouco')}
-        note={t('and what other kinds of jobs can save', 'e quanto outros tipos de tarefa podem poupar')}
-      >
+      <Fold title={t('Why so little', 'Por que tão pouco')}>
         <Behind {...limit} />
       </Fold>
     </Part>

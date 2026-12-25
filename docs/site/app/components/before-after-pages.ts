@@ -1,7 +1,7 @@
 /** A piece of a line; `over` marks a word that the judge counts as overused. */
-export type Run = { text: string; over?: true }
+export type Run = { text: string; over?: true; code?: true }
 
-export type Line = { runs: Run[]; is?: 'head' | 'code' }
+export type Line = { runs: Run[]; is?: 'head' | 'code'; lang?: string }
 
 /** The part of a page between two places that did not change, or such a place itself. */
 export type Stretch =

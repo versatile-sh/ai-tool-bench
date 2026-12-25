@@ -1,18 +1,39 @@
-import { ToolIcon } from '../bench.tsx'
+import { displayTool, ToolIcon } from '../bench.tsx'
+import { capital } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { CallRow } from './data.server.ts'
+import { Coded } from './line.tsx'
 import './parts.css'
 
+/** The sign of a tool, or a quiet one for a way without any. */
+const Sign = ({ tool }: Pick<CallRow, 'tool'>) =>
+  tool ? <ToolIcon tool={tool} /> : <i className="sel-plain" aria-hidden="true" />
+
 /** Where a call goes: a tool with its icon, or a shorter way of typing the same command. */
-export function Goes({ to, tool, setting }: Pick<CallRow, 'to' | 'tool' | 'setting'>) {
+export function Goes({ to, tool }: Pick<CallRow, 'to' | 'tool'>) {
   const { language } = useLanguage()
   const name = to[language]
   return (
     <span className="sel-goes">
-      {tool ? <ToolIcon tool={tool} /> : <i className="sel-plain" aria-hidden="true" />}
+      <Sign tool={tool} />
+      <span>{tool || name.includes(', ') ? <b>{name}</b> : <code>{name}</code>}</span>
+    </span>
+  )
+}
+
+/** The name of a call with its icon, its commands as code and a small word where we made it; a tool keeps its own first letter. */
+export function Named({ name, tool, ours }: Pick<CallRow, 'name' | 'tool' | 'ours'>) {
+  const { t, language } = useLanguage()
+  const said = name[language]
+  const own = tool !== undefined && said.startsWith(displayTool(tool))
+  return (
+    <span className="sel-goes">
+      <Sign tool={tool} />
       <span>
-        {tool || name.includes(', ') ? <b>{name}</b> : <code>{name}</code>}
-        {setting && <small> {setting[language]}</small>}
+        <b>
+          <Coded>{own ? said : capital(said)}</Coded>
+        </b>
+        {ours && <small> {t('ours', 'nosso')}</small>}
       </span>
     </span>
   )

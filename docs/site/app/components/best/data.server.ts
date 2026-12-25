@@ -9,7 +9,6 @@ import {
   type Choice,
   type Choices,
   type Known,
-  type Named,
   type Part,
 } from '../../../src/data/choices.ts'
 import { evalList, type Eval } from '../../../src/data/evals.server.ts'
@@ -21,6 +20,7 @@ import { report } from '../../../src/data/report.server.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { caseOf, dataVersion } from '../../../src/data/store.server.ts'
+import { versionOf } from '../../../src/data/version.ts'
 import { TASKS } from '../../../src/i18n/asked.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
@@ -38,6 +38,7 @@ import {
   HURTS,
   JOB_KINDS,
   jobWords,
+  listedJob,
   lostParts,
   PART_WORDS,
   PLAIN_WORDS,
@@ -97,19 +98,19 @@ const tells = ({ reason }: Choice, answer: Answer | undefined): boolean =>
 export type Tinted = { tone?: 'good' | 'bad' | 'even'; text: Words }
 
 /**
- * The colour of a choice, by the one rule. A gain that is not on yet has a catch: the loss that somebody has to accept,
- * the simpler way, or the proof that is missing. A saving that the table doubts is no gain.
+ * The colour of a choice, by the one rule. A gain that is not on yet has a catch: the simpler way, or the proof that is
+ * missing. A saving that the table doubts is no gain, and one that loses something is yellow.
  */
 function tonedOf({ on, reason, named }: Choice, answer: Answer | undefined): Toned {
-  if (named) return { tone: 'good', catch: true }
+  if (named) return { tone: 'even', catch: false }
   const toned = toneOf(answer)
   if (toned.tone !== 'good') return toned
   return DOUBTS.has(reason) ? { tone: 'even', catch: false } : { tone: 'good', catch: toned.catch || !on }
 }
 
-/** The colour of the number inside a sentence: a gain has none where the work got worse. */
-const tintOf = ({ tone }: Toned, change: number): Tinted['tone'] =>
-  tone === 'good' || (tone === 'bad' && change > 0) ? tone : undefined
+/** The colour of the number inside a sentence: yellow where something is lost, and a gain has none where the work got worse. */
+const tintOf = ({ tone, lossy }: Toned, change: number): Tinted['tone'] =>
+  lossy ? 'even' : tone === 'good' || (tone === 'bad' && change > 0) ? tone : undefined
 
 /** One choice with its names, its numbers and the sentence about it. */
 export type Row = {
@@ -224,12 +225,12 @@ function rowOf(table: Choices, choice: Choice): Row {
   const { named } = choice
   const tinted: (Tinted | undefined)[] = named
     ? [
-        { tone: 'good', text: both((language) => share(language, named.change)) },
+        { tone: 'even', text: both((language) => share(language, named.change)) },
         { tone: 'even', text: both((language) => lostParts(language, named.parts)) },
       ]
     : [
         tone && { tone, text: both((language) => share(language, change ?? 0)) },
-        hurts.en ? { tone: toned.tone === 'good' ? 'even' : 'bad', text: hurts } : undefined,
+        hurts.en ? { tone: toned.tone === 'good' || toned.lossy ? 'even' : 'bad', text: hurts } : undefined,
       ]
   return {
     choice,
@@ -304,29 +305,20 @@ function limit(): Limit | undefined {
   }
 }
 
-/** A way that won in whole jobs although its text loses named things. */
-export type Offer = {
-  name: Words
-  href?: string
-  /** A way without any tool. */
-  plain: boolean
+/** A tool that made whole jobs cost more: the job that it is for, by how much, and why. */
+export type Dearer = {
+  tool: string
+  name: string
+  version?: string
+  job: Words
   /** The change of the price of whole jobs, in per cent. */
   change: number
-  parts: Named['parts']
-}
-
-/** What the page leads with: what helps a person today, then what is not proven and what costs more. */
-export type Today = {
-  /** `metric` is what the change is of: the price of whole jobs, or only what there is to read. */
-  proven: { name: string; href?: string; job: Words; change: number; metric: string }[]
-  offers: { id: string; kind: Words; ways: Offer[] }[]
-  /** The shorter ways without a loss that need no tool; `untried` while Claude did no whole jobs with one of them. */
-  free: { typed: string[]; untried: boolean }
-  dearer: { name: string; href: string; change: number }[]
+  why?: Words
+  test: { name: Words; href: string }
 }
 
 export type Best = {
-  today: Today
+  dearer: Dearer[]
   version: string
   from: string
   /** How many questions were asked at once. */
@@ -355,51 +347,29 @@ const inOrder = (a: JobRow, b: JobRow): number =>
   (a.closest?.change ?? 0) - (b.closest?.change ?? 0) ||
   a.name.en.localeCompare(b.name.en)
 
-/** The tools that made whole jobs cost more, as the pages of their tests answer it. */
-function dearerOf(): Today['dearer'] {
-  const found = evalList().flatMap((meta) => {
-    const answer = briefScoreOf(meta.id, meta.tool)?.answer
-    const more = answer?.main === 'price' && answer.change > 0 && toneOf(answer).tone === 'bad'
-    return more ? [{ name: nameOf(meta.tool), href: meta.page, change: answer.change }] : []
+/** The tools that made whole jobs cost more, each once, as the pages of their tests answer it. */
+function dearerOf(jobs: JobRow[]): Dearer[] {
+  const found = evalList().flatMap((meta): Dearer[] => {
+    const { tool, name: test, page: href } = meta
+    const answer = briefScoreOf(meta.id, tool)?.answer
+    if (answer?.main !== 'price' || answer.change <= 0 || toneOf(answer).tone !== 'bad') return []
+    const suite = suiteById(meta.suite)
+    const entry = suite && caseOf(suite, meta.id, tool)
+    const job = jobs.find(({ rows }) => rows.some(({ choice }) => choice.tool === tool))
+    const { change, because: why } = answer
+    return [
+      {
+        tool,
+        name: nameOf(tool),
+        version: entry && versionOf(entry),
+        job: job ? listedJob(job.id) : test,
+        change,
+        why,
+        test: { name: test, href },
+      },
+    ]
   })
-  return found.filter((one, index) => found.findIndex(({ name }) => name === one.name) === index)
-}
-
-function todayOf(tools: JobRow[], plain: JobRow[]): Today {
-  const all = tools.concat(plain)
-  const offers = new Map<string, Today['offers'][number]>()
-  for (const { id, rows } of all)
-    for (const { choice, way, name, test } of rows) {
-      if (!choice.named) continue
-      const offer = offers.get(id) ?? { id, kind: JOB_KINDS[jobWords(id).kind], ways: [] }
-      offers.set(id, offer)
-      const { change, parts } = choice.named
-      offer.ways.push({ name: way ?? same(name), href: test?.href, plain: way !== undefined, change, parts })
-    }
-  const free = plain.filter(({ rows }) => rows.some((row) => row.on || row.choice.reason === 'candidate'))
-  return {
-    proven: all.flatMap(({ name: job, rows }) =>
-      rows.flatMap((row) =>
-        row.on
-          ? [
-              {
-                name: row.name,
-                href: row.test?.href,
-                job,
-                change: row.change ?? 0,
-                metric: row.choice.metric ?? '',
-              },
-            ]
-          : [],
-      ),
-    ),
-    offers: [...offers.values()],
-    free: {
-      typed: free.map(({ typed, name }) => typed ?? small(name.en)),
-      untried: free.some(({ rows }) => !rows.some(({ on }) => on)),
-    },
-    dearer: dearerOf(),
-  }
+  return found.filter((one, index) => found.findIndex(({ tool }) => tool === one.tool) === index)
 }
 
 function read(): Best | undefined {
@@ -418,7 +388,7 @@ function read(): Best | undefined {
     jobsOf(table.plain, 'plain').filter(({ closest }) => closest),
   ]
   return {
-    today: todayOf(tools, plain),
+    dearer: dearerOf(tools),
     version: table.version,
     from: table.from,
     questions: table.questions,
@@ -444,7 +414,7 @@ function read(): Best | undefined {
 /** Every choice of the table by its test and its side, also the ones that the page of choices leaves out. */
 export function choiceRows(): Map<string, Row> {
   const table = choiceTable()
-  const all = table ? table.choices.concat(table.plain) : []
+  const all = table ? table.choices.concat(table.plain, table.pasted) : []
   return new Map(all.map((choice) => [`${choice.test} ${choice.side}`, rowOf(table!, choice)]))
 }
 

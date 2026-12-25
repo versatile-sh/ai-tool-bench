@@ -48,7 +48,7 @@ const drawn = (path: string, place?: string): string =>
     createElement(
       MemoryRouter,
       { initialEntries: [path] },
-      createElement(Jobs, { jobs: jobs(), asked: 11, place }, 'The same under every group'),
+      createElement(Jobs, { jobs: jobs(), dearer: [], asked: 11, place }, 'The same under every group'),
     ),
   )
 
@@ -68,7 +68,7 @@ describe('the groups of jobs', () => {
   beforeAll(begin)
   afterAll(end)
 
-  test('begin with what helps today: each job once, the proven way first and a tool before a plain way', () => {
+  test('begin with today: each job that has a way once, the proven one first and a tool before a plain way', () => {
     expect(said(groupsOf(jobs()))).toEqual({
       today: ['count lines: commands', 'read a web page: web'],
       plain: ['count lines: plain', 'read a web page: plain'],
@@ -87,8 +87,13 @@ describe('the groups of jobs', () => {
   test('stand each at an address of its own, the first one at the page itself', () => {
     const some = groupsOf(jobs().filter(({ kind }) => kind !== 'web' && kind !== 'plain'))
     expect(some.map(({ id }) => groupPath(some, id))).toEqual(['/best', '/best/commands', '/best/code'])
+  })
+
+  test('keep the page itself for today, also while nothing helps', () => {
     const rest = groupsOf(jobs().filter(({ kind }) => kind === 'code'))
-    expect(rest.map(({ id }) => groupPath(rest, id))).toEqual(['/best'])
+    expect(said(rest)).toEqual({ today: [], code: ['read a JavaScript file: code'] })
+    expect(rest.map(({ id }) => groupPath(rest, id))).toEqual(['/best', '/best/code'])
+    expect(openedBy(groupsOf([]))).toBe('today')
   })
 
   test('open one at a time, and all of them are in the page at every address', () => {

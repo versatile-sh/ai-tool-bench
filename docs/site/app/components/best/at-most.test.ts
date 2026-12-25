@@ -43,11 +43,15 @@ const because = (...commands: string[]): string[] => {
 }
 
 describe('how much a whole job can save at most', () => {
-  test('reads the same as Markdown: the number, the reason, every recording and what follows', () => {
-    expect(toMarkdown(`<main>${drawn('/best')}</main>`, () => [])).toContain(
+  test('is one number at first sight, with the reason, every recording and what follows one click away', () => {
+    const html = drawn('/best')
+    expect(html).not.toMatch(/<details[^>]* open/)
+    expect(html.replace(/<details[^]*<\/details>/, '')).not.toContain('That is all shorter ways')
+    expect(toMarkdown(`<main>${html}</main>`, () => [])).toContain(
       [
-        '2.0% is the most that all shorter ways without a loss, together, can take off the price of a usual job with Claude.',
-        '**Why so little · and what other kinds of jobs can save**',
+        '2.0% is the most that shorter commands save without a loss.',
+        '**Why so little**',
+        'That is all shorter ways without a loss, together, of the price of a usual job.',
         'What Claude reads is 40% of that price: up to 22% through `cat` and up to 15% through `sed`. They read files, and we know no shorter way for them that keeps everything.',
         '| Of the price of one job | Claude reads | Saved at most |\n| --- | --- | --- |\n| Usual jobs | 40.4% | 2.0% |\n| Made for one | 40.4% | 8.3% |',
         'Whoever promises more than that for a whole job has to show it in whole jobs. [How we counted](https://example.com/counted)',
@@ -61,7 +65,8 @@ describe('how much a whole job can save at most', () => {
   test('shows where the price of a usual job goes, only when it was counted', () => {
     const parts = { read: 40.4, written: 25.5, beginning: 23.1, reasoning: 11 }
     const said = written('/best', { parts })
-    expect(said).toContain('Where the price of a usual job goes')
+    expect(said).toContain('Where the price goes')
+    expect(said).toContain('A tool that shortens what commands print reaches only the first part.')
     for (const line of [
       '40.4% Claude reads',
       '25.5% Claude writes',
@@ -69,7 +74,10 @@ describe('how much a whole job can save at most', () => {
       '11.0% Reasoning',
     ])
       expect(said).toContain(line)
-    expect(drawn('/best')).not.toContain('price-bar')
+    for (const line of ['Claude reads: files and what commands print', 'The beginning: rules, tools'])
+      expect(said).toContain(line)
+    for (const words of ['price-bar', 'Where the price goes', 'the first part'])
+      expect(drawn('/best')).not.toContain(words)
   })
 
   describe('when the beginning is the largest part of the price', () => {
@@ -94,7 +102,7 @@ describe('how much a whole job can save at most', () => {
       )
     })
 
-    test('says under its piece of the bar how small it is soon after another session', () => {
+    test('says behind the click how small it is soon after another session', () => {
       expect(written('/best', { parts, soonAfter })).toContain(
         '23.3% within an hour of another session in the same folder',
       )

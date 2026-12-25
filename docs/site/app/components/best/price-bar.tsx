@@ -31,11 +31,8 @@ const PARTS: { part: keyof PriceParts; name: Words; what: Words }[] = [
   },
 ]
 
-/**
- * Where the price of a usual job goes: one bar in four pieces, and under each piece its number and its name.
- * `soon` is the part of the beginning when another session was there shortly before.
- */
-export function PriceBar({ parts, soon }: { parts: PriceParts; soon?: number }) {
+/** Where the price of a usual job goes: one bar in four pieces, and under each piece its number and its name. */
+export function PriceBar({ parts }: { parts: PriceParts }) {
   const { language } = useLanguage()
   const widths = PARTS.map(({ part }) => `minmax(0, ${parts[part]}fr)`).join(' ')
   return (
@@ -46,14 +43,30 @@ export function PriceBar({ parts, soon }: { parts: PriceParts; soon?: number }) 
         ))}
       </div>
       <ul>
-        {PARTS.map(({ part, name, what }) => (
+        {PARTS.map(({ part, name }) => (
           <li key={part} data-price={part}>
-            <b>{ofPrice(language, parts[part])}</b> <span>{name[language]}</span>{' '}
-            <small>{what[language]}</small>
-            {part === 'beginning' && soon !== undefined && <small>{soonAfterWords(language, soon)}</small>}
+            <b>{ofPrice(language, parts[part])}</b> <span>{name[language]}</span>
           </li>
         ))}
       </ul>
     </div>
+  )
+}
+
+/** What each piece of the price is; `soon` is the part of the beginning when another session was there shortly before. */
+export function PriceWords({ soon }: { soon?: number }) {
+  const { language } = useLanguage()
+  return (
+    <dl className="price-words">
+      {PARTS.map(({ part, name, what }) => (
+        <div key={part}>
+          <dt>{name[language]}</dt>
+          <dd>
+            {what[language]}
+            {part === 'beginning' && soon !== undefined && `; ${soonAfterWords(language, soon)}`}
+          </dd>
+        </div>
+      ))}
+    </dl>
   )
 }

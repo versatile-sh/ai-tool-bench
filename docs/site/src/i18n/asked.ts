@@ -163,6 +163,18 @@ export const TASKS: Record<string, Task> = {
     ['jobs', 'tarefas'],
     ['jobs', 'tarefas'],
   ),
+  'small-start': task(
+    [
+      'Do {n} coding jobs, with fewer tools at the start.',
+      'Fazer {n} tarefas de código, com menos ferramentas no começo.',
+    ],
+    [
+      'The code passes tests that the AI never saw, and the answer is right.',
+      'O código passa em testes que a IA nunca viu, e a resposta está certa.',
+    ],
+    ['jobs', 'tarefas'],
+    ['jobs', 'tarefas'],
+  ),
   'caveman-replies-facts': task(
     ['Answer {n} questions.', 'Responder {n} perguntas.'],
     ['The answer keeps every fact asked for.', 'A resposta mantém cada informação pedida.'],

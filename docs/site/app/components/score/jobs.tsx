@@ -1,8 +1,8 @@
-import type { ReactNode } from 'react'
 import { Link, useLocation } from 'react-router'
 import { rises, sortWord, type Column, type Proof } from '../../../src/data/proofs.ts'
 import { isFilled, type Row } from '../../../src/data/scorecard.ts'
 import { int } from '../../../src/format.ts'
+import { JOBS } from '../../../src/i18n/asked.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { CommandLine, Fold, glide, State, Tabs, type Tone } from '../../kit/index.tsx'
 import { Phosphor, type Drawing } from '../../kit/phosphor.tsx'
@@ -10,13 +10,13 @@ import { vars } from '../../kit/vars.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Example } from './data.server.ts'
 import { useAsked, type Sorting } from './heads.tsx'
-import { averageOf, jobOf, type JobColumn, type Told } from './job-cells.tsx'
+import { averageOf, jobOf, type JobColumn, type Said, type Told } from './job-cells.tsx'
 import { Outputs, usePair } from './opened.tsx'
 import { NAMES, valueOf } from './words.ts'
 import './jobs.css'
 
 /** So many jobs are on screen at once; the others open on demand. */
-const FIRST = 8
+export const FIRST = 5
 
 type Two = Record<LanguageId, string>
 
@@ -78,16 +78,28 @@ const FACTS = {
 const measureOf = (column: JobColumn, facts: boolean) =>
   column === 'right' && facts ? { ...MEASURES.right, ...FACTS } : MEASURES[column]
 
+const COUNTS = sizes(two('fewer', 'a menos'), two('more', 'a mais'))
+
+const SIZES = sizes(two('less', 'menos'), two('more', 'mais'))
+
+const COUNTED = new Set<JobColumn>(['right', 'requests'])
+
 /** A difference in words: what it is more or less of. A share under one per cent is no difference. */
 export function changeSaid(
   language: LanguageId,
   column: JobColumn,
   difference: string,
   facts = false,
+  /** Set where the name of the measure stands right above, so that it is not said again. */
+  short = false,
 ): string {
   const [, sign, size = ''] = /^([+-])(.+)$/.exec(difference) ?? []
   if (!sign || (size.endsWith('%') && Number.parseFloat(size.replace(',', '.')) < 1))
     return language === 'en' ? 'same' : 'igual'
+  if (short) {
+    const { lower, higher } = COUNTED.has(column) ? COUNTS : SIZES
+    return `${size} ${(sign === '-' ? lower : higher)[language]}`
+  }
   const measure = measureOf(column, facts)
   const { lower, higher } = (isOne(language, size) && measure.one) || measure
   return `${size} ${(sign === '-' ? lower : higher)[language]}`
@@ -118,39 +130,54 @@ const toneFor = (told: Told, tone: Tone | undefined): Tone => {
 
 const fewerIn = ({ right }: Proof): number => (right ? Math.max(0, right[0].passed - right[1].passed) : 0)
 
-/** The two sides of one job on the scale of the whole list; right answers are one mark for each session. */
+type Bared = {
+  values: Sided
+  /** The largest value of the list, which both bars are drawn against. */
+  most: number
+  /** Set where a value counts sessions; each one is then a mark. */
+  totals?: Sided
+  written: [without: string, own: string]
+  tone: Tone
+}
+
+/** The two sides of one row as two thin bars on the scale of the list. Their numbers are for a screen reader. */
+export function Bars({ values, most, totals, written: said, tone }: Bared) {
+  const { t } = useLanguage()
+  return (
+    <span className="jb-bars" data-tone={tone}>
+      {values.map((value, index) => (
+        <span key={index} data-side={index === 0 ? 'without' : 'with'}>
+          <span className="p-hidden">
+            {index === 0 ? t('without', 'sem') : t('with', 'com')} {said[index]}
+          </span>
+          {totals === undefined ? (
+            <span className="jb-track" aria-hidden="true">
+              <span style={vars({ '--share': `${most ? (100 * value) / most : 0}%` })} />
+            </span>
+          ) : (
+            <span className="jb-marks" aria-hidden="true">
+              {Array.from({ length: totals[index]! }, (_, at) => (
+                <span key={at} data-full={at < value || undefined} />
+              ))}
+            </span>
+          )}
+        </span>
+      ))}
+    </span>
+  )
+}
+
 function Pair({ proof, column, most, tone }: { proof: Proof; column: JobColumn; most: number; tone: Tone }) {
   const { t, language } = useLanguage()
   const values = valuesOf(proof, column)
   if (!values) return <span className="jb-bars">{t('not measured', 'não medido')}</span>
-  return (
-    <span className="jb-bars" data-tone={tone}>
-      {values.map((value, index) => {
-        const of = column === 'right' ? proof.right![index]!.total : undefined
-        return (
-          <span key={index} data-side={index === 0 ? 'without' : 'with'}>
-            <i>{index === 0 ? t('without', 'sem') : t('with', 'com')}</i>
-            {of === undefined ? (
-              <span className="jb-track" aria-hidden="true">
-                <span style={vars({ '--share': `${most ? (100 * value) / most : 0}%` })} />
-              </span>
-            ) : (
-              <span className="jb-marks" aria-hidden="true">
-                {Array.from({ length: of }, (_, at) => (
-                  <span key={at} data-full={at < value || undefined} />
-                ))}
-              </span>
-            )}
-            <em>
-              {of === undefined
-                ? written(language, column, value)
-                : `${int(language, value)} ${t('of', 'de')} ${int(language, of)}`}
-            </em>
-          </span>
-        )
-      })}
-    </span>
-  )
+  const totals: Sided | undefined =
+    column === 'right' ? [proof.right![0].total, proof.right![1].total] : undefined
+  const said = (index: 0 | 1): string =>
+    totals === undefined
+      ? written(language, column, values[index])
+      : `${int(language, values[index])} ${t('of', 'de')} ${int(language, totals[index])}`
+  return <Bars values={values} most={most} totals={totals} written={[said(0), said(1)]} tone={tone} />
 }
 
 /** Every measure of one job, without and with, for the row that is open. */
@@ -202,6 +229,27 @@ function Measured({ proof, told, name }: { proof: Proof; told: Told; name: strin
   )
 }
 
+/** Libraries whose own name is not written in small letters. */
+const LIBRARIES: Record<string, string> = {
+  bigcache: 'BigCache',
+  goldmark: 'Goldmark',
+  nodemailer: 'Nodemailer',
+  suncalc: 'SunCalc',
+}
+
+/** The name of a row, short enough to stand on one line: what it ran on, and in grey what was asked of it. */
+function Named({ proof }: { proof: Example }) {
+  const { language } = useLanguage()
+  if (proof.code) return <CommandLine of={proof.code} />
+  const kind = proof.asks === undefined ? undefined : JOBS[proof.asks]?.[language]
+  if (!kind) return proof.job
+  return (
+    <>
+      {LIBRARIES[proof.job] ?? proof.job} <span className="jb-kind">· {kind.toLowerCase()}</span>
+    </>
+  )
+}
+
 type Shown = {
   column: JobColumn
   told: Told
@@ -230,10 +278,9 @@ function Job({ proof, column, told, most, name, kept }: Shown & { proof: Example
       <Fold
         title={
           <span className="jb-line">
-            <span className="jb-what">
-              <b>{proof.code ? <CommandLine of={proof.code} /> : (titled ?? proof.job)}</b>
-              {proof.asked && <q lang="en">{proof.asked.short}</q>}
-            </span>
+            <b className="jb-what" title={titled}>
+              <Named proof={proof} />
+            </b>
             <Pair proof={proof} column={column} most={most} tone={tone} />
             <span className="jb-verdict">
               {said && <State is={tone}>{changeSaid(language, column, said.difference, told.facts)}</State>}
@@ -247,6 +294,7 @@ function Job({ proof, column, told, most, name, kept }: Shown & { proof: Example
           </span>
         }
       >
+        {titled && <p className="jb-full">{titled}</p>}
         <Outputs
           proof={proof}
           pair={pair}
@@ -260,16 +308,55 @@ function Job({ proof, column, told, most, name, kept }: Shown & { proof: Example
   )
 }
 
+/** The numbers of a tile: without, an arrow, and with, which drops the unit of money said once. */
+function numbersOf(
+  language: LanguageId,
+  column: JobColumn,
+  rows: Row[],
+  said: Said,
+): [without: string, own: string] {
+  if (column === 'right') return [said.without.split(' ')[0]!, said.own.split(' ')[0]!]
+  const price = column === 'price' ? rows.find(({ id }) => id === 'price') : undefined
+  if (!price || !isFilled(price)) return [said.without, said.own]
+  const [without, own] = price.sides.map((side) => written(language, column, side.value))
+  return [without!, own!.replace(/^(US)?\$ ?/, '')]
+}
+
+/** What a reader of the tiles has to know beside their numbers: which may be chance, and which lack jobs. */
+export function tileNotes(language: LanguageId, rows: Row[], proofs: Proof[], told: Told): string[] {
+  const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
+  const found = told.columns.flatMap((column) => {
+    const said = averageOf(language, column, rows, told.facts)
+    return said ? [{ column, said, name: measureOf(column, told.facts).name[language] }] : []
+  })
+  const open = found.filter(
+    ({ said }) => !told.quiet && !said.tone && !said.sure && said.without !== said.own,
+  )
+  const partly = found.flatMap(({ column, name }) => {
+    const timed = proofs.filter((proof) => valuesOf(proof, column)).length
+    return timed > 0 && timed < proofs.length && column !== 'right'
+      ? [
+          t(
+            `${name}: measured in ${int(language, timed)} of ${int(language, proofs.length)} jobs.`,
+            `${name}: medido em ${int(language, timed)} das ${int(language, proofs.length)} tarefas.`,
+          ),
+        ]
+      : []
+  })
+  const names = open.map(({ name }) => lowerFirst(name)).join(', ')
+  return [...(open.length > 0 ? [t(`May be chance: ${names}.`, `Pode ser acaso: ${names}.`)] : []), ...partly]
+}
+
+const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)
+
 /** All jobs together, one tile for each measure; a click on a tile shows that measure in the list. */
 function Tiles({
   rows,
-  proofs,
   told,
   chosen,
   to,
 }: {
   rows: Row[]
-  proofs: Proof[]
   told: Told
   chosen: JobColumn
   to: (column: JobColumn) => ReturnType<ReturnType<typeof useAsked>>
@@ -280,24 +367,8 @@ function Tiles({
       {told.columns.map((column) => {
         const said = averageOf(language, column, rows, told.facts)
         if (!said) return null
-        const price = column === 'price' ? rows.find(({ id }) => id === 'price') : undefined
-        const [without, own] =
-          price && isFilled(price)
-            ? price.sides.map((side) => written(language, column, side.value))
-            : [said.without, said.own]
-        const timed = proofs.filter((proof) => valuesOf(proof, column)).length
+        const [without, own] = numbersOf(language, column, rows, said)
         const measure = measureOf(column, told.facts)
-        const open = !told.quiet && !said.tone && !said.sure && said.without !== said.own
-        const notes = [
-          open && t('may be chance', 'pode ser acaso'),
-          timed > 0 &&
-            timed < proofs.length &&
-            column !== 'right' &&
-            t(
-              `from ${int(language, timed)} of ${int(language, proofs.length)} jobs`,
-              `de ${int(language, timed)} das ${int(language, proofs.length)} tarefas`,
-            ),
-        ].filter(Boolean)
         return (
           <li key={column}>
             <Link
@@ -313,13 +384,14 @@ function Tiles({
                 {measure.name[language]}
               </span>
               <State is={toneFor(told, said.tone)}>
-                {changeSaid(language, column, said.difference, told.facts)}
+                {changeSaid(language, column, said.difference, told.facts, true)}
               </State>
               <span className="jb-values">
-                <span>{t(`${without} without,`, `${without} sem,`)}</span>{' '}
-                <span>{t(`${own} with`, `${own} com`)}</span>
+                <span className="p-hidden">{t('without', 'sem')} </span>
+                {without} <span aria-hidden="true">→</span>{' '}
+                <span className="p-hidden">{t('with', 'com')} </span>
+                {own}
               </span>
-              {notes.length > 0 && <small>{notes.join(' · ')}</small>}
             </Link>
           </li>
         )
@@ -330,9 +402,21 @@ function Tiles({
 
 export type Side = { arm: string | undefined; label: string; current: boolean }
 
+/** What the bars of a list stand for, said once above them. */
+export function Legend({ what }: { what?: string }) {
+  const { t } = useLanguage()
+  return (
+    <span className="jb-key">
+      {what && <span>{what}:</span>}
+      <span data-side="without">{t('without', 'sem')}</span>
+      <span data-side="with">{t('with', 'com')}</span>
+    </span>
+  )
+}
+
 /**
- * The jobs of a test as a picture: the average of each measure, a choice of one of them, and a row for each job
- * with its two sides on one scale. Everything else of a job is one click away.
+ * The jobs of a test as a picture: the average of each measure, which also chooses the one of the list, and a row
+ * for each job with its two sides on one scale. Everything else of a job is one click away.
  */
 export function Jobs({
   id,
@@ -345,15 +429,12 @@ export function Jobs({
   sorting,
   name,
   kept,
-  heading,
-  chance,
-  each,
-  unnumbered,
 }: {
   id: string
   /** The word of the address that holds the measure and its order. */
   order: string
   sideKey: string
+  /** The versions of the tool to choose from; none where the tool stands in one way only. */
   sides: Side[]
   /** In the order that the address asks for. */
   proofs: Example[]
@@ -362,11 +443,6 @@ export function Jobs({
   sorting: Pick<Sorting, 'sort' | 'first'>
   name: string
   kept: string
-  heading: string
-  chance?: ReactNode
-  /** The command that every row ran. */
-  each?: ReactNode
-  unnumbered?: string
 }) {
   const { t, language } = useLanguage()
   const asked = useAsked(id)
@@ -385,60 +461,35 @@ export function Jobs({
   )
   const rest = proofs.slice(FIRST)
   const losses = sort.back !== (column === 'right' && rises(sort))
+  const turned = losses
+    ? t('Biggest loss first', 'Maior perda primeiro')
+    : t('Biggest gain first', 'Maior ganho primeiro')
   return (
     <section id={id} className="jb">
-      <header>
-        <h3>{heading}</h3>
-        {sides.length > 0 && (
-          <div className="jb-sides">
-            <p>{t('Compared with nothing installed:', 'Comparado com nada instalado:')}</p>
-            <Tabs
-              label={
-                order === 'sort' ? t('Compared side', 'Lado comparado') : t('Second side', 'Segundo lado')
-              }
-              items={sides.map(({ arm, label, current }) => ({ to: asked(sideKey, arm), label, current }))}
-            />
-          </div>
-        )}
-      </header>
-      <Tiles rows={rows} proofs={proofs} told={told} chosen={column} to={(by) => at(by, false)} />
-      <div className="jb-choice">
-        <Tabs
-          label={order === 'sort' ? t('Measure', 'Medida') : t('Second measure', 'Segunda medida')}
-          items={told.columns.map((one) => ({
-            to: at(one, false),
-            label: measureOf(one, told.facts).name[language],
-            current: one === column,
-          }))}
-        />
-        <Link
-          className="k-button jb-turn"
-          to={at(column, !sort.back)}
-          preventScrollReset
-          replace
-          viewTransition
-        >
-          <Phosphor name="swap" />
-          {losses
-            ? t('Biggest loss first', 'Maior perda primeiro')
-            : t('Biggest gain first', 'Maior ganho primeiro')}
-        </Link>
-      </div>
-      {chance}
-      {!told.quiet && (
-        <p className="jb-legend">
-          {t(
-            'The colour is about this one job; the tiles say what holds for all.',
-            'A cor fala só desta tarefa; os quadros acima dizem o que vale para todas.',
-          )}
-        </p>
+      {sides.length > 0 && (
+        <div className="jb-sides">
+          <Tabs
+            label={order === 'sort' ? t('Compared side', 'Lado comparado') : t('Second side', 'Segundo lado')}
+            items={sides.map(({ arm, label, current }) => ({ to: asked(sideKey, arm), label, current }))}
+          />
+        </div>
       )}
-      {each && (
-        <p className="s-each">
-          {t('The same command in every row:', 'O mesmo comando em cada linha:')} {each}
-        </p>
-      )}
+      <Tiles rows={rows} told={told} chosen={column} to={(by) => at(by, false)} />
       <div className="jb-list k-card">
+        <div className="jb-top">
+          <Legend />
+          <Link
+            className="k-button jb-turn"
+            to={at(column, !sort.back)}
+            title={turned}
+            aria-label={turned}
+            preventScrollReset
+            replace
+            viewTransition
+          >
+            <Phosphor name="swap" />
+          </Link>
+        </div>
         {list(proofs.slice(0, FIRST))}
         {rest.length > 0 && (
           <Fold
@@ -451,7 +502,6 @@ export function Jobs({
           </Fold>
         )}
       </div>
-      {unnumbered && <p className="s-unmeasured">{unnumbered}</p>}
     </section>
   )
 }

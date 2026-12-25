@@ -38,7 +38,10 @@ const BESIDE: Pick<Measure, 'metric' | 'kind'>[] = [
 ]
 
 /** What the page of a test promised before its first session, where it asks for more than the engine. */
-const PROMISES: Record<string, Promise> = { 'skill-unslop': { wins: 11, of: 12 } }
+const PROMISES: Record<string, Promise> = {
+  'skill-unslop': { wins: 11, of: 12 },
+  'skill-blast-radius': { wins: 11, of: 12 },
+}
 
 const SHARE = /_pct$/
 

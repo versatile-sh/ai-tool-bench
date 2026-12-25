@@ -81,11 +81,19 @@ const complete = (finding: Finding, own: number, more: Partial<Result> = {}): Re
   ...more,
 })
 
-function read(result: Result, page = '/skills'): string {
+const price = (tones: Measure['tones']): Measure => ({
+  metric: 'cost in dollars',
+  kind: 'price',
+  better: 'lower',
+  values: { alone: 0.1, sentence: 0.1, skill: 0.12 },
+  tones,
+})
+
+function read(result: Result, page = '/skills', shown = text): string {
   const Page = createRoutesStub([
     {
       path: '*',
-      Component: () => createElement(TestedSkill, { person, skill, result, text }),
+      Component: () => createElement(TestedSkill, { person, skill, result, text: shown }),
     },
   ])
   return toMarkdown(
@@ -97,7 +105,8 @@ function read(result: Result, page = '/skills'): string {
 describe('the page of a skill with a complete test', () => {
   test('says that it helps, with both numbers', () => {
     const said = read(complete('better', 10))
-    expect(said).toContain('It helps: 10.0% of the overused words are left, instead of 30.0%.')
+    expect(said).toContain('It helps')
+    expect(said).toContain('10.0% of the overused words are left, instead of 30.0%.')
     expect(said).toContain('Average of 60 texts')
     expect(said).not.toContain('promised')
   })
@@ -105,7 +114,7 @@ describe('the page of a skill with a complete test', () => {
   test('says that it is worse, and which text lost what', () => {
     const failures = [{ check: 'every fact is kept', skill: 12, alone: 0, of: 60, worst: 'tower-clock' }]
     const said = read(complete('worse', 58, { failures }))
-    expect(said).toContain('Worse: 58.0% of the overused words are left, instead of 30.0%.')
+    expect(said).toContain('58.0% of the overused words are left, instead of 30.0%.')
     expect(said).toMatch(/With the skill, 12 of 60 texts \W*lost a fact\W*; without it, none\. The worst: /)
   })
 
@@ -113,14 +122,38 @@ describe('the page of a skill with a complete test', () => {
     expect(read(complete('open', 28))).toContain(
       'Better in 10 of 12 texts, worse in 2. Before the first session we promised to call it proven only from 11 of 12.',
     )
-    expect(read(complete('open', 28), '/pt-br/skills')).toContain('Não comprovado: nenhuma diferença clara.')
+    expect(read(complete('open', 28), '/pt-br/skills')).toContain('Não comprovado')
   })
 
   test('calls a first part open and says when it is decided', () => {
     const said = read(complete('open', 28, { first: { pairs: 12, of: 60 }, sessions: 36 }))
-    expect(said).toContain('Not decided yet: no clear difference so far.')
+    expect(said).toContain('Not decided yet')
     expect(said).toContain('we decide at 60 pairs, 12 so far')
     expect(said).not.toContain('promised')
+  })
+
+  test('puts the price beside the verdict and says when it is not proven', () => {
+    const first = { pairs: 12, of: 60 }
+    const open = read(complete('same', 30, { first, measures: [main(30), price({})] }))
+    expect(open).toContain('Changes nothing')
+    expect(open).toContain('first part, 12 of 60 pairs')
+    expect(open).toContain('Price: 20.0% more, not proven')
+    const proven = read(complete('same', 30, { measures: [main(30), price({ skill: 'bad' })] }))
+    expect(proven).toContain('Price: 20.0% more')
+    expect(proven).not.toContain('not proven')
+  })
+
+  test('shows the answers of two sides beside each other, and that both are right', () => {
+    const verdicts = { right: 7, of: 7 }
+    const beside = { counts: { verdicts }, right: true }
+    const said = read(complete('same', 30), '/skills', { ...text, counts: { verdicts }, beside })
+    for (const words of [
+      'Both right',
+      'Claude alone: 7 of 7 right',
+      'The skill: 7 of 7 right',
+      'side by side',
+    ])
+      expect(said).toContain(words)
   })
 
   test('names one single loss as a fact of one text', () => {
@@ -131,14 +164,8 @@ describe('the page of a skill with a complete test', () => {
   })
 
   test('keeps every measure of every side, also those behind the slider', () => {
-    const price: Measure = {
-      metric: 'cost in dollars',
-      kind: 'price',
-      better: 'lower',
-      values: { alone: 0.1, sentence: 0.11, skill: 0.15 },
-      tones: { skill: 'bad' },
-    }
-    const said = read(complete('better', 10, { measures: [main(10), price] }))
+    const cost = { ...price({ skill: 'bad' }), values: { alone: 0.1, sentence: 0.11, skill: 0.15 } }
+    const said = read(complete('better', 10, { measures: [main(10), cost] }))
     for (const words of ['30.0%', '27.0%', '10.0%', '$0.100', '$0.110', '$0.150', '50.0% more'])
       expect(said).toContain(words)
   })

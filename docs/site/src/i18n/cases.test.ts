@@ -8,6 +8,8 @@ import { standsApart } from '../data/per-tool.ts'
 import { missingOf, unnamedOf } from '../data/ready.ts'
 import { caseFiles, caseSentences, readCases } from '../data/store.server.ts'
 import { allSuites, suites } from '../suites.ts'
+import { TASKS } from './asked.ts'
+import { BRIEFS } from './briefs.ts'
 import { portugueseOf } from './portuguese.ts'
 
 const published = () => allSuites.flatMap((suite) => readCases(suite).map((entry) => ({ suite, entry })))
@@ -53,8 +55,14 @@ describe('every declaration of a coming recording', () => {
       const { id } = written
       const named = typeof id === 'string' && id in suites[0]!.evals
       const nameless = named ? [] : ['a short name for the eval']
+      const unwritten = [
+        ...(typeof id === 'string' && id in BRIEFS ? [] : ['the short words of the test']),
+        ...(typeof id === 'string' && id in TASKS ? [] : ['the words for one example']),
+      ]
       const untold = declared.sentences.filter((sentence) => !portugueseOf(sentence))
-      return [...nameless, ...unnamedOf(suites[0]!, declared), ...untold].map((what) => `${file}: ${what}`)
+      return [...nameless, ...unwritten, ...unnamedOf(suites[0]!, declared), ...untold].map(
+        (what) => `${file}: ${what}`,
+      )
     })
 
     expect(missing).toEqual([])

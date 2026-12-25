@@ -7,7 +7,14 @@ import type { Words } from './status.ts'
  * How often the tool of a side was used, in words; `unused` marks a test that says nothing about the tool, and
  * `hardly` says what it means that most sessions did without it.
  */
-export type ToolUse = { unused: boolean; words: Words; where?: string; hardly?: Words }
+export type ToolUse = {
+  unused: boolean
+  words: Words
+  where?: string
+  hardly?: Words
+  /** In how many of the sessions it was used, set where that was under half. */
+  seen?: [used: number, of: number]
+}
 
 /** A tool that was installed and never used: its test is neither a win nor a loss. */
 export const neverUsed = (side: Pick<LedgerSide, 'toolRuns'>): boolean => side.toolRuns?.used === 0
@@ -54,7 +61,10 @@ export function toolUseOf(
     return {
       unused: false,
       where,
-      ...(hardlyUsed(runs) && { hardly: littleSaid(tool, runs) }),
+      ...(hardlyUsed(runs) && {
+        hardly: littleSaid(tool, runs),
+        seen: [used, of] satisfies [number, number],
+      }),
       words: {
         en: `${tool} was used in ${int('en', used)} of ${int('en', of)} runs. All of them are counted.`,
         'pt-br': `O ${tool} foi usado em ${int('pt-br', used)} de ${int('pt-br', of)} execuções. Todas entram na conta.`,

@@ -1,6 +1,6 @@
 import { data } from 'react-router'
 import { PROGRAM } from '../../src/data/program.ts'
-import { REPOSITORY } from '../../src/data/select.ts'
+import { SOURCE } from '../../src/data/select.ts'
 import { languageOf } from '../../src/languages.ts'
 import { pageMeta } from '../../src/meta.ts'
 import { select } from '../components/select/data.server.ts'
@@ -29,8 +29,8 @@ export const meta = ({ location }: Route.MetaArgs) => {
 export default function SelectPage({ loaderData }: Route.ComponentProps) {
   return (
     <div className="p-page p-cards ren">
-      <Hero repository={REPOSITORY} {...loaderData} />
-      <PartsCard repository={REPOSITORY} {...loaderData} />
+      <Hero {...SOURCE} {...loaderData} />
+      <PartsCard {...SOURCE} {...loaderData} />
     </div>
   )
 }

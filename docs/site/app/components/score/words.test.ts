@@ -73,8 +73,8 @@ describe('one job', () => {
 })
 
 describe('the answer of a test', () => {
-  test('is a yes with a catch while a small part is lost, and a no when more is gone', () => {
-    expect(answerWords(saving(-1, 0.05)).en).toBe('Yes, with a catch')
+  test('is a saving that loses something while a small part is lost, and a no when more is gone', () => {
+    expect(answerWords(saving(-1, 0.05)).en).toBe('Saves, but loses something')
     expect(answerWords(saving(-1, 0.25)).en).toBe('No')
     expect(said(-30, 0.25, 'names')).toBe('30% less to read, but 1 in 4 names are lost.')
   })

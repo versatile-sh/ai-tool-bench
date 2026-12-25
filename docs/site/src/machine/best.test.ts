@@ -198,7 +198,7 @@ describe('which tool is best for which job', () => {
   test('holds what is done with a pasted text apart from the jobs of a command', () => {
     expect(read('/data/v1/best.json')['pasted']).toMatchObject([
       { function: 'read a web page, pasted', tool: 'html-to-markdown', state: 'named_loss' },
-      { function: 'read a web page, pasted', way: { en: 'HTML without its tags, by one line of Perl' } },
+      { function: 'read a web page, pasted', way: { en: 'Text without tags' } },
     ])
     expect(jobs().map((one) => one['function'])).not.toContain('read a web page, pasted')
   })
@@ -392,9 +392,9 @@ describe('which tool is best for which job', () => {
     expect(colours('jq -c')).toEqual([['good', '16%']])
     expect(colours('git grep -n --heading')).toEqual([])
     expect(colours('wc -l < file')).toEqual([])
-    expect(colours('html-to-markdown')).toEqual([['good', '72%']])
+    expect(colours('html-to-markdown')).toEqual([['even', '72%']])
     expect(colours('ast-grep')).toEqual([
-      ['good', '92%'],
+      ['even', '92%'],
       ['even', 'some names are lost (54 of 695)'],
     ])
     expect(colours('difftastic')).toEqual([['bad', '34%']])

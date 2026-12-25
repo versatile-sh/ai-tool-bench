@@ -6,19 +6,17 @@ import { NO_FAIR_TEST } from '../../app/components/people/untested.ts'
 import { told as toldOf } from '../../app/components/people/words.ts'
 import { KINDS } from '../../app/components/results/kinds.ts'
 import { briefScoreOf } from '../../app/components/score/data.server.ts'
-import { select, type CallRow, type PastedRow } from '../../app/components/select/data.server.ts'
+import { groupsOf, select, type CallRow } from '../../app/components/select/data.server.ts'
 import {
-  countWords,
+  countSaid,
+  countsSaid,
   DOES,
   ELSE,
-  lineWords,
   mostWords,
   NAME,
   OWN_TEST,
   OWN_TEST_AT,
-  saidOf,
   whereSaid,
-  type Said,
 } from '../../app/components/select/words.ts'
 import { capital } from '../../app/components/score/words.ts'
 import { races } from '../../app/components/vxc/data.server.ts'
@@ -26,7 +24,7 @@ import { TYPICAL_REPOSITORY } from '../../app/components/vxc/words.ts'
 import { evalList, evalOf } from '../data/evals.server.ts'
 import { PROGRAM_PAGE } from '../data/program.ts'
 import { BECAUSE, STEPS, WHY } from '../../app/components/landing/program-words.ts'
-import { REPOSITORY } from '../data/select.ts'
+import { SOURCE } from '../data/select.ts'
 import { MEASURES } from '../data/measures.ts'
 import type { Words } from '../data/status.ts'
 import { hardlyUsed } from '../data/tool-use.ts'
@@ -279,55 +277,25 @@ function choices(reader: Reader): string[] {
   ]
 }
 
-/** One call of our own tool: what is typed, where it would go and the change that we found. */
+const OURS: Words = { en: 'ours', 'pt-br': 'nosso' }
+
+/** One call of our own tool by its name, with the change that we found while it is not off. */
 const callLine =
   (language: LanguageId) =>
-  ({ typed, to, brief }: CallRow): string => {
-    const change = brief && ` (${brief.number[language]} ${brief.of[language]})`
-    return `\`${typed?.[language]}\`: ${to[language]}${change ?? ''}`
+  ({ name, ours: own, brief, standing }: CallRow): string => {
+    const said = own ? `${name[language]}, ${OURS[language]}` : name[language]
+    return brief && standing !== 'off' ? `${said} (${brief.number[language]} ${brief.of[language]})` : said
   }
 
-/** One text that a person pastes: what is pasted, where it goes and the change that we found. */
-const pastedLine =
-  (language: LanguageId) =>
-  ({ inside, to, brief }: PastedRow): string => {
-    const change = brief && ` (${brief.number[language]} ${brief.of[language]})`
-    return `${inside[language]}: ${to[language]}${change ?? ''}`
-  }
-
-/** Our own tool: what it does, what it calls today and why not the rest; nothing before the benchmark has decided. */
+/** Our own tool: what it does and each of its calls today with the reason; nothing before the benchmark has decided. */
 function ours(reader: Reader): string[] {
   const { language, say, page } = reader
   const found = select()
   if (!found) return []
-  const { counts, on, asks, waits, off, pasted } = found
-  const rows: Record<Said, CallRow[]> = { on, asks, waits }
-  const because: Record<Said, string> = {
-    on: '',
-    asks: say(', because the text loses something', ', porque o texto perde algo'),
-    waits: say(', a test with whole jobs', ', um teste com tarefas inteiras'),
-  }
-  const calls = saidOf(counts).map((standing) => {
-    const { what, waits: open } = lineWords(language, standing, counts[standing])
-    const texts = pasted.filter((one) => one.standing === standing).map(pastedLine(language))
-    const each = texts.concat(rows[standing].map(callLine(language)))
-    return [
-      open ? `${what}, ${open}${because[standing]}` : what,
-      ...(each.length > 0 ? [each.join('; ')] : []),
-    ]
-      .join(': ')
-      .concat('.')
-  })
-  const why = off.map(({ no, who, rows: own }) => {
-    const many = `${int(language, own.length)} ${countWords('off', own.length)[language]}`
-    return `${many}, ${small(no[language])}: ${who[language]}.`
-  })
-  const unpasted = pasted
-    .filter(({ standing }) => standing === 'off')
-    .map(({ no, inside, to }) => {
-      const one = `${int(language, 1)} ${countWords('off', 1)[language]}`
-      return `${one}, ${small(no[language])}: ${inside[language]} ${say('with', 'com')} ${to[language]}.`
-    })
+  const { counts, rows, most, tableAt } = found
+  const all = int(language, counts.all)
+  const table = tableAt ? ` ${say('Its own table', 'A tabela dele')}: ${tableAt}.` : ''
+  const groups = groupsOf(rows, ({ standing, reason }) => `${standing} ${reason}`)
   return [
     `## ${say(`${NAME.en}, our own program, today`, `${NAME['pt-br']}, o nosso programa, hoje`)}`,
     STEPS.map((step, at) => `${at + 1}. ${step[language]}`).join('\n'),
@@ -335,13 +303,20 @@ function ours(reader: Reader): string[] {
     [
       DOES[language],
       ELSE[language],
-      whereSaid(language, REPOSITORY),
-      ...(found.most === undefined ? [] : [mostWords(language, found.most)]),
+      whereSaid(language, SOURCE),
+      ...(most === undefined ? [] : [mostWords(language, most)]),
       `${link(say('Each of its calls with the reason', 'Cada chamada dele com o motivo'), page(PROGRAM_PAGE))}.`,
     ].join(' '),
-    calls
-      .concat(why, unpasted)
-      .map((text) => `- ${text}`)
+    say(
+      `Of ${all} calls today: ${countsSaid(language, counts)}.${table}`,
+      `Das ${all} chamadas hoje: ${countsSaid(language, counts)}.${table}`,
+    ),
+    groups
+      .flatMap(([, own]) =>
+        own[0]
+          ? `- ${countSaid(language, own[0].standing, own.length)} (${own[0].said[language]}): ${own.map(callLine(language)).join('; ')}.`
+          : [],
+      )
       .join('\n'),
   ]
 }
@@ -483,8 +458,8 @@ function testedNow({ language, say, page }: Reader): string[] {
   const state = `${capital(IN_TEST[language])}, ${NO_RESULT[language]}`
   const lines = tools.map(({ name, version, licence, url, does, asks, due }) => {
     const known = `- ${link(`${name} ${version}`, url)} (${licence}): ${does[language]} ${state}.`
-    const ask = `${say('We ask', 'Perguntamos')}: ${asks[language]}`
-    return [known, ask, ...(due === NO_RESULT ? [] : [`${capital(due[language])}.`])].join(' ')
+    const ask = asks ? [`${say('We ask', 'Perguntamos')}: ${asks[language]}`] : []
+    return [known, ...ask, ...(due === NO_RESULT ? [] : [`${capital(due[language])}.`])].join(' ')
   })
   const names = own.map(({ name, href }) => link(name, page(href))).join(', ')
   const rest = names ? [`- ${link('Skills', page('/skills'))}: ${names}. ${state}.`] : []

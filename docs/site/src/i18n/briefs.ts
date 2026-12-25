@@ -204,6 +204,20 @@ export const BRIEFS: Record<string, Brief> = {
       'Todas são mudanças que uma regra só descreve, o trabalho para o qual a ferramenta foi feita. Outras tarefas podem dar outro resultado.',
     ],
   ),
+  'small-start': brief(
+    [
+      'Is a job cheaper when Claude Code starts with fewer tools?',
+      'Uma tarefa sai mais barata quando o Claude Code começa com menos ferramentas?',
+    ],
+    [
+      '{model} did the same {n} jobs in small libraries three ways at the same time: as Claude Code comes, without four tools that it never called before, and with only four tools. Tests that it never saw checked every change of code, and two AI models read every answer.',
+      'O {model} fez as mesmas {n} tarefas em bibliotecas pequenas de três jeitos ao mesmo tempo: com o Claude Code como ele vem, sem quatro ferramentas que ele nunca tinha chamado e só com quatro ferramentas. Testes que ele nunca viu conferiram cada mudança de código, e dois modelos de IA leram cada resposta.',
+    ],
+    [
+      'Small libraries, one model and one level of effort. These jobs cannot show what a person misses when a tool is gone.',
+      'Bibliotecas pequenas, um modelo e um nível de esforço. Estas tarefas não mostram o que faz falta a uma pessoa quando uma ferramenta some.',
+    ],
+  ),
   'agent-sessions': brief(
     [
       'What does the tool change when Claude does a whole job?',

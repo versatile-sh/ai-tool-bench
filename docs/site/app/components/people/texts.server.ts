@@ -9,7 +9,10 @@ import type { Opened } from './address.ts'
 import type { Amount, SideId } from './result.ts'
 import { caseOfSkill, sessionsOf } from './tested.server.ts'
 import { pagesOf, type Page, type Wanted } from '../before-after-pages.ts'
-import { notesOf, type Note, type Notes } from './texts.ts'
+import { answersOf, notesOf, type Note, type Notes } from './texts.ts'
+
+/** The file with the answers of a job that hands in no text: they stand beside those of Claude alone. */
+const ANSWERS: Record<string, string> = { 'blast-radius': 'verdicts.txt' }
 
 const TESTS = 'sessions/skills'
 const SAFE_NAME = /^[\w][\w-]*$/
@@ -31,6 +34,8 @@ export type Text = {
   pages: Page[]
   notes: Notes
   counts: Record<string, Amount>
+  /** What Claude alone answered for the same wording, where that is what stands at the left. */
+  beside?: { counts: Record<string, Amount>; right: boolean }
   failed: string[]
   /** The facts of the old text by name, when the list at hand is as long as the one that the judge used. */
   facts?: Fact[]
@@ -99,12 +104,17 @@ const published = (test: string, path: string | undefined): string | undefined =
 export function textOf(skill: string, job: string, side: SideId, way?: string): Text | undefined {
   const entry = caseOfSkill(skill)
   if (!entry || !SAFE_NAME.test(skill) || !SAFE_NAME.test(job)) return undefined
-  const own = sessionsOf(entry)
-    .filter((session) => session.job === job && session.side === side)
+  const answers = ANSWERS[skill]
+  const shown = answers && side === 'alone' ? 'skill' : side
+  const sessions = sessionsOf(entry).filter((session) => session.job === job)
+  const own = sessions
+    .filter((session) => session.side === shown)
     .toSorted((a, b) => Number(a.way) - Number(b.way))
   const session = own.find((one) => one.way === way) ?? own[0]
   const changes = session && published(entry.id, session.changes)
   if (!session || changes === undefined) return undefined
+  const alone = answers && sessions.find((one) => one.side === 'alone' && one.way === session.way)
+  const first = alone && published(entry.id, alone.changes)
   const notes = notesOf(published(entry.id, session.notes) ?? '')
   const { facts, quotes } = listedOf(skill, job)
   const wanted: Wanted = {
@@ -115,13 +125,14 @@ export function textOf(skill: string, job: string, side: SideId, way?: string): 
   const gone = new Set(notes.lost.map(({ file, name }) => `${file}: ${name}`))
   return {
     job,
-    side,
+    side: shown,
     way: session.way,
     ways: own.map((one) => ({ id: one.way, wrong: one.failed.length > 0 })),
     asked: wordingsOf(job, entry.id)
       .find(({ id }) => id === session.way)
       ?.text.trim(),
-    pages: pagesOf(changes, wanted),
+    pages: answers && first !== undefined ? [answersOf(answers, first, changes)] : pagesOf(changes, wanted),
+    ...(alone && { beside: { counts: alone.counts, right: alone.failed.length === 0 } }),
     notes,
     counts: session.counts,
     failed: session.failed,

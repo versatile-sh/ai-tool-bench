@@ -77,21 +77,17 @@ export const JOB_WORDS: Record<string, JobWords> = {
   'read a JSON file': job('data', 'Read a JSON file', 'Ler um arquivo JSON'),
 }
 
+const NO_TAGS: Words = { en: 'Text without tags', 'pt-br': 'Texto sem tags' }
+
 /** The ways without a tool whose names hold more than a command; every other one is the same in both languages. */
 export const PLAIN_WORDS: Record<string, Words> = {
   'wc -l < file': { en: 'wc -l < file', 'pt-br': 'wc -l < arquivo' },
   'ls -R in the folder': { en: 'ls -R in the folder', 'pt-br': 'ls -R na pasta' },
-  'HTML without its tags, by one line of Perl': {
-    en: 'HTML without its tags, by one line of Perl',
-    'pt-br': 'HTML sem as tags, por uma linha de Perl',
-  },
+  'HTML without its tags, by one line of Perl': NO_TAGS,
 }
 
-/** The ways without a tool that are no command, in as few words as fit beside a bar. */
-const SPOKEN: Record<string, Words> = {
-  'HTML without its tags, by one line of Perl': { en: 'one line of Perl', 'pt-br': 'uma linha de Perl' },
-}
-export const spokenWay = ({ en }: Words): Words | undefined => SPOKEN[en]
+/** Whether a way without a tool has a name in words, and is nothing that one types. */
+export const isSpoken = ({ en }: Words): boolean => en === NO_TAGS.en
 
 /** How the agent came to the text in a recording, where its saving holds for that way only. */
 export const HOW_WORDS: Record<string, Words> = {
@@ -174,6 +170,28 @@ export const small = (text: string): string =>
 
 /** The words of a job; one without words of its own keeps the name from the case file. */
 export const jobWords = (id: string): JobWords => JOB_WORDS[id] ?? job('other', capital(id), capital(id))
+
+/** The jobs whose own name has more than four words, as a list calls them. */
+const LISTED: Record<string, Words> = {
+  'see what changed': { en: 'See what changed', 'pt-br': 'Ver o que mudou' },
+  'read the history of a project': { en: 'Read the history', 'pt-br': 'Ler o histórico' },
+  'see which files are changed': { en: 'See changed files', 'pt-br': 'Ver arquivos mudados' },
+  'read a source file': { en: 'Read a source file', 'pt-br': 'Ler código-fonte' },
+  'see what a Python file holds': { en: 'Outline a Python file', 'pt-br': 'Estrutura de arquivo Python' },
+  'see what changed in a file': { en: 'Changes in one file', 'pt-br': 'Mudanças num arquivo' },
+  'read a whole folder': { en: 'Read a whole folder', 'pt-br': 'Ler uma pasta inteira' },
+  'make the same change in many places': {
+    en: 'Change in many places',
+    'pt-br': 'Mudança em muitos lugares',
+  },
+  'ask how a code base hangs together': {
+    en: 'Questions about large code',
+    'pt-br': 'Perguntas sobre código grande',
+  },
+}
+
+/** The name of a job where it has one line; its own name stands behind a click. */
+export const listedJob = (id: string): Words => LISTED[id] ?? jobWords(id).name
 
 export const KNOWN: Record<Known | 'not-tested', Words> = {
   proven: { en: 'Proven', 'pt-br': 'Comprovado' },

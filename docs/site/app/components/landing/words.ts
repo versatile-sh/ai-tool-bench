@@ -30,7 +30,8 @@ export type Headline = { before: string; figure: string; after: string }
 export function headline(language: LanguageId, tool: string, answer: Answer): Headline {
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const lead = t(`With ${tool}, `, `Com ${tool}, `)
-  if (!hasVerdict(toneOf(answer).tone)) {
+  const { tone, lossy } = toneOf(answer)
+  if (!hasVerdict(tone) && !lossy) {
     const figure =
       isSmall(answer) && !isOpen(answer)
         ? t('almost nothing changes', 'quase nada muda')
@@ -38,25 +39,27 @@ export function headline(language: LanguageId, tool: string, answer: Answer): He
     return { before: lead, figure, after: '.' }
   }
   const { main, change } = answer
+  const after = lossy ? t(', and the text loses something.', ', e o texto perde algo.') : '.'
   if (main === 'price') {
     const cheaper = change < 0
     return {
       before: `${lead}${t('a job gets ', 'cada tarefa fica ')}`,
       figure: `${share(language, change)} ${cheaper ? t('cheaper', 'mais barata') : t('more expensive', 'mais cara')}`,
-      after: '.',
+      after,
     }
   }
   return {
     before: `${lead}${t('Claude reads ', 'o Claude lê ')}`,
     figure: `${share(language, change)} ${change < 0 ? t('less', 'menos') : t('more', 'mais')}`,
-    after: '.',
+    after,
   }
 }
 
 /** The verdict in the fewest words; a recording that is not far enough says only that. */
 export function verdictWord(language: LanguageId, answer: Answer): string {
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
-  const { tone, catch: caught } = toneOf(answer)
+  const { tone, catch: caught, lossy } = toneOf(answer)
+  if (lossy) return headlineOf(answer)[language]
   if (tone === 'bad') return t('Not worth it', 'Não vale a pena')
   if (tone === 'good')
     return caught ? t('Worth it, with a catch', 'Vale a pena, com ressalva') : t('Worth it', 'Vale a pena')
@@ -67,7 +70,8 @@ export function verdictWord(language: LanguageId, answer: Answer): string {
 /** The small line under a headline: the verdict, the number that is no proof yet and what is in the way. */
 export function noteOf(language: LanguageId, answer: Answer, kept: string): string {
   const { notes } = notesOf(language, answer, kept)
-  const unproven = !hasVerdict(toneOf(answer).tone) && !isSmall(answer) && !isOpen(answer)
+  const { tone, lossy } = toneOf(answer)
+  const unproven = !hasVerdict(tone) && !lossy && !isSmall(answer) && !isOpen(answer)
   const figure = unproven && figureOf(language, answer)
   const all = [figure, ...notes, answer.early && recordedWords(language, answer.early)].filter(Boolean)
   const word = verdictWord(language, answer)

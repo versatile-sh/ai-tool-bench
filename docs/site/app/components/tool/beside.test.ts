@@ -21,6 +21,10 @@ describe('reasonOf', () => {
     ])
   })
 
+  test('calls a catch a proven saving that loses something small', () => {
+    expect(said({ lost: true })).toBe('With a catch')
+  })
+
   test('says what else a colour means', () => {
     expect([said({ change: 20 }), said({}), said({ doubt: true }), said({ proven: false })]).toEqual([
       'Uses more',

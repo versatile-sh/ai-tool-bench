@@ -1,81 +1,145 @@
-import { describe, expect, test } from 'bun:test'
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { COST } from '../../../src/data/choices.ts'
-import type { Words } from '../../../src/data/status.ts'
+import { languages } from '../../../src/languages.ts'
+import { choice, tableOf, way } from '../../../src/machine/invented-best.ts'
 import { toMarkdown } from '../../../src/machine/markdown.ts'
-import type { Today as Said } from './data.server.ts'
+import { trial } from '../../../src/machine/trial.ts'
+import { briefScoreOf } from '../score/data.server.ts'
+import { best, type Dearer } from './data.server.ts'
+import { groupsOf } from './groups.ts'
 import { Today } from './today.tsx'
-import { lossBadge, savedWords } from './words.ts'
+import { JOB_WORDS, listedJob, lossBadge, savedWords } from './words.ts'
 
-const same = (text: string): Words => ({ en: text, 'pt-br': text })
+/** Every file is read here, also while other work keeps the computer busy. */
+setDefaultTimeout(300_000)
+
 const LINKS = { kind: 'link addresses', lost: 12, of: 1568 }
 const TITLES = { kind: 'titles', lost: 4, of: 48 }
 
-const SAID: Said = {
-  proven: [
-    {
-      name: 'One',
-      href: '/ai/one',
-      job: { en: 'Count lines', 'pt-br': 'Contar linhas' },
-      change: -36,
-      metric: 'tokens',
-    },
+const named = (change_pct: number, ...parts: object[]) => ({
+  reason: 'named-loss',
+  state: 'named_loss',
+  loss: { words: 'things with a name', parts },
+  saving: { test: 'work-pages', change_pct, examples: 11 },
+})
+
+const TABLE = tableOf(
+  [
+    choice(
+      'html-to-markdown',
+      'read a web page',
+      'html2markdown',
+      'html-to-markdown',
+      named(-42, LINKS, TITLES),
+    ),
+    choice('rtk-git-log', 'read the history of a project', 'rtk', 'rtk', {
+      reason: 'proven',
+      state: 'on',
+      change_pct: -25,
+    }),
   ],
-  offers: [
-    {
-      id: 'read a web page',
-      kind: { en: 'Web pages', 'pt-br': 'Páginas web' },
-      ways: [
-        { name: same('Two'), href: '/ai/two', plain: false, change: -42, parts: [LINKS, TITLES] },
-        {
-          name: { en: 'a plain way', 'pt-br': 'um jeito simples' },
-          plain: true,
-          change: -46,
-          parts: [TITLES],
-        },
-      ],
-    },
-  ],
-  free: { typed: ['find', 'grep', 'wc -l', 'ls'], untried: true },
-  dearer: [{ name: 'Three', href: '/ai/three', change: 99 }],
+  [way('html-to-markdown', 'read a web page', 'strip-tags', 'one line of Perl', named(-46, TITLES))],
+)
+
+const DEARER: Dearer = {
+  tool: 'three',
+  name: 'Three',
+  version: '3.1.4',
+  job: { en: 'Read a whole folder', 'pt-br': 'Ler uma pasta inteira' },
+  change: 99,
+  why: { en: 'It hands over everything.', 'pt-br': 'Ele entrega tudo.' },
+  test: { name: { en: 'A folder', 'pt-br': 'Uma pasta' }, href: '/ai/three/tests/whole' },
 }
 
-const read = (page: string, more: Partial<Said> = {}): string => {
-  const card = createElement(Today, { ...SAID, ...more })
-  const html = renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [page] }, card))
-  return toMarkdown(`<main>${html}</main>`, () => [])
+const drawn = (page: string, { proven = true, dearer = [DEARER] } = {}): string => {
+  const found = best()
+  if (!found) throw new Error('nothing is chosen')
+  const { plain } = found
+  const jobs = groupsOf(plain.concat(found.jobs))[0]?.jobs.filter(({ known }) => proven || known !== 'proven')
+  const card = createElement(Today, { jobs: jobs ?? [], plain, dearer, asked: 11 })
+  return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [page] }, card))
 }
 
-describe('what helps today', () => {
-  test('is one line for each answer, with what speaks against it right behind it', () => {
-    expect(read('/best')).toContain(
-      [
-        '- Count lines: [One](/ai/one.md) is proven: 36% less to read',
-        '- Web pages: [Two](/ai/two.md) makes a job 42% cheaper, loses 12 of 1,568 links and more · A plain way makes a job 46% cheaper, loses 4 of 48 titles',
-        '- Without installing: 4 shorter ways lose nothing: `find`, `grep`, `wc -l` and 1 more, not tried in whole jobs yet',
-        '- Costs more: [Three](/ai/three.md) makes a whole job 99% more expensive',
-      ].join('\n'),
-    )
-    expect(read('/pt-br/best')).toContain(
-      [
-        '- Contar linhas: [One](/pt-br/ai/one.md) está comprovada: 36% menos para ler',
-        '- Páginas web: [Two](/pt-br/ai/two.md) deixa a tarefa 42% mais barata, perde 12 de 1.568 links e mais · Um jeito simples deixa a tarefa 46% mais barata, perde 4 de 48 títulos',
-        '- Sem instalar nada: 4 jeitos mais curtos não perdem nada: `find`, `grep`, `wc -l` e mais 1, ainda sem tarefas inteiras',
-        '- Encarece: [Three](/pt-br/ai/three.md) deixa a tarefa 99% mais cara',
-      ].join('\n'),
-    )
+const read = (html: string): string => toMarkdown(`<main>${html}</main>`, () => []).replaceAll('**', '')
+
+/** What stands on the page before anybody clicks. */
+const atFirst = (html: string): string[] =>
+  [...html.matchAll(/<summary[^>]*>([^]*?)<\/summary>/g)].map(([, line = '']) =>
+    line
+      .replaceAll(/<[^>]+>/g, ' ')
+      .replaceAll(/\s+/g, ' ')
+      .trim(),
+  )
+
+describe('the answers of today', () => {
+  const { begin, end } = trial({ 'results/best.json': JSON.stringify(TABLE) })
+  beforeAll(begin)
+  afterAll(end)
+
+  test('are one line each: the job, what to use for it and what comes out, the dearest at the end', () => {
+    expect(atFirst(drawn('/best'))).toEqual([
+      'Read the history rtk 25% less to read',
+      'Read a web page html-to-markdown 42% cheaper with a catch',
+      'Read a whole folder Three 99% more expensive',
+    ])
+    expect(atFirst(drawn('/pt-br/best'))).toEqual([
+      'Ler o histórico rtk 25% menos para ler',
+      'Ler uma página web html-to-markdown 42% mais barata com ressalva',
+      'Ler uma pasta inteira Three 99% mais cara',
+    ])
   })
 
-  test('says that nothing is proven while nothing is, and has no line without an answer', () => {
-    const nothing = { proven: [], offers: [], free: { typed: [], untried: false }, dearer: [] }
-    expect(read('/best', nothing).trim().split('\n').at(-1)).toBe(
-      '- Not proven yet: No tool is proven for a job.',
+  test('keep everything that limits them in the page, one click away', () => {
+    const html = drawn('/best')
+    expect(html).not.toMatch(/<details[^>]* open/)
+    const text = read(html)
+    for (const words of [
+      'Job: Read the history of a project',
+      'The text alone loses 12 of 1,568 link addresses and 4 of 48 titles.',
+      'Missing first: Your yes to this loss. Nothing calls it by itself.',
+      'Questions passed: 4 of 11',
+      'Tested: html-to-markdown 1.0.0',
+      'Without installing: `one line of Perl`: 46% cheaper, loses 4 of 48 titles',
+      'without it 100% Three 199%',
+      'It hands over everything.',
+      'Tested: Three 3.1.4',
+      '[Open the test: A folder](/ai/three/tests/whole.md)',
+    ])
+      expect(text).toContain(words)
+  })
+
+  test('say that nothing is proven while nothing is', () => {
+    const [english, portuguese] = [
+      'No tool is proven for a job yet.',
+      'Nenhuma ferramenta está comprovada para uma tarefa ainda.',
+    ]
+    expect(read(drawn('/best'))).not.toContain(english)
+    expect(read(drawn('/best', { proven: false }))).toContain(english)
+    expect(read(drawn('/pt-br/best', { proven: false, dearer: [] }))).toContain(portuguese)
+  })
+})
+
+describe('a tool that costs more', () => {
+  test('is named once, with the test that says so, and only while that is proven', () => {
+    const dearer = best()?.dearer ?? []
+    expect(new Set(dearer.map(({ tool }) => tool)).size).toBe(dearer.length)
+    for (const { tool, change, test: from } of dearer) {
+      const answer = briefScoreOf(from.href.split('/').at(-1) ?? '', tool)?.answer
+      expect([tool, answer?.main, answer?.change, answer?.proven]).toEqual([tool, 'price', change, true])
+      expect(change).toBeGreaterThan(0)
+    }
+  })
+})
+
+describe('the name of a job in a list', () => {
+  test('has at most four words in both languages', () => {
+    const long = Object.keys(JOB_WORDS).flatMap((id) =>
+      languages.map((language) => listedJob(id)[language.id]).filter((name) => name.split(' ').length > 4),
     )
-    expect(read('/best', { free: { typed: ['find'], untried: false } })).toContain(
-      '- Without installing: 1 shorter way loses nothing: `find`\n',
-    )
+    expect(long).toEqual([])
   })
 })
 

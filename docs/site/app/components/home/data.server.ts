@@ -96,7 +96,7 @@ function collect() {
       })),
       vxc: vxc?.time.values,
     },
-    ours: ours && { counts: ours.counts, near: ours.near, tools: ours.tools },
+    ours: ours && { counts: ours.counts },
     repository: suite.repository,
   }
 }

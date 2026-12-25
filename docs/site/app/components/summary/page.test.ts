@@ -215,10 +215,16 @@ describe('the summary of a tool', () => {
     expect(page).not.toContain('data-tone="good"')
   })
 
+  test('paints a shorter text yellow, not green, when anything of it is lost', () => {
+    const page = html(digest({ texts: [text('one', { tone: 'good', lost: 0.05 })] }))
+    expect(page).toContain('data-tone="even"')
+    expect(page).not.toContain('data-tone="good"')
+  })
+
   test('is red about leaving the tool only where a harm is proven', () => {
     expect(dotOf({ kind: 'dearer', jobs: ['read a whole folder'], change: 99 })).toBe('bad')
     expect(dotOf({ kind: 'nothing', pairs: 128 })).toBe('even')
-    expect(dotOf({ kind: 'simpler', name: same('One line of Perl'), better: true })).toBe('even')
+    expect(dotOf({ kind: 'simpler', name: same('Text without tags'), better: true })).toBe('even')
   })
 
   test('speaks Portuguese under its address', () => {

@@ -23,8 +23,7 @@ export function TestedNow({ inTest: { tools, skills } }: { inTest: InTest }) {
                   {version}, {licence}
                 </small>
               </span>
-              <span>{does[language]}</span>
-              <span>{asks[language]}</span>
+              <span>{[does, asks].flatMap((words) => words?.[language] ?? []).join(' ')}</span>
               <span className="nx-due">
                 <State is="none">{IN_TEST[language]}</State>
                 <small>{due[language]}</small>

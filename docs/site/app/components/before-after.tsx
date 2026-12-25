@@ -4,10 +4,18 @@ import { countOver, type Line, type Page, type Stretch } from './before-after-pa
 import { useLanguage } from './use-language.ts'
 import './before-after.css'
 
-function Row({ line: { runs, is } }: { line: Line }) {
-  const inside = runs.map(({ text, over }, index) => (over ? <mark key={index}>{text}</mark> : text))
+function Row({ line: { runs, is, lang } }: { line: Line }) {
+  const inside = runs.map(({ text, over, code }, index) => {
+    if (code)
+      return (
+        <span key={index} className="ba-tick">
+          {text}
+        </span>
+      )
+    return over ? <mark key={index}>{text}</mark> : text
+  })
   if (is === 'code') return <code>{inside}</code>
-  return is === 'head' ? <strong>{inside}</strong> : <p>{inside}</p>
+  return is === 'head' ? <strong lang={lang}>{inside}</strong> : <p lang={lang}>{inside}</p>
 }
 
 const Lines = ({ of }: { of: Line[] }) => of.map((line, index) => <Row key={index} line={line} />)

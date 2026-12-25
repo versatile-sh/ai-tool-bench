@@ -19,18 +19,18 @@ type Judged = { choice: Pick<Choice, 'metric' | 'named'>; change?: number }
 export const decidedBy = ({ choice, change }: Judged): { change?: number; metric: string } =>
   choice.named ? { change: choice.named.change, metric: COST } : { change, metric: choice.metric ?? '' }
 
-/** What came out of a choice in one badge, and a yellow one beside a gain with a catch. */
+/** What came out of a choice in one badge, and a yellow one beside a saving with a catch. */
 export function badgesOf(language: LanguageId, row: Judged & Pick<Row, 'facts' | 'toned' | 'word'>): Badge[] {
-  const { facts, toned, word } = row
+  const { choice, facts, toned, word } = row
   const { tone } = toned
   const { change, metric } = decidedBy(row)
   if (change === undefined) return [{ tone, text: word[language] }]
-  if (tone === 'even') return [{ tone, text: (isSlight(change) ? SAME : UNCLEAR)[language] }]
+  if (tone === 'even' && !choice.named) return [{ tone, text: (isSlight(change) ? SAME : UNCLEAR)[language] }]
   if (tone === 'bad' && change < 0) {
     const [gone, kept] = facts ? [1 - facts.kept / facts.of, facts.of] : [0, 0]
     const said = kept > 0 && gone > 0 ? lossWords(language, gone, '').short : WORSE[language]
     return [{ tone, text: said.trim() }]
   }
   const first = { tone, text: savedWords(language, metric, change) }
-  return toned.catch ? [first, { tone: 'even', text: WITH_CATCH[language] }] : [first]
+  return toned.catch || choice.named ? [first, { tone: 'even', text: WITH_CATCH[language] }] : [first]
 }

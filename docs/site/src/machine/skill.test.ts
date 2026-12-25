@@ -121,7 +121,8 @@ describe('the answer of a tested skill for programs', () => {
       const page = pageOf(language, shown).toLowerCase()
       const { word, sentence } = skillAnswer(skill.name, shown)
       const [said = '', mark = ''] = sentence[language].toLowerCase().split(/(?<=\D)\. |\.$/)
-      expect(page).toContain(`${word[language].toLowerCase()}: ${said}`)
+      expect(page).toContain(word[language].toLowerCase())
+      expect(page).toContain(said)
       expect(page).toContain(mark)
       const [measures = '', ...others] = skillFacts(readerOf(language), skill, shown)
       for (const line of others) expect(page).toContain(plain(line).toLowerCase())
@@ -132,10 +133,12 @@ describe('the answer of a tested skill for programs', () => {
   test.each(SHOWN)('leaves out no sentence that stands under the verdict: %s', (_, shown) => {
     for (const language of LANGUAGES) {
       const facts = skillFacts(readerOf(language), skill, shown).map((line) => plain(line).toLowerCase())
-      const [, under = ''] = pageOf(language, shown, /<div class="sk-answer">.*?<\/p>(.*?)<\/div>/).split(
-        '---\n\n',
-      )
-      const sentences = under.toLowerCase().split('\n').filter(Boolean)
+      const under = pageOf(language, shown, /<p class="sk-chips">.*?<\/p>(.*?<\/details>)/)
+      const said = skillAnswer(skill.name, shown).sentence[language].toLowerCase()
+      const sentences = under
+        .toLowerCase()
+        .split('\n')
+        .filter((line) => line && !/^#* ?(?:why|por quê|---)$/.test(line) && !said.startsWith(line))
       expect(sentences.length).toBe(facts.length - 1)
       for (const sentence of sentences) expect(facts).toContain(sentence.trim())
     }

@@ -142,13 +142,15 @@ describe('the ruler', () => {
   })
 })
 
-const call = (typed: string, standing: CallRow['standing']): CallRow => ({
+const call = (typed: string | undefined, standing: CallRow['standing']): CallRow => ({
   id: `${typed} ${standing}`,
-  typed: { en: typed, 'pt-br': typed },
+  name: { en: `x for ${typed}`, 'pt-br': `x em ${typed}` },
+  typed: typed === undefined ? undefined : { en: typed, 'pt-br': typed },
   to: { en: 'x', 'pt-br': 'x' },
   standing,
   reason: '',
   no: { en: '', 'pt-br': '' },
+  said: { en: '', 'pt-br': '' },
   why: { en: '', 'pt-br': '' },
   toned: { tone: 'none', catch: false },
   passed: 0,
@@ -156,17 +158,24 @@ const call = (typed: string, standing: CallRow['standing']): CallRow => ({
 })
 
 describe('the commands of our own tool', () => {
-  test('are each shown once, with the way that came furthest', () => {
-    const rows = [call('wc -l', 'on'), call('wc -l', 'waits'), call('find', 'waits'), call('find', 'off')]
-    const { counts, made } = commandsOf({
-      on: rows.slice(0, 1),
-      asks: [],
-      waits: rows.slice(1, 3),
-      off: [{ reason: '', no: { en: '', 'pt-br': '' }, who: { en: '', 'pt-br': '' }, rows: rows.slice(3) }],
-    })
-    expect(counts).toEqual({ all: 2, on: 1, asks: 0, waits: 1, off: 0 })
-    expect(made.map(({ standing }) => standing)).toEqual(['on', 'waits'])
+  test('are each shown once, with the way that came furthest, and none that is off', () => {
+    const rows = [
+      call('wc -l', 'on'),
+      call(undefined, 'waits'),
+      call('wc -l', 'waits'),
+      call('find', 'waits'),
+      call('find', 'off'),
+      call('diff', 'off'),
+    ]
+    expect(commandsOf(rows).map(({ typed, standing }) => [typed.en, standing])).toEqual([
+      ['wc -l', 'on'],
+      ['find', 'waits'],
+    ])
   })
+
+  test('stand beside the counts of every call, as on its own page', () => {
+    expect(landingData().ours?.counts).toEqual(select()?.counts)
+  }, 240_000)
 })
 
 describe('the tools that wait for a result', () => {

@@ -100,7 +100,7 @@ describe('the list of what is being tested now', () => {
               licence,
               url,
               does[language],
-              asks[language],
+              asks?.[language] ?? '',
               IN_TEST[language],
             ])
               expect(text.toLowerCase()).toContain(said.toLowerCase())
@@ -110,6 +110,16 @@ describe('the list of what is being tested now', () => {
           )
         for (const name of namesOf(now))
           for (const text of [page, ...texts]) expect(text).toContain(`[${name}`)
+      }
+    })
+
+    test('says neither a question nor a day for a tool whose test nobody planned yet', () => {
+      const { asks: _, day: __, ...unplanned } = entry('unplanned')
+      const now = inTest({ tools: [unplanned], skills: [] }, BEFORE)
+      for (const language of LANGUAGES) {
+        const text = toMarkdown(`<main>${rowIn(language, now)}</main>`, () => [])
+        expect(text).toContain(` · ${IN_TEST[language]} · ${NO_RESULT[language]}`)
+        expect(text).not.toMatch(/\?|\d\d?\/\d\d|result on/)
       }
     })
 
@@ -129,6 +139,7 @@ describe('the list of what is being tested now', () => {
     test('lets go of both by itself and keeps the others', () => {
       expect(evalList().map(({ tool }) => tool)).toEqual(['rtk'])
       expect(namesOf(inTest(LIST, BEFORE))).toEqual(['newcomer', 'how'])
+      expect(namesOf(inTest({ tools: [entry('RTK')], skills: [] }, BEFORE))).toEqual([])
     })
 
     test('is no longer on the page when nothing is left in it', () => {
@@ -152,6 +163,10 @@ describe('a tool that is being tested now', () => {
 })
 
 describe('the day of a result', () => {
+  test('is said only when somebody named it', () => {
+    expect(dueOn(undefined, BEFORE)).toEqual(NO_RESULT)
+  })
+
   test('is said in both languages until it is over, and then only that there is no result', () => {
     expect(dueOn('2030-05-02', BEFORE)).toEqual({ en: 'result on 2 May', 'pt-br': 'resultado em 02/05' })
     expect(dueOn('2030-05-02', Date.parse('2030-05-02T23:59Z')).en).toBe('result on 2 May')

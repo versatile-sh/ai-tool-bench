@@ -2,19 +2,12 @@ import { describe, expect, test } from 'bun:test'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoutesStub } from 'react-router'
-import type { OfTool } from '../components/select/data.server.ts'
+import type { ToolWords } from '../components/select/tool-call.server.ts'
 import { toolHead } from '../components/tool/data.server.ts'
 import ToolLayout from './tool.tsx'
 
 /** A choice of its own: whether the benchmark has chosen yet depends on the data, and the frame does not. */
-const ours: OfTool = {
-  tool: 'rtk',
-  counts: { all: 1, on: 1, waits: 0, asks: 0, off: 0 },
-  typed: { on: [{ en: 'wc -l', 'pt-br': 'wc -l' }], waits: [], asks: [] },
-  off: [],
-  sessions: false,
-  pasted: [],
-}
+const ours: ToolWords = { title: { en: 'It calls rtk.', 'pt-br': 'Ele chama o rtk.' } }
 
 /** The frame of a tool page around a tab whose own loader gave `tab`; returns how many calls the frame draws. */
 function calls(tab: object | null): number {

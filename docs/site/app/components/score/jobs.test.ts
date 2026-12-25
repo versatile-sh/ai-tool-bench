@@ -1,5 +1,15 @@
 import { describe, expect, test } from 'bun:test'
+import { jobOf } from './job-cells.tsx'
 import { changeSaid } from './jobs.tsx'
+
+const job = (kept: number) =>
+  jobOf('en', 'price', { id: 'one', job: 'one', value: [1, 0.5], change: -50, kept: [4, kept], wanted: 4 })
+
+describe('the colour of one job', () => {
+  test('is green for a saving only while nothing of the job was lost', () => {
+    expect([job(4)?.tone, job(3)?.tone]).toEqual(['good', undefined])
+  })
+})
 
 describe('changeSaid', () => {
   test('takes the singular for a count of one', () => {

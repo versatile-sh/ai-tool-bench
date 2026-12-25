@@ -167,7 +167,7 @@ function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: nu
           {side.winner === way.arm && (
             <span className="y-wins">
               <Gauge at={118} />
-              <State is="good">{t('pays most', 'compensa mais')}</State>
+              <State is={tone === 'even' ? 'even' : 'good'}>{t('pays most', 'compensa mais')}</State>
             </span>
           )}
           {way.note && <small>{way.note[language]}</small>}
@@ -323,7 +323,8 @@ function StripRow({ jobs }: { jobs: Jobs }) {
 /** One test of what there is to read: how much of the text is left, and what got lost. */
 function TextRow({ text, place }: { text: Text; place?: string }) {
   const { t, language, path } = useLanguage()
-  const { change, tone, lost, command } = text
+  const { change, lost, command } = text
+  const tone = text.tone === 'good' && lost > 0 ? 'even' : text.tone
   const loss = lossWords(language, lost, text.kept[language])
   const state = lost === 0 ? 'good' : isSmallLoss(lost) ? 'even' : 'bad'
   const most = Math.max(100, 100 + change)

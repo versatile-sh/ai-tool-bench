@@ -3,7 +3,7 @@ import { people } from '../../app/components/people/data.server.ts'
 import { NO_FAIR_TEST } from '../../app/components/people/untested.ts'
 import { NAMES, share, valueOf } from '../../app/components/score/words.ts'
 import { select } from '../../app/components/select/data.server.ts'
-import { DOES, lineWords, whereSaid } from '../../app/components/select/words.ts'
+import { countSaid, DOES, whereSaid } from '../../app/components/select/words.ts'
 import { timesOf } from '../../app/components/vxc/bars.tsx'
 import { findings, races } from '../../app/components/vxc/data.server.ts'
 import { builtOf } from '../../app/components/vxc/kinds.ts'
@@ -11,7 +11,7 @@ import { evalList, type Eval } from '../data/evals.server.ts'
 import { IDLE } from '../data/notes.ts'
 import { labelled, typed } from '../data/proofs.ts'
 import { report } from '../data/report.server.ts'
-import { REPOSITORY } from '../data/select.ts'
+import { SOURCE } from '../data/select.ts'
 import { caseOf } from '../data/store.server.ts'
 import { int, percent } from '../format.ts'
 import type { LanguageId } from '../languages.ts'
@@ -144,7 +144,7 @@ const rightAnswers = (): string[] =>
 /** What our own tool does, whether one can have it, and how many of its calls are on today. */
 function ownTool(): string[] {
   const { on = 0 } = select()?.counts ?? {}
-  return [DOES.en, whereSaid('en', REPOSITORY), `- ${lineWords('en', 'on', on).what}`]
+  return [DOES.en, whereSaid('en', SOURCE), ` calls today: ${countSaid('en', 'on', on)}`]
 }
 
 const nameOf = (tool: string): string => suites.map(({ tools }) => tools[tool]?.name).find(Boolean) ?? tool

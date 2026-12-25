@@ -10,10 +10,8 @@ import { AtMost } from '../components/best/at-most.tsx'
 import { best, type Best } from '../components/best/data.server.ts'
 import { isPlace } from '../components/best/groups.ts'
 import { Jobs } from '../components/best/jobs.tsx'
-import { Today } from '../components/best/today.tsx'
 import { select } from '../components/select/data.server.ts'
 import { ProgramCall } from '../components/select/call.tsx'
-import { countsSaid } from '../components/select/words.ts'
 import { useLanguage } from '../components/use-language.ts'
 import { Fold, Marked, PageHead } from '../kit/index.tsx'
 import '../styles/best.css'
@@ -23,7 +21,7 @@ import type { Route } from './+types/best'
 export function loader({ params: { group } }: { params: { group?: string } }) {
   const found = best()
   if (!found || (group !== undefined && !isPlace(group))) throw data(null, { status: 404 })
-  return { ...found, ours: select()?.counts }
+  return { ...found, program: select() !== undefined }
 }
 
 /** All groups are in the page, so another one opens at once, without a question to the server. */
@@ -88,85 +86,85 @@ function Questions({ rule, jobs, mixed }: Pick<Best, 'rule' | 'jobs' | 'mixed'>)
   )
 }
 
+/** How the table is made and what it leaves out, all of it behind one label. */
+function Chosen({ rule, jobs, mixed, waiting, open }: Omit<Best, 'dearer' | 'plain' | 'limit'>) {
+  const { t, language, path } = useLanguage()
+  const asked = int(language, rule.length)
+  return (
+    <Fold title={t('How we choose', 'Como escolhemos')}>
+      <div className="best-rule">
+        <p>
+          {t(
+            `A tool is proven when the answer to all ${asked} questions is yes. The first no decides.`,
+            `Uma ferramenta é comprovada quando a resposta às ${asked} perguntas é sim. O primeiro não decide.`,
+          )}
+        </p>
+        <Questions rule={rule} jobs={jobs} mixed={mixed} />
+        {mixed.length > 0 && (
+          <div>
+            <p>
+              {t(
+                'Tests that mix several jobs choose nothing for a single one:',
+                'Testes que misturam várias tarefas não escolhem nada para uma só:',
+              )}
+            </p>
+            <ul>
+              {mixed.map(({ choice, name, test }) => (
+                <li key={`${choice.test} ${choice.side}`}>
+                  {name}: {test ? <Link to={path(test.href)}>{test.name[language]}</Link> : choice.test}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {waiting.length > 0 && (
+          <p>
+            {t('Not tested yet:', 'Ainda sem teste:')}{' '}
+            {waiting.map(({ tool, name, href }, index) => (
+              <Fragment key={tool}>
+                <span className="best-waits">
+                  <Link to={path(href)}>{name}</Link>
+                  {index < waiting.length - 1 && ','}
+                </span>{' '}
+              </Fragment>
+            ))}
+          </p>
+        )}
+        {open.map((sentence) => (
+          <p key={sentence.en}>{sentence[language]}</p>
+        ))}
+        <a href={`${DATA}/best.json`}>{t('This table as JSON', 'Esta tabela em JSON')}</a>
+      </div>
+    </Fold>
+  )
+}
+
 /** Which tool is best for which job, and why: one table, one rule. */
 export default function Choices({ loaderData, params }: Route.ComponentProps) {
-  const { t, language, path } = useLanguage()
-  const { today, rule, limit, plain, jobs, mixed, waiting, open, ours } = loaderData
-  const asked = int(language, rule.length)
+  const { t } = useLanguage()
+  const { dearer, limit, plain, program, ...found } = loaderData
   return (
     <div className="p-page p-cards best">
       <PageHead
         name={
           <>
-            {t('Which is ', 'Qual é a ')}
+            {t('Which is ', 'Qual a ')}
             <Marked>{t('best', 'melhor')}</Marked>
             {t(' for what', ' para quê')}
           </>
         }
         say={t(
-          'For each job the proven tool, or the closest one with what is missing.',
-          'Para cada tarefa, a ferramenta comprovada, ou a mais próxima com o que falta.',
+          'The proven tool for each job, or the closest one.',
+          'A ferramenta comprovada de cada tarefa, ou a mais próxima.',
         )}
       >
         <AskAi />
       </PageHead>
-      <Today {...today} />
-      <Jobs jobs={plain.concat(jobs)} asked={rule.length} place={params.group}>
-        <footer className="best-foot">
-          <Fold
-            title={t(`The ${asked} questions`, `As ${asked} perguntas`)}
-            note={t(
-              'A tool is proven when every answer is yes. The first no decides.',
-              'Uma ferramenta é comprovada quando toda resposta é sim. O primeiro não decide.',
-            )}
-          >
-            <Questions rule={rule} jobs={jobs} mixed={mixed} />
-            {mixed.length > 0 && (
-              <div className="best-mixed">
-                <p>
-                  {t(
-                    'Tests that mix several jobs choose nothing for a single one:',
-                    'Testes que misturam várias tarefas não escolhem nada para uma só:',
-                  )}
-                </p>
-                <ul>
-                  {mixed.map(({ choice, name, test }) => (
-                    <li key={`${choice.test} ${choice.side}`}>
-                      {name}: {test ? <Link to={path(test.href)}>{test.name[language]}</Link> : choice.test}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </Fold>
-          <div>
-            {waiting.length > 0 && (
-              <p>
-                {t('Not tested yet:', 'Ainda sem teste:')}{' '}
-                {waiting.map(({ tool, name, href }, index) => (
-                  <Fragment key={tool}>
-                    <span className="best-waits">
-                      <Link to={path(href)}>{name}</Link>
-                      {index < waiting.length - 1 && ','}
-                    </span>{' '}
-                  </Fragment>
-                ))}
-              </p>
-            )}
-            {open.map((sentence) => (
-              <p key={sentence.en}>{sentence[language]}</p>
-            ))}
-          </div>
-          <a href={`${DATA}/best.json`}>{t('This table as JSON', 'Esta tabela em JSON')}</a>
-        </footer>
+      <Jobs jobs={plain.concat(found.jobs)} dearer={dearer} asked={found.rule.length} place={params.group}>
+        <Chosen {...found} />
       </Jobs>
       {limit && <AtMost {...limit} />}
-      {ours && (
-        <ProgramCall>
-          {t('It reads this table: ', 'Ele lê esta tabela: ')}
-          {countsSaid(language, ours)}.
-        </ProgramCall>
-      )}
+      {program && <ProgramCall />}
     </div>
   )
 }

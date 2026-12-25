@@ -5,7 +5,7 @@ import { int } from '../../../src/format.ts'
 import { easeHeight, State, Words } from '../../kit/index.tsx'
 import { BeforeAfter } from '../before-after.tsx'
 import { useLanguage } from '../use-language.ts'
-import { SIDES, outcomeOf, type Job, type Measure, type Result, type SideId } from './result.ts'
+import { SIDES, outcomeOf, type Amount, type Job, type Measure, type Result, type SideId } from './result.ts'
 import {
   badgeOf,
   changeWords,
@@ -54,7 +54,8 @@ function Turn({ label, children }: { label: string; children: ReactNode }) {
 /** What the judge found in the text that is open: the facts that stayed or went, and the words that are left. */
 function Judged({ text }: { text: Text }) {
   const { t, language } = useLanguage()
-  const { counts, notes, facts, failed } = text
+  const { counts, notes, facts, failed, beside } = text
+  const { proofs } = counts
   const [kept, removed, counted] = [counts['kept'], counts['removed'], counts['left']]
   const wanted = kept && kept.of - notes.added.length
   const left = removed && removed.of - removed.right
@@ -80,7 +81,17 @@ function Judged({ text }: { text: Text }) {
         <State is={failed.length > 0 ? 'bad' : 'good'}>
           {failed.length > 0
             ? failed.map((check) => `${lostOf(check).short[language]}.`).join(' ')
-            : t('Everything right', 'Tudo certo')}
+            : beside?.right
+              ? t('Both right', 'Os dois acertaram')
+              : t('Everything right', 'Tudo certo')}
+        </State>
+      )}
+      {proofs && (
+        <State is={proofs.right < proofs.of ? 'bad' : 'good'}>
+          {t(
+            `${countWords(language, proofs)} breaks proven with a script`,
+            `${countWords(language, proofs)} quebras provadas com um script`,
+          )}
         </State>
       )}
       {[
@@ -123,18 +134,22 @@ function Judged({ text }: { text: Text }) {
 /** One text in full: who wrote it, what was asked, what the judge found, and both versions side by side. */
 function Whole({ text, opened, page }: { text: Text; opened: Opened; page: string }) {
   const { t, language } = useLanguage()
-  const { job, side, way, ways, asked, pages, notes } = text
+  const { job, side, way, ways, asked, pages, notes, counts, beside } = text
   const chosen = opened.job === job ? (opened.way ?? way) : way
+  const from = beside && opened.side === 'alone' ? side : opened.side
+  const scored = (one: SideId, count?: Amount): string =>
+    SIDE_NAMES[one][language] +
+    (count ? t(`: ${countWords(language, count)} right`, `: ${countWords(language, count)} certos`) : '')
   return (
     <div className="sk-text">
       <div className="sk-turns">
-        <Turn label={t('Written by', 'Escrito por')}>
-          {SIDES.map((one) => (
+        <Turn label={beside ? t('Beside Claude alone', 'Ao lado do Claude') : t('Written by', 'Escrito por')}>
+          {SIDES.filter((one) => !beside || one !== 'alone').map((one) => (
             <Go
               key={one}
               page={page}
               next={{ ...opened, side: one }}
-              aria-current={one === opened.side ? 'true' : undefined}
+              aria-current={one === from ? 'true' : undefined}
             >
               {SIDE_NAMES[one][language]}
             </Go>
@@ -166,7 +181,8 @@ function Whole({ text, opened, page }: { text: Text; opened: Opened; page: strin
         <Judged text={text} />
         <BeforeAfter
           pages={pages}
-          after={WRITTEN[side][language]}
+          before={beside && scored('alone', beside.counts['verdicts'])}
+          after={beside ? scored(side, counts['verdicts']) : WRITTEN[side][language]}
           counted={t('overused words', 'palavras batidas')}
           lost={new Set(notes.lost.map(({ file }) => file))}
         />
@@ -211,10 +227,8 @@ export function Texts({
     <section className="sk-texts" id="texts">
       <header>
         <h3>
-          {t(
-            `${int(language, jobs.length)} ${noun.en}, before and after`,
-            `${int(language, jobs.length)} ${noun['pt-br']}, antes e depois`,
-          )}
+          {`${int(language, jobs.length)} ${noun[language]}, `}
+          {text.beside ? t('side by side', 'lado a lado') : t('before and after', 'antes e depois')}
         </h3>
         <p>
           {ways > 1
@@ -225,7 +239,12 @@ export function Texts({
             : t('The skill against Claude alone', 'A skill contra só o Claude')}
         </p>
       </header>
-      <nav className="sk-choose" aria-label={t('Choose a text', 'Escolha um texto')}>
+      <nav
+        className="sk-choose"
+        aria-label={
+          text.beside ? t('Choose a job', 'Escolha uma tarefa') : t('Choose a text', 'Escolha um texto')
+        }
+      >
         <ul>
           {jobs.map((job) => {
             const { tone, words } = badgeOf(job, main.better)

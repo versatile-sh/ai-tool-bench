@@ -25,7 +25,7 @@ const styleOf = ({ style }: Wording, { t }: Language): string => t(...(STYLES[st
 const after = (style: string): string => (style ? `, ${style}` : '')
 
 /** One wording of a job as a person typed it, in a chat line, and the other ones on demand. */
-function Chat({ asked }: { asked: Asked }) {
+export function Chat({ asked }: { asked: Asked }) {
   const words = useLanguage()
   const { t } = words
   const [first, ...others] = asked.list
@@ -115,6 +115,21 @@ export function Finding({ answer, said }: { answer: Answer; said: Said }) {
   )
 }
 
+/** What a side that does nothing moved both by itself, in sentences of at most twenty words. */
+export function idleWords(language: Language['language'], idle: NonNullable<Score['idle']>): string {
+  const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
+  const [price, time] = [percent(language, idle.price), percent(language, idle.time)]
+  if (idle.proven && idle.price > 0)
+    return t(
+      `An add-on costs something even when it does nothing. One with only a text about the sea made these jobs ${price} more expensive. A tool has to win that back first.`,
+      `Um complemento custa algo mesmo sem fazer nada. Um só com um texto sobre o mar deixou estas tarefas ${price} mais caras. A ferramenta precisa ganhar isso de volta primeiro.`,
+    )
+  return t(
+    `A tool that does nothing changed the price by ${price} here. It changed ${idle.waited ? 'the wait' : 'the time'} by ${time}. That much is chance.`,
+    `Uma ferramenta que não faz nada mudou o preço em ${price} aqui. Mudou ${idle.waited ? 'a espera' : 'o tempo'} em ${time}. Tanto varia por acaso.`,
+  )
+}
+
 /** Whether the tool pays, in one sentence whose words of meaning carry their state. */
 export function Verdict({ score }: { score: Score }) {
   const { t, language } = useLanguage()
@@ -148,19 +163,7 @@ export function Verdict({ score }: { score: Score }) {
       </p>
       {answer.because && <p className="s-because">{answer.because[language]}</p>}
       {answer.leftOut && <p className="s-left">{answer.leftOut[language]}</p>}
-      {idle && (
-        <p className="s-typical">
-          {idle.proven && idle.price > 0
-            ? t(
-                `An add-on costs something even when it does nothing: one that only brings a text about the sea made the same jobs ${percent(language, idle.price)} more expensive. A tool has to win that back first.`,
-                `Um complemento custa algo mesmo sem fazer nada: um que só traz um texto sobre o mar deixou as mesmas tarefas ${percent(language, idle.price)} mais caras. A ferramenta precisa ganhar isso de volta primeiro.`,
-              )
-            : t(
-                `A tool that does nothing changed the price by ${percent(language, idle.price)} and ${idle.waited ? 'the wait' : 'the time'} by ${percent(language, idle.time)} in this test: that much is chance.`,
-                `Uma ferramenta que não faz nada mudou o preço em ${percent(language, idle.price)} e ${idle.waited ? 'a espera' : 'o tempo'} em ${percent(language, idle.time)} neste teste: tanto varia por acaso.`,
-              )}
-        </p>
-      )}
+      {idle && <p className="s-typical">{idleWords(language, idle)}</p>}
       {noun && <p className="s-typical">{typicalWords(language, noun, answer)}</p>}
     </div>
   )

@@ -15,7 +15,7 @@ export function inTest({ tools, skills } = NEXT, now = Date.now()): InTest {
   )
   return {
     tools: tools
-      .filter(({ name }) => !measured.has(name))
+      .filter(({ name }) => !measured.has(name.toLowerCase()))
       .map((tool) => Object.assign({ due: dueOn(tool.day, now) }, tool)),
     skills: skills
       .filter((name) => !skillTest({ name }))

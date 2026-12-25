@@ -1,4 +1,5 @@
-import { State, Segmented } from '../../kit/index.tsx'
+import { Segmented, State, Words, type Tone } from '../../kit/index.tsx'
+import { capital } from '../score/words.ts'
 import { TwoBars } from '../two-bars.tsx'
 import { useLanguage } from '../use-language.ts'
 import { casesOf, type Case } from './cases.ts'
@@ -9,32 +10,45 @@ import { DECISIONS, toneFor } from './words.ts'
 
 const WHOLE = 100
 
-/** Why it decides like this, in one short line. */
-function Reason({ row: { standing, priced, no } }: { row: CallRow }) {
-  const { t, language } = useLanguage()
-  if (standing === 'on')
-    return priced
-      ? t('Whole jobs cost less, and the work stays right.', 'A tarefa inteira custa menos e sai certa.')
-      : t('Shorter, and the work stays right.', 'Mais curto, e o trabalho sai certo.')
-  if (standing === 'asks')
-    return t('It saves, but something gets lost. You decide.', 'Economiza, mas algo se perde. Você decide.')
-  if (standing === 'waits')
-    return t('A test with whole jobs is still missing.', 'Falta um teste com tarefas inteiras.')
-  return `${no[language]}.`
+/** What the tool does with the text, under its name. */
+function Does({ standing }: Pick<CallRow, 'standing'>) {
+  const { t } = useLanguage()
+  if (standing === 'on') return t('shortens the text', 'encurta o texto')
+  if (standing === 'asks') return t('only with your yes', 'só com o seu sim')
+  return t('stays out', 'fica de fora')
 }
 
-/** What stands under the name of the tool: whether it gets the text. */
-function Gets({ standing }: Pick<CallRow, 'standing'>) {
-  const { t } = useLanguage()
-  if (standing === 'on') return t('Claude reads its short text', 'o Claude lê o texto curto dela')
-  if (standing === 'asks') return t('only after your yes', 'só depois do seu sim')
-  return t('stays out, Claude reads the original', 'fica de fora, o Claude lê o original')
+/** The decision, and why the tool stays out where the loss below does not say it already. */
+function Decided({ row: { standing, reason, no }, tone }: { row: CallRow; tone: Tone }) {
+  const { language } = useLanguage()
+  const open = standing === 'waits' || (standing === 'off' && reason !== 'no-quality')
+  return (
+    <>
+      <State is={tone}>{DECISIONS[standing][language]}</State> {open && <small>{no[language]}</small>}
+    </>
+  )
+}
+
+/** What it saves in large letters, and right under it what its text loses. */
+function Saves({ row: { brief, loses, no }, tone }: { row: CallRow; tone: Tone }) {
+  const { t, language } = useLanguage()
+  return (
+    <>
+      <p className="ren-saves">
+        {brief && <Words is={tone}>{brief.number[language]}</Words>}{' '}
+        <span>{(brief?.of ?? no)[language]}</span>
+      </p>
+      <small>
+        {loses ? capital(loses[language]) : t('Nobody counted the loss', 'Ninguém contou a perda')}
+      </small>
+    </>
+  )
 }
 
 /** What comes in, the way that it takes, and what that saves and loses. */
 function Shown({ of: { what, pasted, row } }: { of: Case }) {
   const { t, language } = useLanguage()
-  const { standing, toned, change, lost, priced, to } = row
+  const { standing, toned, change, priced, to } = row
   const tone = toneFor(standing, toned.tone)
   return (
     <div className="ren-case">
@@ -50,38 +64,19 @@ function Shown({ of: { what, pasted, row } }: { of: Case }) {
           <>
             <Goes to={to} tool={row.tool} />{' '}
             <small>
-              <Gets standing={standing} />
+              <Does standing={standing} />
             </small>
           </>
         }
-        beside={
-          <>
-            <State is={tone}>{DECISIONS[standing][language]}</State>{' '}
-            <small>
-              <Reason row={row} />
-            </small>
-          </>
-        }
-        below={
-          <>
-            <small>{t('Lost', 'Se perde')}</small>{' '}
-            <span>{lost?.[language] ?? t('not counted', 'não contado')}</span>
-          </>
-        }
+        beside={<Decided row={row} tone={tone} />}
+        below={<Saves row={row} tone={tone} />}
       />
-      <div className="ren-bars">
-        <p>
-          {priced
-            ? t('What the whole job costs', 'Quanto custa a tarefa inteira')
-            : t('How much text Claude reads', 'Quanto texto o Claude lê')}
-        </p>
-        <TwoBars
-          before={t('Without it', 'Sem ela')}
-          after={to[language]}
-          left={WHOLE + change}
-          tone={toned.tone}
-        />
-      </div>
+      <p className="p-hidden">
+        {priced
+          ? t('What the whole job costs', 'Quanto custa a tarefa inteira')
+          : t('How much text Claude reads', 'Quanto texto o Claude lê')}
+      </p>
+      <TwoBars before={t('Without it', 'Sem ela')} after={to[language]} left={WHOLE + change} tone={tone} />
     </div>
   )
 }
@@ -93,7 +88,6 @@ export function Demo(props: Pick<Select, 'examples' | 'pasted'>) {
   if (cases.length === 0) return null
   return (
     <div className="ren-demo k-card">
-      <p>{t('Pick one and see what happens.', 'Escolha um e veja o que acontece.')}</p>
       <Segmented
         name="ren-case"
         legend={t('What comes in', 'O que chega')}

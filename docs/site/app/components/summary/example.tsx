@@ -22,6 +22,7 @@ function Badges({ of }: { of: Recorded }) {
     if (!facts) return null
     const [count, all] = [int(language, facts.count), int(language, facts.of)]
     const noun = facts.noun[language]
+    if (facts.said) return facts.said[language]
     return facts.lost
       ? t(`${count} of ${all} ${noun} lost`, `perdeu ${count} de ${all} ${noun}`)
       : t(`${count} of ${all} ${noun} kept`, `manteve ${count} de ${all} ${noun}`)
@@ -29,7 +30,7 @@ function Badges({ of }: { of: Recorded }) {
   return (
     <p className="y-badges">
       <State is={of.tone}>{length()}</State>
-      {facts && <State is={facts.lost ? 'bad' : 'good'}>{kept()}</State>}
+      {facts && <State is={facts.said ? 'even' : facts.lost ? 'bad' : 'good'}>{kept()}</State>}
     </p>
   )
 }

@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { rises, sortWord, type Column, type Sort } from '../../../src/data/proofs.ts'
+import { Phosphor } from '../../kit/phosphor.tsx'
 import { useHydrated } from '../use-hydrated.ts'
 import { useLanguage } from '../use-language.ts'
 
@@ -41,13 +41,10 @@ function Arrow({ of }: { of?: Sort }) {
 function SortLink({
   head,
   sorting,
-  after,
   onClick,
 }: {
   head: Column
   sorting: Sorting
-  /** The arrow stands behind the words, where they are the ones that line up with the column. */
-  after?: boolean
   onClick?: (link: HTMLElement) => void
 }) {
   const { sort, first, label, key, table } = sorting
@@ -63,52 +60,29 @@ function SortLink({
       replace
       onClick={onClick && ((event) => onClick(event.currentTarget))}
     >
-      {!after && <Arrow of={on ? sort : undefined} />}
       {label(head)}
-      {after && <Arrow of={on ? sort : undefined} />}
+      <Arrow of={on ? sort : undefined} />
     </Link>
-  )
-}
-
-/** One head of the table as a screen reader knows it, with the link that sorts by it. */
-export function ColumnHead({
-  head,
-  sorting,
-  after,
-  children,
-}: {
-  head: Column
-  sorting: Sorting
-  after?: boolean
-  children?: ReactNode
-}) {
-  const on = sorting.sort.by === head
-  return (
-    <span role="columnheader" data-cell={head} aria-sort={on ? directionOf(sorting.sort) : undefined}>
-      <SortLink head={head} sorting={sorting} after={after} />
-      {children}
-    </span>
   )
 }
 
 const shut = (link: HTMLElement): void => link.closest<HTMLElement>('[popover]')?.hidePopover()
 
-/** The one choice of the order where the heads do not fit; it opens and closes without scripts. */
+/** The one choice of the order, behind a small button; it opens and closes without scripts. */
 export function SortChoice({ sorting }: { sorting: Sorting }) {
   const { t } = useLanguage()
   const { heads, sort, label, key, table } = sorting
   const menu = `${table}-${key}`
+  const said = `${t('Sort by', 'Ordenar por')}: ${label(sort.by)}`
   return (
     <div className="s-sortby" data-unwritten>
-      <button type="button" popoverTarget={menu}>
-        <span>{t('Sort by', 'Ordenar por')}</span>
-        <b>{label(sort.by)}</b>
-        <Arrow of={sort} />
+      <button type="button" className="k-button" popoverTarget={menu} title={said} aria-label={said}>
+        <Phosphor name="swap" />
       </button>
       <ul id={menu} popover="auto" aria-label={t('Sort by', 'Ordenar por')}>
         {heads.map((head) => (
           <li key={head}>
-            <SortLink head={head} sorting={sorting} after onClick={shut} />
+            <SortLink head={head} sorting={sorting} onClick={shut} />
           </li>
         ))}
       </ul>

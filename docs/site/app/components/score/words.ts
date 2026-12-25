@@ -232,10 +232,13 @@ export const isOpen = (answer: Answer): boolean =>
 /** What a first part says so far: that no saving is clear, or no difference where the question is no price. */
 const openWords = ({ main }: Answer): Words => (main === 'price' ? NO_SAVING : NO_DIFFERENCE)
 
+const LOSSY: Words = { en: 'Saves, but loses something', 'pt-br': 'Economiza, mas perde algo' }
+
 /** The words above the number: the verdict, what is known so far, or that the number is too small. */
 export function headlineOf(answer: Answer): Words {
-  const { tone } = toneOf(answer)
+  const { tone, lossy } = toneOf(answer)
   if (tone === 'good' || tone === 'bad') return PAYS[tone]
+  if (lossy) return LOSSY
   return isOpen(answer) ? openWords(answer) : isSmall(answer) ? ALMOST : PAYS.even
 }
 

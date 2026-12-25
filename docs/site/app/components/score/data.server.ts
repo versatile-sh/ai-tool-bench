@@ -1,3 +1,4 @@
+import { losesNamed } from '../../../src/data/choices.server.ts'
 import { evalOf, type Eval } from '../../../src/data/evals.server.ts'
 import { excerptOf } from '../../../src/data/excerpt.ts'
 import type { Segment } from '../../../src/data/facts.ts'
@@ -456,6 +457,7 @@ function briefOf(meta: Eval, entry: Case): Brief {
   if (unused) card.rows = card.rows.map((row) => ('mark' in row ? { ...row, proven: false } : row))
   const findings = findingsAnswer(entry.id)
   const answer = findings ? undefined : answerOf(card, simpler, first)
+  if (answer && losesNamed(meta.id, meta.tool)) answer.lost = true
   const dearer = answer?.proven && answer.change > 0 ? DEARER_BECAUSE[meta.id] : undefined
   const because = dearer ?? sides.use?.hardly
   if (answer && because) answer.because = because

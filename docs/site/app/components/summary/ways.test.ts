@@ -157,6 +157,11 @@ describe('shadeOf', () => {
     expect(shadeOf(way(-12, 9))).toBe('even')
   })
 
+  test('is yellow for a way that costs less and leaves something out', () => {
+    const missing = { en: 'link addresses', 'pt-br': 'endereços de link' }
+    expect(shadeOf({ ...way(-12), tone: 'good', missing })).toBe('even')
+  })
+
   test('keeps the colour of a way that costs more, or that lost nothing', () => {
     expect([shadeOf(way(3, 9)), shadeOf(way(-12))]).toEqual(['bad', 'bad'])
   })

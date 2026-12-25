@@ -8,8 +8,18 @@ import { Badge, Bold, Fold, State, Words } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Person, Skill } from './data.server.ts'
 import { Measured } from './measures.tsx'
-import { TONES, type Failure, type Finding, type Measure, type Result } from './result.ts'
-import { countWords, jobName, JOBS, lostOf, NAMES, TESTED, valueOf, verdictOf } from './result-words.ts'
+import { changeOf, TONES, type Failure, type Finding, type Measure, type Result } from './result.ts'
+import {
+  changeWords,
+  countWords,
+  jobName,
+  JOBS,
+  lostOf,
+  NAMES,
+  TESTED,
+  valueOf,
+  verdictOf,
+} from './result-words.ts'
 import { TestFacts } from './skill.tsx'
 import type { Text } from './texts.server.ts'
 import { opening, TextNumbers, Texts } from './texts.tsx'
@@ -39,9 +49,9 @@ function Said({
   const words = TESTED[skill.name]
   if (finding === 'open')
     return first
-      ? t('no clear difference so far.', 'até aqui, nenhuma diferença clara.')
-      : t('no clear difference.', 'nenhuma diferença clara.')
-  if (finding === 'same') return t('it is the same with the skill.', 'com a skill fica igual.')
+      ? t('No clear difference so far.', 'Até aqui, nenhuma diferença clara.')
+      : t('No clear difference.', 'Nenhuma diferença clara.')
+  if (finding === 'same') return t('It is the same with the skill.', 'Com a skill fica igual.')
   const [without, own] = [main.values.alone, main.values.skill].map((value) =>
     valueOf(language, main.kind, value),
   )
@@ -105,7 +115,23 @@ function Instead({ finding, sentence }: { finding: Finding; sentence: string }) 
   )
 }
 
-/** The answer first: the verdict, what it rests on, and what went wrong. */
+/** What the skill does to the price, with its colour only where that is proven. */
+function Price({ measures }: { measures: Measure[] }) {
+  const { t, language } = useLanguage()
+  const price = measures.find(({ kind }) => kind === 'price')
+  const change = price && changeOf(price, 'skill')
+  if (!price || change === undefined) return null
+  const tone = price.tones.skill
+  return (
+    <State is={tone ?? 'even'}>
+      {t('Price: ', 'Preço: ')}
+      {changeWords(language, 'price', change)}
+      {!tone && t(', not proven', ', não comprovado')}
+    </State>
+  )
+}
+
+/** The answer first, in a few words; what it rests on is behind a click, but a mistake of the skill never is. */
 function Answer({
   skill,
   page,
@@ -118,39 +144,53 @@ function Answer({
   main: Measure
 }) {
   const { t, language } = useLanguage()
-  const { first, findings, failures, wins, losses, promise } = result
+  const { first, findings, failures, wins, losses, promise, measures } = result
   const finding = findings.skill
   const words = TESTED[skill.name]
   const { many } = words?.jobs ?? JOBS
-  const done = main.better === 'lower' ? 100 - main.values.alone : main.values.alone
+  const done = Math.floor(main.better === 'lower' ? 100 - main.values.alone : main.values.alone)
+  const chip = done === 100 ? (words?.chip.whole ?? words?.chip.most) : words?.chip.most
+  const proven = finding !== 'open' && finding !== 'same'
+  const said = (
+    <p>
+      <Said finding={finding} main={main} skill={skill} first={first !== undefined} />
+    </p>
+  )
   return (
     <div className="sk-answer">
       <p className="sk-verdict">
-        <span>
-          <State is={TONES[finding]}>{verdictOf(finding, first !== undefined)[language]}</State>:{' '}
-          <Said finding={finding} main={main} skill={skill} first={first !== undefined} />
-        </span>
+        <State is={TONES[finding]}>{verdictOf(finding, first !== undefined)[language]}</State>
         {first && <Badge>{(finding === 'open' ? decisionWords : firstPartWords)(language, first)}</Badge>}
       </p>
-      {finding === 'open' && !first && promise && (
-        <p>
-          <Bold>
-            {t(
-              `Better in ${wins} of ${promise.of} ${many.en}, worse in ${losses}. Before the first session we promised to call it proven only from ${promise.wins} of ${promise.of}.`,
-              `Melhor em ${wins} de ${promise.of} ${many['pt-br']}, pior em ${losses}. Antes da primeira sessão prometemos só dizer que está comprovado a partir de ${promise.wins} de ${promise.of}.`,
-            )}
-          </Bold>
-        </p>
-      )}
-      {words && done >= NEARLY && (
-        <p>
-          <Bold>{words.room[language].replace('{n}', int(language, done))}</Bold>
-        </p>
-      )}
-      {skill.sentence && <Instead finding={findings.versus} sentence={skill.sentence} />}
+      {proven && said}
+      <p className="sk-chips">
+        {chip && done >= NEARLY && <Badge>{chip[language].replace('{n}', int(language, done))}</Badge>}{' '}
+        <Price measures={measures} />
+      </p>
       {failures.map((failure) => (
         <Lost key={failure.check} skill={skill} page={page} of={failure} />
       ))}
+      <Fold title={t('Why', 'Por quê')}>
+        <div className="sk-why">
+          {!proven && said}
+          {finding === 'open' && !first && promise && (
+            <p>
+              <Bold>
+                {t(
+                  `Better in ${wins} of ${promise.of} ${many.en}, worse in ${losses}. Before the first session we promised to call it proven only from ${promise.wins} of ${promise.of}.`,
+                  `Melhor em ${wins} de ${promise.of} ${many['pt-br']}, pior em ${losses}. Antes da primeira sessão prometemos só dizer que está comprovado a partir de ${promise.wins} de ${promise.of}.`,
+                )}
+              </Bold>
+            </p>
+          )}
+          {words && done >= NEARLY && (
+            <p>
+              <Bold>{words.room[language].replace('{n}', int(language, done))}</Bold>
+            </p>
+          )}
+          {skill.sentence && <Instead finding={findings.versus} sentence={skill.sentence} />}
+        </div>
+      </Fold>
     </div>
   )
 }
@@ -213,7 +253,7 @@ export function TestedSkill({
         <Measured skill={skill} result={result} />
         <div className="sk-more">
           <Fold
-            title={t(`The numbers of all ${count} ${many.en}`, `Os números dos ${count} ${many['pt-br']}`)}
+            title={t(`The numbers of all ${count} ${many.en}`, `Todos os números: ${count} ${many['pt-br']}`)}
           >
             <TextNumbers skill={skill.name} jobs={result.jobs} main={main} />
           </Fold>

@@ -1,3 +1,4 @@
+import type { Source } from '../../../src/data/select.ts'
 import { Panes, type Pane } from '../panes.tsx'
 import { useHash } from '../use-hash.ts'
 import { useLanguage } from '../use-language.ts'
@@ -9,10 +10,10 @@ import { Questions } from './questions.tsx'
 import { CARD, PARTS, partPath, PLACES_BEFORE, type PartId } from './words.ts'
 
 /** What our own program is, in four parts of one card, each with an address of its own. */
-export function PartsCard({ part, repository, ...select }: { part?: PartId; repository: string } & Select) {
+export function PartsCard({ part, repository, released, ...select }: { part?: PartId } & Source & Select) {
   const { t, path } = useLanguage()
   const place = useHash()
-  const parts: Record<PartId, Pick<Pane, 'drawing' | 'name' | 'short' | 'shows'>> = {
+  const parts: Record<PartId, Pick<Pane, 'drawing' | 'name' | 'short' | 'count' | 'shows'>> = {
     how: {
       drawing: 'swap',
       name: t('How it works', 'Como funciona'),
@@ -23,12 +24,13 @@ export function PartsCard({ part, repository, ...select }: { part?: PartId; repo
       drawing: 'list-checks',
       name: t('What it calls today', 'O que ele chama hoje'),
       short: t('Calls', 'Chamadas'),
+      count: select.counts.on,
       shows: <Calls {...select} />,
     },
     install: {
       drawing: 'download-simple',
       name: t('Install', 'Instalar'),
-      shows: <Install repository={repository} />,
+      shows: <Install repository={repository} released={released} />,
     },
     questions: {
       drawing: 'chat-dots',
