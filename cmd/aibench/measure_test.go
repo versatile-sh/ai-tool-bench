@@ -51,6 +51,28 @@ func TestOneCaseIsMeasuredAndTheOthersComeFromTheirPublishedResults(t *testing.T
 	}
 }
 
+func TestMeasuringAgainKeepsTheShownSessionsOfARecording(t *testing.T) {
+	root := t.TempDir()
+	recorded, executed := manifest.Case{ID: "a"}, manifest.Case{ID: "b"}
+	recorded.Source.Evidence, executed.Source.Evidence = manifest.Recorded, manifest.Executed
+	for _, name := range []string{"a/sessions.json", "a/old.txt", "b/sessions.json"} {
+		file := filepath.Join(root, "results/evidence", name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{"results/evidence/a/old.txt", "results/evidence/b/sessions.json"}
+	for _, everything := range []bool{true, false} {
+		got, err := leftovers(root, published{}, []manifest.Case{recorded, executed}, everything)
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("everything %t: left over are %q, %v, want %q", everything, got, err, want)
+		}
+	}
+}
+
 func TestACaseThatCountsNowhereIsInNoSum(t *testing.T) {
 	files, err := filepath.Glob("../../results/*.json")
 	if err != nil {

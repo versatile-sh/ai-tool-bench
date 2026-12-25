@@ -182,7 +182,7 @@ So `TestClosing` does not count any more in our two jobs about BigCache, [`fix-b
 This runs the check of a job 20 times over our solution. We have not done it for all 25 jobs yet.
 
 ```sh
-STEADY_RUNS=20 go test ./internal/session -run 'TestARightSolutionPassesEveryTime/fix-bigcache' -timeout 5h
+go test -tags=load ./internal/session -run 'TestARightSolutionPassesEveryTime/fix-bigcache' -timeout 5h
 ```
 
 ## Can a check ask for more than the request?

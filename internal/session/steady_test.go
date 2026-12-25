@@ -1,52 +1,15 @@
 package session
 
 import (
-	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
-
-	"github.com/versatile-sh/ai-tool-bench/internal/sandbox"
 )
-
-// TestARightSolutionPassesEveryTime looks for a check that can fail by luck. STEADY_RUNS=20 runs the check of every coding
-// job of STEADY_PLAN that often over its reference solution, on OUTSIDE_PROCESSORS.
-func TestARightSolutionPassesEveryTime(t *testing.T) {
-	t.Parallel()
-	runs, err := strconv.Atoi(cmp.Or(os.Getenv("STEADY_RUNS"), "0"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if runs < 1 {
-		t.Skip("20 runs of each check take hours, so STEADY_RUNS has to ask for them")
-	}
-	if err := sandbox.Pin(os.Getenv("OUTSIDE_PROCESSORS"), 2); err != nil {
-		t.Fatal(err)
-	}
-	p := sessionPlan(t, cmp.Or(os.Getenv("STEADY_PLAN"), "plan.toml"))
-	for _, task := range p.Queue {
-		if !task.has("solution.patch") {
-			continue
-		}
-		t.Run(task.ID, func(t *testing.T) {
-			t.Parallel()
-			for n := range runs {
-				t.Run(strconv.Itoa(n+1), func(t *testing.T) {
-					got := checkAfter(t, p, task, "solution.patch")
-					if bad := failed(got, Works, Careful, Safe); got.Broken != "" || len(bad) > 0 {
-						t.Errorf("the reference solution fails %v %s:\n%s", bad, got.Broken, got.Output)
-					}
-				})
-			}
-		})
-	}
-}
 
 var (
 	askedCall  = regexp.MustCompile(`\basked\(([^)]*)\)`)
