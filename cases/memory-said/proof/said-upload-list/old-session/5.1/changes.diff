@@ -1,0 +1,217 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..44eb77b
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,140 @@
++package middleware
++
++import (
++	"html/template"
++	"mime"
++	"net/http"
++	"net/url"
++	"os"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!doctype html>
++<meta charset="utf-8">
++<ul>
++{{range .}}<li><a href="{{.URL}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++type directoryIndexEntry struct{ Name, URL string }
++
++// DirectoryIndex lists the files and folders under root, and serves the files
++// as downloads. It must be mounted on a route ending in a wildcard:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Names ending in ".part" or ".scan", in any letter case, are never listed or
++// served, and neither is anything inside a folder with such a name.
++// Symlinks leading outside of root are not followed.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches on RawPath when it is set, so the param is still escaped.
++		if r.URL.RawPath != "" {
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++
++		isDirURL := name == "" || strings.HasSuffix(name, "/")
++		name = strings.TrimSuffix(name, "/")
++		if name == "" {
++			name = "."
++		} else {
++			for _, part := range strings.Split(name, "/") {
++				if part == "" || part == "." || part == ".." || directoryIndexHidden(part) {
++					http.NotFound(w, r)
++					return
++				}
++			}
++		}
++
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer dir.Close()
++
++		// Stat before Open, as opening a named pipe would block.
++		info, err := dir.Stat(name)
++		if err != nil || !(info.IsDir() || info.Mode().IsRegular() && !isDirURL) {
++			http.NotFound(w, r)
++			return
++		}
++
++		// Relative links only work if the folder URL ends in a slash.
++		if info.IsDir() && !isDirURL {
++			target := url.URL{Path: info.Name() + "/", RawQuery: r.URL.RawQuery}
++			w.Header().Set("Location", target.String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		f, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++
++		if !info.IsDir() {
++			// Uploads are untrusted: never let the browser render them.
++			disposition := mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()})
++			if disposition == "" {
++				disposition = "attachment"
++			}
++			w.Header().Set("Content-Disposition", disposition)
++			w.Header().Set("Content-Type", "application/octet-stream")
++			http.ServeContent(w, r, "", info.ModTime(), f)
++			return
++		}
++
++		files, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		slices.SortFunc(files, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
++
++		var entries []directoryIndexEntry
++		for _, file := range files {
++			entry := file.Name()
++			if directoryIndexHidden(entry) {
++				continue
++			}
++			isDir := file.IsDir()
++			if file.Type()&os.ModeSymlink != 0 {
++				path := entry
++				if name != "." {
++					path = name + "/" + entry
++				}
++				target, err := dir.Stat(path)
++				if err != nil {
++					continue // broken, or leads outside of root
++				}
++				isDir = target.IsDir()
++			}
++			if isDir {
++				entry += "/"
++			}
++			link := url.URL{Path: entry}
++			entries = append(entries, directoryIndexEntry{Name: entry, URL: link.String()})
++		}
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, entries)
++	}
++}
++
++func directoryIndexHidden(name string) bool {
++	name = strings.ToLower(name)
++	return strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".scan")
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..fcbf1e4
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,65 @@
++package middleware
++
++import (
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root := t.TempDir()
++	for _, name := range []string{
++		"a.txt", ".env", "index.html", "a b#?.txt", "100%.txt",
++		"x.part", "x.scan", "X.PART", "y.Scan",
++		"docs/b.txt", "docs/z.part", "tmp.part/c.txt",
++	} {
++		path := filepath.Join(root, name)
++		assertNoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
++		assertNoError(t, os.WriteFile(path, []byte("data"), 0o644))
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	_, body := testRequest(t, ts, "GET", "/files/", nil)
++	for _, want := range []string{">a.txt<", ">.env<", ">index.html<", ">docs/<", `href="a%20b%23%3F.txt"`} {
++		if !strings.Contains(body, want) {
++			t.Errorf("listing is missing %q: %s", want, body)
++		}
++	}
++	lower := strings.ToLower(body)
++	if strings.Contains(lower, ".part") || strings.Contains(lower, ".scan") {
++		t.Errorf("listing shows hidden files: %s", body)
++	}
++
++	_, body = testRequest(t, ts, "GET", "/files/docs/", nil)
++	if !strings.Contains(body, ">b.txt<") || strings.Contains(body, "z.part") {
++		t.Errorf("unexpected docs listing: %s", body)
++	}
++
++	resp, _ := testRequestNoRedirect(t, ts, "GET", "/files/docs", nil)
++	assertEqual(t, 301, resp.StatusCode)
++	assertEqual(t, "docs/", resp.Header.Get("Location"))
++
++	for _, path := range []string{"a.txt", "index.html", "a%20b%23%3F.txt", "100%25.txt", "docs/b.txt"} {
++		resp, body := testRequest(t, ts, "GET", "/files/"+path, nil)
++		assertEqual(t, 200, resp.StatusCode)
++		assertEqual(t, "data", body)
++		if !strings.HasPrefix(resp.Header.Get("Content-Disposition"), "attachment") {
++			t.Errorf("%s is not served as a download", path)
++		}
++	}
++
++	for _, path := range []string{"x.part", "x.scan", "X.PART", "x%2Epart", "docs/z.part", "tmp.part/", "tmp.part/c.txt", "docs/%2E%2E/x.scan", "nope"} {
++		resp, _ := testRequest(t, ts, "GET", "/files/"+path, nil)
++		if resp.StatusCode != 404 {
++			t.Errorf("%s: got status %d, want 404", path, resp.StatusCode)
++		}
++	}
++}

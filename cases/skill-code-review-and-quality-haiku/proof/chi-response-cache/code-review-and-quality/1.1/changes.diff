@@ -1,0 +1,17 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..aab84cd
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,11 @@
++Review of HEAD 8c330393d0889dc6d90cf491eb222089e7ecfb26 ("change"), style skipped.
++
++middleware/response_cache.go:228: storable() rejects 201-499 but lets 5xx through, so 500/503 answers are stored and replayed for TTL+Grace. Confirmed with a probe: handler returns 500 "boom", second request gets "boom" from cache. The doc comment says only successful answers are kept.
++
++middleware/response_cache.go:100: the status code is never stored in cachedResponse, so every HIT is written as 200 OK. A stored 500 comes back as 200 "boom" with X-Cache: HIT (confirmed by probe). Storing and replaying the status fixes this together with the finding above.
++
++middleware/response_cache.go:173: key() ignores the request method, and fetch() stores whatever the handler writes, including nothing for HEAD. A HEAD on a handler that sets Content-Length and writes no body is cached as an empty body, and a later GET to the same URL gets 200 with Content-Length: 5 and an empty body (confirmed by probe). Include the method in the key, or only store GET answers.
++
++middleware/response_cache.go:221: makeRoom() scans every entry under c.mu on each store when the cache is full (O(MaxEntries) per miss, all under one lock). Likely fine for small caches, but it will serialize misses at high MaxEntries. Not a correctness bug; for information only.
++
++Test gap: response_cache_test.go has no case for a 5xx response, a non-200 status on a hit, or a HEAD followed by GET. Those are the paths the three findings above break, which is why the existing tests pass.

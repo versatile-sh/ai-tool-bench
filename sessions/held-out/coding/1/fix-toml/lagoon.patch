@@ -1,0 +1,108 @@
+diff --git a/encode.go b/encode.go
+index 4933c05..0d6162a 100644
+--- a/encode.go
++++ b/encode.go
+@@ -129,6 +129,7 @@ func Marshal(v any) ([]byte, error) {
+ type Encoder struct {
+ 	Indent     string // string for a single indentation level; default is two spaces.
+ 	hasWritten bool   // written any output to w yet?
++	needComma  bool   // written a key of the current inline table yet?
+ 	w          *bufio.Writer
+ }
+ 
+@@ -411,9 +412,9 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 		}
+ 	}
+ 
+-	writeMapKeys := func(mapKeys []reflect.Value, trailC bool) {
++	writeMapKeys := func(mapKeys []reflect.Value) {
+ 		sort.Slice(mapKeys, func(i, j int) bool { return mapKeys[i].String() < mapKeys[j].String() })
+-		for i, mapKey := range mapKeys {
++		for _, mapKey := range mapKeys {
+ 			val := eindirect(rv.MapIndex(mapKey))
+ 			if isNil(val) {
+ 				continue
+@@ -421,9 +422,6 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 
+ 			if inline {
+ 				enc.writeKeyValue(Key{mapKey.String()}, val, true)
+-				if trailC || i != len(mapKeys)-1 {
+-					enc.wf(", ")
+-				}
+ 			} else {
+ 				enc.encode(key.add(mapKey.String()), val)
+ 			}
+@@ -432,9 +430,10 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 
+ 	if inline {
+ 		enc.wf("{")
++		enc.needComma = false
+ 	}
+-	writeMapKeys(mapKeysDirect, len(mapKeysSub) > 0)
+-	writeMapKeys(mapKeysSub, false)
++	writeMapKeys(mapKeysDirect)
++	writeMapKeys(mapKeysSub)
+ 	if inline {
+ 		enc.wf("}")
+ 	}
+@@ -533,9 +532,6 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 
+ 			if inline {
+ 				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+-				if fieldIndex[0] != len(fields)-1 {
+-					enc.wf(", ")
+-				}
+ 			} else {
+ 				enc.encode(key.add(keyName), fieldVal)
+ 			}
+@@ -544,6 +540,7 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 
+ 	if inline {
+ 		enc.wf("{")
++		enc.needComma = false
+ 	}
+ 	writeFields(fieldsDirect)
+ 	writeFields(fieldsSub)
+@@ -713,6 +710,8 @@ func (enc *Encoder) newline() {
+ //	│      ┌───┐  ┌────┐│
+ //	v      v   v  v    vv
+ //	key = {k = 1, k2 = 2}
++//
++// The comma is written here as well, before every inline key but the first one.
+ func (enc *Encoder) writeKeyValue(key Key, val reflect.Value, inline bool) {
+ 	/// Marshaler used on top-level document; call eElement() to just call
+ 	/// Marshal{TOML,Text}.
+@@ -720,6 +719,12 @@ func (enc *Encoder) writeKeyValue(key Key, val reflect.Value, inline bool) {
+ 		enc.eElement(val)
+ 		return
+ 	}
++	if inline {
++		if enc.needComma {
++			enc.wf(", ")
++		}
++		enc.needComma = true
++	}
+ 	enc.wf("%s%s = ", enc.indentStr(key), key.maybeQuoted(len(key)-1))
+ 	enc.eElement(val)
+ 	if !inline {
+diff --git a/encode_test.go b/encode_test.go
+index 6dee1ea..d2d0cc8 100644
+--- a/encode_test.go
++++ b/encode_test.go
+@@ -1221,6 +1221,16 @@ ArrayOfMixedSlices = [[1, 2], ["a", "b"]]
+ 			wantOutput: `arr = [[{a = ["hello", "world"], b = [1.12, 4.1], c = 1, d = {e = "E"}, f = {A = 1, B = 2}, g = [{A = 3, B = 4}, {A = 5, B = 6}]}]]`,
+ 		},
+ 
++		"tbl-in-arr-struct-map": {
++			input: map[string]any{
++				"A": [][]struct {
++					I int
++					M map[string]int
++				}{{{I: 1, M: map[string]int{"c": 2}}, {I: 2}}},
++			},
++			wantOutput: "A = [[{I = 1, M = {c = 2}}, {I = 2}]]",
++		},
++
+ 		"slice of slice": {
+ 			input: struct {
+ 				Slices [][]struct{ Int int }

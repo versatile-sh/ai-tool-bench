@@ -1,0 +1,73 @@
+diff --git a/README.md b/README.md
+index 9bc0691..eaff9cf 100644
+--- a/README.md
++++ b/README.md
+@@ -97,7 +97,8 @@ time (EEST, UTC+3):
+ `dusk`, `nauticalDusk` and `night` mark the ends of evening civil, nautical and astronomical twilight,
+ when the sun is 6°, 12° and 18° below the horizon. Where it doesn't get that low, the value is `null`.
+ 
+-`solarNoon` and `nadir` are always present. At high latitudes, when the sun stays
++If `lat` or `lng` is not a finite number (such as `NaN`), every time is `null`.
++Otherwise `solarNoon` and `nadir` are always present. At high latitudes, when the sun stays
+ above or below the rise/set altitude for the whole day, the rise/set-related times
+ are `null` and one of these flags is set:
+ 
+diff --git a/index.d.ts b/index.d.ts
+index 528616f..8b5150a 100644
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -22,10 +22,10 @@ export type SunTimeName =
+     | 'goldenHourEnd' | 'goldenHour';
+ 
+ export type SunTimes = Record<SunTimeName, Date | null> & {
+-    /** Local solar noon (Sun's highest point). */
+-    solarNoon: Date;
+-    /** Local solar midnight (Sun's lowest point). */
+-    nadir: Date;
++    /** Local solar noon (Sun's highest point); `null` only for non-finite coordinates. */
++    solarNoon: Date | null;
++    /** Local solar midnight (Sun's lowest point); `null` only for non-finite coordinates. */
++    nadir: Date | null;
+     /** Set when the Sun stays above the rise/set altitude all day (polar day). */
+     alwaysUp?: boolean;
+     /** Set when the Sun stays below the rise/set altitude all day (polar night). */
+diff --git a/index.js b/index.js
+index 11ca8b8..d2f87eb 100644
+--- a/index.js
++++ b/index.js
+@@ -192,6 +192,14 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+ 
+     const lw = rad * -lng;
+     const phi = rad * lat;
++
++    // missing coordinates (e.g. NaN from an empty input field): every time is null
++    if (!isFinite(lw) || !isFinite(phi)) {
++        const empty = {solarNoon: null, nadir: null};
++        for (const [, riseName, setName] of times) empty[riseName] = empty[setName] = null;
++        return empty;
++    }
++
+     const dh = observerAngle(height);
+     const dt = solarDayTransit(date, lw, utcOffset);
+     const dec = sunCoords(toDaysTT(dt)).dec; // declination at transit, shared by every rise/set solve
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..b2a2b36 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -300,3 +300,16 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++test('getTimes returns null for every time when coordinates are not finite', () => {
++    const date = new Date('2026-08-24T12:00:00Z');
++    for (const [lat, lng] of [[NaN, NaN], [NaN, 30], [50, NaN], [Infinity, 30], [50, undefined]]) {
++        const result = SunCalc.getTimes(date, lat, lng);
++        for (const [, riseName, setName] of SunCalc.times) {
++            assert.equal(result[riseName], null);
++            assert.equal(result[setName], null);
++        }
++        assert.equal(result.solarNoon, null);
++        assert.equal(result.nadir, null);
++    }
++});

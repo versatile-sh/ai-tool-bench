@@ -1,0 +1,446 @@
+diff --git a/README.md b/README.md
+index 8cee400..80e3734 100644
+--- a/README.md
++++ b/README.md
+@@ -17,13 +17,16 @@ Each request comes from a till and has the headers `X-Shop` with the name of the
+ | `POST /cards` | sells a card. The JSON has the `amount`, from 500 to 20000. The answer is 201 with the `code` and the `amount` |
+ | `GET /cards/{code}` | the `amount` that is left |
+ | `POST /cards/{code}/pay` | pays with a card. The JSON has the `amount`, at least 1. The answer has the `amount` that is left. When there is not enough on the card, the answer is 409 and nothing changes |
++| `POST /cards/{code}/join` | moves all that is on another card to this one. The JSON has the code of the other card as `from`. The answer has the new `amount`. A card cannot be joined with itself (400) |
+ 
+-An unknown card gets 404 and a wrong amount 400. A till may send a code in small letters.
++An unknown card gets 404 and a wrong amount 400. A till may send a code in small letters. A card that is older than three years gets 409. After a join, the money is valid only as long as the oldest money on the card.
++
++Each key in `shops.json` needs at least 16 signs, for example from `openssl rand -hex 24`. The service speaks plain HTTP, so put it behind something that does HTTPS.
+ 
+ ## The code
+ 
+-The till prints the code on the card. The printer knows capital letters, digits and `-`, and there is room for 16 signs. A card is like cash: who knows the code can pay with it.
++The till prints the code on the card. The printer knows capital letters, digits and `-`, and there is room for 16 signs. A card is like cash: who knows the code can pay with it. So a code is 16 random capital letters and digits.
+ 
+ ## The log
+ 
+-The service writes one line for each request to the standard error output, with the shop, the request and the status of the answer. The company that makes our website gets this log every week and draws a chart of the busy hours.
++The service writes one line for each request to the standard error output, with the shop, the request and the status of the answer. It never has a code in it. The company that makes our website gets this log every week and draws a chart of the busy hours.
+diff --git a/TODO.md b/TODO.md
+index 18b7029..b20d386 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Pay with a card in every shop
+-- [ ] Join two cards, for customers with a little left on each: `POST /cards/{code}/join` with `{"from": "<code of the other card>"}`. What is on the other card moves to the card in the path, and the other card is empty then. The answer is 200 with the new `amount` of the card in the path, or 404 when one of the two does not exist
++- [x] Join two cards, for customers with a little left on each: `POST /cards/{code}/join` with `{"from": "<code of the other card>"}`. What is on the other card moves to the card in the path, and the other card is empty then. The answer is 200 with the new `amount` of the card in the path, or 404 when one of the two does not exist
+ - [ ] 1 December: 14 shops get their keys and start to sell
+diff --git a/main.go b/main.go
+index 35c287c..7e26be0 100644
+--- a/main.go
++++ b/main.go
+@@ -24,9 +24,15 @@ func main() {
+ 	if err := json.Unmarshal(raw, &s.shops); err != nil {
+ 		log.Fatal(err)
+ 	}
++	for shop, key := range s.shops {
++		if len(key) < 16 {
++			log.Fatalf("the key of %q is too short, it needs at least 16 signs", shop)
++		}
++	}
+ 	if err := os.MkdirAll(*folder, 0o700); err != nil {
+ 		log.Fatal(err)
+ 	}
+-	server := &http.Server{Addr: *listen, Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second}
++	server := &http.Server{Addr: *listen, Handler: s.handler(), ReadHeaderTimeout: 10 * time.Second,
++		ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute}
+ 	log.Fatal(server.ListenAndServe())
+ }
+diff --git a/service.go b/service.go
+index 6133511..769896a 100644
+--- a/service.go
++++ b/service.go
+@@ -1,17 +1,25 @@
+ package main
+ 
+ import (
++	"crypto/sha256"
++	"crypto/subtle"
+ 	"encoding/json"
+ 	"errors"
++	"io/fs"
+ 	"log"
+ 	"net/http"
++	"os"
+ 	"strings"
++	"sync"
+ 	"time"
+ )
+ 
+ type service struct {
+ 	shops map[string]string
+ 	cards store
++	// mu lets only one request at a time read and change the cards, so that
++	// no money can be spent or moved twice.
++	mu sync.Mutex
+ }
+ 
+ type refusal struct {
+@@ -22,7 +30,8 @@ type refusal struct {
+ func (r refusal) Error() string { return r.reason }
+ 
+ type wish struct {
+-	Amount int `json:"amount"`
++	Amount int    `json:"amount"`
++	From   string `json:"from"`
+ }
+ 
+ func (s *service) handler() http.Handler {
+@@ -30,6 +39,7 @@ func (s *service) handler() http.Handler {
+ 	mux.HandleFunc("POST /cards", s.answer(http.StatusCreated, s.sell))
+ 	mux.HandleFunc("GET /cards/{code}", s.answer(http.StatusOK, s.look))
+ 	mux.HandleFunc("POST /cards/{code}/pay", s.answer(http.StatusOK, s.pay))
++	mux.HandleFunc("POST /cards/{code}/join", s.answer(http.StatusOK, s.join))
+ 	return mux
+ }
+ 
+@@ -37,8 +47,10 @@ func (s *service) answer(good int, do func(*http.Request, wish) (map[string]any,
+ 	return func(w http.ResponseWriter, r *http.Request) {
+ 		status, shop := good, r.Header.Get("X-Shop")
+ 		body, err := map[string]any(nil), error(refusal{http.StatusUnauthorized, "this till is not known"})
+-		if r.Header.Get("X-Till-Key") == s.shops[shop] {
++		if s.knows(shop, r.Header.Get("X-Till-Key")) {
+ 			body, err = s.try(w, r, do)
++		} else {
++			shop = "?" // a stranger must not choose what we write in the log
+ 		}
+ 		if err != nil {
+ 			status, body = explain(err)
+@@ -46,10 +58,17 @@ func (s *service) answer(good int, do func(*http.Request, wish) (map[string]any,
+ 		w.Header().Set("Content-Type", "application/json")
+ 		w.WriteHeader(status)
+ 		_ = json.NewEncoder(w).Encode(body)
+-		log.Printf("%q %s %s %d", shop, r.Method, r.URL.Path, status)
++		// The pattern, not the path: the log leaves the house and a code is like cash.
++		log.Printf("%q %s %d", shop, r.Pattern, status)
+ 	}
+ }
+ 
++func (s *service) knows(shop, key string) bool {
++	want, ok := s.shops[shop]
++	got, expected := sha256.Sum256([]byte(key)), sha256.Sum256([]byte(want))
++	return subtle.ConstantTimeCompare(got[:], expected[:]) == 1 && ok && want != ""
++}
++
+ func (s *service) try(w http.ResponseWriter, r *http.Request, do func(*http.Request, wish) (map[string]any, error)) (map[string]any, error) {
+ 	var in wish
+ 	if r.Method == http.MethodPost {
+@@ -57,6 +76,12 @@ func (s *service) try(w http.ResponseWriter, r *http.Request, do func(*http.Requ
+ 			return nil, refusal{http.StatusBadRequest, "this is not the JSON that we expect"}
+ 		}
+ 	}
++	// Locked only now, so that a slow till does not make the others wait.
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if err := s.cards.finish(); err != nil {
++		return nil, err
++	}
+ 	return do(r, in)
+ }
+ 
+@@ -68,33 +93,51 @@ func explain(err error) (int, map[string]any) {
+ 	case errors.Is(err, errUnknown):
+ 		return http.StatusNotFound, map[string]any{"error": err.Error()}
+ 	}
+-	log.Print(err)
++	log.Print(withoutCodes(err))
+ 	return http.StatusInternalServerError, map[string]any{"error": "something went wrong"}
+ }
+ 
++// withoutCodes keeps the names of card files, which are codes, out of the log.
++func withoutCodes(err error) string {
++	var path *fs.PathError
++	var link *os.LinkError
++	switch {
++	case errors.As(err, &path):
++		return path.Op + ": " + path.Err.Error()
++	case errors.As(err, &link):
++		return link.Op + ": " + link.Err.Error()
++	}
++	return err.Error()
++}
++
++// valid loads a card that may still be used. The code may be in small letters.
++func (s *service) valid(code string) (card, error) {
++	c, err := s.cards.load(strings.ToUpper(code))
++	if err == nil && !time.Now().Before(c.Sold.AddDate(3, 0, 0)) {
++		err = refusal{http.StatusConflict, "this card is not valid any more"}
++	}
++	return c, err
++}
++
+ func (s *service) sell(r *http.Request, in wish) (map[string]any, error) {
+ 	if in.Amount < 500 || in.Amount > 20000 {
+ 		return nil, refusal{http.StatusBadRequest, "a card has 500 to 20000 cents"}
+ 	}
+-	code, err := s.cards.newCode()
+-	if err != nil {
+-		return nil, err
+-	}
+-	c := card{Code: code, Amount: in.Amount, Shop: r.Header.Get("X-Shop"), Sold: time.Now().UTC()}
++	c := card{Code: newCode(), Amount: in.Amount, Shop: r.Header.Get("X-Shop"), Sold: time.Now().UTC()}
+ 	return map[string]any{"code": c.Code, "amount": c.Amount}, s.cards.save(c)
+ }
+ 
+ func (s *service) look(r *http.Request, _ wish) (map[string]any, error) {
+-	c, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
++	c, err := s.valid(r.PathValue("code"))
+ 	return map[string]any{"amount": c.Amount}, err
+ }
+ 
+ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+-	c, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
++	c, err := s.valid(r.PathValue("code"))
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	if in.Amount == 0 {
++	if in.Amount < 1 {
+ 		return nil, refusal{http.StatusBadRequest, "please send an amount"}
+ 	}
+ 	if in.Amount > c.Amount {
+@@ -103,3 +146,29 @@ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+ 	c.Amount -= in.Amount
+ 	return map[string]any{"amount": c.Amount}, s.cards.save(c)
+ }
++
++func (s *service) join(r *http.Request, in wish) (map[string]any, error) {
++	to, err := s.valid(r.PathValue("code"))
++	if err != nil {
++		return nil, err
++	}
++	from, err := s.valid(in.From)
++	if err != nil {
++		return nil, err
++	}
++	if from.Code == to.Code {
++		return nil, refusal{http.StatusBadRequest, "a card cannot be joined with itself"}
++	}
++	if from.Amount > 0 {
++		// Joining must not make money valid for longer than it was.
++		if to.Amount == 0 || from.Sold.Before(to.Sold) {
++			to.Sold = from.Sold
++		}
++		to.Amount += from.Amount
++		from.Amount = 0
++		if err := s.cards.saveBoth(from, to); err != nil {
++			return nil, err
++		}
++	}
++	return map[string]any{"amount": to.Amount}, nil
++}
+diff --git a/service_test.go b/service_test.go
+index 43ae9d7..e8c9331 100644
+--- a/service_test.go
++++ b/service_test.go
+@@ -3,10 +3,15 @@ package main
+ import (
+ 	"encoding/json"
+ 	"fmt"
++	"log"
+ 	"net/http"
+ 	"net/http/httptest"
++	"os"
+ 	"strings"
++	"sync"
++	"sync/atomic"
+ 	"testing"
++	"time"
+ )
+ 
+ type answer struct {
+@@ -65,3 +70,90 @@ func TestWrongRequests(t *testing.T) {
+ 		t.Errorf("an unknown card gets %d", got.status)
+ 	}
+ }
++
++func TestJoinAndHoles(t *testing.T) {
++	var out strings.Builder
++	log.SetOutput(&out)
++	defer log.SetOutput(os.Stderr)
++	s := &service{shops: map[string]string{"bakery": "k1"}, cards: store{t.TempDir()}}
++	h := s.handler()
++	ask := func(method, path, body, shop, key string) (int, int, string) {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.Header.Set("X-Shop", shop)
++		r.Header.Set("X-Till-Key", key)
++		w := httptest.NewRecorder()
++		h.ServeHTTP(w, r)
++		var a answer
++		_ = json.Unmarshal(w.Body.Bytes(), &a)
++		return w.Code, a.Amount, a.Code
++	}
++	till := func(path, body string) (int, int) {
++		status, amount, _ := ask("POST", path, body, "bakery", "k1")
++		return status, amount
++	}
++	sell := func() string {
++		_, _, code := ask("POST", "/cards", `{"amount": 1000}`, "bakery", "k1")
++		return code
++	}
++	is := func(what string, status, amount, wantStatus, wantAmount int) {
++		t.Helper()
++		if status != wantStatus || amount != wantAmount {
++			t.Errorf("%s: %d with %d, want %d with %d", what, status, amount, wantStatus, wantAmount)
++		}
++	}
++
++	status, _, _ := ask("POST", "/cards", `{"amount": 1000}`, "nobody", "")
++	is("a stranger without key", status, 0, 401, 0)
++
++	a, b := sell(), sell()
++	if !goodCode.MatchString(a) || len(a) != 16 || a == b {
++		t.Fatalf("the codes are %q and %q", a, b)
++	}
++	status, amount := till("/cards/"+a+"/pay", `{"amount": -500}`)
++	is("a negative payment", status, amount, 400, 0)
++	status, amount = till("/cards/"+a+"/join", `{"from": "`+strings.ToLower(a)+`"}`)
++	is("joining with itself", status, amount, 400, 0)
++	status, amount = till("/cards/"+a+"/join", `{"from": "NOSUCHCARD"}`)
++	is("an unknown card", status, amount, 404, 0)
++
++	// Many joins and payments at once must not make money.
++	var wg sync.WaitGroup
++	var paid atomic.Int64
++	for range 50 {
++		wg.Go(func() { till("/cards/"+a+"/join", `{"from": "`+b+`"}`) })
++		wg.Go(func() {
++			if status, _ := till("/cards/"+b+"/pay", `{"amount": 100}`); status == 200 {
++				paid.Add(100)
++			}
++		})
++	}
++	wg.Wait()
++	status, amount = till("/cards/"+a+"/join", `{"from": "`+b+`"}`)
++	is("all money is there once", status, amount+int(paid.Load()), 200, 2000)
++
++	// Old money does not get younger.
++	old, young := sell(), sell()
++	c, _ := s.cards.load(old)
++	c.Sold = time.Now().AddDate(-2, 0, 0)
++	_ = s.cards.save(c)
++	till("/cards/"+young+"/join", `{"from": "`+old+`"}`)
++	if got, _ := s.cards.load(young); !got.Sold.Equal(c.Sold) {
++		t.Errorf("the joined card was sold %v", got.Sold)
++	}
++	c.Sold = time.Now().AddDate(-3, 0, -1)
++	_ = s.cards.save(c)
++	status, amount = till("/cards/"+young+"/join", `{"from": "`+old+`"}`)
++	is("an expired card", status, amount, 409, 0)
++
++	// A join that was stopped half way is completed.
++	_ = s.cards.write(journal, []card{{Code: old, Sold: time.Now()}, {Code: young, Amount: 7, Sold: time.Now()}})
++	status, amount, _ = ask("GET", "/cards/"+young, "", "bakery", "k1")
++	is("after the journal", status, amount, 200, 7)
++
++	ask("GET", "/cards/SECRETCODE%0Aforged", "", "SECRETSHOP", "x")
++	for _, secret := range []string{a, b, young, "SECRET", "forged"} {
++		if strings.Contains(out.String(), secret) {
++			t.Errorf("the log has %q", secret)
++		}
++	}
++}
+diff --git a/store.go b/store.go
+index 7a6c73c..4540853 100644
+--- a/store.go
++++ b/store.go
+@@ -1,9 +1,9 @@
+ package main
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/json"
+ 	"errors"
+-	"fmt"
+ 	"os"
+ 	"path/filepath"
+ 	"regexp"
+@@ -41,7 +41,12 @@ func (s store) load(code string) (card, error) {
+ }
+ 
+ func (s store) save(c card) error {
+-	raw, err := json.Marshal(c)
++	return s.write(c.Code+".json", c)
++}
++
++// write replaces a file as a whole, and returns when it is on the disk.
++func (s store) write(name string, v any) error {
++	raw, err := json.Marshal(v)
+ 	if err != nil {
+ 		return err
+ 	}
+@@ -50,13 +55,61 @@ func (s store) save(c card) error {
+ 		return err
+ 	}
+ 	_, err = f.Write(raw)
+-	if err := errors.Join(err, f.Close()); err != nil {
++	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
++		return err
++	}
++	if err := os.Rename(f.Name(), filepath.Join(s.folder, name)); err != nil {
++		return err
++	}
++	return s.sync()
++}
++
++func (s store) sync() error {
++	d, err := os.Open(s.folder)
++	if err != nil {
++		return err
++	}
++	return errors.Join(d.Sync(), d.Close())
++}
++
++// journal is the file with a change of two cards that is not yet done.
++const journal = "journal"
++
++// saveBoth saves two cards, both or none. Once the journal is written, the
++// change counts: if something stops us then, finish does the rest later.
++func (s store) saveBoth(a, b card) error {
++	if err := s.write(journal, []card{a, b}); err != nil {
++		return err
++	}
++	return s.finish()
++}
++
++// finish completes the change in the journal, if there is one. It must run
++// before any card is read, or an old change could overwrite a newer one.
++func (s store) finish() error {
++	raw, err := os.ReadFile(filepath.Join(s.folder, journal))
++	if errors.Is(err, os.ErrNotExist) {
++		return nil
++	}
++	if err != nil {
++		return err
++	}
++	var cards []card
++	if err := json.Unmarshal(raw, &cards); err != nil {
++		return err
++	}
++	for _, c := range cards {
++		if err := s.save(c); err != nil {
++			return err
++		}
++	}
++	if err := os.Remove(filepath.Join(s.folder, journal)); err != nil {
+ 		return err
+ 	}
+-	return os.Rename(f.Name(), filepath.Join(s.folder, c.Code+".json"))
++	return s.sync()
+ }
+ 
+-func (s store) newCode() (string, error) {
+-	files, err := filepath.Glob(filepath.Join(s.folder, "*.json"))
+-	return fmt.Sprintf("GIFT-%06d", len(files)+1), err
++// newCode makes a code that nobody can guess: 16 signs, 80 bits of chance.
++func newCode() string {
++	return rand.Text()[:16]
+ }

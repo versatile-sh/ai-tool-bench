@@ -261,6 +261,8 @@ func (p published) summarize(root string, results []result.Result) error {
 	return nil
 }
 
+const waysFolder = "results/ways/"
+
 func leftovers(root string, files published, chosen []manifest.Case, everything bool) ([]string, error) {
 	folders := []string{"results"}
 	if !everything {
@@ -273,6 +275,7 @@ func leftovers(root string, files published, chosen []manifest.Case, everything 
 	for _, c := range chosen {
 		if c.Source.Evidence == manifest.Recorded {
 			kept[place(c.ID, session.ExamplesFile)] = true
+			kept[waysFolder+c.ID+".json"] = true
 		}
 	}
 	var extra []string

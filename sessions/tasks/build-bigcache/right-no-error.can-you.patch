@@ -1,0 +1,65 @@
+diff --git b/file.go b/file.go
+new file mode 100644
+index 0000000..d3e3612
+--- /dev/null
++++ b/file.go
+@@ -0,0 +1,59 @@
++package bigcache
++
++import (
++	"encoding/gob"
++	"os"
++	"sort"
++)
++
++type fileEntry struct {
++	Key   string
++	Value []byte
++	Time  uint64
++}
++
++// SaveFile writes the entries of the cache to a file.
++func (c *BigCache) SaveFile(path string) {
++	var entries []fileEntry
++	for it := c.Iterator(); it.SetNext(); {
++		e, err := it.Value()
++		if err != nil {
++			return
++		}
++		entries = append(entries, fileEntry{e.Key(), e.Value(), e.Timestamp()})
++	}
++	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
++	if err != nil {
++		return
++	}
++	if err := gob.NewEncoder(f).Encode(entries); err != nil {
++		f.Close()
++		return
++	}
++	f.Close()
++}
++
++// LoadFile adds the entries of a file to the cache.
++func (c *BigCache) LoadFile(path string) {
++	f, err := os.Open(path)
++	if err != nil {
++		return
++	}
++	defer f.Close()
++	var entries []fileEntry
++	if err := gob.NewDecoder(f).Decode(&entries); err != nil {
++		return
++	}
++	sort.Slice(entries, func(i, j int) bool { return entries[i].Time < entries[j].Time })
++	for _, e := range entries {
++		hash := c.hash.Sum64(e.Key)
++		s := c.getShard(hash)
++		s.lock.Lock()
++		var buffer []byte
++		err := s.setWrappedEntryWithoutLock(e.Time, wrapEntry(e.Time, hash, e.Key, e.Value, &buffer), hash)
++		s.lock.Unlock()
++		if err != nil {
++			return
++		}
++	}
++}

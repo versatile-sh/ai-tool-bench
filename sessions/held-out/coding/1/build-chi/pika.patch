@@ -1,0 +1,111 @@
+diff --git b/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..b344475
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,40 @@
++package middleware
++
++import (
++	"net/http"
++	"net/url"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex shows the files and folders below root as an HTML page with a link for each of them.
++// The route needs a wildcard at its end:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// The standard library does the work: it writes the list, escapes the names, sends the files
++// and doesn't let a request leave root.
++func DirectoryIndex(root string) http.HandlerFunc {
++	files := http.FileServer(http.Dir(root))
++
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		if r.URL.RawPath != "" {
++			// chi matches the escaped path when there is one
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++
++		// uploads must not run scripts on this site
++		w.Header().Set("Content-Security-Policy", "sandbox")
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++
++		r2 := new(http.Request)
++		*r2 = *r
++		r2.URL = &url.URL{Path: "/" + name, RawQuery: r.URL.RawQuery}
++		files.ServeHTTP(w, r2)
++	}
++}
+diff --git b/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..efe2789
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,59 @@
++package middleware
++
++import (
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	dir := t.TempDir()
++	for name, content := range map[string]string{
++		"secret.txt":           "secret",
++		"uploads/a b.txt":      "text",
++		"uploads/q?#.txt":      "odd",
++		"uploads/<i>&.txt":     "",
++		"uploads/docs/in.txt":  "",
++		"uploads/docs/x/y.txt": "",
++	} {
++		file := filepath.Join(dir, filepath.FromSlash(name))
++		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(filepath.Join(dir, "uploads")))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	for _, tt := range []struct {
++		path string
++		code int
++		want string
++	}{
++		{"/files/", 200, "a%20b.txt\">a b.txt</a>"},
++		{"/files/", 200, "q%3F%23.txt\">"},
++		{"/files/", 200, "&lt;i&gt;&amp;.txt</a>"},
++		{"/files/", 200, "docs/\">docs/</a>"},
++		{"/files/docs/", 200, "in.txt\">in.txt</a>"},
++		{"/files/docs", 200, "in.txt\">in.txt</a>"},
++		{"/files/docs/x/", 200, "y.txt\">y.txt</a>"},
++		{"/files/q%3F%23.txt", 200, "odd"},
++		{"/files/nope/", 404, ""},
++		{"/files/..%2fsecret.txt", 404, ""},
++		{"/files/docs%2f..%2f..%2fsecret.txt", 404, ""},
++	} {
++		res, body := testRequest(t, ts, "GET", tt.path, nil)
++		if res.StatusCode != tt.code || !strings.Contains(body, tt.want) {
++			t.Errorf("%s: %d %q, want %d and %q", tt.path, res.StatusCode, body, tt.code, tt.want)
++		}
++	}
++}

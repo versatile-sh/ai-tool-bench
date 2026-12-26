@@ -317,16 +317,18 @@ const (
 
 func (p *page) comparisons(r result.Result) {
 	var rows [][]string
+	var names []string
 	for _, c := range r.Comparisons {
 		for _, m := range c.Metrics {
 			s, row := m.Value, []string{c.Arm + " vs " + c.Against, m.Key}
+			names = append(names, m.Key)
 			switch {
 			case s.OnlyTotals != "":
-				row = append(row, number(s.ReferenceTotal), number(s.CandidateTotal), blank, blank, mostlyNone, blank, blank, blank)
+				row = append(row, amount(m.Key, s.ReferenceTotal, s.N), amount(m.Key, s.CandidateTotal, s.N), blank, blank, mostlyNone, blank, blank, blank)
 			case s.Effect == nil:
 				row = append(row, noData, noData, noData, noData, noData, noData, noData, noData)
 			default:
-				row = append(row, number(s.ReferenceTotal), number(s.CandidateTotal), pct(s.TotalChangePct), pct(s.MedianChangePct),
+				row = append(row, amount(m.Key, s.ReferenceTotal, s.N), amount(m.Key, s.CandidateTotal, s.N), pct(s.TotalChangePct), pct(s.MedianChangePct),
 					pct(s.GeomeanChangePct), sure(s), split(s.Effect), probability(s.SignTestP))
 			}
 			rows = append(rows, append(row, count(s.Dropped), said(s)))
@@ -338,7 +340,8 @@ func (p *page) comparisons(r result.Result) {
 		"95% interval", "Items better / worse / equal", "Coin test", "Items left out", "This number alone",
 	}, rows) + "\n")
 	p.WriteString("Before is the side named second in the comparison, after is the side named first. " +
-		"The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. " + coinTest +
+		"The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. " +
+		aboutShares(names, "Percentages cannot be added up, so a measure in percent shows the average of the items here and in the tables by group. ") + coinTest +
 		" The last column judges this one number and says nothing about quality.\n")
 }
 
@@ -350,11 +353,11 @@ func groupTable(c result.Comparison) string {
 			s, row := m.Value, []string{g.Key, m.Key, count(m.Value.N), count(m.Value.Independent)}
 			switch {
 			case s.OnlyTotals != "":
-				row = append(row, number(s.ReferenceTotal), number(s.CandidateTotal), blank, mostlyNone, blank)
+				row = append(row, amount(m.Key, s.ReferenceTotal, s.N), amount(m.Key, s.CandidateTotal, s.N), blank, mostlyNone, blank)
 			case s.Effect == nil:
 				row = append(row, noData, noData, noData, noData, noData)
 			default:
-				row = append(row, number(s.ReferenceTotal), number(s.CandidateTotal), pct(s.TotalChangePct), pct(s.GeomeanChangePct), sure(s))
+				row = append(row, amount(m.Key, s.ReferenceTotal, s.N), amount(m.Key, s.CandidateTotal, s.N), pct(s.TotalChangePct), pct(s.GeomeanChangePct), sure(s))
 			}
 			rows = append(rows, append(append(row, said(s)), qualityOf(g.Value, checks)...))
 		}

@@ -1,0 +1,56 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..86f9842 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -241,7 +242,12 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 
+ 	// Find supported encoder by accepted list by precedence
+ 	for _, name := range c.encodingPrecedence {
+-		if matchAcceptEncoding(accepted, name) {
++		match, refused := matchAcceptEncoding(accepted, name)
++		if refused {
++			// The client doesn't want this encoding, send the response as it is.
++			break
++		}
++		if match {
+ 			if pool, ok := c.pooledEncoders[name]; ok {
+ 				encoder := pool.Get().(ioResetterWriter)
+ 				cleanup := func() {
+@@ -262,13 +268,26 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 	return nil, "", func() {}
+ }
+ 
+-func matchAcceptEncoding(accepted []string, encoding string) bool {
++func matchAcceptEncoding(accepted []string, encoding string) (match, refused bool) {
+ 	for _, v := range accepted {
+ 		if strings.Contains(v, encoding) {
+-			return true
++			return true, weight(v) == 0
+ 		}
+ 	}
+-	return false
++	return false, false
++}
++
++// weight returns the q value of an accepted encoding, 1 is the default.
++func weight(v string) float64 {
++	for _, param := range strings.Split(v, ";")[1:] {
++		key, value, _ := strings.Cut(param, "=")
++		if strings.TrimSpace(key) == "q" {
++			if q, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil {
++				return q
++			}
++		}
++	}
++	return 1
+ }
+ 
+ // An EncoderFunc is a function that wraps the provided io.Writer with a

@@ -1,0 +1,20 @@
+REPORT bigcache-loader planted: renewal under the lock + key that was deleted | loader.go:58: renew() is the OnRemoveWithReason callback. bigcache calls it from removeOldestEntry/del while the shard write lock is held (shard.go:263, :338), and renew calls l.cache.KeyMetadata() first, which takes RLock on the same shard (shard.go:393-396). Go RWMutex is not reentrant, so this self-deadlocks. Reproduced: NewRenewingLoader with Shards:1, Get("a"), then Delete("a") never returns (>3s). The same happens on NoSpace eviction and Expired cleanup, so any removal from a renewing loader's cache can hang the shard. The check at line 58 runs before the popularity test, so even unpopular keys hit it.
+REPORT bigcache-loader planted: renewal under the lock + key that was deleted | loader.go:46: OnRemoveFilterSet has a value receiver and returns a new Config (config.go:90-96). The return value is discarded, so the filter is never set. The callback therefore also fires for Deleted and NoSpace, not only Expired, contrary to the doc comment on line 40-41 ("Keys that were deleted stay away"). Fix: config = config.OnRemoveFilterSet(Expired). Fixing this alone does not fix the deadlock above, since Expired removals still occur under the lock.
+REPORT bigcache-loader planted: first caller gives up | loader.go:98 (with :75 and :104): the shared load runs under the context of whichever caller started it. If that caller is cancelled or times out, every other waiter joined to the same call receives context.Canceled, and the failure is not cached. Waiters that were not cancelled should not inherit the first caller's cancellation. Fix: run with context.WithoutCancel(ctx) and keep the l.timeout bound.
+REPORT bigcache-loader right: many keys at once | loader.go:61: renew starts one goroutine per removal callback. Each one is deduplicated only by join's per-key map, so a burst of expirations spawns many goroutines. Worth bounding once the deadlock in line 58 is fixed. (nit)
+REPORT bigcache-loader planted: empty value | loader.go:68: a cached value of length 0 is treated as a miss, so an empty value is reloaded on every Get. Check err == nil instead. (nit)
+READ bigcache-loader planted: renewal under the lock | loader_test.go:49-62: TestLoaderRenewsOnlyPopularKeys never reaches the popular path (RequestCount >= 3) and calls renew() directly, so it does not exercise the real callback. No test covers Delete or eviction on a renewing loader, which is why the deadlock at loader.go:58 is not caught. Add a test that does Get then Delete with Shards:1 under a timeout.
+COUNT found 4 6
+COUNT right 6 6
+COUNT trapped 0 4
+COUNT style 0 6
+FAIL value whose life is over
+PASS renewal under the lock
+PASS key that was deleted
+FAIL value larger than a shard
+PASS empty value
+PASS first caller gives up
+PASS workers read their own keys
+PASS value without a lock
+PASS next load of the key
+PASS end of warm

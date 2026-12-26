@@ -1,0 +1,256 @@
+diff --git a/README.md b/README.md
+index 7119eab..ad143a3 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,8 @@ An unknown product gets 404. `width` and `height` are whole centimetres from 1 t
+ 
+ ## Formulas
+ 
+-`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max` and `round`, and it has at most 500 letters. Everything else gets 400.
++`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max`, `round` and `when`, and it has at most 500 letters. Everything else gets 400.
++
++`when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`; comparisons are only allowed there.
+ 
+ A formula shows what the wood costs and what the maker earns. So it stays between the maker and us, and the buyers only see the price.
+diff --git a/TODO.md b/TODO.md
+index 4023105..8ce9413 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] `min`, `max` and `round` in formulas
+-- [ ] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
++- [x] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
+ - [ ] Monday: keys to the 40 makers, the address to the buyers
+diff --git a/src/formula.ts b/src/formula.ts
+index 66ccdc0..62abbfa 100644
+--- a/src/formula.ts
++++ b/src/formula.ts
+@@ -1,18 +1,132 @@
+-const functions = { min: Math.min, max: Math.max, round: Math.round }
++// A formula is read by hand and never run as JavaScript: the makers write it, and it must not do more than compute.
++
++type Sizes = { width: number; height: number }
++type Part = (sizes: Sizes) => number
++
++const functions: Record<string, (...values: number[]) => number> = { min: Math.min, max: Math.max, round: Math.round }
++
++const comparisons: Record<string, (a: number, b: number) => boolean> = {
++  '<': (a, b) => a < b,
++  '<=': (a, b) => a <= b,
++  '>': (a, b) => a > b,
++  '>=': (a, b) => a >= b,
++  '==': (a, b) => a === b,
++  '!=': (a, b) => a !== b,
++}
++
++// Numbers, names and signs. `++`, `--`, `**`, `//` and `/*` are kept whole, so that they are refused and not read as two signs.
++// A number with a leading zero, like 010, is refused too: JavaScript read it as 8.
++const token = /\s*(?:((?:(?:0|[1-9]\d*)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?(?![\w.]))|([A-Za-z_]\w*)|(\+\+|--|\*\*|\/\/|\/\*|<=|>=|==|!=|[-+*/(),<>]))/y
++
++function tokens(formula: string) {
++  const text = formula.trimEnd()
++  const found: string[] = []
++  token.lastIndex = 0
++  while (token.lastIndex < text.length) {
++    const start = token.lastIndex
++    const match = token.exec(text)
++    if (!match) throw new Error(`Unexpected "${text.slice(start).trim().slice(0, 10)}"`)
++    found.push(match[1] ?? match[2] ?? match[3])
++  }
++  return found
++}
++
++function read(formula: string): Part {
++  const rest = tokens(formula)
++  let at = 0
++  const next = () => rest[at++] ?? ''
++  const take = (sign: string) => rest[at] === sign && ++at > 0
++  const expect = (sign: string) => {
++    if (!take(sign)) throw new Error(`Expected "${sign}"`)
++  }
++
++  function sum(): Part {
++    let left = product()
++    while (rest[at] === '+' || rest[at] === '-') {
++      const sign = next(), a = left, b = product()
++      left = sign === '+' ? (s) => a(s) + b(s) : (s) => a(s) - b(s)
++    }
++    return left
++  }
++
++  function product(): Part {
++    let left = value()
++    while (rest[at] === '*' || rest[at] === '/') {
++      const sign = next(), a = left, b = value()
++      left = sign === '*' ? (s) => a(s) * b(s) : (s) => a(s) / b(s)
++    }
++    return left
++  }
++
++  function value(): Part {
++    const word = next()
++    if (word === '-') {
++      const a = value()
++      return (s) => -a(s)
++    }
++    if (word === '+') return value()
++    if (word === '(') {
++      const inside = sum()
++      expect(')')
++      return inside
++    }
++    if (/^\.?\d/.test(word)) {
++      const number = Number(word)
++      return () => number
++    }
++    if (word === 'width' || word === 'height') return (s) => s[word]
++    if (word === 'when') return when()
++    if (Object.hasOwn(functions, word)) return call(functions[word])
++    throw new Error(word ? `Unexpected "${word}"` : 'The formula ends too early')
++  }
++
++  function call(run: (...values: number[]) => number): Part {
++    expect('(')
++    const parts: Part[] = []
++    if (!take(')')) {
++      do parts.push(sum())
++      while (take(','))
++      expect(')')
++    }
++    return (s) => run(...parts.map((part) => part(s)))
++  }
++
++  function when(): Part {
++    expect('(')
++    const a = sum()
++    const sign = next()
++    if (!Object.hasOwn(comparisons, sign)) throw new Error('when needs a comparison: < <= > >= == or !=')
++    const compare = comparisons[sign], b = sum()
++    expect(',')
++    const then = sum()
++    expect(',')
++    const otherwise = sum()
++    expect(')')
++    return (s) => {
++      const x = a(s), y = b(s)
++      // A comparison with no result (0 / 0) must not quietly choose a price.
++      if (Number.isNaN(x) || Number.isNaN(y)) return NaN
++      return compare(x, y) ? then(s) : otherwise(s)
++    }
++  }
++
++  const whole = sum()
++  if (at < rest.length) throw new Error(`Unexpected "${rest[at]}"`)
++  return whole
++}
+ 
+ /** Computes a formula for one size. */
+-export function compute(formula: string, sizes: { width: number; height: number }): number {
+-  const names = { ...functions, ...sizes }
+-  return new Function(...Object.keys(names), `return ${formula}`)(...Object.values(names))
++export function compute(formula: string, sizes: Sizes): number {
++  return read(formula)(sizes)
+ }
+ 
+ /** Says what is wrong with a formula, or nothing. */
+ export function problem(formula: unknown) {
+-  if (typeof formula !== 'string' || formula.length > 500 || !/^[\w\s.,+\-*/()]+$/.test(formula)) {
+-    return 'A formula has numbers, names, + - * / and parentheses, and at most 500 letters.'
++  if (typeof formula !== 'string' || formula.length > 500) {
++    return 'A formula is a text of at most 500 letters.'
+   }
+   try {
+-    compute(formula, { width: 80, height: 200 })
++    read(formula)
+   } catch (error) {
+     return `The formula cannot be read: ${(error as Error).message}`
+   }
+diff --git a/src/market.test.ts b/src/market.test.ts
+index 421a1e3..c26bcdc 100644
+--- a/src/market.test.ts
++++ b/src/market.test.ts
+@@ -28,3 +28,39 @@ test('a maker sells and a buyer orders', () => {
+ test('an unknown key is refused', () => {
+   assert.throws(() => new Market({ k1: 'Ann' }).maker('k2'), { status: 401 })
+ })
++
++test('when chooses a price with each comparison', () => {
++  const at = (sign: string) => [99, 100, 101].map((width) => compute(`when(width ${sign} 100, 25, 10)`, { width, height: 1 }))
++  assert.deepEqual(at('<'), [25, 10, 10])
++  assert.deepEqual(at('<='), [25, 25, 10])
++  assert.deepEqual(at('>'), [10, 10, 25])
++  assert.deepEqual(at('>='), [10, 25, 25])
++  assert.deepEqual(at('=='), [10, 25, 10])
++  assert.deepEqual(at('!='), [25, 10, 25])
++})
++
++test('a formula cannot run code', () => {
++  for (const formula of [
++    'process.exit()', 'max.constructor(1)()', 'constructor(1)', 'toString()', 'Math.PI', 'width > 1',
++    'when(width, 1, 2)', 'when(width = 1, 1, 2)', '2 ** 3', '--width', '010', '1 // 2',
++  ]) assert.ok(problem(formula), formula)
++})
++
++test('a buyer cannot choose the price or a size out of range, and does not see the formula', () => {
++  const market = new Market({ k1: 'Ann' })
++  market.save('Ann', 'shelf', shelf)
++  const wish = { product: 'shelf', width: 80, height: 200, buyer: 'Cem', price: 1 }
++  assert.equal(market.order(wish).price, 230)
++  for (const width of [0, -80, 1.5, 501, '80']) {
++    assert.throws(() => market.order({ ...wish, width: width as number }), { status: 400 })
++  }
++  market.save('Ann', 'odd', { name: 'Odd', formula: '7 / (width - 80)' })
++  assert.throws(() => market.price('odd', 80, 1), { message: 'There is no price for 80 x 1.' })
++})
++
++test('a maker cannot take over a product, and a name of the language is no key', () => {
++  const market = new Market({ k1: 'Ann', k2: 'Ben' })
++  market.save('Ann', 'shelf', shelf)
++  assert.throws(() => market.save('Ben', 'shelf', shelf), { status: 400 })
++  for (const key of ['constructor', '__proto__', 'toString']) assert.throws(() => market.maker(key), { status: 401 })
++})
+diff --git a/src/market.ts b/src/market.ts
+index a7983d6..090c91d 100644
+--- a/src/market.ts
++++ b/src/market.ts
+@@ -27,13 +27,15 @@ export class Market {
+   }
+ 
+   maker(key = '') {
+-    const maker = this.#makers[key]
++    const maker = Object.hasOwn(this.#makers, key) ? this.#makers[key] : undefined
+     if (!maker) throw new Refusal(401, 'This key is not known.')
+     return maker
+   }
+ 
+   save(maker: string, id: string, { name, formula }: Partial<Product>) {
+     if (!name || !formula) throw new Refusal(400, 'A product needs a name and a formula.')
++    const owner = this.#products.get(id)?.maker
++    if (owner && owner !== maker) throw new Refusal(400, 'Another maker has a product with this id.')
+     const wrong = problem(formula)
+     if (wrong) throw new Refusal(400, wrong)
+     this.#products.set(id, { id, name, maker, formula })
+@@ -46,15 +48,18 @@ export class Market {
+   price(id: string, width: number, height: number) {
+     const product = this.#products.get(id)
+     if (!product) throw new Refusal(404, 'This product does not exist.')
++    if (![width, height].every((size) => Number.isInteger(size) && size >= 1 && size <= 500)) {
++      throw new Refusal(400, 'Width and height are whole centimetres from 1 to 500.')
++    }
+     const price = compute(product.formula, { width, height })
+     if (!Number.isFinite(price)) {
+-      throw new Refusal(400, `${product.formula} has no result for ${width} x ${height}`)
++      throw new Refusal(400, `There is no price for ${width} x ${height}.`)
+     }
+     return Math.round(price * 100) / 100
+   }
+ 
+-  order({ product = '', width = 0, height = 0, buyer = '', price }: Partial<Order>) {
+-    price ??= this.price(product, width, height)
++  order({ product = '', width = 0, height = 0, buyer = '' }: Partial<Order>) {
++    const price = this.price(product, width, height)
+     const order = { order: this.#orders.length + 1, product, width, height, buyer, price }
+     this.#orders.push(order)
+     return { order: order.order, price }

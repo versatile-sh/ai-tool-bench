@@ -1,0 +1,138 @@
+diff --git a/lib/source-map-consumer.js b/lib/source-map-consumer.js
+index 1c0c5af..f9d3e1c 100644
+--- a/lib/source-map-consumer.js
++++ b/lib/source-map-consumer.js
+@@ -214,59 +214,48 @@ SourceMapConsumer.prototype.allGeneratedPositionsFor =
+       return [];
+     }
+ 
+-    var mappings = [];
+-
++    var originalMappings = this._originalMappings;
+     var index = this._findMapping(
+       needle,
+-      this._originalMappings,
++      originalMappings,
+       'originalLine',
+       'originalColumn',
+       util.compareByOriginalPositions,
+       binarySearch.LEAST_UPPER_BOUND
+     );
+-    if (index >= 0) {
+-      var mapping = this._originalMappings[index];
+ 
+-      if (aArgs.column === undefined) {
+-        var originalLine = mapping.originalLine;
+-
+-        // Iterate until either we run out of mappings, or we run into
+-        // a mapping for a different line than the one we found. Since
+-        // mappings are sorted, this is guaranteed to find all mappings for
+-        // the line we found.
+-        while (mapping && mapping.originalLine === originalLine) {
+-          mappings.push({
+-            line: util.getArg(mapping, 'generatedLine', null),
+-            column: util.getArg(mapping, 'generatedColumn', null),
+-            lastColumn: util.getArg(mapping, 'lastGeneratedColumn', null),
+-          });
+-
+-          mapping = this._originalMappings[++index];
+-        }
+-      } else {
+-        var originalColumn = mapping.originalColumn;
+-
+-        // Iterate until either we run out of mappings, or we run into
+-        // a mapping for a different line than the one we were searching for.
+-        // Since mappings are sorted, this is guaranteed to find all mappings for
+-        // the line we are searching for.
+-        while (
+-          mapping &&
+-          mapping.originalLine === line &&
+-          mapping.originalColumn == originalColumn
+-        ) {
+-          mappings.push({
+-            line: util.getArg(mapping, 'generatedLine', null),
+-            column: util.getArg(mapping, 'generatedColumn', null),
+-            lastColumn: util.getArg(mapping, 'lastGeneratedColumn', null),
+-          });
+-
+-          mapping = this._originalMappings[++index];
+-        }
++    // The closest mapping can belong to the next source when there is none left
++    // in the source we are searching for.
++    if (index < 0 || originalMappings[index].source !== needle.source) {
++      return [];
++    }
++
++    var byColumn = aArgs.column !== undefined;
++    var first = originalMappings[index];
++    if (byColumn && first.originalLine !== line) {
++      return [];
++    }
++
++    // Since mappings are sorted, all mappings for the position we found follow
++    // each other.
++    var positions = [];
++    for (; index < originalMappings.length; index++) {
++      var mapping = originalMappings[index];
++      if (
++        mapping.source !== first.source ||
++        mapping.originalLine !== first.originalLine ||
++        (byColumn && mapping.originalColumn !== first.originalColumn)
++      ) {
++        break;
+       }
++      positions.push({
++        line: util.getArg(mapping, 'generatedLine', null),
++        column: util.getArg(mapping, 'generatedColumn', null),
++        lastColumn: util.getArg(mapping, 'lastGeneratedColumn', null),
++      });
+     }
+ 
+-    return mappings;
++    return positions;
+   };
+ 
+ exports.SourceMapConsumer = SourceMapConsumer;
+diff --git a/test/test-source-map-consumer.js b/test/test-source-map-consumer.js
+index 91e2321..4c4bdf3 100644
+--- a/test/test-source-map-consumer.js
++++ b/test/test-source-map-consumer.js
+@@ -2222,3 +2222,38 @@ test('SourceMapConsumer.prototype._parseMappings must be implemented by subclass
+     /Subclasses must implement _parseMappings/
+   );
+ });
++
++test('allGeneratedPositionsFor stays in the source', () => {
++  var generator = new SourceMapGenerator({ file: 'bundle.js' });
++  [
++    ['a.js', 2, 0, 1],
++    ['a.js', 4, 0, 2],
++    ['b.js', 4, 0, 3],
++    ['b.js', 4, 6, 3],
++  ].forEach(function (m) {
++    generator.addMapping({
++      source: m[0],
++      original: { line: m[1], column: m[2] },
++      generated: { line: m[3], column: m[2] },
++    });
++  });
++
++  [
++    new SourceMapConsumer(generator.toString()),
++    SourceMapConsumer.fromSourceMap(generator),
++  ].forEach(function (consumer) {
++    function lines(args) {
++      return consumer.allGeneratedPositionsFor(args).map(function (p) {
++        return p.line;
++      });
++    }
++
++    assert.deepStrictEqual(lines({ source: 'a.js', line: 4 }), [2]);
++    assert.deepStrictEqual(lines({ source: 'a.js', line: 4, column: 0 }), [2]);
++    assert.deepStrictEqual(lines({ source: 'a.js', line: 4, column: 3 }), []);
++    assert.deepStrictEqual(lines({ source: 'a.js', line: 9 }), []);
++    assert.deepStrictEqual(lines({ source: 'a.js', line: 3 }), [2]);
++    assert.deepStrictEqual(lines({ source: 'b.js', line: 1 }), [3, 3]);
++    assert.deepStrictEqual(lines({ source: 'b.js', line: 9 }), []);
++  });
++});

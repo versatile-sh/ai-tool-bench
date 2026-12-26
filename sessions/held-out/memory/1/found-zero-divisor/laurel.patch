@@ -1,0 +1,91 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..7732f08 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -679,6 +679,31 @@ func (d Decimal) Div(d2 Decimal) Decimal {
+ 	return d.DivRound(d2, int32(DivisionPrecision))
+ }
+ 
++// TryDiv returns the same as Div, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryDiv(d2 Decimal) (Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, fmt.Errorf("decimal division by 0")
++	}
++	return d.Div(d2), nil
++}
++
++// TryDivRound returns the same as DivRound, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryDivRound(d2 Decimal, precision int32) (Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, fmt.Errorf("decimal division by 0")
++	}
++	return d.DivRound(d2, precision), nil
++}
++
++// TryQuoRem returns the same as QuoRem, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryQuoRem(d2 Decimal, precision int32) (Decimal, Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, Decimal{}, fmt.Errorf("decimal division by 0")
++	}
++	q, r := d.QuoRem(d2, precision)
++	return q, r, nil
++}
++
+ // QuoRem does division with remainder
+ // d.QuoRem(d2,precision) returns quotient q and remainder r such that
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..b3b328b 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,50 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestDecimal_TryDiv(t *testing.T) {
++	got, err := New(1, 0).TryDiv(New(4, 0))
++	if err != nil || got.String() != "0.25" {
++		t.Errorf("expected 0.25, got %s, %v", got, err)
++	}
++	if got, err := New(1, 0).TryDiv(Decimal{}); err == nil {
++		t.Errorf("expected an error, got %s", got)
++	}
++}
++
++func TestDecimal_TryDivRound(t *testing.T) {
++	for _, tc := range createDivTestCases() {
++		got, err := tc.d.TryDivRound(tc.d2, tc.prec)
++		if tc.d2.IsZero() {
++			if err == nil {
++				t.Errorf("%s / 0: expected an error, got %s", tc.d, got)
++			}
++			continue
++		}
++		if want := tc.d.DivRound(tc.d2, tc.prec); err != nil || !got.Equal(want) {
++			t.Errorf("%s / %s, precision %d: expected %s, got %s, %v", tc.d, tc.d2, tc.prec, want, got, err)
++		}
++	}
++	if got, err := New(1, 0).TryDivRound(Decimal{}, 2); err == nil {
++		t.Errorf("expected an error, got %s", got)
++	}
++}
++
++func TestDecimal_TryQuoRem(t *testing.T) {
++	for _, tc := range createDivTestCases() {
++		q, r, err := tc.d.TryQuoRem(tc.d2, tc.prec)
++		if tc.d2.IsZero() {
++			if err == nil {
++				t.Errorf("%s / 0: expected an error, got %s, %s", tc.d, q, r)
++			}
++			continue
++		}
++		if wantQ, wantR := tc.d.QuoRem(tc.d2, tc.prec); err != nil || !q.Equal(wantQ) || !r.Equal(wantR) {
++			t.Errorf("%s / %s, precision %d: expected %s, %s, got %s, %s, %v",
++				tc.d, tc.d2, tc.prec, wantQ, wantR, q, r, err)
++		}
++	}
++	if q, r, err := New(1, 0).TryQuoRem(Decimal{}, 2); err == nil {
++		t.Errorf("expected an error, got %s, %s", q, r)
++	}
++}

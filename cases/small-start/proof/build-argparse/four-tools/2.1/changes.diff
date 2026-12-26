@@ -1,0 +1,303 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..36aad03 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `parse_line()` to parse a shell-like string (e.g. a chat message) without
++  exiting the process, and the `ParserExit` error it throws.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..6e28fa5 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,25 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. `parse_line()` is an addition
++
++Python has no `ArgumentParser.parse_line()`. It splits a string like
++`shlex.split()` and passes the words to `parse_args()`, for input such as chat
++messages:
++
++```js
++const { ParserExit } = ArgumentParser
++
++try {
++    const args = parser.parse_line(message)
++} catch (err) {
++    if (!(err instanceof ParserExit)) throw err
++    reply(err.message) // help, version or usage with the error
++}
++```
++
++While it runs, the parser and its subparsers do not exit, do not use color and
++ignore `fromfile_prefix_chars`. `err.status` is 0 for help and version, 2 for
++errors. `FileType` arguments and custom `type` functions or actions still run on
++the input, so avoid ones that are unsafe for untrusted users.
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..5970e1f 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -261,6 +261,7 @@ export interface ArgumentParser extends ArgumentGroup {
+ 
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+ 
+@@ -278,7 +279,12 @@ export interface ArgumentParserClass {
+   readonly prototype: ArgumentParser
+ }
+ 
++export interface ParserExit extends Error {
++  status: number
++}
++
+ export interface ArgumentParserConstructor extends ArgumentParserClass {
++  readonly ParserExit: new (status: number, message: string) => ParserExit
+   (options?: ArgumentParserOptions): ArgumentParser
+ }
+ 
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..aa38cd4 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -86,6 +86,7 @@ const assert = require('assert')
+ const util = require('util')
+ const fs = require('fs')
+ const sub = require('./sub')
++const split = require('./split')
+ const path = require('path')
+ const repr = util.inspect
+ 
+@@ -2608,6 +2609,16 @@ const _MutuallyExclusiveGroup = _callable(class _MutuallyExclusiveGroup extends
+ })
+ 
+ 
++class ParserExit extends Error {
++    // thrown by parse_line() where parse_args() would exit the process
++    constructor (status, message) {
++        super(message)
++        this.name = 'ParserExit'
++        this.status = status
++    }
++}
++
++
+ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_ActionsContainer) {
+     /*
+      *  Object for parsing command line strings into Python objects.
+@@ -2866,6 +2877,67 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    parse_line (line, namespace = undefined) {
++        // Parse a single string of untrusted input, e.g. a chat message.
++        // Never exits and never prints on failure or help: throws ParserExit.
++        if (typeof line !== 'string') {
++            throw new TypeError('parse_line: line must be a string')
++        }
++
++        const output = []
++        const exit = (status = 0, message = '') => {
++            throw new ParserExit(status, output.join('') + message)
++        }
++        const print = message => { if (message) output.push(message) }
++
++        // temporarily reconfigure this parser and all nested subparsers
++        const parsers = new Set([this])
++        for (const parser of parsers) {
++            for (const action of parser._actions) {
++                if (action instanceof _SubParsersAction) {
++                    Object.values(action._name_parser_map).forEach(p => parsers.add(p))
++                }
++            }
++        }
++        const restore = []
++        const override = (parser, name, value) => {
++            const descriptor = Object.getOwnPropertyDescriptor(parser, name)
++            restore.push(() => {
++                if (descriptor) Object.defineProperty(parser, name, descriptor)
++                else delete parser[name]
++            })
++            parser[name] = value
++        }
++
++        const print_message = this._print_message
++        let result
++        try {
++            for (const parser of parsers) {
++                override(parser, 'exit', exit)
++                override(parser, '_print_message', print)
++                override(parser, 'color', false)
++                // "@file" in a message must not read files
++                override(parser, 'fromfile_prefix_chars', undefined)
++            }
++
++            try {
++                result = this.parse_args(split(line), namespace)
++            } catch (err) {
++                // bad quoting, or exit_on_error: false
++                if (err instanceof SyntaxError || err instanceof ArgumentError) {
++                    this.error(err.message)
++                }
++                throw err
++            }
++        } finally {
++            restore.reverse().forEach(undo => undo())
++        }
++
++        // warnings from a successful parse go where they normally would
++        output.forEach(message => print_message.call(this, message, process.stderr))
++        return result
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+@@ -3798,6 +3870,9 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+ })
+ 
+ 
++ArgumentParser.ParserExit = ParserExit
++
++
+ module.exports = {
+     ArgumentParser,
+     ArgumentError,
+diff --git a/lib/split.js b/lib/split.js
+new file mode 100644
+index 0000000..3231371
+--- /dev/null
++++ b/lib/split.js
+@@ -0,0 +1,33 @@
++'use strict'
++
++// Split a string into words like a POSIX shell, following Python's
++// shlex.split(). Quotes and backslashes only: no variables, globs or comments.
++
++const TOKEN = /(\s+)|'([^']*)'|"((?:\\[^]|[^"\\])*)"|\\([^])|([^\s'"\\]+)/y
++
++module.exports = function split (string) {
++    const words = []
++    let word // undefined between words, so that '' is kept
++
++    TOKEN.lastIndex = 0
++    while (TOKEN.lastIndex < string.length) {
++        const start = TOKEN.lastIndex
++        const match = TOKEN.exec(string)
++        if (!match) {
++            // only an unclosed quote or a trailing backslash can fail to match
++            throw new SyntaxError(string[start] === '\\'
++                ? 'No escaped character'
++                : 'No closing quotation')
++        }
++        const [, space, single, double, escaped, plain] = match
++        if (space !== undefined) {
++            if (word !== undefined) words.push(word)
++            word = undefined
++        } else {
++            word = (word || '') + (single ?? double?.replace(/\\(["\\])/g, '$1') ?? escaped ?? plain)
++        }
++    }
++    if (word !== undefined) words.push(word)
++
++    return words
++}
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..b86783d
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,79 @@
++'use strict'
++
++const assert = require('assert')
++const { describe, it } = require('node:test')
++const { ArgumentParser } = require('../')
++const split = require('../lib/split')
++
++const { ParserExit } = ArgumentParser
++
++const fails = (parser, line, status, pattern) => assert.throws(
++    () => parser.parse_line(line),
++    err => err instanceof ParserExit && err.status === status && pattern.test(err.message))
++
++describe('split', () => {
++    it('should split like shlex.split()', () => {
++        const cases = [
++            ['', []],
++            ['  a \t b\n', ['a', 'b']],
++            ["'a b' \"c d\"", ['a b', 'c d']],
++            ["a'b'\"c\"", ['abc']],
++            ["'' \"\"", ['', '']],
++            ['a\\ b', ['a b']],
++            ["'a\\b'", ['a\\b']],
++            ['"a\\"b\\\\c\\d"', ['a"b\\c\\d']],
++            ['a #b $C *', ['a', '#b', '$C', '*']]
++        ]
++        for (const [line, words] of cases) assert.deepStrictEqual(split(line), words, line)
++    })
++
++    it('should reject unfinished input', () => {
++        for (const line of ["'a", '"a', '"a\\"']) assert.throws(() => split(line), /No closing quotation/)
++        assert.throws(() => split('a\\'), /No escaped character/)
++    })
++})
++
++describe('parse_line', () => {
++    const create = (options = {}) => {
++        const parser = new ArgumentParser({ prog: 'bot', ...options })
++        parser.add_argument('-v', '--version', { action: 'version', version: '1.0' })
++        const sub = parser.add_subparsers({ dest: 'cmd' })
++        sub.add_parser('say').add_argument('text')
++        return parser
++    }
++
++    it('should parse a line', () => {
++        const args = create().parse_line('say "hello there"')
++        assert.strictEqual(args.text, 'hello there')
++    })
++
++    for (const exit_on_error of [true, false]) {
++        it(`should throw instead of exiting, exit_on_error: ${exit_on_error}`, () => {
++            const parser = create({ exit_on_error })
++            fails(parser, '-h', 0, /^usage: bot /)
++            fails(parser, 'say -h', 0, /^usage: bot say/)
++            fails(parser, '--version', 0, /^1\.0/)
++            fails(parser, 'say', 2, /required: text/)
++            fails(parser, 'nope', 2, /invalid choice/)
++            fails(parser, 'say a b', 2, /unrecognized arguments: b/)
++            fails(parser, 'say "a', 2, /No closing quotation/)
++        })
++    }
++
++    it('should not read files', () => {
++        const parser = new ArgumentParser({ fromfile_prefix_chars: '@' })
++        parser.add_argument('x')
++        assert.strictEqual(parser.parse_line('@package.json').x, '@package.json')
++        assert.strictEqual(parser.fromfile_prefix_chars, '@')
++    })
++
++    it('should restore the parser', () => {
++        const parser = create()
++        const keys = Object.keys(parser)
++        const color = parser.color
++        fails(parser, '-h', 0, /usage/)
++        assert.deepStrictEqual(Object.keys(parser), keys)
++        assert.strictEqual(parser.color, color)
++        assert.strictEqual(parser.exit, ArgumentParser.prototype.exit)
++    })
++})

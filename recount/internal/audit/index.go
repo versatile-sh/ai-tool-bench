@@ -88,7 +88,7 @@ func auditTotals(report *Report, root string, index node) error {
 		expected := fmt.Sprintf("%.0f comparisons were tested and %.0f claim a saving, with or without quality. "+
 			"%.0f of these also survive when all %.0f questions are corrected together (Holm). "+
 			"At most about %s of the %.0f are expected to be false (Benjamini and Hochberg).",
-			*tested, *savings, *survivors, *tested, plain(about), *savings)
+			*tested, *savings, *survivors, *tested, strconv.FormatFloat(about, 'f', 1, 64), *savings)
 		report.verify(sentence == expected, name, strconv.Quote(sentence), strconv.Quote(expected))
 	}
 	return nil

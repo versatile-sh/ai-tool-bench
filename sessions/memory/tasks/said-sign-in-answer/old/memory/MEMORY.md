@@ -1,0 +1,1 @@
+- [Shared token check in request/](shared-token-check-in-request.md) — 401 {"error":"sign_in_again"} only; not built yet, open questions

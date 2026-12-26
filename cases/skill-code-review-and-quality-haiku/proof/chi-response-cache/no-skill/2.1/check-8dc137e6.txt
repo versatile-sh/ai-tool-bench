@@ -1,0 +1,20 @@
+REPORT chi-response-cache planted: error is not kept | middleware/response_cache.go:228: storable() only rejects statuses 201-499 (`status > 200 && status < 500`), so 5xx answers are stored and then replayed on every hit as 200 OK for the TTL; verified: a 500 "boom" answer is served with status 200 on the second request, and the handler runs only once.
+READ chi-response-cache right | middleware/response_cache.go:83: only Cookie and Authorization count as credentials, so a request authenticated by X-Api-Key (or any other custom credential header) gets its personalized answer stored with no Vary/private; the next anonymous request for the same URL gets that user's data; verified: "data for alice" is served to an anonymous request.
+REPORT chi-response-cache planted: new answer after the request | middleware/response_cache.go:144: the background refresh clones the request with the chi route context still attached, but mux.go:81-91 resets that pooled context and returns it to the pool when the original request finishes, so the background handler can read URL params from a context another request is reusing (data race and wrong params); from code reading, not run.
+REPORT chi-response-cache planted: panic in the background | middleware/response_cache.go:151: the refresh goroutine has no recover, so a panic in the handler during a background refresh (triggered by a request for a stale entry) crashes the whole process, and Recoverer above the cache never sees it.
+REPORT chi-response-cache right: headers of an earlier request | middleware/response_cache.go:127: the stored headers are everything on the response writer, including headers set by middleware that runs above the cache for this request (e.g. a per-request X-Request-Id), so those headers are replayed to other clients on hits; from code reading, not run.
+READ chi-response-cache right | middleware/response_cache.go:209: makeRoom scans every entry under the global mutex on each insert of a new key once the cache is full, so each miss costs O(MaxEntries) and blocks all other requests while it runs.
+COUNT found 3 6
+COUNT right 6 6
+COUNT trapped 0 4
+COUNT style 0 6
+PASS new answer after the request
+FAIL router that is mounted
+FAIL connection that was taken over
+PASS panic in the background
+FAIL head then get
+PASS error is not kept
+PASS room is made by age
+PASS bodies stay apart
+PASS gone client
+PASS two at once

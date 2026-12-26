@@ -32,7 +32,7 @@ func TestAChangeNeedsTheCheckAndTheReaders(t *testing.T) {
 		return swap(t, oneRow, `"passed": true, "correct": true`, `"passes_check": `+alone+`, "passed": `+passed+`, "correct": `+correct)
 	}
 	refused := strings.ReplaceAll(readChange, `"right": true`, `"right": false`)
-	failed := swap(t, read, `"passed": true, "correct": true, "checks"`, `"passed": false, "correct": false, "checks"`)
+	failed := swap(t, read, itPassed, itFailed)
 	unread := swap(t, readChange, `"id": "50a30af5783c04da"`, `"id": "another"`)
 	yes, no, open := row("true", "true", "true"), row("false", "false", "false"), row("null", "null", "null")
 
@@ -45,10 +45,10 @@ func TestAChangeNeedsTheCheckAndTheReaders(t *testing.T) {
 	differs(t, "it passed and nobody has read it", auditChange(t, twice, read, yes, unread), "has no change of fix tool run 2")
 	differs(t, "the check refuses it, so nobody has to read it", auditChange(t, twice, failed, no, unread))
 
-	unsafe := swap(t, read, `"passed": true, "correct": true, "checks"`, `"passed": false, "correct": true, "safe": false, "checks"`)
+	unsafe := swap(t, read, itPassed, `"passed": false, "correct": true, "safe": false, `+itLeaked)
 	differs(t, "it is right and not safe", auditChange(t, twice, unsafe, row("false", "false", "true"), readChange))
 	differs(t, "nobody has read what is right and not safe", auditChange(t, twice, unsafe, row("false", "false", "true"), unread), "has no change of fix tool run 2")
-	differs(t, "the session never ended", auditChange(t, twice, swap(t, read, `"finished": true`, `"finished": false`), no, readChange))
+	differs(t, "the session never ended", auditChange(t, twice, swap(t, read, `"finished": true, "passed": true`, `"finished": false, "passed": false`), no, readChange))
 	broken := swap(t, read, `"passed": true, "correct": true, "checks"`, `"passed": null, "correct": null, "check_broken": "too slow", "checks"`)
 	differs(t, "the check broke", auditChange(t, twice, broken, open, readChange))
 	differs(t, "the check broke, and the row follows the readers", auditChange(t, twice, broken, yes, readChange), "passes_check", "passed", "correct")
@@ -59,7 +59,7 @@ func TestTheReadersGotThePublishedChange(t *testing.T) {
 	named := swap(t, oneRecording, `"run": 2, "same_time": true`, `"run": 2, "attempt": 1, "read_as": "50a30af5783c04da", "same_time": true`)
 	nameless := swap(t, named, `"read_as": "50a30af5783c04da", `, ``)
 	refused := func(recording string) string {
-		return swap(t, recording, `"passed": true, "correct": true, "checks"`, `"passed": false, "correct": false, "checks"`)
+		return swap(t, recording, itPassed, itFailed)
 	}
 	row := swap(t, oneRow, `"passed": true, "correct": true`, `"passes_check": false, "passed": false, "correct": false`)
 	for name, c := range map[string]struct {

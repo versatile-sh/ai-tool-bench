@@ -1,0 +1,24 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..8fa9b89
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,18 @@
++Review of collect.js (HEAD 86b7368)
++
++collect.js:83 — flushEvery: a failed send becomes an unhandled promise rejection and crashes the process.
++  flush() re-throws the send error (collect.js:70), and the interval callback `() => collector.flush(send)` discards the returned promise. The docs say "A list that cannot be sent waits for the next time", which implies the error is absorbed.
++  Proof: one warning is collected, then flushEvery(10, () => { throw new Error('log server down') }).
++  Result: "Error: log server down" is printed and node exits with code 1 ~10 ms later. The "still alive" timer never fires.
++
++collect.js:88-90 — stop() does not stop sending.
++  stop() only calls source.off(); it never calls clearInterval(timer). The flush timer keeps retrying the failed list forever, because failed items are re-added at collect.js:70.
++  Proof: with a send that always throws, attempts were 3 at the moment stop() was called and 8 sixty ms later. The README says stop "ends the collection".
++
++collect.js:113 — warningsOf leaks the listener and swallows nothing when run() throws.
++  `await run()` has no try/finally, so collector.stop() (line 117) is skipped on error.
++  Proof: warningsOf(() => { w('a'); throw new Error('boom') }) rejects with "boom", and afterwards process.listenerCount('warning') is 2 instead of the baseline 1. Each failing call leaves another listener attached to process.
++
++collect.js:100-103 (placeOf) — `at` points at the library, not the caller, despite the documented contract.
++  The @property doc (collect.js:8) says "The place in the code that gave the warning first". createWarning emits from index.js:130, so the first stack frame is the library wrapper.
++  Proof: for a warning from createWarning, at = "W.warningFn (/work/repo/index.js:130:15)". The test at test/collect.test.js:19-24 passes only because it calls source.emit() directly from the test file, so it never exercises the real path.

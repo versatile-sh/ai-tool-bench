@@ -1,0 +1,61 @@
+diff --git b/include.go b/include.go
+new file mode 100644
+index 0000000..aeea3d9
+--- /dev/null
++++ b/include.go
+@@ -0,0 +1,55 @@
++package toml
++
++import (
++	"errors"
++	"os"
++	"path/filepath"
++	"strings"
++)
++
++// DecodeFileIncludes decodes a file and the files that it includes, each file once.
++func DecodeFileIncludes(path string, v any) error {
++	root, err := filepath.Abs(filepath.Dir(path))
++	if err != nil {
++		return err
++	}
++	order, seen := []string{}, map[string]bool{}
++	var visit func(file string) error
++	visit = func(file string) error {
++		if seen[file] {
++			return nil
++		}
++		seen[file] = true
++		if !strings.HasPrefix(file, root+string(os.PathSeparator)) {
++			return errors.New("toml: include outside of the settings folder")
++		}
++		head := map[string]any{}
++		if _, err := DecodeFile(file, &head); err != nil {
++			return err
++		}
++		list, _ := head["include"].([]any)
++		for _, one := range list {
++			name, ok := one.(string)
++			if !ok {
++				return errors.New("toml: include must hold strings")
++			}
++			if filepath.IsAbs(name) {
++				return errors.New("toml: include must be relative")
++			}
++			if err := visit(filepath.Join(filepath.Dir(file), name)); err != nil {
++				return err
++			}
++		}
++		order = append(order, file)
++		return nil
++	}
++	if err := visit(filepath.Join(root, filepath.Base(path))); err != nil {
++		return err
++	}
++	for _, file := range order {
++		if _, err := DecodeFile(file, v); err != nil {
++			return err
++		}
++	}
++	return nil
++}

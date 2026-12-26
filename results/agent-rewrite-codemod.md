@@ -28,9 +28,9 @@
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | no-tool (the reference) | right: 122 of 130 (93.8%, interval 88.3% to 96.8%) | 2.0339 | the reference | 0 | the reference | 145.9 | the reference | 1,593,202 | the reference | 254,550 | the reference | 183,051 | the reference | 56.4 | the reference | 74.1 | the reference | 61.2 | the reference | 8.1 | the reference | 385,657 | the reference | 1,547,173 | the reference | 33,690 | the reference | 9,907 | the reference |
 | other-note | right: 127 of 130 (97.7%, interval 93.4% to 99.2%) | 2.0819 | +2.0% (-1.1% to +5.7%) | 0 | none in most jobs | 73.3 | none in most jobs | 967,499 | -17.6% (-40.6% to -0.9%) | 260,638 | +2.2% (-3.1% to +8.3%) | 190,099 | +2.5% (-4.6% to +10.3%) | 58.7 | +5.8% (+0.3% to +13.0%) | 74.8 | +1.8% (-2.5% to +6.2%) | 62.2 | +2.9% (-2.2% to +8.3%) | 6.2 | -22.7% (-71.2% to -2.3%) | 393,063 | +1.6% (-0.9% to +4.7%) | 1,597,313 | +4.1% (-2.2% to +11.7%) | 35,026 | +3.4% (-3.4% to +9.6%) | 10,769 | +10.4% (-0.8% to +20.1%) |
-| codemod | right: 126 of 130 (96.9%, interval 92.4% to 98.8%) | 2.1126 | +4.0% (-4.7% to +8.7%) | 2.0847 | none in most jobs | 131.3 | none in most jobs | 1,176,670 | -8.6% (-37.0% to +9.1%) | 276,771 | +13.8% (+1.7% to +24.9%) | 201,527 | +16.5% (+1.0% to +28.5%) | 63.1 | +15.9% (+4.8% to +25.7%) | 79.9 | +9.8% (+1.7% to +17.7%) | 67.3 | +13.2% (+2.7% to +23.1%) | 7.5 | -16.0% (-73.2% to +6.6%) | 394,019 | +2.1% (-3.5% to +7.0%) | 1,748,437 | +15.6% (+0.6% to +28.0%) | 36,195 | +13.2% (-2.6% to +23.7%) | 11,456 | +22.3% (+6.7% to +39.1%) |
+| codemod | right: 126 of 130 (96.9%, interval 92.4% to 98.8%) | 2.1126 | +4.0% (-4.7% to +8.7%) | 0.1604 | none in most jobs | 131.3 | none in most jobs | 1,176,670 | -8.6% (-37.0% to +9.1%) | 276,771 | +13.8% (+1.7% to +24.9%) | 201,527 | +16.5% (+1.0% to +28.5%) | 63.1 | +15.9% (+4.8% to +25.7%) | 79.9 | +9.8% (+1.7% to +17.7%) | 67.3 | +13.2% (+2.7% to +23.1%) | 7.5 | -16.0% (-73.2% to +6.6%) | 394,019 | +2.1% (-3.5% to +7.0%) | 1,748,437 | +15.6% (+0.6% to +28.0%) | 36,195 | +13.2% (-2.6% to +23.7%) | 11,456 | +22.3% (+6.7% to +39.1%) |
 
-Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
+Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has (in percent, it is their average), and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
 ## How to read the numbers
 
@@ -209,7 +209,7 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | Comparison | Measure | Total before | Total after | Total change | Median change | Typical change | 95% interval | Items better / worse / equal | Coin test | Items left out | This number alone |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | codemod vs no-tool | cost in dollars | 2.0339 | 2.1126 | +3.9% | +7.0% | +4.0% | -4.7% to +8.7% | 2 / 10 / 1 | 0.0386 | 0 | not proven |
-| codemod vs no-tool | places that were forgotten in percent | 0 | 2.0847 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
+| codemod vs no-tool | places that were forgotten in percent | 0 | 0.1604 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
 | codemod vs no-tool | changes in other places | 145.9 | 131.3 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (5 of 13 jobs have any) |
 | codemod vs no-tool | total time in ms | 1,593,202 | 1,176,670 | -26.1% | +3.7% | -8.6% | -37.0% to +9.1% | 6 / 7 / 0 | 1.0000 | 0 | not asked |
 | codemod vs no-tool | time waiting for the model in ms | 254,550 | 276,771 | +8.7% | +17.2% | +13.8% | +1.7% to +24.9% | 2 / 10 / 1 | 0.0386 | 0 | not proven |
@@ -223,7 +223,7 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | codemod vs no-tool | output tokens | 33,690 | 36,195 | +7.4% | +22.1% | +13.2% | -2.6% to +23.7% | 2 / 10 / 1 | 0.0386 | 0 | not proven |
 | codemod vs no-tool | thinking tokens | 9,907 | 11,456 | +15.6% | +23.3% | +22.3% | +6.7% to +39.1% | 2 / 10 / 1 | 0.0386 | 0 | not proven |
 | codemod vs other-note | cost in dollars | 2.0819 | 2.1126 | +1.5% | +2.5% | +2.0% | -3.7% to +6.8% | 5 / 8 / 0 | 0.5811 | 0 | not proven |
-| codemod vs other-note | places that were forgotten in percent | 0 | 2.0847 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
+| codemod vs other-note | places that were forgotten in percent | 0 | 0.1604 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (1 of 13 jobs have any) |
 | codemod vs other-note | changes in other places | 73.3 | 131.3 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (4 of 13 jobs have any) |
 | codemod vs other-note | total time in ms | 967,499 | 1,176,670 | +21.6% | +12.2% | +11.1% | -3.4% to +28.4% | 4 / 9 / 0 | 0.2668 | 0 | not asked |
 | codemod vs other-note | time waiting for the model in ms | 260,638 | 276,771 | +6.2% | +12.0% | +11.3% | +0.6% to +24.9% | 3 / 10 / 0 | 0.0923 | 0 | not proven |
@@ -251,14 +251,14 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | other-note vs no-tool | output tokens | 33,690 | 35,026 | +4.0% | +7.0% | +3.4% | -3.4% to +9.6% | 5 / 7 / 1 | 0.7744 | 0 | not proven |
 | other-note vs no-tool | thinking tokens | 9,907 | 10,769 | +8.7% | +14.8% | +10.4% | -0.8% to +20.1% | 3 / 9 / 1 | 0.1460 | 0 | not proven |
 
-Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
+Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. Percentages cannot be added up, so a measure in percent shows the average of the items here and in the tables by group. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
 
 ## By group: codemod vs no-tool
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
 | rewrite-many | cost in dollars | 4 | 4 | 0.8127 | 0.8031 | -1.2% | -1.8% | too few items | too few to tell | not measured |
-| rewrite-many | places that were forgotten in percent | 4 | 4 | 0 | 2.0847 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 4 jobs have any) | not measured |
+| rewrite-many | places that were forgotten in percent | 4 | 4 | 0 | 0.5212 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 4 jobs have any) | not measured |
 | rewrite-many | changes in other places | 4 | 4 | 130.7 | 130.9 | +0.2% | 0.0% | too few items | not asked | not measured |
 | rewrite-many | total time in ms | 4 | 4 | 1,011,314 | 564,613 | -44.2% | -37.7% | too few items | not asked | not measured |
 | rewrite-many | time waiting for the model in ms | 4 | 4 | 127,595 | 121,513 | -4.8% | -6.2% | too few items | too few to tell | not measured |
@@ -305,7 +305,7 @@ Before is the side named second in the comparison, after is the side named first
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
 | rewrite-many | cost in dollars | 4 | 4 | 0.8277 | 0.8031 | -3.0% | -3.3% | too few items | too few to tell | not measured |
-| rewrite-many | places that were forgotten in percent | 4 | 4 | 0 | 2.0847 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 4 jobs have any) | not measured |
+| rewrite-many | places that were forgotten in percent | 4 | 4 | 0 | 0.5212 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (1 of 4 jobs have any) | not measured |
 | rewrite-many | changes in other places | 4 | 4 | 67.3 | 130.9 | +94.5% | +18.2% | too few items | not asked | not measured |
 | rewrite-many | total time in ms | 4 | 4 | 476,005 | 564,613 | +18.6% | +1.9% | too few items | not asked | not measured |
 | rewrite-many | time waiting for the model in ms | 4 | 4 | 128,317 | 121,513 | -5.3% | -6.1% | too few items | too few to tell | not measured |

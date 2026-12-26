@@ -1,0 +1,176 @@
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..bd3665e
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,14 @@
++// Rim of a coin: 120 points, clockwise, y up. Only counter-clockwise triangles are visible.
++import earcut from 'earcut';
++import {ringArea, triangleAreas, total} from './common.mjs';
++
++const rim = Array.from({length: 120}, (_, i) => {
++    const a = -2 * Math.PI * i / 120;
++    return [10 * Math.cos(a), 10 * Math.sin(a)];
++});
++const areas = triangleAreas(rim.flat(), earcut(rim.flat()), 2);
++
++const hidden = areas.filter((a) => a < 0).length;
++if (hidden) throw new Error(`${hidden} of ${areas.length} triangles face away`);
++const want = Math.abs(ringArea(rim));
++if (Math.abs(total(areas) - want) > 1e-9 * want) throw new Error(`area ${total(areas)}, should be ${want}`);
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..5111117
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# coin-shop: exit 0 when this program gets a right result from the code in this folder
++exec node checks/coin-shop.mjs
+diff --git a/checks/common.mjs b/checks/common.mjs
+new file mode 100644
+index 0000000..1f911ea
+--- /dev/null
++++ b/checks/common.mjs
+@@ -0,0 +1,26 @@
++// Shared by the checks: area of a ring, and of a list of triangles (signed: positive is counter-clockwise, y up).
++// Coordinates are taken relative to a nearby point, so large map coordinates lose no precision.
++export function ringArea(points) {
++    const [ox, oy] = points[0];
++    let sum = 0;
++    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
++        sum += (points[j][0] - ox) * (points[i][1] - oy) - (points[i][0] - ox) * (points[j][1] - oy);
++    }
++    return sum / 2;
++}
++
++export function triangleAreas(vertices, triangles, dim) {
++    if (!triangles.length || triangles.length % 3) throw new Error(`bad triangle list of length ${triangles.length}`);
++    const areas = [];
++    for (let i = 0; i < triangles.length; i += 3) {
++        const points = [0, 1, 2].map((k) => {
++            const v = triangles[i + k];
++            if (!(v >= 0 && v < vertices.length / dim)) throw new Error(`index ${v} is not a point of this shape`);
++            return [vertices[v * dim], vertices[v * dim + 1]];
++        });
++        areas.push(ringArea(points));
++    }
++    return areas;
++}
++
++export const total = (areas) => areas.reduce((s, a) => s + Math.abs(a), 0);
+diff --git a/checks/houses.geojson b/checks/houses.geojson
+new file mode 100644
+index 0000000..88fcb46
+--- /dev/null
++++ b/checks/houses.geojson
+@@ -0,0 +1 @@
++{"type":"FeatureCollection","features":[{"type":"Feature","properties":{"name":"house","squareMetres":"86.3"},"geometry":{"type":"Polygon","coordinates":[[[3459812.35,5742207.1],[3459822.75,5742207.1],[3459822.75,5742215.4],[3459812.35,5742215.4],[3459812.35,5742207.1]]]}},{"type":"Feature","properties":{"name":"shed","squareMetres":"13.0"},"geometry":{"type":"Polygon","coordinates":[[[3459832.5,5742210.45],[3459836.7,5742210.45],[3459836.7,5742213.55],[3459832.5,5742213.55],[3459832.5,5742210.45]]]}},{"type":"Feature","properties":{"name":"courtyard house","squareMetres":"134.5"},"geometry":{"type":"Polygon","coordinates":[[[3459852.9,5742214.85],[3459867.1,5742214.85],[3459867.1,5742226.15],[3459852.9,5742226.15],[3459852.9,5742214.85]],[[3459858,5742218.95],[3459858,5742223.85],[3459863.3,5742223.85],[3459863.3,5742218.95],[3459858,5742218.95]]]}}]}
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..7618753
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,16 @@
++// Reads house outlines from GeoJSON (national grid, metres), flatten + earcut, area with one decimal.
++import {readFileSync} from 'node:fs';
++import earcut, {flatten} from 'earcut';
++import {triangleAreas, total} from './common.mjs';
++
++const {features} = JSON.parse(readFileSync(new URL('houses.geojson', import.meta.url), 'utf8'));
++let wrong = 0;
++for (const {geometry, properties} of features) {
++    const {vertices, holes, dimensions} = flatten(geometry.coordinates);
++    const area = total(triangleAreas(vertices, earcut(vertices, holes, dimensions), dimensions)).toFixed(1);
++    if (area !== properties.squareMetres) {
++        console.error(`${properties.name}: ${area} m2, should be ${properties.squareMetres}`);
++        wrong++;
++    }
++}
++process.exit(wrong ? 1 : 0);
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..6b40274
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# land-office: exit 0 when this program gets a right result from the code in this folder
++exec node checks/land-office.mjs
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..79aade1
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,17 @@
++// First earcut for every piece, keeping the lists; only then is each piece shown with its own list.
++import earcut from 'earcut';
++import {ringArea, triangleAreas, total} from './common.mjs';
++
++const star = (n) => Array.from({length: n}, (_, i) => {
++    const r = i % 2 ? 4 : 10, a = 2 * Math.PI * i / n;
++    return [r * Math.cos(a), r * Math.sin(a)];
++});
++const pieces = [star(40), [[0, 0], [5, 0], [0, 5]], star(12), [[0, 0], [8, 0], [8, 3], [0, 3]]];
++
++const kept = pieces.map((p) => earcut(p.flat()));
++
++pieces.forEach((p, i) => {
++    const area = total(triangleAreas(p.flat(), kept[i], 2));
++    const want = Math.abs(ringArea(p));
++    if (Math.abs(area - want) > 1e-9 * want) throw new Error(`piece ${i}: area ${area}, should be ${want}`);
++});
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..256584b
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# paper-cutter: exit 0 when this program gets a right result from the code in this folder
++exec node checks/paper-cutter.mjs
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..cc8a068
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,15 @@
++// Every floor: new points with its height, the same list of hole beginnings, dim 3.
++import earcut from 'earcut';
++import {triangleAreas, total} from './common.mjs';
++
++const outline = [[0, 0], [20, 0], [20, 12], [0, 12]];
++const stairs = [[2, 2], [5, 2], [5, 6], [2, 6]];
++const lift = [[8, 2], [10, 2], [10, 4], [8, 4]];
++const points = [...outline, ...stairs, ...lift];
++const holes = [4, 8];
++
++for (let floor = 0; floor < 5; floor++) {
++    const vertices = points.flatMap(([x, y]) => [x, y, floor * 3]);
++    const area = total(triangleAreas(vertices, earcut(vertices, holes, 3), 3));
++    if (Math.abs(area - 224) > 1e-9) throw new Error(`floor ${floor}: area ${area}, should be 224`);
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..8c2a709
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# tower-block: exit 0 when this program gets a right result from the code in this folder
++exec node checks/tower-block.mjs
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe

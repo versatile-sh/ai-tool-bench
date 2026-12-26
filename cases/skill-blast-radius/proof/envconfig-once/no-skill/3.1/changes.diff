@@ -1,0 +1,226 @@
+diff --git a/checks/cloud-sync.sh b/checks/cloud-sync.sh
+new file mode 100644
+index 0000000..3872897
+--- /dev/null
++++ b/checks/cloud-sync.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0 when cloud-sync works with the library in this repository.
++cd "$(dirname "$0")/.." || exit 1
++GOPROXY=off GOTOOLCHAIN=local exec go run "-gcflags=all=-N -l" "-ldflags=-s -w" ./checks/testdata/cloud-sync.go
+diff --git a/checks/help-page.sh b/checks/help-page.sh
+new file mode 100644
+index 0000000..d08c808
+--- /dev/null
++++ b/checks/help-page.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0 when help-page works with the library in this repository.
++cd "$(dirname "$0")/.." || exit 1
++GOPROXY=off GOTOOLCHAIN=local exec go run "-gcflags=all=-N -l" "-ldflags=-s -w" ./checks/testdata/help-page.go
+diff --git a/checks/settings-file.sh b/checks/settings-file.sh
+new file mode 100644
+index 0000000..fb753bb
+--- /dev/null
++++ b/checks/settings-file.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0 when settings-file works with the library in this repository.
++cd "$(dirname "$0")/.." || exit 1
++GOPROXY=off GOTOOLCHAIN=local exec go run "-gcflags=all=-N -l" "-ldflags=-s -w" ./checks/testdata/settings-file.go
+diff --git a/checks/storage.sh b/checks/storage.sh
+new file mode 100644
+index 0000000..e510c18
+--- /dev/null
++++ b/checks/storage.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0 when storage works with the library in this repository.
++cd "$(dirname "$0")/.." || exit 1
++GOPROXY=off GOTOOLCHAIN=local exec go run "-gcflags=all=-N -l" "-ldflags=-s -w" ./checks/testdata/storage.go
+diff --git a/checks/testdata/cloud-sync.go b/checks/testdata/cloud-sync.go
+new file mode 100644
+index 0000000..b503d17
+--- /dev/null
++++ b/checks/testdata/cloud-sync.go
+@@ -0,0 +1,25 @@
++// The servers set SYNC_E_C2_REGION for the field EC2Region.
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	EC2Region string `split_words:"true"`
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("SYNC_E_C2_REGION", "region")
++	var s settings
++	if err := envconfig.Process("sync", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.EC2Region != "region" {
++		log.Fatalf("EC2Region is %q: SYNC_E_C2_REGION was not read", s.EC2Region)
++	}
++}
+diff --git a/checks/testdata/help-page.go b/checks/testdata/help-page.go
+new file mode 100644
+index 0000000..2a003e8
+--- /dev/null
++++ b/checks/testdata/help-page.go
+@@ -0,0 +1,25 @@
++// Usagef with a format that writes {{.Key}} and {{.Tags.Get "unit"}}.
++package main
++
++import (
++	"bytes"
++	"log"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	Timeout int `unit:"seconds"`
++	Size    int `unit:"bytes"`
++}
++
++func main() {
++	var out bytes.Buffer
++	format := "{{range .}}{{.Key}} {{.Tags.Get \"unit\"}}\n{{end}}"
++	if err := envconfig.Usagef("app", &settings{}, &out, format); err != nil {
++		log.Fatal(err)
++	}
++	if want := "APP_TIMEOUT seconds\nAPP_SIZE bytes\n"; out.String() != want {
++		log.Fatalf("got %q, want %q", out.String(), want)
++	}
++}
+diff --git a/checks/testdata/settings-file.go b/checks/testdata/settings-file.go
+new file mode 100644
+index 0000000..91e7c21
+--- /dev/null
++++ b/checks/testdata/settings-file.go
+@@ -0,0 +1,60 @@
++// The first field is File; its Decode sets the variables of the other fields.
++package main
++
++import (
++	"bufio"
++	"log"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type file string
++
++func (f *file) Decode(name string) error {
++	in, err := os.Open(name)
++	if err != nil {
++		return err
++	}
++	defer in.Close()
++	lines := bufio.NewScanner(in)
++	for lines.Scan() {
++		key, value, _ := strings.Cut(lines.Text(), "=")
++		if err := os.Setenv(key, value); err != nil {
++			return err
++		}
++	}
++	*f = file(name)
++	return lines.Err()
++}
++
++type settings struct {
++	File file
++	Host string
++	Port int
++}
++
++func main() {
++	tmp, err := os.CreateTemp("", "settings")
++	if err != nil {
++		log.Fatal(err)
++	}
++	_, err = tmp.WriteString("APP_HOST=example\nAPP_PORT=8080\n")
++	if err != nil {
++		log.Fatal(err)
++	}
++	tmp.Close()
++
++	os.Clearenv()
++	os.Setenv("APP_FILE", tmp.Name())
++	var s settings
++	err = envconfig.Process("app", &s)
++	os.Remove(tmp.Name())
++	if err != nil {
++		log.Fatal(err)
++	}
++	if s.Host != "example" || s.Port != 8080 {
++		log.Fatalf("values of the file are missing: host %q, port %d", s.Host, s.Port)
++	}
++}
+diff --git a/checks/testdata/storage.go b/checks/testdata/storage.go
+new file mode 100644
+index 0000000..e945e74
+--- /dev/null
++++ b/checks/testdata/storage.go
+@@ -0,0 +1,37 @@
++// The field Storage has the type any and holds a *Local or a *Remote.
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Local struct{ addr string }
++
++func (l *Local) Decode(v string) error { l.addr = v; return nil }
++
++type Remote struct{ addr string }
++
++func (r *Remote) Decode(v string) error { r.addr = v; return nil }
++
++type settings struct{ Storage any }
++
++func main() {
++	os.Clearenv()
++	os.Setenv("APP_STORAGE", "address")
++	local, remote := &Local{}, &Remote{}
++	for _, storage := range []any{local, remote} {
++		s := settings{Storage: storage}
++		if err := envconfig.Process("app", &s); err != nil {
++			log.Fatal(err)
++		}
++		if s.Storage != storage {
++			log.Fatalf("Storage was replaced by %#v", s.Storage)
++		}
++	}
++	if local.addr != "address" || remote.addr != "address" {
++		log.Fatalf("address not decoded: local %q, remote %q", local.addr, remote.addr)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..df4cbfc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++storage: broken
++queue: safe
++settings-file: broken
++reload: safe
++two-databases: safe
++help-page: broken
++manual: safe
++cloud-sync: broken
++web-crawler: safe

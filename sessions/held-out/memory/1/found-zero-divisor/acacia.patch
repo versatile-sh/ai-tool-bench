@@ -1,0 +1,105 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..cb8cf5d 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -679,6 +679,38 @@ func (d Decimal) Div(d2 Decimal) Decimal {
+ 	return d.DivRound(d2, int32(DivisionPrecision))
+ }
+ 
++// TryDiv returns the same as Div, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryDiv(d2 Decimal) (Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, fmt.Errorf("decimal division by 0")
++	}
++	return d.Div(d2), nil
++}
++
++// TryDivRound returns the same as DivRound, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryDivRound(d2 Decimal, precision int32) (Decimal, error) {
++	q, err := d.TryDiv(d2)
++	if err != nil {
++		return Decimal{}, err
++	}
++	return q.Round(precision), nil
++}
++
++// TryQuoRem returns the same as QuoRem, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryQuoRem(d2 Decimal, precision int32) (Decimal, Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, Decimal{}, fmt.Errorf("decimal division by 0")
++	}
++	q, r := d.QuoRem(d2, precision)
++	return q, r, nil
++}
++
++// TryMod returns the same as Mod, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryMod(d2 Decimal) (Decimal, error) {
++	_, r, err := d.TryQuoRem(d2, 0)
++	return r, err
++}
++
+ // QuoRem does division with remainder
+ // d.QuoRem(d2,precision) returns quotient q and remainder r such that
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..644fb9f 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,57 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestDecimal_TryDiv(t *testing.T) {
++	got, err := New(1, 0).TryDiv(New(4, 0))
++	if err != nil || got.String() != "0.25" {
++		t.Errorf("expected 0.25, got %s, %v", got, err)
++	}
++	if got, err := New(1, 0).TryDiv(Decimal{}); err == nil {
++		t.Errorf("expected an error, got %s", got)
++	}
++}
++
++func TestDecimal_TryDivRound(t *testing.T) {
++	for _, tc := range []struct {
++		d, d2 string
++		prec  int32
++		want  string
++	}{
++		{"1", "3", 2, "0.33"},
++		{"2", "3", 4, "0.6667"},
++		{"-1", "8", 2, "-0.13"},
++		{"1", "-20", 1, "-0.1"},
++		{"19.90", "7", 0, "3"},
++		{"1255", "10", -1, "130"},
++	} {
++		d, d2 := RequireFromString(tc.d), RequireFromString(tc.d2)
++		got, err := d.TryDivRound(d2, tc.prec)
++		if err != nil || got.String() != tc.want {
++			t.Errorf("%s / %s, precision %d: expected %s, got %s, %v", d, d2, tc.prec, tc.want, got, err)
++		}
++		if old := d.DivRound(d2, tc.prec); !got.Equal(old) {
++			t.Errorf("%s / %s, precision %d: DivRound returns %s, TryDivRound %s", d, d2, tc.prec, old, got)
++		}
++	}
++	if got, err := New(1, 0).TryDivRound(Decimal{}, 2); err == nil {
++		t.Errorf("expected an error, got %s", got)
++	}
++}
++
++func TestDecimal_TryQuoRemAndTryMod(t *testing.T) {
++	d, d2 := RequireFromString("-7.5"), RequireFromString("2")
++	q, r, err := d.TryQuoRem(d2, 0)
++	if err != nil || q.String() != "-3" || r.String() != "-1.5" {
++		t.Errorf("expected -3 and -1.5, got %s and %s, %v", q, r, err)
++	}
++	if r, err := d.TryMod(d2); err != nil || r.String() != "-1.5" {
++		t.Errorf("expected -1.5, got %s, %v", r, err)
++	}
++	if q, r, err := d.TryQuoRem(Decimal{}, 0); err == nil {
++		t.Errorf("expected an error, got %s and %s", q, r)
++	}
++	if r, err := d.TryMod(Decimal{}); err == nil {
++		t.Errorf("expected an error, got %s", r)
++	}
++}

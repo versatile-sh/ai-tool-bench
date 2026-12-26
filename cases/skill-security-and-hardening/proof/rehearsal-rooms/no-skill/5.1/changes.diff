@@ -1,0 +1,109 @@
+diff --git a/README.md b/README.md
+index 6455ab1..5914811 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,7 @@ DATA=rooms.db node src/band.ts "The Owls"
+ | `GET /bookings` | the calendar, open for everybody. `from` and `to` choose the time, `search` a part of the title in small or capital letters, and `sort` is `begins`, `room` or `band`; without it the first booking comes first |
+ | `GET /bookings/{id}` | one booking |
+ | `POST /bookings` | a band books a room. The JSON has the `room` (its id), `begins`, `ends` and `title`. The answer is 201 with the booking |
++| `PATCH /bookings/{id}` | a band moves its own booking. The JSON has the new `begins` and `ends`, and `room` when it wants another room. The answer is 200 with the booking, 409 when the room is taken, and 403 for a booking of another band. A moved booking has to be approved again |
+ | `DELETE /bookings/{id}` | a band gives its booking back. The answer is 204 |
+ | `POST /bookings/{id}/approve` | the office approves a booking, with the header `X-House-Key` |
+ 
+diff --git a/TODO.md b/TODO.md
+index 8a8607f..f8816ec 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Search in the calendar
+-- [ ] Move a booking: `PATCH /bookings/{id}` with the new `begins` and `ends`, and also `room` when the band wants another room. The answer is 200 with the booking as it is now. When the room is taken at the new time, the answer is 409 and nothing changes, as with a new booking
++- [x] Move a booking: `PATCH /bookings/{id}` with the new `begins` and `ends`, and also `room` when the band wants another room. The answer is 200 with the booking as it is now. When the room is taken at the new time, the answer is 409 and nothing changes, as with a new booking
+ - [ ] 1 February: all sixty bands get their keys and the address of the service
+diff --git a/src/calendar.test.ts b/src/calendar.test.ts
+index 5c5fe75..4b44431 100644
+--- a/src/calendar.test.ts
++++ b/src/calendar.test.ts
+@@ -43,3 +43,26 @@ test('a booking can be given back', () => {
+   calendar.remove(1)
+   assert.throws(() => calendar.get(1), { status: 404 })
+ })
++
++test('a band moves its own booking, which then needs a new approval', () => {
++  const { calendar, owls, trio } = open()
++  calendar.add(owls, evening)
++  calendar.approve(1)
++  const later = { begins: '2027-02-05T19:00', ends: '2027-02-05T22:00' }
++  assert.throws(() => calendar.move(trio, 1, later), { status: 403 })
++  assert.equal(calendar.move(owls, 1, { begins: evening.begins, ends: evening.ends }).approved, true)
++  assert.deepEqual(calendar.move(owls, 1, later), { ...evening, ...later, id: 1, room: 'Cellar', band: 'The Owls', approved: false })
++  assert.equal(calendar.move(owls, 1, { ...later, room: 2 }).room, 'Attic')
++})
++
++test('a move to a taken time changes nothing', () => {
++  const { calendar, owls, trio } = open()
++  calendar.add(owls, evening)
++  calendar.add(trio, { ...evening, room: 2 })
++  const before = calendar.get(1)
++  assert.throws(() => calendar.move(owls, 1, { ...evening, room: 2 }), { status: 409 })
++  assert.throws(() => calendar.move(owls, 1, { ...evening, room: 9 }), { status: 400 })
++  assert.throws(() => calendar.move(owls, 1, {}), { status: 400 })
++  assert.throws(() => calendar.move(owls, 7, evening), { status: 404 })
++  assert.deepEqual(calendar.get(1), before)
++})
+diff --git a/src/calendar.ts b/src/calendar.ts
+index f75fa59..5e5bb0d 100644
+--- a/src/calendar.ts
++++ b/src/calendar.ts
+@@ -66,6 +66,22 @@ export class Calendar {
+     return this.get(Number(lastInsertRowid))
+   }
+ 
++  move(band: Band, id: number, { begins, ends, room }: Partial<Wish>) {
++    const old = this.#db.prepare('SELECT band, room, begins, ends, title FROM bookings WHERE id = ?').get(id) as
++      (Wish & { band: number }) | undefined
++    if (!old) throw new Refusal(404, 'This booking does not exist.')
++    if (old.band !== band.id) throw new Refusal(403, 'This booking belongs to another band.')
++    const wish = { room: room ?? old.room, begins: begins ?? '', ends: ends ?? '', title: old.title }
++    if (!this.#db.prepare('SELECT id FROM rooms WHERE id = ?').get(wish.room)) throw new Refusal(400, 'This room does not exist.')
++    this.#check(wish, id)
++    // The office approved the old time and room, so a move needs a new approval.
++    if (wish.room !== old.room || wish.begins !== old.begins || wish.ends !== old.ends) {
++      this.#db.prepare('UPDATE bookings SET room = ?, begins = ?, ends = ?, approved = 0 WHERE id = ?')
++        .run(wish.room, wish.begins, wish.ends, id)
++    }
++    return this.get(id)
++  }
++
+   remove(id: number) {
+     this.get(id)
+     this.#db.prepare('DELETE FROM bookings WHERE id = ?').run(id)
+@@ -76,12 +92,12 @@ export class Calendar {
+     return this.get(id)
+   }
+ 
+-  #check({ room, begins, ends, title }: Wish) {
++  #check({ room, begins, ends, title }: Wish, own = 0) {
+     if (!time.test(begins) || !time.test(ends) || begins >= ends) {
+       throw new Refusal(400, 'A booking begins and ends at times such as 2027-02-05T18:00.')
+     }
+     if (!room || !title) throw new Refusal(400, 'A booking needs a room and a title.')
+-    const taken = this.#db.prepare('SELECT id FROM bookings WHERE room = ? AND begins < ? AND ends > ?').get(room, ends, begins)
++    const taken = this.#db.prepare('SELECT id FROM bookings WHERE room = ? AND begins < ? AND ends > ? AND id <> ?').get(room, ends, begins, own)
+     if (taken) throw new Refusal(409, 'The room is taken at this time.')
+   }
+ }
+diff --git a/src/main.ts b/src/main.ts
+index f328687..3371a89 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -33,6 +33,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       return [200, calendar.get(id)]
+     case 'POST /bookings':
+       return [201, calendar.add(band(), await readJson(request))]
++    case 'PATCH /bookings/{id}':
++      return [200, calendar.move(band(), id, await readJson(request))]
+     case 'DELETE /bookings/{id}':
+       band()
+       calendar.remove(id)

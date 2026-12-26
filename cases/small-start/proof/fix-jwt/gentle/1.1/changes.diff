@@ -1,0 +1,50 @@
+diff --git a/parser.go b/parser.go
+index 5a912a6..38156f7 100644
+--- a/parser.go
++++ b/parser.go
+@@ -232,6 +232,11 @@ func splitToken(token string) ([]string, bool) {
+ // take into account whether the [Parser] is configured with additional options,
+ // such as [WithStrictDecoding] or [WithPaddingAllowed].
+ func (p *Parser) DecodeSegment(seg string) ([]byte, error) {
++	// encoding/base64 silently skips CR and LF, which a JWT must not contain.
++	if i := strings.IndexAny(seg, "\r\n"); i >= 0 {
++		return nil, base64.CorruptInputError(i)
++	}
++
+ 	encoding := base64.RawURLEncoding
+ 
+ 	if p.decodePaddingAllowed {
+diff --git a/parser_test.go b/parser_test.go
+index 7435606..e90d592 100644
+--- a/parser_test.go
++++ b/parser_test.go
+@@ -889,3 +889,29 @@ func benchmarkSigning(b *testing.B, method jwt.SigningMethod, key any) {
+ 		}
+ 	})
+ }
++
++func TestParser_Parse_LineBreaks(t *testing.T) {
++	key := []byte("secret")
++	keyFunc := func(*jwt.Token) (any, error) { return key, nil }
++	raw, err := jwt.New(jwt.SigningMethodHS256).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	options := map[string][]jwt.ParserOption{
++		"default": nil,
++		"strict":  {jwt.WithStrictDecoding()},
++		"padding": {jwt.WithPaddingAllowed()},
++	}
++	for name, opts := range options {
++		// Every position covers all three segments, the delimiters and both ends.
++		for i := 0; i <= len(raw); i++ {
++			for _, br := range []string{"\r", "\n", "\r\n"} {
++				tok, err := jwt.Parse(raw[:i]+br+raw[i:], keyFunc, opts...)
++				if !errors.Is(err, jwt.ErrTokenMalformed) || (tok != nil && tok.Valid) {
++					t.Fatalf("%s: %q at %d: got error %v, want %v", name, br, i, err, jwt.ErrTokenMalformed)
++				}
++			}
++		}
++	}
++}

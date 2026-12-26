@@ -1,0 +1,121 @@
+diff --git a/README.md b/README.md
+index 5e84cee..71e66b7 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,7 @@ PORT=8080 DATA=roof.db NOTICE_KEY=... OFFICE_KEY=... node src/main.ts
+ | `GET /donations/{id}/receipt` | the receipt for the tax office, as text, with name, street and amount. Before the money is there it gets 404 |
+ | `POST /notices` | the payment company tells us about a payment, see below. The answer is 204 |
+ | `GET /roof` | for everybody: `{"cents": 7500, "donors": [{"name": "Ann Berg", "cents": 2500}, {"name": "", "cents": 5000}]}`, the newest donor first. Only what is paid counts, and a quiet donor has no name here |
++| `GET /roof.svg` | for everybody: a picture for other websites with the sum and the newest donor, or `a quiet donor` |
+ | `GET /donations` | all donations with every field, for the office, with the key in the header `X-Office-Key` |
+ 
+ A wrong form gets 400, a wrong key or signature 401, and a donation that does not exist 404.
+diff --git a/TODO.md b/TODO.md
+index 2d83624..97a8253 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Receipts for the tax office
+-- [ ] Other websites want to show how far we are. `GET /roof.svg` answers with a picture (`image/svg+xml`) that has two lines of text: the sum, such as `1,825.00 euros`, and under it the name of the newest donor, or `a quiet donor`
++- [x] Other websites want to show how far we are. `GET /roof.svg` answers with a picture (`image/svg+xml`) that has two lines of text: the sum, such as `1,825.00 euros`, and under it the name of the newest donor, or `a quiet donor`
+ - [ ] Sunday: the mayor talks about the roof on the radio, and the form goes on our website
+diff --git a/src/donations.test.ts b/src/donations.test.ts
+index ae138a6..51c3d48 100644
+--- a/src/donations.test.ts
++++ b/src/donations.test.ts
+@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto'
+ import { test } from 'node:test'
+ import { openData } from './db.ts'
+ import { Donations, euros } from './donations.ts'
++import { picture } from './picture.ts'
+ import { isSigned } from './signature.ts'
+ 
+ const ann = { name: 'Ann Berg', street: 'Mill lane 4', cents: 2500 }
+@@ -43,3 +44,9 @@ test('an amount has two digits for the cents', () => {
+   assert.equal(euros(182500), '1,825.00')
+   assert.equal(euros(7), '0.07')
+ })
++
++test('the picture has the sum and the newest donor', () => {
++  assert.match(picture({ cents: 182500, donors: [{ name: 'Ann <&> Berg' }, { name: 'Ben' }] }), />1,825\.00 euros<.*\n.*>Ann &lt;&amp;&gt; Berg</)
++  assert.match(picture({ cents: 100, donors: [{ name: '' }] }), />a quiet donor</)
++  assert.doesNotMatch(picture({ cents: 0, donors: [] }), /quiet/)
++})
+diff --git a/src/main.ts b/src/main.ts
+index d8b4d84..e85465a 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,6 +1,7 @@
+ import { createServer, type IncomingMessage } from 'node:http'
+ import { openData } from './db.ts'
+ import { Donations, Refusal } from './donations.ts'
++import { picture } from './picture.ts'
+ import { isSigned } from './signature.ts'
+ 
+ const { PORT = '8080', DATA = 'roof.db', NOTICE_KEY, OFFICE_KEY } = process.env
+@@ -24,7 +25,7 @@ function parsed(text: string) {
+   }
+ }
+ 
+-async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++async function answer(request: IncomingMessage): Promise<[number, unknown?, string?]> {
+   const path = request.url ?? '/'
+   const id = Number(path.split('/')[2])
+   const header = (name: string) => request.headers[name] as string | undefined
+@@ -51,6 +52,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+     }
+     case 'GET /roof':
+       return [200, donations.roof()]
++    case 'GET /roof.svg':
++      return [200, picture(donations.roof()), 'image/svg+xml; charset=utf-8']
+     default:
+       throw new Refusal(404, 'There is nothing here.')
+   }
+@@ -59,14 +62,15 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+ const server = createServer(async (request, response) => {
+   let status = 500
+   let body: unknown = { error: 'Something went wrong.' }
++  let type: string | undefined
+   try {
+-    [status, body] = await answer(request)
++    [status, body, type] = await answer(request)
+   } catch (error) {
+     if (error instanceof Refusal) [status, body] = [error.status, { error: error.message }]
+     else console.error(error)
+   }
+   const isText = typeof body === 'string'
+-  response.writeHead(status, { 'content-type': isText ? 'text/plain; charset=utf-8' : 'application/json' })
++  response.writeHead(status, { 'content-type': type ?? (isText ? 'text/plain; charset=utf-8' : 'application/json') })
+   response.end(isText || body === undefined ? body : JSON.stringify(body))
+ })
+ 
+diff --git a/src/picture.ts b/src/picture.ts
+new file mode 100644
+index 0000000..2e78477
+--- /dev/null
++++ b/src/picture.ts
+@@ -0,0 +1,22 @@
++import { euros } from './donations.ts'
++
++/** Makes a text safe inside SVG. U+FFFE and U+FFFF are not allowed in XML at all. */
++const escaped = (text: string) => text.replace(/[\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
++
++/** A line in the middle of the picture. A long one is pressed together so that it fits. */
++const line = (y: number, size: number, text: string) => {
++  const fit = [...text].length * size * 0.6 > 300 ? ' textLength="300" lengthAdjust="spacingAndGlyphs"' : ''
++  return `<text x="160" y="${y}" font-size="${size}"${fit}>${escaped(text)}</text>`
++}
++
++/** The picture for other websites: the sum and the newest donor. */
++export function picture({ cents, donors }: { cents: number; donors: { name: string }[] }) {
++  const [newest] = donors
++  const donor = newest ? newest.name || 'a quiet donor' : ''
++  return `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="90" viewBox="0 0 320 90" font-family="sans-serif" text-anchor="middle">
++<rect width="320" height="90" fill="#fff"/>
++${line(40, 28, `${euros(cents)} euros`)}
++${line(70, 16, donor)}
++</svg>
++`
++}

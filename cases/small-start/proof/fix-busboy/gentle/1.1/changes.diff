@@ -1,0 +1,94 @@
+diff --git a/lib/types/urlencoded.js b/lib/types/urlencoded.js
+index 2d46658..f69285b 100644
+--- a/lib/types/urlencoded.js
++++ b/lib/types/urlencoded.js
+@@ -42,17 +42,18 @@ function UrlEncoded (boy, cfg) {
+ }
+ 
+ UrlEncoded.prototype.write = function (data, cb) {
+-  if (this._fields === this.fieldsLimit) {
+-    if (!this.boy.hitFieldsLimit) {
+-      this.boy.hitFieldsLimit = true
+-      this.boy.emit('fieldsLimit')
+-    }
+-    return cb()
+-  }
+-
+   let idxeq; let idxamp; let i; let p = 0; const len = data.length
+ 
+   while (p < len) {
++    // there is still data left, but no more fields are allowed
++    if (this._fields === this.fieldsLimit) {
++      if (!this.boy.hitFieldsLimit) {
++        this.boy.hitFieldsLimit = true
++        this.boy.emit('fieldsLimit')
++      }
++      break
++    }
++
+     if (this._state === 'key') {
+       idxeq = idxamp = undefined
+       for (i = p; i < len; ++i) {
+@@ -106,7 +107,6 @@ UrlEncoded.prototype.write = function (data, cb) {
+         }
+ 
+         p = idxamp + 1
+-        if (this._fields === this.fieldsLimit) { return cb() }
+       } else if (this._hitLimit) {
+         // we may not have hit the actual limit if there are encoded bytes...
+         if (i > p) { this._key += this.decoder.write(data.toString('binary', p, i)) }
+@@ -155,7 +155,6 @@ UrlEncoded.prototype.write = function (data, cb) {
+         this.decoder.reset()
+ 
+         p = idxamp + 1
+-        if (this._fields === this.fieldsLimit) { return cb() }
+       } else if (this._hitLimit) {
+         // we may not have hit the actual limit if there are encoded bytes...
+         if (i > p) { this._val += this.decoder.write(data.toString('binary', p, i)) }
+diff --git a/test/types-urlencoded.test.js b/test/types-urlencoded.test.js
+index e1bc9cb..d32580b 100644
+--- a/test/types-urlencoded.test.js
++++ b/test/types-urlencoded.test.js
+@@ -291,6 +291,42 @@ test('types-urlencoded', async t => {
+     })
+   }
+ 
++  const fieldsLimitTests = [
++    { what: 'extra field in same chunk', source: ['a=1&b=2'], fields: 1, events: 1 },
++    { what: 'extra unassigned field in same chunk', source: ['a&b'], fields: 1, events: 1 },
++    { what: 'extra field in later chunk', source: ['a=1&', 'b=2'], fields: 1, events: 1 },
++    { what: 'emitted only once', source: ['a=1&b=2', '&c=3'], fields: 1, events: 1 },
++    { what: 'zero fields', source: ['a=1'], fields: 0, events: 1 },
++    { what: 'no data beyond limit', source: ['a=1&'], fields: 1, events: 0 },
++    { what: 'empty chunk after limit', source: ['a=1&', ''], fields: 1, events: 0 },
++    { what: 'field count equals limit', source: ['a=1'], fields: 1, events: 0 }
++  ]
++
++  for (const v of fieldsLimitTests) {
++    await t.test('fieldsLimit: ' + v.what, t => {
++      t.plan(1)
++
++      let events = 0
++      const busboy = new Busboy({
++        limits: { fields: v.fields },
++        headers: {
++          'content-type': 'application/x-www-form-urlencoded'
++        }
++      })
++      busboy.on('fieldsLimit', function () { ++events })
++
++      v.source.forEach(function (s) {
++        busboy.write(Buffer.from(s), EMPTY_FN)
++      })
++      busboy.end(() => {})
++
++      return new Promise((resolve) => setImmediate(() => {
++        t.assert.strictEqual(events, v.events)
++        resolve()
++      }))
++    })
++  }
++
+   await t.test('Call parser end twice', t => {
+     t.plan(1)
+ 

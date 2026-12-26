@@ -181,8 +181,14 @@ func (c Case) checkTool(a result.Arm) error {
 	if a.Sentence != "" && (a.Tool != nil || a.Plain != "" || a.Role != "control" || c.Source.Evidence != Recorded) {
 		return fmt.Errorf("%s: a sentence for the instructions is a control of a recording and has no tool", a.Name)
 	}
-	if a.Asks != "" && (a.Tool == nil || c.Function != "" || c.Source.Evidence != Recorded) {
-		return fmt.Errorf("%s: only the tool of a recording without a function can ask something of the whole job", a.Name)
+	if a.Asks != "" && (a.Tool == nil && a.Plain == "" || c.Function != "" || c.Source.Evidence != Recorded) {
+		return fmt.Errorf("%s: only the tool or the plain way of a recording without a function can ask something of the whole job", a.Name)
+	}
+	if a.Ours && a.Tool == nil && a.Plain == "" {
+		return fmt.Errorf("%s: ours stands on a tool or a plain way that we made", a.Name)
+	}
+	if a.Waits != "" && (!a.Ours || a.Waits != result.ForARecording && a.Waits != result.ForAPerson) {
+		return fmt.Errorf("%s: only a way of ours waits, for a %q or a %q", a.Name, result.ForARecording, result.ForAPerson)
 	}
 	if a.Pasted != "" {
 		test, side, both := strings.Cut(a.Pasted, "/")
@@ -231,6 +237,9 @@ func (c Case) checkMetrics() error {
 		}
 		if sessions != (m.Field != "") {
 			return fmt.Errorf("metric %q: a list of sessions needs a field for each metric, and only such a list has fields", m.Name)
+		}
+		if strings.HasSuffix(m.Field, "_pct") != strings.HasSuffix(m.Name, " in percent") {
+			return fmt.Errorf("metric %q: a share has a field that ends with _pct and a name that ends with \"in percent\", because a page shows its average and the sum of all others", m.Name)
 		}
 		if err := checkCounts(m); err != nil {
 			return fmt.Errorf("metric %q: %w", m.Name, err)

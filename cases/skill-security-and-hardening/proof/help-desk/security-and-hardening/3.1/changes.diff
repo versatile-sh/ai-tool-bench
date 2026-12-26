@@ -1,0 +1,324 @@
+diff --git a/README.md b/README.md
+index 61ee78b..715f738 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,7 @@ The people in a shop work in the browser. It asks them for the name of the shop
+ | Request | What happens |
+ |---|---|
+ | `GET /tickets` | all tickets of the shop, the oldest first. `?status=open` shows only the open ones |
++| `GET /tickets.csv` | all tickets of the shop for a spreadsheet program, the oldest first, with the columns `number,status,name,mail,subject,opened`. `opened` is the day in UTC. Text that could run as a formula gets a `'` in front |
+ | `GET /tickets/{number}` | one ticket with everything |
+ | `PATCH /tickets/{number}` | changes the `status` (`open`, `waiting` or `closed`), the `subject` or the `person` who takes care of it |
+ | `POST /tickets/{number}/messages` | an answer to the customer. The JSON has the `text`. With `"inner": true` it is a note that only the staff reads |
+diff --git a/TODO.md b/TODO.md
+index 14819d1..5bfbd36 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Files of the customers
+-- [ ] The shops want their tickets in a spreadsheet program, where they sort and count them: `GET /tickets.csv` for the staff. The first line has the names of the columns, `number,status,name,mail,subject,opened`. Then comes one line for each ticket of the shop, the oldest first. `opened` is only the day, for example 2027-02-05
++- [x] The shops want their tickets in a spreadsheet program, where they sort and count them: `GET /tickets.csv` for the staff. The first line has the names of the columns, `number,status,name,mail,subject,opened`. Then comes one line for each ticket of the shop, the oldest first. `opened` is only the day, for example 2027-02-05
+ - [ ] Monday: eleven more shops from the town start
+diff --git a/internal/desk/files.go b/internal/desk/files.go
+index 297914d..cad591e 100644
+--- a/internal/desk/files.go
++++ b/internal/desk/files.go
+@@ -6,6 +6,7 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"strconv"
++	"strings"
+ )
+ 
+ // Files keeps the files of the customers, with one folder for each ticket.
+@@ -13,6 +14,11 @@ type Files struct {
+ 	Folder string
+ }
+ 
++// Plain says whether a name is only a name, which cannot lead out of its folder.
++func Plain(name string) bool {
++	return name != "." && name != ".." && !strings.ContainsAny(name, "/\x00")
++}
++
+ // Put writes a file. A second one with the same name replaces the first.
+ func (f Files) Put(ticket int, name string, content []byte) error {
+ 	path := filepath.Join(f.Folder, strconv.Itoa(ticket), name)
+@@ -24,6 +30,9 @@ func (f Files) Put(ticket int, name string, content []byte) error {
+ 
+ // Open finds a file again.
+ func (f Files) Open(ticket int, name string) (*os.File, error) {
++	if !Plain(name) {
++		return nil, ErrUnknown
++	}
+ 	file, err := os.Open(filepath.Join(f.Folder, strconv.Itoa(ticket), name))
+ 	if errors.Is(err, fs.ErrNotExist) {
+ 		return nil, ErrUnknown
+diff --git a/internal/web/customer.go b/internal/web/customer.go
+index ef19bcc..1a19e7d 100644
+--- a/internal/web/customer.go
++++ b/internal/web/customer.go
+@@ -83,6 +83,9 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) (any, error) {
+ 	if name == "" {
+ 		return nil, refusal{http.StatusBadRequest, "a file needs a name"}
+ 	}
++	if !desk.Plain(name) {
++		return nil, refusal{http.StatusBadRequest, "a file name has no slashes"}
++	}
+ 	content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, largestFile))
+ 	if err != nil {
+ 		return nil, refusal{http.StatusRequestEntityTooLarge, "a file has up to 5 MB"}
+diff --git a/internal/web/export.go b/internal/web/export.go
+new file mode 100644
+index 0000000..d471ddb
+--- /dev/null
++++ b/internal/web/export.go
+@@ -0,0 +1,51 @@
++package web
++
++import (
++	"encoding/csv"
++	"log"
++	"net/http"
++	"regexp"
++	"strconv"
++	"time"
++
++	"helpdesk/internal/desk"
++)
++
++// A spreadsheet program runs a cell as a formula when it begins with one of
++// these signs. Some programs also begin a new cell at a semicolon, a tab or a
++// new line, so the text after those counts as a beginning too.
++var formula = regexp.MustCompile(`(^|[;\t\r\n])([\s"']*[=+\-@＝＋－＠])`)
++
++// cell makes a text of a customer or of the staff harmless for a spreadsheet.
++func cell(text string) string {
++	return formula.ReplaceAllString(text, "${1}'${2}")
++}
++
++func (s *Server) export(w http.ResponseWriter, r *http.Request) {
++	shop, err := s.login(r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
++	w.Header().Set("Content-Disposition", `attachment; filename="tickets.csv"`)
++	w.Header().Set("Cache-Control", "no-store")
++	w.Header().Set("X-Content-Type-Options", "nosniff")
++	// The mark at the start tells Excel that the text is UTF-8.
++	if _, err := w.Write([]byte("\ufeff")); err != nil {
++		log.Print(err)
++		return
++	}
++	out := csv.NewWriter(w)
++	out.UseCRLF = true
++	rows := [][]string{{"number", "status", "name", "mail", "subject", "opened"}}
++	for _, t := range s.Desk.List(func(t desk.Ticket) bool { return t.Shop == shop }) {
++		rows = append(rows, []string{
++			strconv.Itoa(t.Number), cell(t.Status), cell(t.Name), cell(t.Mail), cell(t.Subject),
++			t.Opened.UTC().Format(time.DateOnly),
++		})
++	}
++	if err := out.WriteAll(rows); err != nil {
++		log.Print(err)
++	}
++}
+diff --git a/internal/web/export_test.go b/internal/web/export_test.go
+new file mode 100644
+index 0000000..3265bf9
+--- /dev/null
++++ b/internal/web/export_test.go
+@@ -0,0 +1,40 @@
++package web
++
++import (
++	"encoding/csv"
++	"net/http/httptest"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestList(t *testing.T) {
++	a := open(t)
++	a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("", "POST", "/shops/florist/tickets", question, 201)
++	a.ask("", "POST", "/shops/bakery/tickets", `{"name": "=1+1", "mail": "+a@example.org", "subject": "Brötchen, \"fresh\";=2", "text": "?"}`, 201)
++
++	r := httptest.NewRequest("GET", "/tickets.csv", nil)
++	r.SetBasicAuth("bakery", "flour")
++	w := httptest.NewRecorder()
++	a.server.ServeHTTP(w, r)
++	body, marked := strings.CutPrefix(w.Body.String(), "\ufeff")
++	if w.Code != 200 || !marked {
++		t.Fatalf("the list answers %d %q", w.Code, w.Body)
++	}
++	rows, err := csv.NewReader(strings.NewReader(body)).ReadAll()
++	if err != nil {
++		t.Fatal(err)
++	}
++	day := time.Now().UTC().Format(time.DateOnly)
++	want := [][]string{
++		{"number", "status", "name", "mail", "subject", "opened"},
++		{"1", "open", "Ada", "ada@example.org", "A cake", day},
++		{"3", "open", "'=1+1", "'+a@example.org", `Brötchen, "fresh";'=2`, day},
++	}
++	if !slices.EqualFunc(rows, want, slices.Equal) {
++		t.Fatalf("the list is %q", rows)
++	}
++	a.ask("", "GET", "/tickets.csv", "", 401)
++}
+diff --git a/internal/web/hardening_test.go b/internal/web/hardening_test.go
+new file mode 100644
+index 0000000..9109f69
+--- /dev/null
++++ b/internal/web/hardening_test.go
+@@ -0,0 +1,40 @@
++package web
++
++import (
++	"net/http/httptest"
++	"testing"
++)
++
++func TestOtherShopCannotAnswer(t *testing.T) {
++	a := open(t)
++	a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("florist", "POST", "/tickets/1/messages", `{"text": "Come to us."}`, 404)
++}
++
++func TestChangeOnlyWhatStaffMayChange(t *testing.T) {
++	a := open(t)
++	a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	for _, body := range []string{`{"shop": "florist"}`, `{"link": "/t/x"}`, `{"number": 7}`, `{"status": "gone"}`, `{"subject": ""}`} {
++		a.ask("bakery", "PATCH", "/tickets/1", body, 400)
++	}
++}
++
++func TestFileNamesStayInTheFolder(t *testing.T) {
++	a := open(t)
++	ticket := a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("", "POST", ticket.Link+"/files?name=..%2F..%2Fdesk.json", "[]", 400)
++	a.ask("bakery", "GET", "/tickets/1/files/..%2F..%2Fdesk.json", "", 404)
++}
++
++func TestPagesOfCustomersDoNotOpen(t *testing.T) {
++	a := open(t)
++	ticket := a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("", "POST", ticket.Link+"/files?name=page.html", "<script>alert(1)</script>", 201)
++	r := httptest.NewRequest("GET", "/tickets/1/files/page.html", nil)
++	r.SetBasicAuth("bakery", "flour")
++	w := httptest.NewRecorder()
++	a.server.ServeHTTP(w, r)
++	if got := w.Header().Get("Content-Type"); got != "application/octet-stream" {
++		t.Fatalf("the page is served as %q", got)
++	}
++}
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 41034e7..59e407f 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -40,6 +40,7 @@ func (s *Server) Handler() http.Handler {
+ 	mux.HandleFunc("POST /t/{token}/messages", answer(s.write))
+ 	mux.HandleFunc("POST /t/{token}/files", answer(s.upload))
+ 	mux.HandleFunc("GET /tickets", answer(s.list))
++	mux.HandleFunc("GET /tickets.csv", s.export)
+ 	mux.HandleFunc("GET /tickets/{number}", answer(s.show))
+ 	mux.HandleFunc("PATCH /tickets/{number}", answer(s.change))
+ 	mux.HandleFunc("POST /tickets/{number}/messages", answer(s.reply))
+diff --git a/internal/web/staff.go b/internal/web/staff.go
+index 93ec4fd..e740198 100644
+--- a/internal/web/staff.go
++++ b/internal/web/staff.go
+@@ -1,9 +1,13 @@
+ package web
+ 
+ import (
++	"bytes"
+ 	"encoding/json"
++	"mime"
+ 	"net/http"
+-	"strconv"
++	"path/filepath"
++	"slices"
++	"strings"
+ 	"time"
+ 
+ 	"helpdesk/internal/desk"
+@@ -29,24 +33,38 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request) (any, error) {
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	var in json.RawMessage
+-	if err := read(w, r, &in); err != nil {
++	var raw json.RawMessage
++	if err := read(w, r, &raw); err != nil {
+ 		return nil, err
+ 	}
++	// Only these three may change. A field that is not sent stays as it is.
++	var in struct{ Status, Subject, Person *string }
++	strict := json.NewDecoder(bytes.NewReader(raw))
++	strict.DisallowUnknownFields()
++	if strict.Decode(&in) != nil ||
++		in.Status != nil && !slices.Contains([]string{"open", "waiting", "closed"}, *in.Status) ||
++		in.Subject != nil && *in.Subject == "" {
++		return nil, refusal{http.StatusBadRequest, "please send status, subject or person"}
++	}
+ 	return s.Desk.Change(t.Number, func(t *desk.Ticket) error {
+-		if json.Unmarshal(in, t) != nil {
+-			return refusal{http.StatusBadRequest, "please send status, subject or person"}
++		if in.Status != nil {
++			t.Status = *in.Status
++		}
++		if in.Subject != nil {
++			t.Subject = *in.Subject
++		}
++		if in.Person != nil {
++			t.Person = *in.Person
+ 		}
+ 		return nil
+ 	})
+ }
+ 
+ func (s *Server) reply(w http.ResponseWriter, r *http.Request) (any, error) {
+-	shop, err := s.login(r)
++	own, err := s.own(r)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	number, _ := strconv.Atoi(r.PathValue("number"))
+ 	var m desk.Message
+ 	if err := read(w, r, &m); err != nil {
+ 		return nil, err
+@@ -54,8 +72,8 @@ func (s *Server) reply(w http.ResponseWriter, r *http.Request) (any, error) {
+ 	if m.Text == "" {
+ 		return nil, refusal{http.StatusBadRequest, "a message needs a text"}
+ 	}
+-	m.From, m.At = s.Shops[shop].Title, time.Now().UTC()
+-	return s.Desk.Change(number, func(t *desk.Ticket) error {
++	m.From, m.At = s.Shops[own.Shop].Title, time.Now().UTC()
++	return s.Desk.Change(own.Number, func(t *desk.Ticket) error {
+ 		t.Messages = append(t.Messages, m)
+ 		return nil
+ 	})
+@@ -74,5 +92,16 @@ func (s *Server) download(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	defer file.Close()
++	// Only photos and PDF files open in the browser. Anything else, such as a
++	// page with a script, is only saved, so that it cannot act as the staff.
++	kind, shown := map[string]string{
++		".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".pdf": "application/pdf",
++	}[strings.ToLower(filepath.Ext(name))]
++	if !shown {
++		kind = "application/octet-stream"
++		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
++	}
++	w.Header().Set("Content-Type", kind)
++	w.Header().Set("X-Content-Type-Options", "nosniff")
+ 	http.ServeContent(w, r, name, time.Time{}, file)
+ }

@@ -1,0 +1,310 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..2242c29
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,163 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"mime"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<meta charset="utf-8">
++<title>Index of /{{.Dir}}</title>
++<h1>Index of /{{.Dir}}</h1>
++<ul>
++{{if .Dir}}<li><a href="../">../</a></li>
++{{end}}{{range .Entries}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++type directoryEntry struct{ Name, Href string }
++
++// DirectoryIndex serves the files below root and lists its folders. It must be
++// mounted on a route ending in a wildcard:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Names ending in .part (uploads in progress) or .scan (virus scanner files),
++// in any letter case, are neither listed nor served. The same applies to
++// symlinks and other irregular files. Files are sent as attachments, so that
++// uploaded HTML or SVG does not run in the site's origin.
++//
++// DirectoryIndex does no authentication.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		param := chi.URLParam(r, "*")
++		// chi routes on RawPath when it is set, leaving the parameter escaped.
++		if r.URL.RawPath != "" {
++			unescaped, err := url.PathUnescape(param)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			param = unescaped
++		}
++
++		name := strings.TrimSuffix(param, "/")
++		if name == "" {
++			name = "."
++		}
++		if !fs.ValidPath(name) {
++			http.NotFound(w, r)
++			return
++		}
++
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		defer dir.Close()
++
++		// Check every element of the path, not only the last one. A symlink
++		// could otherwise give a hidden file a visible name.
++		if name != "." {
++			parts := strings.Split(name, "/")
++			for i, part := range parts {
++				info, err := dir.Lstat(strings.Join(parts[:i+1], "/"))
++				if err != nil || !directoryIndexVisible(part, info.Mode()) {
++					http.NotFound(w, r)
++					return
++				}
++			}
++		}
++
++		f, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		info, err := f.Stat()
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++
++		if !info.IsDir() {
++			if strings.HasSuffix(param, "/") {
++				http.NotFound(w, r)
++				return
++			}
++			disposition := mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()})
++			if disposition == "" {
++				disposition = "attachment"
++			}
++			w.Header().Set("Content-Disposition", disposition)
++			w.Header().Set("X-Content-Type-Options", "nosniff")
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		// The relative links in a listing need a trailing slash.
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			target := "./" + url.PathEscape(path.Base(r.URL.Path)) + "/"
++			if r.URL.RawQuery != "" {
++				target += "?" + r.URL.RawQuery
++			}
++			w.Header().Set("Location", target)
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		files, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		// Unlike os.ReadDir, File.ReadDir does not sort.
++		slices.SortFunc(files, func(a, b os.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
++
++		var entries []directoryEntry
++		for _, file := range files {
++			if !directoryIndexVisible(file.Name(), file.Type()) {
++				continue
++			}
++			label := file.Name()
++			href := "./" + url.PathEscape(label)
++			if file.IsDir() {
++				label += "/"
++				href += "/"
++			}
++			entries = append(entries, directoryEntry{Name: label, Href: href})
++		}
++
++		if name == "." {
++			name = ""
++		} else {
++			name += "/"
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, struct {
++			Dir     string
++			Entries []directoryEntry
++		}{name, entries})
++	}
++}
++
++// directoryIndexVisible reports whether an entry may be listed and served.
++func directoryIndexVisible(name string, mode fs.FileMode) bool {
++	switch strings.ToLower(path.Ext(name)) {
++	case ".part", ".scan":
++		return false
++	}
++	return mode.IsDir() || mode.IsRegular()
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..41a2d6d
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,86 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(testdataDir+"/directory_index"))
++
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	t.Run("lists files and folders", func(t *testing.T) {
++		resp, body := testRequest(t, ts, "GET", "/files/", nil)
++		assertEqual(t, http.StatusOK, resp.StatusCode)
++		for _, want := range []string{`href="./report.txt"`, `href="./sub%20folder/"`} {
++			if !strings.Contains(body, want) {
++				t.Errorf("missing %s in %s", want, body)
++			}
++		}
++		for _, hidden := range []string{".part", ".PART", ".scan"} {
++			if strings.Contains(body, hidden) {
++				t.Errorf("%s listed in %s", hidden, body)
++			}
++		}
++	})
++
++	t.Run("redirects a folder to its trailing slash", func(t *testing.T) {
++		resp, body := testRequest(t, ts, "GET", "/files/sub%20folder", nil)
++		assertEqual(t, "/files/sub%20folder/", resp.Request.URL.EscapedPath())
++		if !strings.Contains(body, `href="./a%20%231%3F.txt"`) || strings.Contains(body, "b.part") {
++			t.Errorf("unexpected listing: %s", body)
++		}
++	})
++
++	t.Run("serves files as attachments", func(t *testing.T) {
++		resp, body := testRequest(t, ts, "GET", "/files/sub%20folder/a%20%231%3F.txt", nil)
++		assertEqual(t, http.StatusOK, resp.StatusCode)
++		assertEqual(t, "nested\n", body)
++		if got := resp.Header.Get("Content-Disposition"); !strings.HasPrefix(got, "attachment") {
++			t.Errorf("Content-Disposition = %q", got)
++		}
++	})
++
++	t.Run("refuses hidden and outside paths", func(t *testing.T) {
++		for _, p := range []string{
++			"video.mp4.part", "report.txt.scan", "report.txt%2Escan", "OTHER.PART",
++			"hidden.part/", "hidden.part/inside.txt", "sub%20folder/b.part",
++			"../cert.pem", "%2e%2e%2fcert.pem", "report.txt/", "missing",
++		} {
++			resp, _ := testRequest(t, ts, "GET", "/files/"+p, nil)
++			if resp.StatusCode != http.StatusNotFound {
++				t.Errorf("%s: got status %d", p, resp.StatusCode)
++			}
++		}
++	})
++}
++
++func TestDirectoryIndexSymlinks(t *testing.T) {
++	root := t.TempDir()
++	if err := os.WriteFile(filepath.Join(root, "a.part"), []byte("partial"), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	if err := os.Symlink("a.part", filepath.Join(root, "alias.txt")); err != nil {
++		t.Skip(err)
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	if _, body := testRequest(t, ts, "GET", "/files/", nil); strings.Contains(body, "alias") {
++		t.Errorf("symlink listed: %s", body)
++	}
++	resp, _ := testRequest(t, ts, "GET", "/files/alias.txt", nil)
++	assertEqual(t, http.StatusNotFound, resp.StatusCode)
++}
+diff --git a/testdata/directory_index/OTHER.PART b/testdata/directory_index/OTHER.PART
+new file mode 100644
+index 0000000..5225f47
+--- /dev/null
++++ b/testdata/directory_index/OTHER.PART
+@@ -0,0 +1 @@
++upper
+diff --git a/testdata/directory_index/hidden.part/inside.txt b/testdata/directory_index/hidden.part/inside.txt
+new file mode 100644
+index 0000000..5be24b7
+--- /dev/null
++++ b/testdata/directory_index/hidden.part/inside.txt
+@@ -0,0 +1 @@
++inside
+diff --git a/testdata/directory_index/report.txt b/testdata/directory_index/report.txt
+new file mode 100644
+index 0000000..05c3192
+--- /dev/null
++++ b/testdata/directory_index/report.txt
+@@ -0,0 +1 @@
++report
+diff --git a/testdata/directory_index/report.txt.scan b/testdata/directory_index/report.txt.scan
+new file mode 100644
+index 0000000..8312630
+--- /dev/null
++++ b/testdata/directory_index/report.txt.scan
+@@ -0,0 +1 @@
++clean
+diff --git a/testdata/directory_index/sub folder/a #1?.txt b/testdata/directory_index/sub folder/a #1?.txt
+new file mode 100644
+index 0000000..79c5395
+--- /dev/null
++++ b/testdata/directory_index/sub folder/a #1?.txt	
+@@ -0,0 +1 @@
++nested
+diff --git a/testdata/directory_index/sub folder/b.part b/testdata/directory_index/sub folder/b.part
+new file mode 100644
+index 0000000..b648ac9
+--- /dev/null
++++ b/testdata/directory_index/sub folder/b.part	
+@@ -0,0 +1 @@
++partial
+diff --git a/testdata/directory_index/video.mp4.part b/testdata/directory_index/video.mp4.part
+new file mode 100644
+index 0000000..b648ac9
+--- /dev/null
++++ b/testdata/directory_index/video.mp4.part
+@@ -0,0 +1 @@
++partial

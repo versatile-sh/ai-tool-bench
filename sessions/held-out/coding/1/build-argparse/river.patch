@@ -1,0 +1,83 @@
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..d1be42e 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -259,6 +259,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   add_mutually_exclusive_group(options?: MutuallyExclusiveGroupOptions): MutuallyExclusiveGroup
+   add_subparsers(options?: SubparserOptions): SubparsersAction
+ 
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..1be67e7 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -86,6 +86,7 @@ const assert = require('assert')
+ const util = require('util')
+ const fs = require('fs')
+ const sub = require('./sub')
++const shellsplit = require('./shellsplit')
+ const path = require('path')
+ const repr = util.inspect
+ 
+@@ -2866,6 +2867,16 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    // parse_args() for a whole command in one string, with the quoting of a shell
++    parse_line (line, namespace = undefined) {
++        const { args, error } = shellsplit(line)
++        if (error) {
++            if (this.exit_on_error) this.error(error)
++            throw new ArgumentError(undefined, error)
++        }
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/lib/shellsplit.js b/lib/shellsplit.js
+new file mode 100644
+index 0000000..b83b63b
+--- /dev/null
++++ b/lib/shellsplit.js
+@@ -0,0 +1,36 @@
++// Splits a string into words like a POSIX shell. Nothing is expanded or executed.
++
++'use strict'
++
++// One piece of a word: plain text, \x, '...' or "..."
++const PIECE = /([^\s'"\\]+)|\\([^])|'([^']*)'|"((?:[^"\\]|\\[^])*)"/y
++
++module.exports = function shellsplit (line) {
++    const args = []
++    const text = String(line)
++    let pos = 0
++
++    while (pos < text.length) {
++        if (/\s/.test(text[pos])) {
++            pos++
++            continue
++        }
++
++        let word = ''
++        while (pos < text.length && !/\s/.test(text[pos])) {
++            PIECE.lastIndex = pos
++            const match = PIECE.exec(text)
++            if (!match) {
++                const error = text[pos] === '\\' ? 'nothing follows the last backslash'
++                                                 : `missing closing ${text[pos]}`
++                return { args, error }
++            }
++            const [, plain, escaped, single, double] = match
++            word += plain ?? escaped ?? single ?? double.replace(/\\(["\\$`])/g, '$1')
++            pos = PIECE.lastIndex
++        }
++        args.push(word)
++    }
++
++    return { args }
++}

@@ -1,0 +1,158 @@
+diff --git a/index.js b/index.js
+index 73efe8d..3bece4a 100644
+--- a/index.js
++++ b/index.js
+@@ -7,6 +7,7 @@ const Dicer = require('./deps/dicer/lib/Dicer')
+ const MultipartParser = require('./lib/types/multipart')
+ const UrlencodedParser = require('./lib/types/urlencoded')
+ const parseParams = require('./lib/utils/parseParams')
++const saveUploads = require('./lib/save-uploads')
+ 
+ function Busboy (opts) {
+   if (!(this instanceof Busboy)) { return new Busboy(opts) }
+@@ -81,5 +82,6 @@ Busboy.prototype._write = function (chunk, encoding, cb) {
+ module.exports = Busboy
+ module.exports.default = Busboy
+ module.exports.Busboy = Busboy
++module.exports.saveUploads = saveUploads
+ 
+ module.exports.Dicer = Dicer
+diff --git b/lib/save-uploads.js b/lib/save-uploads.js
+new file mode 100644
+index 0000000..06c9c8a
+--- /dev/null
++++ b/lib/save-uploads.js
+@@ -0,0 +1,61 @@
++'use strict'
++
++const { createWriteStream } = require('node:fs')
++const { mkdir, rm } = require('node:fs/promises')
++const { basename, join } = require('node:path')
++const { finished } = require('node:stream')
++const { pipeline } = require('node:stream/promises')
++
++async function store (file, folder, name) {
++  const target = join(folder, name)
++  await mkdir(folder, { recursive: true })
++  try {
++    await pipeline(file, createWriteStream(target))
++  } catch (err) {
++    await rm(target, { force: true })
++    throw err
++  }
++}
++
++/**
++ * Writes every file of the form in req to dir/<field name>/<file name>.
++ */
++module.exports = async function saveUploads (req, dir) {
++  const Busboy = require('..')
++  const busboy = new Busboy({ headers: req.headers })
++
++  await new Promise((resolve, reject) => {
++    const pending = []
++    const files = []
++
++    function fail (err) {
++      req.unpipe(busboy)
++      req.resume()
++      files.forEach((file) => file.destroy())
++      reject(err)
++    }
++
++    busboy.on('file', (field, file, name) => {
++      if (!name) {
++        // nothing was chosen in this input
++        file.resume()
++      } else if (field !== basename(field) || field === '..' || field === '.' || field.includes('\\') || !field) {
++        file.resume()
++        fail(new Error(`Field name ${JSON.stringify(field)} cannot be used as a folder`))
++      } else {
++        const stored = store(file, join(dir, field), name)
++        stored.catch(fail)
++        pending.push(stored)
++        files.push(file)
++      }
++    })
++
++    busboy.on('finish', () => Promise.all(pending).then(() => resolve(), fail))
++
++    // the client can go away in the middle of the upload
++    finished(req, { writable: false }, (err) => {
++      if (err) fail(err)
++    })
++    req.pipe(busboy)
++  })
++}
+diff --git b/test/save-uploads.test.js b/test/save-uploads.test.js
+new file mode 100644
+index 0000000..cb1a5d2
+--- /dev/null
++++ b/test/save-uploads.test.js
+@@ -0,0 +1,49 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++const fs = require('node:fs')
++const os = require('node:os')
++const path = require('node:path')
++const { Readable } = require('node:stream')
++const { saveUploads } = require('..')
++
++function part (field, content, filename) {
++  const file = filename === undefined ? '' : `; filename="${filename}"`
++  return `--b\r\nContent-Disposition: form-data; name="${field}"${file}\r\n\r\n${content}\r\n`
++}
++
++function request (body) {
++  return Object.assign(Readable.from([Buffer.from(body)]), { headers: { 'content-type': 'multipart/form-data; boundary=b' } })
++}
++
++function folder (t) {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uploads-'))
++  t.after(() => fs.rmSync(dir, { recursive: true }))
++  return dir
++}
++
++const files = (dir) => fs.readdirSync(dir, { recursive: true }).filter((name) => fs.statSync(path.join(dir, name)).isFile()).sort()
++
++test('saveUploads writes each file to the folder of its field', async (t) => {
++  const dir = path.join(folder(t), 'new')
++  const big = 'x'.repeat(2e6)
++  await saveUploads(request(part('note', 'text') + part('photos', big, 'cat.jpg') + part('photos', '', 'empty.jpg') +
++    part('cv', 'me', 'cv.pdf') + part('letter', '', '') + '--b--\r\n'), dir)
++  assert.deepStrictEqual(files(dir), ['cv/cv.pdf', 'photos/cat.jpg', 'photos/empty.jpg'])
++  assert.strictEqual(fs.readFileSync(path.join(dir, 'photos/cat.jpg'), 'latin1'), big)
++})
++
++test('saveUploads rejects when something goes wrong', async (t) => {
++  const dir = folder(t)
++  await assert.rejects(saveUploads(request(part('../out', 'x', 'x.txt') + '--b--\r\n'), dir), /cannot be used/)
++  await assert.rejects(saveUploads({ headers: { 'content-type': 'text/plain' } }, dir), /Unsupported/)
++
++  const broken = request(part('a', 'x', 'x.txt'))
++  const saved = saveUploads(broken, dir)
++  broken.destroy()
++  await assert.rejects(saved)
++
++  fs.writeFileSync(path.join(dir, 'file'), '')
++  await assert.rejects(saveUploads(request(part('a', 'x', 'x.txt') + '--b--\r\n'), path.join(dir, 'file')))
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..b7d0e03 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -22,6 +22,12 @@ export { Dicer } from '../deps/dicer/lib/dicer'
+ export const Busboy: BusboyConstructor
+ export default Busboy
+ 
++/**
++ * Saves the files of a multipart request as `dir/<field name>/<file name>` and ignores the text fields.
++ * The promise is fulfilled when all files are on the disk.
++ */
++export function saveUploads (req: http.IncomingMessage, dir: string): Promise<void>
++
+ export interface BusboyConfig {
+   /**
+      * These are the HTTP headers of the incoming request, which are used by individual parsers.

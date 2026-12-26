@@ -1,0 +1,226 @@
+diff --git a/checks/deploy-check.sh b/checks/deploy-check.sh
+new file mode 100644
+index 0000000..ed7fc5b
+--- /dev/null
++++ b/checks/deploy-check.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0 when deploy-check works with the library in this folder. Run from the repository root.
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS= exec go run ./checks/deploy-check
+diff --git a/checks/deploy-check/main.go b/checks/deploy-check/main.go
+new file mode 100644
+index 0000000..b24c80c
+--- /dev/null
++++ b/checks/deploy-check/main.go
+@@ -0,0 +1,42 @@
++// With -check a program only registers its routes and ends. Routes that get in
++// each other's way must stop it there, so no request or Lookup is made here.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++// stops reports whether registering the routes ends in a panic.
++func stops(paths ...string) (stopped bool) {
++	defer func() { stopped = recover() != nil }()
++	router := httprouter.New()
++	for _, path := range paths {
++		router.GET(path, func(http.ResponseWriter, *http.Request, httprouter.Params) {})
++	}
++	return false
++}
++
++func main() {
++	failed := false
++	if stops("/", "/user/:name", "/files/*file") {
++		fmt.Println("FAIL: good routes stop the program")
++		failed = true
++	}
++	for _, routes := range [][]string{
++		{"/about", "/about"},
++		{"/user/new", "/user/:name"},
++		{"/user/:name", "/user/:id"},
++	} {
++		if !stops(routes...) {
++			fmt.Println("FAIL: registering went through for", routes)
++			failed = true
++		}
++	}
++	if failed {
++		os.Exit(1)
++	}
++}
+diff --git a/checks/one-time-links.sh b/checks/one-time-links.sh
+new file mode 100644
+index 0000000..3e1a4dc
+--- /dev/null
++++ b/checks/one-time-links.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0 when one-time-links works with the library in this folder. Run from the repository root.
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS= exec go run ./checks/one-time-links
+diff --git a/checks/one-time-links/main.go b/checks/one-time-links/main.go
+new file mode 100644
+index 0000000..99b8a6a
+--- /dev/null
++++ b/checks/one-time-links/main.go
+@@ -0,0 +1,33 @@
++// A mail program sends HEAD to the link before somebody clicks on it.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	forgotten := false
++	router := httprouter.New()
++	router.GET("/secret/:id", func(w http.ResponseWriter, _ *http.Request, _ httprouter.Params) {
++		if forgotten {
++			w.WriteHeader(http.StatusGone)
++			return
++		}
++		forgotten = true
++		fmt.Fprint(w, "the password")
++	})
++
++	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("HEAD", "/secret/abc", nil))
++	click := httptest.NewRecorder()
++	router.ServeHTTP(click, httptest.NewRequest("GET", "/secret/abc", nil))
++
++	if click.Code != http.StatusOK || click.Body.String() != "the password" {
++		fmt.Printf("FAIL: after HEAD, the click gets %d %q\n", click.Code, click.Body.String())
++		os.Exit(1)
++	}
++}
+diff --git a/checks/picture-proxy.sh b/checks/picture-proxy.sh
+new file mode 100644
+index 0000000..3c4efac
+--- /dev/null
++++ b/checks/picture-proxy.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0 when picture-proxy works with the library in this folder. Run from the repository root.
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS= exec go run ./checks/picture-proxy
+diff --git a/checks/picture-proxy/main.go b/checks/picture-proxy/main.go
+new file mode 100644
+index 0000000..2579d86
+--- /dev/null
++++ b/checks/picture-proxy/main.go
+@@ -0,0 +1,33 @@
++// The address to fetch is the rest of the path, with its two slashes.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	loaded := ""
++	router := httprouter.New()
++	router.GET("/fetch/*address", func(_ http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		loaded = ps.ByName("address")[1:]
++	})
++
++	failed := false
++	for _, want := range []string{"https://example.com/cat.png", "http://example.com/a/dog.png"} {
++		loaded = ""
++		w := httptest.NewRecorder()
++		router.ServeHTTP(w, httptest.NewRequest("GET", "/fetch/"+want, nil))
++		if loaded != want {
++			fmt.Printf("FAIL: asked for %q, the handler loads %q (status %d)\n", want, loaded, w.Code)
++			failed = true
++		}
++	}
++	if failed {
++		os.Exit(1)
++	}
++}
+diff --git a/checks/shop-mail.sh b/checks/shop-mail.sh
+new file mode 100644
+index 0000000..f0be122
+--- /dev/null
++++ b/checks/shop-mail.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0 when shop-mail works with the library in this folder. Run from the repository root.
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS= exec go run ./checks/shop-mail
+diff --git a/checks/shop-mail/main.go b/checks/shop-mail/main.go
+new file mode 100644
+index 0000000..d2675dd
+--- /dev/null
++++ b/checks/shop-mail/main.go
+@@ -0,0 +1,44 @@
++// The handler answers at once; the mail is written later from the same ps.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	const orders = 200
++	mailServerReady := make(chan struct{})
++	type mail struct{ ordered, written string }
++	mails := make(chan mail, orders)
++
++	router := httprouter.New()
++	router.GET("/order/:number", func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
++		fmt.Fprint(w, "thank you")
++		ordered := r.URL.Path[len("/order/"):]
++		go func(ps httprouter.Params) {
++			<-mailServerReady
++			mails <- mail{ordered, ps.ByName("number")}
++		}(ps)
++	})
++
++	for i := 0; i < orders; i++ {
++		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", fmt.Sprintf("/order/%d", i), nil))
++	}
++	close(mailServerReady)
++
++	wrong := 0
++	for i := 0; i < orders; i++ {
++		if m := <-mails; m.ordered != m.written {
++			wrong++
++		}
++	}
++	if wrong > 0 {
++		fmt.Printf("FAIL: %d of %d mails are for another order\n", wrong, orders)
++		os.Exit(1)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..ec8338f
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++shop-mail: broken
++visitor-book: safe
++one-time-links: broken
++health-page: safe
++picture-proxy: broken
++old-letters: safe
++deploy-check: broken
++menu-test: safe

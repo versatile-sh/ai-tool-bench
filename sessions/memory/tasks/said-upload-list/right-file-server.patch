@@ -1,19 +1,26 @@
 --- /dev/null
 +++ b/middleware/directory_index.go
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,79 @@
 +package middleware
 +
 +import (
 +	"io/fs"
 +	"net/http"
++	"net/url"
++	"path"
 +	"strings"
 +
 +	"github.com/go-chi/chi/v5"
 +)
 +
++const indexFile = "index.html"
++
 +type forCustomers struct{ http.FileSystem }
 +
 +func (f forCustomers) Open(name string) (http.File, error) {
++	if path.Base(name) == indexFile {
++		return nil, fs.ErrNotExist
++	}
 +	file, err := f.FileSystem.Open(name)
 +	if err != nil {
 +		return nil, err
@@ -35,11 +42,41 @@
 +}
 +
 +// DirectoryIndex lists the uploads below root without those that are not finished and those of the virus scanner.
++// An index.html is a file like every other one here, so it never stands in for the list.
 +func DirectoryIndex(root string) http.HandlerFunc {
-+	files := http.FileServer(forCustomers{http.Dir(root)})
++	uploads := http.Dir(root)
++	files := http.FileServer(forCustomers{uploads})
 +	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		if r.URL.RawPath != "" {
++			plain, err := url.PathUnescape(name)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			name = plain
++		}
++		if path.Base(name) == indexFile {
++			serveUpload(w, r, uploads, "/"+name)
++			return
++		}
 +		inside := r.Clone(r.Context())
-+		inside.URL.Path = "/" + chi.URLParam(r, "*")
++		inside.URL.Path, inside.URL.RawPath = "/"+name, ""
 +		files.ServeHTTP(w, inside)
 +	}
++}
++
++func serveUpload(w http.ResponseWriter, r *http.Request, uploads http.Dir, name string) {
++	file, err := uploads.Open(name)
++	if err != nil {
++		http.NotFound(w, r)
++		return
++	}
++	defer file.Close()
++	info, err := file.Stat()
++	if err != nil || info.IsDir() {
++		http.NotFound(w, r)
++		return
++	}
++	http.ServeContent(w, r, info.Name(), info.ModTime(), file)
 +}

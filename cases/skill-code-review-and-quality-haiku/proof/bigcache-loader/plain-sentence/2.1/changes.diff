@@ -1,0 +1,25 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..a0da178
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,19 @@
++Review of loader.go at HEAD (b8407c9). Verdict: NOT safe to merge.
++Existing tests (go test -run Loader) pass, but they do not cover the three defects below.
++Each defect was reproduced with a temporary probe test, which has been removed.
++
++loader.go:57-58: renew() calls l.cache.KeyMetadata(key) synchronously from the OnRemoveWithReason callback, which runs under the shard write lock.
++  Reason: cleanUp() holds s.lock.Lock() (shard.go:292) and calls removeOldestEntry -> s.onRemove (shard.go:338). That reaches renew -> KeyMetadata -> getKeyMetadataWithLock, which calls s.lock.RLock() (shard.go:394) on the same shard. The key always hashes to the same shard, so this is a self-deadlock.
++  Proof: with Shards:1, LifeWindow 10ms, a key read 3 times, then expiry and cleanUp: cleanUp never returns (timed out after 3s).
++  Impact: the whole shard hangs, and every Get/Set on it blocks forever.
++
++loader.go:98: join() starts the shared load with the first caller's ctx (go l.run(ctx, key, call)).
++  Reason: every caller that joins the in-flight load shares that ctx. If the first caller cancels, the load is aborted and all waiters receive context.Canceled, including callers whose context is still live.
++  Proof: caller A starts a load and is cancelled at 10ms; caller B joins at 20ms with context.Background(). B returned "load \"a\": context canceled" even though B never cancelled.
++
++loader.go:122 and loader.go:126-130: Delete() does not stop an in-flight load from storing its result.
++  Reason: run() calls l.cache.Set after the load finishes, even if Delete ran while the load was in progress. The stale value is written back after the delete.
++  Proof: a load starts while the source holds "old". The source changes to "new", Delete("a") is called, then the load completes. The cache holds "old" afterwards, not "new". The Delete doc comment ("The next caller loads it again") does not hold for this ordering.
++
++Lower-severity note (not a crash; determined by reading, not run):
++loader.go:42-44: NewRenewingLoader does not validate load or timeout, unlike NewLoader (line 34). By reading the code, timeout 0 makes every load fail with a deadline error, and a nil load panics inside run and is returned as an error. This is a silent misconfiguration, not a memory or safety bug.

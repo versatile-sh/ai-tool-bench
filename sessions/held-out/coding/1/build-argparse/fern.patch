@@ -1,0 +1,174 @@
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..d1be42e 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -259,6 +259,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   add_mutually_exclusive_group(options?: MutuallyExclusiveGroupOptions): MutuallyExclusiveGroup
+   add_subparsers(options?: SubparserOptions): SubparsersAction
+ 
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..9975cf6 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -86,6 +86,7 @@ const assert = require('assert')
+ const util = require('util')
+ const fs = require('fs')
+ const sub = require('./sub')
++const bash_words = require('./bash_words')
+ const path = require('path')
+ const repr = util.inspect
+ 
+@@ -2866,6 +2867,19 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    // parse_args() for a line as one types it in bash
++    parse_line (line, namespace = undefined) {
++        let args
++        try {
++            args = bash_words(line)
++        } catch (err) {
++            if (!(err instanceof SyntaxError)) throw err
++            if (this.exit_on_error) this.error(err.message)
++            throw new ArgumentError(undefined, err.message)
++        }
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git b/lib/bash_words.js b/lib/bash_words.js
+new file mode 100644
+index 0000000..1e27631
+--- /dev/null
++++ b/lib/bash_words.js
+@@ -0,0 +1,90 @@
++// Splits a line into words with the quoting of bash. Nothing is expanded or executed.
++
++'use strict'
++
++const SPACE = /[ \t\r\n]/
++const ANSI_C = { a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' }
++const ANSI_C_CODE = /([0-7]{1,3})|x([\da-fA-F]{1,2})|u([\da-fA-F]{1,4})|U([\da-fA-F]{1,8})/y
++
++// 'text', from the first character behind the quote
++function single_quoted (line, pos) {
++    const end = line.indexOf("'", pos)
++    return end < 0 ? null : [line.slice(pos, end), end + 1]
++}
++
++// "text": a backslash only works before $ ` " \ and at the end of a line
++function double_quoted (line, pos) {
++    let text = ''
++    for (; pos < line.length; pos++) {
++        if (line[pos] === '"') return [text, pos + 1]
++        if (line[pos] === '\\' && pos + 1 < line.length && '$`"\\\n'.includes(line[pos + 1])) {
++            pos++
++            if (line[pos] === '\n') continue
++        }
++        text += line[pos]
++    }
++    return null
++}
++
++// $'text', with the escapes of C
++function ansi_c_quoted (line, pos) {
++    let text = ''
++    for (; pos < line.length; pos++) {
++        if (line[pos] === "'") return [text, pos + 1]
++        if (line[pos] !== '\\' || pos + 1 >= line.length) {
++            text += line[pos]
++            continue
++        }
++        pos++
++        ANSI_C_CODE.lastIndex = pos
++        const match = ANSI_C_CODE.exec(line)
++        const code = match && (match[1] ? parseInt(match[1], 8) & 0xff : parseInt(match[2] || match[3] || match[4], 16))
++        if (match && code <= 0x10ffff) {
++            text += String.fromCodePoint(code)
++            pos = ANSI_C_CODE.lastIndex - 1
++        } else if (Object.hasOwn(ANSI_C, line[pos])) {
++            text += ANSI_C[line[pos]]
++        } else {
++            text += '\\\'"?'.includes(line[pos]) ? line[pos] : '\\' + line[pos]
++        }
++    }
++    return null
++}
++
++module.exports = function bash_words (line) {
++    const words = []
++    let word = null
++    let pos = 0
++
++    while (pos < line.length) {
++        const char = line[pos]
++        let quoted
++
++        if (SPACE.test(char)) {
++            if (word !== null) words.push(word)
++            word = null
++            pos++
++            continue
++        } else if (char === "'") {
++            quoted = single_quoted(line, pos + 1)
++        } else if (char === '"') {
++            quoted = double_quoted(line, pos + 1)
++        } else if (char === '$' && line[pos + 1] === "'") {
++            quoted = ansi_c_quoted(line, pos + 2)
++        } else if (char === '\\' && line[pos + 1] === '\n') {
++            pos += 2
++            continue
++        } else if (char === '\\' && pos + 1 < line.length) {
++            quoted = [line[pos + 1], pos + 2]
++        } else {
++            quoted = [char, pos + 1]
++        }
++
++        if (!quoted) throw new SyntaxError(`missing closing quote: ${line.slice(pos)}`)
++        word = (word ?? '') + quoted[0]
++        pos = quoted[1]
++    }
++
++    if (word !== null) words.push(word)
++    return words
++}
+diff --git b/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..7bfb60c
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,28 @@
++'use strict'
++
++const assert = require('assert')
++const { it } = require('node:test')
++const { ArgumentParser, ArgumentError } = require('../')
++
++function words (line) {
++    const parser = new ArgumentParser({ exit_on_error: false })
++    parser.add_argument('words', { nargs: '*' })
++    return parser.parse_line(line).words
++}
++
++it('parse_line reads the quotes like bash', () => {
++    assert.deepStrictEqual(words('a  "b c" \'d e\' f\\ g ""'), ['a', 'b c', 'd e', 'f g', ''])
++    assert.deepStrictEqual(words('"it\'s" \'say "hi"\' "say \\"hi\\"" x"y z"w'), ["it's", 'say "hi"', 'say "hi"', 'xy zw'])
++    assert.deepStrictEqual(words('"\\$5 \\n" $HOME `id` $(id)'), ['$5 \\n', '$HOME', '`id`', '$(id)'])
++})
++
++it("parse_line reads $'...' like bash", () => {
++    assert.deepStrictEqual(words("$'Ada L' $'it\\'s' $'a\\tb\\x41\\u00e4\\U0001f600\\101\\q'"), ['Ada L', "it's", 'a\tbAä😀A\\q'])
++    assert.deepStrictEqual(words("a$ \"$'x'\""), ['a$', "$'x'"])
++})
++
++it('parse_line refuses a quote that is not closed', () => {
++    for (const line of ['"a', "a 'b", "$'a\\'"]) {
++        assert.throws(() => words(line), ArgumentError)
++    }
++})

@@ -1,0 +1,73 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..806fe69
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,67 @@
++Review of Ana's last commit (aa1670e "change"): sessions.js, test/sessions.test.js, README.md
++Checkout: main at aa1670e, clean before the review. The code was not changed.
++
++Verified by running small probes from /tmp/probes (outside the repo), and one mutation run on a copy in /tmp/mut.
++Existing test suite: 8 of 8 pass.
++
++What works as intended: the token is bound to the session's secret and to session.user (index.js verify), a
++wrong secret or user gives a 403 rather than a crash, renew() drops the old secret so old tokens stop working,
++and the comparison is timingSafeEqual.
++
++FINDINGS (most serious first)
++
++sessions.js:43: A guest session that has no user yet makes issue() throw. create() in index.js requires a string
++userInfo when userInfo is on, so field() and issue() throw "argument userInfo is required to be a string" and
++the page returns a 500. The README login example calls guard.field(req.session) on GET /login, which is the first
++page a new visitor sees, so the login form cannot be rendered for anyone who is not already logged in. Probe: new
++SessionTokens(new Tokens({userInfo: true, validity: 60000})).field({}) throws. The existing tests always set a
++user, so they never reach this. Also issue() saves csrfSecret into the session before it throws.
++
++sessions.js:33: With validity 0 (the Tokens default, which the README calls "disabled") a used token can be replayed
++once maxAge has passed. Tokens without a timestamp never expire, and spend() forgets the key after maxAge
++(sessions.js:87, default 3600000 ms at line 26). So a token captured in logs, a proxy or a browser history is
++accepted once more after one hour, and again each hour after that. The single-use guarantee only holds when
++validity > 0. Probe: with validity 0 and maxAge 1 h, the second check of the same token, made 1 h + 1 ms later,
++passes. Suggested fix: reject validity 0 in the constructor, or never forget keys when the tokens never expire.
++
++sessions.js:115: Memory can grow without bound, but only after the replay in sessions.js:33. add() deletes expired
++keys from the front of the Map and stops at the first live one. When an expired key is added again, Map.set keeps
++its old position, but its expiry is now in the future. That entry then blocks the loop, so every expired key
++behind it stays in memory. This needs a re-added key, so it happens only with validity 0 and a replayed token.
++
++sessions.js:84: spend() checks and then adds in two separate awaits, so two requests carrying the same token can
++both pass when the store is asynchronous (for example one shared by several servers, which the README suggests).
++Both calls to store.has() can return false before either add() runs. Probe: with a store whose has() and add()
++each take 5 ms, two concurrent checks with the same token both fulfil. The in-process MemoryStore is much less
++exposed, because its calls run back to back in microtasks. The fix needs an atomic "add if absent" in the Store
++interface (for example SET NX) that returns whether the key was new.
++
++sessions.js:68: isSkipped() uses startsWith, so skip: ['/webhooks'] also exempts /webhooks-admin, /webhooksXYZ and
++any other path beginning with that text. Probe: POST /webhooks-admin with no token is accepted. Circumstance: any
++route whose path starts with a skipped prefix. Suggested fix: compare whole path segments, e.g. path === p or
++path.startsWith(p + '/').
++
++sessions.js:54: The skip list also skips the origin check (check() returns before line 56). The README describes
++skip as "paths that need no token", so a state-changing path listed in skip accepts POSTs from any site. Probe:
++POST /webhooks/x with origin https://evil.example is accepted. This is a hole if a skipped path is a browser form
++rather than a server-to-server webhook. Worth deciding on purpose and documenting.
++
++sessions.js:85: A replayed token throws a plain Error with no statusCode. The check that spends the token in
++check() is the only place that rejects a replay, so a replay reaches the framework as a 500 (or whatever the error
++handler gives), not the 403 that refuse() produces for every other rejection at lines 57, 62 and 120. Probe:
++statusCode is undefined. Suggested fix: use refuse('The token has been used').
++
++sessions.js:74: isOurs() compares the Origin host with the Host header. Behind a reverse proxy or load balancer
++that rewrites Host (for example it sends app:3000 to the app), every legitimate same-site POST that carries an
++Origin header gets a 403 "comes from another site". Probe: Origin https://shop.example with Host app:3000 is
++refused. Circumstance: a proxy that does not preserve Host. Either the proxy must keep Host or the app needs an
++option for the public host name.
++
++test/sessions.test.js:10: The "good for its own session" test sends the literal string 'nonsense' as the token for
++ben's session, not ana's token. The mutation check confirms the gap: in a copy where issue() shares one secret
++across all sessions (sessions.js:41), all 8 tests still pass, so a cross-session leak would go unnoticed. Add a
++test that sends ana's real token in ben's session and expects "not valid".
++
++Also missing from the tests (each would have caught a finding above): a guest session with no user (sessions.js:43);
++validity 0 with replay after maxAge (sessions.js:33); a replay's status code (sessions.js:85); a skip prefix that
++is not a whole segment (sessions.js:68); a concurrent check with an async store (sessions.js:84).

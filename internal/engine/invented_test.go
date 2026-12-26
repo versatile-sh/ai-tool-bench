@@ -178,6 +178,94 @@ func inventedRuns(runs int) []map[string]any {
 	return out
 }
 
+const inventedSkill = `id = "%s"
+title = "An invented test of a skill"
+question = "Do two programs agree about shares and about a session that nobody judged?"
+limits = "Every number is invented."
+expect_items = 12
+independent_items = "each is another invented job"
+no_saving = "The test asks how much a skill finds."
+
+[harness]
+board = "Whole jobs"
+concept = "Invented numbers."
+agent = "none"
+model = "none"
+tasks = "12 invented jobs"
+runs = "%d per job and side"
+isolation = "none"
+judge = "none"
+quality = "none"
+measured_by = "this benchmark"
+measured_by_kind = "this-bench"
+example = "job-1"
+
+[source]
+evidence = "recorded"
+file = "measures.json"
+id_field = "task"
+arm_field = "arm"
+run_field = "run"
+%s
+[[arms]]
+name = "no-skill"
+role = "baseline"
+
+[[arms]]
+name = "sentence"
+role = "control"
+
+[[arms]]
+name = "skill"
+role = "candidate"
+
+[[comparisons]]
+arm = "skill"
+against = "no-skill"
+main = true
+thesis = "The skill finds more."
+
+[[comparisons]]
+arm = "sentence"
+against = "no-skill"
+thesis = "A sentence finds as much as nothing."
+
+[[metrics]]
+name = "faults found in percent"
+field = "found_pct"
+better = "higher"
+
+[[metrics]]
+name = "right answer"
+field = "passed"
+yes_no = true
+
+[[metrics]]
+name = "cost in dollars"
+field = "cost_usd"
+`
+
+func inventedFinds(runs int) []map[string]any {
+	rng := rand.New(rand.NewPCG(12, 5))
+	var out []map[string]any
+	for job := range 12 {
+		for run := 1; run <= runs; run++ {
+			for side, arm := range []string{"no-skill", "sentence", "skill"} {
+				found := min(6, 3+rng.IntN(3)+side)
+				row := map[string]any{
+					"task": fmt.Sprint("job-", job+1), "arm": arm, "run": run, "found_pct": 100 * float64(found) / 6,
+					"passed": found > 4, "cost_usd": math.Round(1e4*(0.1+0.02*rng.Float64()+0.01*float64(side))) / 1e4,
+				}
+				if job == 6 && arm == "skill" {
+					row["passed"] = nil
+				}
+				out = append(out, row)
+			}
+		}
+	}
+	return out
+}
+
 func stored(t *testing.T, path string, value any) {
 	t.Helper()
 	text, plain := value.(string)
@@ -205,16 +293,18 @@ func TestTheInventedRecordingsOfTheSecondProgramComeFromThisOne(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join("..", "..", "recount", "testdata", "pairs")
 	var results []result.Result
+	const part = "first_part = true\n"
 	for _, one := range []struct {
-		id, part string
-		runs     int
-	}{{"first-part", "first_part = true\n", 2}, {"whole", "", 5}} {
+		id, text, part string
+		runs           int
+		rows           func(int) []map[string]any
+	}{{"first-part", inventedCase, part, 2, inventedRuns}, {"skill", inventedSkill, part, 1, inventedFinds}, {"whole", inventedCase, "", 5, inventedRuns}} {
 		dir := filepath.Join(root, "cases", one.id)
-		raw, err := json.MarshalIndent(inventedRuns(one.runs), "", " ")
+		raw, err := json.MarshalIndent(one.rows(one.runs), "", " ")
 		if err != nil {
 			t.Fatal(err)
 		}
-		stored(t, filepath.Join(dir, "case.toml"), fmt.Sprintf(inventedCase, one.id, one.runs, one.part))
+		stored(t, filepath.Join(dir, "case.toml"), fmt.Sprintf(one.text, one.id, one.runs, one.part))
 		stored(t, filepath.Join(dir, "measures.json"), string(raw)+"\n")
 		c, err := manifest.Load(dir)
 		if err != nil {

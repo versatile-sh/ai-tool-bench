@@ -1,0 +1,60 @@
+diff --git a/changes/emoji-line-wrapping.md b/changes/emoji-line-wrapping.md
+new file mode 100644
+index 0000000..a07be8d
+--- /dev/null
++++ b/changes/emoji-line-wrapping.md
+@@ -0,0 +1 @@
++Line wrapping in help text no longer cuts an emoji (or any other character outside the Basic Multilingual Plane) in half when it has to break a long word.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..081b3c6 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,23 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut between the two halves of a surrogate pair (emoji
++            // etc).  If the line is empty, take the whole pair even if it
++            // is too wide, otherwise we would never move forward.
++            const splits_pair = end > 0 && chunk.codePointAt(end - 1) > 0xffff
++            if (splits_pair) {
++                end -= 1
++                if (end === 0 && cur_len === 0) end = 2
++            }
++
++            if (!splits_pair || end > 0) {
++                cur_line.push(chunk.slice(0, end))
++                reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++                if (splits_pair && end === chunk.length) reversed_chunks.pop()
++            }
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..c22d59b 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,18 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Strings: Python slices by code point, JS by UTF-16 unit.
++
++describe('line wrapping', function () {
++    const { wrap } = require('../lib/textwrap')
++
++    it('should not cut a surrogate pair in half', function () {
++        assert.deepStrictEqual(wrap('ab😀cd', { width: 3 }), ['ab', '😀c', 'd'])
++    })
++
++    it('should move on when a pair is wider than the line', function () {
++        assert.deepStrictEqual(wrap('😀😀', { width: 1 }), ['😀', '😀'])
++    })
++})

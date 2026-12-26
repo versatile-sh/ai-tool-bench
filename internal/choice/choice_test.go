@@ -229,6 +229,48 @@ func TestTheAddedTimeComesFromTheTimesOfTheSameTest(t *testing.T) {
 	}
 }
 
+func TestAToolIsOnOnlyWhenWholeJobsProveThatTheWorkStaysAsGood(t *testing.T) {
+	counted := func(verdict string) result.Result {
+		r := jobs("not proven", "not proven", verdict)
+		r.Comparisons[0].Outcomes[0].Value.Reference = result.Pass{Passed: 132, Total: 140}
+		r.Comparisons[0].Outcomes[0].Value.Candidate = result.Pass{Passed: 125, Total: 140}
+		return r
+	}
+	part := counted(result.QualityNotProven)
+	part.FirstPart = true
+	second := counted(result.QualityNotProven)
+	second.ID = "more jobs"
+	one, other := piece("one", "read", "a", 12), piece("two", "search", "a", 12)
+	for name, row := range map[string]struct {
+		results []result.Result
+		reason  string
+		jobs    string
+		says    string
+	}{
+		"held":                        {[]result.Result{one, counted(result.QualityHeld)}, result.Proven, "jobs", "stayed as good"},
+		"better":                      {[]result.Result{one, counted(result.QualityBetter)}, result.Proven, "jobs", "stayed as good"},
+		"not proven":                  {[]result.Result{one, counted(result.QualityNotProven)}, result.JobsNotHeld, "jobs", "of 140 whole jobs with Claude 125 were right with it and 132 without it, and that does not exclude a loss."},
+		"worse":                       {[]result.Result{one, counted(result.QualityWorse)}, result.LosesJobs, "", "it loses"},
+		"only one of two recordings":  {[]result.Result{one, counted(result.QualityHeld), second}, result.JobsNotHeld, "more jobs", "does not exclude a loss"},
+		"a first part says nothing":   {[]result.Result{one, part}, result.Candidate, "", "only the first part is recorded"},
+		"the tool has more functions": {[]result.Result{one, other, counted(result.QualityNotProven)}, result.JobsNotHeld, "jobs", "These jobs used alpha for all commands, not only for this one."},
+	} {
+		got := only(t, row.results...)
+		if got.Reason != row.reason || (got.State == result.On) != (row.reason == result.Proven) || !strings.Contains(got.Why, row.says) {
+			t.Errorf("%s: got %s, %s: %s", name, got.State, got.Reason, got.Why)
+		}
+		if row.jobs != "" && got.WholeJobs != row.jobs {
+			t.Errorf("%s: rests on %q", name, got.WholeJobs)
+		}
+		if got.Reason == result.JobsNotHeld && got.Check == "" {
+			t.Errorf("%s: names no check", name)
+		}
+	}
+	if got := only(t, one, counted(result.QualityNotProven)); strings.Contains(got.Why, "all commands") {
+		t.Errorf("a tool with one function: %s", got.Why)
+	}
+}
+
 func TestACaseAboutSeveralFunctionsSaysNothingAboutOne(t *testing.T) {
 	mixed, share := piece("one", "", "a", 12), piece("two", "read", "a", 12)
 	share.NoSaving = "it is a share"
@@ -263,7 +305,7 @@ func TestAWayWithoutAToolIsJudgedByTheSameRule(t *testing.T) {
 	}{
 		"no whole jobs":       {[]result.Result{text}, result.Candidate, "Missing: a test in which Claude does whole jobs with " + way + "."},
 		"the first part":      {[]result.Result{text, recorded("not proven", true)}, result.Candidate, "Of the test jobs only the first part is recorded"},
-		"whole jobs":          {[]result.Result{text, recorded("not proven", false)}, result.Proven, "no proven loss"},
+		"whole jobs":          {[]result.Result{text, recorded("not proven", false)}, result.Proven, "stayed as good"},
 		"dearer in the jobs":  {[]result.Result{text, recorded("more per right result", true)}, result.LosesJobs, "cost"},
 		"jobs with the tool":  {[]result.Result{text, jobs("not proven", "not proven", result.QualityHeld)}, result.Candidate, "Missing: a test"},
 		"jobs of another way": {[]result.Result{text, func() result.Result { r := recorded("not proven", false); r.Arms[1].Plain = "another"; return r }()}, result.Candidate, "Missing: a test"},

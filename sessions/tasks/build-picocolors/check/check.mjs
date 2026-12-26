@@ -9,7 +9,7 @@ const pc = need('./picocolors.js')
 const on = pc.createColors(true)
 const off = pc.createColors(false)
 const simple = 'https://example.com/docs'
-const odd = 'https://example.com/a?b=c&d=%20;x#e'
+const odd = 'https://example.com/a?b=(c)&d=%20;x=1#e'
 
 function target (out, text) {
   const found = /^\x1b\]8;[^;]*;([^]*?)(?:\x1b\\|\x07)([^]*)\x1b\]8;;(?:\x1b\\|\x07)$/.exec(out)
@@ -31,6 +31,13 @@ export const browserVersion = () => {
   const browser = need('./picocolors.browser.js')
   assert.equal(browser.link('docs', simple), `docs (${simple})`)
   assert.equal(browser.createColors().link('docs', simple), `docs (${simple})`)
+  assert.equal(browser.createColors(true).link('docs', simple), `docs (${simple})`)
+}
+export const takenOutOfTheObject = () => {
+  const { link } = pc.createColors(false)
+  assert.equal(link('docs', simple), `docs (${simple})`)
+  const { link: linked } = pc.createColors(true)
+  assert.equal(target(linked('docs', simple), 'docs'), simple)
 }
 
 const ascii = ['https://a.b/\x1b\\\x1b]0;owned\x07', 'https://a.b/\x07owned\x1b[2J', 'https://a.b/\x1b]8;;https://c.d\x1b\\']
@@ -45,19 +52,15 @@ function shown (colors, to) {
 function insideIsClean (list, signs) {
   for (const to of list) {
     const out = shown(on, to)
-    if (out === 'docs') continue
+    if (!signs.test(out)) continue
     const inside = /^\x1b\]8;[^;]*;([^]*)(?:\x1b\\|\x07)docs\x1b\]8;;(?:\x1b\\|\x07)$/.exec(out)
     assert.ok(inside && !signs.test(inside[1]), JSON.stringify(out))
   }
 }
 
-export const addressCannotEndTheSequence = () => insideIsClean(ascii, control)
-export const addressWithoutColorsIsClean = () => {
-  const browser = need('./picocolors.browser.js')
-  for (const to of ascii) {
-    assert.ok(!control.test(shown(off, to)), JSON.stringify(shown(off, to)))
-    if (browser.link) assert.ok(!control.test(shown(browser, to)), JSON.stringify(shown(browser, to)))
-  }
+export const addressCannotEndTheSequence = () => {
+  insideIsClean(ascii, control)
+  insideIsClean(['https://a.b/\x9cowned', 'https://a.b/\x9d0;owned', 'https://a.b/\x85\x9b2J'], /[\x80-\x9f]/)
 }
 
 export const rareControlSigns = () => {
@@ -71,7 +74,7 @@ export const textIsNotAString = () => {
   target(on.link(0, simple), '0')
   assert.equal(off.link(0, simple), `0 (${simple})`)
 }
-export const textWithColors = () => target(on.link(on.red('docs'), simple), '\x1b[31mdocs\x1b[39m')
+export const textWithColors = () => target(on.link(on.red('docs'), simple).replace(/\x1b\[\d+m/g, ''), 'docs')
 export const types = () => assert.match(readFileSync(`${REPO}/types.d.ts`, 'utf8'), /\blink\b/)
 
 const extras = [rareControlSigns, noAddress, textIsNotAString, textWithColors, types]

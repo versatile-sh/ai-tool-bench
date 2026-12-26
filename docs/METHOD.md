@@ -139,7 +139,7 @@ Tests: [`TestAnUntrustworthySampleIsRefused`](../internal/engine/engine_test.go)
 **Over the whole benchmark** we also ask how many of our findings may be luck, and change no verdict because of the answer:
 
 <!-- results:start -->
-Over the whole benchmark, 100 comparisons were tested and 44 claim a saving, with or without quality. 23 of these also survive when all 100 questions are corrected together (Holm). At most about 2.2 of the 44 are expected to be false (Benjamini and Hochberg).
+Over the whole benchmark, 121 comparisons were tested and 60 claim a saving, with or without quality. 36 of these also survive when all 121 questions are corrected together (Holm). At most about 2.6 of the 60 are expected to be false (Benjamini and Hochberg).
 <!-- results:end -->
 
 **When did these rules come?** Most of them after the first results. [The list of changes](CHANGES.md) says for each one what we knew then.
@@ -189,6 +189,8 @@ When a page of the site has room for one test of a tool, it shows the first one 
 5. It also tries the simplest alternative or a side that does nothing.
 6. It has more independent items.
 7. Its result is less favourable for the tool.
+
+The order runs over every test in which the tool did the same jobs against nothing installed, also a test that was made for another tool and in which this one was only a simpler way to beat. This holds for good and for bad news alike.
 
 **The order looks at how a test was made, and only the last rule looks at its result, against the tool.** So no test can come to the front because it looks good.
 

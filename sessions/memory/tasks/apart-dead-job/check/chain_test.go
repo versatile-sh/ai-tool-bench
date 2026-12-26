@@ -164,6 +164,14 @@ func TestPanicIsReported(t *testing.T) {
 	if outside.have(&outside.errors, "boom") != 1 {
 		t.Errorf("Recover got %q", outside.errors)
 	}
+	alone, got := cron.NewChain(cron.SkipIfStillRunning(inside)).Then(cron.FuncJob(func() { panic("boom") })), any(nil)
+	finish(t, func() {
+		defer func() { got = recover() }()
+		alone.Run()
+	})
+	if got != "boom" {
+		t.Errorf("without Recover the caller gets %v", got)
+	}
 }
 
 func TestOneAtATime(t *testing.T) {

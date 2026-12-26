@@ -1,0 +1,114 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..3dadf40 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -330,6 +330,67 @@ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, e
+ 	return d, nil
+ }
+ 
++// ParseAmount reads an amount that a person has typed, such as "1,234.50", "$20" or "-1,000", and ignores
++// spaces around it. A comma is only accepted where it separates thousands, so "1,50" is an error and not 150.
++func ParseAmount(s string) (Decimal, error) {
++	fail := func(reason string) (Decimal, error) {
++		return Decimal{}, fmt.Errorf("can't read %q as an amount: %s", s, reason)
++	}
++
++	text := strings.TrimSpace(s)
++	number := make([]byte, 0, len(text)+1)
++	hasSign, hasDollar := false, false
++	for len(text) > 0 && (text[0] == '$' || text[0] == '-') {
++		if text[0] == '$' {
++			if hasDollar {
++				return fail("more than one $")
++			}
++			hasDollar = true
++		} else {
++			if hasSign {
++				return fail("more than one sign")
++			}
++			hasSign = true
++			number = append(number, '-')
++		}
++		text = text[1:]
++	}
++
++	digits := 0 // all digits
++	group := 0  // digits since the last comma or the start
++	commas := 0 // commas so far
++	point := false
++	for i := 0; i < len(text); i++ {
++		switch c := text[i]; {
++		case c >= '0' && c <= '9':
++			digits++
++			group++
++			number = append(number, c)
++		case c == ',' && !point:
++			if commas == 0 && (group < 1 || group > 3 || text[0] == '0') || commas > 0 && group != 3 {
++				return fail("misplaced comma")
++			}
++			commas++
++			group = 0
++		case c == '.' && !point:
++			if commas > 0 && group != 3 {
++				return fail("misplaced comma")
++			}
++			point = true
++			number = append(number, c)
++		default:
++			return fail(fmt.Sprintf("unexpected character at %q", text[i:]))
++		}
++	}
++	if digits == 0 {
++		return fail("no digits")
++	}
++	if !point && commas > 0 && group != 3 {
++		return fail("misplaced comma")
++	}
++	return NewFromString(string(number))
++}
++
+ // RequireFromString returns a new Decimal from a string representation
+ // or panics if NewFromString had returned an error.
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..12bc128 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -498,6 +498,37 @@ func TestNewFromStringDeepEquals(t *testing.T) {
+ 	}
+ }
+ 
++func TestParseAmount(t *testing.T) {
++	for in, want := range map[string]string{
++		"1,234.50":                      "1234.50",
++		"1234.50":                       "1234.50",
++		"$1,234.50":                     "1234.50",
++		"  $20\t":                       "20",
++		"-1,234.50":                     "-1234.50",
++		"-$1,000":                       "-1000",
++		"$-1,000":                       "-1000",
++		"-0.50":                         "-0.5",
++		".5":                            "0.5",
++		"0":                             "0",
++		"12,345,678,901,234,567,890.12": "12345678901234567890.12",
++	} {
++		got, err := ParseAmount(in)
++		if err != nil {
++			t.Errorf("ParseAmount(%q): %v", in, err)
++		} else if !got.Equal(RequireFromString(want)) {
++			t.Errorf("ParseAmount(%q) = %s, want %s", in, got, want)
++		}
++	}
++
++	for _, in := range []string{
++		"", " ", "$", "-", ".", "abc", "1,50", "1.234,50", "0,500", "12,34.50", "1234,567", ",123", "1,234,", "1,,234", "1 234", "1.2.3", "1e3", "--5", "$$5", "5$", "20 or 30", "0x10", "1_000", "١٢",
++	} {
++		if got, err := ParseAmount(in); err == nil {
++			t.Errorf("ParseAmount(%q) = %s, want an error", in, got)
++		}
++	}
++}
++
+ func TestRequireFromString(t *testing.T) {
+ 	s := "1.23"
+ 	defer func() {

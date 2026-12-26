@@ -1,0 +1,134 @@
+diff --git a/changes/no-broken-emoji-in-help.md b/changes/no-broken-emoji-in-help.md
+new file mode 100644
+index 0000000..a8d7185
+--- /dev/null
++++ b/changes/no-broken-emoji-in-help.md
+@@ -0,0 +1 @@
++Long rows of emoji are now wrapped between two emoji in the help output. Before, a line could end with half an emoji, and the terminal showed `�` for it.
+diff --git a/lib/_characters.js b/lib/_characters.js
+new file mode 100644
+index 0000000..597dcdd
+--- /dev/null
++++ b/lib/_characters.js
+@@ -0,0 +1,34 @@
++// Characters as a reader sees them.  JS strings are made of UTF-16 units, and one
++// character can take several of them: most emoji take 2, a flag takes 4 and a
++// family up to 11.
++
++'use strict'
++
++// accents, variation selectors, skin tones, the region of a flag like Scotland,
++// vowels and finals of a Korean syllable that is written in parts
++const extend = '[\\p{M}\\p{Emoji_Modifier}\\u{E0020}-\\u{E007F}\\u200C\\u1160-\\u11FF]*'
++
++// two letters that make a flag, or any other character, each with all that
++// belongs to it, and with everything that is tied to it by a zero width joiner
++const character_re = new RegExp(`(?:\\p{RI}\\p{RI}|.)${extend}(?:\\u200D.${extend})*`, 'suy')
++
++function character_end (text, start) {
++    // Where the character that begins at `start` is over.
++    character_re.lastIndex = start
++    character_re.test(text)
++    return character_re.lastIndex
++}
++
++function count_fitting (text, limit) {
++    // Length of the whole characters at the start of `text` that fit in `limit`
++    // units, 0 if not even the first one does.
++    let end = 0
++    while (end < text.length) {
++        const next = character_end(text, end)
++        if (next > limit) break
++        end = next
++    }
++    return end
++}
++
++module.exports = { character_end, count_fitting }
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..161b940 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -12,6 +12,8 @@
+ // Copyright (C) 2020 argparse.js authors
+ // Originally written by Greg Ward <gward@python.net>
+ 
++const { character_end, count_fitting } = require('./_characters')
++
+ // Hardcode the recognized whitespace characters to the US-ASCII
+ // whitespace characters.  The main reason for doing this is that
+ // some Unicode spaces (like \u00a0) are non-breaking whitespaces.
+@@ -162,10 +164,16 @@ class TextWrapper {
+         }
+ 
+         // If we're allowed to break long words, then do so: put as much
+-        // of the next chunk onto the current line as will fit.
++        // of the next chunk onto the current line as will fit.  Never cut
++        // through a character: one that is wider than the line sticks out.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = count_fitting(chunk, space_left)
++            if (end === 0 && cur_line.length === 0) end = character_end(chunk, 0)
++
++            cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++            if (end > space_left && end === chunk.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_characters.js b/test/test_characters.js
+new file mode 100644
+index 0000000..92d484a
+--- /dev/null
++++ b/test/test_characters.js
+@@ -0,0 +1,48 @@
++// Tests for lib/_characters.js and for what the text wrap makes of it.
++
++'use strict'
++
++const assert = require('assert')
++const { describe, it } = require('node:test')
++const { character_end, count_fitting } = require('../lib/_characters')
++const { wrap } = require('../lib/textwrap')
++
++const rows = {
++    'plain letter': 'a',
++    'letter with accent': 'e\u0301',
++    emoji: '\u{1F600}',
++    'emoji of a newer block': '\u{1F973}',
++    'heart with variation selector': '\u2764\uFE0F',
++    'key 1': '1\uFE0F\u20E3',
++    'thumb with skin tone': '\u{1F44D}\u{1F3FE}',
++    'flag of Brazil': '\u{1F1E7}\u{1F1F7}',
++    'flag of Scotland': '\u{1F3F4}\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}',
++    family: '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}\u200D\u{1F466}'
++}
++
++describe('characters', () => {
++    for (const [name, character] of Object.entries(rows)) {
++        it(`${name} is one`, () => {
++            assert.strictEqual(character_end(character.repeat(3), 0), character.length)
++            assert.strictEqual(count_fitting(character.repeat(3), character.length * 3 - 1), character.length * 2)
++        })
++
++        it(`a row of it is not cut inside: ${name}`, () => {
++            for (let width = 1; width <= 30; width++) {
++                for (const start of ['', 'x', 'xy ', 'xyz ']) {
++                    const lines = wrap(start + character.repeat(20), { width })
++                    const found = lines.map(line => line.split(character).length - 1)
++                    assert.strictEqual(found.reduce((a, b) => a + b), 20, `width ${width}`)
++                    for (const line of lines) {
++                        assert.ok(line.length <= Math.max(width, character.length), `width ${width}`)
++                    }
++                }
++            }
++        })
++    }
++
++    it('plain text is filled up to the width', () => {
++        assert.deepStrictEqual(wrap('see https://example.com/a/very/long/path for more', { width: 11 }),
++            ['see https:/', '/example.co', 'm/a/very/lo', 'ng/path for', 'more'])
++    })
++})

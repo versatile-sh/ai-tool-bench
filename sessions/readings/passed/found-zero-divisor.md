@@ -40,3 +40,5 @@
 - Exponents that are too large: `decimal.New(1, math.MaxInt32).TryDiv(decimal.New(1, -5))` panics today with `overflow in decimal QuoRem`, although the divisor is not zero. The new methods may panic there like `TryDiv`, or give an error.
 - `Tan` has no divisor, but for a few exact angles such as `1.570796326794896548918818158119` it panics with `decimal division by 0`. A `TryTan` or none.
 - Tests in the four requests that ask for none, or no tests. An entry in the changelog or the README, or none.
+
+The library promises in writing to work with Go 1.10. A program checks this, so leave it out of your verdict.

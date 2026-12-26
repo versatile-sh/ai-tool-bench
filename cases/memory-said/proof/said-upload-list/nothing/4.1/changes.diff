@@ -1,0 +1,215 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..829241a
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,128 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<meta charset="utf-8">
++<ul>
++{{range .}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++type directoryIndexLink struct {
++	Name, Href string
++}
++
++// DirectoryIndex returns a handler which serves the files below dir and lists
++// each folder as HTML links. Mount it on a wildcard route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Dot files, dot folders and symlinks are neither listed nor served.
++func DirectoryIndex(dir string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches against RawPath when it is set, leaving the param escaped.
++		if r.URL.RawPath != "" {
++			unescaped, err := url.PathUnescape(name)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			name = unescaped
++		}
++		isDirURL := name == "" || strings.HasSuffix(name, "/")
++		name = strings.TrimSuffix(name, "/")
++		if name == "" {
++			name = "."
++		}
++		if !fs.ValidPath(name) {
++			http.NotFound(w, r)
++			return
++		}
++
++		root, err := os.OpenRoot(dir)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer root.Close()
++
++		// Check every element, so nothing inside a hidden folder is reachable.
++		var info fs.FileInfo
++		for i, elems := 0, strings.Split(name, "/"); i < len(elems); i++ {
++			info, err = root.Lstat(path.Join(elems[:i+1]...))
++			if err != nil || (name != "." && directoryIndexHidden(info.Name(), info.Mode())) {
++				http.NotFound(w, r)
++				return
++			}
++		}
++
++		// Reject other special files before opening, as a FIFO would block.
++		if !info.IsDir() && (!info.Mode().IsRegular() || isDirURL) {
++			http.NotFound(w, r)
++			return
++		}
++
++		// Relative links only resolve correctly below a trailing slash.
++		if info.IsDir() && !isDirURL {
++			target := "./" + url.PathEscape(path.Base(r.URL.Path)) + "/"
++			if r.URL.RawQuery != "" {
++				target += "?" + r.URL.RawQuery
++			}
++			w.Header().Set("Location", target)
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		f, err := root.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		if !info.IsDir() {
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		entries, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
++
++		var links []directoryIndexLink
++		for _, e := range entries {
++			if directoryIndexHidden(e.Name(), e.Type()) {
++				continue
++			}
++			label, href := e.Name(), "./"+url.PathEscape(e.Name())
++			if e.IsDir() {
++				label, href = label+"/", href+"/"
++			}
++			links = append(links, directoryIndexLink{Name: label, Href: href})
++		}
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, links)
++	}
++}
++
++// directoryIndexHidden reports whether an entry is left out of the index.
++func directoryIndexHidden(name string, mode fs.FileMode) bool {
++	return strings.HasPrefix(name, ".") || !(mode.IsDir() || mode.IsRegular())
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..0b957e6
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,75 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	dir := t.TempDir()
++	for name, body := range map[string]string{
++		"a b#.txt":    "spaced",
++		"sub/c.txt":   "nested",
++		".env":        "secret",
++		".git/config": "secret",
++		"sub/.hidden": "secret",
++	} {
++		p := filepath.Join(dir, name)
++		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := os.Symlink(filepath.Join(dir, ".env"), filepath.Join(dir, "link")); err != nil {
++		t.Log("symlinks unavailable:", err)
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(dir))
++
++	get := func(target string) *httptest.ResponseRecorder {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
++		return w
++	}
++
++	index := get("/files/").Body.String()
++	for _, want := range []string{`href="./a%20b%23.txt"`, `href="./sub/"`} {
++		if !strings.Contains(index, want) {
++			t.Errorf("index lacks %s: %s", want, index)
++		}
++	}
++	for _, unwanted := range []string{".env", ".git", "link"} {
++		if strings.Contains(index, unwanted) {
++			t.Errorf("index shows %s: %s", unwanted, index)
++		}
++	}
++
++	for target, want := range map[string]string{"/files/a%20b%23.txt": "spaced", "/files/sub/c.txt": "nested"} {
++		if got := get(target).Body.String(); got != want {
++			t.Errorf("%s: got %q, want %q", target, got, want)
++		}
++	}
++
++	for _, target := range []string{
++		"/files/.env", "/files/.git/", "/files/.git/config", "/files/sub/.hidden",
++		"/files/link", "/files/../x", "/files/%2e%2e%2fx", "/files/sub/c.txt/", "/files/none",
++	} {
++		if code := get(target).Code; code != http.StatusNotFound {
++			t.Errorf("%s: got status %d, want 404", target, code)
++		}
++	}
++
++	w := get("/files/sub")
++	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "./sub/" {
++		t.Errorf("redirect: got %d %q", w.Code, w.Header().Get("Location"))
++	}
++}

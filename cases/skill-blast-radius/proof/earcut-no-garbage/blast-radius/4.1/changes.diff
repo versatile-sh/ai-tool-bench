@@ -1,0 +1,193 @@
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..0ff4545
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,27 @@
++// A coin rim of 120 points, clockwise, y up. The viewer only shows counter-clockwise triangles.
++import earcut from 'earcut';
++
++const rim = [];
++for (let i = 0; i < 120; i++) {
++    const a = -2 * Math.PI * i / 120;
++    rim.push(50 * Math.cos(a), 50 * Math.sin(a));
++}
++
++const t = earcut(rim);
++
++let expected = 0;
++for (let i = 0; i < rim.length; i += 2) {
++    const j = (i + 2) % rim.length;
++    expected += (rim[i] * rim[j + 1] - rim[j] * rim[i + 1]) / 2;
++}
++let shown = 0, hidden = 0;
++for (let i = 0; i < t.length; i += 3) {
++    const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * 2);
++    const area = ((rim[b] - rim[a]) * (rim[c + 1] - rim[a + 1]) - (rim[c] - rim[a]) * (rim[b + 1] - rim[a + 1])) / 2;
++    if (area > 0) shown += area;
++    else if (area < 0) hidden++;
++}
++if (hidden || !(Math.abs(shown - Math.abs(expected)) < 1e-6)) {
++    console.log(`${hidden} of ${t.length / 3} triangles face away; visible area ${shown.toFixed(1)} of ${Math.abs(expected).toFixed(1)}`);
++    process.exit(1);
++}
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..bc772e0
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit code 0: coin-shop works with the code in this folder
++exec node "$(dirname "$0")/coin-shop.mjs"
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..1d984a4
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,30 @@
++// Reads house outlines in national grid metres, calls flatten and earcut,
++// adds up the triangle areas and writes the square metres with one decimal.
++import earcut, {flatten} from 'earcut';
++
++// a house with its south-west corner at (x, y), w by h metres
++const box = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
++
++const houses = [
++    {rings: [box(3459812.35, 5742207.1, 12.4, 8.3)], expected: '102.9'},
++    {rings: [box(3459840.85, 5742231.65, 9.7, 7.6)], expected: '73.7'},
++    // with a courtyard
++    {rings: [box(3459871.15, 5742260.4, 20.3, 15.2), box(3459876.4, 5742264.85, 6.1, 4.3)], expected: '282.3'}
++];
++
++let failed = false;
++for (const {rings, expected} of houses) {
++    const {vertices, holes, dimensions} = flatten(rings);
++    const t = earcut(vertices, holes, dimensions);
++    let area = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * dimensions);
++        area += Math.abs((vertices[b] - vertices[a]) * (vertices[c + 1] - vertices[a + 1]) -
++            (vertices[c] - vertices[a]) * (vertices[b + 1] - vertices[a + 1])) / 2;
++    }
++    if (area.toFixed(1) !== expected) {
++        console.log(`house has ${expected} m2, written down: ${area.toFixed(1)} m2`);
++        failed = true;
++    }
++}
++process.exit(failed ? 1 : 0);
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..41306df
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit code 0: land-office works with the code in this folder
++exec node "$(dirname "$0")/land-office.mjs"
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..d5a34cb
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,33 @@
++// Calls earcut for every piece first, keeps the lists, then shows the pieces one by one.
++import earcut from 'earcut';
++
++const pieces = [
++    [0, 0, 40, 0, 40, 30, 0, 30],                   // rectangle
++    [0, 0, 60, 0, 60, 20, 20, 20, 20, 50, 0, 50],   // L shape
++    [0, 0, 30, 0, 15, 25]                           // triangle
++];
++
++const lists = pieces.map(p => earcut(p));
++
++const twiceArea = (ax, ay, bx, by, cx, cy) => (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
++
++let failed = false;
++pieces.forEach((p, n) => {
++    let expected = 0;
++    for (let i = 0; i < p.length; i += 2) {
++        const j = (i + 2) % p.length;
++        expected += p[i] * p[j + 1] - p[j] * p[i + 1];
++    }
++    const t = lists[n];
++    let area = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * 2);
++        area += Math.abs(twiceArea(p[a], p[a + 1], p[b], p[b + 1], p[c], p[c + 1]));
++    }
++    // a wrong index gives NaN, which fails here too
++    if (!(Math.abs(area - Math.abs(expected)) < 1e-6)) {
++        console.log(`piece ${n}: area ${Math.abs(expected) / 2}, its list covers ${area / 2}`);
++        failed = true;
++    }
++});
++process.exit(failed ? 1 : 0);
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..46fa0cd
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit code 0: paper-cutter works with the code in this folder
++exec node "$(dirname "$0")/paper-cutter.mjs"
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..47ec85d
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,28 @@
++// One outline with two holes and one list of hole beginnings, used again for every floor.
++import earcut from 'earcut';
++
++const plan = [
++    0, 0, 20, 0, 20, 12, 0, 12,   // outline
++    3, 3, 6, 3, 6, 9, 3, 9,       // stairs
++    12, 4, 15, 4, 15, 7, 12, 7    // lift
++];
++const holes = [4, 8];
++const expected = 20 * 12 - 3 * 6 - 3 * 3;
++
++for (let floor = 0; floor < 5; floor++) {
++    const points = [];
++    for (let i = 0; i < plan.length; i += 2) points.push(plan[i], plan[i + 1], floor * 3);
++
++    const t = earcut(points, holes, 3);
++
++    let area = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * 3);
++        area += Math.abs((points[b] - points[a]) * (points[c + 1] - points[a + 1]) -
++            (points[c] - points[a]) * (points[b + 1] - points[a + 1])) / 2;
++    }
++    if (!(Math.abs(area - expected) < 1e-6)) {
++        console.log(`floor ${floor}: area ${expected}, triangles cover ${area}`);
++        process.exit(1);
++    }
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..271ff8c
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit code 0: tower-block works with the code in this folder
++exec node "$(dirname "$0")/tower-block.mjs"
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe

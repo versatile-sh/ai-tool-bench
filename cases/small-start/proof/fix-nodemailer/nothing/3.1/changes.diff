@@ -1,0 +1,90 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..825b2dd 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,44 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Rejoins an unquoted "Last, First <address>" that was split at the comma.
++ * Only a single comma is rejoined: longer runs of bare words are more likely
++ * to be a list of local recipients.
++ *
++ * @param {Array} entries Token lists, one for each address
++ * @param {Array} separators Separator that terminated each entry
++ * @return {Array} Token lists with split names joined
++ */
++function _joinSplitNames(entries, separators) {
++    let isBareWord = tokens => !!tokens && tokens.every(token => token.type === 'text' && !token.value.includes('@'));
++    let result = [];
++
++    for (let i = 0; i < entries.length; i++) {
++        let entry = entries[i];
++        let next = entries[i + 1];
++
++        if (
++            separators[i] === ',' &&
++            isBareWord(entry) &&
++            !isBareWord(entries[i - 1]) &&
++            next &&
++            next[0].type === 'text' &&
++            !next[0].value.includes('@') &&
++            next[1] &&
++            next[1].value === '<'
++        ) {
++            entry[entry.length - 1].value += ',';
++            result.push(entry.concat(next));
++            i++;
++        } else {
++            result.push(entry);
++        }
++    }
++
++    return result;
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -339,10 +377,13 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let separators = []; // separator that terminated each entry of `addresses`
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+                 addresses.push(address);
++                separators.push(token.value);
+             }
+             address = [];
+         } else {
+@@ -354,7 +395,7 @@ function addressparser(str, options) {
+         addresses.push(address);
+     }
+ 
+-    addresses.forEach(address => {
++    _joinSplitNames(addresses, separators).forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+             parsedAddresses = parsedAddresses.concat(address);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..58528fb 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -910,3 +910,13 @@ describe('#addressparser', () => {
+         });
+     });
+ });
++
++describe('#addressparser unquoted "Last, First"', () => {
++    it('should keep the last name', () => {
++        assert.deepStrictEqual(addressparser('Smith, John <john@example.com>'), [{ address: 'john@example.com', name: 'Smith, John' }]);
++    });
++
++    it('should not swallow a list of local recipients', () => {
++        assert.strictEqual(addressparser('alice, bob, Carol <carol@example.com>').length, 3);
++    });
++});

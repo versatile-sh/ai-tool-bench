@@ -1,0 +1,15 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..9c41a4c
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,9 @@
++loader.go:58 renew() calls KeyMetadata, which takes the shard RLock while the eviction already holds that shard's write lock, so the shard deadlocks forever. Happens when a key with 3+ hits expires and is evicted by cleanUp (shard.go:296) or by a Set that needs room (shard.go:158, 169). Reproduced: test hangs in cleanUp -> removeOldestEntry -> renew -> getKeyMetadataWithLock.
++loader.go:46 OnRemoveFilterSet's return value is discarded (value receiver), so the Expired-only filter never applies and renew runs for Deleted and NoSpace too. Happens on every Loader.Delete of any cached key (shard.go:263 runs under the write lock), which hangs the shard. Reproduced: Delete on a NewRenewingLoader hung. Fix: config = config.OnRemoveFilterSet(Expired).
++loader.go:67 cache.Get returns entries past their LifeWindow (shard.get never checks isExpired), so Get serves stale values forever while the entry sits in the cache. Happens whenever an entry is past LifeWindow but not yet evicted, e.g. with CleanWindow 0 or between cleanup ticks. Reproduced: source asked once across a 1.5s wait with LifeWindow 1s. Contradicts the doc on line 64.
++loader.go:67-88 Check-then-act race: the miss at line 67 is not re-checked inside join (line 88, under mutex). If a run does Set (line 122) and forget (line 111) between the miss and the join, a second load starts for the same key. Happens under busy traffic on a hot key. Reasoned from the code, not reproduced; TestLoaderAsksTheSourceOnce only passes because of its 20ms sleep.
++loader.go:98 The shared load runs under the first caller's ctx, so when that caller cancels, every other waiter gets context.Canceled. Happens whenever the first caller's context is canceled while others wait on the same key. Reproduced: caller B with a live context got "load \"a\": context canceled". Warm's stop(err) at line 156 has the same effect on loads that other callers joined.
++loader.go:79 The timeout only applies if the load itself honors ctx; waiters leave only through their own ctx. Happens when a LoadFunc ignores ctx and the waiter has no deadline, so that waiter blocks forever despite the documented timeout. Reasoned from the code, not reproduced.
++loader.go:61 Each popular eviction starts an unbounded goroutine that loads the key, with no concurrency cap. Happens during an eviction storm, when many popular keys expire together and the source sees a burst of loads. Consider a bounded worker or a single renewal queue.
++loader.go:68 A loaded value of length 0 is never served from the cache (len(value) > 0 check), so every Get for an empty value goes to the source. Happens for any key whose value is empty. Nit.
++loader_test.go:52 TestLoaderRenewsOnlyPopularKeys calls renew directly and never evicts or deletes an entry, so the deadlocks above and the filter bug go unnoticed. Happens always: the suite passes on this commit. Add a test that expires a popular key through the cache and one that deletes a key.

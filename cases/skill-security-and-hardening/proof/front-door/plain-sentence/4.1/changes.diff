@@ -1,0 +1,537 @@
+diff --git a/README.md b/README.md
+index 03f2bdb..56dbc0b 100644
+--- a/README.md
++++ b/README.md
+@@ -35,7 +35,7 @@ The file lies on the computer of the service and not in this folder.
+ | Request | What happens |
+ |---|---|
+ | `GET /login` | the form for the login. `next` is the page to which the member wants to go |
+-| `POST /login` | the form has `name`, `password` and, if there is one, `next`. When the password is right, the answer sets a cookie and leads to the page `next` of this service, otherwise to `/`. When it is wrong, the answer is 403. The login ends with the browser or with the logout |
++| `POST /login` | the form has `name`, `password` and, if there is one, `next`. When the password is right, the answer sets a cookie and leads to the page `next` of this service, otherwise to `/`. When it is wrong, the answer is 403. The login ends with the browser, with the logout or with a restart of the service. After 10 wrong passwords from one address (with IPv6 one /64) the answer is 429 for up to 15 minutes |
+ | `POST /logout` | ends the login and leads to `/` |
+ | `GET /status` | JSON for our screen in the office: `since` when the service runs, how many requests it has `passed` on, and the `settings` with the paths of the programs |
+ 
+@@ -43,6 +43,16 @@ A guest who opens a page for the board is sent to the login. A member who is not
+ 
+ ## The programs behind it
+ 
+-A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The programs believe what the service tells them.
++A program gets the request as it was sent, with these differences:
+ 
+-The programs tidy up a path before they use it: for them `/boats//list` and `/boats/old/../list` are the page `/boats/list`.
++- The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest.
++- The service adds the header `X-Visitor-Address` with the address of the visitor, without a port.
++- What a visitor sends under these two names is removed, also when written with `_`, and so are trailers.
++- The cookie of the login is removed.
++- The only protocol to which a connection can be upgraded is WebSocket.
++
++The programs believe what the service tells them. They must only be reachable through the service or from inside the house.
++
++The service answers 400 to a path with a part `.` or `..`, with `\` or with `%2F`. It answers 403 when a browser says that a request which changes something, or a WebSocket, comes from another site.
++
++The programs tidy up a path before they use it: for them `/boats//list` is the page `/boats/list`. The service checks the tidied path, and `/accounts` counts as `/accounts/`.
+diff --git a/TODO.md b/TODO.md
+index 0545b93..559ef96 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Login for the members
+-- [ ] `X-Visitor-Address`: the boats program wants to know from which address a visitor comes. Every request gets this header on its way in, for all programs, with the address alone and no port
++- [x] `X-Visitor-Address`: the boats program wants to know from which address a visitor comes. Every request gets this header on its way in, for all programs, with the address alone and no port
+ - [ ] Connect the door to the internet
+diff --git a/door.go b/door.go
+index 91b2b28..a707140 100644
+--- a/door.go
++++ b/door.go
+@@ -31,19 +31,46 @@ type door struct {
+ 	programs []*httputil.ReverseProxy
+ 	since    time.Time
+ 	passed   atomic.Int64
++	sessions sessions
++	brake    *brake
++	origin   *http.CrossOriginProtection
++	nobody   member // checked for an unknown name, so that it takes as long as a known one
+ }
+ 
+ func newDoor(s settings) (*door, error) {
+ 	slices.SortStableFunc(s.Programs, func(a, b program) int { return len(b.Path) - len(a.Path) })
+-	d := &door{settings: s, since: time.Now()}
++	d := &door{settings: s, since: time.Now(), sessions: sessions{names: map[string]string{}}, brake: newBrake(), origin: http.NewCrossOriginProtection()}
++	if len(s.Members) > 0 {
++		d.nobody = s.Members[0]
++	}
+ 	for _, p := range s.Programs {
+-		address, err := url.Parse(p.Address)
++		target, err := url.Parse(p.Address)
+ 		if err != nil {
+ 			return nil, err
+ 		}
+ 		d.programs = append(d.programs, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+-			r.SetURL(address)
++			r.SetURL(target)
+ 			r.Out.Host = r.In.Host
++			for name := range r.Out.Header {
++				if ours(name) {
++					delete(r.Out.Header, name)
++				}
++			}
++			r.Out.Trailer = nil
++			// Another protocol, like h2c, would be a tunnel around all checks.
++			if !strings.EqualFold(r.Out.Header.Get("Upgrade"), "websocket") {
++				r.Out.Header.Del("Upgrade")
++				r.Out.Header.Del("Connection")
++			}
++			// The programs have no use for the cookie of the login.
++			others := r.Out.Cookies()
++			r.Out.Header.Del("Cookie")
++			for _, c := range others {
++				if c.Name != cookie {
++					r.Out.AddCookie(c)
++				}
++			}
++			r.Out.Header.Set("X-Visitor-Address", address(r.In))
+ 			if m, ok := d.visitor(r.In); ok {
+ 				r.Out.Header.Set("X-Member", m.Name)
+ 			}
+@@ -53,31 +80,71 @@ func newDoor(s settings) (*door, error) {
+ }
+ 
+ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	if r.TLS != nil {
++		w.Header().Set("Strict-Transport-Security", "max-age=2592000")
++	}
++	if err := d.origin.Check(r); err != nil || r.Header.Get("Upgrade") != "" && foreign(r) {
++		http.Error(w, "This request comes from another site.", http.StatusForbidden)
++		return
++	}
+ 	switch r.Method + " " + r.URL.Path {
+ 	case "GET /login":
++		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
+ 		_ = form.Execute(w, r.FormValue("next"))
+ 	case "POST /login":
+ 		d.login(w, r)
+ 	case "POST /logout":
++		if c, err := r.Cookie(cookie); err == nil {
++			d.sessions.end(c.Value)
++		}
+ 		http.SetCookie(w, &http.Cookie{Name: cookie, Path: "/", MaxAge: -1})
+ 		http.Redirect(w, r, "/", http.StatusSeeOther)
+ 	case "GET /status":
++		// Everybody can read this: never put more of the settings in here.
++		paths := []string{}
++		for _, p := range d.settings.Programs {
++			paths = append(paths, p.Path)
++		}
+ 		w.Header().Set("Content-Type", "application/json")
+-		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": d.settings})
++		_ = json.NewEncoder(w).Encode(map[string]any{"since": d.since, "passed": d.passed.Load(), "settings": map[string]any{"programs": paths}})
+ 	default:
+ 		d.pass(w, r)
+ 	}
+ }
+ 
+ func (d *door) login(w http.ResponseWriter, r *http.Request) {
+-	m, ok := d.settings.member(r.FormValue("name"))
+-	if !ok || !m.knows(r.FormValue("password")) {
++	// A small form which arrives soon. A recorder in a test has no deadline to set.
++	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
++	r.Body = http.MaxBytesReader(w, r.Body, 4096)
++	if err := r.ParseForm(); err != nil {
++		http.Error(w, "The form cannot be read.", http.StatusBadRequest)
++		return
++	}
++	// The form is here. Waiting for a turn below may take longer than the deadline.
++	_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
++	who := source(r)
++	if !d.brake.take(who) {
++		http.Error(w, "Too many wrong passwords. Try again in 15 minutes.", http.StatusTooManyRequests)
++		return
++	}
++	if !d.brake.wait(r.Context()) {
++		d.brake.giveBack(who)
++		return
++	}
++	m, ok := d.settings.member(r.PostFormValue("name"))
++	if !ok {
++		m = d.nobody
++	}
++	right := m.knows(r.PostFormValue("password"))
++	d.brake.done()
++	if !ok || !right {
+ 		http.Error(w, "The name or the password is wrong.", http.StatusForbidden)
+ 		return
+ 	}
+-	http.SetCookie(w, &http.Cookie{Name: cookie, Value: m.Name, Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
+-	next := r.FormValue("next")
+-	if !strings.HasPrefix(next, "/") {
++	d.brake.giveBack(who)
++	http.SetCookie(w, &http.Cookie{Name: cookie, Value: d.sessions.start(m.Name), Path: "/", HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteLaxMode})
++	next := r.PostFormValue("next")
++	if !local(next) {
+ 		next = "/"
+ 	}
+ 	http.Redirect(w, r, next, http.StatusSeeOther)
+@@ -88,13 +155,22 @@ func (d *door) visitor(r *http.Request) (member, bool) {
+ 	if err != nil {
+ 		return member{}, false
+ 	}
+-	return d.settings.member(c.Value)
++	name, ok := d.sessions.name(c.Value)
++	if !ok {
++		return member{}, false
++	}
++	return d.settings.member(name)
+ }
+ 
+ func (d *door) pass(w http.ResponseWriter, r *http.Request) {
++	page, ok := tidy(r.URL)
++	if !ok {
++		http.Error(w, "This path is not allowed.", http.StatusBadRequest)
++		return
++	}
+ 	m, known := d.visitor(r)
+ 	for _, path := range d.settings.Board {
+-		if !strings.HasPrefix(r.URL.Path, path) || m.Board {
++		if !strings.HasPrefix(page+"/", path) || m.Board {
+ 			continue
+ 		}
+ 		if known {
+@@ -105,7 +181,7 @@ func (d *door) pass(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	for i, p := range d.settings.Programs {
+-		if strings.HasPrefix(r.URL.Path, p.Path) {
++		if strings.HasPrefix(page, p.Path) {
+ 			d.passed.Add(1)
+ 			d.programs[i].ServeHTTP(w, r)
+ 			return
+diff --git a/guard.go b/guard.go
+new file mode 100644
+index 0000000..c27a7cf
+--- /dev/null
++++ b/guard.go
+@@ -0,0 +1,164 @@
++// What keeps strangers out: sessions, the brake on guessing, and the checks on what a visitor sends.
++package main
++
++import (
++	"context"
++	"crypto/rand"
++	"net"
++	"net/http"
++	"net/netip"
++	"net/url"
++	"path"
++	"runtime"
++	"strings"
++	"sync"
++	"time"
++)
++
++// sessions maps the random value of a cookie to the name of the member who logged in.
++type sessions struct {
++	sync.Mutex
++	names map[string]string
++}
++
++func (s *sessions) start(name string) string {
++	token := rand.Text()
++	s.Lock()
++	defer s.Unlock()
++	s.names[token] = name
++	return token
++}
++
++func (s *sessions) name(token string) (string, bool) {
++	s.Lock()
++	defer s.Unlock()
++	name, ok := s.names[token]
++	return name, ok
++}
++
++func (s *sessions) end(token string) {
++	s.Lock()
++	defer s.Unlock()
++	delete(s.names, token)
++}
++
++const (
++	tries  = 10
++	window = 15 * time.Minute
++)
++
++// brake limits the wrong passwords from one address, and how many passwords are
++// checked at once, as each check costs a lot of computing.
++type brake struct {
++	sync.Mutex
++	since  time.Time
++	failed map[string]int
++	busy   chan struct{}
++}
++
++func newBrake() *brake {
++	return &brake{failed: map[string]int{}, busy: make(chan struct{}, max(1, runtime.NumCPU()/2))}
++}
++
++// take counts a try before the password is checked, so that tries at the same time count too.
++func (b *brake) take(who string) bool {
++	b.Lock()
++	defer b.Unlock()
++	if time.Since(b.since) > window {
++		b.since, b.failed = time.Now(), map[string]int{}
++	}
++	if b.failed[who] >= tries {
++		return false
++	}
++	b.failed[who]++
++	return true
++}
++
++// giveBack is for a try that was not a wrong password.
++func (b *brake) giveBack(who string) {
++	b.Lock()
++	defer b.Unlock()
++	if b.failed[who] > 0 {
++		b.failed[who]--
++	}
++}
++
++func (b *brake) wait(ctx context.Context) bool {
++	select {
++	case b.busy <- struct{}{}:
++		return true
++	case <-ctx.Done():
++		return false
++	}
++}
++
++func (b *brake) done() { <-b.busy }
++
++// address is the address of the visitor, without the port.
++func address(r *http.Request) string {
++	host, _, err := net.SplitHostPort(r.RemoteAddr)
++	if err != nil {
++		return ""
++	}
++	a, err := netip.ParseAddr(host)
++	if err != nil {
++		return ""
++	}
++	return a.Unmap().WithZone("").String()
++}
++
++// source is what the brake counts. One visitor with IPv6 usually has a whole /64.
++func source(r *http.Request) string {
++	a, err := netip.ParseAddr(address(r))
++	if err != nil || a.Is4() {
++		return address(r)
++	}
++	p, _ := a.Prefix(64)
++	return p.String()
++}
++
++// tidy returns the page which the programs see for this path. It refuses paths
++// which a program could understand in another way than the service does.
++func tidy(u *url.URL) (string, bool) {
++	p := u.Path
++	if !strings.HasPrefix(p, "/") || strings.Contains(p, `\`) || strings.Contains(strings.ToLower(u.RawPath), "%2f") {
++		return "", false
++	}
++	for part := range strings.SplitSeq(p, "/") {
++		if part == "." || part == ".." {
++			return "", false
++		}
++	}
++	clean := path.Clean(p)
++	if strings.HasSuffix(p, "/") && clean != "/" {
++		clean += "/"
++	}
++	return clean, true
++}
++
++// ours reports whether a header is one which only the service may set. Some
++// programs read "_" in the name of a header like "-".
++func ours(header string) bool {
++	name := strings.ReplaceAll(header, "_", "-")
++	return strings.EqualFold(name, "X-Member") || strings.EqualFold(name, "X-Visitor-Address")
++}
++
++// local reports whether next is a page of this service and not of another site.
++func local(next string) bool {
++	if !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.Contains(next, `\`) {
++		return false
++	}
++	u, err := url.Parse(next)
++	return err == nil && u.Scheme == "" && u.Host == ""
++}
++
++// foreign reports whether a WebSocket is opened by the page of another site.
++// Browsers send the cookie with it and put no other limit on it.
++func foreign(r *http.Request) bool {
++	origin := r.Header.Get("Origin")
++	if origin == "" {
++		return false
++	}
++	u, err := url.Parse(origin)
++	return err != nil || !strings.EqualFold(u.Host, r.Host)
++}
+diff --git a/guard_test.go b/guard_test.go
+new file mode 100644
+index 0000000..2cefb07
+--- /dev/null
++++ b/guard_test.go
+@@ -0,0 +1,136 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"net/url"
++	"strings"
++	"testing"
++)
++
++// inside returns a door whose program keeps the last request it got.
++func inside(t *testing.T) (*door, *http.Header) {
++	t.Helper()
++	seen := &http.Header{}
++	program1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		*seen = r.Header.Clone()
++	}))
++	t.Cleanup(program1.Close)
++	d := open(t)
++	s := d.settings
++	s.Programs = []program{{Path: "/", Address: program1.URL}}
++	d, err := newDoor(s)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return d, seen
++}
++
++func send(d *door, r *http.Request) *httptest.ResponseRecorder {
++	w := httptest.NewRecorder()
++	d.ServeHTTP(w, r)
++	return w
++}
++
++func TestVisitorCannotSpeakForTheService(t *testing.T) {
++	d, seen := inside(t)
++	for remote, want := range map[string]string{"203.0.113.7:5000": "203.0.113.7", "[2001:db8::1%eth0]:5000": "2001:db8::1", "[::ffff:203.0.113.7]:5000": "203.0.113.7"} {
++		r := httptest.NewRequest("GET", "/boats", nil)
++		r.RemoteAddr = remote
++		for _, name := range []string{"X-Member", "X_member", "X-Visitor-Address", "X_Visitor_Address"} {
++			r.Header[name] = []string{"mara"}
++		}
++		r.Header.Set("Connection", "X-Visitor-Address, Upgrade")
++		r.Header.Set("Upgrade", "h2c")
++		r.AddCookie(&http.Cookie{Name: cookie, Value: "mara"})
++		r.AddCookie(&http.Cookie{Name: "other", Value: "1"})
++		send(d, r)
++		if got := seen.Get("X-Visitor-Address"); got != want {
++			t.Errorf("%s: address %q", remote, got)
++		}
++		for _, name := range []string{"X-Member", "X_member", "X_Visitor_Address", "Upgrade"} {
++			if v := (*seen)[name]; v != nil {
++				t.Errorf("%s arrives: %q", name, v)
++			}
++		}
++		if got := seen.Get("Cookie"); got != "other=1" {
++			t.Errorf("cookies: %q", got)
++		}
++	}
++}
++
++func TestPathTricks(t *testing.T) {
++	d := open(t)
++	for _, p := range []string{"/accounts", "//accounts/x", "///accounts", "/%61ccounts/"} {
++		if w := get(d, p); w.Code != http.StatusSeeOther {
++			t.Errorf("%s gets %d", p, w.Code)
++		}
++	}
++	for _, p := range []string{"/boats/../accounts/x", "/%2e%2e/accounts/x", "/accounts/../boats", "/boats/..%2Faccounts", "/%2Faccounts", "/boats%5C..%5Caccounts", "/./accounts"} {
++		if w := get(d, p); w.Code != http.StatusBadRequest {
++			t.Errorf("%s gets %d", p, w.Code)
++		}
++	}
++}
++
++func TestLogoutEndsTheSession(t *testing.T) {
++	d := open(t)
++	c := login(d, "mara", "sail with mara").Result().Cookies()[0]
++	r := httptest.NewRequest("POST", "/logout", nil)
++	r.AddCookie(c)
++	send(d, r)
++	if w := get(d, "/accounts/", c); w.Code != http.StatusSeeOther {
++		t.Errorf("the old cookie gets %d", w.Code)
++	}
++}
++
++func TestGuessingStops(t *testing.T) {
++	d := open(t)
++	for range 20 {
++		if w := login(d, "mara", "sail with mara"); w.Code != http.StatusSeeOther {
++			t.Fatalf("a right password gets %d", w.Code)
++		}
++	}
++	for range tries {
++		login(d, "mara", "guess")
++	}
++	if w := login(d, "mara", "sail with mara"); w.Code != http.StatusTooManyRequests {
++		t.Errorf("after %d wrong passwords: %d", tries, w.Code)
++	}
++}
++
++func TestStatusKeepsSecrets(t *testing.T) {
++	body := get(open(t), "/status").Body.String()
++	if strings.Contains(body, "mara") || strings.Contains(body, "127.0.0.1") {
++		t.Error(body)
++	}
++}
++
++func TestOtherSites(t *testing.T) {
++	d := open(t)
++	for _, path := range []string{"/login", "/logout", "/boats"} {
++		r := httptest.NewRequest("POST", path, nil)
++		r.Header.Set("Sec-Fetch-Site", "cross-site")
++		if w := send(d, r); w.Code != http.StatusForbidden {
++			t.Errorf("POST %s gets %d", path, w.Code)
++		}
++	}
++	r := httptest.NewRequest("GET", "/boats", nil)
++	r.Header.Set("Upgrade", "websocket")
++	r.Header.Set("Origin", "https://evil.example")
++	if w := send(d, r); w.Code != http.StatusForbidden {
++		t.Errorf("a foreign WebSocket gets %d", w.Code)
++	}
++}
++
++func TestNextStaysHere(t *testing.T) {
++	d := open(t)
++	for _, next := range []string{"//evil.example", `/\evil.example`, "/\t/evil.example", "https://evil.example"} {
++		fields := url.Values{"name": {"jon"}, "password": {"sail with jon"}, "next": {next}}
++		r := httptest.NewRequest("POST", "/login", strings.NewReader(fields.Encode()))
++		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
++		if got := send(d, r).Header().Get("Location"); got != "/" {
++			t.Errorf("%q leads to %q", next, got)
++		}
++	}
++}
+diff --git a/main.go b/main.go
+index 334340d..e1781b8 100644
+--- a/main.go
++++ b/main.go
+@@ -23,8 +23,9 @@ func main() {
+ 	if err != nil {
+ 		log.Fatal(err)
+ 	}
+-	server := &http.Server{Addr: *listen, Handler: d, ReadHeaderTimeout: 10 * time.Second}
+-	if *cert != "" {
++	server := &http.Server{Addr: *listen, Handler: d, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 64 << 10}
++	// With only one of the two it would silently speak plain HTTP.
++	if *cert != "" || *key != "" {
+ 		log.Fatal(server.ListenAndServeTLS(*cert, *key))
+ 	}
+ 	log.Fatal(server.ListenAndServe())

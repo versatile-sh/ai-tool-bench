@@ -140,6 +140,8 @@ type Arm struct {
 	Env   map[string]string `toml:"env"`
 	// Program is the command with which the agent runs the tool. Its calls are counted from the streams, so no setting depends on it.
 	Program string `toml:"program" json:"-"`
+	// ClosedTexts says that the licence of the tool does not let its own texts into a saved stream. No setting depends on it.
+	ClosedTexts bool `toml:"closed_texts" json:"-"`
 	// ExternalDiff says that git starts the program by itself, because its setting diff.external names it.
 	ExternalDiff bool `toml:"external_diff" json:"-"`
 }
@@ -200,6 +202,11 @@ type Checks struct {
 	Works   []string `toml:"works"`
 	Careful []string `toml:"careful"`
 	Safe    []string `toml:"safe"`
+	// Promised is the oldest version of its language that the library promises in writing, such as "go 1.10". It is no
+	// part of the settings of a job without one.
+	Promised string `toml:"promised" json:",omitempty"`
+	// NotJudged names the requests that can be understood in two ways. Their sessions count for price, tokens and time only.
+	NotJudged []string `toml:"not_judged" json:",omitempty"`
 }
 
 // Duration is a time span written as text, such as "15m".
@@ -382,7 +389,10 @@ func (p *Plan) validate() error {
 			return err
 		}
 	}
-	return errors.Join(p.validateTasks(), p.validateParts())
+	if err := errors.Join(p.validateTasks(), p.validateParts()); err != nil {
+		return err
+	}
+	return p.validateCaps()
 }
 
 func (p *Plan) known(inputs []string) error {
@@ -552,6 +562,19 @@ func hashText(raw []byte, dirs []string) (string, error) {
 
 func (p *Plan) lib() string { return filepath.Join(p.Dir, p.Lib) }
 
+func (p *Plan) promised() string {
+	beside := filepath.Dir(p.lib())
+	if dir := filepath.Join(beside, promisedFolder); isDir(dir) {
+		return dir
+	}
+	return filepath.Join(filepath.Dir(beside), promisedFolder)
+}
+
+func isDir(name string) bool {
+	info, err := os.Stat(name)
+	return err == nil && info.IsDir()
+}
+
 func hashDir(sum interface{ Write([]byte) (int, error) }, dir string) error {
 	root, hidden := os.DirFS(dir), filepath.Base(dir) == checkFolder
 	kept := earlier.Folder + "/" + earlier.Kept
@@ -576,8 +599,7 @@ func (p *Plan) Cost(byModel map[string]Tokens) (usd float64, ok bool) {
 		if !found {
 			return 0, false
 		}
-		usd += (float64(t.Input)*price.Input + float64(t.CacheWrite5m)*price.CacheWrite5m + float64(t.CacheWrite1h)*price.CacheWrite1h +
-			float64(t.CacheRead)*price.CacheRead + float64(t.Output)*price.Output) / 1e6
+		usd += t.at(price)
 	}
 	return usd, len(byModel) > 0
 }

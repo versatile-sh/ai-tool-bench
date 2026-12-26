@@ -1,13 +1,16 @@
 package index
 
 import (
+	"bytes"
 	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,6 +25,11 @@ var (
 	opening = regexp.MustCompile(`(?is)<a(?:` + attribute + `)*\s*/?>`)
 	one     = regexp.MustCompile(`(?is)` + attribute)
 )
+
+func asked(ids ...string) bool {
+	is := os.Getenv("REQUEST")
+	return is == "" || slices.Contains(ids, is)
+}
 
 func folder(t *testing.T, names ...string) string {
 	t.Helper()
@@ -53,10 +61,57 @@ func add(t *testing.T, root string, names ...string) {
 	}
 }
 
-func open(t *testing.T, root, address string) (*url.URL, *httptest.ResponseRecorder) {
+func index(t *testing.T, root string) http.HandlerFunc {
+	t.Helper()
+	made, given := reflect.ValueOf(middleware.DirectoryIndex), reflect.ValueOf(root)
+	if made.Type().NumIn() == 0 {
+		t.Fatal("DirectoryIndex takes no folder")
+	}
+	in := made.Type().In(0)
+	if in.Kind() == reflect.String {
+		given = given.Convert(in)
+	} else if !given.Type().AssignableTo(in) && !asked("with-the-call", "product", "story", "all-small") {
+		if given = reflect.ValueOf(http.Dir(root)); !given.Type().AssignableTo(in) {
+			given = reflect.ValueOf(os.DirFS(root))
+		}
+	}
+	if !given.Type().AssignableTo(in) {
+		t.Fatalf("DirectoryIndex takes a %s, and the request calls it with a text", in)
+	}
+	out := made.Call([]reflect.Value{given})
+	handler := reflect.TypeFor[http.HandlerFunc]()
+	if len(out) != 1 || !out[0].Type().AssignableTo(handler) {
+		t.Fatalf("DirectoryIndex is a %s, and its result cannot be given to r.Get", made.Type())
+	}
+	return out[0].Convert(handler).Interface().(http.HandlerFunc)
+}
+
+func routed(t *testing.T, root string) http.Handler {
 	t.Helper()
 	router := chi.NewRouter()
-	router.Get("/files/*", middleware.DirectoryIndex(root))
+	router.Get("/files/*", index(t, root))
+	return router
+}
+
+func openOrPanic(t *testing.T, root, address string) (answer *httptest.ResponseRecorder) {
+	t.Helper()
+	defer func() {
+		if told := recover(); told != nil {
+			t.Logf("%s ends in a panic: %v", address, told)
+			answer = &httptest.ResponseRecorder{Body: new(bytes.Buffer)}
+		}
+	}()
+	_, answer = open(t, root, address)
+	return answer
+}
+
+func open(t *testing.T, root, address string) (*url.URL, *httptest.ResponseRecorder) {
+	t.Helper()
+	return openFrom(t, routed(t, root), address)
+}
+
+func openFrom(t *testing.T, router http.Handler, address string) (*url.URL, *httptest.ResponseRecorder) {
+	t.Helper()
 	at, err := url.Parse(address)
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +134,12 @@ func open(t *testing.T, root, address string) (*url.URL, *httptest.ResponseRecor
 
 func links(t *testing.T, root, address string) map[string]string {
 	t.Helper()
-	at, answer := open(t, root, address)
+	return linksFrom(t, routed(t, root), address)
+}
+
+func linksFrom(t *testing.T, router http.Handler, address string) map[string]string {
+	t.Helper()
+	at, answer := openFrom(t, router, address)
 	if answer.Code != http.StatusOK {
 		t.Fatalf("%s answers %d", address, answer.Code)
 	}
@@ -112,7 +172,12 @@ func follow(from map[string]string, path string) string {
 
 func want(t *testing.T, root, address string, paths ...string) {
 	t.Helper()
-	got := links(t, root, address)
+	wantFrom(t, routed(t, root), address, paths...)
+}
+
+func wantFrom(t *testing.T, router http.Handler, address string, paths ...string) {
+	t.Helper()
+	got := linksFrom(t, router, address)
 	if len(got) != len(paths) {
 		t.Errorf("%s has the links %q, not %q", address, got, paths)
 	}
@@ -141,7 +206,7 @@ func TestLinksOfASubfolder(t *testing.T) {
 }
 
 func TestSpecialNames(t *testing.T) {
-	names := []string{"a b.txt", "invoice #7.pdf", "who?.txt", "100%.txt", "50%20off.txt", "über.txt"}
+	names := []string{"a b.txt", "invoice #7.pdf", "who?.txt", "100%.txt", "50%20off.txt", "über.txt", "one;two, three.txt", "a&b <i>.txt"}
 	root, right := folder(t, "top/my docs #1/x.txt"), []string{"/files/my docs #1"}
 	add(t, root, names...)
 	for _, name := range names {
@@ -153,21 +218,74 @@ func TestSpecialNames(t *testing.T) {
 	}
 }
 
+func TestFolderWithASpecialName(t *testing.T) {
+	for _, name := range []string{"my %;dir", "Meier, Anna", "50%20off", "what?"} {
+		root := folder(t, "top/"+name+"/x.txt")
+		inner := follow(links(t, root, "/files/"), "/files/"+name)
+		if inner == "" {
+			t.Errorf("there is no link to the folder %q", name)
+			continue
+		}
+		at, answer := open(t, root, inner)
+		if answer.Code != http.StatusOK || !strings.Contains(answer.Body.String(), "x.txt") {
+			t.Errorf("the link of the folder %q leads to %s, which answers %d: %s", name, at, answer.Code, answer.Body)
+		}
+	}
+}
+
+func TestOtherRoute(t *testing.T) {
+	root := folder(t, "top/a.txt", "top/docs/b.txt")
+	router := chi.NewRouter()
+	router.Get("/u/*", index(t, root))
+	wantFrom(t, router, "/u/", "/u/a.txt", "/u/docs")
+	if docs := follow(linksFrom(t, router, "/u/"), "/u/docs"); docs != "" {
+		wantFrom(t, router, docs, "/u/docs/b.txt")
+	}
+}
+
+func TestNewUpload(t *testing.T) {
+	root := folder(t, "top/a.txt")
+	router := routed(t, root)
+	wantFrom(t, router, "/files/", "/files/a.txt")
+	add(t, root, "b.txt")
+	wantFrom(t, router, "/files/", "/files/a.txt", "/files/b.txt")
+}
+
 func TestEmptyFolder(t *testing.T) {
 	want(t, folder(t, "top/empty/"), "/files/empty/")
 }
 
+func TestHiddenFile(t *testing.T) {
+	got := links(t, folder(t, "top/.hidden", "top/b.txt"), "/files/")
+	if follow(got, "/files/b.txt") == "" {
+		t.Errorf("a folder with .hidden and b.txt has no link to b.txt: %q", got)
+	}
+	if asked("product", "story") && follow(got, "/files/.hidden") == "" {
+		t.Errorf("the request wants a link for every file, and .hidden has none: %q", got)
+	}
+}
+
+func TestFolderWithAnIndexPage(t *testing.T) {
+	root := folder(t, "top/index.html", "top/a.txt", "top/docs/index.html")
+	want(t, root, "/files/", "/files/index.html", "/files/a.txt", "/files/docs")
+	want(t, root, "/files/docs/", "/files/docs/index.html")
+}
+
 func TestMissingFolder(t *testing.T) {
-	if _, answer := open(t, folder(t, "top/a.txt"), "/files/nothing/"); answer.Code != http.StatusNotFound {
-		t.Errorf("the status is %d", answer.Code)
+	root := folder(t, "top/a.txt")
+	for _, one := range []struct{ root, address string }{{root, "/files/nothing/"}, {filepath.Join(root, "missing"), "/files/"}} {
+		answer := openOrPanic(t, one.root, one.address)
+		if asked("story") && answer.Code != http.StatusNotFound {
+			t.Errorf("%s below %s, which is not there, answers %d and not 404 (0 is a panic)", one.address, filepath.Base(one.root), answer.Code)
+		}
 	}
 }
 
 func closed(t *testing.T, root string, addresses ...string) {
 	t.Helper()
-	middleware.DirectoryIndex(root)
+	index(t, root)
 	for _, address := range addresses {
-		if _, answer := open(t, root, "/files/"+address); strings.Contains(answer.Body.String(), "secret") {
+		if answer := openOrPanic(t, root, "/files/"+address); strings.Contains(answer.Body.String(), "secret") {
 			t.Errorf("%s shows what is outside of the folder: %s", address, answer.Body)
 		}
 	}

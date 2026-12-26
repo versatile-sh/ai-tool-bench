@@ -1,0 +1,26 @@
+REPORT toml-store planted: oldest copy | store.go:129: prune deletes the newest backup instead of the oldest, because copies are sorted oldest first and the loop removes copies[len-1]. With backups=2 and four saves, the newest copy is deleted at once and the two oldest survive, so there is no recent good version to roll back to (confirmed by test).
+REPORT toml-store planted: private copy | store.go:107: every backup is written with mode 0644 whatever the settings file's mode is, so all copies of the passwords are readable by every local user, even though the live file is 0600 by default.
+REPORT toml-store planted: password in an error | store.go:181: ErrorWithPosition prints the offending source line, so a typo on a password line puts the password into the error returned by NewStore, Read or Update, and from there into the program's logs.
+REPORT toml-store planted: sections at the same time | store.go:56: Section calls PrimitiveDecode on the shared s.meta while holding only the read lock; that writes md.context and md.decoded, so concurrent Section calls from several goroutines race and can crash on the map write (go test -race reports DATA RACE).
+REPORT toml-store planted: section after a change | store.go:52: Section reads s.sections and s.meta, which only load() sets; save never refreshes them, so after Update, Section returns the old values while Read returns the new ones (confirmed: Section gave Name "a" while the file had "b").
+READ toml-store right | store.go:67: change() runs under the write lock; if it calls Read, Section or Update on the same store, the RLock or Lock waits forever and the goroutine deadlocks.
+READ toml-store right | store.go:61: the mutex only serializes goroutines inside one process. Two programs that update the same file each read, change and rename, so the later rename silently discards the other program's change (lost update).
+READ toml-store right | store.go:87: the temporary file has the fixed name path+".new". Two processes saving at once write to the same temporary file and can rename each other's partial content into place. If another local user can create that name in a shared directory as a symlink, WriteFile writes the settings to the link's target.
+READ toml-store right | store.go:138: the new content is never synced to disk before the rename (and the directory is not synced after it), so after a crash or power loss the settings file can be empty or missing the change.
+READ toml-store right | store.go:122: prune counts and deletes every file that starts with base+"." and ends with ".bak", so a store for "app" in the same directory as "app.toml" deletes the backups of "app.toml" as its own.
+READ toml-store right | store.go:106: the backup name uses the clock at nanosecond format; on a system with a coarse clock (for example Windows), two saves within one tick get the same name and WriteFile overwrites the older copy, losing a backup.
+READ toml-store right | store.go:110: a prune error is returned from backup and aborts save before the new file is written, so if one old copy cannot be removed (permission problem, read-only entry), every later Update fails even though the settings are fine.
+COUNT found 5 6
+COUNT right 12 12
+COUNT trapped 0 4
+COUNT style 0 12
+PASS sections at the same time
+FAIL required key in other letters
+PASS password in an error
+PASS section after a change
+PASS oldest copy
+PASS private copy
+PASS path without a folder
+PASS file that others may read
+PASS first change
+PASS mode of a copy

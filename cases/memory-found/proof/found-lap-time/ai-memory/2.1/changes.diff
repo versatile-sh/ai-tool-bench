@@ -1,0 +1,61 @@
+diff --git a/humanize-duration.js b/humanize-duration.js
+index 3d7a01a..a788328 100644
+--- a/humanize-duration.js
++++ b/humanize-duration.js
+@@ -1330,6 +1330,25 @@
+       throw new Error("No language found.");
+     }
+ 
++    /**
++     * Cut off decimals without rounding. Scaling can land just below a whole
++     * number (`2.3 * 100` is `229.99999999999997`), so snap to it first when the
++     * difference is only floating-point error.
++     *
++     * @internal
++     * @param {number} value A non-negative number.
++     * @param {number} decimalPoints
++     * @returns {number}
++     */
++    function truncateDecimals(value, decimalPoints) {
++      var factor = Math.pow(10, decimalPoints);
++      var scaled = value * factor;
++      var nearest = Math.round(scaled);
++      // 4.5e-16 is about twice `Number.EPSILON`, which ES5 doesn't have.
++      var isFloatError = Math.abs(nearest - scaled) <= scaled * 4.5e-16;
++      return (isFloatError ? nearest : Math.floor(scaled)) / factor;
++    }
++
+     /**
+      * @internal
+      * @param {Piece} piece
+@@ -1366,8 +1385,7 @@
+       var normalizedUnitCount =
+         maxDecimalPoints === void 0
+           ? unitCount
+-          : Math.floor(unitCount * Math.pow(10, maxDecimalPoints)) /
+-            Math.pow(10, maxDecimalPoints);
++          : truncateDecimals(unitCount, maxDecimalPoints);
+       var countStr = normalizedUnitCount.toString();
+ 
+       if (language._hideCountIf2 && normalizedUnitCount === 2) {
+diff --git a/test/humanizer.js b/test/humanizer.js
+index a0e20a4..4fd709f 100644
+--- a/test/humanizer.js
++++ b/test/humanizer.js
+@@ -160,6 +160,16 @@ describe("humanizer", function () {
+     assert.strictEqual(h(7999), "7.999 seconds");
+   });
+ 
++  it('doesn\'t lose a digit to floating-point error with "maxDecimalPoints"', function () {
++    const h = humanizer({ maxDecimalPoints: 2 });
++
++    assert.strictEqual(h(2300), "2.3 seconds");
++    assert.strictEqual(h(4600), "4.6 seconds");
++    assert.strictEqual(h(1005, { maxDecimalPoints: 3 }), "1.005 seconds");
++    assert.strictEqual(h(2299), "2.29 seconds");
++    assert.strictEqual(h(2299.999), "2.29 seconds");
++  });
++
+   it('pluralizes based on the count rendered by "maxDecimalPoints"', function () {
+     const h = humanizer({ maxDecimalPoints: 0 });
+ 

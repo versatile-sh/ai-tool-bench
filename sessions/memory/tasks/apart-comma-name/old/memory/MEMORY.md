@@ -1,0 +1,1 @@
+- [Mail retries in own queue](mail-retry-in-own-queue.md) — decision, error retry list, tested nodemailer drop/pool/timeout behaviour

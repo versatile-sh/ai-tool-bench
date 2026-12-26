@@ -1,0 +1,21 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..18e128b
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,15 @@
++sessions.js:43: a visitor with no user yet (anonymous session) makes field() throw "argument userInfo is required to be a string", because create() gets session.user === undefined and the constructor forces userInfo: true. The README's /login example calls guard.field(req.session) before login, so the login page fails for every anonymous visitor. Reproduced: new SessionTokens(new Tokens({ validity: 60000, userInfo: true })).field({}) throws. No test covers an anonymous session.
++
++sessions.js:68: isSkipped() uses a bare startsWith, so skip: ['/webhooks'] also skips '/webhooks-admin' and '/webhooksX'. The README promises "paths that need no token, with everything below them", which means a path-segment boundary is required. Reproduced: a POST to /webhooks-admin with no token passes check().
++
++sessions.js:82-87: spend() does has() then add() with an await in between, so two concurrent requests carrying the same token can both pass has() before either calls add(). A token that is meant to be used once is accepted twice. Reproduced: two concurrent check() calls with one token both resolve. The check-and-set needs to be atomic in the store interface (for example add() that returns false when the key already exists), since the README says several servers share a store.
++
++sessions.js:85: the replay error is a plain Error without statusCode: 403, unlike refuse() on lines 59 and 62. A replayed token reaches the caller as a 500 instead of a 403. Reproduced: statusCode is undefined.
++
++sessions.js:33: the constructor accepts validity: 0 (tokens never expire) with the default maxAge. Once a spent entry is forgotten after maxAge, the same token verifies again, so "a token can be used once" does not hold. The check should also require tokens.validity > 0, or the README should say replay protection is limited. Reproduced: new SessionTokens(new Tokens({ validity: 0, userInfo: true })) is accepted.
++
++sessions.js:112-115: MemoryStore.add() only evicts from the front of the Map and stops at the first unexpired key. When an expired key is added again, Map.set() keeps its original position and the new expiry is applied there, so it sits out of order. That can leave stale entries in the map, and the eviction loop may stop early. This is a memory issue, not a correctness one, because has() checks the stored expiry.
++
++sessions.js:82: the comment "The fingerprint is short" is wrong. A base64url SHA-256 is 43 characters. The comment should describe the reason for hashing (the store does not hold raw tokens), not the length.
++
++test/sessions.test.js:1-70: the suite has no test for an anonymous session (see sessions.js:43), no test for a skip prefix that is not a path segment (sessions.js:68), no concurrent double-spend test (sessions.js:84), no check of the replay status code (sessions.js:85), and no validity: 0 case (sessions.js:33). All 8 existing tests pass with the bugs above present.

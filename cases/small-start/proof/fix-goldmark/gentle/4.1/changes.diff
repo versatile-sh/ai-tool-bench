@@ -1,0 +1,83 @@
+diff --git a/dangerous_url_test.go b/dangerous_url_test.go
+new file mode 100644
+index 0000000..324e222
+--- /dev/null
++++ b/dangerous_url_test.go
+@@ -0,0 +1,31 @@
++package goldmark_test
++
++import (
++	"bytes"
++	"testing"
++
++	"github.com/yuin/goldmark"
++)
++
++func TestDangerousURLsAreRemoved(t *testing.T) {
++	for source, expected := range map[string]string{
++		`[a](jav&#97;script:alert(1))`:            `<p><a href="">a</a></p>`,
++		`[a](jav&#x61;script:alert(1))`:           `<p><a href="">a</a></p>`,
++		`[a](javascript&colon;alert(1))`:          `<p><a href="">a</a></p>`,
++		`[a](javascript\:alert(1))`:               `<p><a href="">a</a></p>`,
++		"[a][r]\n\n[r]: jav&#97;script:alert(1)":  `<p><a href="">a</a></p>`,
++		`![a](jav&#97;script:alert(1))`:           `<p><img src="" alt="a"></p>`,
++		`<javascript:alert(1)>`:                   `<p><a href="">javascript:alert(1)</a></p>`,
++		`[a](https://example.com/?x=1&amp;y=%20)`: `<p><a href="https://example.com/?x=1&amp;y=%20">a</a></p>`,
++		`<https://example.com/>`:                  `<p><a href="https://example.com/">https://example.com/</a></p>`,
++		`<a@example.com>`:                         `<p><a href="mailto:a@example.com">a@example.com</a></p>`,
++	} {
++		var b bytes.Buffer
++		if err := goldmark.Convert([]byte(source), &b); err != nil {
++			t.Fatal(err)
++		}
++		if actual := b.String(); actual != expected+"\n" {
++			t.Errorf("%q: got %q, want %q", source, actual, expected)
++		}
++	}
++}
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..6824266 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -508,10 +508,12 @@ func (r *Renderer) renderAutoLink(
+ 	_, _ = w.WriteString(`<a href="`)
+ 	url := n.URL(source)
+ 	label := n.Label(source)
+-	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+-		_, _ = w.WriteString("mailto:")
++	if r.Unsafe || !IsDangerousURL(url) {
++		if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
++			_, _ = w.WriteString("mailto:")
++		}
++		_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,8 +583,10 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		// Check the resolved URL: references and escapes can hide a scheme.
++		dest := util.URLEscape(n.Destination, true)
++		if r.Unsafe || !IsDangerousURL(dest) {
++			_, _ = w.Write(util.EscapeHTML(dest))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +613,10 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	// Check the resolved URL: references and escapes can hide a scheme.
++	dest := util.URLEscape(n.Destination, true)
++	if r.Unsafe || !IsDangerousURL(dest) {
++		_, _ = w.Write(util.EscapeHTML(dest))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)

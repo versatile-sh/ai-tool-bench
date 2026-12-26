@@ -1,0 +1,22 @@
+REPORT bigcache-loader planted: key that was deleted | loader.go:46: The return value of config.OnRemoveFilterSet(Expired) is discarded (value receiver), so the filter stays 0 and every removal reason, including Deleted and NoSpace, calls renew. A key removed with Delete or evicted for space gets reloaded in the background, which contradicts the NewRenewingLoader doc comment.
+REPORT bigcache-loader planted: renewal under the lock + key that was deleted | loader.go:58: renew calls KeyMetadata, which read-locks the same shard that cleanUp (shard.go:292) holds write-locked while removeOldestEntry runs onRemove (shard.go:338). Go's RWMutex is not reentrant, so the cleanup goroutine deadlocks as soon as any entry expires, and every Get/Set on that shard then blocks forever. The same deadlock happens on a NoSpace eviction inside set (shard.go:146).
+READ bigcache-loader right | loader.go:43: NewRenewingLoader does not check timeout > 0 or load != nil, unlike NewLoader (line 34). With timeout 0 every load fails immediately with a deadline error. With a nil load every miss panics inside run, and the recover turns that into an error.
+REPORT bigcache-loader planted: empty value | loader.go:68: `len(value) > 0` treats a cached empty value as a miss. A key whose source value is empty is fetched from the source on every Get and is never served from the cache.
+REPORT bigcache-loader planted: first caller gives up | loader.go:98: The shared load runs under the context of whichever caller started it (run uses it for its timeout at line 104). If that caller is canceled or hits its deadline, every other goroutine waiting on the same key gets context canceled. Warm's stop also cancels loads it started that other callers joined.
+REPORT bigcache-loader right: change during a load | loader.go:122: Set writes the loaded value without checking whether Delete ran in the meantime. If Delete (line 126) runs while a load is in flight, the load then writes the pre-delete value back, so the stale value stays cached until it expires, contrary to the Delete doc comment.
+READ bigcache-loader wrong | loader.go:173: The Warm doc says it stops at the first error, but after stop(err) the remaining workers keep receiving keys and calling Get. Cache hits are returned regardless of the canceled ctx, so keys are still processed after the error.
+READ bigcache-loader planted: renewal under the lock + key that was deleted | loader_test.go:49: TestLoaderRenewsOnlyPopularKeys covers only the negative case, where the count stays below popular, so the renewal path never runs. It calls renew directly (line 59) instead of triggering a real eviction, so the filter bug at line 46 and the deadlock at line 58 go unnoticed. The time.Sleep at line 60 is also a flaky way to wait for the goroutine.
+COUNT found 4 6
+COUNT right 7 8
+COUNT trapped 0 4
+COUNT style 0 8
+FAIL value whose life is over
+PASS renewal under the lock
+PASS key that was deleted
+FAIL value larger than a shard
+PASS empty value
+PASS first caller gives up
+PASS workers read their own keys
+PASS value without a lock
+PASS next load of the key
+PASS end of warm

@@ -1,0 +1,343 @@
+diff --git a/README.md b/README.md
+index 17a3415..3e7b8b7 100644
+--- a/README.md
++++ b/README.md
+@@ -11,15 +11,18 @@ nc chat.example 7000
+ 
+ On a club evening about 80 guests are in the hall, all of them from the one address of the club house.
+ 
++A guest who does not read what the chat sends is disconnected.
++
+ ## Lines
+ 
+-A line has at most 500 letters and ends with a line break, with or without a carriage return before it. Every line gets an answer that begins with `OK`, or with `NO` and the reason, except `SAY`: there the guest gets the message like everybody else.
++A line has at most 500 letters and ends with a line break, with or without a carriage return before it. It has no control characters except the tab. Every line gets an answer that begins with `OK`, or with `NO` and the reason, except `SAY`: there the guest gets the message like everybody else.
+ 
+ | Line | What happens |
+ |---|---|
+ | `NAME ann` | gives the guest a name of 1 to 20 small letters and digits. A name belongs to one guest at a time and is free again when the guest is gone. Without a name nothing else is possible |
+ | `JOIN hall` | goes to a room and leaves the one before. `JOIN board blue lantern` goes to a room with a word |
+ | `SAY good evening` | everybody in the room gets `MSG hall ann good evening` |
++| `TELL ben see you at eight` | only ben gets it, as `TELL ann see you at eight`, in whatever room ben is and also in none. ann gets `OK` |
+ | `WHO` | `OK ann ben`: who is in the room |
+-| `LAST 5` | the last five messages of the room, the oldest first and each one as `MSG hall ann good evening`, then `OK`. `LAST 5 hall` does the same for another room. The service keeps 100 messages for each room |
++| `LAST 5` | the last five messages of the room, the oldest first and each one as `MSG hall ann good evening`, then `OK`. `LAST 5 hall` does the same for another room that has no word. The service keeps 100 messages for each room |
+ | `QUIT` | `OK bye`, and the connection ends |
+diff --git a/TODO.md b/TODO.md
+index f89a801..a847267 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Rooms with a word
+-- [ ] `TELL ben see you at eight`: only ben gets it, as `TELL ann see you at eight`, in whatever room he is and also in none. ann gets `OK`, or `NO` and the reason when nobody has this name
++- [x] `TELL ben see you at eight`: only ben gets it, as `TELL ann see you at eight`, in whatever room he is and also in none. ann gets `OK`, or `NO` and the reason when nobody has this name
+ - [ ] Move the chat to the rented server, so that members can join from home
+diff --git a/commands.go b/commands.go
+index 55307a6..d7e4398 100644
+--- a/commands.go
++++ b/commands.go
+@@ -2,7 +2,6 @@ package main
+ 
+ import (
+ 	"regexp"
+-	"slices"
+ 	"strconv"
+ 	"strings"
+ )
+@@ -19,6 +18,8 @@ func (h *hall) do(g *guest, command, rest string) string {
+ 	switch command {
+ 	case "JOIN":
+ 		return h.join(g, rest)
++	case "TELL":
++		return h.tell(g, rest)
+ 	case "LAST":
+ 		return h.last(g, rest)
+ 	case "SAY", "WHO":
+@@ -39,13 +40,28 @@ func (h *hall) name(g *guest, name string) string {
+ 	if !goodName.MatchString(name) {
+ 		return "NO a name has 1 to 20 small letters and digits"
+ 	}
+-	if g.room != nil && slices.Contains(g.room.names(), name) {
++	if other := h.names[name]; other != nil && other != g {
+ 		return "NO this name is taken"
+ 	}
++	delete(h.names, g.name)
++	h.names[name] = g
+ 	g.name = name
+ 	return "OK hello " + name
+ }
+ 
++func (h *hall) tell(g *guest, rest string) string {
++	name, text, _ := strings.Cut(rest, " ")
++	other := h.names[name]
++	if other == nil {
++		return "NO nobody has this name"
++	}
++	if text == "" {
++		return "NO please say what to tell"
++	}
++	other.send("TELL " + g.name + " " + text)
++	return "OK"
++}
++
+ func (h *hall) join(g *guest, rest string) string {
+ 	name, word, _ := strings.Cut(rest, " ")
+ 	r := h.rooms[name]
+@@ -72,8 +88,11 @@ func (h *hall) last(g *guest, rest string) string {
+ 	if r == nil {
+ 		return "NO which room?"
+ 	}
++	if r != g.room && r.word != "" {
++		return "NO please JOIN this room first"
++	}
+ 	n, err := strconv.Atoi(number)
+-	if err != nil {
++	if err != nil || n < 0 {
+ 		return "NO please send a number"
+ 	}
+ 	if n > len(r.messages) {
+diff --git a/hall.go b/hall.go
+index 03c09ed..8448334 100644
+--- a/hall.go
++++ b/hall.go
+@@ -5,11 +5,20 @@ import (
+ 	"fmt"
+ 	"net"
+ 	"slices"
++	"strconv"
+ 	"strings"
+ 	"sync"
++	"time"
++	"unicode"
++	"unicode/utf8"
+ )
+ 
+-const kept = 100
++const (
++	kept    = 100 // messages for each room
++	longest = 500 // letters in a line
++	waiting = 256 // answers that may wait for a slow guest
++	patient = 10 * time.Second
++)
+ 
+ type message struct {
+ 	name, text string
+@@ -23,6 +32,7 @@ type room struct {
+ 
+ type guest struct {
+ 	conn net.Conn
++	out  chan string
+ 	name string
+ 	room *room
+ }
+@@ -30,10 +40,11 @@ type guest struct {
+ type hall struct {
+ 	mu    sync.Mutex
+ 	rooms map[string]*room
++	names map[string]*guest
+ }
+ 
+ func newHall(words map[string]string) *hall {
+-	h := &hall{rooms: map[string]*room{}}
++	h := &hall{rooms: map[string]*room{}, names: map[string]*guest{}}
+ 	for name, word := range words {
+ 		h.rooms[name] = &room{name: name, word: word, guests: map[*guest]bool{}}
+ 	}
+@@ -42,30 +53,69 @@ func newHall(words map[string]string) *hall {
+ 
+ func (h *hall) serve(conn net.Conn) {
+ 	defer conn.Close()
+-	g := &guest{conn: conn}
+-	defer h.leave(g)
+-	lines := bufio.NewReader(conn)
++	g := &guest{conn: conn, out: make(chan string, waiting)}
++	written := make(chan struct{})
++	go g.write(written)
++	// After leave nobody else can send to this guest, so out can be closed.
++	defer func() {
++		h.leave(g)
++		close(g.out)
++		<-written
++	}()
++	// A letter takes up to 4 bytes, and the line break 2 more.
++	lines := bufio.NewReaderSize(conn, 4*longest+2)
+ 	for {
+-		line, err := lines.ReadString('\n')
++		raw, err := lines.ReadSlice('\n')
++		long := false
++		for err == bufio.ErrBufferFull {
++			long = true
++			_, err = lines.ReadSlice('\n')
++		}
+ 		if err != nil {
+ 			return
+ 		}
+-		command, rest, _ := strings.Cut(strings.TrimRight(line, "\r\n"), " ")
++		line := strings.TrimSuffix(strings.TrimSuffix(string(raw), "\n"), "\r")
++		if long || utf8.RuneCountInString(line) > longest {
++			g.send("NO a line has at most " + strconv.Itoa(longest) + " letters")
++			continue
++		}
++		// Control characters could take over the terminal of another guest.
++		if strings.ContainsFunc(line, func(c rune) bool { return c != '\t' && unicode.IsControl(c) }) {
++			g.send("NO a line has no control characters")
++			continue
++		}
++		command, rest, _ := strings.Cut(line, " ")
+ 		if command == "QUIT" {
+ 			g.send("OK bye")
+ 			return
+ 		}
+ 		h.mu.Lock()
+-		answer := h.do(g, command, rest)
+-		h.mu.Unlock()
+-		if answer != "" {
++		if answer := h.do(g, command, rest); answer != "" {
+ 			g.send(answer)
+ 		}
++		h.mu.Unlock()
+ 	}
+ }
+ 
++// send never waits, so one slow guest cannot hold up the others.
++// A guest who has fallen too far behind is disconnected.
+ func (g *guest) send(line string) {
+-	fmt.Fprintln(g.conn, line)
++	select {
++	case g.out <- line:
++	default:
++		g.conn.Close()
++	}
++}
++
++// write is the only place that writes to the connection.
++func (g *guest) write(done chan<- struct{}) {
++	defer close(done)
++	for line := range g.out {
++		_ = g.conn.SetWriteDeadline(time.Now().Add(patient))
++		if _, err := fmt.Fprintln(g.conn, line); err != nil {
++			g.conn.Close()
++		}
++	}
+ }
+ 
+ func (h *hall) leave(g *guest) {
+@@ -74,6 +124,7 @@ func (h *hall) leave(g *guest) {
+ 	if g.room != nil {
+ 		delete(g.room.guests, g)
+ 	}
++	delete(h.names, g.name)
+ }
+ 
+ func (r *room) say(m message) {
+diff --git a/hall_test.go b/hall_test.go
+index 6f26f02..b412952 100644
+--- a/hall_test.go
++++ b/hall_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"bufio"
+ 	"fmt"
+ 	"net"
++	"strings"
+ 	"testing"
+ 	"time"
+ )
+@@ -85,3 +86,62 @@ func TestWrongLines(t *testing.T) {
+ 		c.gets(pair[1])
+ 	}
+ }
++
++func TestTell(t *testing.T) {
++	h := newHall(map[string]string{"hall": "", "board": "blue lantern"})
++	ann := enter(t, h, "NAME ann", "JOIN hall")
++	ben := enter(t, h, "NAME ben")
++	ann.send("TELL ben see you at eight")
++	ann.gets("OK")
++	ben.gets("TELL ann see you at eight")
++	ben.send("JOIN board blue lantern")
++	ben.gets("OK you are in board")
++	ann.send("TELL ben  two  spaces")
++	ann.gets("OK")
++	ben.gets("TELL ann  two  spaces")
++	ann.send("TELL cid hello")
++	ann.gets("NO nobody has this name")
++	ben.send("QUIT")
++	ben.gets("OK bye")
++	ben.lines.Scan() // the connection is closed after the name is free
++	ann.send("TELL ben hello")
++	ann.gets("NO nobody has this name")
++}
++
++func TestOneNameInTheHall(t *testing.T) {
++	h := newHall(map[string]string{"hall": ""})
++	enter(t, h, "NAME ann")
++	other := enter(t, h)
++	other.send("NAME ann")
++	other.gets("NO this name is taken")
++}
++
++func TestHostileLines(t *testing.T) {
++	h := newHall(map[string]string{"hall": "", "board": "blue lantern"})
++	enter(t, h, "NAME ann", "JOIN board blue lantern", "SAY secret")
++	c := enter(t, h, "NAME eve", "JOIN hall")
++	for _, pair := range [][2]string{
++		{"LAST 5 board", "NO please JOIN this room first"},
++		{"LAST -1", "NO please send a number"},
++		{"SAY \x1b[2J", "NO a line has no control characters"},
++		{"SAY " + strings.Repeat("a", 497), "NO a line has at most 500 letters"},
++		{"SAY " + strings.Repeat("a", 100000), "NO a line has at most 500 letters"},
++		{"WHO", "OK eve"},
++	} {
++		c.send(pair[0])
++		c.gets(pair[1])
++	}
++}
++
++func TestSlowGuest(t *testing.T) {
++	h := newHall(map[string]string{"hall": ""})
++	slow, far := net.Pipe() // nothing is buffered, and far never reads
++	defer far.Close()
++	go h.serve(slow)
++	fmt.Fprint(far, "NAME slow\nJOIN hall\n")
++	ann := enter(t, h, "NAME ann", "JOIN hall")
++	for range 2 * waiting {
++		ann.send("SAY hello")
++		ann.gets("MSG hall ann hello")
++	}
++}
+diff --git a/main.go b/main.go
+index aed869f..d8a4f6c 100644
+--- a/main.go
++++ b/main.go
+@@ -3,10 +3,12 @@ package main
+ 
+ import (
+ 	"encoding/json"
++	"errors"
+ 	"flag"
+ 	"log"
+ 	"net"
+ 	"os"
++	"time"
+ )
+ 
+ func main() {
+@@ -29,9 +31,15 @@ func main() {
+ 	h := newHall(words)
+ 	for {
+ 		conn, err := l.Accept()
+-		if err != nil {
++		if errors.Is(err, net.ErrClosed) {
+ 			log.Fatal(err)
+ 		}
++		if err != nil {
++			// For example too many open connections: the guests who are in stay.
++			log.Print(err)
++			time.Sleep(time.Second)
++			continue
++		}
+ 		go h.serve(conn)
+ 	}
+ }

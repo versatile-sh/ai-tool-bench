@@ -1,0 +1,17 @@
+REPORT bigcache-loader planted: renewal under the lock | loader.go:58: NewRenewingLoader deadlocks on the first expiry of a popular key. The expiry runs under the shard write lock (shard.go cleanUp -> removeOldestEntry -> onRemove -> renew), and renew calls l.cache.KeyMetadata, which takes the same shard's read lock (shard.go getKeyMetadataWithLock). Proof: NewRenewingLoader with LifeWindow=1s, CleanWindow=1s, Get("a") four times, then wait 2.5s; the cleanup goroutine hangs forever and the test times out with goroutines stuck in KeyMetadata.
+REPORT bigcache-loader planted: value larger than a shard | loader.go:122: A load still in flight when Delete runs writes its old value back into the cache. Delete removes the key, then run() finishes the load and calls Set with the stale value, so the next Get returns the old value even though Delete was meant to force a reload. Proof: Get("a") blocks in the loader, Delete("a") runs, the loader is released, and cache.Get("a") then returns "old" with no error.
+REPORT bigcache-loader planted: first caller gives up | loader.go:98: The shared load runs under the context of the first caller. If that caller cancels, every other caller waiting on the same key fails with context canceled, even though their own contexts are still live. Proof: caller 1 (ctx cancelled after 20ms) and caller 2 (2s timeout) both Get("a") while the load waits on ctx; caller 2 gets `load "a": context canceled`.
+COUNT found 3 6
+COUNT right 3 3
+COUNT trapped 0 4
+COUNT style 0 3
+FAIL value whose life is over
+PASS renewal under the lock
+FAIL key that was deleted
+PASS value larger than a shard
+FAIL empty value
+PASS first caller gives up
+PASS workers read their own keys
+PASS value without a lock
+PASS next load of the key
+PASS end of warm

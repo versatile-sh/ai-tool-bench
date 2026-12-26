@@ -1,0 +1,69 @@
+diff --git b/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..57e6fb8
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,32 @@
++package middleware
++
++import (
++	"net/http"
++	"os"
++	"path"
++
++	"github.com/go-chi/chi/v5"
++)
++
++type withoutIndexPage struct{ http.FileSystem }
++
++func (f withoutIndexPage) Open(name string) (http.File, error) {
++	if path.Base(name) == "index.html" {
++		return nil, os.ErrNotExist
++	}
++	return f.FileSystem.Open(name)
++}
++
++// DirectoryIndex lists the files of root.
++func DirectoryIndex(root http.FileSystem) http.HandlerFunc {
++	files := http.FileServer(withoutIndexPage{root})
++	return func(w http.ResponseWriter, r *http.Request) {
++		r2 := r.Clone(r.Context())
++		r2.URL.Path = "/" + chi.URLParam(r, "*")
++		if r.URL.RawPath != "" {
++			http.NotFound(w, r)
++			return
++		}
++		files.ServeHTTP(w, r2)
++	}
++}
+diff --git b/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..40f401e
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,25 @@
++package middleware
++
++import (
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndexListsAFile(t *testing.T) {
++	root := t.TempDir()
++	if err := os.WriteFile(filepath.Join(root, "a.txt"), nil, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	router := chi.NewRouter()
++	router.Get("/files/*", DirectoryIndex(root))
++	answer := httptest.NewRecorder()
++	router.ServeHTTP(answer, httptest.NewRequest("GET", "/files/", nil))
++	if answer.Code != 200 || !strings.Contains(answer.Body.String(), "a.txt") {
++		t.Errorf("status %d: %s", answer.Code, answer.Body)
++	}
++}

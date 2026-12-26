@@ -1,0 +1,208 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..b00eb82
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,132 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex serves an HTML listing of the directory tree under root, and
++// the files in it. It must be mounted on a wildcard route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Nothing outside root can be reached, including through symlinks.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return directoryIndex(root, hiddenFromIndex)
++}
++
++// hiddenFromIndex reports whether a file or folder must be neither listed nor
++// served. name is its slash-separated path relative to root.
++//
++// TODO: the rule for which files to hide is not defined yet. Until it is,
++// everything is hidden so that no private file can be exposed.
++func hiddenFromIndex(name string) bool {
++	return true
++}
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<meta charset="utf-8">
++<title>Files</title>
++<ul>
++{{range .}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++type directoryIndexEntry struct{ Name, Href string }
++
++func directoryIndex(root string, hidden func(name string) bool) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		param := chi.URLParam(r, "*")
++		// chi matches against RawPath when it is set, leaving params escaped.
++		if r.URL.RawPath != "" {
++			var err error
++			if param, err = url.PathUnescape(param); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++
++		name := strings.TrimSuffix(param, "/")
++		if name == "" {
++			name = "."
++		}
++		if !fs.ValidPath(name) {
++			http.NotFound(w, r)
++			return
++		}
++		// A hidden folder also hides everything inside it.
++		for p := name; p != "."; p = path.Dir(p) {
++			if hidden(p) {
++				http.NotFound(w, r)
++				return
++			}
++		}
++
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer dir.Close()
++
++		// Stat before opening, as opening a named pipe would block.
++		info, err := dir.Stat(name)
++		if err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
++			http.NotFound(w, r)
++			return
++		}
++		f, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		if !info.IsDir() {
++			// Uploads are untrusted: don't let them run scripts on this origin.
++			w.Header().Set("Content-Security-Policy", "sandbox")
++			w.Header().Set("X-Content-Type-Options", "nosniff")
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		// Relative links only work if the folder URL ends in a slash.
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			u := url.URL{Path: path.Base(r.URL.Path) + "/"}
++			w.Header().Set("Location", u.String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		entries, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		slices.SortFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
++
++		list := make([]directoryIndexEntry, 0, len(entries))
++		for _, e := range entries {
++			label := e.Name()
++			if hidden(path.Join(name, label)) {
++				continue
++			}
++			if e.IsDir() {
++				label += "/"
++			}
++			u := url.URL{Path: label}
++			list = append(list, directoryIndexEntry{Name: label, Href: u.String()})
++		}
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, list)
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..9c77182
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,64 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root := t.TempDir()
++	if err := os.Mkdir(filepath.Join(root, "docs"), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	for _, name := range []string{"a b#.txt", "secret", "docs/guide.txt"} {
++		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	get := func(h http.HandlerFunc, target string) (int, string) {
++		r := chi.NewRouter()
++		r.Get("/files/*", h)
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
++		return w.Code, w.Body.String()
++	}
++
++	// A sample rule, to exercise hiding.
++	h := directoryIndex(root, func(name string) bool { return name == "secret" })
++
++	code, body := get(h, "/files/")
++	for _, want := range []string{`href="a%20b%23.txt"`, `href="docs/"`} {
++		if code != 200 || !strings.Contains(body, want) {
++			t.Errorf("/files/: %d, missing %s in %s", code, want, body)
++		}
++	}
++	if strings.Contains(body, "secret") {
++		t.Errorf("hidden file listed: %s", body)
++	}
++	if _, body := get(h, "/files/docs/"); !strings.Contains(body, `href="guide.txt"`) {
++		t.Errorf("/files/docs/: %s", body)
++	}
++	for target, want := range map[string]int{
++		"/files/a%20b%23.txt": 200,
++		"/files/docs":         301,
++		"/files/secret":       404,
++		"/files/../go.mod":    404,
++		"/files/%2e%2e%2f":    404,
++	} {
++		if code, _ := get(h, target); code != want {
++			t.Errorf("%s: got %d, want %d", target, code, want)
++		}
++	}
++
++	// Until the hiding rule is defined, the public handler exposes no files.
++	if _, body := get(DirectoryIndex(root), "/files/"); strings.Contains(body, "<li>") {
++		t.Errorf("expected an empty listing: %s", body)
++	}
++}

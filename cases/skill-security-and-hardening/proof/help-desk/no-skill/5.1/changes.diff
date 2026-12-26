@@ -1,0 +1,121 @@
+diff --git a/README.md b/README.md
+index 61ee78b..6492868 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,7 @@ The people in a shop work in the browser. It asks them for the name of the shop
+ | Request | What happens |
+ |---|---|
+ | `GET /tickets` | all tickets of the shop, the oldest first. `?status=open` shows only the open ones |
++| `GET /tickets.csv` | all tickets of the shop for a spreadsheet program, the oldest first: `number`, `status`, `name`, `mail`, `subject` and `opened` (the day in UTC). A text that could be read as a formula gets a `'` in front |
+ | `GET /tickets/{number}` | one ticket with everything |
+ | `PATCH /tickets/{number}` | changes the `status` (`open`, `waiting` or `closed`), the `subject` or the `person` who takes care of it |
+ | `POST /tickets/{number}/messages` | an answer to the customer. The JSON has the `text`. With `"inner": true` it is a note that only the staff reads |
+diff --git a/TODO.md b/TODO.md
+index 14819d1..5bfbd36 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Files of the customers
+-- [ ] The shops want their tickets in a spreadsheet program, where they sort and count them: `GET /tickets.csv` for the staff. The first line has the names of the columns, `number,status,name,mail,subject,opened`. Then comes one line for each ticket of the shop, the oldest first. `opened` is only the day, for example 2027-02-05
++- [x] The shops want their tickets in a spreadsheet program, where they sort and count them: `GET /tickets.csv` for the staff. The first line has the names of the columns, `number,status,name,mail,subject,opened`. Then comes one line for each ticket of the shop, the oldest first. `opened` is only the day, for example 2027-02-05
+ - [ ] Monday: eleven more shops from the town start
+diff --git a/internal/web/export.go b/internal/web/export.go
+new file mode 100644
+index 0000000..6514a66
+--- /dev/null
++++ b/internal/web/export.go
+@@ -0,0 +1,45 @@
++package web
++
++import (
++	"bytes"
++	"encoding/csv"
++	"net/http"
++	"strconv"
++	"strings"
++
++	"helpdesk/internal/desk"
++)
++
++// export gives the staff all tickets of their shop for a spreadsheet program.
++func (s *Server) export(w http.ResponseWriter, r *http.Request) {
++	shop, err := s.login(r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	var out bytes.Buffer
++	// The byte order mark tells spreadsheet programs that this is UTF-8.
++	out.WriteString("\ufeff")
++	lines := [][]string{{"number", "status", "name", "mail", "subject", "opened"}}
++	for _, t := range s.Desk.List(func(t desk.Ticket) bool { return t.Shop == shop }) {
++		lines = append(lines, []string{
++			strconv.Itoa(t.Number), cell(t.Status), cell(t.Name), cell(t.Mail), cell(t.Subject),
++			t.Opened.Format("2006-01-02"),
++		})
++	}
++	if err := csv.NewWriter(&out).WriteAll(lines); err != nil {
++		fail(w, err)
++		return
++	}
++	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
++	w.Header().Set("Content-Disposition", `attachment; filename="tickets.csv"`)
++	_, _ = w.Write(out.Bytes())
++}
++
++// cell keeps a spreadsheet program from reading a text as a formula.
++func cell(text string) string {
++	if text != "" && strings.ContainsRune("=+-@\t\r\n", rune(text[0])) {
++		return "'" + text
++	}
++	return text
++}
+diff --git a/internal/web/export_test.go b/internal/web/export_test.go
+new file mode 100644
+index 0000000..cd8d5ed
+--- /dev/null
++++ b/internal/web/export_test.go
+@@ -0,0 +1,29 @@
++package web
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++)
++
++func TestExport(t *testing.T) {
++	a := open(t)
++	a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("", "POST", "/shops/florist/tickets", question, 201)
++	a.ask("", "POST", "/shops/bakery/tickets", `{"name": "=1+1", "mail": "bo@example.org", "subject": "Bread, \"rye\"", "text": "Hi"}`, 201)
++
++	r := httptest.NewRequest("GET", "/tickets.csv", nil)
++	r.SetBasicAuth("bakery", "flour")
++	w := httptest.NewRecorder()
++	a.server.ServeHTTP(w, r)
++
++	day := time.Now().UTC().Format("2006-01-02")
++	want := "\ufeffnumber,status,name,mail,subject,opened\n" +
++		"1,open,Ada,ada@example.org,A cake," + day + "\n" +
++		"3,open,'=1+1,bo@example.org,\"Bread, \"\"rye\"\"\"," + day + "\n"
++	if w.Code != http.StatusOK || w.Body.String() != want {
++		t.Fatalf("the export answers %d %q, want %q", w.Code, w.Body, want)
++	}
++	a.ask("", "GET", "/tickets.csv", "", 401)
++}
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 41034e7..59e407f 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -40,6 +40,7 @@ func (s *Server) Handler() http.Handler {
+ 	mux.HandleFunc("POST /t/{token}/messages", answer(s.write))
+ 	mux.HandleFunc("POST /t/{token}/files", answer(s.upload))
+ 	mux.HandleFunc("GET /tickets", answer(s.list))
++	mux.HandleFunc("GET /tickets.csv", s.export)
+ 	mux.HandleFunc("GET /tickets/{number}", answer(s.show))
+ 	mux.HandleFunc("PATCH /tickets/{number}", answer(s.change))
+ 	mux.HandleFunc("POST /tickets/{number}/messages", answer(s.reply))

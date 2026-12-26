@@ -1,0 +1,15 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..1c00751
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,9 @@
++environment.go:61-63: MarkSecret does not hide the value. The secret branch still formats `err` with %v, and pflag's Set error contains the raw input. Repro: flag `token` (int), MarkSecret, env APP_TOKEN=hunter2 gives "bad environment: APP_TOKEN has a value that does not fit: invalid argument "hunter2" for "--token" flag: must be an integer".
++
++environment.go:39-42: ParseWithEnvironment discards the error from setFromEnvironment, so a bad variable is silently ignored and the program runs with defaults. The "ExitOnError" comment on line 40 does not apply, because setFromEnvironment's error is returned directly and never goes through Parse's error handling. Repro: CommandLine int flag `port`, APP_PORT=notanumber, call ParseWithEnvironment("APP"): no error, no exit, port stays 80. Because setFromEnvironment returns early (line 32-33), the command line is not parsed either, so --help and bad flags are also skipped.
++
++environment.go:32-35: The command line does not win for slice flags, though the comment on line 31 says it does. The env value is Set first and marks the flag changed, so the later command-line Set appends instead of replacing. Repro: env APP_TAGS=a, args --tags=b gives ["a" "b"].
++
++environment.go:78: Environment() writes flag.Value.String(), which for slice flags is the bracketed form "[a,b]". A child process that reads that value back gets ["[a" "b]" ] instead of ["a" "b"]. Repro: parent StringSlice set to a, b; Environment("APP") returns "APP_TAGS=[a,b]"; child parse yields ["[a" "b]"]. The round trip is broken for any flag whose String() is not a plain Set-compatible value.
++
++environment.go:119-121: readEnvironment never checks lines.Err() after the loop. bufio.Scanner stops at lines longer than 64 KiB and returns false without error, so the rest of the file is dropped silently and ReadEnvironmentFiles returns nil error. Repro: a file with a 70,000-byte line followed by APP_PORT=8080 returns an empty map with err=nil, so APP_PORT is lost.

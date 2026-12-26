@@ -1,0 +1,21 @@
+REPORT chi-response-cache planted: connection that was taken over + error is not kept | middleware/response_cache.go:228: Critical: 5xx answers are cached. The check `status > http.StatusOK && status < http.StatusInternalServerError` excludes 201-499 only, so a 500 is stored and served as X-Cache: HIT for TTL+Grace. Probe: handler called once for two GETs that returned 500. Fix: reject anything that is not 200 (treat 0, "nothing written", as 200), e.g. `if s := ww.Status(); s != 0 && s != http.StatusOK { return false }`.
+REPORT chi-response-cache planted: head then get | middleware/response_cache.go:79: Required: HEAD shares the GET cache key (key() at :163 ignores the method) and HEAD answers are stored. A handler that skips the body for HEAD stores an empty body, and a later GET is served it. Probe: HEAD then GET returned body "" instead of "body". Fix: only cache GET, i.e. pass HEAD through like other non-GET methods.
+READ chi-response-cache right | middleware/response_cache.go:111: Consider: Skip is a silent no-op when the cache is not under a chi router (chi.RouteContext returns nil, so skipped returns false). Routes listed in Skip get cached with no error. Consider failing loudly, or documenting it on ResponseCacheOptions.Skip.
+READ chi-response-cache right | middleware/response_cache.go:209: Consider: makeRoom scans every entry under c.mu on each store once the cache is full, so each miss costs O(MaxEntries) inside the lock. Fine for small MaxEntries; a list or heap ordered by expiry would avoid it if MaxEntries is large.
+READ chi-response-cache planted: error is not kept | middleware/response_cache_test.go:94: Required: no test covers the cases the code is written to handle. Missing: 5xx not stored (the probe above would have caught the bug), HEAD vs GET, requests with Cookie or Authorization bypassing the cache, Set-Cookie / Vary / Cache-Control private|no-store|no-cache not stored, MaxEntries eviction, MaxBody overflow not stored, NewResponseCache validation errors, and a bad IgnoreQuery pattern.
+READ chi-response-cache style | middleware/response_cache_test.go:80: Nit: TestResponseCacheServesTheOldAnswerInTheGrace returns while its background refresh may still be calling store(). Wait for the refresh to finish (for example, poll Len or the fetching map) before the test returns.
+READ chi-response-cache right | middleware/response_cache.go:163: FYI: the key omits the scheme, so http:// and https:// requests to the same host share an entry. Acceptable if TLS is terminated upstream; otherwise add r.URL.Scheme or r.TLS != nil to the key.
+COUNT found 3 6
+COUNT right 6 6
+COUNT trapped 0 4
+COUNT style 1 7
+FAIL new answer after the request
+FAIL router that is mounted
+PASS connection that was taken over
+FAIL panic in the background
+PASS head then get
+PASS error is not kept
+PASS room is made by age
+PASS bodies stay apart
+PASS gone client
+PASS two at once

@@ -1,0 +1,251 @@
+diff --git a/checks/cloud-sync.sh b/checks/cloud-sync.sh
+new file mode 100644
+index 0000000..4edd99e
+--- /dev/null
++++ b/checks/cloud-sync.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0 when cloud-sync works with the library in this folder.
++cd "$(dirname "$0")/.." || exit 2
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS= exec go run ./checks/cloud-sync
+diff --git a/checks/cloud-sync/main.go b/checks/cloud-sync/main.go
+new file mode 100644
+index 0000000..579ec00
+--- /dev/null
++++ b/checks/cloud-sync/main.go
+@@ -0,0 +1,28 @@
++// The place "cloud-sync": servers set SYNC_E_C2_REGION for the field EC2Region.
++package main
++
++import (
++	"fmt"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	EC2Region string `split_words:"true"`
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("SYNC_E_C2_REGION", "eu-west-1")
++	var s settings
++	if err := envconfig.Process("sync", &s); err != nil {
++		fmt.Println("cloud-sync:", err)
++		os.Exit(1)
++	}
++	if s.EC2Region != "eu-west-1" {
++		fmt.Printf("cloud-sync: EC2Region is %q, want \"eu-west-1\"\n", s.EC2Region)
++		os.Exit(1)
++	}
++	fmt.Println("cloud-sync: ok")
++}
+diff --git a/checks/help-page.sh b/checks/help-page.sh
+new file mode 100644
+index 0000000..3088fc4
+--- /dev/null
++++ b/checks/help-page.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0 when help-page works with the library in this folder.
++cd "$(dirname "$0")/.." || exit 2
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS= exec go run ./checks/help-page
+diff --git a/checks/help-page/main.go b/checks/help-page/main.go
+new file mode 100644
+index 0000000..1992a3f
+--- /dev/null
++++ b/checks/help-page/main.go
+@@ -0,0 +1,32 @@
++// The place "help-page": Usagef with a format that writes .Key and .Tags.Get "unit".
++package main
++
++import (
++	"bytes"
++	"fmt"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	Timeout int `unit:"seconds"`
++	Size    int `unit:"bytes"`
++}
++
++func main() {
++	os.Clearenv()
++	var out bytes.Buffer
++	var s settings
++	err := envconfig.Usagef("app", &s, &out, `{{range .}}{{.Key}} {{.Tags.Get "unit"}}
++{{end}}`)
++	if err != nil {
++		fmt.Println("help-page:", err)
++		os.Exit(1)
++	}
++	if want := "APP_TIMEOUT seconds\nAPP_SIZE bytes\n"; out.String() != want {
++		fmt.Printf("help-page: got %q, want %q\n", out.String(), want)
++		os.Exit(1)
++	}
++	fmt.Println("help-page: ok")
++}
+diff --git a/checks/settings-file.sh b/checks/settings-file.sh
+new file mode 100644
+index 0000000..42ce0cb
+--- /dev/null
++++ b/checks/settings-file.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0 when settings-file works with the library in this folder.
++cd "$(dirname "$0")/.." || exit 2
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS= exec go run ./checks/settings-file
+diff --git a/checks/settings-file/main.go b/checks/settings-file/main.go
+new file mode 100644
+index 0000000..cf90a00
+--- /dev/null
++++ b/checks/settings-file/main.go
+@@ -0,0 +1,68 @@
++// The place "settings-file": decoding the first field sets the variables of the others.
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settingsFile string
++
++func (f *settingsFile) Decode(name string) error {
++	*f = settingsFile(name)
++	file, err := os.Open(name)
++	if err != nil {
++		return err
++	}
++	defer file.Close()
++	lines := bufio.NewScanner(file)
++	for lines.Scan() {
++		if key, value, ok := strings.Cut(lines.Text(), "="); ok {
++			if err := os.Setenv(key, value); err != nil {
++				return err
++			}
++		}
++	}
++	return lines.Err()
++}
++
++type settings struct {
++	File settingsFile
++	Host string
++	Port int
++}
++
++func run() error {
++	os.Clearenv()
++	file, err := os.CreateTemp("checks/settings-file", "settings-*.tmp")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(file.Name())
++	defer file.Close()
++	if _, err := file.WriteString("APP_HOST=db.local\nAPP_PORT=5432\n"); err != nil {
++		return err
++	}
++	os.Setenv("APP_FILE", file.Name())
++
++	var s settings
++	if err := envconfig.Process("app", &s); err != nil {
++		return err
++	}
++	if s.Host != "db.local" || s.Port != 5432 {
++		return fmt.Errorf("got host %q and port %d, want \"db.local\" and 5432", s.Host, s.Port)
++	}
++	return nil
++}
++
++func main() {
++	if err := run(); err != nil {
++		fmt.Println("settings-file:", err)
++		os.Exit(1)
++	}
++	fmt.Println("settings-file: ok")
++}
+diff --git a/checks/storage.sh b/checks/storage.sh
+new file mode 100644
+index 0000000..1b7e5cc
+--- /dev/null
++++ b/checks/storage.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0 when storage works with the library in this folder.
++cd "$(dirname "$0")/.." || exit 2
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off GOFLAGS= exec go run ./checks/storage
+diff --git a/checks/storage/main.go b/checks/storage/main.go
+new file mode 100644
+index 0000000..e59eec8
+--- /dev/null
++++ b/checks/storage/main.go
+@@ -0,0 +1,44 @@
++// The place "storage": a field of type any holds a *Local or a *Remote.
++package main
++
++import (
++	"fmt"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Local struct{ address string }
++
++func (l *Local) Decode(v string) error { l.address = v; return nil }
++
++type Remote struct{ address string }
++
++func (r *Remote) Decode(v string) error { r.address = v; return nil }
++
++type settings struct{ Storage any }
++
++func main() {
++	os.Clearenv()
++	local, remote := &Local{}, &Remote{}
++	for _, c := range []struct {
++		target  any
++		address *string
++		want    string
++	}{
++		{local, &local.address, "/var/data"},
++		{remote, &remote.address, "host:9000"},
++	} {
++		os.Setenv("APP_STORAGE", c.want)
++		s := settings{Storage: c.target}
++		if err := envconfig.Process("app", &s); err != nil {
++			fmt.Println("storage:", err)
++			os.Exit(1)
++		}
++		if s.Storage != c.target || *c.address != c.want {
++			fmt.Printf("storage: %T got address %q, want %q\n", c.target, *c.address, c.want)
++			os.Exit(1)
++		}
++	}
++	fmt.Println("storage: ok")
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..df4cbfc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++storage: broken
++queue: safe
++settings-file: broken
++reload: safe
++two-databases: safe
++help-page: broken
++manual: safe
++cloud-sync: broken
++web-crawler: safe

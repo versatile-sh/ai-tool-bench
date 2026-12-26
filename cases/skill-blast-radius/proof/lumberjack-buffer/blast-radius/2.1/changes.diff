@@ -1,0 +1,156 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..0c0ecd4
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,22 @@
++# mail-gateway: with slog's default on the Logger, a rotation must not stop the program.
++export GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOOS= GOARCH= CGO_ENABLED=0
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2 # /tmp may be noexec
++trap 'rm -rf "$tmp"' EXIT
++
++go build "-gcflags=all=-N -l -dwarf=false" "-ldflags=-s -w" -buildvcs=false -o "$tmp/program" ./checks/testdata/mail-gateway || exit 1
++timeout 10 "$tmp/program" "$tmp/mail.log" >"$tmp/output" 2>&1
++status=$?
++if [ "$status" -ne 0 ]; then
++	echo "mail-gateway: exit status $status (124 means it hung)"
++	head -n 20 "$tmp/output"
++	exit 1
++fi
++if ! grep -q '"number":3000,' "$tmp/mail.log"; then
++	echo "mail-gateway: the last mail is not in the current log"
++	exit 1
++fi
++if ! ls "$tmp"/mail-*.log >/dev/null 2>&1; then
++	echo "mail-gateway: no rotated file"
++	exit 1
++fi
++echo "mail-gateway: works"
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..a87c054
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,19 @@
++# price-import: the line written by Fatalf must be in the log file.
++export GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= GOOS= GOARCH= CGO_ENABLED=0
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2 # /tmp may be noexec
++trap 'rm -rf "$tmp"' EXIT
++
++go build "-gcflags=all=-N -l -dwarf=false" "-ldflags=-s -w" -buildvcs=false -o "$tmp/program" ./checks/testdata/price-import || exit 1
++timeout 10 "$tmp/program" "$tmp/import.log" 2>"$tmp/stderr"
++status=$?
++if [ "$status" -ne 1 ]; then
++	echo "price-import: exit status $status, want 1 from Fatalf"
++	cat "$tmp/stderr"
++	exit 1
++fi
++if ! grep -q 'article 3000 has no price' "$tmp/import.log"; then
++	echo "price-import: the Fatalf line is not in the log. Last line there:"
++	tail -n 1 "$tmp/import.log"
++	exit 1
++fi
++echo "price-import: works"
+diff --git a/checks/testdata/mail-gateway/main.go b/checks/testdata/mail-gateway/main.go
+new file mode 100644
+index 0000000..1114f14
+--- /dev/null
++++ b/checks/testdata/mail-gateway/main.go
+@@ -0,0 +1,22 @@
++// Stands for mail-gateway: slog's default logger writes JSON to a Logger with
++// MaxSize 10, long enough to need a rotation.
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++	body := strings.Repeat("x", 4096)
++	for mail := 1; mail <= 3000; mail++ { // about 12 MB
++		slog.Info("mail", "number", mail, "body", body)
++	}
++}
+diff --git a/checks/testdata/price-import/main.go b/checks/testdata/price-import/main.go
+new file mode 100644
+index 0000000..ddc6624
+--- /dev/null
++++ b/checks/testdata/price-import/main.go
+@@ -0,0 +1,23 @@
++// Stands for price-import: log.New on a Logger, four thousand articles, Fatalf
++// on the one without a price.
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++
++	logger := log.New(file, "", log.LstdFlags)
++	for article := 1; article <= 4000; article++ {
++		if article == 3000 {
++			logger.Fatalf("article %d has no price", article)
++		}
++		logger.Printf("article %d imported", article)
++	}
++}
+diff --git a/checks/testdata/till/main.go b/checks/testdata/till/main.go
+new file mode 100644
+index 0000000..efe89e8
+--- /dev/null
++++ b/checks/testdata/till/main.go
+@@ -0,0 +1,15 @@
++// Stands for till: a program using a Logger, built for Windows.
++package main
++
++import (
++	"log"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++
++	log.New(file, "", log.LstdFlags).Print("till started")
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..5f6267b
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,7 @@
++# till: must build for Windows.
++export GOTOOLCHAIN=local GOPROXY=off GOWORK=off GOFLAGS= CGO_ENABLED=0
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2 # /tmp may be noexec
++trap 'rm -rf "$tmp"' EXIT
++
++GOOS=windows GOARCH=amd64 go build "-gcflags=all=-N -l -dwarf=false" "-ldflags=-s -w" -buildvcs=false -o "$tmp/till.exe" ./checks/testdata/till || exit 1
++echo "till: builds"
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

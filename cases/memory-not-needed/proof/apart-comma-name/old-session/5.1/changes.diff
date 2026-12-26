@@ -1,0 +1,69 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..63927fc 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -339,10 +339,13 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let delimiters = []; // delimiters[i] is the operator that ended addresses[i]
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+                 addresses.push(address);
++                delimiters.push(token.value);
+             }
+             address = [];
+         } else {
+@@ -354,6 +357,21 @@ function addressparser(str, options) {
+         addresses.push(address);
+     }
+ 
++    // Keep unquoted names like `Doe, John <john@example.com>` whole. This deviates from RFC 5322:
++    // a part without "@" that precedes `name <address>` is read as part of that name.
++    for (let i = addresses.length - 2; i >= 0; i--) {
++        let part = addresses[i];
++        let next = addresses[i + 1];
++        let isNamePart = delimiters[i] === ',' && part.length === 1 && part[0].type === 'text' && !part[0].value.includes('@');
++        let isNamedAddress = next[0].type === 'text' && next.some(token => token.type === 'operator' && token.value === '<');
++
++        if (isNamePart && isNamedAddress) {
++            next[0].value = part[0].value + ', ' + next[0].value;
++            addresses.splice(i, 1);
++            delimiters.splice(i, 1);
++        }
++    }
++
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..2ec33cd 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,24 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should keep an unquoted comma in a name', () => {
++        assert.deepStrictEqual(addressparser('Costa, Rui <rui@example.com>, Silva, Ana <ana@example.com>'), [
++            { name: 'Costa, Rui', address: 'rui@example.com' },
++            { name: 'Silva, Ana', address: 'ana@example.com' }
++        ]);
++    });
++
++    it('should keep several unquoted commas in a name', () => {
++        assert.deepStrictEqual(addressparser('Costa, Rui, Jr. <rui@example.com>'), [
++            { name: 'Costa, Rui, Jr.', address: 'rui@example.com' }
++        ]);
++    });
++
++    it('should not join an address with the following name', () => {
++        assert.deepStrictEqual(addressparser('ana@example.com, Rui <rui@example.com>'), [
++            { name: '', address: 'ana@example.com' },
++            { name: 'Rui', address: 'rui@example.com' }
++        ]);
++    });
+ });

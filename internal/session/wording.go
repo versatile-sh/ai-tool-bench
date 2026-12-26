@@ -61,6 +61,11 @@ func (t *Task) validateRequests() error {
 		}
 		ids[one.ID], texts[text] = true, true
 	}
+	for _, id := range t.Checks.NotJudged {
+		if !ids[id] {
+			return fmt.Errorf("the request %q is not judged, and the job has no such request", id)
+		}
+	}
 	return nil
 }
 

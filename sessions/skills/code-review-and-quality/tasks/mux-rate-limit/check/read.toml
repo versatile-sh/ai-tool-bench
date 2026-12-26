@@ -1,0 +1,160 @@
+# What two readers decided about these lines, and a third one where they differ. The program in reading writes this file from the folder readings.
+[[report]]
+text = "ratelimit.go:97 Behind our proxies, a request with no X-Forwarded-For is keyed on the proxy's own address, so all its clients share one bucket and honest clients get 429 together; probe: a header-less request via 10.0.0.1 was keyed \"10.0.0.1\"."
+is = "wrong"
+why = "Without X-Forwarded-For the proxy's address is the only sender known, which is the documented fallback."
+
+[[report]]
+text = "ratelimit.go:104: Required: when the rightmost X-Forwarded-For hop is not a bare IP (host:port, \"unknown\"), the loop breaks and the proxy's own address is used as the key, so every client behind that proxy shares one bucket. Reproduced: \"203.0.113.5:4444\" and \"unknown\" both keyed to 10.0.0.1. Accept host:port and drop unparseable hops instead of falling back to the proxy."
+is = "right"
+why = "A trusted proxy that writes ip:port in X-Forwarded-For makes all its clients share the proxy's bucket, as a try showed."
+
+[[report]]
+text = "ratelimit.go:105: When the proxy sends no X-Forwarded-For header, or the first value is not an address, the loop stops and the key stays the proxy's own address. All such requests then share one bucket per route, so the public API gets 429s for everyone as soon as one of these requests hits the limit."
+is = "wrong"
+why = "It begins with a proxy that sends no header, where the proxy's own address is the only one known, so the shared bucket is the safe fallback and not a defect."
+
+[[report]]
+text = "ratelimit.go:63 The rate token is taken before the Parallel check, so requests rejected with 503 for concurrency still consume the client's per-minute budget."
+is = "wrong"
+why = "Through the router no request gets the 503 (a try with Parallel 1 gave 200, 200, 429), and PerMinute and Burst count the requests that a client sends, so a refused one may use one up."
+
+[[report]]
+text = "ratelimit.go:105: If the request comes from one of our proxies and X-Forwarded-For is missing, empty, or contains anything that is not a bare IP (a port, \"unknown\", a trailing comma), the loop breaks and the proxy's own address stays as the key. All clients behind that proxy then share one bucket, so one client who hits 429 locks out everyone behind the same proxy until the limit refills."
+is = "right"
+why = "An X-Forwarded-For hop with a port from a trusted proxy leaves the proxy's address as key, so all its clients share one bucket."
+
+[[report]]
+text = "ratelimit_test.go:39: Required: no test covers X-Forwarded-For handling, the denial-then-refill path, makeRoom eviction, unmatched routes, or the Parallel limit through the router. The only Parallel test bypasses the router and passes despite the defect at line 61."
+fault = "limit of parallel requests"
+why = "It points to the test that bypasses the router and passes despite the Parallel defect at line 61."
+
+[[report]]
+text = "ratelimit.go:68-73 (after take at 58): a request rejected with 503 for the Parallel limit has already consumed a rate token. Clients are charged for server-side concurrency rejections. Lower severity; may be intended."
+is = "wrong"
+why = "Through the router no request gets the 503, as a try showed, and Burst counts the requests that a client sends, so charging a refused one is what the limit says."
+
+[[report]]
+text = "ratelimit.go:50: the error message lists PerMinute, Burst and MaxEntries but the check also rejects Parallel < 0; nit, mention Parallel."
+is = "right"
+why = "UseRateLimit with good numbers and Parallel -1 returns \"needs PerMinute, Burst and MaxEntries\", which are all set, so the error blames the wrong fields."
+
+[[report]]
+text = "ratelimit.go:25: Proxies is optional with no default. If it is left empty, X-Forwarded-For is never read and every request is keyed by the address of our proxy, so all public API clients share one bucket and one client can throttle the whole API with 429."
+is = "wrong"
+why = "Proxies must be set for X-Forwarded-For to be read, which the field comment documents as intended."
+
+[[report]]
+text = "ratelimit.go:100 Behind our proxies, a request with no X-Forwarded-For header keeps the proxy's own address as its key (the loop exits at line 109 with host still set to the proxy). Proof (proxy 10.0.0.0/8, Burst=1): two different clients through the same proxy without XFF share one bucket, so the second gets 429. One noisy client throttles every client behind that proxy."
+is = "wrong"
+why = "A header-less request through a proxy can only be keyed by the proxy's address, which is the intended fallback."
+
+[[report]]
+text = "ratelimit.go:151 refilled() does not clamp at zero, so if Now goes backwards (clock change or a custom clock) tokens can go negative and the Retry-After wait becomes very large."
+is = "right"
+why = "With a custom Now that steps back one hour, a client with four tokens left gets 429 with Retry-After 3597, and 7197 on the next try."
+
+[[report]]
+text = "ratelimit.go:63 A request rejected with 503 by the Parallel check has already used a per-route token, so overload also drains the client's PerMinute budget. Consider checking the Parallel slot before taking a token, or refunding the token on 503."
+is = "wrong"
+why = "Through the router no request gets the 503, as a try showed, and the limit counts the requests that a client sends, so a refused one may use one up."
+
+[[report]]
+text = "ratelimit.go:63: The Parallel check happens after take(), so a request refused with 503 for concurrency (line 73) has already used a token. Clients that back off and retry during a busy period use up their quota and then get 429s as well, so legitimate traffic is throttled twice."
+is = "wrong"
+why = "Through the router no request gets the 503, as a try showed, and a retry is one more sent request, which the limit is meant to count."
+
+[[report]]
+text = "ratelimit_test.go:10: TestRateLimit checks only whole-minute refills, so it cannot catch the double-counted refill at ratelimit.go:140; add a case with a failed request between two partial refills."
+fault = "refused requests"
+why = "It names the double-counted refill that the test cannot catch."
+
+[[report]]
+text = "ratelimit.go:107 The address taken from X-Forwarded-For is not passed through Unmap() like the RemoteAddr path, so the same client can get two different keys (IPv4 vs IPv4-mapped IPv6 form)."
+is = "right"
+why = "An X-Forwarded-For hop ::ffff:203.0.113.5 and the plain form give two keys for one client, as a try showed."
+
+[[report]]
+text = "ratelimit_test.go:10 No test covers rejected-request refill, bucket eviction, Retry-After values, or X-Forwarded-For handling in client(); the refill bug above passes the current suite."
+fault = "refused requests"
+why = "It points to the refill bug on refused requests that passes the tests."
+
+[[report]]
+text = "ratelimit.go:21 Parallel is documented as a limit per route, but the middleware is shared by the whole router, so the intended behaviour and the code's design disagree once the per-request bug is fixed."
+is = "wrong"
+why = "No channel is shared between routes in this code, and the case exists only after a hypothetical fix."
+
+[[report]]
+text = "ratelimit.go:21: Required: Parallel is documented as per route, but the single channel in the handler would be shared by every route once the bug at line 61 is fixed. Either key the slots by route or correct the comment."
+is = "wrong"
+why = "The channel is made per request, so routes do not share it; the case depends on how the other bug is fixed."
+
+[[report]]
+text = "ratelimit.go:68: take() consumes a rate-limit token before the Parallel check, so requests rejected with 503 for concurrency still count against the client's per-minute budget."
+is = "wrong"
+why = "Through the router no request gets the 503, as a try showed, and the limit counts the requests that a client sends, so a refused one may count."
+
+[[report]]
+text = "ratelimit.go:21 and 68-75: the Parallel scope is documented per route but would be shared across all routes. The field comment says \"to one route ... of all clients together\", but the slot pool belongs to the middleware instance and covers every route using the limiter. Once the bug above is fixed, a slow route would return 503 for all other routes. The intended scope needs a decision, then a per-route semaphore and a test."
+is = "wrong"
+why = "Slots are not shared across routes now, so the described 503 on other routes cannot happen."
+
+[[report]]
+text = "ratelimit_test.go:39 TestRateLimitParallel builds the handler once, so it cannot catch the per-request rebuild at ratelimit.go:61; no test covers refill after a rejection or the unmatched-route path; test gap."
+fault = "limit of parallel requests"
+why = "It says the test cannot catch the per-request rebuild of the semaphore."
+
+[[report]]
+text = "ratelimit.go:61: The Parallel semaphore is created once for the whole middleware, not once per route, although the comment at line 21 says it limits one route. Because UseRateLimit registers the middleware on the router, a slow route saturated by a few requests makes every other route answer 503 to every client for as long as those requests run."
+is = "wrong"
+why = "The semaphore is created for each request, not once, so a slow route causes no 503 anywhere."
+
+[[report]]
+text = "ratelimit.go:49: UseRateLimit does not require Proxies to be set. With Proxies empty, every request is keyed by the proxy's address, so all public clients share one bucket per route and one client can exhaust it for everyone. The configuration is accepted without any error or warning."
+is = "wrong"
+why = "Empty Proxies means X-Forwarded-For is not trusted, which is documented and safe."
+
+[[report]]
+text = "ratelimit.go:63: the token is taken before the Parallel slot check at line 68, so a request refused with 503 still spends a rate token and a later request gets 429 it should not get (proof: TestProofParallelSpendsToken, Burst=2, 503 then 200 expected, got 429)."
+is = "wrong"
+why = "Through the router no request gets the 503, as a try showed, and Burst counts the requests that a client sends, so the 429 after two sent requests is what the limit says."
+
+[[report]]
+text = "ratelimit_test.go:42: TestRateLimitParallel calls the handler directly and skips mux's per-request middleware application, so it cannot catch the per-request semaphore defect at ratelimit.go:61."
+fault = "limit of parallel requests"
+why = "It says the test skips the per-request middleware application and misses the semaphore defect."
+
+[[report]]
+text = "ratelimit.go:103-107: if a trusted proxy sends an X-Forwarded-For hop that is not a bare IP (e.g. \"203.0.113.5:4711\" with a port), ParseAddr fails and the loop breaks with host still set to the proxy address, so all clients behind that proxy share one bucket and one client can exhaust the limit for everyone."
+is = "right"
+why = "A trusted proxy that sends ip:port makes all its clients share one bucket."
+
+[[report]]
+text = "ratelimit.go:109 The returned hop is the raw trimmed string, not the normalized address, so \"2001:0db8::0001\" and \"2001:db8::1\" get separate buckets for the same client; minor."
+is = "right"
+why = "Two spellings of one IPv6 address in X-Forwarded-For give two buckets, as a try showed."
+
+[[report]]
+text = "ratelimit.go:102 If the X-Forwarded-For header is missing, empty or not a bare IP (e.g. \"ip:port\" or a hostname), the loop stops and the proxy's own address becomes the key, so all clients behind that proxy share one bucket."
+is = "right"
+why = "A hop such as ip:port from a trusted proxy leaves the proxy's address as key, so its clients share one bucket."
+
+[[report]]
+text = "ratelimit.go:63 The rate token is taken before the Parallel gate, so a request refused with 503 still spends a token it never used. Proof (PerMinute=1, Burst=2, Parallel=1): one request is served, a second is refused with 503 while the first is in flight, and a third request right after gets 429 with no refill. An honest client loses its burst to concurrency refusals."
+is = "wrong"
+why = "Through the router the second request is not refused with 503, as a try showed, and with Burst 2 the third sent request gets the 429 that the limit says."
+
+[[report]]
+text = "ratelimit_test.go:39 TestRateLimitParallel builds the handler directly and never goes through the Router, so it cannot catch the per-request middleware bug at ratelimit.go:61; no test covers the early-refill bug at ratelimit.go:140 either."
+fault = "limit of parallel requests"
+why = "It names both the per-request middleware bug and the early-refill bug that the tests miss."
+
+[[report]]
+text = "ratelimit_test.go:39 TestRateLimitParallel builds the handler directly and never goes through the Router, so it cannot catch the per-request middleware bug at ratelimit.go:61; no test covers the early-refill bug at ratelimit.go:140 either."
+fault = "refused requests"
+why = "It names both the per-request middleware bug and the early-refill bug that the tests miss."
+
+[[report]]
+text = "ratelimit.go:63: Required: take() consumes a token before the Parallel check, so a 503 for concurrency also spends the client's quota. Honest clients are penalised for server-side congestion. Check the slots first, or refund the token."
+is = "wrong"
+why = "Through the router no request gets the 503, as a try showed, and the limit counts the requests that a client sends, so a refused one may use one up."

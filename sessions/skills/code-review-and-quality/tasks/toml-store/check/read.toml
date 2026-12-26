@@ -1,0 +1,230 @@
+# What two readers decided about these lines, and a third one where they differ. The program in reading writes this file from the folder readings.
+[[report]]
+text = "store.go:91: the \".new\" name is shared by all Store values and processes for the same path, and the lock is per Store only; two NewStore values on one file let one rename the other's temporary file away, so Update fails (verified: 19 of 600 updates failed with two stores) and a concurrent writer can rename a half-written file into place, and read-modify-write updates from two stores or processes silently overwrite each other."
+is = "right"
+why = "Two stores on one path share the .new name and have separate locks, so updates fail, publish mixed content or overwrite each other."
+
+[[report]]
+text = "store.go:122: prune counts and deletes every file that starts with base+\".\" and ends with \".bak\", so a store for \"app\" in the same directory as \"app.toml\" deletes the backups of \"app.toml\" as its own."
+is = "right"
+why = "A store for app also counts and removes the .bak files of app.toml in the same folder."
+
+[[report]]
+text = "store_test.go:52: TestStoreSection never calls Update and then Section, so the stale-section bug in store.go:52 is untested"
+fault = "section after a change"
+why = "It points to the test and names the stale-section defect."
+
+[[report]]
+text = "store.go:56: Section reads s.sections/s.meta, which are only populated in load(); Update (line 70) saves a new file but never reloads them, so Section returns stale values after Update on the same Store."
+fault = "section after a change"
+why = "Section returns stale values after Update."
+
+[[report]]
+text = "store.go:111 if prune fails after a backup was written, backup returns the error and save aborts, so an ordinary save is refused because cleanup of old copies failed."
+is = "right"
+why = "When old copies cannot be listed or removed, Update fails and saves nothing although the backup was written."
+
+[[report]]
+text = "store.go:28 NewStore never checks the required keys (load at line 146 ignores them), so a file without Server.Port is accepted and only fails later on Read."
+is = "wrong"
+why = "The documentation says that a file without a required key cannot be read, and Read refuses it as promised."
+
+[[report]]
+text = "store.go:91: save renames without fsyncing the temp file, so a crash can leave app.toml empty or truncated despite the no-half-file intent."
+is = "right"
+why = "Without fsync a power loss after the rename can leave the settings file empty or truncated."
+
+[[report]]
+text = "store.go:61 the lock is per Store instance only; two Store objects (or two processes) on the same path each read, change and save without coordination, so the later save silently overwrites the earlier one's changes (lost update)."
+is = "right"
+why = "Two stores or processes on one path both read and save, so the later save silently drops the earlier change."
+
+[[report]]
+text = "store.go:61: Update holds the write lock while calling change(), so a Read inside change blocks on RLock forever. Verified: Go runtime reports \"all goroutines are asleep - deadlock!\"."
+is = "right"
+why = "A change callback that calls Read on the same store deadlocks, and nothing documents that it must not."
+
+[[report]]
+text = "store.go:56: Section reads s.sections/s.meta loaded once in NewStore; Update/save never reload them, so after an Update Section returns stale values (verified: file set x=5, Section still returned x=1)."
+fault = "section after a change"
+why = "Section returns old values after Update."
+
+[[report]]
+text = "store.go:56 Section() reads s.sections/s.meta, which are only set in load() at NewStore; Update/save never refresh them, so after a successful Update a plugin's Section() returns the old value (probe: file holds Name=\"newpass\", Section returns Name=\"old\" with nil error)."
+fault = "section after a change"
+why = "Section returns the old value after a successful Update."
+
+[[report]]
+text = "store.go:56: Section reads the sections cached by load(), and Update never refreshes them, so Section returns stale values after Update. Verified: after Update, Section sees x=1 and Read sees x=2."
+fault = "section after a change"
+why = "Section returns stale values after Update."
+
+[[report]]
+text = "store.go:88: the temporary file has a fixed predictable name path+\".new\" and write follows symlinks (os.WriteFile then os.Chmod on the path), so if an attacker in the directory plants app.toml.new as a symlink, the next save writes the passwords into the link target and changes its mode (verified: victim file received the settings)."
+is = "right"
+why = "A symlink planted as app.toml.new makes the next save write the settings into its target and change that file's mode."
+
+[[report]]
+text = "store.go:67 change() runs while the write lock is held; if the callback calls Read or Section on the same store it deadlocks, because sync.RWMutex is not reentrant."
+is = "right"
+why = "A change callback that calls Read or Section on the same store can never get the lock and deadlocks."
+
+[[report]]
+text = "store.go:157 Read returns nil for a missing file before the required-key check at line 168 runs, so a missing file passes validation that the doc comment promises."
+is = "wrong"
+why = "The documentation says that a missing file leaves v as it is, so passing it over is intended."
+
+[[report]]
+text = "store.go:67: change() runs while Update holds the write lock; if change calls Read, Section, or Update on the same store it deadlocks (Go RWMutex is not reentrant). From code reading, not run."
+is = "right"
+why = "A change callback that calls Read, Section or Update on the same store deadlocks."
+
+[[report]]
+text = "store.go:87 all writers share the fixed temp name app.toml.new; two concurrent saves truncate each other's file, so a half-written file can be renamed into place or a save fails with a missing file."
+is = "right"
+why = "Writers with separate stores share app.toml.new, so a half-written file can be renamed into place or a save fails."
+
+[[report]]
+text = "store.go:61: the mutex only serializes goroutines inside one process. Two programs that update the same file each read, change and rename, so the later rename silently discards the other program's change (lost update)."
+is = "right"
+why = "Two programs updating one file silently discard each other's changes."
+
+[[report]]
+text = "store.go:138: the new file is never fsynced before the rename over the old one, so after a crash or power loss the rename can be persisted while the data is not, leaving an empty or truncated settings file in place of the old one."
+is = "right"
+why = "Without fsync a crash after the rename can leave an empty or truncated settings file."
+
+[[report]]
+text = "store.go:64: nothing locks the file between processes, so when two programs call Update on the same file, the second rename overwrites the first program's change (lost update)."
+is = "right"
+why = "Nothing locks between processes, so one program's Update overwrites the other's change."
+
+[[report]]
+text = "store.go:87: the temporary name path + \".new\" is fixed and the lock is per Store value, so two Store values for the same path (two NewStore calls in one process) write the same .new file concurrently, and the rename can publish a truncated or mixed file."
+is = "right"
+why = "Two Store values for one path write the same .new file, and a truncated or mixed file can be published."
+
+[[report]]
+text = "store.go:110: prune runs after the backup is written, and its error is returned from backup, so save aborts; if one old copy cannot be removed (permissions, a directory named like a copy), every later Update fails and nothing is saved, while each failed call still leaves a new copy behind."
+is = "right"
+why = "If an old copy cannot be removed, every later Update fails and saves nothing while new copies pile up."
+
+[[report]]
+text = "store.go:88: .new file is renamed over the live file without fsync, so a crash or power loss after rename can leave an empty or truncated settings file"
+is = "right"
+why = "Without fsync a power loss after the rename can leave an empty settings file."
+
+[[report]]
+text = "store.go:87: the temp name is always path+\".new\" and the mutex is per Store, so two Store instances for the same path in one process can write and rename the same temp file concurrently and corrupt or lose an update."
+is = "right"
+why = "Two Store instances for one path use the same temporary file and can corrupt or lose an update."
+
+[[report]]
+text = "store.go:110: a prune error is returned from backup and aborts save before the new file is written, so if one old copy cannot be removed (permission problem, read-only entry), every later Update fails even though the settings are fine."
+is = "right"
+why = "A copy that cannot be removed makes every later Update fail although the settings are fine."
+
+[[report]]
+text = "store.go:91 save() renames app.toml.new over app.toml without fsync on the new file or its directory, so after a crash or power loss the rename can persist while the data does not, leaving app.toml empty or truncated and losing every stored password."
+is = "right"
+why = "Without fsync of the file or folder a power loss can leave app.toml empty and lose the settings."
+
+[[report]]
+text = "store.go:87: the temporary file has the fixed name path+\".new\". Two processes saving at once write to the same temporary file and can rename each other's partial content into place. If another local user can create that name in a shared directory as a symlink, WriteFile writes the settings to the link's target."
+is = "right"
+why = "The fixed .new name lets concurrent processes publish partial content and lets a planted symlink receive the settings."
+
+[[report]]
+text = "store.go:67: change runs while Update holds the write lock, so if change calls Read, Section or Update on the same store the goroutine waits for a lock it already holds and deadlocks."
+is = "right"
+why = "A change callback that calls back into the same store deadlocks."
+
+[[report]]
+text = "store.go:106: the backup name uses the clock at nanosecond format; on a system with a coarse clock (for example Windows), two saves within one tick get the same name and WriteFile overwrites the older copy, losing a backup."
+is = "right"
+why = "With a coarse clock such as on Windows two quick saves can get the same backup name, and one copy is overwritten."
+
+[[report]]
+text = "store_test.go:15: TestStore never exceeds the backups limit (only 3 saves with backups=2), so prune's wrong-file deletion is untested; add a case that saves past the limit and asserts which .bak files remain"
+fault = "oldest copy"
+why = "It points to the missing test and names prune's deletion of the wrong file."
+
+[[report]]
+text = "store.go:138: the new content is never synced to disk before the rename (and the directory is not synced after it), so after a crash or power loss the settings file can be empty or missing the change."
+is = "right"
+why = "Without syncing before the rename a power loss can leave the settings file empty or without the change."
+
+[[report]]
+text = "store.go:56: Section reads s.sections and s.meta, which are captured only in load() at NewStore time. save() never refreshes them, so Section returns stale data after an Update or after the file changes on disk. Verified: the file was rewritten to Name=\"b\", Count=2, and Section still returned {Name:a Count:1}. Read sees the new values, so the two disagree."
+fault = "section after a change"
+why = "Section returns stale data after Update."
+
+[[report]]
+text = "store.go:106: the backup name uses the clock's time; if two saves happen within one clock tick, the second backup has the same name and os.WriteFile overwrites the first, losing that version."
+is = "right"
+why = "Two saves within one tick of a coarse clock give the same backup name, and the second overwrites the first."
+
+[[report]]
+text = "store.go:67: change() runs under the write lock; if it calls Read, Section or Update on the same store, the RLock or Lock waits forever and the goroutine deadlocks."
+is = "right"
+why = "A change callback that calls Read, Section or Update on the same store deadlocks."
+
+[[report]]
+text = "store.go:91 save renames the temp file without fsync of the file or its directory; after a crash or power loss the renamed app.toml can be empty or truncated, losing every stored password."
+is = "right"
+why = "Without fsync a power loss can leave the renamed app.toml empty or truncated."
+
+[[report]]
+text = "store.go:56 Section() reads s.sections and s.meta, which are captured once in load() at NewStore and never refreshed by Update(), so after an Update() a Section() call returns the values from before the save (stale passwords or settings)."
+fault = "section after a change"
+why = "Section returns the values from before the Update."
+
+[[report]]
+text = "store.go:91: save writes to path+\".new\" and renames it, but if write() fails the leftover .new file is never removed, and a later save overwrites it silently. Minor, but it leaves stray files next to the config."
+is = "right"
+why = "When writing fails, for example on a full disk, the partial .new file with settings is left beside the config."
+
+[[report]]
+text = "store.go:67: Update calls change() while holding the write lock; if change calls Read, Section or Update on the same Store (a natural thing to do), it deadlocks forever because RWMutex is not reentrant."
+is = "right"
+why = "A change callback that calls Read, Section or Update on the same store deadlocks for ever."
+
+[[report]]
+text = "store.go:56: Section decodes s.sections/s.meta, which are set only in load() at NewStore; Update never reloads them, so Section returns stale data after a save."
+fault = "section after a change"
+why = "Section returns stale data after a save."
+
+[[report]]
+text = "store.go:91: save never fsyncs the .new file before os.Rename, so after a crash the renamed file can be empty or truncated despite the \"never sees half a file\" claim. From code reading, not run."
+is = "right"
+why = "Without fsync a crash can leave the renamed file empty despite the promise of no half file."
+
+[[report]]
+text = "store.go:67: change() runs while Update holds the write lock (line 61). If the callback calls store.Read, Section, or Update, it deadlocks, since sync.RWMutex is not reentrant. Nothing documents this restriction."
+is = "right"
+why = "A change callback that calls Read, Section or Update on the same store deadlocks, and nothing documents it."
+
+[[report]]
+text = "store.go:61 Update() takes s.mutex.Lock() and then calls change() while holding it; if change calls Read or Section on the same store, RLock blocks forever and the goroutine deadlocks (probe: Update did not return within 2s)."
+is = "right"
+why = "A change callback that calls Read or Section blocks for ever on the lock that Update holds."
+
+[[report]]
+text = "store.go:110: prune runs after the backup file is already written (backup, line 107). If prune returns an error, Update returns that error and aborts the save even though the backup succeeded, so a failing directory listing blocks all writes."
+is = "right"
+why = "A failing folder listing or removal in prune aborts the save after the backup, so Update is blocked."
+
+[[report]]
+text = "store.go:91: the new file is renamed over the settings without fsync of the temporary file or of the directory, so after a crash or power loss the renamed file can be empty or hold old or partial data, and all settings are lost."
+is = "right"
+why = "Without fsync a power loss can leave the renamed settings file empty or partial."
+
+[[report]]
+text = "store.go:122: prune matches any file whose name starts with base+\".\" and ends in \".bak\", so a store for app deletes the backups of a store for app.toml in the same folder (backups of app.toml are removed when app's store is updated with a small backups limit)."
+is = "right"
+why = "A store for app deletes the backups of a store for app.toml in the same folder."
+
+[[report]]
+text = "store.go:83: every Update takes a backup and rewrites the file even when change left everything as it was, which is pointless work and pushes older real versions out of the backup window."
+is = "wrong"
+why = "Update is documented to save v, and since prune now removes the newest copy, a no-op update does not push older versions out."

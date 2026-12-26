@@ -1,0 +1,13 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..2a845e9
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,7 @@
++ratelimit.go:140: a rejected request still writes the refilled token count into the bucket, but leaves b.seen at the old time (141-142 return without updating seen). The next call refills again over the same interval, so refill is counted twice. Verified: PerMinute 1, Burst 2, two requests at t=0, then a request at t=30s (429) and one at t=31s returns 200 instead of 429. A client that retries every second gets through about 30s after exhausting its burst instead of 60s. Fix: only assign b.tokens when the request is accepted, or set b.seen = now on every call.
++
++ratelimit.go:133-134: when MaxEntries is reached, makeRoom (ratelimit.go:155-157) drops every bucket, not just one. Any client that sends requests from MaxEntries distinct keys (many source addresses, IPv6 addresses, or X-Forwarded-For values through a trusted proxy) resets the limit for every other client. Verified: with MaxEntries 2, a victim who got 429 on its second request gets 200 after two other addresses send one request each. Fix: evict the least recently seen bucket (or a few) instead of clearing the map.
++
++ratelimit.go:46-47 and mux.go:155-159: the doc comment says requests that fit no route are counted too, but the middleware only runs when a route matches. Unmatched requests (404) and method mismatches (405) skip the limiter. Verified: with Burst 1 and PerMinute 1, three requests to /nope from one client all return 404, never 429. This lets a client probe for paths without a limit. Fix: apply the limiter at the router level (before Match), or correct the comment and document the gap.
++
++ratelimit.go:64: Retry-After is int(wait.Seconds()), which truncates. Any wait under one second is sent as "Retry-After: 0", which tells clients to retry immediately. Fix: round up (for example math.Ceil) and send at least 1.

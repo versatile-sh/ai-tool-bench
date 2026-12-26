@@ -1,0 +1,105 @@
+diff --git a/encode.go b/encode.go
+index 4933c05..132a547 100644
+--- a/encode.go
++++ b/encode.go
+@@ -404,7 +404,11 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 	// underneath this key first, before writing sub-structs or sub-maps.
+ 	var mapKeysDirect, mapKeysSub []reflect.Value
+ 	for _, mapKey := range rv.MapKeys() {
+-		if typeIsTable(tomlTypeOfGo(eindirect(rv.MapIndex(mapKey)))) {
++		val := eindirect(rv.MapIndex(mapKey))
++		if isNil(val) { /// Don't write anything for nil values.
++			continue
++		}
++		if typeIsTable(tomlTypeOfGo(val)) {
+ 			mapKeysSub = append(mapKeysSub, mapKey)
+ 		} else {
+ 			mapKeysDirect = append(mapKeysDirect, mapKey)
+@@ -415,10 +419,6 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 		sort.Slice(mapKeys, func(i, j int) bool { return mapKeys[i].String() < mapKeys[j].String() })
+ 		for i, mapKey := range mapKeys {
+ 			val := eindirect(rv.MapIndex(mapKey))
+-			if isNil(val) {
+-				continue
+-			}
+-
+ 			if inline {
+ 				enc.writeKeyValue(Key{mapKey.String()}, val, true)
+ 				if trailC || i != len(mapKeys)-1 {
+@@ -455,6 +455,8 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	// Fields is a [][]int: for fieldsDirect this always has one entry (the
+ 	// struct index). For fieldsSub it contains two entries: the parent field
+ 	// index from tv, and the field indexes for the fields of the sub.
++	//
++	// Both only have the fields that will really be written.
+ 	var (
+ 		rt                      = rv.Type()
+ 		fieldsDirect, fieldsSub [][]int
+@@ -494,6 +496,13 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 				}
+ 			}
+ 
++			if isNil(frv) { /// Don't write anything for nil fields.
++				continue
++			}
++			if (opts.omitempty && isEmpty(rv.Field(i))) || (opts.omitzero && isZero(frv)) {
++				continue
++			}
++
+ 			if typeIsTable(tomlTypeOfGo(frv)) {
+ 				fieldsSub = append(fieldsSub, append(start, f.Index...))
+ 			} else {
+@@ -503,37 +512,19 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	}
+ 	addFields(rt, rv, nil)
+ 
+-	writeFields := func(fields [][]int) {
+-		for _, fieldIndex := range fields {
++	writeFields := func(fields [][]int, trailC bool) {
++		for i, fieldIndex := range fields {
+ 			fieldType := rt.FieldByIndex(fieldIndex)
+-			fieldVal := rv.FieldByIndex(fieldIndex)
+-
+-			opts := getOptions(fieldType.Tag)
+-			if opts.skip {
+-				continue
+-			}
+-			if opts.omitempty && isEmpty(fieldVal) {
+-				continue
+-			}
+-
+-			fieldVal = eindirect(fieldVal)
+-
+-			if isNil(fieldVal) { /// Don't write anything for nil fields.
+-				continue
+-			}
++			fieldVal := eindirect(rv.FieldByIndex(fieldIndex))
+ 
+ 			keyName := fieldType.Name
+-			if opts.name != "" {
++			if opts := getOptions(fieldType.Tag); opts.name != "" {
+ 				keyName = opts.name
+ 			}
+ 
+-			if opts.omitzero && isZero(fieldVal) {
+-				continue
+-			}
+-
+ 			if inline {
+ 				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+-				if fieldIndex[0] != len(fields)-1 {
++				if trailC || i != len(fields)-1 {
+ 					enc.wf(", ")
+ 				}
+ 			} else {
+@@ -545,8 +536,8 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	if inline {
+ 		enc.wf("{")
+ 	}
+-	writeFields(fieldsDirect)
+-	writeFields(fieldsSub)
++	writeFields(fieldsDirect, len(fieldsSub) > 0)
++	writeFields(fieldsSub, false)
+ 	if inline {
+ 		enc.wf("}")
+ 	}

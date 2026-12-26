@@ -37,6 +37,8 @@ type Summary struct {
 	Setup Setup
 	// Skills are the skills that the agent called, in that order.
 	Skills []string
+	// Lost says that the session ended while no request reached a server.
+	Lost bool
 }
 
 type opened struct {
@@ -60,7 +62,7 @@ func Summarise(events []Event, wall int64) Summary {
 		case Request:
 			asked = e.At
 		case Step:
-			steps[id] = true
+			steps[id], out.Lost = true, false
 		case Open:
 			if asked >= 0 {
 				out.WaitingMS += e.At - asked
@@ -96,6 +98,7 @@ func Summarise(events []Event, wall int64) Summary {
 			}
 		case Retry:
 			out.APIRetries++
+			out.Lost = e.Lost
 		case Usage:
 			usage[id] = e.Tokens
 			if e.Model != "" {
@@ -117,7 +120,7 @@ func Summarise(events []Event, wall int64) Summary {
 		case Limit:
 			out.Limit = e.Limit
 		case End:
-			out.Final = e.Final
+			out.Final, out.Lost = e.Final, e.Final != nil && e.Final.Lost
 		}
 	}
 	if len(running) > 0 {

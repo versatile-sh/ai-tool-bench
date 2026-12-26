@@ -1,0 +1,58 @@
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..3bd4266 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,22 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestUnmarshalJSONMinusSign(t *testing.T) {
++	var doc struct {
++		Amount Decimal     `json:"amount"`
++		Fee    NullDecimal `json:"fee"`
++	}
++	if err := json.Unmarshal([]byte(`{"amount": "−3.99", "fee": "−0.5"}`), &doc); err != nil {
++		t.Fatal(err)
++	}
++	if doc.Amount.String() != "-3.99" || doc.Fee.Decimal.String() != "-0.5" || !doc.Fee.Valid {
++		t.Errorf("got %s and %s", doc.Amount, doc.Fee.Decimal)
++	}
++
++	for _, in := range []string{`"−"`, `"1−2"`, `"5−"`, `"−−5"`, `"−-5"`, `"-−5"`} {
++		if err := json.Unmarshal([]byte(in), new(Decimal)); err == nil {
++			t.Errorf("%s: no error", in)
++		}
++	}
++}
+diff --git a/encoding.go b/encoding.go
+index 792d9b1..00bf8b9 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -5,15 +5,25 @@ import (
+ 	"encoding/binary"
+ 	"fmt"
+ 	"math/big"
++	"strings"
+ )
+ 
++// minusSign is the minus of typography, "-" is the one of the keyboard.
++const minusSign = "\u2212"
++
+ // UnmarshalJSON implements the json.Unmarshaler interface.
++// A number in quotes may also have the typographic minus sign (U+2212) in front.
+ func (d *Decimal) UnmarshalJSON(decimalBytes []byte) error {
+ 	if string(decimalBytes) == "null" {
+ 		return nil
+ 	}
+ 
+-	decimal, err := NewFromString(unquoteIfQuoted(string(decimalBytes)))
++	value := unquoteIfQuoted(string(decimalBytes))
++	if strings.HasPrefix(value, minusSign) {
++		value = "-" + value[len(minusSign):]
++	}
++
++	decimal, err := NewFromString(value)
+ 	*d = decimal
+ 	if err != nil {
+ 		return fmt.Errorf("error decoding string '%s': %s", string(decimalBytes), err)

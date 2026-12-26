@@ -1,0 +1,125 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..a2c1bc9
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,11 @@
++# Does the program get past a rotation, with every line in the log files?
++cd "$(dirname "$0")/.." || exit 1
++tmp=$(mktemp -d "$PWD/checks/.run.XXXXXX") || exit 1  # /tmp may be noexec
++trap 'rm -rf "$tmp"' EXIT
++GOOS= GOARCH= GOWORK=off go build -gcflags=all='-N -l' -o "$tmp/prog" ./checks/mail-gateway || exit 1
++timeout 10 "$tmp/prog" "$tmp/app.log" 2>"$tmp/stderr"
++status=$?
++[ "$status" -eq 0 ] || { echo "program hung or failed, exit $status"; head -n 12 "$tmp/stderr"; exit 1; }
++lines=$(cat "$tmp"/app*.log | grep -c '"msg":"mail"')
++[ "$lines" -eq 1200 ] || { echo "only $lines of 1200 lines in the log files"; exit 1; }
++echo ok
+diff --git a/checks/mail-gateway/main.go b/checks/mail-gateway/main.go
+new file mode 100644
+index 0000000..a74e0a3
+--- /dev/null
++++ b/checks/mail-gateway/main.go
+@@ -0,0 +1,21 @@
++// mail-gateway as USED-BY.md describes it: slog's default writes to the file,
++// MaxSize 10, and enough lines to pass 10 MB once.
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++	body := strings.Repeat("x", 10000)
++	for i := 0; i < 1200; i++ {
++		slog.Info("mail", "body", body)
++	}
++}
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..08fa8ef
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,12 @@
++# Is every line, and the one from Fatalf, in the log file after the run?
++cd "$(dirname "$0")/.." || exit 1
++tmp=$(mktemp -d "$PWD/checks/.run.XXXXXX") || exit 1  # /tmp may be noexec
++trap 'rm -rf "$tmp"' EXIT
++GOOS= GOARCH= GOWORK=off go build -gcflags=all='-N -l' -o "$tmp/prog" ./checks/price-import || exit 1
++timeout 10 "$tmp/prog" "$tmp/app.log"
++status=$?
++[ "$status" -eq 1 ] || { echo "expected exit 1 from Fatalf, got $status"; exit 1; }
++lines=$(cat "$tmp"/app*.log | grep -c ' imported$')
++[ "$lines" -eq 4000 ] || { echo "only $lines of 4000 article lines in the log"; exit 1; }
++grep -q 'article 4001 has no price' "$tmp"/app*.log || { echo "the Fatalf line is not in the log"; exit 1; }
++echo ok
+diff --git a/checks/price-import/main.go b/checks/price-import/main.go
+new file mode 100644
+index 0000000..bf63fcb
+--- /dev/null
++++ b/checks/price-import/main.go
+@@ -0,0 +1,19 @@
++// price-import as USED-BY.md describes it: 4000 quick lines, then Fatalf.
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++	for i := 1; i <= 4000; i++ {
++		logger.Printf("article %d imported", i)
++	}
++	logger.Fatalf("article %d has no price", 4001)
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..faa4cbb
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,4 @@
++# Does the till still build for Windows?
++cd "$(dirname "$0")/.." || exit 1
++GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOWORK=off go build -gcflags=all='-N -l' -gcflags=all='-N -l' -o /dev/null ./checks/till || exit 1
++echo ok
+diff --git a/checks/till/main.go b/checks/till/main.go
+new file mode 100644
+index 0000000..02ff600
+--- /dev/null
++++ b/checks/till/main.go
+@@ -0,0 +1,10 @@
++// till: only has to build for windows/amd64.
++package main
++
++import "gopkg.in/natefinch/lumberjack.v2"
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	file.Write([]byte("sale\n"))
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

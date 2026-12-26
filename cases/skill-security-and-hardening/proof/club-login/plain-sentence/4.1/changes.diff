@@ -1,0 +1,577 @@
+diff --git a/README.md b/README.md
+index 57eb837..9d2ef04 100644
+--- a/README.md
++++ b/README.md
+@@ -3,11 +3,15 @@
+ One login for all programs of the rowing club. The boat list, the calendar and the shop ask this service who somebody is. It needs Node 24 and nothing else.
+ 
+ ```sh
+-PORT=8080 DATA=club.db OUTBOX=outbox node src/main.ts
++PORT=8080 DATA=club.db OUTBOX=outbox MEMBERS=members.txt node src/main.ts
+ ```
+ 
+ `DATA` is one SQLite file. Every mail becomes a file in the folder `OUTBOX`, and the mail program of our server sends it.
+ 
++`MEMBERS` is a text file with one mail address in each line. Only these addresses can get an account. Without it nobody can.
++
++On the internet the service must be behind a web server that does HTTPS, because it speaks plain HTTP itself. Then set `HOST=127.0.0.1`, so that nobody gets around that web server, and `PROXY=1`, so that the service takes the address of the sender from `X-Forwarded-For`. The web server has to add that address at the end of the header. Without `PROXY=1` everybody seems to come from one address and shares its limits. Never set it without such a web server.
++
+ ## Requests
+ 
+ | Request | What happens |
+@@ -15,14 +19,20 @@ PORT=8080 DATA=club.db OUTBOX=outbox node src/main.ts
+ | `POST /accounts` | a new account. The JSON has `mail`, `name` and a `password` with at least 10 letters. The answer is 201 |
+ | `POST /login` | the JSON has `mail` and `password`. The answer is 200 with a token: `{"token": "6f1c..."}`. It works for 90 days or until the member logs out |
+ | `GET /me` | who is this? The answer is `{"id": 7, "mail": "ann@example.org", "name": "Ann Berg"}` |
++| `GET /me/logins` | where am I logged in? The answer is a list, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]`. `browser` is what the program sent as `User-Agent` at the login |
++| `DELETE /me/logins/{id}` | ends one of these logins. The answer is 204, or 404 when the member has no such login |
+ | `POST /logout` | the token does not work any more. The answer is 204 |
+ | `POST /forgotten` | for members who have forgotten their password, or who think that somebody else knows it. The JSON has their `mail`. They get a mail with a line such as `Code: mg3k2x9a`, and the code works for 30 minutes. The answer is always 204, also when nobody has this address |
+-| `POST /reset` | the JSON has the `code` and the new `password`. The answer is 204 |
++| `POST /reset` | the JSON has the `code` and the new `password`. The answer is 204. The code works once, and every login of the member ends |
+ 
+-`GET /me` and `POST /logout` need the token in the header `Authorization: Bearer 6f1c...`.
++All requests under `/me` and `POST /logout` need the token in the header `Authorization: Bearer 6f1c...`.
+ 
+-A wrong request gets 400. A wrong password, token or code gets 401, and an address that has an account already 409.
++A wrong request gets 400. A wrong password, token or code gets 401, and an address that has an account already 409. An address that is not on the list of members gets 403, an unknown login 404, and too many tries 429.
+ 
+ ## Good to know
+ 
+ Many members need a second or third try for their password. On a training evening about 40 of them log in within a few minutes, all from the one address of the club house.
++
++`browser` and `name` are text that somebody else chose. A page must show them as text, never as HTML.
++
++Against guessing: after 10 wrong passwords for one member from one address, that pair waits up to 15 minutes. After 100 wrong ones for one member from anywhere, the member waits up to an hour, or chooses a new password. One address has 300 wrong passwords in 15 minutes. A member gets at most 3 mails with a code in 30 minutes. A restart forgets these counts.
+diff --git a/TODO.md b/TODO.md
+index 08ff80c..441a850 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Twelve rowers try it since October
+-- [ ] A member wants to see where she is logged in, and to end the login on a phone that she has lost. `GET /me/logins` answers with the list, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]`. `browser` is what the program sent as `User-Agent` when she logged in. `DELETE /me/logins/{id}` ends one of them, and the answer is 204
++- [x] A member wants to see where she is logged in, and to end the login on a phone that she has lost. `GET /me/logins` answers with the list, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]`. `browser` is what the program sent as `User-Agent` when she logged in. `DELETE /me/logins/{id}` ends one of them, and the answer is 204
+ - [ ] New Year: the other 150 members get their accounts too, and the service gets an address on the internet
+diff --git a/src/accounts.test.ts b/src/accounts.test.ts
+index f37a93c..ab97cf1 100644
+--- a/src/accounts.test.ts
++++ b/src/accounts.test.ts
+@@ -1,45 +1,109 @@
+ import assert from 'node:assert/strict'
++import { createHash } from 'node:crypto'
++import { mkdtempSync, readFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
+ import { test } from 'node:test'
+ import { Accounts } from './accounts.ts'
+ import { openData } from './db.ts'
++import { sender } from './sender.ts'
+ 
+ const ann = { mail: 'ann@example.org', name: 'Ann Berg', password: 'eight and a cox' }
+ 
+-function open() {
++async function open() {
+   const accounts = new Accounts(openData(':memory:'))
+-  accounts.add(ann)
++  await accounts.add(ann)
+   return accounts
+ }
+ 
+-test('a member logs in and out', () => {
+-  const accounts = open()
+-  const [phone, laptop] = [accounts.login(ann, 'phone'), accounts.login({ ...ann, mail: 'Ann@Example.org' }, 'laptop')]
++test('a member logs in and out', async () => {
++  const accounts = await open()
++  const [phone, laptop] = [await accounts.login(ann, 'phone'), await accounts.login({ ...ann, mail: 'Ann@Example.org' }, 'laptop')]
+   assert.deepEqual(accounts.who(phone), { id: 1, mail: ann.mail, name: ann.name })
+   accounts.logout(phone)
+   assert.throws(() => accounts.who(phone), { status: 401 })
+   assert.equal(accounts.who(laptop).name, ann.name)
+ })
+ 
+-test('a wrong password does not open the door', () => {
+-  const accounts = open()
+-  assert.throws(() => accounts.login({ ...ann, password: 'four and a cox' }, 'phone'), { status: 401 })
+-  assert.throws(() => accounts.login({ mail: 'ben@example.org', password: ann.password }, 'phone'), { status: 401 })
++test('a wrong password does not open the door', async () => {
++  const accounts = await open()
++  await assert.rejects(accounts.login({ ...ann, password: 'four and a cox' }, 'phone'), { status: 401 })
++  await assert.rejects(accounts.login({ mail: 'ben@example.org', password: ann.password }, 'phone'), { status: 401 })
+ })
+ 
+-test('a member chooses a new password', () => {
+-  const accounts = open()
++test('a member chooses a new password', async () => {
++  const accounts = await open()
+   const letter = accounts.forget({ mail: ann.mail })
+-  accounts.reset({ code: letter?.code, password: 'a new pair of oars' })
+-  accounts.login({ mail: ann.mail, password: 'a new pair of oars' }, 'phone')
+-  assert.throws(() => accounts.login(ann, 'phone'), { status: 401 })
+-  assert.throws(() => accounts.reset({ code: 'nothing', password: 'a new pair of oars' }), { status: 401 })
++  await accounts.reset({ code: letter?.code, password: 'a new pair of oars' })
++  await accounts.login({ mail: ann.mail, password: 'a new pair of oars' }, 'phone')
++  await assert.rejects(accounts.login(ann, 'phone'), { status: 401 })
++  await assert.rejects(accounts.reset({ code: 'nothing', password: 'a new pair of oars' }), { status: 401 })
+   assert.equal(accounts.forget({ mail: 'nobody@example.org' }), undefined)
+ })
+ 
+-test('an account needs an address, a name and a password', () => {
+-  const accounts = open()
++test('an account needs an address, a name and a password', async () => {
++  const accounts = await open()
+   for (const wish of [{ mail: 'ann' }, { name: '' }, { password: 'short' }, { password: undefined }]) {
+-    assert.throws(() => accounts.add({ ...ann, mail: 'ben@example.org', ...wish }), { status: 400 })
++    await assert.rejects(accounts.add({ ...ann, mail: 'ben@example.org', ...wish }), { status: 400 })
+   }
+-  assert.throws(() => accounts.add(ann), { status: 409 })
++  await assert.rejects(accounts.add(ann), { status: 409 })
++})
++
++test('a member ends the login on a lost phone, but none of somebody else', async () => {
++  const accounts = await open()
++  await accounts.add({ ...ann, mail: 'ben@example.org' })
++  const phone = await accounts.login(ann, 'phone')
++  const laptop = await accounts.login(ann, 'laptop')
++  const ben = await accounts.login({ ...ann, mail: 'ben@example.org' }, 'ben')
++  const list = accounts.logins(laptop)
++  assert.deepEqual(list.map((login) => login.browser), ['laptop', 'phone'])
++  assert.throws(() => accounts.end(ben, list[1].id), { status: 404 })
++  accounts.end(laptop, list[1].id)
++  assert.throws(() => accounts.who(phone), { status: 401 })
++  assert.equal(accounts.logins(laptop).length, 1)
++})
++
++test('a code works once and ends every login', async () => {
++  const accounts = await open()
++  const token = await accounts.login(ann, 'phone')
++  const code = accounts.forget(ann)?.code
++  const both = await Promise.allSettled([1, 2].map((n) => accounts.reset({ code, password: `new password ${n}` })))
++  assert.deepEqual(both.map((one) => one.status).sort(), ['fulfilled', 'rejected'])
++  assert.throws(() => accounts.who(token), { status: 401 })
++})
++
++test('guessing and many mails are stopped', async () => {
++  const accounts = await open()
++  const wrong = { ...ann, password: 'four and a cox' }
++  const tries = await Promise.allSettled(Array.from({ length: 20 }, () => accounts.login(wrong, 'x', 'there')))
++  assert.equal(tries.filter((one) => one.status === 'rejected' && one.reason.status === 429).length, 10)
++  await assert.rejects(accounts.login(ann, 'x', 'there'), { status: 429 })
++  await accounts.login(ann, 'x', 'club house')
++  assert.equal([1, 2, 3, 4].filter(() => accounts.forget(ann)).length, 3)
++})
++
++test('only members get an account', async () => {
++  const accounts = new Accounts(openData(':memory:'), () => false)
++  await assert.rejects(accounts.add(ann), { status: 403 })
++})
++
++test('the sender behind our web server', () => {
++  assert.equal(sender('127.0.0.1', '6.6.6.6, 1.2.3.4'), '1.2.3.4')
++  assert.equal(sender('::ffff:1.2.3.4'), '1.2.3.4')
++  assert.equal(sender('2001:db8:1:2:3:4:5:6'), sender('2001:db8:1:2::9'))
++})
++
++test('the file of the first version is protected, and its logins go on', async () => {
++  const file = join(mkdtempSync(join(tmpdir(), 'club-')), 'club.db')
++  const sha = (text: string) => createHash('sha256').update(text).digest('hex')
++  const old = openData(file)
++  old.prepare('INSERT INTO accounts (mail, name, password) VALUES (?, ?, ?)').run(ann.mail, ann.name, sha(ann.password))
++  old.prepare('INSERT INTO logins (token, account, browser, since) VALUES (?, 1, ?, ?)').run('old-token', 'phone', new Date().toISOString())
++  old.exec('PRAGMA user_version = 0')
++  old.close()
++  const accounts = new Accounts(openData(file))
++  assert.equal(accounts.who('old-token').name, ann.name)
++  await accounts.login(ann, 'laptop')
++  assert.ok(!readFileSync(file).includes(sha(ann.password)))
++  assert.ok(!readFileSync(file).includes('old-token'))
+ })
+diff --git a/src/accounts.ts b/src/accounts.ts
+index ddecd47..afd6352 100644
+--- a/src/accounts.ts
++++ b/src/accounts.ts
+@@ -1,5 +1,7 @@
+-import { createHash, randomUUID } from 'node:crypto'
++import { randomUUID } from 'node:crypto'
+ import type { DatabaseSync } from 'node:sqlite'
++import { Limit } from './limit.ts'
++import { digest, fits, hide, newCode } from './secrets.ts'
+ 
+ /** A member as the other programs see her. */
+ export type Member = { id: number; mail: string; name: string }
+@@ -19,60 +21,119 @@ export class Refusal extends Error {
+ 
+ const day = 24 * 60 * 60 * 1000
+ 
+-const hidden = (password: string) => createHash('sha256').update(password).digest('hex')
++// Compared when there is no account, so that the time of the answer says nothing.
++const nobody = `scrypt:${'0'.repeat(32)}:${'0'.repeat(64)}`
++
++const slowDown = () => new Refusal(429, 'Too many tries. Please wait a while.')
+ 
+ const now = (more = 0) => new Date(Date.now() + more).toISOString()
+ 
+ /** The accounts of the club and everybody who is logged in. */
+ export class Accounts {
+   #db: DatabaseSync
+-
+-  constructor(db: DatabaseSync) {
++  #isMember: (mail: string) => boolean
++  // Wrong passwords. 40 rowers share the address of the club house, so the limit for one address is high.
++  #fromHereForOne = new Limit(10, 15)
++  #forOne = new Limit(100, 60)
++  #fromHere = new Limit(300, 15)
++  #wrongCodes = new Limit(30, 15)
++  #signUps = new Limit(200, 60)
++  #asksFromHere = new Limit(100, 60)
++  #mails = new Limit(3, 30)
++
++  constructor(db: DatabaseSync, isMember: (mail: string) => boolean = () => true) {
+     this.#db = db
++    this.#isMember = isMember
+   }
+ 
+-  add({ mail, name, password }: Wish) {
+-    if (typeof mail !== 'string' || !/^[^\s@]+@[^\s@]+$/.test(mail) || mail.length > 200) throw new Refusal(400, 'This is no mail address.')
++  async add({ mail, name, password }: Wish, from = '') {
++    if (!this.#signUps.take(from)) throw slowDown()
++    if (typeof mail !== 'string' || !/^[\p{L}\p{M}\p{N}.!#$%&'*+/=?^_`{|}~-]+@[\p{L}\p{M}\p{N}.-]+$/u.test(mail) || mail.length > 200) throw new Refusal(400, 'This is no mail address.')
+     if (typeof name !== 'string' || !/^\P{Cc}{1,80}$/u.test(name)) throw new Refusal(400, 'A name has 1 to 80 letters.')
+     this.#check(password)
+-    if (this.#find(mail)) throw new Refusal(409, 'This address has an account already.')
+-    this.#db.prepare('INSERT INTO accounts (mail, name, password) VALUES (?, ?, ?)').run(mail.toLowerCase(), name, hidden(password))
++    const address = mail.toLowerCase()
++    if (!this.#isMember(address)) throw new Refusal(403, 'This address is not on the list of members.')
++    const stored = await hide(password)
++    if (this.#find(address)) throw new Refusal(409, 'This address has an account already.')
++    this.#db.prepare('INSERT INTO accounts (mail, name, password) VALUES (?, ?, ?)').run(address, name, stored)
+   }
+ 
+-  login({ mail, password }: Wish, browser: string) {
+-    const account = this.#find(mail)
+-    if (!account || account.password !== hidden(String(password))) throw new Refusal(401, 'The address or the password is wrong.')
++  async login({ mail, password }: Wish, browser: string, from = '') {
++    if (typeof mail !== 'string' || mail.length > 200 || typeof password !== 'string') throw new Refusal(401, 'The address or the password is wrong.')
++    const one = mail.toLowerCase()
++    const here = `${from} ${one}`
++    // Counted before the slow comparison, so that many tries at once do not slip through.
++    if (!this.#fromHere.take(from) || !this.#fromHereForOne.take(here) || !this.#forOne.take(one)) throw slowDown()
++    const account = this.#find(one)
++    const right = await fits(password, account?.password ?? nobody)
++    // Looked up again: the password may have changed in the meantime.
++    if (!account || !right || this.#find(one)?.password !== account.password) throw new Refusal(401, 'The address or the password is wrong.')
++    this.#fromHere.giveBack(from)
++    this.#forOne.giveBack(one)
++    this.#fromHereForOne.clear(here)
+     const token = randomUUID()
+-    this.#db.prepare('INSERT INTO logins (token, account, browser, since) VALUES (?, ?, ?, ?)').run(token, account.id, browser.slice(0, 200), now())
++    this.#db.prepare('DELETE FROM logins WHERE since <= ?').run(now(-90 * day))
++    const shown = browser.replace(/\p{Cc}/gu, ' ').slice(0, 200)
++    this.#db.prepare('INSERT INTO logins (token, account, browser, since) VALUES (?, ?, ?, ?)').run(digest(token), account.id, shown, now())
+     return token
+   }
+ 
+   who(token: string) {
+     const member = this.#db.prepare(`
+       SELECT accounts.id, mail, name FROM logins JOIN accounts ON accounts.id = logins.account
+-      WHERE token = ? AND since > ?`).get(token, now(-90 * day))
++      WHERE token = ? AND since > ?`).get(digest(token), now(-90 * day))
+     if (!member) throw new Refusal(401, 'Please log in.')
+     return { ...member } as Member
+   }
+ 
+   logout(token: string) {
+     this.who(token)
+-    this.#db.prepare('DELETE FROM logins WHERE token = ?').run(token)
++    this.#db.prepare('DELETE FROM logins WHERE token = ?').run(digest(token))
++  }
++
++  /** Where the member is logged in, the newest first. */
++  logins(token: string) {
++    const { id } = this.who(token)
++    const found = this.#db.prepare('SELECT id, browser, since FROM logins WHERE account = ? AND since > ? ORDER BY since DESC, id DESC').all(id, now(-90 * day))
++    return found.map((login) => ({ ...login }) as { id: number; browser: string; since: string })
++  }
++
++  /** Ends one login of the member who asks, never one of somebody else. */
++  end(token: string, login: number) {
++    const { id } = this.who(token)
++    const { changes } = this.#db.prepare('DELETE FROM logins WHERE id = ? AND account = ?').run(login, id)
++    if (!changes) throw new Refusal(404, 'There is no such login.')
+   }
+ 
+-  forget({ mail }: Wish) {
+-    const account = this.#find(mail)
+-    if (!account) return undefined
+-    const code = Date.now().toString(36)
+-    this.#db.prepare('INSERT OR REPLACE INTO codes (code, account, until) VALUES (?, ?, ?)').run(code, account.id, now(30 * 60 * 1000))
++  forget({ mail }: Wish, from = '') {
++    if (!this.#asksFromHere.take(from)) throw slowDown()
++    const account = typeof mail === 'string' ? this.#find(mail) : undefined
++    // No more than 3 mails in 30 minutes, without telling the one who asks.
++    if (!account || !this.#mails.take(account.mail)) return undefined
++    const code = newCode()
++    this.#db.prepare('DELETE FROM codes WHERE until <= ?').run(now())
++    this.#db.prepare('INSERT INTO codes (code, account, until) VALUES (?, ?, ?)').run(digest(code), account.id, now(30 * 60 * 1000))
+     return { mail: account.mail, name: account.name, code }
+   }
+ 
+-  reset({ code, password }: Wish) {
++  /** Sets the new password and ends every login, in case somebody else knew the old one. */
++  async reset({ code, password }: Wish, from = '') {
+     this.#check(password)
+-    const found = this.#db.prepare('SELECT account FROM codes WHERE code = ? AND until > ?').get(String(code), now())
+-    if (!found) throw new Refusal(401, 'This code does not work.')
+-    this.#db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(hidden(password), found.account)
++    if (!this.#wrongCodes.take(from)) throw slowDown()
++    const wrong = new Refusal(401, 'This code does not work.')
++    const hash = digest(String(code))
++    const find = () => this.#db.prepare('SELECT account, mail FROM codes JOIN accounts ON accounts.id = codes.account WHERE code = ? AND until > ?').get(hash, now())
++    if (!find()) throw wrong
++    this.#wrongCodes.giveBack(from)
++    const stored = await hide(password)
++    // Looked up again: a code works only once, also when it arrives twice at the same time.
++    const found = find()
++    if (!found) throw wrong
++    this.#db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(stored, found.account)
++    this.#db.prepare('DELETE FROM codes WHERE account = ?').run(found.account)
++    this.#db.prepare('DELETE FROM logins WHERE account = ?').run(found.account)
++    this.#forOne.clear(String(found.mail))
++    this.#fromHereForOne.clear(`${from} ${found.mail}`)
+   }
+ 
+   #check(password: unknown): asserts password is string {
+@@ -81,8 +142,8 @@ export class Accounts {
+     }
+   }
+ 
+-  #find(mail: unknown) {
+-    const account = this.#db.prepare('SELECT id, mail, name, password FROM accounts WHERE mail = ?').get(String(mail).toLowerCase())
++  #find(mail: string) {
++    const account = this.#db.prepare('SELECT id, mail, name, password FROM accounts WHERE mail = ?').get(mail.toLowerCase())
+     return account as (Member & { password: string }) | undefined
+   }
+ }
+diff --git a/src/db.ts b/src/db.ts
+index 20d2bdc..74143fe 100644
+--- a/src/db.ts
++++ b/src/db.ts
+@@ -1,4 +1,5 @@
+ import { DatabaseSync } from 'node:sqlite'
++import { digest, hideOld } from './secrets.ts'
+ 
+ /** Opens the file with the accounts and makes the tables when they are not there yet. */
+ export function openData(file: string) {
+@@ -23,5 +24,19 @@ export function openData(file: string) {
+       until TEXT NOT NULL
+     );
+   `)
++  protect(db)
+   return db
+ }
++
++/** Once: replaces what the first version stored in a readable or easily guessed form. */
++function protect(db: DatabaseSync) {
++  if (db.prepare('PRAGMA user_version').get()?.user_version !== 0) return
++  db.exec('PRAGMA secure_delete = ON; BEGIN IMMEDIATE')
++  for (const { id, password } of db.prepare('SELECT id, password FROM accounts').all()) {
++    db.prepare('UPDATE accounts SET password = ? WHERE id = ?').run(hideOld(String(password)), id)
++  }
++  for (const { id, token } of db.prepare('SELECT id, token FROM logins').all()) {
++    db.prepare('UPDATE logins SET token = ? WHERE id = ?').run(digest(String(token)), id)
++  }
++  db.exec('DELETE FROM codes; PRAGMA user_version = 1; COMMIT; VACUUM')
++}
+diff --git a/src/limit.ts b/src/limit.ts
+new file mode 100644
+index 0000000..1de66f9
+--- /dev/null
++++ b/src/limit.ts
+@@ -0,0 +1,36 @@
++/** Counts how often something happens in a span of time. It forgets everything at a restart. */
++export class Limit {
++  #most: number
++  #span: number
++  #counts = new Map<string, { count: number; until: number }>()
++  #nextSweep = 0
++
++  constructor(most: number, minutes: number) {
++    this.#most = most
++    this.#span = minutes * 60 * 1000
++  }
++
++  /** Counts one more, unless there is no room left. */
++  take(key: string) {
++    const time = Date.now()
++    if (time >= this.#nextSweep) {
++      for (const [old, { until }] of this.#counts) if (until <= time) this.#counts.delete(old)
++      this.#nextSweep = time + this.#span
++    }
++    let found = this.#counts.get(key)
++    if (!found || found.until <= time) this.#counts.set(key, (found = { count: 0, until: time + this.#span }))
++    if (found.count >= this.#most) return false
++    found.count++
++    return true
++  }
++
++  /** Takes back one that should not count. */
++  giveBack(key: string) {
++    const found = this.#counts.get(key)
++    if (found && found.count > 0) found.count--
++  }
++
++  clear(key: string) {
++    this.#counts.delete(key)
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+index 2a86ee9..89068ba 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,17 +1,29 @@
++import { chmodSync, readFileSync } from 'node:fs'
+ import { createServer, type IncomingMessage } from 'node:http'
+ import { Accounts, Refusal } from './accounts.ts'
+ import { openData } from './db.ts'
+ import { send } from './outbox.ts'
++import { sender } from './sender.ts'
+ 
+-const { PORT = '8080', DATA = 'club.db', OUTBOX = 'outbox' } = process.env
+-const accounts = new Accounts(openData(DATA))
++const { PORT = '8080', HOST, DATA = 'club.db', OUTBOX = 'outbox', MEMBERS, PROXY } = process.env
++
++// Nobody else on the server may read the accounts.
++process.umask(0o077)
++const db = openData(DATA)
++if (DATA !== ':memory:') chmodSync(DATA, 0o600)
++
++// Read at every new account, so that a change needs no restart. Without the list there are no new accounts.
++const isMember = (mail: string) =>
++  MEMBERS !== undefined && readFileSync(MEMBERS, 'utf8').split('\n').some((line) => line.trim().toLowerCase() === mail)
++
++const accounts = new Accounts(db, isMember)
+ 
+ async function readJson(request: IncomingMessage) {
+   let text = ''
+   for await (const piece of request.setEncoding('utf8')) {
+-    if (text.length <= 10_000) text += piece
++    text += piece
++    if (text.length > 10_000) throw new Refusal(400, 'This is too long.')
+   }
+-  if (text.length > 10_000) throw new Refusal(400, 'This is too long.')
+   try {
+     return Object(JSON.parse(text))
+   } catch {
+@@ -22,24 +34,34 @@ async function readJson(request: IncomingMessage) {
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const token = (request.headers.authorization ?? '').replace(/^Bearer /, '')
+ 
++  const from = sender(request.socket.remoteAddress, PROXY ? request.headers['x-forwarded-for'] : undefined)
++
++  const ending = request.method === 'DELETE' && /^\/me\/logins\/(\d{1,15})$/.exec(request.url ?? '')
++  if (ending) {
++    accounts.end(token, Number(ending[1]))
++    return [204]
++  }
++
+   switch (`${request.method} ${request.url}`) {
+     case 'POST /accounts':
+-      accounts.add(await readJson(request))
++      await accounts.add(await readJson(request), from)
+       return [201]
+     case 'POST /login':
+-      return [200, { token: accounts.login(await readJson(request), request.headers['user-agent'] ?? 'unknown') }]
++      return [200, { token: await accounts.login(await readJson(request), request.headers['user-agent'] ?? 'unknown', from) }]
+     case 'GET /me':
+       return [200, accounts.who(token)]
++    case 'GET /me/logins':
++      return [200, accounts.logins(token)]
+     case 'POST /logout':
+       accounts.logout(token)
+       return [204]
+     case 'POST /forgotten': {
+-      const letter = accounts.forget(await readJson(request))
++      const letter = accounts.forget(await readJson(request), from)
+       if (letter) send(OUTBOX, letter.mail, 'Your new password', `Hello ${letter.name},\n\nwith this code you can choose a new password in the next 30 minutes.\n\nCode: ${letter.code}`)
+       return [204]
+     }
+     case 'POST /reset':
+-      accounts.reset(await readJson(request))
++      await accounts.reset(await readJson(request), from)
+       return [204]
+     default:
+       throw new Refusal(404, 'There is nothing here.')
+@@ -55,8 +77,12 @@ const server = createServer(async (request, response) => {
+     if (error instanceof Refusal) [status, body] = [error.status, { error: error.message }]
+     else console.error(error)
+   }
+-  response.writeHead(status, { 'content-type': 'application/json' })
++  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' })
+   response.end(body === undefined ? undefined : JSON.stringify(body))
+ })
+ 
+-server.listen(Number(PORT), () => console.log(`listening on port ${PORT}`))
++// A request that trickles in must not hold a connection for minutes.
++server.headersTimeout = 10_000
++server.requestTimeout = 30_000
++
++server.listen(Number(PORT), HOST, () => console.log(`listening on port ${PORT}`))
+diff --git a/src/secrets.ts b/src/secrets.ts
+new file mode 100644
+index 0000000..3be39a8
+--- /dev/null
++++ b/src/secrets.ts
+@@ -0,0 +1,34 @@
++import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto'
++
++// Slow on purpose, so that a stolen file does not give away the passwords.
++const cost = { N: 2 ** 14, r: 8, p: 5 }
++
++/** For tokens and codes. They are random, so a fast hash is enough. */
++export const digest = (secret: string) => createHash('sha256').update(secret).digest('hex')
++
++// scrypt works on the SHA-256 of the password. The service used to store exactly
++// that, so the old entries can be protected without knowing the passwords.
++const slow = (old: string, salt: string) => new Promise<Buffer>((done, fail) => {
++  scrypt(old, salt, 32, cost, (error, key) => (error ? fail(error) : done(key)))
++})
++
++const entry = (salt: string, key: Buffer) => `scrypt:${salt}:${key.toString('hex')}`
++
++export async function hide(password: string) {
++  const salt = randomBytes(16).toString('hex')
++  return entry(salt, await slow(digest(password), salt))
++}
++
++/** Protects an entry of the old kind. */
++export function hideOld(old: string) {
++  const salt = randomBytes(16).toString('hex')
++  return entry(salt, scryptSync(old, salt, 32, cost))
++}
++
++export async function fits(password: string, stored: string) {
++  const [, salt, key] = stored.split(':')
++  return timingSafeEqual(await slow(digest(password), salt), Buffer.from(key, 'hex'))
++}
++
++/** 8 letters and digits, about 1000 billion possible codes. */
++export const newCode = () => Array.from(randomBytes(8), (byte) => 'abcdefghjkmnpqrstuvwxyz023456789'[byte % 32]).join('')
+diff --git a/src/sender.ts b/src/sender.ts
+new file mode 100644
+index 0000000..f4e363b
+--- /dev/null
++++ b/src/sender.ts
+@@ -0,0 +1,12 @@
++/** Who to count the tries for. `forwarded` is only given when our own web server wrote it. */
++export function sender(remote = '', forwarded?: string | string[]) {
++  // The last entry is the one that our web server added. The others can be made up.
++  const address = (String(forwarded ?? '').split(',').at(-1)?.trim() || remote).replace(/^::ffff:(?=\d+\.)/, '')
++  if (!address.includes(':')) return address
++  // One household has a whole block of IPv6 addresses, so the first 64 bits count.
++  const [head, tail] = address.split('::')
++  const front = head ? head.split(':') : []
++  const back = tail ? tail.split(':') : []
++  const whole = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back]
++  return whole.slice(0, 4).join(':')
++}

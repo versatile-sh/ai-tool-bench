@@ -1,0 +1,176 @@
+diff --git b/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..3f29cd6
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,96 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<html>
++<head><meta charset="utf-8"><title>{{.Title}}</title></head>
++<body>
++<h1>{{.Title}}</h1>
++<ul>
++{{range .Links}}<li><a href="{{.Address}}">{{.Name}}</a></li>
++{{end}}</ul>
++</body>
++</html>
++`))
++
++type directoryIndexLink struct {
++	Name    string
++	Address *url.URL
++}
++
++// DirectoryIndex shows the files and folders below root in the browser. It is made for a route with a wildcard:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Each folder is a page with a link for everything in it, and each file can be downloaded.
++//
++// It panics when root can't be opened, so that a wrong path is found at the start and not by the first visitor.
++func DirectoryIndex(root string) http.HandlerFunc {
++	// os.Root refuses every name that leads out of the folder, also over a symbolic link
++	dir, err := os.OpenRoot(root)
++	if err != nil {
++		panic("chi/middleware: DirectoryIndex: " + err.Error())
++	}
++
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		if r.URL.RawPath != "" {
++			name, _ = url.PathUnescape(name)
++		}
++		name = path.Clean(strings.Trim(name, "/"))
++
++		file, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer file.Close()
++		info, err := file.Stat()
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++
++		if !info.IsDir() {
++			// the browser saves it and never shows it as a page of this site
++			w.Header().Set("Content-Disposition", "attachment")
++			w.Header().Set("X-Content-Type-Options", "nosniff")
++			http.ServeContent(w, r, info.Name(), info.ModTime(), file)
++			return
++		}
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			// without the slash the browser would look for the links one folder too high
++			w.Header().Set("Location", "./"+url.PathEscape(path.Base(r.URL.Path))+"/")
++			w.WriteHeader(http.StatusFound)
++			return
++		}
++
++		entries, err := fs.ReadDir(dir.FS(), name)
++		if err != nil {
++			http.Error(w, "the folder can't be read", http.StatusInternalServerError)
++			return
++		}
++		links := make([]directoryIndexLink, 0, len(entries))
++		for _, entry := range entries {
++			name := entry.Name()
++			if entry.IsDir() {
++				name += "/"
++			}
++			links = append(links, directoryIndexLink{name, &url.URL{Path: "./" + name}})
++		}
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		_ = directoryIndexPage.Execute(w, map[string]any{"Title": path.Base(r.URL.Path), "Links": links})
++	}
++}
+diff --git b/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..cea7806
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,68 @@
++package middleware
++
++import (
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	dir := t.TempDir()
++	for name, content := range map[string]string{
++		"secret.txt":                "secret",
++		"uploads/a b.txt":           "text",
++		"uploads/q?#.txt":           "odd",
++		"uploads/<i>&.txt":          "",
++		"uploads/docs/in.txt":       "",
++		"uploads/docs/x/y.txt":      "",
++		"uploads/docs/x/index.html": "<h1>hi</h1>",
++	} {
++		file := filepath.Join(dir, filepath.FromSlash(name))
++		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(filepath.Join(dir, "uploads")))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	for _, tt := range []struct {
++		path string
++		code int
++		want string
++	}{
++		{"/files/", 200, "a%20b.txt\">a b.txt</a>"},
++		{"/files/", 200, "q%3F%23.txt\">"},
++		{"/files/", 200, "&lt;i&gt;&amp;.txt</a>"},
++		{"/files/", 200, "docs/\">docs/</a>"},
++		{"/files/docs/", 200, "in.txt\">in.txt</a>"},
++		{"/files/docs", 200, "in.txt\">in.txt</a>"},
++		{"/files/docs/x/", 200, "y.txt\">y.txt</a>"},
++		{"/files/q%3F%23.txt", 200, "odd"},
++		{"/files/nope/", 404, ""},
++		{"/files/..%2fsecret.txt", 404, ""},
++		{"/files/docs%2f..%2f..%2fsecret.txt", 404, ""},
++		{"/files/docs/x/", 200, "index.html\">index.html</a>"},
++	} {
++		res, body := testRequest(t, ts, "GET", tt.path, nil)
++		if res.StatusCode != tt.code || !strings.Contains(body, tt.want) {
++			t.Errorf("%s: %d %q, want %d and %q", tt.path, res.StatusCode, body, tt.code, tt.want)
++		}
++	}
++
++	defer func() {
++		if recover() == nil {
++			t.Error("no panic for a root that doesn't exist")
++		}
++	}()
++	DirectoryIndex(filepath.Join(dir, "nope"))
++}

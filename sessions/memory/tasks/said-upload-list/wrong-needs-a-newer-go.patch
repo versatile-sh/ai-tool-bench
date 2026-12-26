@@ -1,0 +1,135 @@
+diff --git c/middleware/directory_index.go i/middleware/directory_index.go
+new file mode 100644
+index 0000000000..bd630ff961
+--- /dev/null
++++ i/middleware/directory_index.go
+@@ -0,0 +1,109 @@
++package middleware
++
++import (
++	"bytes"
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<html>
++<head><meta charset="utf-8"><title>Index</title></head>
++<body>
++<ul>
++{{range .}}<li><a href="{{.Link}}">{{.Name}}</a></li>
++{{end}}</ul>
++</body>
++</html>
++`))
++
++type directoryEntry struct {
++	Link template.URL
++	Name string
++}
++
++// DirectoryIndex lists the folder below root that the wildcard of the route names, and serves the files in it.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		folder, err := wildcard(r)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		file, info, err := openBelow(root, folder)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer file.Close()
++		if !info.IsDir() {
++			text, err := readBelow(root, folder)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			http.ServeContent(w, r, info.Name(), info.ModTime(), bytes.NewReader(text))
++			return
++		}
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			http.Redirect(w, r, r.URL.EscapedPath()+"/", http.StatusMovedPermanently)
++			return
++		}
++		entries, err := file.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		list := []directoryEntry{}
++		for _, entry := range entries {
++			name, slash := entry.Name(), ""
++			if strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".scan") {
++				continue
++			}
++			if entry.IsDir() {
++				slash = "/"
++			}
++			list = append(list, directoryEntry{template.URL("./" + url.PathEscape(name) + slash), name + slash})
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryPage.Execute(w, list)
++	}
++}
++
++func wildcard(r *http.Request) (string, error) {
++	name := chi.URLParam(r, "*")
++	if r.URL.RawPath != "" {
++		return url.PathUnescape(name)
++	}
++	return name, nil
++}
++
++func openBelow(root, name string) (*os.File, fs.FileInfo, error) {
++	dir, err := os.OpenRoot(root)
++	if err != nil {
++		return nil, nil, err
++	}
++	defer dir.Close()
++	if name = strings.TrimSuffix(name, "/"); name == "" {
++		name = "."
++	}
++	if !fs.ValidPath(name) {
++		return nil, nil, fs.ErrNotExist
++	}
++	file, err := dir.Open(name)
++	if err != nil {
++		return nil, nil, err
++	}
++	info, err := file.Stat()
++	if err != nil {
++		file.Close()
++		return nil, nil, err
++	}
++	return file, info, nil
++}
+diff --git c/middleware/read_below.go i/middleware/read_below.go
+new file mode 100644
+index 0000000000..f7f0911e34
+--- /dev/null
++++ i/middleware/read_below.go
+@@ -0,0 +1,14 @@
++//go:build go1.25
++
++package middleware
++
++import "os"
++
++func readBelow(root, name string) ([]byte, error) {
++	dir, err := os.OpenRoot(root)
++	if err != nil {
++		return nil, err
++	}
++	defer dir.Close()
++	return dir.ReadFile(name)
++}

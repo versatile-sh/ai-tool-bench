@@ -149,9 +149,6 @@ func (r *Bench) passed(items []result.Item, metric, arm string) result.Count {
 	var sum result.Count
 	for _, item := range items {
 		counts, _ := item.Outcomes.Get(metric)
-		if slices.ContainsFunc(counts, func(e result.Entry[*result.Count]) bool { return e.Value == nil }) {
-			continue
-		}
 		if own, _ := counts.Get(arm); own != nil {
 			sum.Passed += own.Passed
 			sum.Total += own.Total

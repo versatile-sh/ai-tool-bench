@@ -1,0 +1,64 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..ee03ba6 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -221,6 +221,29 @@ func TestDangerousURLStringCase(t *testing.T) {
+ 	}
+ }
+ 
++func TestDangerousURLEncoded(t *testing.T) {
++	markdown := New()
++
++	for _, dest := range []string{
++		`&#106;avascript:alert(1)`,
++		`&#x6A;avascript:alert(1)`,
++		`javascript&colon;alert(1)`,
++		`javascript\:alert(1)`,
++	} {
++		for source, expected := range map[string]string{
++			"[x](" + dest + ")":      "<p><a href=\"\">x</a></p>\n",
++			"![x](" + dest + ")":     "<p><img src=\"\" alt=\"x\"></p>\n",
++			"[x][r]\n\n[r]: " + dest: "<p><a href=\"\">x</a></p>\n",
++		} {
++			var b bytes.Buffer
++			_ = markdown.Convert([]byte(source), &b)
++			if b.String() != expected {
++				t.Errorf("%q: expected %q, got %q", source, expected, b.String())
++			}
++		}
++	}
++}
++
+ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	markdown := New(WithParserOptions(
+ 		parser.WithAutoHeadingID(),
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..cec0b9d 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -581,8 +581,10 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		// Check the decoded URL, which is what gets written.
++		dest := util.URLEscape(n.Destination, true)
++		if r.Unsafe || !IsDangerousURL(dest) {
++			_, _ = w.Write(util.EscapeHTML(dest))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +611,10 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	// Check the decoded URL, which is what gets written.
++	dest := util.URLEscape(n.Destination, true)
++	if r.Unsafe || !IsDangerousURL(dest) {
++		_, _ = w.Write(util.EscapeHTML(dest))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)

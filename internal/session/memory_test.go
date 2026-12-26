@@ -55,6 +55,26 @@ func afterTheOldSession(t *testing.T, p *Plan, task Task, talk *earlier.Talk, mo
 	return dir, base
 }
 
+func beforeItsTalk(t *testing.T, r *Recorder, task Task) (start, error) {
+	t.Helper()
+	if task.has(earlier.File) && len(earlierOf(t, task).Changes) > 0 {
+		return r.library(t.Context(), task)
+	}
+	return r.seed(t.Context(), task)
+}
+
+func answers(t *testing.T, task Task, solution string) string {
+	t.Helper()
+	parts := strings.Split(solution, ".")
+	if len(parts) != 3 || parts[2] != "patch" {
+		return ""
+	}
+	if !slices.ContainsFunc(task.Requests, func(one Wording) bool { return one.ID == parts[1] }) {
+		t.Fatalf("%s/%s is for the request %q, which its job does not have", task.ID, solution, parts[1])
+	}
+	return parts[1]
+}
+
 func checkMemory(t *testing.T, p *Plan, task Task, solution string) Checked {
 	t.Helper()
 	more := ""
@@ -66,7 +86,7 @@ func checkMemory(t *testing.T, p *Plan, task Task, solution string) Checked {
 		t.Fatal(err)
 	}
 	in := tools(t, p)
-	in["source"], task.base = fetched(t, p, task.Repo), base
+	in["source"], task.base, task.wording = fetched(t, p, task.Repo), base, answers(t, task, solution)
 	done, err := p.Check(t.Context(), Containers, in, task, dir)
 	if err != nil {
 		t.Fatal(err)

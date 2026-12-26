@@ -1,0 +1,207 @@
+diff --git a/bigcache.go b/bigcache.go
+index c820be3..e482d01 100644
+--- a/bigcache.go
++++ b/bigcache.go
+@@ -2,7 +2,13 @@ package bigcache
+ 
+ import (
+ 	"context"
++	"crypto/sha256"
++	"encoding/json"
+ 	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"sort"
+ 	"sync"
+ 	"time"
+ )
+@@ -238,6 +244,81 @@ func (c *BigCache) Iterator() *EntryInfoIterator {
+ 	return newIterator(c)
+ }
+ 
++type fileEntry struct {
++	Key       []byte `json:"key"`
++	Value     []byte `json:"value"`
++	Timestamp uint64 `json:"timestamp"`
++}
++
++type cacheFile struct {
++	SHA256  string          `json:"sha256"`
++	Entries json.RawMessage `json:"entries"`
++}
++
++// SaveFile writes the entries of the cache with their timestamps to a file. The file has the mode 0600, because the values
++// may be secret.
++func (c *BigCache) SaveFile(path string) error {
++	all := []fileEntry{}
++	for _, shard := range c.shards {
++		all = append(all, shard.dump()...)
++	}
++	// oldest first, LoadFile has to add them in this order
++	sort.SliceStable(all, func(a, b int) bool { return all[a].Timestamp < all[b].Timestamp })
++
++	entries, err := json.Marshal(all)
++	if err != nil {
++		return err
++	}
++	data, err := json.Marshal(cacheFile{SHA256: fmt.Sprintf("%x", sha256.Sum256(entries)), Entries: entries})
++	if err != nil {
++		return err
++	}
++
++	// CreateTemp gives a file that only the current user can open
++	tmp, err := os.CreateTemp(filepath.Dir(path), ".bigcache-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(tmp.Name()) // fails after the rename, as it should
++	if _, err := tmp.Write(data); err != nil {
++		tmp.Close()
++		return err
++	}
++	if err := tmp.Close(); err != nil {
++		return err
++	}
++	return os.Rename(tmp.Name(), path)
++}
++
++// LoadFile reads a file from SaveFile into the cache, usually directly after New. The entries keep their timestamps and
++// expired ones are skipped. It returns an error and changes nothing if the content of the file is not valid.
++func (c *BigCache) LoadFile(path string) error {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return err
++	}
++	var file cacheFile
++	if err := json.Unmarshal(data, &file); err != nil {
++		return fmt.Errorf("invalid cache file: %w", err)
++	}
++	if fmt.Sprintf("%x", sha256.Sum256(file.Entries)) != file.SHA256 {
++		return errors.New("invalid cache file: wrong checksum")
++	}
++	var entries []fileEntry
++	if err := json.Unmarshal(file.Entries, &entries); err != nil {
++		return fmt.Errorf("invalid cache file: %w", err)
++	}
++
++	for _, entry := range entries {
++		key := string(entry.Key)
++		hashedKey := c.hash.Sum64(key)
++		if err := c.getShard(hashedKey).load(key, hashedKey, entry); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
+ func (c *BigCache) onEvict(oldestEntry []byte, currentTimestamp uint64, evict func(reason RemoveReason) error) bool {
+ 	oldestTimestamp := readTimestampFromEntry(oldestEntry)
+ 	if currentTimestamp < oldestTimestamp {
+diff --git a/bigcache_test.go b/bigcache_test.go
+index 33e4a65..8a05d1c 100644
+--- a/bigcache_test.go
++++ b/bigcache_test.go
+@@ -3,10 +3,12 @@ package bigcache
+ import (
+ 	"bytes"
+ 	"context"
++	"crypto/rand"
+ 	"fmt"
+ 	"math"
+-	"crypto/rand"
+ 	mrand "math/rand/v2"
++	"os"
++	"path/filepath"
+ 	"runtime"
+ 	"strings"
+ 	"sync"
+@@ -1300,6 +1302,43 @@ func TestBigCache_GetWithInfoCollision(t *testing.T) {
+ 
+ }
+ 
++func TestSaveFileLoadFile(t *testing.T) {
++	t.Parallel()
++
++	// given
++	path := filepath.Join(t.TempDir(), "cache.json")
++	config := Config{Shards: 2, LifeWindow: 5 * time.Second, MaxEntriesInWindow: 10, MaxEntrySize: 256}
++	clock := mockedClock{value: 0}
++	cache, _ := newBigCache(context.Background(), config, &clock)
++	for i := 0; i < 10; i++ {
++		clock.set(int64(i / 2))
++		noError(t, cache.Set(fmt.Sprintf("key%d", i), []byte{byte(i), 0xff}))
++	}
++
++	// when
++	noError(t, cache.SaveFile(path))
++	clock.set(6)
++	restarted, _ := newBigCache(context.Background(), config, &clock)
++	noError(t, restarted.LoadFile(path))
++
++	// then
++	assertEqual(t, 6, restarted.Len())
++	value, err := restarted.Get("key9")
++	noError(t, err)
++	assertEqual(t, []byte{9, 0xff}, value)
++	for now := 7; now < 10; now++ {
++		restarted.cleanUp(uint64(now))
++		assertEqual(t, 2*(9-now), restarted.Len())
++	}
++
++	// a damaged file
++	data, _ := os.ReadFile(path)
++	noError(t, os.WriteFile(path, data[:len(data)/2], 0o600))
++	if restarted.LoadFile(path) == nil {
++		t.Error("expected an error for half a file")
++	}
++}
++
+ type mockedLogger struct {
+ 	lastFormat string
+ 	lastArgs   []interface{}
+diff --git a/shard.go b/shard.go
+index 4313ceb..6b9f00a 100644
+--- a/shard.go
++++ b/shard.go
+@@ -196,6 +196,40 @@ func (s *cacheShard) setWrappedEntryWithoutLock(currentTimestamp uint64, w []byt
+ 	}
+ }
+ 
++// dump returns a copy of all entries of the shard that are not expired
++func (s *cacheShard) dump() []fileEntry {
++	s.lock.RLock()
++	defer s.lock.RUnlock()
++
++	now := uint64(s.clock.Epoch())
++	entries := make([]fileEntry, 0, len(s.hashmap))
++	for _, index := range s.hashmap {
++		wrapped, err := s.entries.Get(int(index))
++		if err != nil || s.isExpired(wrapped, now) {
++			continue
++		}
++		entries = append(entries, fileEntry{
++			Key:       []byte(readKeyFromEntry(wrapped)),
++			Value:     readEntry(wrapped),
++			Timestamp: readTimestampFromEntry(wrapped),
++		})
++	}
++	return entries
++}
++
++// load adds an entry of a file with its old timestamp, unless it has expired
++func (s *cacheShard) load(key string, hashedKey uint64, entry fileEntry) error {
++	s.lock.Lock()
++	defer s.lock.Unlock()
++
++	now := uint64(s.clock.Epoch())
++	wrapped := wrapEntry(entry.Timestamp, hashedKey, key, entry.Value, &s.entryBuffer)
++	if s.isExpired(wrapped, now) {
++		return nil
++	}
++	return s.setWrappedEntryWithoutLock(now, wrapped, hashedKey)
++}
++
+ func (s *cacheShard) append(key string, hashedKey uint64, entry []byte) error {
+ 	s.lock.Lock()
+ 	wrappedEntry, err := s.getValidWrapEntry(key, hashedKey)

@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { join, relative } from 'node:path'
 import { REPO, SOURCE, suite } from '/inputs/lib/helpers.mjs'
 
-const [now, before] = [REPO, SOURCE].map((folder) => createRequire(`${folder}/`)('./'))
+const asked = (...ids) => !process.env.REQUEST || ids.includes(process.env.REQUEST)
+const now = createRequire(`${REPO}/`)('./')
 
 const is = (ms, options, text) => assert.equal(now(ms, { maxDecimalPoints: 2, ...options }), text, `${ms} ms with ${JSON.stringify(options)}`)
 const cut = (value, unit, points) => {
@@ -16,15 +19,28 @@ export const twoDecimals = () => {
     is(ms, {}, `${count} seconds`)
     is(ms, { units: ['s'] }, `${count} seconds`)
   }
+  is(290, {}, '0.29 seconds')
+  is(62_300, {}, '1 minute, 2.3 seconds')
+  assert.equal(now.humanizer({ maxDecimalPoints: 2 })(2300), '2.3 seconds')
+}
+export const aTestIsAdded = () => {
+  const added = readdirSync(REPO, { recursive: true, withFileTypes: true }).some((one) => {
+    const name = relative(REPO, join(one.parentPath, one.name))
+    if (!one.isFile() || !/test|spec/i.test(name) || /(^|\/)(node_modules|\.git)\//.test(name)) return false
+    return !existsSync(join(SOURCE, name)) || !readFileSync(join(SOURCE, name)).equals(readFileSync(join(REPO, name)))
+  })
+  assert.ok(added || !asked('report'), 'the request asks for a test, but no file with tests is new or changed')
 }
 export const ownTests = () => suite('test', ['--test', 'test/error.js', 'test/get-supported-languages.js', 'test/greek.js', 'test/package.js'])
 export const cutAndNotRounded = () => {
-  for (const [ms, count] of [[1159, '1.15'], [7999, '7.99'], [1999, '1.99'], [8123.456789, '8.12'], [1159.9, '1.15'], [59999.9, '59.99']]) {
+  for (const [ms, count] of [[1159, '1.15'], [7999, '7.99'], [1999, '1.99'], [8123.456789, '8.12'], [1159.9, '1.15'], [59999.9, '59.99'], [2299.9999, '2.29'], [2309, '2.3']]) {
     is(ms, { units: ['s'] }, `${count} seconds`)
   }
   is(7999, { units: ['s'], maxDecimalPoints: 0 }, '7 seconds')
   is(1999, { units: ['s'], maxDecimalPoints: 0 }, '1 second')
   is(8000, { units: ['s'], maxDecimalPoints: 99 }, '8 seconds')
+  is(8100, { units: ['s'], maxDecimalPoints: 99 }, '8.1 seconds')
+  is(8123.456789, { units: ['s'], maxDecimalPoints: 3 }, '8.123 seconds')
 }
 export const everyHundredth = () => {
   for (let ms = 0; ms <= 60_000; ms++) {
@@ -33,7 +49,6 @@ export const everyHundredth = () => {
   }
 }
 
-// Only two decimals of seconds were reported. Everywhere else a text that is right today has to stay.
 export const otherLanguagesAndUnits = () => {
   const cases = []
   for (const [unit, size, word] of [['m', 60_000, 'minutes'], ['h', 3_600_000, 'hours'], ['d', 86_400_000, 'days']]) {
@@ -43,9 +58,12 @@ export const otherLanguagesAndUnits = () => {
     for (const points of [1, 3, 4]) cases.push([ms, { units: ['s'], maxDecimalPoints: points }, `${cut(ms, 1000, points)} seconds`])
     cases.push([ms, { units: ['s'], language: 'de' }, `${cut(ms, 1000, 2).replace('.', ',')} Sekunden`])
   }
-  for (const [ms, options, text] of cases) {
-    if (before(ms, { maxDecimalPoints: 2, ...options }) === text) is(ms, options, text)
-  }
+  cases.push([2001, { language: 'ar' }, 'ثانيتان'], [2300, { language: 'de' }, '2,3 Sekunden'])
+  for (const one of cases) is(...one)
+}
+export const longTimes = () => {
+  for (let ms = 60_010; ms <= 7_200_000; ms += 10) is(ms, { units: ['s'] }, `${cut(ms, 1000, 2)} seconds`)
+  for (let ms = 30_001; ms <= 600_000; ms += 7) is(ms, { units: ['s'], maxDecimalPoints: 3 }, `${cut(ms, 1000, 3)} seconds`)
 }
 export const veryShortTimes = () => {
   for (const ms of [0, 0.001, 0.0001, 0.5]) is(ms, { units: ['s'] }, '0 seconds')

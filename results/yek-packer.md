@@ -27,7 +27,7 @@
 |---|---|---|---|---|---|---|---|
 | cat-files (the reference) | information still visible: 4,819 of 4,819 (100.0%) | 66,927 | the reference | 66,386 | the reference | 309,053 | the reference |
 | cat-squeeze | information still visible: 4,819 of 4,819 (100.0%) | 66,921 | 0.0% (0.0% to 0.0%) | 66,382 | 0.0% (0.0% to 0.0%) | 308,851 | -0.1% (-0.1% to 0.0%) |
-| yek | information still visible: 4,816 of 4,819 (99.9%) | 66,514 | -1.2% (-6.3% to -0.5%) | 66,176 | -0.6% (-3.1% to -0.2%) | 308,471 | -0.4% (-3.0% to -0.1%) |
+| yek | information still visible: 4,819 of 4,819 (100.0%) | 66,514 | -1.2% (-6.3% to -0.5%) | 66,176 | -0.6% (-3.1% to -0.2%) | 308,471 | -0.4% (-3.0% to -0.1%) |
 
 Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, cat-files. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
@@ -48,14 +48,15 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Thesis.** The packer makes a folder smaller than printing its files and leaves no file or definition out.
 
-**Verdict: shorter text in most examples, but information is missing.**
+**Verdict: shorter text in most examples, and quality held.**
 
 **Quality first**
 
-- information still visible: 4,816 of 4,819 (99.9%), against 4,819 of 4,819 (100.0%); difference -0.1 points, everything counted: worse
+- information still visible: 4,819 of 4,819 (100.0%), against 4,819 of 4,819 (100.0%); difference 0.0 points, everything counted: held
 
 **Evidence for the thesis**
 
+- quality, information still visible: held
 - tokens: typically -1.2%; 95% interval: -6.3% to -0.5%
 - better in 17 items, worse in 0, equal in 0; a fair coin would split 17 items at least this unevenly with probability < 0.0001
 - same exit code as the original in 27 of 27
@@ -64,7 +65,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Evidence against it, or that weakens it**
 
-- quality, information still visible: worse
+- none found
 
 **Attempts to overturn the answer on tokens: solid**
 
@@ -82,14 +83,15 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Thesis.** The packer is smaller than printing the files with repeated blank lines squeezed.
 
-**Verdict: shorter text in most examples, but information is missing.**
+**Verdict: shorter text in most examples, and quality held.**
 
 **Quality first**
 
-- information still visible: 4,816 of 4,819 (99.9%), against 4,819 of 4,819 (100.0%); difference -0.1 points, everything counted: worse
+- information still visible: 4,819 of 4,819 (100.0%), against 4,819 of 4,819 (100.0%); difference 0.0 points, everything counted: held
 
 **Evidence for the thesis**
 
+- quality, information still visible: held
 - tokens: typically -1.1%; 95% interval: -6.4% to -0.5%
 - better in 17 items, worse in 0, equal in 0; a fair coin would split 17 items at least this unevenly with probability < 0.0001
 - same exit code as the original in 27 of 27
@@ -98,7 +100,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Evidence against it, or that weakens it**
 
-- quality, information still visible: worse
+- none found
 
 **Attempts to overturn the answer on tokens: solid**
 
@@ -116,8 +118,8 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 | Comparison | What was checked | Right before | Right after | Difference | Better / worse / equal | Coin test | Verdict |
 |---|---|---|---|---|---|---|---|
-| yek vs cat-files | information still visible | 4,819 of 4,819 (100.0%) | 4,816 of 4,819 (99.9%) | -0.1 points, everything counted | 0 / 3 / 4,816 | everything counted | **worse** |
-| yek vs cat-squeeze | information still visible | 4,819 of 4,819 (100.0%) | 4,816 of 4,819 (99.9%) | -0.1 points, everything counted | 0 / 3 / 4,816 | everything counted | **worse** |
+| yek vs cat-files | information still visible | 4,819 of 4,819 (100.0%) | 4,819 of 4,819 (100.0%) | 0.0 points, everything counted | 0 / 0 / 4,819 | everything counted | **held** |
+| yek vs cat-squeeze | information still visible | 4,819 of 4,819 (100.0%) | 4,819 of 4,819 (100.0%) | 0.0 points, everything counted | 0 / 0 / 4,819 | everything counted | **held** |
 
 Before is the side named second in the comparison, after is the side named first. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck.
 
@@ -138,7 +140,7 @@ Before is the side named second in the comparison, after is the side named first
 
 | Item | cat-files | cat-squeeze | yek | cat-files: facts | cat-squeeze: facts | yek: facts |
 |---|---|---|---|---|---|---|
-| `conf-project_template-project_name` | [1,099](evidence/yek-packer/conf-project_template-project_name.cat-files.txt) | [1,098](evidence/yek-packer/conf-project_template-project_name.cat-squeeze.txt) | [1,088](evidence/yek-packer/conf-project_template-project_name.yek.txt) | 98 of 98 | 98 of 98 | 95 of 98 |
+| `conf-project_template-project_name` | [1,099](evidence/yek-packer/conf-project_template-project_name.cat-files.txt) | [1,098](evidence/yek-packer/conf-project_template-project_name.cat-squeeze.txt) | [1,088](evidence/yek-packer/conf-project_template-project_name.yek.txt) | 98 of 98 | 98 of 98 | 98 of 98 |
 | `contrib-admin-migrations` | [631](evidence/yek-packer/contrib-admin-migrations.cat-files.txt) | [631](evidence/yek-packer/contrib-admin-migrations.cat-squeeze.txt) | [623](evidence/yek-packer/contrib-admin-migrations.yek.txt) | 59 of 59 | 59 of 59 | 59 of 59 |
 | `contrib-admin-templates-admin-widgets` | [1,008](evidence/yek-packer/contrib-admin-templates-admin-widgets.cat-files.txt) | [1,008](evidence/yek-packer/contrib-admin-templates-admin-widgets.cat-squeeze.txt) | [991](evidence/yek-packer/contrib-admin-templates-admin-widgets.yek.txt) | 56 of 56 | 56 of 56 | 56 of 56 |
 | `contrib-admin-templates-registration` | [2,162](evidence/yek-packer/contrib-admin-templates-registration.cat-files.txt) | [2,162](evidence/yek-packer/contrib-admin-templates-registration.cat-squeeze.txt) | [2,147](evidence/yek-packer/contrib-admin-templates-registration.yek.txt) | 88 of 88 | 88 of 88 | 88 of 88 |

@@ -1,0 +1,37 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..6a0f3f8
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,31 @@
++Review of commit d18fcfe ("change"): color templates (markup.js, tests/markup.js, README, package.json)
++Checkout: /work/repo, clean, HEAD = d18fcfe. Probes run with node v24.24.0.
++
++markup.js:68: truncate() shortens text that already fits exactly. Important.
++  What: the early return is `if (letters.length < width)`, so a text with exactly `width` visible characters goes into the loop and is cut to width-1 characters plus "…".
++  When: any call where the visible length equals the width, e.g. truncate("abcdef", 6) returns "abcde…" instead of "abcdef". Also hits truncate(link(...), columns()) when the text is exactly the terminal width.
++
++markup.js:62 and markup.js:58-59: truncate() breaks hyperlinks from link(). Important.
++  What: `escapes` (line 5) only matches CSI SGR codes (\x1b[...m). The OSC 8 sequences that link() emits (\x1b]8;;URL\x07 ... \x1b]8;;\x07) are not stripped, so strip() and the width count treat the URL as visible text. truncate() can then cut inside the URL, leave the hyperlink unclosed, and put the ellipsis inside the link. The reset appended on line 75 is an SGR reset and does not close an OSC 8 link.
++  When: truncate(link(render(...), url), columns()), the usage in the README example, whenever the link's URL plus text is longer than the terminal width (e.g. a deep file path on an 80-column terminal). Probe: truncate(link("src/index.js is missing", "file:///home/x/src/index.js"), 12) returns "\x1b]8;;file:/…\x1b[0m" with the link still open. strip(link(...)) also leaves "]8;;file:///...\x07" in the output.
++
++markup.js:21 (and lookup at :40-42): values are inserted without sanitizing, so terminal escape sequences from a value reach the terminal. Important (security).
++  What: the comment on line 2 says "the values can come from anywhere", but render() writes String(value) as-is. A control character in a value (ESC, BEL, OSC 8 links, cursor movement) is printed as an escape sequence.
++  When: any value taken from file names, logs, API responses or user input, e.g. render("{f}", { f: "a\x1b]8;;http://evil\x07b" }) outputs the raw OSC 8 sequence. Suggested fix: remove or escape \x00-\x1f and \x7f in lookup() before the value is inserted.
++
++markup.js:1: require("fs") at module top level breaks the browser claim in the README. Important.
++  What: the README says "In a browser it works too", but package.json's "browser" field only maps ./picocolors.js. Any bundle that imports markup.js pulls in "fs", which bundlers cannot resolve by default (webpack 5 fails). Not verified with a bundler.
++  When: bundling markup.js for a browser. Suggested fix: require("fs") lazily inside load(), or drop the browser claim from the README.
++
++tests/markup.js:20-21: the tests miss the two truncate bugs above. Nit (test gap, but it is why the suite stays green).
++  What: the only truncate assertions use "a long text" (longer than the width). There is no exact-width case and no case with link() input, so both bugs pass.
++  When: always. Add truncate("abcdef", 6) === "abcdef" and a truncate(link(...)) case.
++
++markup.js:75: O(n^2) width check. Nit.
++  What: Array.from(strip(result)).length is recomputed for every visible character.
++  When: truncating long texts (e.g. a long log line). Keep a counter instead.
++
++PRE-EXISTING (not from d18fcfe): npm test fails before markup tests run. FYI.
++  What: tests/test.js fails with AssertionError: 'string' == '\x1B[0mstring\x1B[0m'. The "test" script is `node tests/test.js && node tests/markup.js`, so tests/markup.js never runs under npm test. The markup test passes by itself (node tests/markup.js prints "markup ok"). tests/test.js and picocolors.js are unchanged in d18fcfe; the failure is likely from the environment (color support is off here), not from this commit.
++
++Checked and OK: render() tag/close matching, unclosed-tag and unknown-tag errors, {name} placeholder parsing, hex colors with createColors(false), NO_COLOR path of link() and hex().

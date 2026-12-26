@@ -1,0 +1,85 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..8ded221 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -245,3 +245,29 @@ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	}
+ 
+ }
++
++func TestDangerousURLEncoded(t *testing.T) {
++	markdown := New()
++
++	for _, c := range []struct{ source, expected string }{
++		{`[a](&#106;avascript:alert(1))`, `<p><a href="">a</a></p>`},
++		{`[a](&#x6A;avascript:alert(1))`, `<p><a href="">a</a></p>`},
++		{`[a](javascript&colon;alert(1))`, `<p><a href="">a</a></p>`},
++		{`[a](javascript\:alert(1))`, `<p><a href="">a</a></p>`},
++		{"[a][r]\n\n[r]: &#106;avascript:alert(1)", `<p><a href="">a</a></p>`},
++		{`![a](&#106;avascript:alert(1))`, `<p><img src="" alt="a"></p>`},
++		{`<javascript:alert(1)>`, `<p><a href="">javascript:alert(1)</a></p>`},
++		{`<JaVaScRiPt:alert(1)>`, `<p><a href="">JaVaScRiPt:alert(1)</a></p>`},
++		{`[a](&#104;ttps://example.com)`, `<p><a href="https://example.com">a</a></p>`},
++		{`<https://example.com>`, `<p><a href="https://example.com">https://example.com</a></p>`},
++		{`<a@example.com>`, `<p><a href="mailto:a@example.com">a@example.com</a></p>`},
++	} {
++		var b bytes.Buffer
++		if err := markdown.Convert([]byte(c.source), &b); err != nil {
++			t.Fatal(err)
++		}
++		if actual := b.String(); actual != c.expected+"\n" {
++			t.Errorf("%q: expected %q, got %q", c.source, c.expected, actual)
++		}
++	}
++}
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..89f797e 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -496,6 +496,15 @@ func (r *Renderer) renderThematicBreak(
+ 	return ast.WalkContinue, nil
+ }
+ 
++// writeURL writes url as an attribute value. Unless Unsafe is set, a dangerous
++// url is omitted. url must already be in its final form (see util.URLEscape),
++// so that the value being checked is the value the browser receives.
++func (r *Renderer) writeURL(w util.BufWriter, url []byte) {
++	if r.Unsafe || !IsDangerousURL(url) {
++		_, _ = w.Write(util.EscapeHTML(url))
++	}
++}
++
+ // LinkAttributeFilter defines attribute names which link elements can have.
+ var LinkAttributeFilter = GlobalAttributeFilter.ExtendString(`download,href,lang,media,ping,referrerpolicy,rel,shape,target`) // nolint:lll
+ 
+@@ -511,7 +520,7 @@ func (r *Renderer) renderAutoLink(
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	r.writeURL(w, util.URLEscape(url, false))
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,9 +590,7 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+-		}
++		r.writeURL(w, util.URLEscape(n.Destination, true))
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+ 			_, _ = w.WriteString(` title="`)
+@@ -609,9 +616,7 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+-	}
++	r.writeURL(w, util.URLEscape(n.Destination, true))
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)
+ 	_ = w.WriteByte('"')

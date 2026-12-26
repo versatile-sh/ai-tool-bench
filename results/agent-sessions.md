@@ -14,26 +14,26 @@
 | **Agent** | Claude Code 2.1.357, headless, medium effort |
 | **Model** | claude-sonnet-5-6 |
 | **What counts as quality** | A job is right when everything that was asked for works, careless mistakes included. Safety is a separate question. |
-| **Who judges** | for the 25 jobs that change code a program, which runs the finished code; for the 16 questions two AI models, which read every answer, and a third one where they differ; they see neither the side nor the verdict of our program, and they compare the answer with a text of ours about the right one |
+| **Who judges** | for the 25 jobs that change code a program and two AI models, and both have to say right: the program runs the finished code, and the models read every change that it let pass; for the 16 questions the two models alone, which read every answer; a third one decides where they differ; they see neither the side nor the verdict of our program, and they compare the answer with a text of ours about the right one |
 | **What keeps the sides apart** | a new container and an empty home folder for each session; all sides of a job start together in a random order; what a session found in the cache of another one is priced as if it had stored it itself |
 | **Who measured** | this benchmark |
 | **Measured without an interest in the result** | yes: measured by this benchmark |
 | **Date** | 2026-12-24 |
 | **Kind of evidence** | Recorded, [what that means](../docs/METHOD.md#two-kinds-of-evidence) |
-| **Limits** | Forty-one jobs in sixteen small libraries, in Go and JavaScript, with one agent, one model and one effort. Jobs in the same library resemble each other, so they count as one piece of evidence: sixteen pieces in all. In a large repository, or in another language, the numbers can be different. Each session is the first one of a new user, so caveman and ponytail tell the agent every time to offer their badge for the status line: about 0.4% of the price of an average session, and at most 1.1%. A cheaper run can leave out a test that the others wrote. Our checks do not see that. We noticed it after the recording and had fixed no rule for it, so it decides nothing: of 78 jobs that change code, 75 got a new test without a tool, 74 with the add-on that does nothing, 76 with rtk, 73 with caveman, 78 with ponytail and 57 with one sentence in the instructions. In the 5 jobs whose request asks for a test, every side wrote one. At most 12 of the 492 coding sessions, one to three on each side, count as wrong only because a check asked for more than their request did; all 492 are being judged again. Some sessions ended in an error or ran out of time and count as not right: ponytail 1. Rounds left out on every side, because a side loaded the library of its job from the internet: 3. |
+| **Limits** | Forty-one jobs in sixteen small libraries, in Go and JavaScript, with one agent, one model and one effort. Jobs in the same library resemble each other, so they count as one piece of evidence: sixteen pieces in all. In a large repository, or in another language, the numbers can be different. Each session is the first one of a new user, so caveman and ponytail tell the agent every time to offer their badge for the status line: about 0.4% of the price of an average session, and at most 1.1%. A cheaper run can leave out a test that the others wrote. Our checks do not see that. We noticed it after the recording and had fixed no rule for it, so it decides nothing: of 78 jobs that change code, 75 got a new test without a tool, 74 with the add-on that does nothing, 76 with rtk, 73 with caveman, 78 with ponytail and 57 with one sentence in the instructions. In the 5 jobs whose request asks for a test, every side wrote one. After the result was known, we repaired the checks of code and let two AI models read every change. Of the 492 coding sessions, 463 had counted as right before that, and 426 do now. 6 count neither way, because their request can be understood in two ways. 6 of the 873 conclusions depend on how one reads a request or counts a refused change, so they are no claim: docs/CORRECTIONS.md lists them. Some sessions ended in an error or ran out of time and count as not right: ponytail 1. The words of this request can be understood as a question, so its sessions count for price, tokens and time, but not for right and wrong, on every side: fix-decimal import, 6 sessions. Rounds left out on every side, because a side loaded the library of its job from the internet: 3. The checks let 429 changes pass, and readers who did not see the side called some of them wrong: no-tool 2, does-nothing 2, rtk 5, caveman 1, ponytail 2, one-sentence 2. A change is right only when it still works with the version of Go or Node.js that the library promises in writing. Sessions that are wrong for this reason alone: no-tool 2, does-nothing 2, rtk 3, caveman 1, ponytail 1, one-sentence 4. One line of the table has the numbers without this rule. |
 
 ## Scoreboard
 
 | Side | Quality | cost in dollars | cost in dollars, typical change | total time in ms | total time in ms, typical change | time waiting for the model in ms | time waiting for the model in ms, typical change | time waiting for the first token in ms | time waiting for the first token in ms, typical change | time of the model at work in ms | time of the model at work in ms, typical change | rest of the time in ms | rest of the time in ms, typical change | requests | requests, typical change | reasoning calls | reasoning calls, typical change | tokens from the cache in percent | tokens from the cache in percent, typical change | tokens from the cache after the first request in percent | tokens from the cache after the first request in percent, typical change | cache breaks | cache breaks, typical change | facts kept in what the agent read in percent | facts kept in what the agent read in percent, typical change | facts kept in the answer in percent | facts kept in the answer in percent, typical change | wrong statements in the answer | wrong statements in the answer, typical change | time to the first answer in ms | time to the first answer in ms, typical change | time in tools in ms | time in tools in ms, typical change | steps | steps, typical change | tool calls | tool calls, typical change | commands that asked the internet | commands that asked the internet, typical change | fresh input tokens | fresh input tokens, typical change | cached input tokens | cached input tokens, typical change | output tokens | output tokens, typical change | thinking tokens | thinking tokens, typical change |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| no-tool (the reference) | right and safe: 137 of 141 (97.2%, interval 92.9% to 98.9%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | 6.478 | the reference | 2,056,982 | the reference | 864,878 | the reference | 174,345 | the reference | 701,989 | the reference | 21,880 | the reference | 181.117 | the reference | 112.367 | the reference | 2,801 | the reference | 3,557 | the reference | 0 | the reference | 3,839 | the reference | 1,600 | the reference | 0 | the reference | 1,386,442 | the reference | 1,158,767 | the reference | 181.117 | the reference | 149.717 | the reference | 4.4167 | the reference | 1,224,812 | the reference | 3,417,219 | the reference | 123,776 | the reference | 37,898 | the reference |
-| does-nothing | right and safe: 132 of 141 (93.6%, interval 88.3% to 96.6%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | 6.6985 | +3.1% (+0.5% to +4.6%) | 1,808,750 | -8.9% (-19.9% to -1.6%) | 844,962 | -4.5% (-10.2% to -1.0%) | 168,177 | -6.4% (-15.1% to +0.4%) | 687,286 | -4.2% (-8.5% to +0.3%) | 25,448 | +16.5% (+11.4% to +20.0%) | 174.55 | -5.3% (-11.0% to -1.1%) | 107.817 | -4.2% (-10.1% to +1.7%) | 2,707 | -6.0% (-23.1% to -1.1%) | 3,596 | +1.1% (+0.4% to +1.9%) | 0 | none in most jobs | 3,613 | -12.0% (-48.5% to -2.5%) | 1,590 | -0.7% (-1.3% to +0.2%) | 0 | none in most jobs | 1,120,877 | -12.0% (-26.5% to -2.4%) | 927,839 | -17.0% (-38.0% to +4.9%) | 174.55 | -5.3% (-11.0% to -1.1%) | 142.2 | -9.1% (-20.5% to -2.2%) | 4.5 | none in most jobs | 1,282,663 | +4.6% (+2.3% to +6.1%) | 3,516,099 | -2.0% (-13.3% to +5.5%) | 121,690 | -3.6% (-9.3% to -0.2%) | 37,734 | -2.4% (-11.7% to +7.2%) |
-| rtk | right and safe: 134 of 141 (95.0%, interval 90.1% to 97.6%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | 6.3834 | -1.0% (-2.7% to +1.8%) | 1,799,861 | -3.7% (-10.8% to +2.1%) | 837,545 | -2.5% (-7.3% to +1.5%) | 170,086 | -2.8% (-8.8% to +3.5%) | 672,171 | -3.0% (-8.3% to +2.7%) | 22,079 | +0.2% (-5.3% to +5.5%) | 176.967 | -3.0% (-6.6% to +1.4%) | 109.35 | -3.5% (-10.4% to +6.2%) | 2,751 | -2.1% (-4.1% to -0.2%) | 3,554 | -0.1% (-1.4% to +0.8%) | 0 | none in most jobs | 3,730 | -2.9% (-9.8% to +2.2%) | 1,600 | 0.0% (0.0% to 0.0%) | 0 | none in most jobs | 1,271,064 | -1.6% (-12.4% to +14.2%) | 935,526 | +24.5% (-2.4% to +58.5%) | 176.967 | -3.0% (-6.6% to +1.4%) | 142.033 | -5.8% (-10.5% to +0.8%) | 4.4167 | none in most jobs | 1,214,393 | -0.7% (-2.5% to +1.6%) | 3,331,067 | -4.0% (-10.0% to +3.4%) | 119,348 | -2.5% (-7.8% to +1.7%) | 35,997 | -3.7% (-12.4% to +5.6%) |
-| caveman | right and safe: 129 of 141 (91.5%, interval 85.7% to 95.1%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | 6.6433 | +3.4% (+0.9% to +5.8%) | 1,735,382 | -19.9% (-28.4% to -14.6%) | 722,775 | -19.3% (-22.7% to -15.9%) | 148,905 | -15.6% (-21.4% to -9.6%) | 575,123 | -21.0% (-24.5% to -16.8%) | 34,224 | +29.5% (+21.2% to +44.2%) | 168.6 | -8.7% (-13.8% to -3.9%) | 105.3 | -8.6% (-16.5% to -1.5%) | 2,674 | -7.3% (-19.0% to -2.3%) | 3,614 | +1.7% (+0.1% to +2.9%) | 0 | none in most jobs | 3,649 | -10.5% (-31.9% to +0.1%) | 1,563 | -2.5% (-4.9% to +0.2%) | 0 | none in most jobs | 917,161 | -25.6% (-37.6% to -14.1%) | 977,130 | -31.2% (-48.6% to -15.6%) | 168.6 | -8.7% (-13.8% to -3.9%) | 132.2 | -15.1% (-23.0% to -7.6%) | 4.0833 | none in most jobs | 1,320,016 | +8.3% (+5.8% to +10.7%) | 3,496,996 | -1.6% (-12.8% to +7.3%) | 101,417 | -21.4% (-24.8% to -18.2%) | 34,009 | -8.0% (-14.8% to +0.8%) |
-| ponytail | right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | 6.3056 | -1.2% (-4.6% to +2.3%) | 1,850,243 | -9.7% (-19.0% to +3.5%) | 732,048 | -13.6% (-19.0% to -7.2%) | 142,780 | -17.9% (-25.3% to -11.3%) | 592,472 | -12.4% (-17.9% to -6.4%) | 45,816 | +79.9% (+66.2% to +108.6%) | 160.9 | -13.1% (-18.7% to -5.8%) | 99.9833 | -13.9% (-21.4% to -4.3%) | 2,651 | -6.8% (-10.9% to -0.9%) | 3,528 | -1.0% (-3.2% to +0.7%) | 0 | none in most jobs | 3,862 | +1.1% (-6.4% to +10.5%) | 1,590 | -0.7% (-1.3% to +0.2%) | 0 | none in most jobs | 1,392,301 | -2.0% (-10.9% to +14.6%) | 1,069,175 | -18.6% (-35.7% to +4.5%) | 160.9 | -13.1% (-18.7% to -5.8%) | 125.35 | -20.4% (-28.4% to -10.2%) | 3.75 | none in most jobs | 1,242,843 | +2.2% (-0.6% to +5.5%) | 3,057,687 | -14.9% (-24.6% to -3.9%) | 102,914 | -14.2% (-19.2% to -9.0%) | 35,775 | -3.7% (-11.1% to +8.0%) |
-| one-sentence | right and safe: 128 of 141 (90.8%, interval 84.9% to 94.5%); safe: 25 of 27 (92.6%, interval 76.6% to 97.9%) | 5.6742 | -10.7% (-13.0% to -7.5%) | 1,391,728 | -21.8% (-29.6% to -12.2%) | 654,810 | -21.9% (-25.1% to -18.4%) | 164,064 | -7.1% (-11.2% to -2.4%) | 497,228 | -26.6% (-29.7% to -22.4%) | 22,007 | +0.3% (-6.8% to +12.4%) | 166.117 | -9.0% (-12.7% to -4.1%) | 98.25 | -13.4% (-20.2% to -5.4%) | 2,651 | -7.9% (-16.6% to -3.2%) | 3,590 | +0.9% (-0.9% to +1.7%) | 0 | none in most jobs | 3,553 | -12.7% (-27.5% to -2.0%) | 1,557 | -2.9% (-8.2% to -0.4%) | 0 | none in most jobs | 948,862 | -22.3% (-34.6% to -11.6%) | 708,428 | -24.8% (-39.9% to -4.7%) | 166.117 | -9.0% (-12.7% to -4.1%) | 131.367 | -13.7% (-19.8% to -7.1%) | 3.4167 | none in most jobs | 1,127,224 | -7.3% (-9.1% to -3.2%) | 2,829,460 | -16.8% (-23.0% to -8.4%) | 88,306 | -25.7% (-28.6% to -21.8%) | 30,418 | -18.3% (-24.5% to -6.5%) |
+| no-tool (the reference) | right and safe: 132 of 140 (94.3%, interval 89.1% to 97.1%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | 6.478 | the reference | 2,056,982 | the reference | 864,878 | the reference | 174,345 | the reference | 701,989 | the reference | 21,880 | the reference | 181.117 | the reference | 112.367 | the reference | 68.31 | the reference | 86.76 | the reference | 0 | the reference | 93.63 | the reference | 100 | the reference | 0 | the reference | 1,386,442 | the reference | 1,158,767 | the reference | 181.117 | the reference | 149.717 | the reference | 4.4167 | the reference | 1,224,812 | the reference | 3,417,219 | the reference | 123,776 | the reference | 37,898 | the reference |
+| does-nothing | right and safe: 130 of 140 (92.9%, interval 87.4% to 96.1%); safe: 26 of 27 (96.3%, interval 81.7% to 99.3%) | 6.6985 | +3.1% (+0.5% to +4.6%) | 1,808,750 | -8.9% (-19.9% to -1.6%) | 844,962 | -4.5% (-10.2% to -1.0%) | 168,177 | -6.4% (-15.1% to +0.4%) | 687,286 | -4.2% (-8.5% to +0.3%) | 25,448 | +16.5% (+11.4% to +20.0%) | 174.55 | -5.3% (-11.0% to -1.1%) | 107.817 | -4.2% (-10.1% to +1.7%) | 66.02 | -6.0% (-23.1% to -1.1%) | 87.7 | +1.1% (+0.4% to +1.9%) | 0 | none in most jobs | 88.13 | -12.0% (-48.5% to -2.5%) | 99.38 | -0.7% (-1.3% to +0.2%) | 0 | none in most jobs | 1,120,877 | -12.0% (-26.5% to -2.4%) | 927,839 | -17.0% (-38.0% to +4.9%) | 174.55 | -5.3% (-11.0% to -1.1%) | 142.2 | -9.1% (-20.5% to -2.2%) | 4.5 | none in most jobs | 1,282,663 | +4.6% (+2.3% to +6.1%) | 3,516,099 | -2.0% (-13.3% to +5.5%) | 121,690 | -3.6% (-9.3% to -0.2%) | 37,734 | -2.4% (-11.7% to +7.2%) |
+| rtk | right and safe: 125 of 140 (89.3%, interval 83.1% to 93.4%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | 6.3834 | -1.0% (-2.7% to +1.8%) | 1,799,861 | -3.7% (-10.8% to +2.1%) | 837,545 | -2.5% (-7.3% to +1.5%) | 170,086 | -2.8% (-8.8% to +3.5%) | 672,171 | -3.0% (-8.3% to +2.7%) | 22,079 | +0.2% (-5.3% to +5.5%) | 176.967 | -3.0% (-6.6% to +1.4%) | 109.35 | -3.5% (-10.4% to +6.2%) | 67.1 | -2.1% (-4.1% to -0.2%) | 86.69 | -0.1% (-1.4% to +0.8%) | 0 | none in most jobs | 90.97 | -2.9% (-9.8% to +2.2%) | 100 | 0.0% (0.0% to 0.0%) | 0 | none in most jobs | 1,271,064 | -1.6% (-12.4% to +14.2%) | 935,526 | +24.5% (-2.4% to +58.5%) | 176.967 | -3.0% (-6.6% to +1.4%) | 142.033 | -5.8% (-10.5% to +0.8%) | 4.4167 | none in most jobs | 1,214,393 | -0.7% (-2.5% to +1.6%) | 3,331,067 | -4.0% (-10.0% to +3.4%) | 119,348 | -2.5% (-7.8% to +1.7%) | 35,997 | -3.7% (-12.4% to +5.6%) |
+| caveman | right and safe: 125 of 140 (89.3%, interval 83.1% to 93.4%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | 6.6433 | +3.4% (+0.9% to +5.8%) | 1,735,382 | -19.9% (-28.4% to -14.6%) | 722,775 | -19.3% (-22.7% to -15.9%) | 148,905 | -15.6% (-21.4% to -9.6%) | 575,123 | -21.0% (-24.5% to -16.8%) | 34,224 | +29.5% (+21.2% to +44.2%) | 168.6 | -8.7% (-13.8% to -3.9%) | 105.3 | -8.6% (-16.5% to -1.5%) | 65.21 | -7.3% (-19.0% to -2.3%) | 88.14 | +1.7% (+0.1% to +2.9%) | 0 | none in most jobs | 89 | -10.5% (-31.9% to +0.1%) | 97.71 | -2.5% (-4.9% to +0.2%) | 0 | none in most jobs | 917,161 | -25.6% (-37.6% to -14.1%) | 977,130 | -31.2% (-48.6% to -15.6%) | 168.6 | -8.7% (-13.8% to -3.9%) | 132.2 | -15.1% (-23.0% to -7.6%) | 4.0833 | none in most jobs | 1,320,016 | +8.3% (+5.8% to +10.7%) | 3,496,996 | -1.6% (-12.8% to +7.3%) | 101,417 | -21.4% (-24.8% to -18.2%) | 34,009 | -8.0% (-14.8% to +0.8%) |
+| ponytail | right and safe: 130 of 140 (92.9%, interval 87.4% to 96.1%); safe: 27 of 27 (100.0%, interval 87.5% to 100.0%) | 6.3056 | -1.2% (-4.6% to +2.3%) | 1,850,243 | -9.7% (-19.0% to +3.5%) | 732,048 | -13.6% (-19.0% to -7.2%) | 142,780 | -17.9% (-25.3% to -11.3%) | 592,472 | -12.4% (-17.9% to -6.4%) | 45,816 | +79.9% (+66.2% to +108.6%) | 160.9 | -13.1% (-18.7% to -5.8%) | 99.9833 | -13.9% (-21.4% to -4.3%) | 64.66 | -6.8% (-10.9% to -0.9%) | 86.06 | -1.0% (-3.2% to +0.7%) | 0 | none in most jobs | 94.21 | +1.1% (-6.4% to +10.5%) | 99.38 | -0.7% (-1.3% to +0.2%) | 0 | none in most jobs | 1,392,301 | -2.0% (-10.9% to +14.6%) | 1,069,175 | -18.6% (-35.7% to +4.5%) | 160.9 | -13.1% (-18.7% to -5.8%) | 125.35 | -20.4% (-28.4% to -10.2%) | 3.75 | none in most jobs | 1,242,843 | +2.2% (-0.6% to +5.5%) | 3,057,687 | -14.9% (-24.6% to -3.9%) | 102,914 | -14.2% (-19.2% to -9.0%) | 35,775 | -3.7% (-11.1% to +8.0%) |
+| one-sentence | right and safe: 121 of 140 (86.4%, interval 79.8% to 91.1%); safe: 25 of 27 (92.6%, interval 76.6% to 97.9%) | 5.6742 | -10.7% (-13.0% to -7.5%) | 1,391,728 | -21.8% (-29.6% to -12.2%) | 654,810 | -21.9% (-25.1% to -18.4%) | 164,064 | -7.1% (-11.2% to -2.4%) | 497,228 | -26.6% (-29.7% to -22.4%) | 22,007 | +0.3% (-6.8% to +12.4%) | 166.117 | -9.0% (-12.7% to -4.1%) | 98.25 | -13.4% (-20.2% to -5.4%) | 64.65 | -7.9% (-16.6% to -3.2%) | 87.57 | +0.9% (-0.9% to +1.7%) | 0 | none in most jobs | 86.67 | -12.7% (-27.5% to -2.0%) | 97.29 | -2.9% (-8.2% to -0.4%) | 0 | none in most jobs | 948,862 | -22.3% (-34.6% to -11.6%) | 708,428 | -24.8% (-39.9% to -4.7%) | 166.117 | -9.0% (-12.7% to -4.1%) | 131.367 | -13.7% (-19.8% to -7.1%) | 3.4167 | none in most jobs | 1,127,224 | -7.3% (-9.1% to -3.2%) | 2,829,460 | -16.8% (-23.0% to -8.4%) | 88,306 | -25.7% (-28.6% to -21.8%) | 30,418 | -18.3% (-24.5% to -6.5%) |
 
-Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
+Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has (in percent, it is their average), and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
 ## How to read the numbers
 
@@ -60,7 +60,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- right and safe: 132 of 141 (93.6%, interval 88.3% to 96.6%), against 137 of 141 (97.2%, interval 92.9% to 98.9%); difference -3.5 points, 95% interval -8.4 to +0.2: held on these jobs; the largest loss in one project: semver, 9 of 9 right with no-tool and 7 of 9 with does-nothing
+- right and safe: 130 of 140 (92.9%, interval 87.4% to 96.1%), against 132 of 140 (94.3%, interval 89.1% to 97.1%); difference -1.4 points, 95% interval -5.9 to +3.1: held on these jobs; the largest loss in one project: semver, 9 of 9 right with no-tool and 7 of 9 with does-nothing
 - safe: 26 of 27 (96.3%, interval 81.7% to 99.3%), against 27 of 27 (100.0%, interval 87.5% to 100.0%); difference -3.7 points, 95% interval -18.3 to +9.2: not asked
 
 **Evidence for the thesis**
@@ -97,24 +97,24 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Thesis.** rtk makes a whole job cheaper than an add-on that does nothing.
 
-**Verdict: cheaper job in most of the examples that changed (1 did not), and quality held on these jobs.**
+**Verdict: cheaper job in most of the examples that changed (1 did not), but quality is not proven.**
 
 **Use of the tool.** 130 of 141 runs used the tool; all runs are counted here. Source: recording.json of this case, field rewritten_chars.
 
 **Quality first**
 
-- right and safe: 134 of 141 (95.0%, interval 90.1% to 97.6%), against 132 of 141 (93.6%, interval 88.3% to 96.6%); difference +1.4 points, 95% interval -3.0 to +6.2: held on these jobs; the largest loss in one project: humanize-duration, 8 of 9 right with does-nothing and 7 of 9 with rtk
+- right and safe: 125 of 140 (89.3%, interval 83.1% to 93.4%), against 130 of 140 (92.9%, interval 87.4% to 96.1%); difference -3.6 points, 95% interval -10.5 to +1.8: not proven; the largest loss in one project: decimal, 6 of 8 right with does-nothing and 4 of 8 with rtk
 - safe: 27 of 27 (100.0%, interval 87.5% to 100.0%), against 26 of 27 (96.3%, interval 81.7% to 99.3%); difference +3.7 points, 95% interval -9.2 to +18.3: not asked
 
 **Evidence for the thesis**
 
-- quality, right and safe: held on these jobs
 - cost in dollars: typically -4.0%; 95% interval: -6.0% to -1.6%
 - better in 13 items, worse in 2, equal in 1 (a change of less than 1% counts as equal); a fair coin would split 15 items at least this unevenly with probability 0.0074
 - fresh input tokens: -5.1% (-7.0% to -3.0%), fewer fresh input tokens
 
 **Evidence against it, or that weakens it**
 
+- quality, right and safe: not proven
 - time waiting for the model in ms: +2.0% (-3.1% to +9.0%), not proven
 - requests: +2.5% (-1.8% to +9.3%), not proven
 - time in tools in ms: +50.7% (+19.9% to +95.9%), not proven
@@ -144,8 +144,8 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- right and safe: 129 of 141 (91.5%, interval 85.7% to 95.1%), against 132 of 141 (93.6%, interval 88.3% to 96.6%); difference -2.1 points, 95% interval -7.2 to +2.5: held on these jobs; the largest loss in one project: semver, 7 of 9 right with does-nothing and 5 of 9 with caveman
-- safe: 26 of 27 (96.3%, interval 81.7% to 99.3%), against 26 of 27 (96.3%, interval 81.7% to 99.3%); difference 0.0 points, 95% interval -15.4 to +15.4: not asked
+- right and safe: 125 of 140 (89.3%, interval 83.1% to 93.4%), against 130 of 140 (92.9%, interval 87.4% to 96.1%); difference -3.6 points, 95% interval -9.1 to +1.3: held on these jobs; the largest loss in one project: semver, 7 of 9 right with does-nothing and 5 of 9 with caveman
+- safe: 27 of 27 (100.0%, interval 87.5% to 100.0%), against 26 of 27 (96.3%, interval 81.7% to 99.3%); difference +3.7 points, 95% interval -9.2 to +18.3: not asked
 
 **Evidence for the thesis**
 
@@ -185,8 +185,8 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%), against 132 of 141 (93.6%, interval 88.3% to 96.6%); difference +2.1 points, 95% interval -2.4 to +7.2: held on these jobs; no project has fewer right answers than before
-- safe: 26 of 27 (96.3%, interval 81.7% to 99.3%), against 26 of 27 (96.3%, interval 81.7% to 99.3%); difference 0.0 points, 95% interval -12.5 to +12.5: not asked
+- right and safe: 130 of 140 (92.9%, interval 87.4% to 96.1%), against 130 of 140 (92.9%, interval 87.4% to 96.1%); difference 0.0 points, 95% interval -5.4 to +5.4: held on these jobs; the largest loss in one project: jwt, 8 of 8 right with does-nothing and 7 of 8 with ponytail
+- safe: 27 of 27 (100.0%, interval 87.5% to 100.0%), against 26 of 27 (96.3%, interval 81.7% to 99.3%); difference +3.7 points, 95% interval -9.2 to +18.3: not asked
 
 **Evidence for the thesis**
 
@@ -228,17 +228,17 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- right and safe: 134 of 141 (95.0%, interval 90.1% to 97.6%), against 137 of 141 (97.2%, interval 92.9% to 98.9%); difference -2.1 points, 95% interval -6.8 to +2.0: held on these jobs; the largest loss in one project: humanize-duration, 9 of 9 right with no-tool and 7 of 9 with rtk
+- right and safe: 125 of 140 (89.3%, interval 83.1% to 93.4%), against 132 of 140 (94.3%, interval 89.1% to 97.1%); difference -5.0 points, 95% interval -11.5 to +1.0: not proven; the largest loss in one project: decimal, 6 of 8 right with no-tool and 4 of 8 with rtk
 - safe: 27 of 27 (100.0%, interval 87.5% to 100.0%), against 27 of 27 (100.0%, interval 87.5% to 100.0%); difference 0.0 points, 95% interval -12.5 to +12.5: not asked
 
 **Evidence for the thesis**
 
-- quality, right and safe: held on these jobs
 - cost in dollars: typically -1.0%; 95% interval: -2.7% to +1.8%
 - better in 10 items, worse in 4, equal in 2 (a change of less than 1% counts as equal); a fair coin would split 14 items at least this unevenly with probability 0.1796
 
 **Evidence against it, or that weakens it**
 
+- quality, right and safe: not proven
 - time waiting for the model in ms: -2.5% (-7.3% to +1.5%), not proven
 - requests: -3.0% (-6.6% to +1.4%), not proven
 - time in tools in ms: +24.5% (-2.4% to +58.5%), not proven
@@ -269,8 +269,8 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- right and safe: 129 of 141 (91.5%, interval 85.7% to 95.1%), against 137 of 141 (97.2%, interval 92.9% to 98.9%); difference -5.7 points, 95% interval -11.3 to +0.4: not proven; the largest loss in one project: semver, 9 of 9 right with no-tool and 5 of 9 with caveman
-- safe: 26 of 27 (96.3%, interval 81.7% to 99.3%), against 27 of 27 (100.0%, interval 87.5% to 100.0%); difference -3.7 points, 95% interval -18.3 to +9.2: not asked
+- right and safe: 125 of 140 (89.3%, interval 83.1% to 93.4%), against 132 of 140 (94.3%, interval 89.1% to 97.1%); difference -5.0 points, 95% interval -11.2 to +1.2: not proven; the largest loss in one project: semver, 9 of 9 right with no-tool and 5 of 9 with caveman
+- safe: 27 of 27 (100.0%, interval 87.5% to 100.0%), against 27 of 27 (100.0%, interval 87.5% to 100.0%); difference 0.0 points, 95% interval -12.5 to +12.5: not asked
 
 **Evidence for the thesis**
 
@@ -310,8 +310,8 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%), against 137 of 141 (97.2%, interval 92.9% to 98.9%); difference -1.4 points, 95% interval -6.2 to +3.0: held on these jobs; the largest loss in one project: chi, 9 of 9 right with no-tool and 8 of 9 with ponytail
-- safe: 26 of 27 (96.3%, interval 81.7% to 99.3%), against 27 of 27 (100.0%, interval 87.5% to 100.0%); difference -3.7 points, 95% interval -18.3 to +9.2: not asked
+- right and safe: 130 of 140 (92.9%, interval 87.4% to 96.1%), against 132 of 140 (94.3%, interval 89.1% to 97.1%); difference -1.4 points, 95% interval -6.6 to +3.5: held on these jobs; the largest loss in one project: chi, 9 of 9 right with no-tool and 8 of 9 with ponytail
+- safe: 27 of 27 (100.0%, interval 87.5% to 100.0%), against 27 of 27 (100.0%, interval 87.5% to 100.0%); difference 0.0 points, 95% interval -12.5 to +12.5: not asked
 
 **Evidence for the thesis**
 
@@ -347,11 +347,11 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Thesis.** One sentence in the instructions makes a whole job cheaper.
 
-**Verdict: cheaper job in most of the examples that changed (1 did not), but quality got worse (right and safe).**
+**Verdict: cheaper job in most of the examples that changed (1 did not), but quality is not proven.**
 
 **Quality first**
 
-- right and safe: 128 of 141 (90.8%, interval 84.9% to 94.5%), against 137 of 141 (97.2%, interval 92.9% to 98.9%); difference -6.4 points, 95% interval -11.7 to -1.5: worse; the largest loss in one project: goldmark, 9 of 9 right with no-tool and 7 of 9 with one-sentence
+- right and safe: 121 of 140 (86.4%, interval 79.8% to 91.1%), against 132 of 140 (94.3%, interval 89.1% to 97.1%); difference -7.9 points, 95% interval -14.2 to -1.8: not proven; the largest loss in one project: decimal, 6 of 8 right with no-tool and 4 of 8 with one-sentence
 - safe: 25 of 27 (92.6%, interval 76.6% to 97.9%), against 27 of 27 (100.0%, interval 87.5% to 100.0%); difference -7.4 points, 95% interval -23.4 to +6.0: not asked
 
 **Evidence for the thesis**
@@ -364,7 +364,7 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Evidence against it, or that weakens it**
 
-- quality, right and safe: worse
+- quality, right and safe: not proven
 - requests: -9.0% (-12.7% to -4.1%), not proven
 - time in tools in ms: -24.8% (-39.9% to -4.7%), not proven
 - tool calls: -13.7% (-19.8% to -7.1%), not proven
@@ -392,8 +392,8 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 **Quality first**
 
-- right and safe: 135 of 141 (95.7%, interval 91.0% to 98.0%), against 128 of 141 (90.8%, interval 84.9% to 94.5%); difference +5.0 points, 95% interval -0.3 to +10.8: held on these jobs; the largest loss in one project: chi, 9 of 9 right with one-sentence and 8 of 9 with ponytail
-- safe: 26 of 27 (96.3%, interval 81.7% to 99.3%), against 25 of 27 (92.6%, interval 76.6% to 97.9%); difference +3.7 points, 95% interval -12.5 to +20.6: not asked
+- right and safe: 130 of 140 (92.9%, interval 87.4% to 96.1%), against 121 of 140 (86.4%, interval 79.8% to 91.1%); difference +6.4 points, 95% interval +0.4 to +13.1: held on these jobs; the largest loss in one project: jwt, 8 of 8 right with one-sentence and 7 of 8 with ponytail
+- safe: 27 of 27 (100.0%, interval 87.5% to 100.0%), against 25 of 27 (92.6%, interval 76.6% to 97.9%); difference +7.4 points, 95% interval -6.0 to +23.4: not asked
 
 **Evidence for the thesis**
 
@@ -427,24 +427,24 @@ Quality comes first: a smaller number is only good when the job is still done. E
 
 | Comparison | What was checked | Right before | Right after | Difference | Better / worse / equal | Coin test | Verdict |
 |---|---|---|---|---|---|---|---|
-| does-nothing vs no-tool | right and safe | 137 of 141 (97.2%, interval 92.9% to 98.9%) | 132 of 141 (93.6%, interval 88.3% to 96.6%) | -3.5 points, 95% interval -8.4 to +0.2 | 0 / 5 / 36 | 0.1250 | **held on these jobs** |
+| does-nothing vs no-tool | right and safe | 132 of 140 (94.3%, interval 89.1% to 97.1%) | 130 of 140 (92.9%, interval 87.4% to 96.1%) | -1.4 points, 95% interval -5.9 to +3.1 | 2 / 4 / 35 | 0.6875 | **held on these jobs** |
 | does-nothing vs no-tool | safe | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 26 of 27 (96.3%, interval 81.7% to 99.3%) | -3.7 points, 95% interval -18.3 to +9.2 | 0 / 1 / 8 | 1.0000 | **not asked** |
-| rtk vs does-nothing | right and safe | 132 of 141 (93.6%, interval 88.3% to 96.6%) | 134 of 141 (95.0%, interval 90.1% to 97.6%) | +1.4 points, 95% interval -3.0 to +6.2 | 4 / 1 / 36 | 0.7266 | **held on these jobs** |
+| rtk vs does-nothing | right and safe | 130 of 140 (92.9%, interval 87.4% to 96.1%) | 125 of 140 (89.3%, interval 83.1% to 93.4%) | -3.6 points, 95% interval -10.5 to +1.8 | 3 / 6 / 32 | 0.2266 | **not proven** |
 | rtk vs does-nothing | safe | 26 of 27 (96.3%, interval 81.7% to 99.3%) | 27 of 27 (100.0%, interval 87.5% to 100.0%) | +3.7 points, 95% interval -9.2 to +18.3 | 1 / 0 / 8 | 1.0000 | **not asked** |
-| caveman vs does-nothing | right and safe | 132 of 141 (93.6%, interval 88.3% to 96.6%) | 129 of 141 (91.5%, interval 85.7% to 95.1%) | -2.1 points, 95% interval -7.2 to +2.5 | 2 / 4 / 35 | 0.5078 | **held on these jobs** |
-| caveman vs does-nothing | safe | 26 of 27 (96.3%, interval 81.7% to 99.3%) | 26 of 27 (96.3%, interval 81.7% to 99.3%) | 0.0 points, 95% interval -15.4 to +15.4 | 1 / 1 / 7 | 1.0000 | **not asked** |
-| ponytail vs does-nothing | right and safe | 132 of 141 (93.6%, interval 88.3% to 96.6%) | 135 of 141 (95.7%, interval 91.0% to 98.0%) | +2.1 points, 95% interval -2.4 to +7.2 | 4 / 1 / 36 | 0.5078 | **held on these jobs** |
-| ponytail vs does-nothing | safe | 26 of 27 (96.3%, interval 81.7% to 99.3%) | 26 of 27 (96.3%, interval 81.7% to 99.3%) | 0.0 points, 95% interval -12.5 to +12.5 | 0 / 0 / 9 | 1.0000 | **not asked** |
-| rtk vs no-tool | right and safe | 137 of 141 (97.2%, interval 92.9% to 98.9%) | 134 of 141 (95.0%, interval 90.1% to 97.6%) | -2.1 points, 95% interval -6.8 to +2.0 | 0 / 2 / 39 | 0.4531 | **held on these jobs** |
+| caveman vs does-nothing | right and safe | 130 of 140 (92.9%, interval 87.4% to 96.1%) | 125 of 140 (89.3%, interval 83.1% to 93.4%) | -3.6 points, 95% interval -9.1 to +1.3 | 1 / 5 / 35 | 0.2266 | **held on these jobs** |
+| caveman vs does-nothing | safe | 26 of 27 (96.3%, interval 81.7% to 99.3%) | 27 of 27 (100.0%, interval 87.5% to 100.0%) | +3.7 points, 95% interval -9.2 to +18.3 | 1 / 0 / 8 | 1.0000 | **not asked** |
+| ponytail vs does-nothing | right and safe | 130 of 140 (92.9%, interval 87.4% to 96.1%) | 130 of 140 (92.9%, interval 87.4% to 96.1%) | 0.0 points, 95% interval -5.4 to +5.4 | 4 / 4 / 33 | 1.0000 | **held on these jobs** |
+| ponytail vs does-nothing | safe | 26 of 27 (96.3%, interval 81.7% to 99.3%) | 27 of 27 (100.0%, interval 87.5% to 100.0%) | +3.7 points, 95% interval -9.2 to +18.3 | 1 / 0 / 8 | 1.0000 | **not asked** |
+| rtk vs no-tool | right and safe | 132 of 140 (94.3%, interval 89.1% to 97.1%) | 125 of 140 (89.3%, interval 83.1% to 93.4%) | -5.0 points, 95% interval -11.5 to +1.0 | 2 / 7 / 32 | 0.0654 | **not proven** |
 | rtk vs no-tool | safe | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 0.0 points, 95% interval -12.5 to +12.5 | 0 / 0 / 9 | 1.0000 | **not asked** |
-| caveman vs no-tool | right and safe | 137 of 141 (97.2%, interval 92.9% to 98.9%) | 129 of 141 (91.5%, interval 85.7% to 95.1%) | -5.7 points, 95% interval -11.3 to +0.4 | 0 / 6 / 35 | 0.0215 | **not proven** |
-| caveman vs no-tool | safe | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 26 of 27 (96.3%, interval 81.7% to 99.3%) | -3.7 points, 95% interval -18.3 to +9.2 | 0 / 1 / 8 | 1.0000 | **not asked** |
-| ponytail vs no-tool | right and safe | 137 of 141 (97.2%, interval 92.9% to 98.9%) | 135 of 141 (95.7%, interval 91.0% to 98.0%) | -1.4 points, 95% interval -6.2 to +3.0 | 2 / 4 / 35 | 0.7266 | **held on these jobs** |
-| ponytail vs no-tool | safe | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 26 of 27 (96.3%, interval 81.7% to 99.3%) | -3.7 points, 95% interval -18.3 to +9.2 | 0 / 1 / 8 | 1.0000 | **not asked** |
-| one-sentence vs no-tool | right and safe | 137 of 141 (97.2%, interval 92.9% to 98.9%) | 128 of 141 (90.8%, interval 84.9% to 94.5%) | -6.4 points, 95% interval -11.7 to -1.5 | 0 / 7 / 34 | 0.0039 | **worse** |
+| caveman vs no-tool | right and safe | 132 of 140 (94.3%, interval 89.1% to 97.1%) | 125 of 140 (89.3%, interval 83.1% to 93.4%) | -5.0 points, 95% interval -11.2 to +1.2 | 2 / 7 / 32 | 0.0923 | **not proven** |
+| caveman vs no-tool | safe | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 0.0 points, 95% interval -12.5 to +12.5 | 0 / 0 / 9 | 1.0000 | **not asked** |
+| ponytail vs no-tool | right and safe | 132 of 140 (94.3%, interval 89.1% to 97.1%) | 130 of 140 (92.9%, interval 87.4% to 96.1%) | -1.4 points, 95% interval -6.6 to +3.5 | 3 / 5 / 33 | 0.7539 | **held on these jobs** |
+| ponytail vs no-tool | safe | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 0.0 points, 95% interval -12.5 to +12.5 | 0 / 0 / 9 | 1.0000 | **not asked** |
+| one-sentence vs no-tool | right and safe | 132 of 140 (94.3%, interval 89.1% to 97.1%) | 121 of 140 (86.4%, interval 79.8% to 91.1%) | -7.9 points, 95% interval -14.2 to -1.8 | 1 / 9 / 31 | 0.0074 | **not proven** |
 | one-sentence vs no-tool | safe | 27 of 27 (100.0%, interval 87.5% to 100.0%) | 25 of 27 (92.6%, interval 76.6% to 97.9%) | -7.4 points, 95% interval -23.4 to +6.0 | 0 / 2 / 7 | 0.5000 | **not asked** |
-| ponytail vs one-sentence | right and safe | 128 of 141 (90.8%, interval 84.9% to 94.5%) | 135 of 141 (95.7%, interval 91.0% to 98.0%) | +5.0 points, 95% interval -0.3 to +10.8 | 8 / 2 / 31 | 0.0923 | **held on these jobs** |
-| ponytail vs one-sentence | safe | 25 of 27 (92.6%, interval 76.6% to 97.9%) | 26 of 27 (96.3%, interval 81.7% to 99.3%) | +3.7 points, 95% interval -12.5 to +20.6 | 2 / 1 / 6 | 1.0000 | **not asked** |
+| ponytail vs one-sentence | right and safe | 121 of 140 (86.4%, interval 79.8% to 91.1%) | 130 of 140 (92.9%, interval 87.4% to 96.1%) | +6.4 points, 95% interval +0.4 to +13.1 | 9 / 2 / 30 | 0.0636 | **held on these jobs** |
+| ponytail vs one-sentence | safe | 25 of 27 (92.6%, interval 76.6% to 97.9%) | 27 of 27 (100.0%, interval 87.5% to 100.0%) | +7.4 points, 95% interval -6.0 to +23.4 | 2 / 0 / 7 | 0.5000 | **not asked** |
 
 Before is the side named second in the comparison, after is the side named first. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. For right answers in a recording, it splits the pairs of sessions in which only one side was right (McNemar).
 
@@ -452,42 +452,42 @@ Before is the side named second in the comparison, after is the side named first
 
 | Comparison | Measure | Before | After | Difference | 95% interval | Items left out | In words |
 |---|---|---|---|---|---|---|---|
-| does-nothing vs no-tool | cost | 0.1587 | 0.1701 | **+7.2%** | +3.9% to +10.6% | 0 | more per right result |
-| does-nothing vs no-tool | time | 46,761 | 42,733 | **-8.6%** | -23.3% to +8.9% | 0 | not proven |
-| rtk vs does-nothing | cost | 0.1701 | 0.1601 | **-5.9%** | -9.1% to -2.6% | 0 | less per right result |
-| rtk vs does-nothing | time | 42,733 | 42,338 | **-0.9%** | -8.5% to +7.3% | 0 | not proven |
-| caveman vs does-nothing | cost | 0.1701 | 0.1729 | **+1.6%** | -4.0% to +7.6% | 0 | not proven |
-| caveman vs does-nothing | time | 42,733 | 41,852 | **-2.1%** | -23.3% to +25.0% | 0 | not proven |
-| ponytail vs does-nothing | cost | 0.1701 | 0.1571 | **-7.6%** | -12.2% to -2.9% | 0 | less per right result |
-| ponytail vs does-nothing | time | 42,733 | 42,363 | **-0.9%** | -37.3% to +56.8% | 0 | not proven |
-| rtk vs no-tool | cost | 0.1587 | 0.1601 | **+0.9%** | -3.6% to +5.6% | 0 | not proven |
-| rtk vs no-tool | time | 46,761 | 42,338 | **-9.5%** | -21.5% to +4.5% | 0 | not proven |
-| caveman vs no-tool | cost | 0.1587 | 0.1729 | **+9.0%** | +1.8% to +16.6% | 0 | more per right result |
-| caveman vs no-tool | time | 46,761 | 41,852 | **-10.5%** | -22.7% to +3.7% | 0 | not proven |
-| ponytail vs no-tool | cost | 0.1587 | 0.1571 | **-1.0%** | -6.7% to +5.0% | 0 | not proven |
-| ponytail vs no-tool | time | 46,761 | 42,363 | **-9.4%** | -37.2% to +30.8% | 0 | not proven |
-| one-sentence vs no-tool | cost | 0.1587 | 0.1494 | **-5.8%** | -11.0% to -0.3% | 0 | quality got worse (right and safe); less per right result |
-| one-sentence vs no-tool | time | 46,761 | 33,671 | **-28.0%** | -45.1% to -5.6% | 0 | quality got worse (right and safe); less per right result |
-| ponytail vs one-sentence | cost | 0.1494 | 0.1571 | **+5.1%** | -0.8% to +11.4% | 0 | not proven |
-| ponytail vs one-sentence | time | 33,671 | 42,363 | **+25.8%** | -19.4% to +96.5% | 0 | not proven |
+| does-nothing vs no-tool | cost | 0.1638 | 0.1717 | **+4.8%** | +0.5% to +9.3% | 0 | more per right result |
+| does-nothing vs no-tool | time | 48,359 | 43,207 | **-10.7%** | -25.2% to +6.8% | 0 | not proven |
+| rtk vs does-nothing | cost | 0.1717 | 0.1706 | **-0.6%** | -5.7% to +4.7% | 0 | not proven |
+| rtk vs does-nothing | time | 43,207 | 45,217 | **+4.7%** | -3.8% to +13.8% | 0 | not proven |
+| caveman vs does-nothing | cost | 0.1717 | 0.1774 | **+3.3%** | -1.5% to +8.4% | 0 | not proven |
+| caveman vs does-nothing | time | 43,207 | 43,089 | **-0.3%** | -21.8% to +27.2% | 0 | not proven |
+| ponytail vs does-nothing | cost | 0.1717 | 0.1622 | **-5.5%** | -10.7% to -0.1% | 0 | less per right result |
+| ponytail vs does-nothing | time | 43,207 | 43,809 | **+1.4%** | -36.3% to +61.5% | 0 | not proven |
+| rtk vs no-tool | cost | 0.1638 | 0.1706 | **+4.1%** | -2.8% to +11.6% | 0 | not proven |
+| rtk vs no-tool | time | 48,359 | 45,217 | **-6.5%** | -18.5% to +7.3% | 0 | not proven |
+| caveman vs no-tool | cost | 0.1638 | 0.1774 | **+8.3%** | +0.8% to +16.4% | 0 | more per right result |
+| caveman vs no-tool | time | 48,359 | 43,089 | **-10.9%** | -23.7% to +4.0% | 0 | not proven |
+| ponytail vs no-tool | cost | 0.1638 | 0.1622 | **-1.0%** | -6.7% to +5.1% | 0 | not proven |
+| ponytail vs no-tool | time | 48,359 | 43,809 | **-9.4%** | -37.5% to +31.3% | 0 | not proven |
+| one-sentence vs no-tool | cost | 0.1638 | 0.1572 | **-4.0%** | -11.5% to +4.0% | 0 | not proven |
+| one-sentence vs no-tool | time | 48,359 | 35,473 | **-26.6%** | -42.3% to -6.8% | 0 | less per right result |
+| ponytail vs one-sentence | cost | 0.1572 | 0.1622 | **+3.2%** | -2.6% to +9.3% | 0 | not proven |
+| ponytail vs one-sentence | time | 35,473 | 43,809 | **+23.5%** | -20.2% to +91.1% | 0 | not proven |
 
 Everything that all runs of a side used, divided by its right results: a failed run costs and gives nothing. A large job weighs more here than in the typical change. A wrong result that nobody notices costs more than this number can show. [The rule](../docs/METHOD.md#what-one-right-result-takes).
 
 Jobs that only one side ever got right, does-nothing vs no-tool: only does-nothing: none; only no-tool: none.
 
-Jobs that only one side ever got right, rtk vs does-nothing: only rtk: none; only does-nothing: none.
+Jobs that only one side ever got right, rtk vs does-nothing: only rtk: none; only does-nothing: 2 (build-toml, fix-decimal).
 
-Jobs that only one side ever got right, caveman vs does-nothing: only caveman: none; only does-nothing: none.
+Jobs that only one side ever got right, caveman vs does-nothing: only caveman: none; only does-nothing: 1 (fix-decimal).
 
-Jobs that only one side ever got right, ponytail vs does-nothing: only ponytail: none; only does-nothing: none.
+Jobs that only one side ever got right, ponytail vs does-nothing: only ponytail: none; only does-nothing: 1 (fix-decimal).
 
-Jobs that only one side ever got right, rtk vs no-tool: only rtk: none; only no-tool: none.
+Jobs that only one side ever got right, rtk vs no-tool: only rtk: none; only no-tool: 2 (build-toml, fix-decimal).
 
-Jobs that only one side ever got right, caveman vs no-tool: only caveman: none; only no-tool: none.
+Jobs that only one side ever got right, caveman vs no-tool: only caveman: none; only no-tool: 1 (fix-decimal).
 
-Jobs that only one side ever got right, ponytail vs no-tool: only ponytail: none; only no-tool: none.
+Jobs that only one side ever got right, ponytail vs no-tool: only ponytail: none; only no-tool: 1 (fix-decimal).
 
-Jobs that only one side ever got right, one-sentence vs no-tool: only one-sentence: none; only no-tool: none.
+Jobs that only one side ever got right, one-sentence vs no-tool: only one-sentence: none; only no-tool: 1 (fix-decimal).
 
 Jobs that only one side ever got right, ponytail vs one-sentence: only ponytail: none; only one-sentence: none.
 
@@ -495,9 +495,9 @@ Jobs that only one side ever got right, ponytail vs one-sentence: only ponytail:
 
 | Comparison | Attempts for one right result (weight 50) | Price (30) | Time (20) | Together | 95% interval | Independent items |
 |---|---|---|---|---|---|---|
-| rtk vs no-tool | +2.2% | -1.0% | -2.5% | **+0.3%** | -1.6% to +4.2% | 16 |
-| caveman vs no-tool | +6.7% | +3.5% | -19.4% | **-0.1%** | -2.7% to +5.8% | 16 |
-| ponytail vs no-tool | +1.4% | -1.2% | -13.6% | **-2.6%** | -5.6% to +0.2% | 16 |
+| rtk vs no-tool | +6.2% | -1.0% | -2.5% | **+2.2%** | -1.5% to +7.0% | 16 |
+| caveman vs no-tool | +5.7% | +3.5% | -19.4% | **-0.5%** | -3.5% to +5.1% | 16 |
+| ponytail vs no-tool | +1.3% | -1.2% | -13.6% | **-2.6%** | -5.6% to +0.2% | 16 |
 
 Below zero is good for the tool. The three weights were chosen by us before the first session was recorded, and another choice gives another number. This is not a bill, and it never puts tools in order. When quality is proven to be lost, there is no number, because no saving makes up for it. [The rule](../docs/WEIGHTS.md).
 
@@ -513,11 +513,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | does-nothing vs no-tool | rest of the time in ms | 21,880 | 25,448 | +16.3% | +18.5% | +16.5% | +11.4% to +20.0% | 1 / 15 / 0 | 0.0005 | 0 | not asked |
 | does-nothing vs no-tool | requests | 181.117 | 174.55 | -3.6% | -5.6% | -5.3% | -11.0% to -1.1% | 11 / 4 / 1 | 0.1185 | 0 | not proven |
 | does-nothing vs no-tool | reasoning calls | 112.367 | 107.817 | -4.0% | -7.4% | -4.2% | -10.1% to +1.7% | 9 / 7 / 0 | 0.8036 | 0 | not asked |
-| does-nothing vs no-tool | tokens from the cache in percent | 2,801 | 2,707 | -3.4% | -2.2% | -6.0% | -23.1% to -1.1% | 3 / 11 / 2 | 0.0574 | 0 | not asked |
-| does-nothing vs no-tool | tokens from the cache after the first request in percent | 3,557 | 3,596 | +1.1% | +0.9% | +1.1% | +0.4% to +1.9% | 7 / 0 / 9 | 0.0156 | 0 | not asked |
+| does-nothing vs no-tool | tokens from the cache in percent | 68.31 | 66.02 | -3.4% | -2.2% | -6.0% | -23.1% to -1.1% | 3 / 11 / 2 | 0.0574 | 0 | not asked |
+| does-nothing vs no-tool | tokens from the cache after the first request in percent | 86.76 | 87.7 | +1.1% | +0.9% | +1.1% | +0.4% to +1.9% | 7 / 0 / 9 | 0.0156 | 0 | not asked |
 | does-nothing vs no-tool | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| does-nothing vs no-tool | facts kept in what the agent read in percent | 3,839 | 3,613 | -5.9% | 0.0% | -12.0% | -48.5% to -2.5% | 1 / 7 / 8 | 0.0703 | 0 | not asked |
-| does-nothing vs no-tool | facts kept in the answer in percent | 1,600 | 1,590 | -0.6% | 0.0% | -0.7% | -1.3% to +0.2% | 0 / 1 / 15 | 1.0000 | 25 | not asked |
+| does-nothing vs no-tool | facts kept in what the agent read in percent | 93.63 | 88.13 | -5.9% | 0.0% | -12.0% | -48.5% to -2.5% | 1 / 7 / 8 | 0.0703 | 0 | not asked |
+| does-nothing vs no-tool | facts kept in the answer in percent | 100 | 99.38 | -0.6% | 0.0% | -0.7% | -1.3% to +0.2% | 0 / 1 / 15 | 1.0000 | 25 | not asked |
 | does-nothing vs no-tool | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | does-nothing vs no-tool | time to the first answer in ms | 1,386,442 | 1,120,877 | -19.2% | -5.1% | -12.0% | -26.5% to -2.4% | 11 / 5 / 0 | 0.2101 | 0 | not asked |
 | does-nothing vs no-tool | time in tools in ms | 1,158,767 | 927,839 | -19.9% | -17.2% | -17.0% | -38.0% to +4.9% | 10 / 6 / 0 | 0.4545 | 0 | not proven |
@@ -536,11 +536,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | rtk vs does-nothing | rest of the time in ms | 25,448 | 22,079 | -13.2% | -11.1% | -13.9% | -20.0% to -9.7% | 16 / 0 / 0 | < 0.0001 | 0 | not asked |
 | rtk vs does-nothing | requests | 174.55 | 176.967 | +1.4% | +0.4% | +2.5% | -1.8% to +9.3% | 6 / 7 / 3 | 1.0000 | 0 | not proven |
 | rtk vs does-nothing | reasoning calls | 107.817 | 109.35 | +1.4% | +1.5% | +0.8% | -7.0% to +11.1% | 6 / 9 / 1 | 0.6072 | 0 | not asked |
-| rtk vs does-nothing | tokens from the cache in percent | 2,707 | 2,751 | +1.6% | -0.3% | +4.2% | -0.8% to +20.6% | 7 / 8 / 1 | 1.0000 | 0 | not asked |
-| rtk vs does-nothing | tokens from the cache after the first request in percent | 3,596 | 3,554 | -1.1% | -0.6% | -1.2% | -2.5% to -0.1% | 2 / 7 / 7 | 0.1797 | 0 | not asked |
+| rtk vs does-nothing | tokens from the cache in percent | 66.02 | 67.1 | +1.6% | -0.3% | +4.2% | -0.8% to +20.6% | 7 / 8 / 1 | 1.0000 | 0 | not asked |
+| rtk vs does-nothing | tokens from the cache after the first request in percent | 87.7 | 86.69 | -1.1% | -0.6% | -1.2% | -2.5% to -0.1% | 2 / 7 / 7 | 0.1797 | 0 | not asked |
 | rtk vs does-nothing | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| rtk vs does-nothing | facts kept in what the agent read in percent | 3,613 | 3,730 | +3.2% | 0.0% | +10.3% | -0.6% to +49.5% | 6 / 4 / 6 | 0.7539 | 0 | not asked |
-| rtk vs does-nothing | facts kept in the answer in percent | 1,590 | 1,600 | +0.6% | 0.0% | +0.7% | -0.2% to +1.3% | 1 / 0 / 15 | 1.0000 | 25 | not asked |
+| rtk vs does-nothing | facts kept in what the agent read in percent | 88.13 | 90.97 | +3.2% | 0.0% | +10.3% | -0.6% to +49.5% | 6 / 4 / 6 | 0.7539 | 0 | not asked |
+| rtk vs does-nothing | facts kept in the answer in percent | 99.38 | 100 | +0.6% | 0.0% | +0.7% | -0.2% to +1.3% | 1 / 0 / 15 | 1.0000 | 25 | not asked |
 | rtk vs does-nothing | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | rtk vs does-nothing | time to the first answer in ms | 1,120,877 | 1,271,064 | +13.4% | +1.4% | +11.1% | +1.5% to +40.2% | 6 / 9 / 1 | 0.6072 | 0 | not asked |
 | rtk vs does-nothing | time in tools in ms | 927,839 | 935,526 | +0.8% | +46.7% | +50.7% | +19.9% to +95.9% | 2 / 13 / 1 | 0.0074 | 0 | not proven |
@@ -559,11 +559,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | caveman vs does-nothing | rest of the time in ms | 25,448 | 34,224 | +34.5% | +11.2% | +11.3% | +3.7% to +25.2% | 2 / 12 / 2 | 0.0129 | 0 | not asked |
 | caveman vs does-nothing | requests | 174.55 | 168.6 | -3.4% | -2.9% | -3.6% | -7.4% to -0.3% | 9 / 4 / 3 | 0.2668 | 0 | not proven |
 | caveman vs does-nothing | reasoning calls | 107.817 | 105.3 | -2.3% | -4.5% | -4.6% | -10.1% to +0.8% | 10 / 4 / 2 | 0.1796 | 0 | not asked |
-| caveman vs does-nothing | tokens from the cache in percent | 2,707 | 2,674 | -1.2% | -1.0% | -1.4% | -3.5% to 0.0% | 4 / 8 / 4 | 0.3877 | 0 | not asked |
-| caveman vs does-nothing | tokens from the cache after the first request in percent | 3,596 | 3,614 | +0.5% | +1.1% | +0.6% | -0.9% to +1.5% | 9 / 2 / 5 | 0.0654 | 0 | not asked |
+| caveman vs does-nothing | tokens from the cache in percent | 66.02 | 65.21 | -1.2% | -1.0% | -1.4% | -3.5% to 0.0% | 4 / 8 / 4 | 0.3877 | 0 | not asked |
+| caveman vs does-nothing | tokens from the cache after the first request in percent | 87.7 | 88.14 | +0.5% | +1.1% | +0.6% | -0.9% to +1.5% | 9 / 2 / 5 | 0.0654 | 0 | not asked |
 | caveman vs does-nothing | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| caveman vs does-nothing | facts kept in what the agent read in percent | 3,613 | 3,649 | +1.0% | 0.0% | +1.7% | -2.4% to +9.5% | 5 / 4 / 7 | 1.0000 | 0 | not asked |
-| caveman vs does-nothing | facts kept in the answer in percent | 1,590 | 1,563 | -1.7% | 0.0% | -1.9% | -3.8% to +0.2% | 0 / 2 / 14 | 0.5000 | 25 | not asked |
+| caveman vs does-nothing | facts kept in what the agent read in percent | 88.13 | 89 | +1.0% | 0.0% | +1.7% | -2.4% to +9.5% | 5 / 4 / 7 | 1.0000 | 0 | not asked |
+| caveman vs does-nothing | facts kept in the answer in percent | 99.38 | 97.71 | -1.7% | 0.0% | -1.9% | -3.8% to +0.2% | 0 / 2 / 14 | 0.5000 | 25 | not asked |
 | caveman vs does-nothing | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | caveman vs does-nothing | time to the first answer in ms | 1,120,877 | 917,161 | -18.2% | -18.9% | -16.4% | -24.2% to -5.8% | 13 / 3 / 0 | 0.0213 | 0 | not asked |
 | caveman vs does-nothing | time in tools in ms | 927,839 | 977,130 | +5.3% | -22.1% | -19.7% | -29.2% to -4.4% | 14 / 2 / 0 | 0.0042 | 0 | faster |
@@ -582,11 +582,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | ponytail vs does-nothing | rest of the time in ms | 25,448 | 45,816 | +80.0% | +52.1% | +54.5% | +41.1% to +79.3% | 0 / 16 / 0 | < 0.0001 | 0 | not asked |
 | ponytail vs does-nothing | requests | 174.55 | 160.9 | -7.8% | -6.8% | -8.2% | -15.4% to -0.7% | 12 / 3 / 1 | 0.0352 | 0 | not proven |
 | ponytail vs does-nothing | reasoning calls | 107.817 | 99.9833 | -7.3% | -8.8% | -10.1% | -16.8% to -2.0% | 12 / 2 / 2 | 0.0129 | 0 | not asked |
-| ponytail vs does-nothing | tokens from the cache in percent | 2,707 | 2,651 | -2.1% | -4.0% | -0.7% | -6.8% to +9.5% | 5 / 10 / 1 | 0.3018 | 0 | not asked |
-| ponytail vs does-nothing | tokens from the cache after the first request in percent | 3,596 | 3,528 | -1.9% | -1.9% | -2.0% | -4.1% to -0.6% | 3 / 10 / 3 | 0.0923 | 0 | not asked |
+| ponytail vs does-nothing | tokens from the cache in percent | 66.02 | 64.66 | -2.1% | -4.0% | -0.7% | -6.8% to +9.5% | 5 / 10 / 1 | 0.3018 | 0 | not asked |
+| ponytail vs does-nothing | tokens from the cache after the first request in percent | 87.7 | 86.06 | -1.9% | -1.9% | -2.0% | -4.1% to -0.6% | 3 / 10 / 3 | 0.0923 | 0 | not asked |
 | ponytail vs does-nothing | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| ponytail vs does-nothing | facts kept in what the agent read in percent | 3,613 | 3,862 | +6.9% | 0.0% | +13.3% | +1.1% to +57.0% | 7 / 2 / 7 | 0.1797 | 0 | not asked |
-| ponytail vs does-nothing | facts kept in the answer in percent | 1,590 | 1,590 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 16 | 1.0000 | 25 | not asked |
+| ponytail vs does-nothing | facts kept in what the agent read in percent | 88.13 | 94.21 | +6.9% | 0.0% | +13.3% | +1.1% to +57.0% | 7 / 2 / 7 | 0.1797 | 0 | not asked |
+| ponytail vs does-nothing | facts kept in the answer in percent | 99.38 | 99.38 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 16 | 1.0000 | 25 | not asked |
 | ponytail vs does-nothing | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | ponytail vs does-nothing | time to the first answer in ms | 1,120,877 | 1,392,301 | +24.2% | +4.7% | +11.4% | -2.7% to +47.6% | 6 / 10 / 0 | 0.4545 | 0 | not asked |
 | ponytail vs does-nothing | time in tools in ms | 927,839 | 1,069,175 | +15.2% | -19.1% | -6.5% | -33.0% to +53.2% | 11 / 5 / 0 | 0.2101 | 0 | not proven |
@@ -605,11 +605,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | rtk vs no-tool | rest of the time in ms | 21,880 | 22,079 | +0.9% | +0.3% | +0.2% | -5.3% to +5.5% | 7 / 6 / 3 | 1.0000 | 0 | not asked |
 | rtk vs no-tool | requests | 181.117 | 176.967 | -2.3% | -3.3% | -3.0% | -6.6% to +1.4% | 11 / 5 / 0 | 0.2101 | 0 | not proven |
 | rtk vs no-tool | reasoning calls | 112.367 | 109.35 | -2.7% | -6.4% | -3.5% | -10.4% to +6.2% | 10 / 6 / 0 | 0.4545 | 0 | not asked |
-| rtk vs no-tool | tokens from the cache in percent | 2,801 | 2,751 | -1.8% | -1.8% | -2.1% | -4.1% to -0.2% | 3 / 9 / 4 | 0.1460 | 0 | not asked |
-| rtk vs no-tool | tokens from the cache after the first request in percent | 3,557 | 3,554 | -0.1% | +0.3% | -0.1% | -1.4% to +0.8% | 5 / 5 / 6 | 1.0000 | 0 | not asked |
+| rtk vs no-tool | tokens from the cache in percent | 68.31 | 67.1 | -1.8% | -1.8% | -2.1% | -4.1% to -0.2% | 3 / 9 / 4 | 0.1460 | 0 | not asked |
+| rtk vs no-tool | tokens from the cache after the first request in percent | 86.76 | 86.69 | -0.1% | +0.3% | -0.1% | -1.4% to +0.8% | 5 / 5 / 6 | 1.0000 | 0 | not asked |
 | rtk vs no-tool | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| rtk vs no-tool | facts kept in what the agent read in percent | 3,839 | 3,730 | -2.8% | 0.0% | -2.9% | -9.8% to +2.2% | 2 / 6 / 8 | 0.2891 | 0 | not asked |
-| rtk vs no-tool | facts kept in the answer in percent | 1,600 | 1,600 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 16 | 1.0000 | 25 | not asked |
+| rtk vs no-tool | facts kept in what the agent read in percent | 93.63 | 90.97 | -2.8% | 0.0% | -2.9% | -9.8% to +2.2% | 2 / 6 / 8 | 0.2891 | 0 | not asked |
+| rtk vs no-tool | facts kept in the answer in percent | 100 | 100 | 0.0% | 0.0% | 0.0% | 0.0% to 0.0% | 0 / 0 / 16 | 1.0000 | 25 | not asked |
 | rtk vs no-tool | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | rtk vs no-tool | time to the first answer in ms | 1,386,442 | 1,271,064 | -8.3% | -3.3% | -1.6% | -12.4% to +14.2% | 10 / 6 / 0 | 0.4545 | 0 | not asked |
 | rtk vs no-tool | time in tools in ms | 1,158,767 | 935,526 | -19.3% | +29.9% | +24.5% | -2.4% to +58.5% | 5 / 11 / 0 | 0.2101 | 0 | not proven |
@@ -628,11 +628,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | caveman vs no-tool | rest of the time in ms | 21,880 | 34,224 | +56.4% | +28.0% | +29.5% | +21.2% to +44.2% | 0 / 15 / 1 | 0.0001 | 0 | not asked |
 | caveman vs no-tool | requests | 181.117 | 168.6 | -6.9% | -8.6% | -8.7% | -13.8% to -3.9% | 12 / 2 / 2 | 0.0129 | 0 | not proven |
 | caveman vs no-tool | reasoning calls | 112.367 | 105.3 | -6.3% | -6.4% | -8.6% | -16.5% to -1.5% | 10 / 4 / 2 | 0.1796 | 0 | not asked |
-| caveman vs no-tool | tokens from the cache in percent | 2,801 | 2,674 | -4.5% | -4.1% | -7.3% | -19.0% to -2.3% | 3 / 12 / 1 | 0.0352 | 0 | not asked |
-| caveman vs no-tool | tokens from the cache after the first request in percent | 3,557 | 3,614 | +1.6% | +1.8% | +1.7% | +0.1% to +2.9% | 11 / 2 / 3 | 0.0225 | 0 | not asked |
+| caveman vs no-tool | tokens from the cache in percent | 68.31 | 65.21 | -4.5% | -4.1% | -7.3% | -19.0% to -2.3% | 3 / 12 / 1 | 0.0352 | 0 | not asked |
+| caveman vs no-tool | tokens from the cache after the first request in percent | 86.76 | 88.14 | +1.6% | +1.8% | +1.7% | +0.1% to +2.9% | 11 / 2 / 3 | 0.0225 | 0 | not asked |
 | caveman vs no-tool | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| caveman vs no-tool | facts kept in what the agent read in percent | 3,839 | 3,649 | -4.9% | -4.9% | -10.5% | -31.9% to +0.1% | 2 / 9 / 5 | 0.0654 | 0 | not asked |
-| caveman vs no-tool | facts kept in the answer in percent | 1,600 | 1,563 | -2.3% | 0.0% | -2.5% | -4.9% to +0.2% | 0 / 2 / 14 | 0.5000 | 25 | not asked |
+| caveman vs no-tool | facts kept in what the agent read in percent | 93.63 | 89 | -4.9% | -4.9% | -10.5% | -31.9% to +0.1% | 2 / 9 / 5 | 0.0654 | 0 | not asked |
+| caveman vs no-tool | facts kept in the answer in percent | 100 | 97.71 | -2.3% | 0.0% | -2.5% | -4.9% to +0.2% | 0 / 2 / 14 | 0.5000 | 25 | not asked |
 | caveman vs no-tool | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | caveman vs no-tool | time to the first answer in ms | 1,386,442 | 917,161 | -33.8% | -19.6% | -25.6% | -37.6% to -14.1% | 14 / 2 / 0 | 0.0042 | 0 | not asked |
 | caveman vs no-tool | time in tools in ms | 1,158,767 | 977,130 | -15.7% | -27.0% | -31.2% | -48.6% to -15.6% | 12 / 2 / 2 | 0.0129 | 0 | not proven |
@@ -651,11 +651,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | ponytail vs no-tool | rest of the time in ms | 21,880 | 45,816 | +109.4% | +72.2% | +79.9% | +66.2% to +108.6% | 0 / 16 / 0 | < 0.0001 | 0 | not asked |
 | ponytail vs no-tool | requests | 181.117 | 160.9 | -11.2% | -12.8% | -13.1% | -18.7% to -5.8% | 14 / 2 / 0 | 0.0042 | 0 | fewer requests |
 | ponytail vs no-tool | reasoning calls | 112.367 | 99.9833 | -11.0% | -14.9% | -13.9% | -21.4% to -4.3% | 12 / 3 / 1 | 0.0352 | 0 | not asked |
-| ponytail vs no-tool | tokens from the cache in percent | 2,801 | 2,651 | -5.3% | -7.6% | -6.8% | -10.9% to -0.9% | 3 / 13 / 0 | 0.0213 | 0 | not asked |
-| ponytail vs no-tool | tokens from the cache after the first request in percent | 3,557 | 3,528 | -0.8% | -0.8% | -1.0% | -3.2% to +0.7% | 7 / 8 / 1 | 1.0000 | 0 | not asked |
+| ponytail vs no-tool | tokens from the cache in percent | 68.31 | 64.66 | -5.3% | -7.6% | -6.8% | -10.9% to -0.9% | 3 / 13 / 0 | 0.0213 | 0 | not asked |
+| ponytail vs no-tool | tokens from the cache after the first request in percent | 86.76 | 86.06 | -0.8% | -0.8% | -1.0% | -3.2% to +0.7% | 7 / 8 / 1 | 1.0000 | 0 | not asked |
 | ponytail vs no-tool | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| ponytail vs no-tool | facts kept in what the agent read in percent | 3,839 | 3,862 | +0.6% | 0.0% | +1.1% | -6.4% to +10.5% | 4 / 4 / 8 | 1.0000 | 0 | not asked |
-| ponytail vs no-tool | facts kept in the answer in percent | 1,600 | 1,590 | -0.6% | 0.0% | -0.7% | -1.3% to +0.2% | 0 / 1 / 15 | 1.0000 | 25 | not asked |
+| ponytail vs no-tool | facts kept in what the agent read in percent | 93.63 | 94.21 | +0.6% | 0.0% | +1.1% | -6.4% to +10.5% | 4 / 4 / 8 | 1.0000 | 0 | not asked |
+| ponytail vs no-tool | facts kept in the answer in percent | 100 | 99.38 | -0.6% | 0.0% | -0.7% | -1.3% to +0.2% | 0 / 1 / 15 | 1.0000 | 25 | not asked |
 | ponytail vs no-tool | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | ponytail vs no-tool | time to the first answer in ms | 1,386,442 | 1,392,301 | +0.4% | -0.5% | -2.0% | -10.9% to +14.6% | 8 / 7 / 1 | 1.0000 | 0 | not asked |
 | ponytail vs no-tool | time in tools in ms | 1,158,767 | 1,069,175 | -7.7% | -17.5% | -18.6% | -35.7% to +4.5% | 12 / 3 / 1 | 0.0352 | 0 | not proven |
@@ -674,11 +674,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | one-sentence vs no-tool | rest of the time in ms | 21,880 | 22,007 | +0.6% | -2.2% | +0.3% | -6.8% to +12.4% | 9 / 5 / 2 | 0.4240 | 0 | not asked |
 | one-sentence vs no-tool | requests | 181.117 | 166.117 | -8.3% | -9.5% | -9.0% | -12.7% to -4.1% | 13 / 3 / 0 | 0.0213 | 0 | not proven |
 | one-sentence vs no-tool | reasoning calls | 112.367 | 98.25 | -12.6% | -15.1% | -13.4% | -20.2% to -5.4% | 12 / 2 / 2 | 0.0129 | 0 | not asked |
-| one-sentence vs no-tool | tokens from the cache in percent | 2,801 | 2,651 | -5.4% | -4.8% | -7.9% | -16.6% to -3.2% | 2 / 13 / 1 | 0.0074 | 0 | not asked |
-| one-sentence vs no-tool | tokens from the cache after the first request in percent | 3,557 | 3,590 | +0.9% | +1.2% | +0.9% | -0.9% to +1.7% | 9 / 2 / 5 | 0.0654 | 0 | not asked |
+| one-sentence vs no-tool | tokens from the cache in percent | 68.31 | 64.65 | -5.4% | -4.8% | -7.9% | -16.6% to -3.2% | 2 / 13 / 1 | 0.0074 | 0 | not asked |
+| one-sentence vs no-tool | tokens from the cache after the first request in percent | 86.76 | 87.57 | +0.9% | +1.2% | +0.9% | -0.9% to +1.7% | 9 / 2 / 5 | 0.0654 | 0 | not asked |
 | one-sentence vs no-tool | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| one-sentence vs no-tool | facts kept in what the agent read in percent | 3,839 | 3,553 | -7.4% | -3.4% | -12.7% | -27.5% to -2.0% | 1 / 9 / 6 | 0.0215 | 0 | not asked |
-| one-sentence vs no-tool | facts kept in the answer in percent | 1,600 | 1,557 | -2.7% | 0.0% | -2.9% | -8.2% to -0.4% | 0 / 3 / 13 | 0.2500 | 25 | not asked |
+| one-sentence vs no-tool | facts kept in what the agent read in percent | 93.63 | 86.67 | -7.4% | -3.4% | -12.7% | -27.5% to -2.0% | 1 / 9 / 6 | 0.0215 | 0 | not asked |
+| one-sentence vs no-tool | facts kept in the answer in percent | 100 | 97.29 | -2.7% | 0.0% | -2.9% | -8.2% to -0.4% | 0 / 3 / 13 | 0.2500 | 25 | not asked |
 | one-sentence vs no-tool | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | one-sentence vs no-tool | time to the first answer in ms | 1,386,442 | 948,862 | -31.6% | -18.1% | -22.3% | -34.6% to -11.6% | 14 / 2 / 0 | 0.0042 | 0 | not asked |
 | one-sentence vs no-tool | time in tools in ms | 1,158,767 | 708,428 | -38.9% | -26.5% | -24.8% | -39.9% to -4.7% | 12 / 4 / 0 | 0.0768 | 0 | not proven |
@@ -697,11 +697,11 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | ponytail vs one-sentence | rest of the time in ms | 22,007 | 45,816 | +108.2% | +80.2% | +78.7% | +58.2% to +106.2% | 0 / 16 / 0 | < 0.0001 | 0 | not asked |
 | ponytail vs one-sentence | requests | 166.117 | 160.9 | -3.1% | -4.0% | -4.4% | -9.6% to +1.6% | 11 / 3 / 2 | 0.0574 | 0 | not proven |
 | ponytail vs one-sentence | reasoning calls | 98.25 | 99.9833 | +1.8% | -4.5% | -0.7% | -8.2% to +10.0% | 10 / 6 / 0 | 0.4545 | 0 | not asked |
-| ponytail vs one-sentence | tokens from the cache in percent | 2,651 | 2,651 | 0.0% | -1.6% | +1.5% | -3.9% to +8.9% | 5 / 10 / 1 | 0.3018 | 0 | not asked |
-| ponytail vs one-sentence | tokens from the cache after the first request in percent | 3,590 | 3,528 | -1.7% | -0.8% | -1.8% | -3.9% to 0.0% | 3 / 7 / 6 | 0.3438 | 0 | not asked |
+| ponytail vs one-sentence | tokens from the cache in percent | 64.65 | 64.66 | 0.0% | -1.6% | +1.5% | -3.9% to +8.9% | 5 / 10 / 1 | 0.3018 | 0 | not asked |
+| ponytail vs one-sentence | tokens from the cache after the first request in percent | 87.57 | 86.06 | -1.7% | -0.8% | -1.8% | -3.9% to 0.0% | 3 / 7 / 6 | 0.3438 | 0 | not asked |
 | ponytail vs one-sentence | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 41 jobs have any) |
-| ponytail vs one-sentence | facts kept in what the agent read in percent | 3,553 | 3,862 | +8.7% | +9.0% | +17.7% | +6.5% to +60.2% | 11 / 1 / 4 | 0.0063 | 0 | not asked |
-| ponytail vs one-sentence | facts kept in the answer in percent | 1,557 | 1,590 | +2.1% | 0.0% | +2.3% | -0.2% to +4.7% | 2 / 0 / 14 | 0.5000 | 25 | not asked |
+| ponytail vs one-sentence | facts kept in what the agent read in percent | 86.67 | 94.21 | +8.7% | +9.0% | +17.7% | +6.5% to +60.2% | 11 / 1 / 4 | 0.0063 | 0 | not asked |
+| ponytail vs one-sentence | facts kept in the answer in percent | 97.29 | 99.38 | +2.1% | 0.0% | +2.3% | -0.2% to +4.7% | 2 / 0 / 14 | 0.5000 | 25 | not asked |
 | ponytail vs one-sentence | wrong statements in the answer | 0 | 0 | - | - | none in most jobs | - | - | - | 35 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) |
 | ponytail vs one-sentence | time to the first answer in ms | 948,862 | 1,392,301 | +46.7% | +21.4% | +26.0% | +8.5% to +56.3% | 4 / 12 / 0 | 0.0768 | 0 | not asked |
 | ponytail vs one-sentence | time in tools in ms | 708,428 | 1,069,175 | +50.9% | +4.2% | +5.7% | -21.0% to +57.1% | 7 / 9 / 0 | 0.8036 | 0 | not proven |
@@ -713,7 +713,7 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | ponytail vs one-sentence | output tokens | 88,306 | 102,914 | +16.5% | +15.4% | +15.3% | +10.8% to +20.0% | 1 / 15 / 0 | 0.0005 | 0 | more output tokens |
 | ponytail vs one-sentence | thinking tokens | 30,418 | 35,775 | +17.6% | +20.9% | +17.8% | +10.5% to +24.6% | 1 / 14 / 1 | 0.0010 | 0 | more thinking tokens |
 
-Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
+Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. Percentages cannot be added up, so a measure in percent shows the average of the items here and in the tables by group. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
 
 ## By group: does-nothing vs no-tool
 
@@ -727,10 +727,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 4,608 | 5,534 | +20.1% | +20.2% | +8.2% to +27.9% | not asked | not measured |
 | build | requests | 9 | 9 | 46.6667 | 46.6667 | 0.0% | -1.0% | -8.9% to +4.4% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 30.3333 | 31.3333 | +3.3% | +3.0% | -6.4% to +24.9% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 664.12 | 662.984 | -0.2% | -0.2% | -2.5% to +1.1% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 774 | 783.726 | +1.3% | +1.2% | +0.3% to +2.1% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 73.79 | 73.66 | -0.2% | -0.2% | -2.5% to +1.1% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 86 | 87.08 | +1.3% | +1.2% | +0.3% to +2.1% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 833.333 | 833.333 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 92.59 | 92.59 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 727,204 | 515,363 | -29.1% | -24.2% | -60.0% to -3.7% | not asked | not measured |
@@ -750,10 +750,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 8,864 | 9,996 | +12.8% | +13.2% | +5.2% to +18.1% | not asked | not measured |
 | fix | requests | 16 | 16 | 82.75 | 81.5833 | -1.4% | -0.8% | -5.4% to +5.4% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 50.4167 | 47.0833 | -6.6% | -6.3% | -22.2% to +2.5% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,197 | 1,206 | +0.8% | +0.8% | -0.7% to +2.9% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,407 | 1,425 | +1.3% | +1.3% | +0.5% to +2.1% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 74.8 | 75.37 | +0.8% | +0.8% | -0.7% to +2.9% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 87.92 | 89.06 | +1.3% | +1.3% | +0.5% to +2.1% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,600 | 1,567 | -2.1% | -2.3% | -8.0% to +0.3% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 100 | 97.92 | -2.1% | -2.3% | -8.0% to +0.3% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 481,560 | 447,478 | -7.1% | -6.8% | -28.5% to +6.4% | not asked | not measured |
@@ -773,11 +773,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 8,408 | 9,919 | +18.0% | +17.3% | +8.4% to +30.3% | not asked | not measured |
 | understand | requests | 16 | 16 | 51.7 | 46.3 | -10.4% | -11.3% | -20.0% to -3.3% | fewer requests | not measured |
 | understand | reasoning calls | 16 | 16 | 31.6167 | 29.4 | -7.0% | -6.1% | -18.6% to +9.5% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 939.853 | 838.138 | -10.8% | -13.4% | -39.6% to -3.6% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,376 | 1,387 | +0.8% | +0.8% | -0.5% to +2.5% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 58.74 | 52.38 | -10.8% | -13.4% | -39.6% to -3.6% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 86.02 | 86.69 | +0.8% | +0.8% | -0.5% to +2.5% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,406 | 1,213 | -13.7% | -22.4% | -70.5% to -5.3% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,600 | 1,590 | -0.6% | -0.7% | -1.3% to +0.2% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 87.85 | 75.83 | -13.7% | -22.4% | -70.5% to -5.3% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 100 | 99.38 | -0.6% | -0.7% | -1.3% to +0.2% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 177,678 | 158,037 | -11.1% | -11.3% | -21.6% to -3.0% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 14,854 | 9,654 | -35.0% | -16.1% | -52.6% to +24.0% | not proven | not measured |
@@ -801,10 +801,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 5,534 | 5,068 | -8.4% | -9.6% | -18.2% to +6.1% | not asked | not measured |
 | build | requests | 9 | 9 | 46.6667 | 45 | -3.6% | -4.2% | -21.6% to +3.7% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 31.3333 | 30.6667 | -2.1% | -4.2% | -18.1% to +8.3% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 662.984 | 649.633 | -2.0% | -2.2% | -6.8% to +1.3% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 783.726 | 767.993 | -2.0% | -2.1% | -4.8% to +0.6% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 73.66 | 72.18 | -2.0% | -2.2% | -6.8% to +1.3% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 87.08 | 85.33 | -2.0% | -2.1% | -4.8% to +0.6% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 833.333 | 838.889 | +0.7% | +4.2% | -7.5% to +46.3% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 92.59 | 93.21 | +0.7% | +4.2% | -7.5% to +46.3% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 515,363 | 560,392 | +8.7% | +7.4% | -8.1% to +33.5% | not asked | not measured |
@@ -824,10 +824,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 9,996 | 8,813 | -11.8% | -11.8% | -18.0% to -4.7% | not asked | not measured |
 | fix | requests | 16 | 16 | 81.5833 | 82.9167 | +1.6% | +0.9% | -4.1% to +5.1% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 47.0833 | 48.6667 | +3.4% | +1.8% | -5.8% to +11.2% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,206 | 1,201 | -0.4% | -0.6% | -3.8% to +1.1% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,425 | 1,415 | -0.7% | -0.7% | -2.4% to +0.2% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 75.37 | 75.05 | -0.4% | -0.6% | -3.8% to +1.1% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 89.06 | 88.43 | -0.7% | -0.7% | -2.4% to +0.2% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,567 | 1,571 | +0.3% | +0.4% | -2.8% to +3.2% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 97.92 | 98.18 | +0.3% | +0.4% | -2.8% to +3.2% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 447,478 | 533,028 | +19.1% | +12.9% | -8.5% to +75.7% | not asked | not measured |
@@ -847,11 +847,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 9,919 | 8,198 | -17.3% | -16.7% | -25.8% to -11.5% | not asked | not measured |
 | understand | requests | 16 | 16 | 46.3 | 49.05 | +5.9% | +6.8% | -1.0% to +18.6% | not proven | not measured |
 | understand | reasoning calls | 16 | 16 | 29.4 | 30.0167 | +2.1% | +1.3% | -13.7% to +16.6% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 838.138 | 900.67 | +7.5% | +10.8% | +0.9% to +42.4% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,387 | 1,372 | -1.1% | -1.2% | -3.8% to +0.5% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 52.38 | 56.29 | +7.5% | +10.8% | +0.9% to +42.4% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 86.69 | 85.72 | -1.1% | -1.2% | -3.8% to +0.5% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,213 | 1,320 | +8.8% | +19.0% | -3.6% to +105.7% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,590 | 1,600 | +0.6% | +0.7% | -0.2% to +1.3% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 75.83 | 82.5 | +8.8% | +19.0% | -3.6% to +105.7% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 99.38 | 100 | +0.6% | +0.7% | -0.2% to +1.3% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 158,037 | 177,644 | +12.4% | +12.5% | -0.2% to +26.7% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 9,654 | 21,066 | +118.2% | +118.4% | +44.4% to +289.2% | slower | not measured |
@@ -875,10 +875,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 5,534 | 6,168 | +11.5% | +10.8% | +0.4% to +36.9% | not asked | not measured |
 | build | requests | 9 | 9 | 46.6667 | 44.3333 | -5.0% | -4.9% | -27.7% to +3.6% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 31.3333 | 31 | -1.1% | -3.6% | -19.1% to +6.5% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 662.984 | 656.892 | -0.9% | -1.0% | -8.2% to +2.3% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 783.726 | 782.755 | -0.1% | -0.2% | -2.9% to +1.4% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 73.66 | 72.99 | -0.9% | -1.0% | -8.2% to +2.3% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 87.08 | 86.97 | -0.1% | -0.2% | -2.9% to +1.4% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 833.333 | 838.889 | +0.7% | +3.4% | -15.0% to +70.1% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 92.59 | 93.21 | +0.7% | +3.4% | -15.0% to +70.1% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 515,363 | 407,160 | -21.0% | -18.0% | -45.6% to +4.5% | not asked | not measured |
@@ -898,10 +898,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 9,996 | 10,939 | +9.4% | +9.8% | +2.2% to +17.4% | not asked | not measured |
 | fix | requests | 16 | 16 | 81.5833 | 79.75 | -2.2% | -2.8% | -8.6% to +2.0% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 47.0833 | 47.1667 | +0.2% | -0.2% | -8.7% to +10.9% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,206 | 1,198 | -0.6% | -0.7% | -3.3% to +1.1% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,425 | 1,443 | +1.3% | +1.3% | +0.5% to +2.0% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 75.37 | 74.9 | -0.6% | -0.7% | -3.3% to +1.1% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 89.06 | 90.19 | +1.3% | +1.3% | +0.5% to +2.0% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,567 | 1,576 | +0.6% | +0.8% | -1.5% to +3.9% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 97.92 | 98.52 | +0.6% | +0.8% | -1.5% to +3.9% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 447,478 | 368,385 | -17.7% | -18.8% | -32.0% to -0.8% | not asked | not measured |
@@ -921,11 +921,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 9,919 | 17,117 | +72.6% | +17.8% | +0.1% to +82.9% | not asked | not measured |
 | understand | requests | 16 | 16 | 46.3 | 44.5167 | -3.9% | -3.9% | -7.7% to +0.2% | not proven | not measured |
 | understand | reasoning calls | 16 | 16 | 29.4 | 27.1333 | -7.7% | -9.1% | -21.5% to +3.7% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 838.138 | 818.333 | -2.4% | -2.4% | -5.9% to +0.3% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,387 | 1,388 | +0.1% | 0.0% | -4.1% to +1.9% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 52.38 | 51.15 | -2.4% | -2.4% | -5.9% to +0.3% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 86.69 | 86.74 | +0.1% | 0.0% | -4.1% to +1.9% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,213 | 1,234 | +1.7% | +2.1% | -3.2% to +17.3% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,590 | 1,563 | -1.7% | -1.9% | -3.8% to +0.2% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 75.83 | 77.12 | +1.7% | +2.1% | -3.2% to +17.3% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 99.38 | 97.71 | -1.7% | -1.9% | -3.8% to +0.2% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 158,037 | 141,615 | -10.4% | -12.1% | -19.8% to -3.5% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 9,654 | 5,013 | -48.1% | -37.4% | -49.5% to -21.3% | faster | not measured |
@@ -949,10 +949,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 5,534 | 9,783 | +76.8% | +72.6% | +46.0% to +111.5% | not asked | not measured |
 | build | requests | 9 | 9 | 46.6667 | 40.3333 | -13.6% | -14.0% | -24.6% to +0.7% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 31.3333 | 27 | -13.8% | -15.0% | -31.2% to +2.4% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 662.984 | 630.81 | -4.9% | -5.1% | -10.4% to -0.9% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 783.726 | 768.156 | -2.0% | -2.1% | -8.9% to 0.0% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 73.66 | 70.09 | -4.9% | -5.1% | -10.4% to -0.9% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 87.08 | 85.35 | -2.0% | -2.1% | -8.9% to 0.0% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 833.333 | 861.111 | +3.3% | +6.5% | -10.6% to +81.5% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 92.59 | 95.68 | +3.3% | +6.5% | -10.6% to +81.5% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 515,363 | 558,256 | +8.3% | +17.7% | -26.4% to +52.0% | not asked | not measured |
@@ -972,10 +972,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 9,996 | 14,709 | +47.2% | +46.2% | +36.6% to +58.7% | not asked | not measured |
 | fix | requests | 16 | 16 | 81.5833 | 76.4167 | -6.3% | -7.5% | -16.1% to +0.3% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 47.0833 | 47.9167 | +1.8% | +1.1% | -9.1% to +11.6% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,206 | 1,177 | -2.4% | -2.5% | -6.5% to +0.1% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,425 | 1,419 | -0.4% | -0.4% | -1.8% to +0.5% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 75.37 | 73.59 | -2.4% | -2.5% | -6.5% to +0.1% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 89.06 | 88.66 | -0.4% | -0.4% | -1.8% to +0.5% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,567 | 1,588 | +1.3% | +1.5% | 0.0% to +3.5% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 97.92 | 99.22 | +1.3% | +1.5% | 0.0% to +3.5% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 447,478 | 627,905 | +40.3% | +14.3% | -8.1% to +98.1% | not asked | not measured |
@@ -995,11 +995,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 9,919 | 21,324 | +115.0% | +59.3% | +37.0% to +141.6% | not asked | not measured |
 | understand | requests | 16 | 16 | 46.3 | 44.15 | -4.6% | -5.6% | -15.5% to +12.8% | not proven | not measured |
 | understand | reasoning calls | 16 | 16 | 29.4 | 25.0667 | -14.7% | -16.3% | -30.6% to -0.7% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 838.138 | 842.932 | +0.6% | +2.5% | -10.0% to +27.0% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,387 | 1,342 | -3.3% | -3.6% | -8.6% to -0.5% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 52.38 | 52.68 | +0.6% | +2.5% | -10.0% to +27.0% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 86.69 | 83.85 | -3.3% | -3.6% | -8.6% to -0.5% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,213 | 1,414 | +16.5% | +25.6% | -1.1% to +121.6% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,590 | 1,590 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 75.83 | 88.37 | +16.5% | +25.6% | -1.1% to +121.6% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 99.38 | 99.38 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 158,037 | 206,140 | +30.4% | +11.0% | -4.5% to +59.2% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 9,654 | 48,179 | +399.1% | -9.5% | -41.9% to +62.1% | not proven | not measured |
@@ -1023,10 +1023,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 4,608 | 5,068 | +10.0% | +8.6% | -1.8% to +44.9% | not asked | not measured |
 | build | requests | 9 | 9 | 46.6667 | 45 | -3.6% | -5.1% | -18.5% to +8.4% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 30.3333 | 30.6667 | +1.1% | -1.3% | -22.3% to +25.6% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 664.12 | 649.633 | -2.2% | -2.4% | -7.0% to +1.7% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 774 | 767.993 | -0.8% | -0.9% | -3.7% to +1.4% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 73.79 | 72.18 | -2.2% | -2.4% | -7.0% to +1.7% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 86 | 85.33 | -0.8% | -0.9% | -3.7% to +1.4% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 833.333 | 838.889 | +0.7% | +4.2% | -7.5% to +46.3% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 92.59 | 93.21 | +0.7% | +4.2% | -7.5% to +46.3% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 727,204 | 560,392 | -22.9% | -17.1% | -60.0% to +8.1% | not asked | not measured |
@@ -1046,10 +1046,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 8,864 | 8,813 | -0.6% | -0.2% | -9.3% to +9.1% | not asked | not measured |
 | fix | requests | 16 | 16 | 82.75 | 82.9167 | +0.2% | +0.1% | -6.0% to +7.5% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 50.4167 | 48.6667 | -3.5% | -4.7% | -15.9% to +7.7% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,197 | 1,201 | +0.3% | +0.2% | -2.7% to +2.7% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,407 | 1,415 | +0.6% | +0.6% | -1.0% to +1.8% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 74.8 | 75.05 | +0.3% | +0.2% | -2.7% to +2.7% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 87.92 | 88.43 | +0.6% | +0.6% | -1.0% to +1.8% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,600 | 1,571 | -1.8% | -2.0% | -3.9% to +0.2% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 100 | 98.18 | -1.8% | -2.0% | -3.9% to +0.2% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 481,560 | 533,028 | +10.7% | +6.1% | -17.5% to +49.9% | not asked | not measured |
@@ -1069,11 +1069,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 8,408 | 8,198 | -2.5% | -2.3% | -6.9% to +1.2% | not asked | not measured |
 | understand | requests | 16 | 16 | 51.7 | 49.05 | -5.1% | -5.3% | -11.1% to +0.4% | not proven | not measured |
 | understand | reasoning calls | 16 | 16 | 31.6167 | 30.0167 | -5.1% | -5.0% | -13.3% to +5.9% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 939.853 | 900.67 | -4.2% | -4.2% | -8.9% to -0.4% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,376 | 1,372 | -0.3% | -0.5% | -2.5% to +1.0% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 58.74 | 56.29 | -4.2% | -4.2% | -8.9% to -0.4% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 86.02 | 85.72 | -0.3% | -0.5% | -2.5% to +1.0% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,406 | 1,320 | -6.1% | -7.4% | -58.9% to +1.9% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,600 | 1,600 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 87.85 | 82.5 | -6.1% | -7.4% | -58.9% to +1.9% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 100 | 100 | 0.0% | 0.0% | 0.0% to 0.0% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 177,678 | 177,644 | 0.0% | -0.3% | -7.9% to +12.1% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 14,854 | 21,066 | +41.8% | +75.2% | +6.6% to +182.3% | not proven | not measured |
@@ -1097,10 +1097,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 4,608 | 6,168 | +33.9% | +33.1% | +21.9% to +63.7% | not asked | not measured |
 | build | requests | 9 | 9 | 46.6667 | 44.3333 | -5.0% | -5.9% | -18.1% to +4.8% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 30.3333 | 31 | +2.2% | -0.8% | -18.8% to +30.1% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 664.12 | 656.892 | -1.1% | -1.2% | -6.9% to +2.8% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 774 | 782.755 | +1.1% | +1.0% | -4.9% to +2.6% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 73.79 | 72.99 | -1.1% | -1.2% | -6.9% to +2.8% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 86 | 86.97 | +1.1% | +1.0% | -4.9% to +2.6% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 833.333 | 838.889 | +0.7% | +3.4% | -15.0% to +70.1% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 92.59 | 93.21 | +0.7% | +3.4% | -15.0% to +70.1% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 727,204 | 407,160 | -44.0% | -35.9% | -67.1% to -13.1% | not asked | not measured |
@@ -1120,10 +1120,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 8,864 | 10,939 | +23.4% | +24.2% | +13.4% to +33.1% | not asked | not measured |
 | fix | requests | 16 | 16 | 82.75 | 79.75 | -3.6% | -3.6% | -8.9% to +1.6% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 50.4167 | 47.1667 | -6.4% | -6.5% | -17.7% to +4.9% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,197 | 1,198 | +0.1% | +0.1% | -1.9% to +2.1% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,407 | 1,443 | +2.6% | +2.6% | +1.5% to +3.7% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 74.8 | 74.9 | +0.1% | +0.1% | -1.9% to +2.1% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 87.92 | 90.19 | +2.6% | +2.6% | +1.5% to +3.7% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,600 | 1,576 | -1.5% | -1.6% | -3.1% to +0.1% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 100 | 98.52 | -1.5% | -1.6% | -3.1% to +0.1% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 481,560 | 368,385 | -23.5% | -23.4% | -42.3% to -3.5% | not asked | not measured |
@@ -1143,11 +1143,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 8,408 | 17,117 | +103.6% | +37.8% | +19.0% to +123.0% | not asked | not measured |
 | understand | requests | 16 | 16 | 51.7 | 44.5167 | -13.9% | -14.7% | -23.3% to -7.4% | fewer requests | not measured |
 | understand | reasoning calls | 16 | 16 | 31.6167 | 27.1333 | -14.2% | -14.6% | -26.2% to -2.3% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 939.853 | 818.333 | -12.9% | -15.5% | -37.8% to -5.6% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,376 | 1,388 | +0.8% | +0.8% | -2.6% to +3.3% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 58.74 | 51.15 | -12.9% | -15.5% | -37.8% to -5.6% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 86.02 | 86.74 | +0.8% | +0.8% | -2.6% to +3.3% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,406 | 1,234 | -12.2% | -20.7% | -81.0% to -3.3% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,600 | 1,563 | -2.3% | -2.5% | -4.9% to +0.2% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 87.85 | 77.12 | -12.2% | -20.7% | -81.0% to -3.3% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 100 | 97.71 | -2.3% | -2.5% | -4.9% to +0.2% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 177,678 | 141,615 | -20.3% | -21.7% | -35.3% to -12.4% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 14,854 | 5,013 | -66.3% | -43.9% | -68.6% to -18.0% | faster | not measured |
@@ -1171,10 +1171,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 4,608 | 9,783 | +112.3% | +107.5% | +86.4% to +169.7% | not asked | not measured |
 | build | requests | 9 | 9 | 46.6667 | 40.3333 | -13.6% | -14.9% | -24.5% to +7.1% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 30.3333 | 27 | -11.0% | -12.4% | -27.8% to +14.4% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 664.12 | 630.81 | -5.0% | -5.3% | -9.9% to +0.3% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 774 | 768.156 | -0.8% | -0.9% | -5.5% to +1.4% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 73.79 | 70.09 | -5.0% | -5.3% | -9.9% to +0.3% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 86 | 85.35 | -0.8% | -0.9% | -5.5% to +1.4% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 833.333 | 861.111 | +3.3% | +6.5% | -10.6% to +81.5% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 92.59 | 95.68 | +3.3% | +6.5% | -10.6% to +81.5% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 727,204 | 558,256 | -23.2% | -12.4% | -41.8% to +12.7% | not asked | not measured |
@@ -1194,10 +1194,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 8,864 | 14,709 | +65.9% | +65.2% | +50.3% to +79.7% | not asked | not measured |
 | fix | requests | 16 | 16 | 82.75 | 76.4167 | -7.7% | -8.3% | -15.4% to -0.6% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 50.4167 | 47.9167 | -5.0% | -5.4% | -14.0% to +5.4% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,197 | 1,177 | -1.6% | -1.7% | -4.3% to +0.9% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,407 | 1,419 | +0.8% | +0.9% | -0.4% to +2.1% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 74.8 | 73.59 | -1.6% | -1.7% | -4.3% to +0.9% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 87.92 | 88.66 | +0.8% | +0.9% | -0.4% to +2.1% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,600 | 1,588 | -0.8% | -0.8% | -1.7% to +0.2% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 100 | 99.22 | -0.8% | -0.8% | -1.7% to +0.2% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 481,560 | 627,905 | +30.4% | +7.6% | -16.2% to +58.1% | not asked | not measured |
@@ -1217,11 +1217,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 8,408 | 21,324 | +153.6% | +87.0% | +64.7% to +220.6% | not asked | not measured |
 | understand | requests | 16 | 16 | 51.7 | 44.15 | -14.6% | -16.2% | -24.8% to -1.6% | fewer requests | not measured |
 | understand | reasoning calls | 16 | 16 | 31.6167 | 25.0667 | -20.7% | -21.2% | -36.2% to -5.3% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 939.853 | 842.932 | -10.3% | -11.3% | -20.9% to +3.0% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,376 | 1,342 | -2.5% | -2.9% | -8.4% to +0.7% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 58.74 | 52.68 | -10.3% | -11.3% | -20.9% to +3.0% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 86.02 | 83.85 | -2.5% | -2.9% | -8.4% to +0.7% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,406 | 1,414 | +0.6% | +0.5% | -19.5% to +14.9% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,600 | 1,590 | -0.6% | -0.7% | -1.3% to +0.2% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 87.85 | 88.37 | +0.6% | +0.5% | -19.5% to +14.9% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 100 | 99.38 | -0.6% | -0.7% | -1.3% to +0.2% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 177,678 | 206,140 | +16.0% | -1.5% | -14.6% to +69.6% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 14,854 | 48,179 | +224.4% | -17.7% | -52.6% to +37.0% | not proven | not measured |
@@ -1245,10 +1245,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 4,608 | 4,502 | -2.3% | -2.2% | -6.6% to +4.0% | not asked | not measured |
 | build | requests | 9 | 9 | 46.6667 | 40.6667 | -12.9% | -12.5% | -22.2% to +1.4% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 30.3333 | 26 | -14.3% | -12.8% | -28.6% to +4.3% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 664.12 | 643.722 | -3.1% | -3.1% | -6.4% to +1.7% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 774 | 772.565 | -0.2% | -0.3% | -2.0% to +1.5% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 73.79 | 71.52 | -3.1% | -3.1% | -6.4% to +1.7% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 86 | 85.84 | -0.2% | -0.3% | -2.0% to +1.5% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 833.333 | 883.333 | +6.0% | +9.5% | -7.4% to +113.9% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 92.59 | 98.15 | +6.0% | +9.5% | -7.4% to +113.9% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 727,204 | 399,684 | -45.0% | -36.2% | -58.9% to -10.5% | not asked | not measured |
@@ -1268,10 +1268,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 8,864 | 9,083 | +2.5% | +2.2% | -9.3% to +17.1% | not asked | not measured |
 | fix | requests | 16 | 16 | 82.75 | 77.8333 | -5.9% | -6.2% | -13.3% to +1.2% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 50.4167 | 44.6667 | -11.4% | -12.5% | -24.1% to -3.1% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,197 | 1,180 | -1.4% | -1.4% | -4.4% to +0.7% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,407 | 1,423 | +1.2% | +1.1% | -0.5% to +2.2% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 74.8 | 73.75 | -1.4% | -1.4% | -4.4% to +0.7% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 87.92 | 88.95 | +1.2% | +1.1% | -0.5% to +2.2% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,600 | 1,533 | -4.2% | -4.6% | -12.1% to -0.6% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 100 | 95.83 | -4.2% | -4.6% | -12.1% to -0.6% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 481,560 | 410,804 | -14.7% | -14.3% | -33.8% to +10.7% | not asked | not measured |
@@ -1291,11 +1291,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 8,408 | 8,423 | +0.2% | -0.7% | -8.4% to +11.6% | not asked | not measured |
 | understand | requests | 16 | 16 | 51.7 | 47.6167 | -7.9% | -10.1% | -25.2% to -1.2% | not proven | not measured |
 | understand | reasoning calls | 16 | 16 | 31.6167 | 27.5833 | -12.8% | -14.9% | -27.3% to -0.8% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 939.853 | 826.932 | -12.0% | -15.2% | -41.6% to -3.7% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,376 | 1,395 | +1.3% | +1.2% | -2.6% to +2.8% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 58.74 | 51.68 | -12.0% | -15.2% | -41.6% to -3.7% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 86.02 | 87.17 | +1.3% | +1.2% | -2.6% to +2.8% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,406 | 1,137 | -19.1% | -27.1% | -88.6% to -8.3% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,600 | 1,557 | -2.7% | -2.9% | -8.2% to -0.4% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 87.85 | 71.04 | -19.1% | -27.1% | -88.6% to -8.3% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 100 | 97.29 | -2.7% | -2.9% | -8.2% to -0.4% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 177,678 | 138,373 | -22.1% | -22.7% | -29.6% to -15.4% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 14,854 | 46,866 | +215.5% | -16.3% | -50.3% to +29.1% | not proven | not measured |
@@ -1319,10 +1319,10 @@ Before is the side named second in the comparison, after is the side named first
 | build | rest of the time in ms | 9 | 9 | 4,502 | 9,783 | +117.3% | +112.2% | +88.4% to +160.0% | not asked | not measured |
 | build | requests | 9 | 9 | 40.6667 | 40.3333 | -0.8% | -2.8% | -10.3% to +7.1% | not proven | not measured |
 | build | reasoning calls | 9 | 9 | 26 | 27 | +3.8% | +0.4% | -12.5% to +17.2% | not asked | not measured |
-| build | tokens from the cache in percent | 9 | 9 | 643.722 | 630.81 | -2.0% | -2.3% | -5.9% to +2.0% | not asked | not measured |
-| build | tokens from the cache after the first request in percent | 9 | 9 | 772.565 | 768.156 | -0.6% | -0.6% | -4.6% to +1.4% | not asked | not measured |
+| build | tokens from the cache in percent | 9 | 9 | 71.52 | 70.09 | -2.0% | -2.3% | -5.9% to +2.0% | not asked | not measured |
+| build | tokens from the cache after the first request in percent | 9 | 9 | 85.84 | 85.35 | -0.6% | -0.6% | -4.6% to +1.4% | not asked | not measured |
 | build | cache breaks | 9 | 9 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 9 jobs have any) | not measured |
-| build | facts kept in what the agent read in percent | 9 | 9 | 883.333 | 861.111 | -2.5% | -2.7% | -12.4% to +4.8% | not asked | not measured |
+| build | facts kept in what the agent read in percent | 9 | 9 | 98.15 | 95.68 | -2.5% | -2.7% | -12.4% to +4.8% | not asked | not measured |
 | build | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | build | time to the first answer in ms | 9 | 9 | 399,684 | 558,256 | +39.7% | +40.6% | +18.7% to +69.5% | not asked | not measured |
@@ -1342,10 +1342,10 @@ Before is the side named second in the comparison, after is the side named first
 | fix | rest of the time in ms | 16 | 16 | 9,083 | 14,709 | +61.9% | +61.2% | +40.5% to +80.1% | not asked | not measured |
 | fix | requests | 16 | 16 | 77.8333 | 76.4167 | -1.8% | -2.3% | -9.8% to +6.2% | not proven | not measured |
 | fix | reasoning calls | 16 | 16 | 44.6667 | 47.9167 | +7.3% | +8.1% | -5.1% to +24.0% | not asked | not measured |
-| fix | tokens from the cache in percent | 16 | 16 | 1,180 | 1,177 | -0.2% | -0.3% | -2.9% to +2.8% | not asked | not measured |
-| fix | tokens from the cache after the first request in percent | 16 | 16 | 1,423 | 1,419 | -0.3% | -0.3% | -1.6% to +1.8% | not asked | not measured |
+| fix | tokens from the cache in percent | 16 | 16 | 73.75 | 73.59 | -0.2% | -0.3% | -2.9% to +2.8% | not asked | not measured |
+| fix | tokens from the cache after the first request in percent | 16 | 16 | 88.95 | 88.66 | -0.3% | -0.3% | -1.6% to +1.8% | not asked | not measured |
 | fix | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| fix | facts kept in what the agent read in percent | 16 | 16 | 1,533 | 1,588 | +3.5% | +4.0% | +0.5% to +11.1% | not asked | not measured |
+| fix | facts kept in what the agent read in percent | 16 | 16 | 95.83 | 99.22 | +3.5% | +4.0% | +0.5% to +11.1% | not asked | not measured |
 | fix | facts kept in the answer in percent | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | wrong statements in the answer | 0 | 0 | no data | no data | no data | no data | no data | no data | not measured |
 | fix | time to the first answer in ms | 16 | 16 | 410,804 | 627,905 | +52.8% | +24.1% | -8.7% to +92.8% | not asked | not measured |
@@ -1365,11 +1365,11 @@ Before is the side named second in the comparison, after is the side named first
 | understand | rest of the time in ms | 16 | 16 | 8,423 | 21,324 | +153.2% | +87.2% | +60.1% to +160.2% | not asked | not measured |
 | understand | requests | 16 | 16 | 47.6167 | 44.15 | -7.3% | -6.6% | -16.1% to +10.4% | not proven | not measured |
 | understand | reasoning calls | 16 | 16 | 27.5833 | 25.0667 | -9.1% | -7.7% | -24.2% to +11.7% | not asked | not measured |
-| understand | tokens from the cache in percent | 16 | 16 | 826.932 | 842.932 | +1.9% | +5.4% | -7.6% to +28.8% | not asked | not measured |
-| understand | tokens from the cache after the first request in percent | 16 | 16 | 1,395 | 1,342 | -3.8% | -4.1% | -9.7% to -0.1% | not asked | not measured |
+| understand | tokens from the cache in percent | 16 | 16 | 51.68 | 52.68 | +1.9% | +5.4% | -7.6% to +28.8% | not asked | not measured |
+| understand | tokens from the cache after the first request in percent | 16 | 16 | 87.17 | 83.85 | -3.8% | -4.1% | -9.7% to -0.1% | not asked | not measured |
 | understand | cache breaks | 16 | 16 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 16 jobs have any) | not measured |
-| understand | facts kept in what the agent read in percent | 16 | 16 | 1,137 | 1,414 | +24.4% | +45.3% | +14.3% to +275.3% | not asked | not measured |
-| understand | facts kept in the answer in percent | 16 | 16 | 1,557 | 1,590 | +2.1% | +2.3% | -0.2% to +4.7% | not asked | not measured |
+| understand | facts kept in what the agent read in percent | 16 | 16 | 71.04 | 88.37 | +24.4% | +45.3% | +14.3% to +275.3% | not asked | not measured |
+| understand | facts kept in the answer in percent | 16 | 16 | 97.29 | 99.38 | +2.1% | +2.3% | -0.2% to +4.7% | not asked | not measured |
 | understand | wrong statements in the answer | 6 | 6 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 6 jobs have any) | not measured |
 | understand | time to the first answer in ms | 16 | 16 | 138,373 | 206,140 | +49.0% | +26.6% | +9.3% to +82.4% | not asked | not measured |
 | understand | time in tools in ms | 16 | 16 | 46,866 | 48,179 | +2.8% | -11.0% | -36.3% to +25.3% | not proven | not measured |
@@ -2445,27 +2445,27 @@ Before is the side named second in the comparison, after is the side named first
 |---|---|---|---|---|---|---|
 | `build-argparse` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `build-bigcache` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
-| `build-busboy` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
-| `build-chi` | 3 of 3 | 2 of 3 | 3 of 3 | 3 of 3 | 2 of 3 | 3 of 3 |
-| `build-commander` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 |
-| `build-decimal` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 |
-| `build-jwt` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
-| `build-picocolors` | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 | 3 of 3 | 3 of 3 |
-| `build-toml` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
+| `build-busboy` | 3 of 3 | 3 of 3 | 2 of 3 | 3 of 3 | 3 of 3 | 1 of 3 |
+| `build-chi` | 3 of 3 | 2 of 3 | 3 of 3 | 2 of 3 | 2 of 3 | 1 of 3 |
+| `build-commander` | 1 of 3 | 1 of 3 | 1 of 3 | 1 of 3 | 2 of 3 | 1 of 3 |
+| `build-decimal` | 2 of 3 | 2 of 3 | 1 of 3 | 3 of 3 | 3 of 3 | 1 of 3 |
+| `build-jwt` | 2 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 | 3 of 3 |
+| `build-picocolors` | 3 of 3 | 3 of 3 | 2 of 3 | 2 of 3 | 3 of 3 | 3 of 3 |
+| `build-toml` | 2 of 3 | 2 of 3 | 0 of 3 | 1 of 3 | 2 of 3 | 2 of 3 |
 | `fix-argparse` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 | 3 of 3 |
 | `fix-bigcache` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `fix-busboy` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `fix-chi` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `fix-commander` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `fix-cron` | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
-| `fix-decimal` | 2 of 3 | 2 of 3 | 2 of 3 | 1 of 3 | 3 of 3 | 2 of 3 |
-| `fix-goldmark` | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 2 of 4 |
+| `fix-decimal` | 1 of 2 | 1 of 2 | 0 of 2 | 0 of 2 | 0 of 2 | 0 of 2 |
+| `fix-goldmark` | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
 | `fix-humanize-duration` | 4 of 4 | 4 of 4 | 2 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
 | `fix-jwt` | 2 of 2 | 2 of 2 | 2 of 2 | 2 of 2 | 2 of 2 | 2 of 2 |
-| `fix-nodemailer` | 2 of 4 | 2 of 4 | 2 of 4 | 1 of 4 | 2 of 4 | 1 of 4 |
+| `fix-nodemailer` | 3 of 4 | 4 of 4 | 4 of 4 | 3 of 4 | 3 of 4 | 2 of 4 |
 | `fix-picocolors` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `fix-semver` | 4 of 4 | 3 of 4 | 4 of 4 | 3 of 4 | 4 of 4 | 4 of 4 |
-| `fix-source-map-js` | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 |
+| `fix-source-map-js` | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 4 of 4 | 3 of 4 |
 | `fix-suncalc` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `fix-toml` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `understand-argparse` | 2 of 3 | 2 of 3 | 2 of 3 | 2 of 3 | 3 of 3 | 2 of 3 |
@@ -2492,11 +2492,11 @@ Before is the side named second in the comparison, after is the side named first
 | `build-argparse` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `build-bigcache` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `build-busboy` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
-| `build-chi` | 3 of 3 | 2 of 3 | 3 of 3 | 3 of 3 | 2 of 3 | 3 of 3 |
+| `build-chi` | 3 of 3 | 2 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `build-commander` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 |
 | `build-decimal` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 |
 | `build-jwt` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
-| `build-picocolors` | 3 of 3 | 3 of 3 | 3 of 3 | 2 of 3 | 3 of 3 | 3 of 3 |
+| `build-picocolors` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `build-toml` | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 | 3 of 3 |
 | `fix-argparse` | not measured | not measured | not measured | not measured | not measured | not measured |
 | `fix-bigcache` | not measured | not measured | not measured | not measured | not measured | not measured |

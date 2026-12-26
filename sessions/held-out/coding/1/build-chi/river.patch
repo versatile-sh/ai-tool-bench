@@ -1,0 +1,110 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..23ed26b
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,104 @@
++package middleware
++
++import (
++	"bytes"
++	"html/template"
++	"io"
++	"net/http"
++	"net/url"
++	"path"
++	"sort"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var indexPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<html>
++<head><meta charset="utf-8"><title>Index</title></head>
++<body>
++<ul>
++{{range .}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++</body>
++</html>
++`))
++
++type indexLink struct {
++	Href string // escaped and relative to the page
++	Name string
++}
++
++// DirectoryIndex is a handler for a route like "/files/*". It shows the folder that the
++// wildcard stands for, below root, as an HTML list of links, and sends the file when the
++// wildcard stands for a file.
++func DirectoryIndex(root string) http.HandlerFunc {
++	files := http.Dir(root)
++
++	return func(w http.ResponseWriter, r *http.Request) {
++		wildcard := chi.URLParam(r, "*")
++		if r.URL.RawPath != "" { // then the router works with the escaped path
++			unescaped, err := url.PathUnescape(wildcard)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			wildcard = unescaped
++		}
++
++		// Clean with a slash in front removes every ".." that would leave the root,
++		// and http.Dir refuses what the system could take for another separator.
++		file, err := files.Open(path.Clean("/" + wildcard))
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer file.Close()
++
++		info, err := file.Stat()
++		switch {
++		case err != nil:
++			http.NotFound(w, r)
++		case info.IsDir():
++			writeIndex(w, r, file)
++		default:
++			// uploads are not to be trusted: no guessing of types, no scripts
++			w.Header().Set("X-Content-Type-Options", "nosniff")
++			w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'")
++			http.ServeContent(w, r, info.Name(), info.ModTime(), file)
++		}
++	}
++}
++
++func writeIndex(w http.ResponseWriter, r *http.Request, dir http.File) {
++	infos, err := dir.Readdir(-1)
++	if err != nil && err != io.EOF {
++		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++		return
++	}
++	sort.Slice(infos, func(i, j int) bool { return infos[i].Name() < infos[j].Name() })
++
++	// A browser resolves the links against the address of the page. Without a slash at
++	// its end the name of the folder has to be a part of them.
++	prefix := "./"
++	if !strings.HasSuffix(r.URL.Path, "/") {
++		prefix += path.Base(r.URL.Path) + "/"
++	}
++
++	links := make([]indexLink, 0, len(infos))
++	for _, info := range infos {
++		name := info.Name()
++		if info.IsDir() {
++			name += "/"
++		}
++		links = append(links, indexLink{Href: (&url.URL{Path: prefix + name}).String(), Name: name})
++	}
++
++	var page bytes.Buffer
++	if err := indexPage.Execute(&page, links); err != nil {
++		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++		return
++	}
++	w.Header().Set("Content-Type", "text/html; charset=utf-8")
++	_, _ = page.WriteTo(w)
++}

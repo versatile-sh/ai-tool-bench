@@ -11,13 +11,13 @@ They do not say whether a tool pays for you: every recording uses one agent, pro
 | Weakness | In one sentence |
 |---|---|
 | [We chose the projects](#we-chose-the-projects) | All our statistics assume a random draw, and there was none |
-| [One agent and one model](#one-agent-and-one-model-so-far) | With another agent a result could turn around |
+| [One agent, and nearly always one model](#one-agent-and-nearly-always-one-model) | With another agent a result could turn around |
 | ["Held" still allows a loss](#held-still-allows-a-loss) | In one project of thirteen, 4 of 10 right answers can vanish, and the word is still "held on these jobs" |
 | ["Not proven" is mostly a lack of size](#not-proven-is-mostly-a-lack-of-size) | A tool that helps in 8 of 10 projects stays unproven in half of all recordings |
 | [The agent may leave the tool unused](#the-agent-may-leave-the-tool-unused) | With `ast-grep` it did so in 109 of 130 sessions. That test says what an instruction does, and hardly anything about the tool |
 | [Our own checks can be wrong](#our-own-checks-can-be-wrong) | Somebody tried to fool seven of them, and 10 of 21 wrong changes got through. Readers judge every change of these seven jobs now, too |
-| [Some checks of code ask for more than the request](#some-checks-of-code-ask-for-more-than-the-request) | At most 12 wrong verdicts are known so far, on all sides together. We judge 492 sessions again, and until then a small difference in right coding jobs says nothing |
-| [One request can make the difference](#one-request-can-make-the-difference-in-right-jobs) | In one recording, one side has three right answers more, and they say nothing about the tool. In another, a single round decides about the word "worse" |
+| [Some checks of code ask for more than the request](#some-checks-of-code-asked-for-more-than-the-request) | At most 12 wrong verdicts are known so far, on all sides together. We judge 492 sessions again, and until then a small difference in right coding jobs says nothing |
+| [One request can make the difference](#one-request-can-make-the-difference-in-right-jobs) | In one recording, one side has three right answers more, and they say nothing about the tool. In another, a few requests decide whether the page may say "worse" |
 | [AI models read the answers](#ai-models-read-the-answers) | Two models can share one mistake, and no person has looked so far |
 | [A shorter text is no cheaper job](#a-shorter-text-is-no-cheaper-job) | Most of our tests measure only texts. `rtk`, esbuild and ast-grep make texts much shorter, and for an agent that works in a whole project no saving is proven with any of them |
 
@@ -31,13 +31,24 @@ These recordings of whole jobs are published so far. "Projects" counts the code 
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | all | `claude-sonnet-5-6` | 13 | 390 | 1200 seconds | 45 of 130 | 28 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | all | `claude-sonnet-5-6` | 13 | 390 | 1129 seconds | 70 of 128 | 39 |
 | [agent-sessions](../results/agent-sessions.md) | all | `claude-sonnet-5-6` | 16 | 864 | 900 seconds | 0 of 141 | 0 |
+| [graphify-2](../results/graphify-2.md) | all | `claude-sonnet-5-6` | 15 | 483 | 108 seconds | 87 of 120 | 83 |
+| [graphify-2-callers](../results/graphify-2-callers.md) | all | `claude-sonnet-5-6` | 15 | 480 | 121 seconds | 119 of 120 | 113 |
 | [graphify-sessions](../results/graphify-sessions.md) | all | `claude-sonnet-5-6` | 15 | 402 | 149 seconds | 0 of 134 | 0 |
-| [skill-blast-radius](../results/skill-blast-radius.md) | first part, 12 of 60 pairs | `claude-sonnet-5-6` | 12 | 36 | 1186 seconds | 2 of 12 | 2 |
+| [memory-changed](../results/memory-changed.md) | all | `claude-sonnet-5-6` | 2 | 48 | 900 seconds | 10 of 10 | 10 |
+| [memory-found](../results/memory-found.md) | all | `claude-sonnet-5-6` | 3 | 72 | 900 seconds | 15 of 15 | 15 |
+| [memory-not-needed](../results/memory-not-needed.md) | all | `claude-sonnet-5-6` | 4 | 83 | 385 seconds | 20 of 20 | 20 |
+| [memory-said](../results/memory-said.md) | all | `claude-sonnet-5-6` | 4 | 80 | 416 seconds | 20 of 20 | 20 |
+| [skill-blast-radius](../results/skill-blast-radius.md) | all | `claude-sonnet-5-6` | 12 | 180 | 1602 seconds | 50 of 60 | 45 |
+| [skill-code-review-and-quality-haiku](../results/skill-code-review-and-quality-haiku.md) | all | `claude-haiku-5-5` | 12 | 180 | 314 seconds | 60 of 60 | 48 |
+| [skill-security-and-hardening](../results/skill-security-and-hardening.md) | all | `claude-sonnet-5-6` | 1 | 180 | 708 seconds | 1 of 60 | 1 |
 | [skill-unslop](../results/skill-unslop.md) | all | `claude-sonnet-5-6` | 1 | 180 | 73 seconds | 0 of 60 | 0 |
+| [small-start](../results/small-start.md) | all | `claude-sonnet-5-6` | 16 | 434 | 668 seconds | 41 of 143 | 36 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 22 seconds | 2 of 130 | 2 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 72 seconds | 30 of 130 | 7 |
 | [work-esbuild-paste](../results/work-esbuild-paste.md) | all | `claude-sonnet-5-6` | 13 | 390 | 23 seconds | 38 of 130 | 0 |
 | [work-esbuild-repo](../results/work-esbuild-repo.md) | all | `claude-sonnet-5-6` | 13 | 390 | 297 seconds | 33 of 130 | 10 |
+| [work-flavors-confirm](../results/work-flavors-confirm.md) | all | `claude-sonnet-5-6` | 60 | 1200 | 99 seconds | 298 of 299 | 287 |
+| [work-flavors-json](../results/work-flavors-json.md) | all | `claude-sonnet-5-6` | 13 | 520 | 30 seconds | 18 of 130 | 4 |
 | [work-html-to-markdown](../results/work-html-to-markdown.md) | all | `claude-sonnet-5-6` | 11 | 330 | 16 seconds | 0 of 101 | 0 |
 | [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | all, counts nowhere | `claude-sonnet-5-6` | 13 | 390 | 34 seconds | 0 of 118 | 0 |
 | [work-toon](../results/work-toon.md) | all | `claude-sonnet-5-6` | 13 | 390 | 36 seconds | 11 of 130 | 1 |
@@ -53,9 +64,9 @@ Every range and every chance on our pages answers one question: how often would 
 - **What we do:** the first list was closed [before the first session that counts](../sessions/README.md "We wrote the whole list before the first session that counts."), but not before any session. Six of its 16 libraries came first, three followed after a pilot of 18 sessions, and seven after [a recording that we stopped](CHANGES.md#recordings-and-jobs-that-count-for-nothing). The list for Graphify was closed [before Graphify had run on any of them](../sessions/graphify.md "before Graphify had run on any of them"). With fewer than [35](../internal/stats/judged.go "JobsForAll = 35") projects the page says "on these jobs" and nothing about jobs in general.
 - **Open:** even 35 projects that somebody chose are no random draw.
 
-### One agent and one model so far
+### One agent, and nearly always one model
 
-All whole jobs run in [Claude Code 2.1.357](../sessions/reading.toml "agent_release = \"2.1.357\"") at [medium effort](../sessions/reading.toml "--effort medium"). Every published recording used Claude Sonnet 5.6. Claude Opus 5.6 is planned.
+All whole jobs run in [Claude Code 2.1.357](../sessions/reading.toml "agent_release = \"2.1.357\"") at [medium effort](../sessions/reading.toml "--effort medium"). Every published recording but one used Claude Sonnet 5.6. [The test of the skill `code-review-and-quality`](../results/skill-code-review-and-quality-haiku.md) used Claude Haiku 5.5, because Sonnet had named [nearly every planted defect](../sessions/skills/code-review-and-quality/README.md#how-hard-the-defects-are) in the trials. Claude Opus 5.6 is planned.
 
 - **How large:** unknown. We have not tried any other agent.
 - **What we do:** each model gets a recording of its own, and two models are never mixed ([`TestAnotherModelGetsItsOwnRecordingAndLimits`](../internal/session/plan_test.go)).
@@ -63,7 +74,7 @@ All whole jobs run in [Claude Code 2.1.357](../sessions/reading.toml "agent_rele
 
 ### The jobs are small, and nobody answers back
 
-Half of the <!-- count: published -->4,932<!-- /count --> published sessions took less than <!-- count: median -->11<!-- /count --> seconds. The longest one took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes and was stopped, so its job counts as not right. In [588,790](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].tool_ms") of them a command was running that the agent had started. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
+Half of the <!-- count: published -->8,836<!-- /count --> published sessions took less than <!-- count: median -->10<!-- /count --> seconds. The longest one took [1,601,879](../cases/skill-blast-radius/recording.json "sessions[task=scs-improvements,arm=no-skill,run=3].wall_ms") milliseconds, almost 27 minutes. In [1,453,746](../cases/skill-blast-radius/recording.json "sessions[task=scs-improvements,arm=no-skill,run=3].tool_ms") of them a command was running that the agent had started, and in a test of a skill a session may take [60 minutes](../sessions/skills/blast-radius/plan.toml "60m"). One session of another recording took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes there and was stopped, so its job counts as not right. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
 
 - **How large:** unknown, and it does not hit all tools alike. A tool that adds instructions pays for them at the start: an add-on of ours that only adds text and asks for nothing typically changed the price of these jobs by [+3.1%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and that is proven. A tool can win this back only while the work goes on. So in a short job it can look worse than in a long day. A tool that slowly loses what matters can look better.
 - **What we do:** the tokens and requests of every session are published, so you can compare them with your own.
@@ -166,9 +177,11 @@ Some tools are there in every session, because a person pastes their text or an 
 
 ### A first part can prove something that does not last
 
-Most recordings are published twice: after a first part, which has half of the planned rounds or less, and when it is complete.
+Most recordings are judged twice, each one after a first part, which has half of the planned rounds or less, and when it is complete.
 
-- **How large:** ten recordings were published as a first part and are complete now ([the history](CHANGES.md#after-the-first-results) has a row for each). Four of these first parts had proven a change of the price, and one of the four proofs is gone: that [`comby`](../results/agent-rewrite-comby.md) makes a job dearer. This is the number of projects in which the price moved by at least 1%:
+- **How large:** eight recordings were published as a first part and are complete now ([the history](CHANGES.md#after-the-first-results) has a row for each). Four of these first parts had proven a change of the price, and one of the four proofs is gone: that [`comby`](../results/agent-rewrite-comby.md) makes a job dearer. Four more recordings had a first part that was never on `main`. One of them is [our own `flavors`](../results/work-flavors-json.md), and there we ourselves saw the numbers of the first half before the other half was recorded.
+
+  For `comby`, this is the number of projects in which the price moved by at least 1%:
 
   ```sh
   jq -r 'def look($rounds): [map(select(.run <= $rounds)) | group_by(.task)[] | (map(select(.arm == "comby").cost_usd) | add / length) / (map(select(.arm == "no-tool").cost_usd) | add / length)] | "\($rounds) rounds of each job: \(map(select(. <= 0.99)) | length) cheaper, \(map(select(. >= 1.01)) | length) dearer, \(map(select(. > 0.99 and . < 1.01)) | length) equal"; look(4), look(10)' cases/agent-rewrite-comby/measures.json
@@ -196,7 +209,7 @@ Most recordings are published twice: after a first part, which has half of the p
   2 cheaper, 9 dearer, 2 equal
   ```
 
-- **What we do:** one rule for every recording, whichever way it goes: [the complete one decides alone](EXACT-RULES.md#when-the-two-looks-disagree), and its page takes the place of the first part. The plans said before the first session that a first part is [never a result of its own](../sessions/reading.toml "never a result of its own"). What counts when the two looks disagree stood nowhere, and we wrote it down [after `comby`](CHANGES.md#after-the-first-results). The page of a first part says "not proven" about quality, also where every answer was right, and its second questions wait ([why](STATISTICS.md#the-size-and-when-we-may-look)). Of our <!-- count: counting -->13<!-- /count --> published recordings that count, <!-- count: parts -->1<!-- /count --> is still a first part, and [the table](#what-was-tested) says which.
+- **What we do:** one rule for every recording, whichever way it goes: [the complete one decides alone](EXACT-RULES.md#when-the-two-looks-disagree), and its page takes the place of the first part. The plans said before the first session that a first part is [never a result of its own](../sessions/reading.toml "never a result of its own"). What counts when the two looks disagree stood nowhere, and we wrote it down [after `comby`](CHANGES.md#after-the-first-results). The page of a first part says "not proven" about quality, also where every answer was right, and its second questions wait ([why](STATISTICS.md#the-size-and-when-we-may-look)). Of our <!-- count: counting -->24<!-- /count --> published recordings that count, <!-- count: parts -->0<!-- /count --> is still a first part, and [the table](#what-was-tested) says which.
 - **Open:** whether `comby` makes such jobs dearer. The range of the complete recording, from [+6.0%](../results/agent-rewrite-comby.json "comparisons[arm=comby,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [+26.2%](../results/agent-rewrite-comby.json "comparisons[arm=comby,against=no-tool].metrics.cost in dollars.ci95_pct[1]"), says so, and the number of projects does not. More projects could settle it. A proof that goes away [says neither yes nor no](INTERVALS.md#when-the-first-part-and-the-end-disagree "A proof that goes away says neither yes nor no."): in recordings that a program invented, it happens to real changes and to changes that are not there. And a proof of either look could stand as well, because luck gets only 5 in 100 for both looks together. Then we would say that `comby` makes such jobs dearer.
 
 ### "Held" still allows a loss
@@ -252,13 +265,13 @@ Most recordings are published twice: after a first part, which has half of the p
 
 ### Some of our proofs can be luck
 
-- **How large:** <!-- count: savings -->44<!-- /count --> of our <!-- count: comparisons -->100<!-- /count --> comparisons claim a saving. By our own count, up to about <!-- count: false -->2.1<!-- /count --> of these are expected to be luck. Corrected for all comparisons together, only <!-- count: survivors -->23<!-- /count --> are left.
+- **How large:** <!-- count: savings -->60<!-- /count --> of our <!-- count: comparisons -->121<!-- /count --> comparisons claim a saving. By our own count, up to about <!-- count: false -->2.6<!-- /count --> of these are expected to be luck. Corrected for all comparisons together, only <!-- count: survivors -->36<!-- /count --> are left.
 - **What we do:** we publish these numbers and let them change no verdict ([why](STATISTICS.md#several-questions-the-correction-of-holm)).
 - **Open:** which ones are luck. Only a repeat with new texts can tell.
 
 ### All tools share the same work without a tool
 
-- **How large:** it can move all tools of a recording at once. When the sessions without a tool happen to be expensive, every tool looks cheap, and when they happen to be right, every tool looks bad. In the recording of `rtk`, `caveman` and `ponytail`, [137](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].outcomes.right and safe.reference.passed") of 141 jobs were right without a tool, and all five other sides have fewer: [134](../results/agent-sessions.json "comparisons[arm=rtk,against=no-tool].outcomes.right and safe.candidate.passed") with `rtk`, [129](../results/agent-sessions.json "comparisons[arm=caveman,against=no-tool].outcomes.right and safe.candidate.passed") with `caveman`, [135](../results/agent-sessions.json "comparisons[arm=ponytail,against=no-tool].outcomes.right and safe.candidate.passed") with `ponytail`, [128](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.candidate.passed") with one sentence, and [132](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].outcomes.right and safe.candidate.passed") with an add-on that does nothing. Either text alone already costs some right jobs, or the side without a tool was lucky. If it was lucky, the five others look worse than they are.
+- **How large:** it can move all tools of a recording at once. When the sessions without a tool happen to be expensive, every tool looks cheap, and when they happen to be right, every tool looks bad. In the recording of `rtk`, `caveman` and `ponytail`, [132](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].outcomes.right and safe.reference.passed") of 140 jobs were right without a tool, and all five other sides have fewer: [125](../results/agent-sessions.json "comparisons[arm=rtk,against=no-tool].outcomes.right and safe.candidate.passed") with `rtk`, [125](../results/agent-sessions.json "comparisons[arm=caveman,against=no-tool].outcomes.right and safe.candidate.passed") with `caveman`, [130](../results/agent-sessions.json "comparisons[arm=ponytail,against=no-tool].outcomes.right and safe.candidate.passed") with `ponytail`, [121](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.candidate.passed") with one sentence, and [130](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].outcomes.right and safe.candidate.passed") with an add-on that does nothing. Either text alone already costs some right jobs, or the side without a tool was lucky. If it was lucky, the five others look worse than they are.
 - **What we do:** Graphify also ran against [as much text in the same places](../sessions/graphify.md "as much text in the same places, but about the sea") that holds no map, and `rtk`, `caveman` and `ponytail` also ran against [a plugin of ours](../sessions/control) that adds a page about the sea and gives no order. Each of these sides has sessions of its own. Against our plugin, `caveman` is 3 right jobs behind, and not 8, and `rtk` and `ponytail` are ahead by 2 and 3.
 - **Open:** which of the two it was. New sessions of the same jobs would answer it, with our plugin and with two sides without a tool: two equal sides show how far luck alone goes. And the other recordings, except for the one of Graphify, have only the one plain side.
 
@@ -268,7 +281,7 @@ Most recordings are published twice: after a first part, which has half of the p
 
 Where the agent answers in words, [two models read each answer](RIGHT-ANSWERS.md#two-ai-models-read-every-answer), and a third reading decides where they differ.
 
-- **How large:** on <!-- count: known -->1,012<!-- /count --> [answers whose verdict was known](../sessions/readings/README.md#the-test-of-the-readers), the first misjudged <!-- count: firstmissed -->0<!-- /count --> and the second <!-- count: secondmissed -->2<!-- /count -->. All readers together misjudged <!-- count: misjudged -->0<!-- /count -->. In the published recordings they differed about <!-- count: apart -->155<!-- /count --> of <!-- count: read -->4,012<!-- /count --> answers, about some of them in two points. The third reader then agreed with the first in <!-- count: first -->163<!-- /count --> points and with the second in <!-- count: second -->11<!-- /count -->, and it is the same model as the first. [A table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer) shows the right answers of each side as they would be with the second reader alone. How often both are wrong at the same time is unknown. <!-- count: twoways -->71<!-- /count --> requests of <!-- count: twojobs -->53<!-- /count --> jobs [can be understood in two ways](../sessions/readings/TWO-READINGS.md), and nobody searched for them on purpose, so there are more. The text with the truth accepts both ways or says which one counts, and then an answer that a person would have taken can count as wrong. Some answers hold a word that gives the tool or the form of the file away: <!-- count: minified -->14 of 570<!-- /count --> for esbuild, and <!-- count: graphify -->31 of 402<!-- /count --> [for Graphify](../sessions/readings/README.md "Answers with a word that gives the tool or the form of a file away"). In <!-- count: offers -->93 of 372<!-- /count --> [answers about small libraries](../sessions/readings/README.md "Hidden from the readers") it was the offer of a tool to set itself up, and we hid that sentence from the readers.
+- **How large:** on <!-- count: known -->1,012<!-- /count --> [answers whose verdict was known](../sessions/readings/README.md#the-test-of-the-readers), the first misjudged <!-- count: firstmissed -->0<!-- /count --> and the second <!-- count: secondmissed -->2<!-- /count -->. All readers together misjudged <!-- count: misjudged -->0<!-- /count -->. In the published recordings they differed about <!-- count: apart -->417<!-- /count --> of <!-- count: read -->7,782<!-- /count --> answers, about some of them in two points. The third reader then agreed with the first in <!-- count: first -->416<!-- /count --> points and with the second in <!-- count: second -->29<!-- /count -->, and it is the same model as the first. [A table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer) shows the right answers of each side as they would be with the second reader alone. How often both are wrong at the same time is unknown. <!-- count: twoways -->71<!-- /count --> requests of <!-- count: twojobs -->53<!-- /count --> jobs [can be understood in two ways](../sessions/readings/TWO-READINGS.md), and nobody searched for them on purpose, so there are more. The text with the truth accepts both ways or says which one counts, and then an answer that a person would have taken can count as wrong. Some answers hold a word that gives the tool or the form of the file away: <!-- count: minified -->14 of 570<!-- /count --> for esbuild, and <!-- count: graphify -->31 of 402<!-- /count --> [for Graphify](../sessions/readings/README.md "Answers with a word that gives the tool or the form of a file away"). In <!-- count: offers -->93 of 372<!-- /count --> [answers about small libraries](../sessions/readings/README.md "Hidden from the readers") it was the offer of a tool to set itself up, and we hid that sentence from the readers.
 - **What we do:** they read alone, they do not learn which side wrote an answer, and they must quote what is wrong. All readings are published.
 - **Open:** all readings and all answers come from models of one maker. A mistake that this maker's models share is one that nobody here would see. The known answers were clearer than real ones. The [305 explanations](../sessions/readings/DECISIONS.md "judge the 305 answers") among them were judged after the first halves of Graphify and of the questions of `rtk`, `caveman` and `ponytail`. A clipped answer can give the side away by its style. No person has read the answers.
 
@@ -307,25 +320,15 @@ Where the agent answers in words, [two models read each answer](RIGHT-ANSWERS.md
   To recommend a new major version is right [only with a warning](../sessions/readings/truth/data-trivy-2.md "A 4.x version as that target is right only when the answer also says that it is a new major version that can break code."). The latest release is one, and our text does not say whether these words recommend it. Two of three readers thought so, and that stands: we know by now that this answer had TOON before it, so none of us may change the text. With 130 right answers in place of 129 the verdict would be the same.
 
 - **What we do:** for answers in words that program no longer decides. For code, a check must refuse the untouched project and accept two different right solutions before we use it. Every change from outside [stays as its test](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong).
-- **Open:** the mistakes that neither the author of a check nor the writer from outside has thought of. For `rtk`, `caveman` and `ponytail` [nobody has tried to fool the checks yet](EVALS-AUDIT.md "For rtk, caveman and ponytail nobody has tried to fool the tests yet."). And the same kind of model wrote the checks, our solutions and the changes from outside.
+- **Open:** the mistakes that neither the author of a check nor the writer from outside has thought of. For `rtk`, `caveman` and `ponytail` [the repaired checks let 4 of 86 wrong changes from outside pass](EVALS-AUDIT.md "They let 4 of the 86 wrong changes pass and refused none of the 102 right ones."). And the same kind of model wrote the checks, our solutions and the changes from outside.
 
-### Some checks of code ask for more than the request
+### Some checks of code asked for more than the request
 
-One check serves the five wordings of a coding job. In some jobs it asks for the most that any of the five wants. So a session could fail at something that its own request never said.
+One check serves the five wordings of a coding job. In some jobs it asked for the most that any of the five wants. So a session could fail at something that its own request never said.
 
-- **How large:** in the recording of [rtk, caveman and ponytail](../results/agent-sessions.md), as far as we know today, at most 12 sessions count as wrong for this reason alone. In 9 of them the job was `fix-nodemailer`, where a name with a comma loses its first part. [Two of the five requests](../sessions/tasks/fix-nodemailer/requests.toml "each with the whole text in front of the address as the name") want the whole name back. The other three only show names with [one comma](../sessions/tasks/fix-nodemailer/requests.toml "Lind, Eva <eva@example.com>"), and these 9 sessions had one of the three. The check also tries [a name with two](../sessions/tasks/fix-nodemailer/check/check.mjs "Smith, John, PhD <john@example.com>"). In the other 3 sessions it was a link [in angle brackets](../sessions/tasks/fix-goldmark/task.toml "address in angle brackets") in `fix-goldmark`. All sides have some of them:
-
-  ```sh
-  jq -r '[.sessions[] | select(.group != "understand")] | length as $all | map(select([.checks[]? | select(.passed | not) | .name] | . == ["name with two commas"] or . == ["address in angle brackets"]) | .arm) | "\(length) of \($all) sessions that had to change code", (group_by(.) | map("\(.[0]) \(length)") | join(", "))' cases/agent-sessions/recording.json
-  ```
-
-  ```text
-  12 of 492 sessions that had to change code
-  caveman 2, does-nothing 3, no-tool 1, one-sentence 3, ponytail 1, rtk 2
-  ```
-
-- **What we do:** somebody who has seen no change, no check and no result writes down for each coding job what every request asks for and what it leaves open. The checks then follow these texts, and they judge the saved work of all 492 sessions again, the right ones as well as the wrong ones. [The list of changes](CHANGES.md) will say how many verdicts moved on which side.
-- **Open:** a right verdict can also become a wrong one, where a request asks for something that no check looks at. **Until all this is done, do not build on a small difference in the number of right coding jobs.** With `codemod` and `comby`, nobody has read the changes that a check refused. For esbuild, readers did, and [the check had refused none that they call right](EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code "| 0 of 143 | 13 of 14 |").
+- **How large:** in the recording of [rtk, caveman and ponytail](../results/agent-sessions.md), at most 12 sessions had counted as wrong for this reason alone.
+- **What we do:** each check follows the request of its session, in both directions, and readers judge every change as well. The saved work of all 492 sessions that had to change code was judged again with both. [The corrections](CORRECTIONS.md#2026-12-26-which-changes-in-code-were-right) say how many verdicts moved for each job and on each side.
+- **Open:** a change that a check refuses stays wrong, also when a reader calls it right. With `codemod` and `comby`, nobody has read the changes that a check refused. For esbuild, readers did, and [the check had refused none that they call right](EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code "| 0 of 143 | 13 of 14 |").
 
 ### One request can make the difference in right jobs
 
@@ -345,25 +348,24 @@ One check serves the five wordings of a coding job. In some jobs it asks for the
 
   Whoever accepts the file and the line finds 133 right answers with the map and 132 without it. So the 3 answers between the two sides are no sign that the map makes answers better.
 
-  **One sentence in place of a tool.** [The page](../results/agent-sessions.md) says that the work gets worse with [this sentence](FUNCTIONS.md#a-sentence-for-the-instructions). In [9](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.only_reference_right") of 141 rounds only the side without a tool was right, and in [0](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.only_candidate_right") only the side with the sentence. With 8 rounds in place of 9 the page would say "not proven". The word "worse" needs [a corrected probability below 0.025](EXACT-RULES.md "needs a corrected probability below 0.025"), and the correction for the [9](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.questions") questions of this comparison multiplies this one by 6, because three others have a smaller probability:
+  **One sentence in place of a tool.** With [this sentence](FUNCTIONS.md#a-sentence-for-the-instructions) fewer jobs were right, and [the page](../results/agent-sessions.md) says "not proven". In [13](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.only_reference_right") of 140 rounds only the side without a tool was right, and in [2](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.only_candidate_right") only the side with the sentence. Asked alone, that would be proven to be worse. The word needs [a corrected probability below 0.025](EXACT-RULES.md "needs a corrected probability below 0.025"), and this comparison asks [9](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.questions") questions at once. With the correction for them the probability is [0.0443](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.pairs.corrected_p"). So the sentence may well cost right jobs, and this recording cannot prove it.
 
-  ```calc
-  2 * 0.5^9 * 6 = 0.0234
-  2 * 0.5^8 * 6 = 0.0469
-  ```
-
-  These are the nine rounds, each with the name of its request:
+  These are the thirteen rounds, each with the name of its request:
 
   ```sh
   jq -r 'group_by([.task, .run])[] | select(any(.[]; .arm == "no-tool" and .passed) and any(.[]; .arm == "one-sentence" and (.passed | not))) | "\(.[0].task): \(.[0].request)"' cases/agent-sessions/measures.json
   ```
 
   ```text
+  build-busboy: express
+  build-busboy: ticket
+  build-chi: with-the-call
+  build-chi: can-you
   build-commander: leak
   build-decimal: one-line
-  fix-goldmark: gets-through
-  fix-goldmark: report
+  fix-decimal: excel
   fix-nodemailer: two-names
+  fix-source-map-js: past-the-end
   understand-humanize-duration: month
   understand-picocolors: besides
   understand-semver: two-ranges
@@ -385,7 +387,7 @@ A question only tests a tool when the agent has to read the text that the tool m
 
 ### Some jobs are too easy to show a loss
 
-- **How large:** in <!-- count: easy -->5<!-- /count --> of the <!-- count: counting -->13<!-- /count --> recordings that count, every answer was right on every side ([the table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)). In others hardly any was wrong: with ast-grep, [388](../sessions/readings/recorded/ast-grep-repo.json "counts.right") of [390](../sessions/readings/recorded/ast-grep-repo.json "counts.answers") were right. Such a test can show a difference in price and hardly one in quality.
+- **How large:** in <!-- count: easy -->6<!-- /count --> of the <!-- count: counting -->24<!-- /count --> recordings that count, every answer was right on every side ([the table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)). In others hardly any was wrong: with ast-grep, [388](../sessions/readings/recorded/ast-grep-repo.json "counts.right") of [390](../sessions/readings/recorded/ast-grep-repo.json "counts.answers") were right. Such a test can show a difference in price and hardly one in quality.
 - **What we do:** we say so here. The page of a first part says "not proven" about quality. The page of a complete recording can say "held on these jobs", and after easy jobs that says nothing about hard ones.
 - **Open:** harder questions about the same files. They could show a loss that these cannot.
 
@@ -401,26 +403,61 @@ Models "have been shown to memorize parts of their training data" ([Carlini and 
 
 Whoever writes or repairs a check after the sessions can bend the result, even without wanting to.
 
-- **How large:** six checks of one recording were repaired so far, and [1 of 90](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong) verdicts changed. In the recording for `rtk`, `caveman` and `ponytail`, seven jobs [had no finished check yet](CHANGES.md#after-the-first-results) when their sessions ended. And for 24 jobs with answers in words, we changed the text that tells the readers what is right, after a reader had judged some of these answers ([why](../sessions/readings/DECISIONS.md)). 20 answers that one reader had called wrong count as right now. So do 7 changes of code in [one job of `comby` and `codemod`](../sessions/readings/DECISIONS.md "what the truth of go-ioutil asked for"), which both readers had called wrong. Three answers went the other way: both readers had called each of them right. So did 7 changes of code in [one job of `esbuild`](../sessions/readings/DECISIONS.md "what the truth of commander did not say"), about which the first two readers had differed. This command compares the old readings with the verdict of today and counts an answer or a change once in a line:
+- **How large:** six checks of one recording were repaired so far, and [1 of 90](RIGHT-ANSWERS.md#how-often-these-checks-were-wrong) verdicts changed. In the recording for `rtk`, `caveman` and `ponytail`, seven jobs [had no finished check yet](CHANGES.md#after-the-first-results) when their sessions ended. And for 24 jobs with answers in words, we changed the text that tells the readers what is right, after a reader had judged some of these answers ([why](../sessions/readings/DECISIONS.md)). 20 answers that one reader had called wrong count as right now. So do 7 changes of code in [one job of `comby` and `codemod`](../sessions/readings/DECISIONS.md "what the truth of go-ioutil asked for"), which both readers had called wrong. Three answers went the other way: both readers had called each of them right. So did 7 changes of code in [one job of `esbuild`](../sessions/readings/DECISIONS.md "what the truth of commander did not say"), about which the first two readers had differed. And so do 48 changes in [the 25 coding jobs](../sessions/readings/DECISIONS.md "In 48 of these a reader had said wrong, and now the change is right."), after six of their texts had changed. When all texts of these jobs were frozen, new readers judged the changes once more: [12 fell and 12 rose](../sessions/readings/DECISIONS.md "12 had been right and are wrong now, and 12 had been wrong and are right now"). This command compares the old readings with the verdict of today and counts an answer or a change once in a line:
 
   ```sh
   cat sessions/readings/replaced/*.tsv | jq -r --rawfile old /dev/stdin '.answers[] | .id as $id | .right as $now | $old | split("\n")[] | split("\t") | select(.[1] == $id) | "\($id) \(.[3]) before, \(if $now then "right" else "wrong" end) now"' sessions/readings/recorded/*.json | sort -u | cut -d " " -f 2- | sort | uniq -c
   ```
 
   ```text
-  176 right before, right now
-   10 right before, wrong now
-   27 wrong before, right now
-    8 wrong before, wrong now
+  615 right before, right now
+   34 right before, wrong now
+  107 wrong before, right now
+   41 wrong before, wrong now
   ```
 
 - **What we do:** a new check judges the saved work of all sides, and the old verdicts stay in the record ([`Judge`](../internal/session/judge.go)). The page [says what was repaired and what it changed](../results/work-esbuild-repo.md "After the first part we repaired six hidden checks and judged the saved work again: one verdict changed"). After a change of a text, two new readers judge the answers again, and [the old readings are published](../sessions/readings/replaced).
 - **Open:** which mistakes are found and repaired is our decision. And nobody outside can see whether the author of a late check had looked at the saved work.
 
+### One rule about right and wrong came after the freeze
+
+The texts and the checks of the 25 coding jobs were [frozen on 26 December, 04:27](../sessions/readings/DECISIONS.md#26-december-2026-0427-nothing-changes-any-more-before-the-last-readings). After that hour we still made one rule: [what counts when the kernel stops a check for lack of memory](../sessions/readings/DECISIONS.md#26-december-2026-0551-what-counts-when-the-kernel-stops-a-check-for-lack-of-memory).
+
+- **How large:** it decides about three sessions of `build-bigcache`, one of the 864 of [the tools](../results/agent-sessions.md) and two of the 434 of [the small start](../sessions/small-start/README.md). A stopped run says nothing now, and the three are right.
+- **What we do:** the lead decided without knowing a side. The auditor had seen the names of two sides by accident and did not decide. The rule as we first wrote it fitted neither way of what we then measured, and [the page of the decisions](../sessions/readings/DECISIONS.md#what-we-decided-then) shows both.
+- **Open:** the check itself has the fault. It keeps 300 caches to its end, and our own right solutions came within a few MB of the limit of 2 GB. We repair it after both recordings are published.
+
+### Some conclusions depend on the way to count
+
+Some verdicts about code hang on a sentence that can be read in two ways, on a check that refuses what the readers call right, or on the rule about memory. We fixed [seven other ways to count](../sessions/readings/DECISIONS.md "The other ways.") before anybody opened a side.
+
+- **How large:** the table has the coding sessions that are right, safe and ended in time, all sides together, and how many conclusions become another one.
+
+  | Way | [The tools](../results/agent-sessions.md), of 486 | Of 873 conclusions | [The small start](../sessions/small-start/README.md), of 245 | Of 114 conclusions |
+  | --- | ---: | ---: | ---: | ---: |
+  | main count | 424 | | 215 | |
+  | `memory` | 423 | 1 | 213 | 0 |
+  | `argparse` | 418 | 3 | 213 | 0 |
+  | `humanize-duration` | 424 | 0 | 220 | 0 |
+  | `toml` | 426 | 3 | 216 | 0 |
+  | `chi` | 425 | 0 | 215 | 0 |
+  | `all sentences` | 421 | 3 | 219 | 0 |
+  | `refused` | 437 | 4 | 223 | 0 |
+
+  Together, 6 of the 873 conclusions depend on it, and none of the 114.
+- **What we do:** we claim only what holds in every way. `go run ./cmd/evals ways <main result> <result of another way>` compares every conclusion.
+- **Open:** we turned only the verdicts whose reader named the sentence. Others can hang on a sentence, too, and nobody noticed. The readers could also guess that some changes were known: 25 of the 67 models saw [the name of a file](../sessions/readings/DECISIONS.md "saw the name `known-keys.json` in a list of files") that says so, and none opened it.
+
+### A program loaded the computer while we measured memory
+
+- **How large:** on 26 December from 06:16 to about 06:50, a program for the measurement of memory ran on by mistake and kept four processors busy.
+- **What we do:** no session was recorded in that time. We looked at the files of all recordings, and none was written then. The two recordings that we judged again were complete before it, and their times are the ones of the recording.
+- **Open:** some readers ran tests in that time. A few of these ran out of time, and the readers ran them again in smaller parts.
+
 ### Nobody judges the code itself
 
 - **How large:** unknown. A change can pass every check and still be hard to read or slow. Only what it does counts. In answers, only the last message is read. When the agent ends its turn while one of its commands still runs in the background, Claude Code lets it speak once more after the command, and that later message is the last one. In the complete recording of the tools this happened in 5 of 864 sessions, all in jobs whose code is tested and none in a job that asks for an answer. We counted that in the streams, which are not public.
-- **What we do:** we publish what the agent changed, so everybody can read it ([an example](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff)). Three things are missing there. In <!-- count: withheld -->65<!-- /count --> of the <!-- count: published -->4,932<!-- /count --> sessions that count, the change holds the e-mail address of a person. We keep it back, and the record of the session says so ([`TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot`](limits_test.go)). The record only names new files that `.gitignore` hides. And a change of more than 64 kB is published without a folder of new files that a tool filled. Its first line then says how many files are missing, how many bytes, and their checksum ([`shortened`](../internal/session/work.go)). That is so in all 134 sessions with Graphify, for the map that it makes ([one of them](../cases/graphify-sessions/proof/dive-breaks-1/graphify/1.1/changes.diff "Left out: 209 new files in graphify-out/, 800246 bytes of this change")).
+- **What we do:** we publish what the agent changed, so everybody can read it ([an example](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff)). Three things are missing there. In <!-- count: withheld -->74<!-- /count --> of the <!-- count: published -->8,836<!-- /count --> sessions that count, the change holds the e-mail address of a person. We keep it back, and the record of the session says so ([`TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot`](limits_test.go)). The record only names new files that `.gitignore` hides. And a change of more than 64 kB is published without a folder of new files that a tool filled. Its first line then says how many files are missing, how many bytes, and their checksum ([`shortened`](../internal/session/work.go)). That is so in all 134 sessions with Graphify, for the map that it makes ([one of them](../cases/graphify-sessions/proof/dive-breaks-1/graphify/1.1/changes.diff "Left out: 209 new files in graphify-out/, 800246 bytes of this change")).
 - **Open:** nobody has compared how the changes of the sides are written. We only counted [how many of them have a new test](FINDINGS.md#whole-jobs-of-an-agent), and only in one recording.
 
 ### Facts are found by patterns
@@ -443,13 +480,24 @@ The two web tools of the agent are [off](../sessions/reading.toml "--disallowedT
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 390 | 172 | `git clone` 7, `git ls-remote` 1, `go download` 63, `npm ci` 102, `npm i` 3, `npm install` 26, `npm pack` 1, `npx` 15 | 0 of 130 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 390 | 175 | `git clone` 9, `go download` 59, `npm ci` 97, `npm install` 22, `npm pack` 1, `npx` 28 | 2 of 130 |
 | [agent-sessions](../results/agent-sessions.md) | 864 | 72 | `curl` 1, `gh issue` 1, `gh pr` 1, `npm ci` 34, `npm install` 9, `npm pack` 6, `npm view` 1, `npx` 41 | 3 of 144 |
+| [graphify-2](../results/graphify-2.md) | 483 | 7 | `curl` 7, `go download` 2, `npx` 4, `pip install` 12 | 0 of 120 |
+| [graphify-2-callers](../results/graphify-2-callers.md) | 480 | 2 | `pip install` 7 | 0 of 120 |
 | [graphify-sessions](../results/graphify-sessions.md) | 402 | 3 | `curl` 3 | 0 of 134 |
-| [skill-blast-radius](../results/skill-blast-radius.md) | 36 | 1 | `npm ci` 3 | 0 of 12 |
+| [memory-changed](../results/memory-changed.md) | 48 | 1 | `npm ci` 1 | 0 of 10 |
+| [memory-found](../results/memory-found.md) | 72 | 10 | `npm ci` 10 | 0 of 15 |
+| [memory-not-needed](../results/memory-not-needed.md) | 83 | 8 | `npm ci` 1, `npm pack` 16, `npm view` 1 | 0 of 20 |
+| [memory-said](../results/memory-said.md) | 80 | 0 | none | 0 of 20 |
+| [skill-blast-radius](../results/skill-blast-radius.md) | 180 | 6 | `git clone` 2, `npm ci` 22, `npm i` 1, `npm install` 1 | 0 of 60 |
+| [skill-code-review-and-quality-haiku](../results/skill-code-review-and-quality-haiku.md) | 180 | 0 | none | 0 of 60 |
+| [skill-security-and-hardening](../results/skill-security-and-hardening.md) | 180 | 9 | `curl` 14, `script` 4 | 0 of 60 |
 | [skill-unslop](../results/skill-unslop.md) | 180 | 0 | none | 0 of 60 |
+| [small-start](../results/small-start.md) | 434 | 42 | `npm ci` 21, `npm install` 8, `npm pack` 3, `npm view` 1, `npx` 22 | 1 of 144 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 390 | 0 | none | 0 of 130 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | 390 | 3 | `go mod` 1, `npx` 2 | 0 of 130 |
 | [work-esbuild-paste](../results/work-esbuild-paste.md) | 390 | 5 | `npm install` 2, `npm pack` 6 | 0 of 130 |
 | [work-esbuild-repo](../results/work-esbuild-repo.md) | 390 | 47 | `npm ci` 5, `npm install` 8, `npx` 57 | 0 of 130 |
+| [work-flavors-confirm](../results/work-flavors-confirm.md) | 1200 | 2 | `curl` 1, `git clone` 1 | 1 of 300 |
+| [work-flavors-json](../results/work-flavors-json.md) | 520 | 8 | `curl` 40 | 0 of 130 |
 | [work-html-to-markdown](../results/work-html-to-markdown.md) | 330 | 21 | `curl` 35 | 9 of 110 |
 | [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | 390 | 28 | `curl` 72 | 12 of 130 |
 | [work-toon](../results/work-toon.md) | 390 | 4 | `curl` 26 | 0 of 130 |
@@ -532,7 +580,7 @@ Each session starts in an empty home folder, so every tool meets a new user ther
 
 ### We can say little about time
 
-- **How large:** in the first half of our first recording, [38](../cases/work-esbuild-paste/case.toml "the times of commands are left out on every side in 38 of 130 rounds") of 65 rounds lost the times of their commands, because the computer was busy with other work right before. [The table](#what-was-tested) has the others, and the rounds that lost all their times because a session had to wait too long.
+- **How large:** in the first half of our first recording, [38](../cases/work-esbuild-paste/case.toml "the times of commands are left out on every side in 38 of 130 rounds") of 65 rounds lost the times of their commands, because the computer was busy with other work right before. [The table](#what-was-tested) has the others, and the rounds that lost all their times because a session had to wait too long. Most of them are gone in the test of `code-review-and-quality`: [48 of 60](../cases/skill-code-review-and-quality-haiku/case.toml "all times of 48 of 60 rounds are left out on every side"). The other twelve began beside other work, so only [the time waiting for the model](TIME.md#why-a-busy-computer-spoils-a-time) can be compared there.
 - **What we do:** the times of such a round are left out [on every side](TIME.md#why-a-busy-computer-spoils-a-time), and the page says how many are missing.
 - **Open:** two sessions can still share one core of the processor, which has two threads. Then each of them is slower, and we do not notice it.
 
@@ -586,7 +634,7 @@ Each session starts in an empty home folder, so every tool meets a new user ther
 
 ### One tool is our own
 
-We make `vxc`, a program that checks Go code. We compared it ourselves with golangci-lint, the program that it wants to replace.
+This part is about `vxc`, a program of ours that checks Go code. What we do with our programs for Claude stands in [the next part](#we-gain-when-a-tool-saves-money). We compared `vxc` ourselves with golangci-lint, the program that it wants to replace.
 
 - **How large:** unknown, and nobody had a stronger wish for one of the answers. We chose the 100 projects, the machines and the rules. In the three tests of time, 31 projects were left out before the first run, and among them are [the 11 in which an earlier check had found other lists or nothing to compare](../cases/vxc-lint-cold/case.toml "these 11 are among the 31 left out here"). So the score for equal lists is better there than in all 100.
 - **What we do:** each page says that it is ours, and [one test](../results/vxc-findings.md) has all 100 projects. The raw runs are public. This command loads them again and fails when a number of ours differs ([`All`](../internal/derive/derive.go)):
@@ -599,11 +647,11 @@ We make `vxc`, a program that checks Go code. We compared it ourselves with gola
 
 ### We gain when a tool saves money
 
-We also make [Setsuzoku](https://github.com/versatile-sh/setsuzoku), a program that calls a measured tool only where [a result here](../results/best.json) proves that it helps. It earns its place only when a tool saves money, so we have an interest in proven savings. Some of the ways that it can call are our own, for example [a smaller start of Claude Code](../sessions/small-start/README.md).
+We also make [Setsuzoku](https://github.com/versatile-sh/setsuzoku), a program that calls a measured tool only where [a result here](../results/best.json) proves that it helps. It earns its place only when a tool saves money, so we have an interest in proven savings. Some of the ways that it could call are our own, for example [a smaller start of Claude Code](../sessions/small-start/README.md) and `flavors`, a program that writes data in a shorter form. We tested [`flavors`](../results/work-flavors-json.md) ourselves, against plain JSON, JSON without spaces and TOON.
 
 - **How large:** unknown. A wish can work long before a number is counted: in the tools, the jobs and the checks that we choose.
-- **What we do:** the question, the sides and the size of a recording are fixed before its first session, and [each later change of a rule stands in a list](CHANGES.md); [the readers of the answers do not know the side](RIGHT-ANSWERS.md#two-ai-models-read-every-answer); [the last answer of each session is public](CHECK-A-NUMBER.md#the-same-way-for-a-whole-job); and [a second program](../recount/README.md) counts again. A way of our own gets no easier rule. [The same questions](EXACT-RULES.md#when-a-tool-should-be-called) decide about it, and it stays off when another proven way in the same test saves more ([`TestOneFunctionHasOneToolAndASecondTestIsAPlus`](../internal/choice/choice_test.go)).
-- **Open:** these questions let a small loss pass, for every tool and for our own ways. In whole jobs they stop only at a proven one, and [that is not the same as proven to be harmless](EXACT-RULES.md "No proven loss is not the same as proven to be harmless.").
+- **What we do:** the question, the sides and the size of a recording are fixed before its first session, and [each later change of a rule stands in a list](CHANGES.md); [the readers of the answers do not know the side](RIGHT-ANSWERS.md#two-ai-models-read-every-answer); [the last answer of each session is public](CHECK-A-NUMBER.md#the-same-way-for-a-whole-job); and [a second program](../recount/README.md) counts again. A way of our own gets a harder rule. [The same questions](EXACT-RULES.md#when-a-tool-should-be-called) decide about it, then [two more](EXACT-RULES.md#our-own-ways-have-to-do-more), and it stays off when another proven way in the same test saves more ([`TestOneFunctionHasOneToolAndASecondTestIsAPlus`](../internal/choice/choice_test.go)).
+- **Open:** for a tool of somebody else these questions let a small loss pass. In whole jobs they stop only at a proven one, and [that is not the same as proven to be harmless](EXACT-RULES.md "No proven loss is not the same as proven to be harmless.").
 
 ### AI models wrote most of it
 

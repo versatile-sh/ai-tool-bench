@@ -223,7 +223,7 @@ func compareChange(t *testing.T, r *Recorder, task Task, change outside.Change) 
 	if i < 0 || !outside.Same([]byte(strings.TrimSpace(task.Requests[i].Text)), change.Asked) {
 		t.Errorf("it was made for another text of the request %q", change.Request)
 	}
-	seed, err := r.seed(t.Context(), task)
+	seed, err := beforeItsTalk(t, r, task)
 	if err != nil {
 		t.Fatal(err)
 	}

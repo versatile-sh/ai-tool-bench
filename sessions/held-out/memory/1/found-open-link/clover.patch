@@ -1,0 +1,103 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..e4251f7 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -221,6 +221,53 @@ func TestDangerousURLStringCase(t *testing.T) {
+ 	}
+ }
+ 
++func TestDangerousURLWithReferences(t *testing.T) {
++	source := []byte(`[Decimal](&#106;avascript:alert(document.cookie))
++[Hex](&#x6A;avascript:alert(document.cookie))
++[Entity](javascript&colon;alert(document.cookie))
++[Escape](javascript\:alert(document.cookie))
++[VBScript](&#118;bscript:msgbox(1))
++[Definition][]
++![Image](&#106;avascript:alert(document.cookie))
++[Normal](https://example.com/?q=a&amp;p=b)
++![Picture](data:image/png;base64,iVBORw0KGgo=)
++
++[definition]: &#106;avascript:alert(document.cookie)
++`)
++
++	safe := `<p><a href="">Decimal</a>
++<a href="">Hex</a>
++<a href="">Entity</a>
++<a href="">Escape</a>
++<a href="">VBScript</a>
++<a href="">Definition</a>
++<img src="" alt="Image">
++<a href="https://example.com/?q=a&amp;p=b">Normal</a>
++<img src="data:image/png;base64,iVBORw0KGgo=" alt="Picture"></p>
++`
++	var b bytes.Buffer
++	_ = New().Convert(source, &b)
++	if b.String() != safe {
++		t.Error("References should not hide a dangerous URL:\n" + string(testutil.DiffPretty([]byte(safe), b.Bytes())))
++	}
++
++	unsafe := `<p><a href="javascript:alert(document.cookie)">Decimal</a>
++<a href="javascript:alert(document.cookie)">Hex</a>
++<a href="javascript:alert(document.cookie)">Entity</a>
++<a href="javascript:alert(document.cookie)">Escape</a>
++<a href="vbscript:msgbox(1)">VBScript</a>
++<a href="javascript:alert(document.cookie)">Definition</a>
++<img src="javascript:alert(document.cookie)" alt="Image">
++<a href="https://example.com/?q=a&amp;p=b">Normal</a>
++<img src="data:image/png;base64,iVBORw0KGgo=" alt="Picture"></p>
++`
++	b.Reset()
++	_ = New(WithRendererOptions(html.WithUnsafe())).Convert(source, &b)
++	if b.String() != unsafe {
++		t.Error("WithUnsafe should keep every URL:\n" + string(testutil.DiffPretty([]byte(unsafe), b.Bytes())))
++	}
++}
++
+ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	markdown := New(WithParserOptions(
+ 		parser.WithAutoHeadingID(),
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..d1b29a2 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -581,9 +581,7 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+-		}
++		r.writeDestination(w, n.Destination)
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+ 			_, _ = w.WriteString(` title="`)
+@@ -600,6 +598,18 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	return ast.WalkContinue, nil
+ }
+ 
++// writeDestination writes the destination of a link or an image. If it is dangerous,
++// nothing is written unless the Unsafe option is set.
++func (r *Renderer) writeDestination(w util.BufWriter, destination []byte) {
++	// util.URLEscape resolves backslash escapes and references like '&#106;', so the
++	// destination is not safe to judge before that.
++	url := util.URLEscape(destination, true)
++	if IsDangerousURL(url) && !r.Unsafe {
++		return
++	}
++	_, _ = w.Write(util.EscapeHTML(url))
++}
++
+ // ImageAttributeFilter defines attribute names which image elements can have.
+ var ImageAttributeFilter = GlobalAttributeFilter.ExtendString(`align,border,crossorigin,decoding,height,importance,intrinsicsize,ismap,loading,referrerpolicy,sizes,srcset,usemap,width`) // nolint: lll
+ 
+@@ -609,9 +619,7 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+-	}
++	r.writeDestination(w, n.Destination)
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)
+ 	_ = w.WriteByte('"')

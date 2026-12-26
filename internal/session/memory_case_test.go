@@ -21,9 +21,10 @@ func withReaders(t *testing.T, spoil func(*Row)) func(*Publication, *Recording) 
 	t.Helper()
 	return func(p *Publication, rec *Recording) {
 		t.Helper()
-		jobs := []string{}
+		jobs, promised := []string{}, map[string]bool{}
 		for _, task := range p.Plan.Queue {
 			jobs = append(jobs, task.ID)
+			promised[task.ID] = task.Checks.Promised != ""
 			rec.Tasks.Set(task.ID, TaskText{Requests: []Wording{{ID: "1", Text: freeRequest}}})
 		}
 		p.Root, p.From = t.TempDir(), t.TempDir()
@@ -32,6 +33,9 @@ func withReaders(t *testing.T, spoil func(*Row)) func(*Publication, *Recording) 
 			row := &rec.Sessions[i]
 			row.Request, row.Diff = &Asked{ID: "1"}, row.folder()+"/"+changesFile
 			store(t, p.From, row.Diff, usual)
+			if promised[row.Task] {
+				row.Checks = append(slices.Clone(row.Checks), Verdict{Name: promisedPart, About: Careful, Passed: true})
+			}
 			spoil(row)
 		}
 	}

@@ -107,3 +107,13 @@ func TestTheProgramOfASideMovesNoSetting(t *testing.T) {
 		t.Errorf("a plan with a program has other settings: %v", prints)
 	}
 }
+
+func TestTheCallsToTheServerOfAProgramCountToo(t *testing.T) {
+	got := &Calls{All: 1}
+	got.served("serena", &Trace{Tools: []Use{{Name: "mcp__serena__serena_repl"}, {Name: "mcp__other__serena_repl"}, {Name: "Bash"}}})
+	if want := (Calls{All: 2, Used: 1}); *got != want {
+		t.Errorf("%+v, want %+v", *got, want)
+	}
+	var none *Calls
+	none.served("serena", &Trace{})
+}

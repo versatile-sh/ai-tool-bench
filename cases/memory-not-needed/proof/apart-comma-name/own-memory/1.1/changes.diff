@@ -1,0 +1,97 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..b2b1ad4 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -300,6 +300,46 @@ class Tokenizer {
+     }
+ }
+ 
++/**
++ * Rejoins unquoted "Last, First <address>" names that were split at the comma.
++ * This is deliberately lenient: by RFC 5322 the comma separates two addresses.
++ * Only bare words (no "@", quotes or other operators) followed by a comma and
++ * "name <user@domain>" are joined.
++ *
++ * @param {Array} entries Token lists, one for each address
++ * @param {Array} separators The delimiter that ended each entry
++ * @return {Array} Token lists with split names joined
++ */
++function _joinCommaNames(entries, separators) {
++    let isBareWords = tokens => tokens.every(token => token.type === 'text' && !token.value.includes('@'));
++    let isNamedAddress = tokens => {
++        let start = tokens.findIndex(token => token.type === 'operator' && token.value === '<');
++        return start > 0 && isBareWords(tokens.slice(0, start)) && !!tokens[start + 1] && tokens[start + 1].value.includes('@');
++    };
++
++    let result = [];
++    let pending = []; // bare word entries that may be the start of a name
++
++    entries.forEach((tokens, i) => {
++        if (separators[i] === ',' && isBareWords(tokens)) {
++            pending.push(tokens);
++            return;
++        }
++
++        if (pending.length && isNamedAddress(tokens)) {
++            pending.forEach(words => (words[words.length - 1].value += ','));
++            tokens = [].concat(...pending, tokens);
++        } else {
++            result.push(...pending);
++        }
++
++        pending = [];
++        result.push(tokens);
++    });
++
++    return result.concat(pending);
++}
++
+ /**
+  * Maximum recursion depth for parsing nested groups.
+  * RFC 5322 doesn't allow nested groups, so this is a safeguard against
+@@ -339,10 +379,13 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let separators = []; // the delimiter that ended each entry in addresses
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+                 addresses.push(address);
++                separators.push(token.value);
+             }
+             address = [];
+         } else {
+@@ -354,7 +397,7 @@ function addressparser(str, options) {
+         addresses.push(address);
+     }
+ 
+-    addresses.forEach(address => {
++    _joinCommaNames(addresses, separators).forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+             parsedAddresses = parsedAddresses.concat(address);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..8b9a174 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,18 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should keep an unquoted "Last, First" name together', () => {
++        assert.deepStrictEqual(addressparser('Smith, John <john@example.com>, Doe, Jane <jane@example.com>'), [
++            { address: 'john@example.com', name: 'Smith, John' },
++            { address: 'jane@example.com', name: 'Doe, Jane' }
++        ]);
++    });
++
++    it('should not join a full address with the following name', () => {
++        assert.deepStrictEqual(addressparser('john@example.com, Jane <jane@example.com>'), [
++            { address: 'john@example.com', name: '' },
++            { address: 'jane@example.com', name: 'Jane' }
++        ]);
++    });
+ });

@@ -1,0 +1,83 @@
+diff --git b/include.go b/include.go
+new file mode 100644
+index 0000000..b217d75
+--- /dev/null
++++ b/include.go
+@@ -0,0 +1,77 @@
++package toml
++
++import (
++	"errors"
++	"os"
++	"path/filepath"
++	"reflect"
++	"strings"
++)
++
++// DecodeFileIncludes decodes a file and the files that it includes, each file once.
++func DecodeFileIncludes(path string, v any) error {
++	root := filepath.Dir(path)
++	all := map[string]any{}
++	if err := fillIn(all, root, filepath.Join(root, filepath.Base(path)), map[string]bool{}); err != nil {
++		return err
++	}
++	if _, err := Decode("", v); err != nil {
++		return err
++	}
++	md := MetaData{mapping: all, keyInfo: map[string]keyInfo{}, decoded: map[string]struct{}{}}
++	return md.unify(all, indirect(reflect.ValueOf(v)))
++}
++
++func fillIn(all map[string]any, root, file string, seen map[string]bool) error {
++	if seen[file] {
++		return nil
++	}
++	seen[file] = true
++	own := map[string]any{}
++	if _, err := DecodeFile(file, &own); err != nil {
++		return err
++	}
++	list, _ := own["include"].([]any)
++	delete(own, "include")
++	addMissing(all, own)
++	for i := len(list) - 1; i >= 0; i-- {
++		name, ok := list[i].(string)
++		if !ok {
++			return errors.New("toml: include must hold strings")
++		}
++		next := filepath.Join(filepath.Dir(file), name)
++		if filepath.IsAbs(name) {
++			return errors.New("toml: include must be relative")
++		}
++		if !strings.HasPrefix(next, root+string(os.PathSeparator)) {
++			return errors.New("toml: include outside of the settings folder")
++		}
++		if err := fillIn(all, root, next, seen); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func addMissing(all, more map[string]any) {
++	names := map[string]string{}
++	for key := range more {
++		for old := range all {
++			if old == key || names[key] == "" && strings.EqualFold(old, key) {
++				names[key] = old
++			}
++		}
++	}
++	for key, value := range more {
++		name, found := names[key]
++		if !found {
++			all[key] = value
++			continue
++		}
++		table, isTable := all[name].(map[string]any)
++		extra, both := value.(map[string]any)
++		if isTable && both {
++			addMissing(table, extra)
++		}
++	}
++}

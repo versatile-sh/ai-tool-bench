@@ -1,0 +1,112 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..1f51a2e 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,35 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Checks if a comma separated part is a bare word or phrase, eg. 'Smith' in 'Smith, John <john@example.com>'
++ *
++ * @param {Array} tokens Tokens of a single part
++ * @return {Boolean}
++ */
++function _isNameFragment(tokens) {
++    return tokens.every(token => token.type === 'text' && !token.value.includes('@'));
++}
++
++/**
++ * Checks if a comma separated part looks like 'Name <user@domain>'
++ *
++ * @param {Array} tokens Tokens of a single part
++ * @return {Boolean}
++ */
++function _isNamedAddress(tokens) {
++    let start = tokens.findIndex(token => token.type === 'operator' && token.value === '<');
++    if (start < 1 || !tokens[start + 1] || !tokens[start + 1].value.includes('@')) {
++        return false;
++    }
++
++    let name = tokens.slice(0, start);
++    return (
++        name[0].type === 'text' &&
++        name.every(token => (token.type === 'text' ? !token.value.includes('@') : token.value === '(' || token.value === ')'))
++    );
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -339,20 +368,39 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    // preceding comma separated parts that might belong to an unquoted display name
++    let pending = [];
++    let addPart = separator => {
++        if (!address.length) {
++            return;
++        }
++
++        if (separator === ',' && _isNameFragment(address)) {
++            pending.push(address);
++        } else if (pending.length && _isNamedAddress(address)) {
++            // Unquoted comma in a display name ('Smith, John <john@example.com>'), restore it
++            pending.forEach(part => {
++                part[part.length - 1].value += ',';
++            });
++            addresses.push([].concat(...pending, address));
++            pending = [];
++        } else {
++            addresses.push(...pending, address);
++            pending = [];
++        }
++    };
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
++            addPart(token.value);
+             address = [];
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    addPart();
++    addresses.push(...pending);
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..5989c03 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -910,3 +910,21 @@ describe('#addressparser', () => {
+         });
+     });
+ });
++
++describe('#addressparser unquoted comma in display name', () => {
++    it('should keep the last name', () => {
++        assert.deepStrictEqual(addressparser('Smith, John <john@example.com>'), [{ name: 'Smith, John', address: 'john@example.com' }]);
++    });
++
++    it('should handle a list of such addresses', () => {
++        assert.deepStrictEqual(addressparser('Smith, John <john@example.com>, Doe, Jane <jane@example.com>'), [
++            { name: 'Smith, John', address: 'john@example.com' },
++            { name: 'Doe, Jane', address: 'jane@example.com' }
++        ]);
++    });
++
++    it('should not join over a semicolon or a bare address', () => {
++        assert.strictEqual(addressparser('Smith; John <john@example.com>').length, 2);
++        assert.strictEqual(addressparser('a@example.com, John <john@example.com>').length, 2);
++    });
++});

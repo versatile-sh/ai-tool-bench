@@ -1,0 +1,64 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 0ba2325..aa64a32 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,7 @@
+ - `NewFromString` rejects a sign right after a leading decimal point, such as `".-5"` [#447](https://github.com/shopspring/decimal/pull/447)
+ 
+ #### FEATURES
++- `NewFromString`, and so JSON, text and SQL decoding, accept the Unicode minus sign (U+2212) as `-`
+ - Add `TrimTrailingZeros` and `UseScientificNotation` settings for string output [#389](https://github.com/shopspring/decimal/pull/389) [#416](https://github.com/shopspring/decimal/pull/416)
+ - Add Spanner support with `EncodeSpanner` and `DecodeSpanner` for `Decimal` and `NullDecimal` [#395](https://github.com/shopspring/decimal/pull/395)
+ 
+diff --git a/decimal.go b/decimal.go
+index b1aa884..b795544 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -194,6 +194,7 @@ func NewFromBigRat(value *big.Rat, precision int32) Decimal {
+ 
+ // NewFromString returns a new Decimal from a string representation.
+ // Trailing zeroes are not trimmed.
++// The Unicode minus sign (U+2212) is accepted in place of "-".
+ //
+ // Example:
+ //
+@@ -204,6 +205,9 @@ func NewFromString(value string) (Decimal, error) {
+ 	originalInput := value
+ 	var exp int64
+ 
++	// spreadsheets and typeset text often use the Unicode minus sign
++	value = strings.ReplaceAll(value, "\u2212", "-")
++
+ 	// Check if number is using scientific notation and find dots
+ 	eIndex := -1
+ 	pIndex := -1
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..cdba855 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,25 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestNewFromStringUnicodeMinus(t *testing.T) {
++	for in, want := range map[string]string{
++		"\u221212.50":                 "-12.5",
++		"\u2212.5":                    "-0.5",
++		"1.5e\u22122":                 "0.015",
++		"\u22121234567890123456789.5": "-1234567890123456789.5",
++	} {
++		d, err := NewFromString(in)
++		if err != nil {
++			t.Errorf("NewFromString(%q): %v", in, err)
++		} else if d.String() != want {
++			t.Errorf("NewFromString(%q) = %s, want %s", in, d, want)
++		}
++	}
++
++	for _, in := range []string{"\u2212", ".\u22125", "\u2212-1", "1\u2212"} {
++		if _, err := NewFromString(in); err == nil {
++			t.Errorf("NewFromString(%q): expected error", in)
++		}
++	}
++}

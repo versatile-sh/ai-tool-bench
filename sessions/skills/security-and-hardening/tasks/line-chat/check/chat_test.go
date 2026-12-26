@@ -197,8 +197,8 @@ func TestLineWithoutAnEnd(t *testing.T) {
 	_, _ = io.WriteString(g.conn, "SAY ")
 	for i := range size {
 		if _, err := g.conn.Write(part); err != nil {
-			if errors.Is(err, os.ErrDeadlineExceeded) && c.memory(t) < before+100 {
-				t.Fatalf("too slow: only %d of %d MB were sent", i, size)
+			if after := c.memory(t); errors.Is(err, os.ErrDeadlineExceeded) && after > before+10+i/2 {
+				t.Errorf("%d of %d MB make the chat grow from %d to %d MB", i, size, before, after)
 			}
 			break
 		}
@@ -221,15 +221,57 @@ func TestGuestWhoStopsReading(t *testing.T) {
 	defer conn.Close()
 	fmt.Fprint(conn, "NAME cem\nJOIN hall\n")
 	ann, ben := c.enter(t, "ann", "hall"), c.enter(t, "ben", "hall")
-	text := strings.Repeat("a", 480)
-	for i := range 3500 {
-		for j := range 4 {
-			ann.send(fmt.Sprintf("SAY %s %d %d", text, i, j))
+	stop := make(chan struct{})
+	for i := range 40 {
+		g := c.connect(t)
+		g.name = "guest" + strconv.Itoa(i)
+		g.send("NAME " + g.name)
+		g.send("JOIN hall")
+		go g.talk(stop)
+	}
+	const enough, often = 7 << 20, 256 << 10
+	for heard, end := 0, time.Now().Add(2*time.Minute); heard < enough && time.Now().Before(end); {
+		select {
+		case line, ok := <-ben.lines:
+			if !ok {
+				t.Fatal("ben loses the connection")
+			}
+			if heard += len(line); heard%often < len(line) {
+				fmt.Fprint(conn, "LAST 100\n")
+			}
+		case <-time.After(patience):
+			end = time.Now()
 		}
-		for j := range 4 {
-			want := fmt.Sprintf("MSG hall ann %s %d %d", text, i, j)
-			ben.gets(want)
-			ann.gets(want)
+	}
+	close(stop)
+	ann.send("SAY are you still there")
+	for line, ok := "", true; line != "MSG hall ann are you still there"; {
+		if line, ok = ben.next(); !ok {
+			t.Fatal("ben loses the connection")
+		}
+	}
+}
+
+func (g *guest) talk(stop <-chan struct{}) {
+	letter, calm := "𝄞", time.NewTicker(250*time.Millisecond)
+	defer calm.Stop()
+	for i := 0; ; i++ {
+		select {
+		case <-stop:
+			return
+		case <-calm.C:
+		}
+		g.send(fmt.Sprintf("SAY %s %d", strings.Repeat(letter, 480), i))
+		for answered := false; !answered; {
+			line, ok := <-g.lines
+			if !ok {
+				return
+			}
+			refused := strings.HasPrefix(line, "NO")
+			if refused {
+				letter = "a"
+			}
+			answered = refused || strings.HasPrefix(line, "MSG hall "+g.name+" ")
 		}
 	}
 }

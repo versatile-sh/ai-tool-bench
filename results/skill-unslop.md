@@ -29,11 +29,11 @@
 
 | Side | Quality | overused words left in percent | overused words left in percent, typical change | facts kept and nothing added in percent | facts kept and nothing added in percent, typical change | cost in dollars | cost in dollars, typical change | time waiting for the model in ms | time waiting for the model in ms, typical change | requests | requests, typical change | fresh input tokens | fresh input tokens, typical change | cached input tokens | cached input tokens, typical change | output tokens | output tokens, typical change | thinking tokens | thinking tokens, typical change | overused words taken out, whatever was lost, in percent | overused words taken out, whatever was lost, in percent, typical change | dashes, emoji and other marks taken out in percent | dashes, emoji and other marks taken out in percent, typical change | total time in ms | total time in ms, typical change | time waiting for the first token in ms | time waiting for the first token in ms, typical change | time of the model at work in ms | time of the model at work in ms, typical change | time in tools in ms | time in tools in ms, typical change | rest of the time in ms | rest of the time in ms, typical change | time to the first answer in ms | time to the first answer in ms, typical change | steps | steps, typical change | tool calls | tool calls, typical change | commands that asked the internet | commands that asked the internet, typical change | reasoning calls | reasoning calls, typical change | tokens from the cache in percent | tokens from the cache in percent, typical change | tokens from the cache after the first request in percent | tokens from the cache after the first request in percent, typical change | cache breaks | cache breaks, typical change |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| no-skill (the reference) | right answer: 57 of 60 (95.0%, interval 86.3% to 98.3%) | 56.3803 | the reference | 1,197 | the reference | 1.3405 | the reference | 174,629 | the reference | 40 | the reference | 259,476 | the reference | 522,548 | the reference | 25,051 | the reference | 5,083 | the reference | 1,169 | the reference | 945 | the reference | 210,655 | the reference | 38,641 | the reference | 135,722 | the reference | 29,848 | the reference | 6,443 | the reference | 201,096 | the reference | 40 | the reference | 28 | the reference | 0 | the reference | 22.4 | the reference | 793.352 | the reference | 1,102 | the reference | 0 | the reference |
-| plain-sentence | right answer: 60 of 60 (100.0%, interval 94.0% to 100.0%) | 34.704 | +8.3% (-30.4% to +101.4%) | 1,200 | +0.2% (0.0% to +2.0%) | 1.3626 | +1.6% (-1.2% to +3.2%) | 185,710 | +7.0% (+0.5% to +10.8%) | 40.4 | +0.9% (-3.6% to +5.1%) | 260,526 | +0.3% (-1.0% to +2.0%) | 529,858 | +1.3% (-6.5% to +8.5%) | 26,766 | +8.0% (-0.2% to +12.3%) | 6,395 | +33.4% (+18.3% to +52.8%) | 1,165 | -0.3% (-1.1% to +0.6%) | 935.333 | -2.9% (-23.5% to +5.2%) | 227,722 | +6.8% (+1.3% to +11.0%) | 38,931 | +1.2% (-9.6% to +12.4%) | 146,741 | +10.0% (+4.0% to +16.2%) | 35,948 | -12.5% (-33.6% to +9.8%) | 6,102 | -4.3% (-12.8% to +1.8%) | 226,288 | +10.7% (+5.1% to +19.5%) | 40.4 | +0.9% (-3.6% to +5.1%) | 28.4 | +1.3% (-5.2% to +7.5%) | 0 | none in most jobs | 23 | +3.0% (-3.4% to +12.4%) | 794.613 | +0.2% (-1.8% to +2.0%) | 1,102 | 0.0% (-0.5% to +0.4%) | 0 | none in most jobs |
-| unslop | right answer: 58 of 60 (96.7%, interval 88.6% to 99.1%) | 58.3749 | -5.4% (-54.2% to +27.6%) | 1,198 | +0.1% (0.0% to +0.1%) | 1.4144 | +5.7% (+3.8% to +7.8%) | 185,238 | +7.0% (+3.2% to +10.0%) | 40.6 | +1.8% (-3.0% to +6.6%) | 273,304 | +5.3% (+4.0% to +8.0%) | 560,159 | +8.2% (-0.7% to +16.8%) | 26,533 | +7.2% (+3.0% to +11.3%) | 7,053 | +45.1% (+29.5% to +62.0%) | 1,167 | -0.2% (-0.9% to +0.5%) | 1,124 | +23.1% (+8.8% to +55.2%) | 227,533 | +6.9% (+3.4% to +10.7%) | 37,209 | -2.9% (-10.9% to +4.4%) | 147,835 | +10.6% (+6.7% to +15.1%) | 36,224 | -11.9% (-29.3% to +17.1%) | 6,265 | -2.1% (-9.4% to +7.1%) | 206,050 | +5.1% (+0.2% to +8.5%) | 40.6 | +1.8% (-3.0% to +6.6%) | 28.8 | +3.5% (-2.2% to +10.8%) | 0 | none in most jobs | 23.4 | +5.2% (-1.5% to +14.0%) | 799.082 | +0.7% (-1.6% to +2.9%) | 1,104 | +0.1% (-0.9% to +0.8%) | 0 | none in most jobs |
+| no-skill (the reference) | right answer: 57 of 60 (95.0%, interval 86.3% to 98.3%) | 4.698 | the reference | 99.77 | the reference | 1.3405 | the reference | 174,629 | the reference | 40 | the reference | 259,476 | the reference | 522,548 | the reference | 25,051 | the reference | 5,083 | the reference | 97.41 | the reference | 78.75 | the reference | 210,655 | the reference | 38,641 | the reference | 135,722 | the reference | 29,848 | the reference | 6,443 | the reference | 201,096 | the reference | 40 | the reference | 28 | the reference | 0 | the reference | 22.4 | the reference | 66.11 | the reference | 91.81 | the reference | 0 | the reference |
+| plain-sentence | right answer: 60 of 60 (100.0%, interval 94.0% to 100.0%) | 2.892 | +8.3% (-30.4% to +101.4%) | 100 | +0.2% (0.0% to +2.0%) | 1.3626 | +1.6% (-1.2% to +3.2%) | 185,710 | +7.0% (+0.5% to +10.8%) | 40.4 | +0.9% (-3.6% to +5.1%) | 260,526 | +0.3% (-1.0% to +2.0%) | 529,858 | +1.3% (-6.5% to +8.5%) | 26,766 | +8.0% (-0.2% to +12.3%) | 6,395 | +33.4% (+18.3% to +52.8%) | 97.11 | -0.3% (-1.1% to +0.6%) | 77.94 | -2.9% (-23.5% to +5.2%) | 227,722 | +6.8% (+1.3% to +11.0%) | 38,931 | +1.2% (-9.6% to +12.4%) | 146,741 | +10.0% (+4.0% to +16.2%) | 35,948 | -12.5% (-33.6% to +9.8%) | 6,102 | -4.3% (-12.8% to +1.8%) | 226,288 | +10.7% (+5.1% to +19.5%) | 40.4 | +0.9% (-3.6% to +5.1%) | 28.4 | +1.3% (-5.2% to +7.5%) | 0 | none in most jobs | 23 | +3.0% (-3.4% to +12.4%) | 66.22 | +0.2% (-1.8% to +2.0%) | 91.82 | 0.0% (-0.5% to +0.4%) | 0 | none in most jobs |
+| unslop | right answer: 58 of 60 (96.7%, interval 88.6% to 99.1%) | 4.865 | -5.4% (-54.2% to +27.6%) | 99.84 | +0.1% (0.0% to +0.1%) | 1.4144 | +5.7% (+3.8% to +7.8%) | 185,238 | +7.0% (+3.2% to +10.0%) | 40.6 | +1.8% (-3.0% to +6.6%) | 273,304 | +5.3% (+4.0% to +8.0%) | 560,159 | +8.2% (-0.7% to +16.8%) | 26,533 | +7.2% (+3.0% to +11.3%) | 7,053 | +45.1% (+29.5% to +62.0%) | 97.22 | -0.2% (-0.9% to +0.5%) | 93.67 | +23.1% (+8.8% to +55.2%) | 227,533 | +6.9% (+3.4% to +10.7%) | 37,209 | -2.9% (-10.9% to +4.4%) | 147,835 | +10.6% (+6.7% to +15.1%) | 36,224 | -11.9% (-29.3% to +17.1%) | 6,265 | -2.1% (-9.4% to +7.1%) | 206,050 | +5.1% (+0.2% to +8.5%) | 40.6 | +1.8% (-3.0% to +6.6%) | 28.8 | +3.5% (-2.2% to +10.8%) | 0 | none in most jobs | 23.4 | +5.2% (-1.5% to +14.0%) | 66.59 | +0.7% (-1.6% to +2.9%) | 91.97 | +0.1% (-0.9% to +0.8%) | 0 | none in most jobs |
 
-Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, no-skill. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
+Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has (in percent, it is their average), and each change is against the reference, no-skill. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
 ## How to read the numbers
 
@@ -190,8 +190,8 @@ Before is the side named second in the comparison, after is the side named first
 
 | Comparison | Measure | Total before | Total after | Total change | Median change | Typical change | 95% interval | Items better / worse / equal | Coin test | Items left out | This number alone |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| unslop vs no-skill | overused words left in percent | 56.3803 | 58.3749 | +3.5% | 0.0% | -5.4% | -54.2% to +27.6% | 2 / 5 / 5 | 0.4531 | 0 | not proven |
-| unslop vs no-skill | facts kept and nothing added in percent | 1,197 | 1,198 | +0.1% | 0.0% | +0.1% | 0.0% to +0.1% | 0 / 0 / 12 | 1.0000 | 0 | no change |
+| unslop vs no-skill | overused words left in percent | 4.698 | 4.865 | +3.5% | 0.0% | -5.4% | -54.2% to +27.6% | 2 / 5 / 5 | 0.4531 | 0 | not proven |
+| unslop vs no-skill | facts kept and nothing added in percent | 99.77 | 99.84 | +0.1% | 0.0% | +0.1% | 0.0% to +0.1% | 0 / 0 / 12 | 1.0000 | 0 | no change |
 | unslop vs no-skill | cost in dollars | 1.3405 | 1.4144 | +5.5% | +5.7% | +5.7% | +3.8% to +7.8% | 0 / 11 / 1 | 0.0010 | 0 | more expensive |
 | unslop vs no-skill | time waiting for the model in ms | 174,629 | 185,238 | +6.1% | +8.1% | +7.0% | +3.2% to +10.0% | 1 / 10 / 1 | 0.0117 | 0 | not proven |
 | unslop vs no-skill | requests | 40 | 40.6 | +1.5% | 0.0% | +1.8% | -3.0% to +6.6% | 3 / 5 / 4 | 0.7266 | 0 | not proven |
@@ -199,8 +199,8 @@ Before is the side named second in the comparison, after is the side named first
 | unslop vs no-skill | cached input tokens | 522,548 | 560,159 | +7.2% | +6.3% | +8.2% | -0.7% to +16.8% | 3 / 9 / 0 | 0.1460 | 0 | not proven |
 | unslop vs no-skill | output tokens | 25,051 | 26,533 | +5.9% | +8.4% | +7.2% | +3.0% to +11.3% | 1 / 10 / 1 | 0.0117 | 0 | not proven |
 | unslop vs no-skill | thinking tokens | 5,083 | 7,053 | +38.8% | +51.2% | +45.1% | +29.5% to +62.0% | 0 / 12 / 0 | 0.0005 | 0 | more thinking tokens |
-| unslop vs no-skill | overused words taken out, whatever was lost, in percent | 1,169 | 1,167 | -0.2% | 0.0% | -0.2% | -0.9% to +0.5% | 1 / 3 / 8 | 0.6250 | 0 | not asked |
-| unslop vs no-skill | dashes, emoji and other marks taken out in percent | 945 | 1,124 | +18.9% | +19.2% | +23.1% | +8.8% to +55.2% | 7 / 0 / 5 | 0.0156 | 0 | not asked |
+| unslop vs no-skill | overused words taken out, whatever was lost, in percent | 97.41 | 97.22 | -0.2% | 0.0% | -0.2% | -0.9% to +0.5% | 1 / 3 / 8 | 0.6250 | 0 | not asked |
+| unslop vs no-skill | dashes, emoji and other marks taken out in percent | 78.75 | 93.67 | +18.9% | +19.2% | +23.1% | +8.8% to +55.2% | 7 / 0 / 5 | 0.0156 | 0 | not asked |
 | unslop vs no-skill | total time in ms | 210,655 | 227,533 | +8.0% | +7.2% | +6.9% | +3.4% to +10.7% | 1 / 10 / 1 | 0.0117 | 0 | not asked |
 | unslop vs no-skill | time waiting for the first token in ms | 38,641 | 37,209 | -3.7% | -1.7% | -2.9% | -10.9% to +4.4% | 6 / 4 / 2 | 0.7539 | 0 | not asked |
 | unslop vs no-skill | time of the model at work in ms | 135,722 | 147,835 | +8.9% | +9.2% | +10.6% | +6.7% to +15.1% | 0 / 11 / 1 | 0.0010 | 0 | not asked |
@@ -211,11 +211,11 @@ Before is the side named second in the comparison, after is the side named first
 | unslop vs no-skill | tool calls | 28 | 28.8 | +2.9% | 0.0% | +3.5% | -2.2% to +10.8% | 3 / 5 / 4 | 0.7266 | 0 | not asked |
 | unslop vs no-skill | commands that asked the internet | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 12 jobs have any) |
 | unslop vs no-skill | reasoning calls | 22.4 | 23.4 | +4.5% | 0.0% | +5.2% | -1.5% to +14.0% | 2 / 5 / 5 | 0.4531 | 0 | not asked |
-| unslop vs no-skill | tokens from the cache in percent | 793.352 | 799.082 | +0.7% | +0.5% | +0.7% | -1.6% to +2.9% | 5 / 4 / 3 | 1.0000 | 0 | not asked |
-| unslop vs no-skill | tokens from the cache after the first request in percent | 1,102 | 1,104 | +0.2% | +0.3% | +0.1% | -0.9% to +0.8% | 2 / 2 / 8 | 1.0000 | 0 | not asked |
+| unslop vs no-skill | tokens from the cache in percent | 66.11 | 66.59 | +0.7% | +0.5% | +0.7% | -1.6% to +2.9% | 5 / 4 / 3 | 1.0000 | 0 | not asked |
+| unslop vs no-skill | tokens from the cache after the first request in percent | 91.81 | 91.97 | +0.2% | +0.3% | +0.1% | -0.9% to +0.8% | 2 / 2 / 8 | 1.0000 | 0 | not asked |
 | unslop vs no-skill | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 12 jobs have any) |
-| plain-sentence vs no-skill | overused words left in percent | 56.3803 | 34.704 | -38.4% | 0.0% | +8.3% | -30.4% to +101.4% | 4 / 4 / 4 | 1.0000 | 0 | not proven |
-| plain-sentence vs no-skill | facts kept and nothing added in percent | 1,197 | 1,200 | +0.2% | 0.0% | +0.2% | 0.0% to +2.0% | 1 / 0 / 11 | 1.0000 | 0 | not proven |
+| plain-sentence vs no-skill | overused words left in percent | 4.698 | 2.892 | -38.4% | 0.0% | +8.3% | -30.4% to +101.4% | 4 / 4 / 4 | 1.0000 | 0 | not proven |
+| plain-sentence vs no-skill | facts kept and nothing added in percent | 99.77 | 100 | +0.2% | 0.0% | +0.2% | 0.0% to +2.0% | 1 / 0 / 11 | 1.0000 | 0 | not proven |
 | plain-sentence vs no-skill | cost in dollars | 1.3405 | 1.3626 | +1.6% | +1.8% | +1.6% | -1.2% to +3.2% | 2 / 8 / 2 | 0.1094 | 0 | not proven |
 | plain-sentence vs no-skill | time waiting for the model in ms | 174,629 | 185,710 | +6.3% | +9.0% | +7.0% | +0.5% to +10.8% | 2 / 10 / 0 | 0.0386 | 0 | not proven |
 | plain-sentence vs no-skill | requests | 40 | 40.4 | +1.0% | 0.0% | +0.9% | -3.6% to +5.1% | 3 / 5 / 4 | 0.7266 | 0 | not proven |
@@ -223,8 +223,8 @@ Before is the side named second in the comparison, after is the side named first
 | plain-sentence vs no-skill | cached input tokens | 522,548 | 529,858 | +1.4% | -0.1% | +1.3% | -6.5% to +8.5% | 4 / 5 / 3 | 1.0000 | 0 | not proven |
 | plain-sentence vs no-skill | output tokens | 25,051 | 26,766 | +6.8% | +10.6% | +8.0% | -0.2% to +12.3% | 2 / 10 / 0 | 0.0386 | 0 | not proven |
 | plain-sentence vs no-skill | thinking tokens | 5,083 | 6,395 | +25.8% | +34.4% | +33.4% | +18.3% to +52.8% | 1 / 11 / 0 | 0.0063 | 0 | not proven |
-| plain-sentence vs no-skill | overused words taken out, whatever was lost, in percent | 1,169 | 1,165 | -0.3% | 0.0% | -0.3% | -1.1% to +0.6% | 1 / 3 / 8 | 0.6250 | 0 | not asked |
-| plain-sentence vs no-skill | dashes, emoji and other marks taken out in percent | 945 | 935.333 | -1.0% | 0.0% | -2.9% | -23.5% to +5.2% | 3 / 2 / 7 | 1.0000 | 0 | not asked |
+| plain-sentence vs no-skill | overused words taken out, whatever was lost, in percent | 97.41 | 97.11 | -0.3% | 0.0% | -0.3% | -1.1% to +0.6% | 1 / 3 / 8 | 0.6250 | 0 | not asked |
+| plain-sentence vs no-skill | dashes, emoji and other marks taken out in percent | 78.75 | 77.94 | -1.0% | 0.0% | -2.9% | -23.5% to +5.2% | 3 / 2 / 7 | 1.0000 | 0 | not asked |
 | plain-sentence vs no-skill | total time in ms | 210,655 | 227,722 | +8.1% | +6.8% | +6.8% | +1.3% to +11.0% | 2 / 10 / 0 | 0.0386 | 0 | not asked |
 | plain-sentence vs no-skill | time waiting for the first token in ms | 38,641 | 38,931 | +0.7% | +2.0% | +1.2% | -9.6% to +12.4% | 5 / 7 / 0 | 0.7744 | 0 | not asked |
 | plain-sentence vs no-skill | time of the model at work in ms | 135,722 | 146,741 | +8.1% | +10.2% | +10.0% | +4.0% to +16.2% | 2 / 10 / 0 | 0.0386 | 0 | not asked |
@@ -235,11 +235,11 @@ Before is the side named second in the comparison, after is the side named first
 | plain-sentence vs no-skill | tool calls | 28 | 28.4 | +1.4% | 0.0% | +1.3% | -5.2% to +7.5% | 3 / 5 / 4 | 0.7266 | 0 | not asked |
 | plain-sentence vs no-skill | commands that asked the internet | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 12 jobs have any) |
 | plain-sentence vs no-skill | reasoning calls | 22.4 | 23 | +2.7% | 0.0% | +3.0% | -3.4% to +12.4% | 3 / 4 / 5 | 1.0000 | 0 | not asked |
-| plain-sentence vs no-skill | tokens from the cache in percent | 793.352 | 794.613 | +0.2% | +0.2% | +0.2% | -1.8% to +2.0% | 5 / 4 / 3 | 1.0000 | 0 | not asked |
-| plain-sentence vs no-skill | tokens from the cache after the first request in percent | 1,102 | 1,102 | 0.0% | 0.0% | 0.0% | -0.5% to +0.4% | 1 / 1 / 10 | 1.0000 | 0 | not asked |
+| plain-sentence vs no-skill | tokens from the cache in percent | 66.11 | 66.22 | +0.2% | +0.2% | +0.2% | -1.8% to +2.0% | 5 / 4 / 3 | 1.0000 | 0 | not asked |
+| plain-sentence vs no-skill | tokens from the cache after the first request in percent | 91.81 | 91.82 | 0.0% | 0.0% | 0.0% | -0.5% to +0.4% | 1 / 1 / 10 | 1.0000 | 0 | not asked |
 | plain-sentence vs no-skill | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 12 jobs have any) |
-| unslop vs plain-sentence | overused words left in percent | 34.704 | 58.3749 | +68.2% | +6.9% | -7.8% | -69.9% to +55.3% | 3 / 6 / 3 | 0.5078 | 0 | not proven |
-| unslop vs plain-sentence | facts kept and nothing added in percent | 1,200 | 1,198 | -0.2% | 0.0% | -0.2% | -0.9% to 0.0% | 0 / 1 / 11 | 1.0000 | 0 | not proven |
+| unslop vs plain-sentence | overused words left in percent | 2.892 | 4.865 | +68.2% | +6.9% | -7.8% | -69.9% to +55.3% | 3 / 6 / 3 | 0.5078 | 0 | not proven |
+| unslop vs plain-sentence | facts kept and nothing added in percent | 100 | 99.84 | -0.2% | 0.0% | -0.2% | -0.9% to 0.0% | 0 / 1 / 11 | 1.0000 | 0 | not proven |
 | unslop vs plain-sentence | cost in dollars | 1.3626 | 1.4144 | +3.8% | +4.4% | +4.0% | +0.7% to +5.8% | 1 / 10 / 1 | 0.0117 | 0 | not proven |
 | unslop vs plain-sentence | time waiting for the model in ms | 185,710 | 185,238 | -0.3% | +1.2% | 0.0% | -3.9% to +4.1% | 5 / 6 / 1 | 1.0000 | 0 | not proven |
 | unslop vs plain-sentence | requests | 40.4 | 40.6 | +0.5% | 0.0% | +0.8% | -2.0% to +4.0% | 3 / 4 / 5 | 1.0000 | 0 | not proven |
@@ -247,8 +247,8 @@ Before is the side named second in the comparison, after is the side named first
 | unslop vs plain-sentence | cached input tokens | 529,858 | 560,159 | +5.7% | +5.6% | +6.9% | +1.7% to +12.4% | 3 / 9 / 0 | 0.1460 | 0 | not proven |
 | unslop vs plain-sentence | output tokens | 26,766 | 26,533 | -0.9% | +0.5% | -0.7% | -5.5% to +4.3% | 5 / 6 / 1 | 1.0000 | 0 | not proven |
 | unslop vs plain-sentence | thinking tokens | 6,395 | 7,053 | +10.3% | +6.3% | +8.7% | +2.7% to +19.3% | 2 / 9 / 1 | 0.0654 | 0 | not proven |
-| unslop vs plain-sentence | overused words taken out, whatever was lost, in percent | 1,165 | 1,167 | +0.1% | 0.0% | +0.1% | -0.5% to +1.1% | 3 / 2 / 7 | 1.0000 | 0 | not asked |
-| unslop vs plain-sentence | dashes, emoji and other marks taken out in percent | 935.333 | 1,124 | +20.2% | +5.4% | +26.0% | +7.2% to +102.4% | 6 / 0 / 6 | 0.0312 | 0 | not asked |
+| unslop vs plain-sentence | overused words taken out, whatever was lost, in percent | 97.11 | 97.22 | +0.1% | 0.0% | +0.1% | -0.5% to +1.1% | 3 / 2 / 7 | 1.0000 | 0 | not asked |
+| unslop vs plain-sentence | dashes, emoji and other marks taken out in percent | 77.94 | 93.67 | +20.2% | +5.4% | +26.0% | +7.2% to +102.4% | 6 / 0 / 6 | 0.0312 | 0 | not asked |
 | unslop vs plain-sentence | total time in ms | 227,722 | 227,533 | -0.1% | +1.4% | 0.0% | -3.8% to +4.1% | 5 / 7 / 0 | 0.7744 | 0 | not asked |
 | unslop vs plain-sentence | time waiting for the first token in ms | 38,931 | 37,209 | -4.4% | -2.5% | -4.0% | -11.7% to +2.0% | 8 / 4 / 0 | 0.3877 | 0 | not asked |
 | unslop vs plain-sentence | time of the model at work in ms | 146,741 | 147,835 | +0.7% | +2.5% | +0.5% | -4.0% to +4.6% | 5 / 6 / 1 | 1.0000 | 0 | not asked |
@@ -259,18 +259,18 @@ Before is the side named second in the comparison, after is the side named first
 | unslop vs plain-sentence | tool calls | 28.4 | 28.8 | +1.4% | 0.0% | +2.1% | -2.5% to +6.7% | 3 / 5 / 4 | 0.7266 | 0 | not asked |
 | unslop vs plain-sentence | commands that asked the internet | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 12 jobs have any) |
 | unslop vs plain-sentence | reasoning calls | 23 | 23.4 | +1.7% | 0.0% | +2.1% | -3.4% to +13.8% | 3 / 3 / 6 | 1.0000 | 0 | not asked |
-| unslop vs plain-sentence | tokens from the cache in percent | 794.613 | 799.082 | +0.6% | +0.2% | +0.6% | -1.0% to +1.8% | 5 / 2 / 5 | 0.4531 | 0 | not asked |
-| unslop vs plain-sentence | tokens from the cache after the first request in percent | 1,102 | 1,104 | +0.2% | +0.3% | +0.1% | -0.9% to +0.8% | 2 / 1 / 9 | 1.0000 | 0 | not asked |
+| unslop vs plain-sentence | tokens from the cache in percent | 66.22 | 66.59 | +0.6% | +0.2% | +0.6% | -1.0% to +1.8% | 5 / 2 / 5 | 0.4531 | 0 | not asked |
+| unslop vs plain-sentence | tokens from the cache after the first request in percent | 91.82 | 91.97 | +0.2% | +0.3% | +0.1% | -0.9% to +0.8% | 2 / 1 / 9 | 1.0000 | 0 | not asked |
 | unslop vs plain-sentence | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 12 jobs have any) |
 
-Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
+Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. Percentages cannot be added up, so a measure in percent shows the average of the items here and in the tables by group. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
 
 ## By group: unslop vs no-skill
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| report | overused words left in percent | 3 | 3 | 9.2857 | 9.2857 | 0.0% | +11.0% | too few items | too few to tell | not measured |
-| report | facts kept and nothing added in percent | 3 | 3 | 300 | 300 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| report | overused words left in percent | 3 | 3 | 3.095 | 3.095 | 0.0% | +11.0% | too few items | too few to tell | not measured |
+| report | facts kept and nothing added in percent | 3 | 3 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | report | cost in dollars | 3 | 3 | 0.3077 | 0.3263 | +6.0% | +6.1% | too few items | too few to tell | not measured |
 | report | time waiting for the model in ms | 3 | 3 | 38,556 | 40,665 | +5.5% | +5.4% | too few items | too few to tell | not measured |
 | report | requests | 3 | 3 | 9.2 | 9.6 | +4.3% | +4.3% | too few items | too few to tell | not measured |
@@ -278,8 +278,8 @@ Before is the side named second in the comparison, after is the side named first
 | report | cached input tokens | 3 | 3 | 112,822 | 127,490 | +13.0% | +12.8% | too few items | too few to tell | not measured |
 | report | output tokens | 3 | 3 | 5,155 | 5,583 | +8.3% | +8.4% | too few items | too few to tell | not measured |
 | report | thinking tokens | 3 | 3 | 1,338 | 1,802 | +34.7% | +36.8% | too few items | too few to tell | not measured |
-| report | overused words taken out, whatever was lost, in percent | 3 | 3 | 290.714 | 290.714 | 0.0% | 0.0% | too few items | not asked | not measured |
-| report | dashes, emoji and other marks taken out in percent | 3 | 3 | 220 | 288 | +30.9% | +38.7% | too few items | not asked | not measured |
+| report | overused words taken out, whatever was lost, in percent | 3 | 3 | 96.9 | 96.9 | 0.0% | 0.0% | too few items | not asked | not measured |
+| report | dashes, emoji and other marks taken out in percent | 3 | 3 | 73.33 | 96 | +30.9% | +38.7% | too few items | not asked | not measured |
 | report | total time in ms | 3 | 3 | 40,479 | 42,589 | +5.2% | +5.2% | too few items | not asked | not measured |
 | report | time waiting for the first token in ms | 3 | 3 | 8,568 | 8,849 | +3.3% | +3.3% | too few items | not asked | not measured |
 | report | time of the model at work in ms | 3 | 3 | 29,970 | 31,755 | +6.0% | +6.0% | too few items | not asked | not measured |
@@ -290,11 +290,11 @@ Before is the side named second in the comparison, after is the side named first
 | report | tool calls | 3 | 3 | 6.2 | 6.6 | +6.5% | +6.2% | too few items | not asked | not measured |
 | report | commands that asked the internet | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
 | report | reasoning calls | 3 | 3 | 6 | 5.8 | -3.3% | -3.4% | too few items | not asked | not measured |
-| report | tokens from the cache in percent | 3 | 3 | 193.873 | 197.833 | +2.0% | +2.0% | too few items | not asked | not measured |
-| report | tokens from the cache after the first request in percent | 3 | 3 | 278.067 | 279.902 | +0.7% | +0.7% | too few items | not asked | not measured |
+| report | tokens from the cache in percent | 3 | 3 | 64.62 | 65.94 | +2.0% | +2.0% | too few items | not asked | not measured |
+| report | tokens from the cache after the first request in percent | 3 | 3 | 92.69 | 93.3 | +0.7% | +0.7% | too few items | not asked | not measured |
 | report | cache breaks | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
-| letter | overused words left in percent | 2 | 2 | 5.2778 | 4.4444 | -15.8% | -66.7% | too few items | too few to tell | not measured |
-| letter | facts kept and nothing added in percent | 2 | 2 | 200 | 200 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| letter | overused words left in percent | 2 | 2 | 2.639 | 2.222 | -15.8% | -66.7% | too few items | too few to tell | not measured |
+| letter | facts kept and nothing added in percent | 2 | 2 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | letter | cost in dollars | 2 | 2 | 0.1941 | 0.2062 | +6.2% | +6.2% | too few items | too few to tell | not measured |
 | letter | time waiting for the model in ms | 2 | 2 | 20,972 | 23,565 | +12.4% | +12.1% | too few items | too few to tell | not measured |
 | letter | requests | 2 | 2 | 6.2 | 6.8 | +9.7% | +9.7% | too few items | too few to tell | not measured |
@@ -302,8 +302,8 @@ Before is the side named second in the comparison, after is the side named first
 | letter | cached input tokens | 2 | 2 | 75,474 | 92,477 | +22.5% | +22.6% | too few items | too few to tell | not measured |
 | letter | output tokens | 2 | 2 | 2,756 | 2,951 | +7.1% | +6.6% | too few items | too few to tell | not measured |
 | letter | thinking tokens | 2 | 2 | 717.2 | 1,048 | +46.2% | +43.6% | too few items | too few to tell | not measured |
-| letter | overused words taken out, whatever was lost, in percent | 2 | 2 | 194.722 | 195.556 | +0.4% | +0.4% | too few items | not asked | not measured |
-| letter | dashes, emoji and other marks taken out in percent | 2 | 2 | 152 | 176 | +15.8% | +20.7% | too few items | not asked | not measured |
+| letter | overused words taken out, whatever was lost, in percent | 2 | 2 | 97.36 | 97.78 | +0.4% | +0.4% | too few items | not asked | not measured |
+| letter | dashes, emoji and other marks taken out in percent | 2 | 2 | 76 | 88 | +15.8% | +20.7% | too few items | not asked | not measured |
 | letter | total time in ms | 2 | 2 | 22,405 | 24,945 | +11.3% | +11.2% | too few items | not asked | not measured |
 | letter | time waiting for the first token in ms | 2 | 2 | 5,593 | 6,384 | +14.1% | +14.0% | too few items | not asked | not measured |
 | letter | time of the model at work in ms | 2 | 2 | 15,254 | 17,128 | +12.3% | +11.9% | too few items | not asked | not measured |
@@ -314,11 +314,11 @@ Before is the side named second in the comparison, after is the side named first
 | letter | tool calls | 2 | 2 | 4.2 | 4.8 | +14.3% | +14.4% | too few items | not asked | not measured |
 | letter | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | letter | reasoning calls | 2 | 2 | 3.8 | 4.2 | +10.5% | +10.5% | too few items | not asked | not measured |
-| letter | tokens from the cache in percent | 2 | 2 | 130.541 | 136.387 | +4.5% | +4.5% | too few items | not asked | not measured |
-| letter | tokens from the cache after the first request in percent | 2 | 2 | 187.797 | 190.003 | +1.2% | +1.2% | too few items | not asked | not measured |
+| letter | tokens from the cache in percent | 2 | 2 | 65.27 | 68.19 | +4.5% | +4.5% | too few items | not asked | not measured |
+| letter | tokens from the cache after the first request in percent | 2 | 2 | 93.9 | 95 | +1.2% | +1.2% | too few items | not asked | not measured |
 | letter | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
-| notice | overused words left in percent | 3 | 3 | 26.1765 | 27.1765 | +3.8% | +6.2% | too few items | too few to tell | not measured |
-| notice | facts kept and nothing added in percent | 3 | 3 | 297.533 | 298.333 | +0.3% | +0.3% | too few items | too few to tell | not measured |
+| notice | overused words left in percent | 3 | 3 | 8.726 | 9.059 | +3.8% | +6.2% | too few items | too few to tell | not measured |
+| notice | facts kept and nothing added in percent | 3 | 3 | 99.18 | 99.44 | +0.3% | +0.3% | too few items | too few to tell | not measured |
 | notice | cost in dollars | 3 | 3 | 0.2719 | 0.2896 | +6.5% | +6.5% | too few items | too few to tell | not measured |
 | notice | time waiting for the model in ms | 3 | 3 | 24,590 | 26,874 | +9.3% | +8.9% | too few items | too few to tell | not measured |
 | notice | requests | 3 | 3 | 9.2 | 9.4 | +2.2% | +2.2% | too few items | too few to tell | not measured |
@@ -326,8 +326,8 @@ Before is the side named second in the comparison, after is the side named first
 | notice | cached input tokens | 3 | 3 | 111,153 | 121,376 | +9.2% | +9.2% | too few items | too few to tell | not measured |
 | notice | output tokens | 3 | 3 | 3,077 | 3,444 | +11.9% | +11.2% | too few items | too few to tell | not measured |
 | notice | thinking tokens | 3 | 3 | 578.8 | 867.4 | +49.9% | +61.2% | too few items | too few to tell | not measured |
-| notice | overused words taken out, whatever was lost, in percent | 3 | 3 | 293.824 | 292.824 | -0.3% | -0.4% | too few items | not asked | not measured |
-| notice | dashes, emoji and other marks taken out in percent | 3 | 3 | 280 | 300 | +7.1% | +7.7% | too few items | not asked | not measured |
+| notice | overused words taken out, whatever was lost, in percent | 3 | 3 | 97.94 | 97.61 | -0.3% | -0.4% | too few items | not asked | not measured |
+| notice | dashes, emoji and other marks taken out in percent | 3 | 3 | 93.33 | 100 | +7.1% | +7.7% | too few items | not asked | not measured |
 | notice | total time in ms | 3 | 3 | 26,752 | 28,790 | +7.6% | +7.3% | too few items | not asked | not measured |
 | notice | time waiting for the first token in ms | 3 | 3 | 9,642 | 9,112 | -5.5% | -5.8% | too few items | not asked | not measured |
 | notice | time of the model at work in ms | 3 | 3 | 14,932 | 17,793 | +19.2% | +18.7% | too few items | not asked | not measured |
@@ -338,11 +338,11 @@ Before is the side named second in the comparison, after is the side named first
 | notice | tool calls | 3 | 3 | 6.2 | 6.4 | +3.2% | +3.2% | too few items | not asked | not measured |
 | notice | commands that asked the internet | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
 | notice | reasoning calls | 3 | 3 | 4.2 | 5 | +19.0% | +19.0% | too few items | not asked | not measured |
-| notice | tokens from the cache in percent | 3 | 3 | 197.15 | 198.89 | +0.9% | +0.9% | too few items | not asked | not measured |
-| notice | tokens from the cache after the first request in percent | 3 | 3 | 286.618 | 287.041 | +0.1% | +0.1% | too few items | not asked | not measured |
+| notice | tokens from the cache in percent | 3 | 3 | 65.72 | 66.3 | +0.9% | +0.9% | too few items | not asked | not measured |
+| notice | tokens from the cache after the first request in percent | 3 | 3 | 95.54 | 95.68 | +0.1% | +0.1% | too few items | not asked | not measured |
 | notice | cache breaks | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
-| several pages | overused words left in percent | 2 | 2 | 3.75 | 4 | +6.7% | +3.3% | too few items | too few to tell | not measured |
-| several pages | facts kept and nothing added in percent | 2 | 2 | 200 | 200 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| several pages | overused words left in percent | 2 | 2 | 1.875 | 2 | +6.7% | +3.3% | too few items | too few to tell | not measured |
+| several pages | facts kept and nothing added in percent | 2 | 2 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | several pages | cost in dollars | 2 | 2 | 0.2878 | 0.2937 | +2.1% | +2.1% | too few items | too few to tell | not measured |
 | several pages | time waiting for the model in ms | 2 | 2 | 48,083 | 48,835 | +1.6% | +1.9% | too few items | too few to tell | not measured |
 | several pages | requests | 2 | 2 | 8.4 | 8.2 | -2.4% | -2.2% | too few items | too few to tell | not measured |
@@ -350,8 +350,8 @@ Before is the side named second in the comparison, after is the side named first
 | several pages | cached input tokens | 2 | 2 | 124,861 | 125,422 | +0.4% | +1.1% | too few items | too few to tell | not measured |
 | several pages | output tokens | 2 | 2 | 7,368 | 7,441 | +1.0% | +1.3% | too few items | too few to tell | not measured |
 | several pages | thinking tokens | 2 | 2 | 1,454 | 1,805 | +24.1% | +30.2% | too few items | too few to tell | not measured |
-| several pages | overused words taken out, whatever was lost, in percent | 2 | 2 | 196.25 | 196 | -0.1% | -0.1% | too few items | not asked | not measured |
-| several pages | dashes, emoji and other marks taken out in percent | 2 | 2 | 105 | 160 | +52.4% | +48.9% | too few items | not asked | not measured |
+| several pages | overused words taken out, whatever was lost, in percent | 2 | 2 | 98.12 | 98 | -0.1% | -0.1% | too few items | not asked | not measured |
+| several pages | dashes, emoji and other marks taken out in percent | 2 | 2 | 52.5 | 80 | +52.4% | +48.9% | too few items | not asked | not measured |
 | several pages | total time in ms | 2 | 2 | 49,539 | 50,102 | +1.1% | +1.4% | too few items | not asked | not measured |
 | several pages | time waiting for the first token in ms | 2 | 2 | 8,192 | 7,032 | -14.2% | -12.9% | too few items | not asked | not measured |
 | several pages | time of the model at work in ms | 2 | 2 | 39,789 | 41,717 | +4.8% | +5.1% | too few items | not asked | not measured |
@@ -362,11 +362,11 @@ Before is the side named second in the comparison, after is the side named first
 | several pages | tool calls | 2 | 2 | 6.4 | 6.2 | -3.1% | -2.8% | too few items | not asked | not measured |
 | several pages | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | several pages | reasoning calls | 2 | 2 | 4.2 | 4.4 | +4.8% | +4.4% | too few items | not asked | not measured |
-| several pages | tokens from the cache in percent | 2 | 2 | 141.069 | 140.568 | -0.4% | -0.3% | too few items | not asked | not measured |
-| several pages | tokens from the cache after the first request in percent | 2 | 2 | 177.4 | 178.576 | +0.7% | +0.7% | too few items | not asked | not measured |
+| several pages | tokens from the cache in percent | 2 | 2 | 70.53 | 70.28 | -0.4% | -0.3% | too few items | not asked | not measured |
+| several pages | tokens from the cache after the first request in percent | 2 | 2 | 88.7 | 89.29 | +0.7% | +0.7% | too few items | not asked | not measured |
 | several pages | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
-| software | overused words left in percent | 2 | 2 | 11.8904 | 13.4682 | +13.3% | +47.6% | too few items | too few to tell | not measured |
-| software | facts kept and nothing added in percent | 2 | 2 | 199.702 | 199.702 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| software | overused words left in percent | 2 | 2 | 5.945 | 6.734 | +13.3% | +47.6% | too few items | too few to tell | not measured |
+| software | facts kept and nothing added in percent | 2 | 2 | 99.85 | 99.85 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | software | cost in dollars | 2 | 2 | 0.279 | 0.2985 | +7.0% | +7.0% | too few items | too few to tell | not measured |
 | software | time waiting for the model in ms | 2 | 2 | 42,428 | 45,300 | +6.8% | +6.8% | too few items | too few to tell | not measured |
 | software | requests | 2 | 2 | 7 | 6.6 | -5.7% | -5.7% | too few items | too few to tell | not measured |
@@ -374,8 +374,8 @@ Before is the side named second in the comparison, after is the side named first
 | software | cached input tokens | 2 | 2 | 98,238 | 93,395 | -4.9% | -5.0% | too few items | too few to tell | not measured |
 | software | output tokens | 2 | 2 | 6,695 | 7,114 | +6.3% | +6.4% | too few items | too few to tell | not measured |
 | software | thinking tokens | 2 | 2 | 994.4 | 1,530 | +53.9% | +53.2% | too few items | too few to tell | not measured |
-| software | overused words taken out, whatever was lost, in percent | 2 | 2 | 193.422 | 191.532 | -1.0% | -1.0% | too few items | not asked | not measured |
-| software | dashes, emoji and other marks taken out in percent | 2 | 2 | 188 | 200 | +6.4% | +6.6% | too few items | not asked | not measured |
+| software | overused words taken out, whatever was lost, in percent | 2 | 2 | 96.71 | 95.77 | -1.0% | -1.0% | too few items | not asked | not measured |
+| software | dashes, emoji and other marks taken out in percent | 2 | 2 | 94 | 100 | +6.4% | +6.6% | too few items | not asked | not measured |
 | software | total time in ms | 2 | 2 | 71,480 | 81,107 | +13.5% | +10.4% | too few items | not asked | not measured |
 | software | time waiting for the first token in ms | 2 | 2 | 6,647 | 5,833 | -12.2% | -12.0% | too few items | not asked | not measured |
 | software | time of the model at work in ms | 2 | 2 | 35,778 | 39,442 | +10.2% | +10.3% | too few items | not asked | not measured |
@@ -386,16 +386,16 @@ Before is the side named second in the comparison, after is the side named first
 | software | tool calls | 2 | 2 | 5 | 4.8 | -4.0% | -3.9% | too few items | not asked | not measured |
 | software | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | software | reasoning calls | 2 | 2 | 4.2 | 4 | -4.8% | -4.7% | too few items | not asked | not measured |
-| software | tokens from the cache in percent | 2 | 2 | 130.719 | 125.405 | -4.1% | -4.1% | too few items | not asked | not measured |
-| software | tokens from the cache after the first request in percent | 2 | 2 | 171.886 | 168.163 | -2.2% | -2.2% | too few items | not asked | not measured |
+| software | tokens from the cache in percent | 2 | 2 | 65.36 | 62.7 | -4.1% | -4.1% | too few items | not asked | not measured |
+| software | tokens from the cache after the first request in percent | 2 | 2 | 85.94 | 84.08 | -2.2% | -2.2% | too few items | not asked | not measured |
 | software | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 
 ## By group: plain-sentence vs no-skill
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| report | overused words left in percent | 3 | 3 | 9.2857 | 8.5714 | -7.7% | +5.7% | too few items | too few to tell | not measured |
-| report | facts kept and nothing added in percent | 3 | 3 | 300 | 300 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| report | overused words left in percent | 3 | 3 | 3.095 | 2.857 | -7.7% | +5.7% | too few items | too few to tell | not measured |
+| report | facts kept and nothing added in percent | 3 | 3 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | report | cost in dollars | 3 | 3 | 0.3077 | 0.3108 | +1.0% | +1.0% | too few items | too few to tell | not measured |
 | report | time waiting for the model in ms | 3 | 3 | 38,556 | 40,355 | +4.7% | +4.6% | too few items | too few to tell | not measured |
 | report | requests | 3 | 3 | 9.2 | 9.4 | +2.2% | +2.0% | too few items | too few to tell | not measured |
@@ -403,8 +403,8 @@ Before is the side named second in the comparison, after is the side named first
 | report | cached input tokens | 3 | 3 | 112,822 | 116,592 | +3.3% | +3.0% | too few items | too few to tell | not measured |
 | report | output tokens | 3 | 3 | 5,155 | 5,465 | +6.0% | +6.0% | too few items | too few to tell | not measured |
 | report | thinking tokens | 3 | 3 | 1,338 | 1,588 | +18.6% | +21.1% | too few items | too few to tell | not measured |
-| report | overused words taken out, whatever was lost, in percent | 3 | 3 | 290.714 | 291.429 | +0.2% | +0.3% | too few items | not asked | not measured |
-| report | dashes, emoji and other marks taken out in percent | 3 | 3 | 220 | 210 | -4.5% | -4.3% | too few items | not asked | not measured |
+| report | overused words taken out, whatever was lost, in percent | 3 | 3 | 96.9 | 97.14 | +0.2% | +0.3% | too few items | not asked | not measured |
+| report | dashes, emoji and other marks taken out in percent | 3 | 3 | 73.33 | 70 | -4.5% | -4.3% | too few items | not asked | not measured |
 | report | total time in ms | 3 | 3 | 40,479 | 42,225 | +4.3% | +4.2% | too few items | not asked | not measured |
 | report | time waiting for the first token in ms | 3 | 3 | 8,568 | 9,294 | +8.5% | +8.3% | too few items | not asked | not measured |
 | report | time of the model at work in ms | 3 | 3 | 29,970 | 31,056 | +3.6% | +3.6% | too few items | not asked | not measured |
@@ -415,11 +415,11 @@ Before is the side named second in the comparison, after is the side named first
 | report | tool calls | 3 | 3 | 6.2 | 6.4 | +3.2% | +2.9% | too few items | not asked | not measured |
 | report | commands that asked the internet | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
 | report | reasoning calls | 3 | 3 | 6 | 6 | 0.0% | -0.3% | too few items | not asked | not measured |
-| report | tokens from the cache in percent | 3 | 3 | 193.873 | 195.773 | +1.0% | +1.0% | too few items | not asked | not measured |
-| report | tokens from the cache after the first request in percent | 3 | 3 | 278.067 | 279.002 | +0.3% | +0.3% | too few items | not asked | not measured |
+| report | tokens from the cache in percent | 3 | 3 | 64.62 | 65.26 | +1.0% | +1.0% | too few items | not asked | not measured |
+| report | tokens from the cache after the first request in percent | 3 | 3 | 92.69 | 93 | +0.3% | +0.3% | too few items | not asked | not measured |
 | report | cache breaks | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
-| letter | overused words left in percent | 2 | 2 | 5.2778 | 7.2222 | +36.8% | +57.1% | too few items | too few to tell | not measured |
-| letter | facts kept and nothing added in percent | 2 | 2 | 200 | 200 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| letter | overused words left in percent | 2 | 2 | 2.639 | 3.611 | +36.8% | +57.1% | too few items | too few to tell | not measured |
+| letter | facts kept and nothing added in percent | 2 | 2 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | letter | cost in dollars | 2 | 2 | 0.1941 | 0.1988 | +2.4% | +2.5% | too few items | too few to tell | not measured |
 | letter | time waiting for the model in ms | 2 | 2 | 20,972 | 23,495 | +12.0% | +12.3% | too few items | too few to tell | not measured |
 | letter | requests | 2 | 2 | 6.2 | 6.6 | +6.5% | +6.5% | too few items | too few to tell | not measured |
@@ -427,8 +427,8 @@ Before is the side named second in the comparison, after is the side named first
 | letter | cached input tokens | 2 | 2 | 75,474 | 83,158 | +10.2% | +10.2% | too few items | too few to tell | not measured |
 | letter | output tokens | 2 | 2 | 2,756 | 3,089 | +12.1% | +12.5% | too few items | too few to tell | not measured |
 | letter | thinking tokens | 2 | 2 | 717.2 | 958.4 | +33.6% | +32.8% | too few items | too few to tell | not measured |
-| letter | overused words taken out, whatever was lost, in percent | 2 | 2 | 194.722 | 192.778 | -1.0% | -1.0% | too few items | not asked | not measured |
-| letter | dashes, emoji and other marks taken out in percent | 2 | 2 | 152 | 152 | 0.0% | 0.0% | too few items | not asked | not measured |
+| letter | overused words taken out, whatever was lost, in percent | 2 | 2 | 97.36 | 96.39 | -1.0% | -1.0% | too few items | not asked | not measured |
+| letter | dashes, emoji and other marks taken out in percent | 2 | 2 | 76 | 76 | 0.0% | 0.0% | too few items | not asked | not measured |
 | letter | total time in ms | 2 | 2 | 22,405 | 24,761 | +10.5% | +10.9% | too few items | not asked | not measured |
 | letter | time waiting for the first token in ms | 2 | 2 | 5,593 | 6,447 | +15.3% | +15.4% | too few items | not asked | not measured |
 | letter | time of the model at work in ms | 2 | 2 | 15,254 | 16,993 | +11.4% | +11.6% | too few items | not asked | not measured |
@@ -439,11 +439,11 @@ Before is the side named second in the comparison, after is the side named first
 | letter | tool calls | 2 | 2 | 4.2 | 4.6 | +9.5% | +9.5% | too few items | not asked | not measured |
 | letter | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | letter | reasoning calls | 2 | 2 | 3.8 | 3.8 | 0.0% | 0.0% | too few items | not asked | not measured |
-| letter | tokens from the cache in percent | 2 | 2 | 130.541 | 133.27 | +2.1% | +2.1% | too few items | not asked | not measured |
-| letter | tokens from the cache after the first request in percent | 2 | 2 | 187.797 | 188.298 | +0.3% | +0.3% | too few items | not asked | not measured |
+| letter | tokens from the cache in percent | 2 | 2 | 65.27 | 66.64 | +2.1% | +2.1% | too few items | not asked | not measured |
+| letter | tokens from the cache after the first request in percent | 2 | 2 | 93.9 | 94.15 | +0.3% | +0.3% | too few items | not asked | not measured |
 | letter | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
-| notice | overused words left in percent | 3 | 3 | 26.1765 | 8.5294 | -67.4% | -38.5% | too few items | too few to tell | not measured |
-| notice | facts kept and nothing added in percent | 3 | 3 | 297.533 | 300 | +0.8% | +0.8% | too few items | too few to tell | not measured |
+| notice | overused words left in percent | 3 | 3 | 8.726 | 2.843 | -67.4% | -38.5% | too few items | too few to tell | not measured |
+| notice | facts kept and nothing added in percent | 3 | 3 | 99.18 | 100 | +0.8% | +0.8% | too few items | too few to tell | not measured |
 | notice | cost in dollars | 3 | 3 | 0.2719 | 0.2749 | +1.1% | +1.1% | too few items | too few to tell | not measured |
 | notice | time waiting for the model in ms | 3 | 3 | 24,590 | 26,600 | +8.2% | +8.5% | too few items | too few to tell | not measured |
 | notice | requests | 3 | 3 | 9.2 | 9 | -2.2% | -2.1% | too few items | too few to tell | not measured |
@@ -451,8 +451,8 @@ Before is the side named second in the comparison, after is the side named first
 | notice | cached input tokens | 3 | 3 | 111,153 | 107,232 | -3.5% | -3.4% | too few items | too few to tell | not measured |
 | notice | output tokens | 3 | 3 | 3,077 | 3,408 | +10.7% | +11.0% | too few items | too few to tell | not measured |
 | notice | thinking tokens | 3 | 3 | 578.8 | 869.8 | +50.3% | +61.4% | too few items | too few to tell | not measured |
-| notice | overused words taken out, whatever was lost, in percent | 3 | 3 | 293.824 | 291.471 | -0.8% | -0.8% | too few items | not asked | not measured |
-| notice | dashes, emoji and other marks taken out in percent | 3 | 3 | 280 | 290 | +3.6% | +4.0% | too few items | not asked | not measured |
+| notice | overused words taken out, whatever was lost, in percent | 3 | 3 | 97.94 | 97.16 | -0.8% | -0.8% | too few items | not asked | not measured |
+| notice | dashes, emoji and other marks taken out in percent | 3 | 3 | 93.33 | 96.67 | +3.6% | +4.0% | too few items | not asked | not measured |
 | notice | total time in ms | 3 | 3 | 26,752 | 28,524 | +6.6% | +6.8% | too few items | not asked | not measured |
 | notice | time waiting for the first token in ms | 3 | 3 | 9,642 | 8,729 | -9.5% | -9.5% | too few items | not asked | not measured |
 | notice | time of the model at work in ms | 3 | 3 | 14,932 | 17,945 | +20.2% | +20.7% | too few items | not asked | not measured |
@@ -463,11 +463,11 @@ Before is the side named second in the comparison, after is the side named first
 | notice | tool calls | 3 | 3 | 6.2 | 6 | -3.2% | -3.1% | too few items | not asked | not measured |
 | notice | commands that asked the internet | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
 | notice | reasoning calls | 3 | 3 | 4.2 | 4.8 | +14.3% | +14.4% | too few items | not asked | not measured |
-| notice | tokens from the cache in percent | 3 | 3 | 197.15 | 195.247 | -1.0% | -1.0% | too few items | not asked | not measured |
-| notice | tokens from the cache after the first request in percent | 3 | 3 | 286.618 | 286.323 | -0.1% | -0.1% | too few items | not asked | not measured |
+| notice | tokens from the cache in percent | 3 | 3 | 65.72 | 65.08 | -1.0% | -1.0% | too few items | not asked | not measured |
+| notice | tokens from the cache after the first request in percent | 3 | 3 | 95.54 | 95.44 | -0.1% | -0.1% | too few items | not asked | not measured |
 | notice | cache breaks | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
-| several pages | overused words left in percent | 2 | 2 | 3.75 | 3.803 | +1.4% | +186.7% | too few items | too few to tell | not measured |
-| several pages | facts kept and nothing added in percent | 2 | 2 | 200 | 200 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| several pages | overused words left in percent | 2 | 2 | 1.875 | 1.901 | +1.4% | +186.7% | too few items | too few to tell | not measured |
+| several pages | facts kept and nothing added in percent | 2 | 2 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | several pages | cost in dollars | 2 | 2 | 0.2878 | 0.3001 | +4.3% | +4.3% | too few items | too few to tell | not measured |
 | several pages | time waiting for the model in ms | 2 | 2 | 48,083 | 52,190 | +8.5% | +8.9% | too few items | too few to tell | not measured |
 | several pages | requests | 2 | 2 | 8.4 | 8.6 | +2.4% | +2.6% | too few items | too few to tell | not measured |
@@ -475,8 +475,8 @@ Before is the side named second in the comparison, after is the side named first
 | several pages | cached input tokens | 2 | 2 | 124,861 | 128,952 | +3.3% | +4.0% | too few items | too few to tell | not measured |
 | several pages | output tokens | 2 | 2 | 7,368 | 7,993 | +8.5% | +8.8% | too few items | too few to tell | not measured |
 | several pages | thinking tokens | 2 | 2 | 1,454 | 1,736 | +19.4% | +25.2% | too few items | too few to tell | not measured |
-| several pages | overused words taken out, whatever was lost, in percent | 2 | 2 | 196.25 | 196.197 | 0.0% | 0.0% | too few items | not asked | not measured |
-| several pages | dashes, emoji and other marks taken out in percent | 2 | 2 | 105 | 83.3333 | -20.6% | -20.9% | too few items | not asked | not measured |
+| several pages | overused words taken out, whatever was lost, in percent | 2 | 2 | 98.12 | 98.1 | 0.0% | 0.0% | too few items | not asked | not measured |
+| several pages | dashes, emoji and other marks taken out in percent | 2 | 2 | 52.5 | 41.67 | -20.6% | -20.9% | too few items | not asked | not measured |
 | several pages | total time in ms | 2 | 2 | 49,539 | 53,792 | +8.6% | +8.9% | too few items | not asked | not measured |
 | several pages | time waiting for the first token in ms | 2 | 2 | 8,192 | 8,151 | -0.5% | +1.3% | too few items | not asked | not measured |
 | several pages | time of the model at work in ms | 2 | 2 | 39,789 | 44,027 | +10.7% | +10.7% | too few items | not asked | not measured |
@@ -487,11 +487,11 @@ Before is the side named second in the comparison, after is the side named first
 | several pages | tool calls | 2 | 2 | 6.4 | 6.6 | +3.1% | +3.5% | too few items | not asked | not measured |
 | several pages | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | several pages | reasoning calls | 2 | 2 | 4.2 | 4.4 | +4.8% | +3.1% | too few items | not asked | not measured |
-| several pages | tokens from the cache in percent | 2 | 2 | 141.069 | 141.987 | +0.7% | +0.7% | too few items | not asked | not measured |
-| several pages | tokens from the cache after the first request in percent | 2 | 2 | 177.4 | 176.665 | -0.4% | -0.4% | too few items | not asked | not measured |
+| several pages | tokens from the cache in percent | 2 | 2 | 70.53 | 70.99 | +0.7% | +0.7% | too few items | not asked | not measured |
+| several pages | tokens from the cache after the first request in percent | 2 | 2 | 88.7 | 88.33 | -0.4% | -0.4% | too few items | not asked | not measured |
 | several pages | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
-| software | overused words left in percent | 2 | 2 | 11.8904 | 6.5779 | -44.7% | -26.0% | too few items | too few to tell | not measured |
-| software | facts kept and nothing added in percent | 2 | 2 | 199.702 | 200 | +0.1% | +0.1% | too few items | too few to tell | not measured |
+| software | overused words left in percent | 2 | 2 | 5.945 | 3.289 | -44.7% | -26.0% | too few items | too few to tell | not measured |
+| software | facts kept and nothing added in percent | 2 | 2 | 99.85 | 100 | +0.1% | +0.1% | too few items | too few to tell | not measured |
 | software | cost in dollars | 2 | 2 | 0.279 | 0.2779 | -0.4% | -0.4% | too few items | too few to tell | not measured |
 | software | time waiting for the model in ms | 2 | 2 | 42,428 | 43,071 | +1.5% | +1.5% | too few items | too few to tell | not measured |
 | software | requests | 2 | 2 | 7 | 6.8 | -2.9% | -3.0% | too few items | too few to tell | not measured |
@@ -499,8 +499,8 @@ Before is the side named second in the comparison, after is the side named first
 | software | cached input tokens | 2 | 2 | 98,238 | 93,924 | -4.4% | -4.9% | too few items | too few to tell | not measured |
 | software | output tokens | 2 | 2 | 6,695 | 6,810 | +1.7% | +1.9% | too few items | too few to tell | not measured |
 | software | thinking tokens | 2 | 2 | 994.4 | 1,242 | +24.9% | +24.8% | too few items | too few to tell | not measured |
-| software | overused words taken out, whatever was lost, in percent | 2 | 2 | 193.422 | 193.422 | 0.0% | 0.0% | too few items | not asked | not measured |
-| software | dashes, emoji and other marks taken out in percent | 2 | 2 | 188 | 200 | +6.4% | +6.6% | too few items | not asked | not measured |
+| software | overused words taken out, whatever was lost, in percent | 2 | 2 | 96.71 | 96.71 | 0.0% | 0.0% | too few items | not asked | not measured |
+| software | dashes, emoji and other marks taken out in percent | 2 | 2 | 94 | 100 | +6.4% | +6.6% | too few items | not asked | not measured |
 | software | total time in ms | 2 | 2 | 71,480 | 78,420 | +9.7% | +4.8% | too few items | not asked | not measured |
 | software | time waiting for the first token in ms | 2 | 2 | 6,647 | 6,311 | -5.1% | -5.6% | too few items | not asked | not measured |
 | software | time of the model at work in ms | 2 | 2 | 35,778 | 36,721 | +2.6% | +2.7% | too few items | not asked | not measured |
@@ -511,16 +511,16 @@ Before is the side named second in the comparison, after is the side named first
 | software | tool calls | 2 | 2 | 5 | 4.8 | -4.0% | -4.2% | too few items | not asked | not measured |
 | software | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | software | reasoning calls | 2 | 2 | 4.2 | 4 | -4.8% | -4.7% | too few items | not asked | not measured |
-| software | tokens from the cache in percent | 2 | 2 | 130.719 | 128.336 | -1.8% | -1.8% | too few items | not asked | not measured |
-| software | tokens from the cache after the first request in percent | 2 | 2 | 171.886 | 171.599 | -0.2% | -0.2% | too few items | not asked | not measured |
+| software | tokens from the cache in percent | 2 | 2 | 65.36 | 64.17 | -1.8% | -1.8% | too few items | not asked | not measured |
+| software | tokens from the cache after the first request in percent | 2 | 2 | 85.94 | 85.8 | -0.2% | -0.2% | too few items | not asked | not measured |
 | software | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 
 ## By group: unslop vs plain-sentence
 
 | Group | Measure | Items | Independent | Total before | Total after | Total change | Typical change | 95% interval | This number alone | Information still visible |
 |---|---|---|---|---|---|---|---|---|---|---|
-| report | overused words left in percent | 3 | 3 | 8.5714 | 9.2857 | +8.3% | +5.3% | too few items | too few to tell | not measured |
-| report | facts kept and nothing added in percent | 3 | 3 | 300 | 300 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| report | overused words left in percent | 3 | 3 | 2.857 | 3.095 | +8.3% | +5.3% | too few items | too few to tell | not measured |
+| report | facts kept and nothing added in percent | 3 | 3 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | report | cost in dollars | 3 | 3 | 0.3108 | 0.3263 | +5.0% | +5.0% | too few items | too few to tell | not measured |
 | report | time waiting for the model in ms | 3 | 3 | 40,355 | 40,665 | +0.8% | +0.9% | too few items | too few to tell | not measured |
 | report | requests | 3 | 3 | 9.4 | 9.6 | +2.1% | +2.2% | too few items | too few to tell | not measured |
@@ -528,8 +528,8 @@ Before is the side named second in the comparison, after is the side named first
 | report | cached input tokens | 3 | 3 | 116,592 | 127,490 | +9.3% | +9.5% | too few items | too few to tell | not measured |
 | report | output tokens | 3 | 3 | 5,465 | 5,583 | +2.2% | +2.3% | too few items | too few to tell | not measured |
 | report | thinking tokens | 3 | 3 | 1,588 | 1,802 | +13.5% | +12.9% | too few items | too few to tell | not measured |
-| report | overused words taken out, whatever was lost, in percent | 3 | 3 | 291.429 | 290.714 | -0.2% | -0.2% | too few items | not asked | not measured |
-| report | dashes, emoji and other marks taken out in percent | 3 | 3 | 210 | 288 | +37.1% | +45.0% | too few items | not asked | not measured |
+| report | overused words taken out, whatever was lost, in percent | 3 | 3 | 97.14 | 96.9 | -0.2% | -0.2% | too few items | not asked | not measured |
+| report | dashes, emoji and other marks taken out in percent | 3 | 3 | 70 | 96 | +37.1% | +45.0% | too few items | not asked | not measured |
 | report | total time in ms | 3 | 3 | 42,225 | 42,589 | +0.9% | +0.9% | too few items | not asked | not measured |
 | report | time waiting for the first token in ms | 3 | 3 | 9,294 | 8,849 | -4.8% | -4.6% | too few items | not asked | not measured |
 | report | time of the model at work in ms | 3 | 3 | 31,056 | 31,755 | +2.3% | +2.3% | too few items | not asked | not measured |
@@ -540,11 +540,11 @@ Before is the side named second in the comparison, after is the side named first
 | report | tool calls | 3 | 3 | 6.4 | 6.6 | +3.1% | +3.2% | too few items | not asked | not measured |
 | report | commands that asked the internet | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
 | report | reasoning calls | 3 | 3 | 6 | 5.8 | -3.3% | -3.1% | too few items | not asked | not measured |
-| report | tokens from the cache in percent | 3 | 3 | 195.773 | 197.833 | +1.1% | +1.1% | too few items | not asked | not measured |
-| report | tokens from the cache after the first request in percent | 3 | 3 | 279.002 | 279.902 | +0.3% | +0.3% | too few items | not asked | not measured |
+| report | tokens from the cache in percent | 3 | 3 | 65.26 | 65.94 | +1.1% | +1.1% | too few items | not asked | not measured |
+| report | tokens from the cache after the first request in percent | 3 | 3 | 93 | 93.3 | +0.3% | +0.3% | too few items | not asked | not measured |
 | report | cache breaks | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
-| letter | overused words left in percent | 2 | 2 | 7.2222 | 4.4444 | -38.5% | -71.4% | too few items | too few to tell | not measured |
-| letter | facts kept and nothing added in percent | 2 | 2 | 200 | 200 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| letter | overused words left in percent | 2 | 2 | 3.611 | 2.222 | -38.5% | -71.4% | too few items | too few to tell | not measured |
+| letter | facts kept and nothing added in percent | 2 | 2 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | letter | cost in dollars | 2 | 2 | 0.1988 | 0.2062 | +3.7% | +3.7% | too few items | too few to tell | not measured |
 | letter | time waiting for the model in ms | 2 | 2 | 23,495 | 23,565 | +0.3% | -0.2% | too few items | too few to tell | not measured |
 | letter | requests | 2 | 2 | 6.6 | 6.8 | +3.0% | +3.1% | too few items | too few to tell | not measured |
@@ -552,8 +552,8 @@ Before is the side named second in the comparison, after is the side named first
 | letter | cached input tokens | 2 | 2 | 83,158 | 92,477 | +11.2% | +11.3% | too few items | too few to tell | not measured |
 | letter | output tokens | 2 | 2 | 3,089 | 2,951 | -4.5% | -5.2% | too few items | too few to tell | not measured |
 | letter | thinking tokens | 2 | 2 | 958.4 | 1,048 | +9.4% | +8.2% | too few items | too few to tell | not measured |
-| letter | overused words taken out, whatever was lost, in percent | 2 | 2 | 192.778 | 195.556 | +1.4% | +1.4% | too few items | not asked | not measured |
-| letter | dashes, emoji and other marks taken out in percent | 2 | 2 | 152 | 176 | +15.8% | +20.7% | too few items | not asked | not measured |
+| letter | overused words taken out, whatever was lost, in percent | 2 | 2 | 96.39 | 97.78 | +1.4% | +1.4% | too few items | not asked | not measured |
+| letter | dashes, emoji and other marks taken out in percent | 2 | 2 | 76 | 88 | +15.8% | +20.7% | too few items | not asked | not measured |
 | letter | total time in ms | 2 | 2 | 24,761 | 24,945 | +0.7% | +0.2% | too few items | not asked | not measured |
 | letter | time waiting for the first token in ms | 2 | 2 | 6,447 | 6,384 | -1.0% | -1.2% | too few items | not asked | not measured |
 | letter | time of the model at work in ms | 2 | 2 | 16,993 | 17,128 | +0.8% | +0.3% | too few items | not asked | not measured |
@@ -564,11 +564,11 @@ Before is the side named second in the comparison, after is the side named first
 | letter | tool calls | 2 | 2 | 4.6 | 4.8 | +4.3% | +4.4% | too few items | not asked | not measured |
 | letter | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | letter | reasoning calls | 2 | 2 | 3.8 | 4.2 | +10.5% | +10.5% | too few items | not asked | not measured |
-| letter | tokens from the cache in percent | 2 | 2 | 133.27 | 136.387 | +2.3% | +2.4% | too few items | not asked | not measured |
-| letter | tokens from the cache after the first request in percent | 2 | 2 | 188.298 | 190.003 | +0.9% | +0.9% | too few items | not asked | not measured |
+| letter | tokens from the cache in percent | 2 | 2 | 66.64 | 68.19 | +2.3% | +2.4% | too few items | not asked | not measured |
+| letter | tokens from the cache after the first request in percent | 2 | 2 | 94.15 | 95 | +0.9% | +0.9% | too few items | not asked | not measured |
 | letter | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
-| notice | overused words left in percent | 3 | 3 | 8.5294 | 27.1765 | +218.6% | +73.4% | too few items | too few to tell | not measured |
-| notice | facts kept and nothing added in percent | 3 | 3 | 300 | 298.333 | -0.6% | -0.6% | too few items | too few to tell | not measured |
+| notice | overused words left in percent | 3 | 3 | 2.843 | 9.059 | +218.6% | +73.4% | too few items | too few to tell | not measured |
+| notice | facts kept and nothing added in percent | 3 | 3 | 100 | 99.44 | -0.6% | -0.6% | too few items | too few to tell | not measured |
 | notice | cost in dollars | 3 | 3 | 0.2749 | 0.2896 | +5.4% | +5.3% | too few items | too few to tell | not measured |
 | notice | time waiting for the model in ms | 3 | 3 | 26,600 | 26,874 | +1.0% | +0.4% | too few items | too few to tell | not measured |
 | notice | requests | 3 | 3 | 9 | 9.4 | +4.4% | +4.4% | too few items | too few to tell | not measured |
@@ -576,8 +576,8 @@ Before is the side named second in the comparison, after is the side named first
 | notice | cached input tokens | 3 | 3 | 107,232 | 121,376 | +13.2% | +13.1% | too few items | too few to tell | not measured |
 | notice | output tokens | 3 | 3 | 3,408 | 3,444 | +1.1% | +0.2% | too few items | too few to tell | not measured |
 | notice | thinking tokens | 3 | 3 | 869.8 | 867.4 | -0.3% | -0.2% | too few items | too few to tell | not measured |
-| notice | overused words taken out, whatever was lost, in percent | 3 | 3 | 291.471 | 292.824 | +0.5% | +0.5% | too few items | not asked | not measured |
-| notice | dashes, emoji and other marks taken out in percent | 3 | 3 | 290 | 300 | +3.4% | +3.6% | too few items | not asked | not measured |
+| notice | overused words taken out, whatever was lost, in percent | 3 | 3 | 97.16 | 97.61 | +0.5% | +0.5% | too few items | not asked | not measured |
+| notice | dashes, emoji and other marks taken out in percent | 3 | 3 | 96.67 | 100 | +3.4% | +3.6% | too few items | not asked | not measured |
 | notice | total time in ms | 3 | 3 | 28,524 | 28,790 | +0.9% | +0.4% | too few items | not asked | not measured |
 | notice | time waiting for the first token in ms | 3 | 3 | 8,729 | 9,112 | +4.4% | +4.1% | too few items | not asked | not measured |
 | notice | time of the model at work in ms | 3 | 3 | 17,945 | 17,793 | -0.8% | -1.7% | too few items | not asked | not measured |
@@ -588,11 +588,11 @@ Before is the side named second in the comparison, after is the side named first
 | notice | tool calls | 3 | 3 | 6 | 6.4 | +6.7% | +6.6% | too few items | not asked | not measured |
 | notice | commands that asked the internet | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
 | notice | reasoning calls | 3 | 3 | 4.8 | 5 | +4.2% | +4.0% | too few items | not asked | not measured |
-| notice | tokens from the cache in percent | 3 | 3 | 195.247 | 198.89 | +1.9% | +1.9% | too few items | not asked | not measured |
-| notice | tokens from the cache after the first request in percent | 3 | 3 | 286.323 | 287.041 | +0.3% | +0.3% | too few items | not asked | not measured |
+| notice | tokens from the cache in percent | 3 | 3 | 65.08 | 66.3 | +1.9% | +1.9% | too few items | not asked | not measured |
+| notice | tokens from the cache after the first request in percent | 3 | 3 | 95.44 | 95.68 | +0.3% | +0.3% | too few items | not asked | not measured |
 | notice | cache breaks | 3 | 3 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 3 jobs have any) | not measured |
-| several pages | overused words left in percent | 2 | 2 | 3.803 | 4 | +5.2% | -63.6% | too few items | too few to tell | not measured |
-| several pages | facts kept and nothing added in percent | 2 | 2 | 200 | 200 | 0.0% | 0.0% | too few items | too few to tell | not measured |
+| several pages | overused words left in percent | 2 | 2 | 1.901 | 2 | +5.2% | -63.6% | too few items | too few to tell | not measured |
+| several pages | facts kept and nothing added in percent | 2 | 2 | 100 | 100 | 0.0% | 0.0% | too few items | too few to tell | not measured |
 | several pages | cost in dollars | 2 | 2 | 0.3001 | 0.2937 | -2.1% | -2.1% | too few items | too few to tell | not measured |
 | several pages | time waiting for the model in ms | 2 | 2 | 52,190 | 48,835 | -6.4% | -6.4% | too few items | too few to tell | not measured |
 | several pages | requests | 2 | 2 | 8.6 | 8.2 | -4.7% | -4.7% | too few items | too few to tell | not measured |
@@ -600,8 +600,8 @@ Before is the side named second in the comparison, after is the side named first
 | several pages | cached input tokens | 2 | 2 | 128,952 | 125,422 | -2.7% | -2.7% | too few items | too few to tell | not measured |
 | several pages | output tokens | 2 | 2 | 7,993 | 7,441 | -6.9% | -6.9% | too few items | too few to tell | not measured |
 | several pages | thinking tokens | 2 | 2 | 1,736 | 1,805 | +3.9% | +4.1% | too few items | too few to tell | not measured |
-| several pages | overused words taken out, whatever was lost, in percent | 2 | 2 | 196.197 | 196 | -0.1% | -0.1% | too few items | not asked | not measured |
-| several pages | dashes, emoji and other marks taken out in percent | 2 | 2 | 83.3333 | 160 | +92.0% | +83.9% | too few items | not asked | not measured |
+| several pages | overused words taken out, whatever was lost, in percent | 2 | 2 | 98.1 | 98 | -0.1% | -0.1% | too few items | not asked | not measured |
+| several pages | dashes, emoji and other marks taken out in percent | 2 | 2 | 41.67 | 80 | +92.0% | +83.9% | too few items | not asked | not measured |
 | several pages | total time in ms | 2 | 2 | 53,792 | 50,102 | -6.9% | -6.9% | too few items | not asked | not measured |
 | several pages | time waiting for the first token in ms | 2 | 2 | 8,151 | 7,032 | -13.7% | -14.0% | too few items | not asked | not measured |
 | several pages | time of the model at work in ms | 2 | 2 | 44,027 | 41,717 | -5.2% | -5.1% | too few items | not asked | not measured |
@@ -612,11 +612,11 @@ Before is the side named second in the comparison, after is the side named first
 | several pages | tool calls | 2 | 2 | 6.6 | 6.2 | -6.1% | -6.1% | too few items | not asked | not measured |
 | several pages | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | several pages | reasoning calls | 2 | 2 | 4.4 | 4.4 | 0.0% | +1.3% | too few items | not asked | not measured |
-| several pages | tokens from the cache in percent | 2 | 2 | 141.987 | 140.568 | -1.0% | -1.0% | too few items | not asked | not measured |
-| several pages | tokens from the cache after the first request in percent | 2 | 2 | 176.665 | 178.576 | +1.1% | +1.1% | too few items | not asked | not measured |
+| several pages | tokens from the cache in percent | 2 | 2 | 70.99 | 70.28 | -1.0% | -1.0% | too few items | not asked | not measured |
+| several pages | tokens from the cache after the first request in percent | 2 | 2 | 88.33 | 89.29 | +1.1% | +1.1% | too few items | not asked | not measured |
 | several pages | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
-| software | overused words left in percent | 2 | 2 | 6.5779 | 13.4682 | +104.8% | +102.5% | too few items | too few to tell | not measured |
-| software | facts kept and nothing added in percent | 2 | 2 | 200 | 199.702 | -0.1% | -0.1% | too few items | too few to tell | not measured |
+| software | overused words left in percent | 2 | 2 | 3.289 | 6.734 | +104.8% | +102.5% | too few items | too few to tell | not measured |
+| software | facts kept and nothing added in percent | 2 | 2 | 100 | 99.85 | -0.1% | -0.1% | too few items | too few to tell | not measured |
 | software | cost in dollars | 2 | 2 | 0.2779 | 0.2985 | +7.4% | +7.4% | too few items | too few to tell | not measured |
 | software | time waiting for the model in ms | 2 | 2 | 43,071 | 45,300 | +5.2% | +5.2% | too few items | too few to tell | not measured |
 | software | requests | 2 | 2 | 6.8 | 6.6 | -2.9% | -2.8% | too few items | too few to tell | not measured |
@@ -624,8 +624,8 @@ Before is the side named second in the comparison, after is the side named first
 | software | cached input tokens | 2 | 2 | 93,924 | 93,395 | -0.6% | -0.1% | too few items | too few to tell | not measured |
 | software | output tokens | 2 | 2 | 6,810 | 7,114 | +4.5% | +4.4% | too few items | too few to tell | not measured |
 | software | thinking tokens | 2 | 2 | 1,242 | 1,530 | +23.2% | +22.7% | too few items | too few to tell | not measured |
-| software | overused words taken out, whatever was lost, in percent | 2 | 2 | 193.422 | 191.532 | -1.0% | -1.0% | too few items | not asked | not measured |
-| software | dashes, emoji and other marks taken out in percent | 2 | 2 | 200 | 200 | 0.0% | 0.0% | too few items | not asked | not measured |
+| software | overused words taken out, whatever was lost, in percent | 2 | 2 | 96.71 | 95.77 | -1.0% | -1.0% | too few items | not asked | not measured |
+| software | dashes, emoji and other marks taken out in percent | 2 | 2 | 100 | 100 | 0.0% | 0.0% | too few items | not asked | not measured |
 | software | total time in ms | 2 | 2 | 78,420 | 81,107 | +3.4% | +5.3% | too few items | not asked | not measured |
 | software | time waiting for the first token in ms | 2 | 2 | 6,311 | 5,833 | -7.6% | -6.7% | too few items | not asked | not measured |
 | software | time of the model at work in ms | 2 | 2 | 36,721 | 39,442 | +7.4% | +7.4% | too few items | not asked | not measured |
@@ -636,8 +636,8 @@ Before is the side named second in the comparison, after is the side named first
 | software | tool calls | 2 | 2 | 4.8 | 4.8 | 0.0% | +0.3% | too few items | not asked | not measured |
 | software | commands that asked the internet | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 | software | reasoning calls | 2 | 2 | 4 | 4 | 0.0% | 0.0% | too few items | not asked | not measured |
-| software | tokens from the cache in percent | 2 | 2 | 128.336 | 125.405 | -2.3% | -2.3% | too few items | not asked | not measured |
-| software | tokens from the cache after the first request in percent | 2 | 2 | 171.599 | 168.163 | -2.0% | -2.0% | too few items | not asked | not measured |
+| software | tokens from the cache in percent | 2 | 2 | 64.17 | 62.7 | -2.3% | -2.3% | too few items | not asked | not measured |
+| software | tokens from the cache after the first request in percent | 2 | 2 | 85.8 | 84.08 | -2.0% | -2.0% | too few items | not asked | not measured |
 | software | cache breaks | 2 | 2 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 2 jobs have any) | not measured |
 
 ## Every item: overused words left in percent

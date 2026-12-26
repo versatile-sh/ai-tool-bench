@@ -1,0 +1,172 @@
+diff --git a/checks/area.mjs b/checks/area.mjs
+new file mode 100644
+index 0000000..f984c15
+--- /dev/null
++++ b/checks/area.mjs
+@@ -0,0 +1,26 @@
++// helpers for the checks; they do not use the library
++export function ringArea(points) {
++    const [ox, oy] = points[0];
++    let sum = 0;
++    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
++        sum += (points[j][0] - ox) * (points[i][1] - oy) - (points[i][0] - ox) * (points[j][1] - oy);
++    }
++    return Math.abs(sum) / 2;
++}
++
++// signed, positive for counter-clockwise with the y axis up
++export function triangleArea(v, t, i, dim) {
++    const a = t[i] * dim, b = t[i + 1] * dim, c = t[i + 2] * dim;
++    return ((v[b] - v[a]) * (v[c + 1] - v[a + 1]) - (v[b + 1] - v[a + 1]) * (v[c] - v[a])) / 2;
++}
++
++export function covered(v, t, dim) {
++    let sum = 0;
++    for (let i = 0; i < t.length; i += 3) sum += Math.abs(triangleArea(v, t, i, dim));
++    return sum;
++}
++
++export function fail(message) {
++    console.error(message);
++    process.exit(1);
++}
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..bcf29dc
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,15 @@
++// coin-shop: a clockwise rim of 120 points; only counter-clockwise triangles are visible
++import earcut from 'earcut';
++import {ringArea, triangleArea, covered, fail} from './area.mjs';
++
++const rim = Array.from({length: 120}, (_, i) => {
++    const a = -2 * Math.PI * i / 120;
++    return [50 * Math.cos(a), 50 * Math.sin(a)];
++});
++const v = rim.flat();
++const t = earcut(v);
++
++let hidden = 0;
++for (let i = 0; i < t.length; i += 3) if (triangleArea(v, t, i, 2) <= 0) hidden++;
++if (hidden) fail(`${hidden} of ${t.length / 3} triangles face away from the viewer`);
++if (Math.abs(covered(v, t, 2) - ringArea(rim)) > 1e-6) fail('the coin is not filled');
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..b374a9f
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/coin-shop.mjs
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..b907cb5
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,20 @@
++// land-office: the area of each house, with one decimal, from GeoJSON in national grid metres
++import earcut, {flatten} from 'earcut';
++import {ringArea, covered, fail} from './area.mjs';
++
++const x = 3459812.35, y = 5742207.1;
++const rect = (dx, dy, w, h) => [[dx, dy], [dx + w, dy], [dx + w, dy + h], [dx, dy + h], [dx, dy]]
++    .map(([px, py]) => [Number((x + px).toFixed(2)), Number((y + py).toFixed(2))]);
++
++const houses = [
++    [rect(0, 0, 10.4, 8.3)],
++    [rect(20.13, 4.27, 12.6, 9.7)],
++    [rect(41.71, 7.83, 15.2, 11.4), rect(45.02, 10.11, 4.3, 3.2)]
++];
++
++for (const rings of houses) {
++    const want = rings.reduce((s, r, i) => s + (i ? -1 : 1) * ringArea(r), 0).toFixed(1);
++    const {vertices, holes, dimensions} = flatten(JSON.parse(JSON.stringify(rings)));
++    const got = covered(vertices, earcut(vertices, holes, dimensions), dimensions).toFixed(1);
++    if (got !== want) fail(`house has ${want} m2, land-office writes ${got} m2`);
++}
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..36e83a6
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/land-office.mjs
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..df32e30
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,16 @@
++// paper-cutter: calls earcut for all pieces first, then shows each piece with its own list
++import earcut from 'earcut';
++import {ringArea, covered, fail} from './area.mjs';
++
++const pieces = [3, 40, 7, 12, 4].map((n, k) => Array.from({length: n}, (_, i) => {
++    const a = 2 * Math.PI * i / n;
++    return [(10 + k) * Math.cos(a), (10 + k) * Math.sin(a)];
++}));
++
++const lists = pieces.map(p => earcut(p.flat()));
++
++pieces.forEach((p, k) => {
++    const t = lists[k], want = ringArea(p);
++    if (t.length !== 3 * (p.length - 2) || !t.every(i => i < p.length) ||
++        Math.abs(covered(p.flat(), t, 2) - want) > 1e-9 * want) fail(`piece ${k} has the wrong list: ${t}`);
++});
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..c7848c5
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/paper-cutter.mjs
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..418968e
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,18 @@
++// tower-block: one outline and one list of hole starts, used again for every floor, 3 coordinates per point
++import earcut from 'earcut';
++import {ringArea, covered, fail} from './area.mjs';
++
++const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
++const rings = [rect(0, 0, 20, 12), rect(3, 3, 4, 5), rect(11, 4, 3, 3)];
++const outline = rings.flat();
++const holes = [4, 8];
++const want = ringArea(rings[0]) - ringArea(rings[1]) - ringArea(rings[2]);
++
++for (let floor = 0; floor < 5; floor++) {
++    const v = outline.flatMap(([x, y]) => [x, y, 3 * floor]);
++    const t = earcut(v, holes, 3);
++    // 12 points and 2 holes make 14 triangles
++    if (t.length !== 14 * 3 || !t.every(i => i < outline.length) || Math.abs(covered(v, t, 3) - want) > 1e-9) {
++        fail(`floor ${floor}: ${t.length / 3} triangles covering ${covered(v, t, 3)}, expected ${want}`);
++    }
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..02b0826
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/tower-block.mjs
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe

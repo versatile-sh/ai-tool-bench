@@ -1,0 +1,94 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..1521d2c 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,26 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Checks if tokens are a plain unquoted phrase that does not contain an address
++ *
++ * @param {Array} tokens Tokens for a single list entry
++ * @return {Boolean}
++ */
++function _isBarePhrase(tokens) {
++    return tokens.length === 1 && tokens[0].type === 'text' && !tokens[0].value.includes('@');
++}
++
++/**
++ * Checks if tokens start with an unquoted name that is followed by <address>
++ *
++ * @param {Array} tokens Tokens for a single list entry
++ * @return {Boolean}
++ */
++function _isNamedAddress(tokens) {
++    return tokens.length > 1 && _isBarePhrase(tokens.slice(0, 1)) && tokens[1].value === '<';
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -338,21 +358,35 @@ function addressparser(str, options) {
+     let addresses = [];
+     let address = [];
+     let parsedAddresses = [];
++    // bare phrases followed by a comma, these might be a part of the next display name
++    let pending = [];
++
++    let addEntry = separator => {
++        if (separator === ',' && _isBarePhrase(address)) {
++            pending.push(address);
++        } else if (address.length) {
++            if (pending.length && _isNamedAddress(address)) {
++                // an unquoted comma in a name, eg. `Miller, Anna <anna@example.com>`
++                address[0].value = pending.map(entry => entry[0].value).concat(address[0].value).join(', ');
++            } else {
++                addresses = addresses.concat(pending);
++            }
++            pending = [];
++            addresses.push(address);
++        }
++        address = [];
++    };
+ 
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
+-            address = [];
++            addEntry(token.value);
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    addEntry();
++    addresses = addresses.concat(pending);
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..ac66467 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,15 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should handle unquoted comma in a display name', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>'), [{ address: 'anna@example.com', name: 'Miller, Anna' }]);
++    });
++
++    it('should handle unquoted commas in names of several recipients', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>, Doe, John <john@example.com>'), [
++            { address: 'anna@example.com', name: 'Miller, Anna' },
++            { address: 'john@example.com', name: 'Doe, John' }
++        ]);
++    });
+ });

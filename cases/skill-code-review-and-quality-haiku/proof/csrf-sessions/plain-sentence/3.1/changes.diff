@@ -1,0 +1,33 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..e97e911
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,27 @@
++Review of commit aa1670e ("change"): sessions.js, README.md, test/sessions.test.js
++
++Existing tests: 8/8 pass (node --test test/sessions.test.js). The defects below are not covered by them. Each was reproduced with /tmp/proof/p.js against the working tree.
++
++sessions.js:33: validity 0 bypasses the maxAge check, so one-time tokens replay after maxAge.
++  The check `this.maxAge < tokens.validity` is false when validity is 0 (the Tokens default, meaning "never expires"). Spent tokens are forgotten after maxAge (1h), but with no expiry they still verify with the same secret.
++  Repro: Tokens({userInfo:true}) with the default validity; use a token at t, advance the store clock by 3600001 ms, check again -> accepted ("REPLAY ACCEPTED").
++  Fix: reject validity 0 in the constructor, or treat it as needing an unbounded store.
++
++sessions.js:43: issue() throws for an anonymous session, so field() and the README login example fail.
++  `tokens.create(secret, session.user)` with userInfo:true throws "argument userInfo is required to be a string" when session.user is undefined. README.md:178 calls guard.field(req.session) on GET /login before any user exists, so that page returns 500. Also, check() would reject the POST /login (no token can be issued) even with a fixed page.
++  Repro: new SessionTokens(new Tokens({validity:60000,userInfo:true})).field({}) -> throws. No test covers an anonymous session.
++
++sessions.js:84-87: check-then-add is not atomic, so two concurrent requests can both spend one token.
++  spend() awaits store.has() and then awaits store.add(). Another request can run in between and also see the key as unused.
++  Repro: two concurrent check() calls with the same token -> both fulfilled ("concurrent results: fulfilled,fulfilled").
++  Fix: make the store operation atomic (e.g. add-if-absent returning a boolean) and check its result.
++
++sessions.js:85: reuse is thrown without statusCode 403, unlike refuse() at sessions.js:120.
++  A replayed token gets an error with no statusCode, so a framework error handler will typically answer 500 instead of 403. Repro: second check() with the same token -> statusCode undefined, message "The token has been used".
++  Fix: throw refuse('The token has been used').
++
++sessions.js:68: skip matches by raw string prefix, so '/webhooks' also exempts '/webhooksAdmin' and any other path that shares the prefix.
++  The docs say "paths ... with everything below them", which implies a path-segment boundary. Repro: isSkipped('/webhooksAdmin/delete') -> true with skip ['/webhooks'], so a state-changing route there is exempt from the CSRF check.
++  Fix: match path === open or path.startsWith(open + '/') (after normalizing the path).
++
++Not a defect here: the origin check (sessions.js:56-57, isOurs at 71) and MemoryStore eviction (sessions.js:99-115) look correct. A token can only verify while within validity, and maxAge is at least validity when validity > 0, so eviction never frees a token that could still be replayed.

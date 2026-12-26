@@ -1,0 +1,1 @@
+- [link() plan](link-function-plan.md) — OSC 8 link(text, url), not written; waits for the release

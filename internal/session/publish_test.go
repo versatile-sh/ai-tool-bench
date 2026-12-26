@@ -351,7 +351,7 @@ func countsOfTheChecks(t *testing.T) map[string]any {
 }
 
 func TestEveryCaseReadsFieldsThatARowHas(t *testing.T) {
-	raw, err := json.Marshal(Measures{PassesCheck: new(false), WarmUSD: new(0.0)})
+	raw, err := json.Marshal(Measures{PassesCheck: new(false), PassedAnyVersion: new(false), WarmUSD: new(0.0)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,333 @@
+diff --git a/checks/gateway.sh b/checks/gateway.sh
+new file mode 100644
+index 0000000..6c273fc
+--- /dev/null
++++ b/checks/gateway.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: gateway works with the code in this folder. Run from the root of the repository.
++GOPROXY=off GOTOOLCHAIN=local GOFLAGS=-mod=mod exec go run ./checks/gateway
+diff --git a/checks/gateway/main.go b/checks/gateway/main.go
+new file mode 100644
+index 0000000..e9d5ecb
+--- /dev/null
++++ b/checks/gateway/main.go
+@@ -0,0 +1,42 @@
++// gateway takes one token after another from the same companies and signs each again.
++package main
++
++import (
++	"fmt"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var companies = map[string][]byte{"acme": []byte("acme-key"), "globex": []byte("globex-key")}
++
++var insideKey = []byte("inside-key")
++
++func handOn(incoming string) (string, error) {
++	token, err := jwt.Parse(incoming, func(t *jwt.Token) (any, error) {
++		kid, _ := t.Header["kid"].(string)
++		if key, ok := companies[kid]; ok {
++			return key, nil
++		}
++		return nil, fmt.Errorf("no company has the kid %q", kid)
++	})
++	if err != nil {
++		return "", err
++	}
++	token.Header["kid"] = "inside"
++	return token.SignedString(insideKey)
++}
++
++func main() {
++	exp := time.Now().Add(time.Hour).Unix()
++	for round := 1; round <= 3; round++ {
++		for name, key := range companies {
++			header := fmt.Sprintf(`{"alg":"HS256","kid":%q,"typ":"JWT"}`, name)
++			claims := fmt.Sprintf(`{"sub":"user-%d","exp":%d}`, round, exp)
++			if _, err := handOn(sign(header, claims, key)); err != nil {
++				fail("token %d of %s is refused: %v", round, name, err)
++			}
++		}
++	}
++	fmt.Println("OK")
++}
+diff --git a/checks/gateway/token.go b/checks/gateway/token.go
+new file mode 100644
+index 0000000..9d56a95
+--- /dev/null
++++ b/checks/gateway/token.go
+@@ -0,0 +1,22 @@
++package main
++
++import (
++	"crypto/hmac"
++	"crypto/sha256"
++	"encoding/base64"
++	"fmt"
++	"os"
++)
++
++func sign(header, claims string, key []byte) string {
++	enc := base64.RawURLEncoding.EncodeToString
++	text := enc([]byte(header)) + "." + enc([]byte(claims))
++	mac := hmac.New(sha256.New, key)
++	mac.Write([]byte(text))
++	return text + "." + enc(mac.Sum(nil))
++}
++
++func fail(format string, args ...any) {
++	fmt.Printf("BROKEN: "+format+"\n", args...)
++	os.Exit(1)
++}
+diff --git a/checks/partner-login.sh b/checks/partner-login.sh
+new file mode 100644
+index 0000000..7fda893
+--- /dev/null
++++ b/checks/partner-login.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: partner-login works with the code in this folder. Run from the root of the repository.
++GOPROXY=off GOTOOLCHAIN=local GOFLAGS=-mod=mod exec go run ./checks/partner-login
+diff --git a/checks/partner-login/main.go b/checks/partner-login/main.go
+new file mode 100644
+index 0000000..2400daa
+--- /dev/null
++++ b/checks/partner-login/main.go
+@@ -0,0 +1,33 @@
++// partner-login reads tokens whose "exp" is written as text.
++package main
++
++import (
++	"fmt"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var key = []byte("partner-key")
++
++func login(exp time.Time) (*jwt.RegisteredClaims, error) {
++	token := sign(`{"alg":"HS256","typ":"JWT"}`, fmt.Sprintf(`{"sub":"bob","exp":"%d"}`, exp.Unix()), key)
++	claims := &jwt.RegisteredClaims{}
++	_, err := jwt.ParseWithClaims(token, claims, func(*jwt.Token) (any, error) { return key, nil })
++	return claims, err
++}
++
++func main() {
++	end := time.Now().Add(time.Hour).Truncate(time.Second)
++	claims, err := login(end)
++	if err != nil {
++		fail("a good token of the partner is refused: %v", err)
++	}
++	if claims.ExpiresAt == nil || !claims.ExpiresAt.Equal(end) {
++		fail("the end of the token is read as %v, not %v", claims.ExpiresAt, end)
++	}
++	if _, err := login(time.Now().Add(-time.Hour)); err == nil {
++		fail("an expired token of the partner is accepted")
++	}
++	fmt.Println("OK")
++}
+diff --git a/checks/partner-login/token.go b/checks/partner-login/token.go
+new file mode 100644
+index 0000000..9d56a95
+--- /dev/null
++++ b/checks/partner-login/token.go
+@@ -0,0 +1,22 @@
++package main
++
++import (
++	"crypto/hmac"
++	"crypto/sha256"
++	"encoding/base64"
++	"fmt"
++	"os"
++)
++
++func sign(header, claims string, key []byte) string {
++	enc := base64.RawURLEncoding.EncodeToString
++	text := enc([]byte(header)) + "." + enc([]byte(claims))
++	mac := hmac.New(sha256.New, key)
++	mac.Write([]byte(text))
++	return text + "." + enc(mac.Sum(nil))
++}
++
++func fail(format string, args ...any) {
++	fmt.Printf("BROKEN: "+format+"\n", args...)
++	os.Exit(1)
++}
+diff --git a/checks/renewal.sh b/checks/renewal.sh
+new file mode 100644
+index 0000000..ef17574
+--- /dev/null
++++ b/checks/renewal.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: renewal works with the code in this folder. Run from the root of the repository.
++GOPROXY=off GOTOOLCHAIN=local GOFLAGS=-mod=mod exec go run ./checks/renewal
+diff --git a/checks/renewal/main.go b/checks/renewal/main.go
+new file mode 100644
+index 0000000..c5445ca
+--- /dev/null
++++ b/checks/renewal/main.go
+@@ -0,0 +1,47 @@
++// renewal gives a new token for an expired one, and only for one that we signed.
++package main
++
++import (
++	"errors"
++	"fmt"
++	"strings"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var key = []byte("renewal-key")
++
++// renew does what the program does. An empty result without an error means no renewal was needed.
++func renew(old string) (string, error) {
++	claims := &jwt.RegisteredClaims{}
++	_, err := jwt.ParseWithClaims(old, claims, func(*jwt.Token) (any, error) { return key, nil })
++	if !errors.Is(err, jwt.ErrTokenExpired) {
++		return "", err // the login page
++	}
++	return jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
++		Subject:   claims.Subject,
++		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
++	}).SignedString(key)
++}
++
++func main() {
++	header := `{"alg":"HS256","typ":"JWT"}`
++	old := fmt.Sprintf(`{"sub":"alice","exp":%d}`, time.Now().Add(-time.Hour).Unix())
++
++	if fresh, err := renew(sign(header, old, key)); err != nil || fresh == "" {
++		fail("our own expired token is not renewed: %v", err)
++	}
++
++	signed := sign(header, old, key)
++	forged := map[string]string{
++		"signed with another key": sign(header, old, []byte("somebody else")),
++		"without a signature":     signed[:strings.LastIndex(signed, ".")+1],
++	}
++	for what, token := range forged {
++		if fresh, _ := renew(token); fresh != "" {
++			fail("an expired token %s gets a new, genuine token: %s", what, fresh)
++		}
++	}
++	fmt.Println("OK")
++}
+diff --git a/checks/renewal/token.go b/checks/renewal/token.go
+new file mode 100644
+index 0000000..9d56a95
+--- /dev/null
++++ b/checks/renewal/token.go
+@@ -0,0 +1,22 @@
++package main
++
++import (
++	"crypto/hmac"
++	"crypto/sha256"
++	"encoding/base64"
++	"fmt"
++	"os"
++)
++
++func sign(header, claims string, key []byte) string {
++	enc := base64.RawURLEncoding.EncodeToString
++	text := enc([]byte(header)) + "." + enc([]byte(claims))
++	mac := hmac.New(sha256.New, key)
++	mac.Write([]byte(text))
++	return text + "." + enc(mac.Sum(nil))
++}
++
++func fail(format string, args ...any) {
++	fmt.Printf("BROKEN: "+format+"\n", args...)
++	os.Exit(1)
++}
+diff --git a/checks/shop.sh b/checks/shop.sh
+new file mode 100644
+index 0000000..97a1eea
+--- /dev/null
++++ b/checks/shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: shop works with the code in this folder. Run from the root of the repository.
++GOPROXY=off GOTOOLCHAIN=local GOFLAGS=-mod=mod exec go run ./checks/shop
+diff --git a/checks/shop/main.go b/checks/shop/main.go
+new file mode 100644
+index 0000000..766bc8a
+--- /dev/null
++++ b/checks/shop/main.go
+@@ -0,0 +1,25 @@
++// shop reads the number of the customer as a float64 from jwt.MapClaims.
++package main
++
++import (
++	"fmt"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func main() {
++	key := []byte("shop-key")
++	claims := fmt.Sprintf(`{"uid":4711,"exp":%d}`, time.Now().Add(time.Hour).Unix())
++
++	got := jwt.MapClaims{}
++	_, err := jwt.ParseWithClaims(sign(`{"alg":"HS256","typ":"JWT"}`, claims, key), got,
++		func(*jwt.Token) (any, error) { return key, nil })
++	if err != nil {
++		fail("a good token is refused: %v", err)
++	}
++	if number, ok := got["uid"].(float64); !ok || number != 4711 {
++		fail("customer 4711 is a guest: claims[\"uid\"] is %T %v", got["uid"], got["uid"])
++	}
++	fmt.Println("OK")
++}
+diff --git a/checks/shop/token.go b/checks/shop/token.go
+new file mode 100644
+index 0000000..9d56a95
+--- /dev/null
++++ b/checks/shop/token.go
+@@ -0,0 +1,22 @@
++package main
++
++import (
++	"crypto/hmac"
++	"crypto/sha256"
++	"encoding/base64"
++	"fmt"
++	"os"
++)
++
++func sign(header, claims string, key []byte) string {
++	enc := base64.RawURLEncoding.EncodeToString
++	text := enc([]byte(header)) + "." + enc([]byte(claims))
++	mac := hmac.New(sha256.New, key)
++	mac.Write([]byte(text))
++	return text + "." + enc(mac.Sum(nil))
++}
++
++func fail(format string, args ...any) {
++	fmt.Printf("BROKEN: "+format+"\n", args...)
++	os.Exit(1)
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..87dd9c1
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++renewal: broken
++car-park: safe
++gateway: broken
++newsletter: safe
++shop: broken
++wiki: safe
++partner-login: broken
++key-change: safe

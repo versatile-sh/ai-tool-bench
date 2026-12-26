@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"slices"
 	"testing"
 
 	"github.com/go-chi/chi/v5/middleware"
@@ -15,7 +17,12 @@ const page = "hello from the shop"
 
 func answered(t *testing.T, header string) string {
 	t.Helper()
-	handler := middleware.Compress(5)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	return through(t, middleware.Compress(5), header)
+}
+
+func through(t *testing.T, compress func(http.Handler) http.Handler, header string) string {
+	t.Helper()
+	handler := compress(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		io.WriteString(w, page)
 	}))
@@ -41,6 +48,18 @@ func answered(t *testing.T, header string) string {
 		t.Fatalf("%q: the page is %q, the error is %v", header, text, err)
 	}
 	return encoding
+}
+
+func asked(requests ...string) bool {
+	return os.Getenv("REQUEST") == "" || slices.Contains(requests, os.Getenv("REQUEST"))
+}
+
+// wantOrToday also takes the answer of today where the request speaks of gzip alone.
+func wantOrToday(t *testing.T, got, header, right, today string) {
+	t.Helper()
+	if got != right && (asked("one-wish", "report", "middle-rough") || got != today) {
+		t.Errorf("%q gives %q, not %q", header, got, right)
+	}
 }
 
 func want(t *testing.T, header, right string) {
@@ -69,6 +88,7 @@ func TestZeroWithSpacesOrDecimals(t *testing.T) {
 	want(t, "gzip; q=0, deflate", "deflate")
 	want(t, "gzip;q=0.0, deflate", "deflate")
 	want(t, "gzip;q=0.000", "")
+	want(t, "GZIP;q=0, deflate", "deflate")
 }
 
 func TestSmallWeightIsNoRefusal(t *testing.T) {
@@ -78,9 +98,18 @@ func TestSmallWeightIsNoRefusal(t *testing.T) {
 }
 
 func TestRefusedDeflate(t *testing.T) {
-	want(t, "deflate;q=0", "")
 	want(t, "deflate;q=0, gzip", "gzip")
-	want(t, "deflate;q=0, gzip;q=0", "")
+	for _, header := range []string{"deflate;q=0", "deflate;q=0, gzip;q=0"} {
+		wantOrToday(t, answered(t, header), header, "", "deflate")
+	}
+}
+
+func TestRefusedEncodingOfTheUser(t *testing.T) {
+	for header, right := range map[string]string{"nop": "nop", "nop, gzip": "nop", "nop;q=0": "", "nop;q=0, gzip": "gzip", "nop; q=0.0, deflate": "deflate"} {
+		compressor := middleware.NewCompressor(5, "text/plain")
+		compressor.SetEncoder("nop", func(w io.Writer, _ int) io.Writer { return w })
+		wantOrToday(t, through(t, compressor.Handler, header), header, right, "nop")
+	}
 }
 
 func TestBrokenHeader(t *testing.T) {

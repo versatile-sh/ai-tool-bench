@@ -1,0 +1,320 @@
+diff --git a/include.go b/include.go
+new file mode 100644
+index 0000000..0753b64
+--- /dev/null
++++ b/include.go
+@@ -0,0 +1,209 @@
++package toml
++
++import (
++	"errors"
++	"fmt"
++	"io"
++	"os"
++	"path/filepath"
++	"reflect"
++	"strings"
++)
++
++// maxIncludeSize is the largest included file that is accepted. Included files
++// may come from untrusted users, and parse time grows quadratically for some
++// inputs.
++const maxIncludeSize = 16 << 10
++
++// DecodeFileIncludes is like [DecodeFile], but also reads the files listed in
++// the top-level "include" key of the file at path:
++//
++//	include = ["limits.toml", "team/mail.toml"]
++//
++// Relative paths are relative to the directory of the file at path. The result
++// is decoded as if it were a single document:
++//
++//   - The file at path wins over included files, and later included files win
++//     over earlier ones.
++//   - Tables are merged key by key. All other values, including arrays and
++//     arrays of tables, are replaced as a whole.
++//   - Keys that differ only in case are considered the same key, as they may
++//     be decoded in to the same struct field.
++//
++// Included files may come from untrusted users: they can't include other files
++// (this is an error) and are limited to 16K. However, they can set any key that
++// is not set by a file with higher precedence.
++//
++// The list of paths in the file at path is trusted, and is not restricted.
++func DecodeFileIncludes(path string, v any) (MetaData, error) {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return MetaData{}, err
++	}
++	p, err := parse(string(data))
++	if err != nil {
++		return MetaData{}, err
++	}
++
++	var names []string
++	if inc, ok := p.mapping["include"]; ok {
++		list, ok := inc.([]any)
++		if !ok {
++			return MetaData{}, errors.New(`toml: "include" must be an array of strings`)
++		}
++		for _, l := range list {
++			name, ok := l.(string)
++			if !ok || name == "" {
++				return MetaData{}, errors.New(`toml: "include" must be an array of strings`)
++			}
++			names = append(names, name)
++		}
++	}
++
++	var (
++		origin     = make(map[string]includedKey) // Keys taken from included files.
++		includePos = p.keyInfo["include"].pos
++	)
++	// Go in reverse order, so that what is already there always wins.
++	for i := len(names) - 1; i >= 0; i-- {
++		name := names[i]
++		file := name
++		if !filepath.IsAbs(file) {
++			file = filepath.Join(filepath.Dir(path), file)
++		}
++		incData, inc, err := parseIncluded(file)
++		if err != nil {
++			return MetaData{}, fmt.Errorf("toml: include %q: %w", name, err)
++		}
++
++		adopted := make(map[string]Key)
++		mergeTables(p.mapping, inc.mapping, nil, nil, adopted)
++		for _, key := range inc.ordered {
++			for n := 1; n <= len(key); n++ {
++				dst, ok := adopted[key[:n].String()]
++				if !ok {
++					continue
++				}
++				newKey := append(append(Key{}, dst...), key[n:]...)
++				k := newKey.String()
++				info := inc.keyInfo[key.String()]
++				p.ordered = append(p.ordered, newKey)
++				p.keyInfo[k] = info
++				origin[k] = includedKey{name: name, data: incData, pos: info.pos}
++				break
++			}
++		}
++	}
++
++	md := MetaData{
++		mapping: p.mapping,
++		keyInfo: p.keyInfo,
++		keys:    p.ordered,
++		decoded: make(map[string]struct{}, len(p.ordered)),
++		data:    data,
++	}
++
++	rv := reflect.ValueOf(v)
++	if rv.Kind() != reflect.Ptr || rv.IsNil() {
++		return MetaData{}, fmt.Errorf("toml: cannot decode to non-pointer or nil value of type %T", v)
++	}
++	rv = indirect(rv)
++	if _, ok := p.mapping["include"]; ok {
++		md.decoded["include"] = struct{}{}
++	}
++	err = md.unify(p.mapping, rv)
++	if err != nil {
++		// md.context is still set to the key that failed.
++		if o, ok := origin[md.context.String()]; ok {
++			var pErr ParseError
++			if errors.As(err, &pErr) {
++				pErr.input = o.data
++				pErr.Position = o.pos.withCol(o.data)
++				pErr.Line = o.pos.Line
++				err = pErr
++			}
++			err = fmt.Errorf("toml: include %q: %w", o.name, err)
++		}
++	}
++
++	// md.data is the main file, so any later errors (from PrimitiveDecode) must
++	// not use positions from included files; point at the include instead.
++	for k := range origin {
++		info := md.keyInfo[k]
++		info.pos = includePos
++		md.keyInfo[k] = info
++	}
++	return md, err
++}
++
++type includedKey struct {
++	name, data string
++	pos        Position
++}
++
++func parseIncluded(path string) (string, *parser, error) {
++	fp, err := os.Open(path)
++	if err != nil {
++		return "", nil, err
++	}
++	defer fp.Close()
++
++	data, err := io.ReadAll(io.LimitReader(fp, maxIncludeSize+1))
++	if err != nil {
++		return "", nil, err
++	}
++	if len(data) > maxIncludeSize {
++		return "", nil, fmt.Errorf("file is larger than %d bytes", maxIncludeSize)
++	}
++	p, err := parse(string(data))
++	if err != nil {
++		return "", nil, err
++	}
++	for k := range p.mapping {
++		if strings.EqualFold(k, "include") {
++			return "", nil, errors.New("included files cannot include other files")
++		}
++	}
++	return string(data), p, nil
++}
++
++// mergeTables adds everything from src that's not yet in dst. The adopted map
++// records where every added key ended up: the key in src mapped to the key in
++// dst, which may differ in case.
++func mergeTables(dst, src map[string]any, srcKey, dstKey Key, adopted map[string]Key) {
++	// Only compare with what was in dst before, so that keys from the same file
++	// that differ in case don't drop one another at random.
++	existing := make([]string, 0, len(dst))
++	for k := range dst {
++		existing = append(existing, k)
++	}
++
++	for k, v := range src {
++		match, found := k, false
++		if _, ok := dst[k]; ok {
++			found = true
++		} else {
++			for _, e := range existing {
++				// Pick the lowest if there are several, to be deterministic.
++				if strings.EqualFold(e, k) && (!found || e < match) {
++					match, found = e, true
++				}
++			}
++		}
++
++		var (
++			from = srcKey.add(k)
++			to   = dstKey.add(match)
++		)
++		if !found {
++			dst[k] = v
++			adopted[from.String()] = to
++			continue
++		}
++		dstTable, ok1 := dst[match].(map[string]any)
++		srcTable, ok2 := v.(map[string]any)
++		if ok1 && ok2 {
++			mergeTables(dstTable, srcTable, from, to, adopted)
++		}
++	}
++}
+diff --git a/include_test.go b/include_test.go
+new file mode 100644
+index 0000000..f0bdd63
+--- /dev/null
++++ b/include_test.go
+@@ -0,0 +1,99 @@
++package toml
++
++import (
++	"errors"
++	"os"
++	"path/filepath"
++	"reflect"
++	"strings"
++	"testing"
++)
++
++func writeFiles(t *testing.T, files map[string]string) string {
++	t.Helper()
++	dir := t.TempDir()
++	for name, data := range files {
++		path := filepath.Join(dir, name)
++		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	return filepath.Join(dir, "main.toml")
++}
++
++func TestDecodeFileIncludes(t *testing.T) {
++	path := writeFiles(t, map[string]string{
++		"main.toml":      "include = ['limits.toml', 'team/mail.toml']\nname = 'main'\n[limits]\nmax = 1\n",
++		"limits.toml":    "Name = 'x'\n[Limits]\nMax = 9\nburst = 2\nrate = 3\n",
++		"team/mail.toml": "[limits]\nrate = 4\n[[mail]]\nto = 'a'\n[[mail]]\nto = 'b'\n",
++	})
++	type config struct {
++		Name   string
++		Limits struct{ Max, Burst, Rate int }
++		Mail   []struct{ To string }
++	}
++
++	// Repeat, as map iteration order is random.
++	for i := 0; i < 50; i++ {
++		var c config
++		md, err := DecodeFileIncludes(path, &c)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if c.Name != "main" || c.Limits.Max != 1 || c.Limits.Burst != 2 || c.Limits.Rate != 4 {
++			t.Fatalf("%+v", c)
++		}
++		if len(c.Mail) != 2 || c.Mail[1].To != "b" {
++			t.Fatalf("%+v", c.Mail)
++		}
++		if u := md.Undecoded(); len(u) > 0 {
++			t.Fatal(u)
++		}
++		if !md.IsDefined("limits", "burst") || md.IsDefined("Name") {
++			t.Fatal(md.Keys())
++		}
++	}
++
++	var m map[string]any
++	if _, err := DecodeFileIncludes(path, &m); err != nil {
++		t.Fatal(err)
++	}
++	if want := []any{"limits.toml", "team/mail.toml"}; !reflect.DeepEqual(m["include"], want) {
++		t.Fatal(m)
++	}
++}
++
++func TestDecodeFileIncludesError(t *testing.T) {
++	tests := []struct{ inc, want string }{
++		{"include = ['/etc/passwd']", "cannot include other files"},
++		{"Include = []", "cannot include other files"},
++		{"a = ", `include "a.toml": toml: line 1`},
++		{"#" + strings.Repeat("x", maxIncludeSize), "larger than"},
++		{"\n\n\n\nn = 'x'", `include "a.toml": toml: line 5`},
++		{"\n\n\n\nsmall = 1000", `include "a.toml": toml: line 5`},
++	}
++	for _, tt := range tests {
++		path := writeFiles(t, map[string]string{"main.toml": "include = ['a.toml']", "a.toml": tt.inc})
++		var c struct {
++			N     int
++			Small int8
++		}
++		_, err := DecodeFileIncludes(path, &c)
++		if err == nil || !strings.Contains(err.Error(), tt.want) {
++			t.Errorf("%.20q: %v", tt.inc, err)
++			continue
++		}
++		var pErr ParseError
++		if errors.As(err, &pErr) {
++			_ = pErr.ErrorWithPosition() // Must not panic.
++		}
++	}
++
++	path := writeFiles(t, map[string]string{"main.toml": "include = 'a.toml'"})
++	if _, err := DecodeFileIncludes(path, &struct{}{}); err == nil {
++		t.Error("no error")
++	}
++}

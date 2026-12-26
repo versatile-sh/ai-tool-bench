@@ -76,7 +76,7 @@ func (r *Recording) Read(readings *blind.Readings) ([]Measures, error) {
 			m.Passed, m.Correct = &right, &right
 		}
 	}
-	return out, nil
+	return out, r.besideVersions(out, rows, readings)
 }
 
 func (m *Measures) agree(row *Row, readings *blind.Readings) error {

@@ -3,6 +3,7 @@ package session
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/usage"
 )
@@ -30,6 +31,17 @@ func (a Arm) calls(commands []string) *Calls {
 		out.All, out.Used = out.All+all, out.Used+used
 	}
 	return out
+}
+
+func (c *Calls) served(program string, trace *Trace) {
+	if c == nil || trace == nil {
+		return
+	}
+	for _, use := range trace.Tools {
+		if strings.HasPrefix(use.Name, "mcp__"+program+"__") {
+			c.All, c.Used = c.All+1, c.Used+1
+		}
+	}
 }
 
 func (row *Row) used() int {

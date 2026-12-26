@@ -1,0 +1,115 @@
+diff --git b/include.go b/include.go
+new file mode 100644
+index 0000000..46f4bbb
+--- /dev/null
++++ b/include.go
+@@ -0,0 +1,109 @@
++package toml
++
++import (
++	"fmt"
++	"io/fs"
++	"os"
++	"path"
++	"path/filepath"
++	"reflect"
++	"strings"
++)
++
++// DecodeFileIncludes decodes a file into v together with the files that its key "include" lists.
++//
++// The paths are relative to the file that names them and must stay inside the folder of the first file.
++// Tables are merged; the file that includes wins, and then the later file of the list.
++func DecodeFileIncludes(file string, v any) error {
++	root, err := filepath.EvalSymlinks(filepath.Dir(file))
++	if err != nil {
++		return err
++	}
++	merged, err := readIncludes(folder(root), filepath.Base(file), nil)
++	if err != nil {
++		return err
++	}
++	if reflect.TypeOf(v).Kind() != reflect.Pointer {
++		return nil
++	}
++	md := MetaData{mapping: merged, keyInfo: map[string]keyInfo{}, decoded: map[string]struct{}{}}
++	if err := md.unify(merged, indirect(reflect.ValueOf(v))); err != nil {
++		return fmt.Errorf("toml: %s: %w", file, err)
++	}
++	return nil
++}
++
++// folder opens files below its path, in which no link is left, and refuses a link that leads out of it.
++type folder string
++
++func (f folder) Open(name string) (fs.File, error) {
++	file, err := filepath.EvalSymlinks(filepath.Join(string(f), filepath.FromSlash(name)))
++	if err != nil {
++		return nil, err
++	}
++	below, err := filepath.Rel(string(f), file)
++	if err != nil || below == ".." || strings.HasPrefix(below, ".."+string(filepath.Separator)) {
++		return nil, fmt.Errorf("%s leaves the folder", name)
++	}
++	return os.Open(file)
++}
++
++func readIncludes(fsys fs.FS, name string, open []string) (map[string]any, error) {
++	for _, file := range open {
++		if file == name {
++			return nil, fmt.Errorf("toml: %s includes itself", name)
++		}
++	}
++	open = append(open[:len(open):len(open)], name)
++	own := make(map[string]any)
++	if _, err := DecodeFS(fsys, name, &own); err != nil {
++		return nil, fmt.Errorf("toml: %s: %w", name, err)
++	}
++	list, found := own["include"]
++	delete(own, "include")
++	files, ok := list.([]any)
++	if found && !ok {
++		return nil, fmt.Errorf("toml: %s: include must be a list of strings", name)
++	}
++	merged := make(map[string]any)
++	for _, f := range files {
++		s, ok := f.(string)
++		if !ok {
++			return nil, fmt.Errorf("toml: %s: include must be a list of strings", name)
++		}
++		next := path.Join(path.Dir(name), filepath.ToSlash(s))
++		if filepath.IsAbs(s) || !fs.ValidPath(next) {
++			return nil, fmt.Errorf("toml: %s: the include %q leaves the folder", name, s)
++		}
++		sub, err := readIncludes(fsys, next, open)
++		if err != nil {
++			return nil, err
++		}
++		mergeTables(merged, sub)
++	}
++	mergeTables(merged, own)
++	return merged, nil
++}
++
++func mergeTables(into, from map[string]any) {
++	for k, v := range from {
++		takeOver(into, from, k)
++		a, isTable := into[k].(map[string]any)
++		b, both := v.(map[string]any)
++		if isTable && both {
++			mergeTables(a, b)
++		} else {
++			into[k] = v
++		}
++	}
++}
++
++// takeOver gives the name k to a key of into that fits the same field of a struct, such as MAX for max.
++func takeOver(into, from map[string]any, k string) {
++	for old, v := range into {
++		if _, both := from[old]; !both && strings.EqualFold(old, k) {
++			delete(into, old)
++			into[k] = v
++		}
++	}
++}

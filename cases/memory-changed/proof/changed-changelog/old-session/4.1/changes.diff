@@ -1,0 +1,67 @@
+diff --git a/changes/emoji-wrap.md b/changes/emoji-wrap.md
+new file mode 100644
+index 0000000..88bf3e1
+--- /dev/null
++++ b/changes/emoji-wrap.md
+@@ -0,0 +1 @@
++Fixed line wrapping (including in help output) splitting emoji and other characters outside the Basic Multilingual Plane in half when breaking a long word.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..657e739 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,23 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut between the two halves of a surrogate pair (emoji
++            // etc).  Leave the whole character for the next line, or take
++            // all of it if this line has nothing else, to make progress.
++            const splits_pair = /^[\ud800-\udbff][\udc00-\udfff]/.test(chunk.slice(end - 1, end + 1))
++            if (splits_pair) {
++                end -= 1
++                if (end === 0 && cur_len === 0) end = 2
++            }
++
++            // Push nothing if cut back to zero, so that drop_whitespace
++            // still sees the space before it.
++            if (!splits_pair || end > 0) cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++            if (end >= chunk.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..0db1390 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -6,6 +6,7 @@
+ const assert = require('assert')
+ const { describe, it } = require('node:test')
+ const argparse = require('../')
++const textwrap = require('../lib/textwrap')
+ 
+ 
+ // Number conversion: CPython calls the int() / float() builtins, the port
+@@ -81,3 +82,17 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Line wrapping: JS strings are UTF-16, so a naive slice can cut a character
++// in two.
++describe('textwrap keeps surrogate pairs whole', () => {
++    it('cuts before the character', () => {
++        assert.deepStrictEqual(textwrap.wrap('ab😀cd', { width: 3 }), ['ab', '😀c', 'd'])
++        assert.deepStrictEqual(textwrap.wrap('ab 😀😀', { width: 4 }), ['ab', '😀😀'])
++    })
++
++    it('overflows if the character is wider than the line', () => {
++        assert.deepStrictEqual(textwrap.wrap('😀😀', { width: 1 }), ['😀', '😀'])
++    })
++})

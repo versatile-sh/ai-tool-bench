@@ -29,6 +29,7 @@ In dollars for one million tokens. The table is [in the plan](../sessions/plan.t
 | Model | Fresh | Stored for five minutes | Stored for one hour | Read again | Written |
 |---|---|---|---|---|---|
 | `claude-haiku-5-5` | $0.10 | $0.125 | $0.20 | $0.01 | $0.50 |
+| `claude-haiku-5-5`, a prompt over 100,000 tokens | $0.50 | $0.625 | $1.00 | $0.05 | $2.50 |
 | `claude-opus-5-6` | $4.00 | $5.00 | $8.00 | $0.20 | $20.00 |
 | `claude-sonnet-5-6` | $2.00 | $2.50 | $4.00 | $0.10 | $10.00 |
 <!-- /table -->
@@ -37,7 +38,7 @@ They come from the [official price list](https://platform.claude.com/docs/en/abo
 
 We chose to keep one table for all recordings, also when the prices change. Otherwise an old and a new result could not be compared. Against it speaks that the dollars get old. [The tokens of each session](../cases/work-esbuild-repo/recording.json) are published beside them, so everybody can use today's prices.
 
-Haiku is here because Claude Code can use it for "background functionality" ([documentation](https://code.claude.com/docs/en/model-config "read 2026-12-24")). A request to it with more than 100,000 tokens costs more ([price list](https://platform.claude.com/docs/en/about-claude/pricing "read 2026-12-24")), and our table has only the lower price. In the published recordings nobody but Sonnet ever answered:
+Haiku is here because Claude Code can use it for "background functionality" ([documentation](https://code.claude.com/docs/en/model-config "read 2026-12-24")). A request to it whose prompt has more than 100,000 tokens costs five times as much. What it read from the cache and stored there counts too ([price list](https://platform.claude.com/docs/en/about-claude/pricing#long-context-pricing "read 2026-12-26")). So we look at each request by itself ([`LongPrompts`](../internal/session/price.go), [`TestEachRequestHasThePriceOfItsOwnPrompt`](../internal/session/price_test.go)). Where the requests of a session do not show all that such a model read and wrote, it has no price, and the recording cannot be published. No published recording has such a long request. In the published recordings nobody but Sonnet ever answered:
 
 ```sh
 jq -c '[.sessions[].models | keys[]] | unique' cases/*/recording.json | sort -u
@@ -73,7 +74,7 @@ Look at the column "Read again". Each request finds exactly what the request bef
 26354 + 1403 = 27757
 ```
 
-**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->11,820<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
+**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->20,774<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
 
 The price, with 2, 4, 0.10 and 10 dollars for a million:
 
@@ -116,18 +117,24 @@ We record with a subscription. So the published price has the store of one hour,
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `caveman` | +3.4% | +1.5% |
 | [Whole jobs with and without a tool](../results/agent-sessions.md) | `ponytail` | -1.2% | -2.6% |
 | [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | -14.7% | -15.4% |
-| [Finding what a change breaks somewhere else, with the skill blast-radius](../results/skill-blast-radius.md) | `blast-radius` | +16.4% | +18.4% |
+| [A new session after an old one, when nothing from it is needed](../results/memory-not-needed.md) | `ai-memory` | +3.0% | +2.1% |
+| [A new session after an old one, when only the person said what is needed](../results/memory-said.md) | `ai-memory` | +18.1% | +15.6% |
+| [Finding what a change breaks somewhere else, with the skill blast-radius](../results/skill-blast-radius.md) | `blast-radius` | +10.7% | +11.6% |
+| [Reviewing a change before it is merged, with the skill code-review-and-quality and Claude Haiku 5.5](../results/skill-code-review-and-quality-haiku.md) | `code-review-and-quality` | +24.3% | +23.7% |
+| [Finishing a small service before it goes online, with the skill security-and-hardening](../results/skill-security-and-hardening.md) | `security-and-hardening` | +36.6% | +38.7% |
 | [Rewriting texts that a model wrote, with the skill unslop](../results/skill-unslop.md) | `unslop` | +5.7% | +5.9% |
 | [Working with the ast-grep outline in a repository](../results/work-ast-grep-repo.md) | `ast-grep` | +0.3% | +0.4% |
 | [Reviewing a change that difftastic shows by structure](../results/work-difftastic-repo.md) | `difftastic` | +1.8% | +2.3% |
 | [Working from code that esbuild made shorter: the file is pasted](../results/work-esbuild-paste.md) | `esbuild` | -24.6% | -23.5% |
 | [Working with esbuild in a repository](../results/work-esbuild-repo.md) | `esbuild` | +0.3% | +0.9% |
+| [Working from data that our flavour made shorter: 60 files that had not been used](../results/work-flavors-confirm.md) | `flavors` | -6.4% | -6.0% |
+| [Working from data that our flavour made shorter: the data is pasted](../results/work-flavors-json.md) | `flavors` | -13.8% | -13.7% |
 | [Working from a page that html-to-markdown made shorter: the page is pasted](../results/work-html-to-markdown.md) | `html-to-markdown` | -42.0% | -41.4% |
 | [Working from data that TOON made shorter: the data is pasted](../results/work-toon.md) | `toon` | -11.2% | -11.1% |
 | [Asking about a folder that yek packed into one text](../results/work-yek-repo.md) | `yek` | +82.1% | +75.2% |
 <!-- /table -->
 
-The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->35<!-- /count --> of the <!-- count: published -->4,932<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
+The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->100<!-- /count --> of the <!-- count: published -->8,836<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
 
 **Nobody got a bill for these amounts.** With a subscription a person uses up a limit. We found no page of the maker that says how this limit weighs the kinds of tokens.
 

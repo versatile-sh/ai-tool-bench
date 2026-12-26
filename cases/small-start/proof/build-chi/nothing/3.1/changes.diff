@@ -1,0 +1,204 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..0e44508
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,127 @@
++package middleware
++
++import (
++	"bytes"
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<meta charset="utf-8">
++<title>Index of /{{.Dir}}</title>
++<h1>Index of /{{.Dir}}</h1>
++<ul>
++{{- if .Dir}}
++<li><a href="../">../</a></li>
++{{- end}}
++{{- range .Entries}}
++<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{- end}}
++</ul>
++`))
++
++type directoryIndexEntry struct{ Name, Href string }
++
++// DirectoryIndex is a middleware that responds to GET and HEAD requests for a
++// directory under root with an HTML page linking to its contents. All other
++// requests, including those for files, are passed to the next handler.
++//
++// It must be used on a route ending in a wildcard:
++//
++//	r.With(middleware.DirectoryIndex("./uploads")).Get("/files/*", serveFiles)
++//
++// Entries whose names start with a dot and symlinks are not listed, and
++// symlinks cannot be used to list directories outside of root.
++func DirectoryIndex(root string) func(http.Handler) http.Handler {
++	return func(next http.Handler) http.Handler {
++		fn := func(w http.ResponseWriter, r *http.Request) {
++			dir, entries, ok := readIndexDir(root, r)
++			if !ok {
++				next.ServeHTTP(w, r)
++				return
++			}
++
++			// Relative links only resolve correctly with a trailing slash.
++			if !strings.HasSuffix(r.URL.Path, "/") {
++				u := url.URL{Path: "./" + path.Base(r.URL.Path) + "/", RawQuery: r.URL.RawQuery}
++				w.Header().Set("Location", u.String())
++				w.WriteHeader(http.StatusMovedPermanently)
++				return
++			}
++
++			data := struct {
++				Dir     string
++				Entries []directoryIndexEntry
++			}{Dir: dir}
++
++			for _, e := range entries {
++				name := e.Name()
++				if strings.HasPrefix(name, ".") || e.Type()&fs.ModeSymlink != 0 {
++					continue
++				}
++				if e.IsDir() {
++					name += "/"
++				}
++				// The "./" prefix keeps names containing ":" from being read as a URL scheme.
++				href := url.URL{Path: "./" + name}
++				data.Entries = append(data.Entries, directoryIndexEntry{Name: name, Href: href.String()})
++			}
++
++			var buf bytes.Buffer
++			if err := directoryIndexTemplate.Execute(&buf, data); err != nil {
++				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++				return
++			}
++			w.Header().Set("Content-Type", "text/html; charset=utf-8")
++			w.Write(buf.Bytes())
++		}
++		return http.HandlerFunc(fn)
++	}
++}
++
++// readIndexDir reads the directory named by the request's wildcard parameter.
++// The returned dir is empty for root, and otherwise ends in a slash.
++func readIndexDir(root string, r *http.Request) (string, []fs.DirEntry, bool) {
++	rctx := chi.RouteContext(r.Context())
++	if (r.Method != http.MethodGet && r.Method != http.MethodHead) || rctx == nil {
++		return "", nil, false
++	}
++
++	name := rctx.URLParam("*")
++	// chi routes on RawPath when it is set, leaving parameters percent-encoded.
++	if r.URL.RawPath != "" {
++		var err error
++		if name, err = url.PathUnescape(name); err != nil {
++			return "", nil, false
++		}
++	}
++	if name = strings.TrimSuffix(name, "/"); name == "" {
++		name = "."
++	}
++	// Reject ".." and empty segments, and hidden directories.
++	if !fs.ValidPath(name) || (name != "." && (strings.HasPrefix(name, ".") || strings.Contains(name, "/."))) {
++		return "", nil, false
++	}
++
++	rt, err := os.OpenRoot(root)
++	if err != nil {
++		return "", nil, false
++	}
++	defer rt.Close()
++
++	entries, err := fs.ReadDir(rt.FS(), name)
++	if err != nil {
++		return "", nil, false
++	}
++	if name == "." {
++		return "", entries, true
++	}
++	return name + "/", entries, true
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..824ff16
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,65 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root, outside := t.TempDir(), t.TempDir()
++	if err := os.MkdirAll(filepath.Join(root, "sub dir"), 0o755); err != nil {
++		t.Fatal(err)
++	}
++	for _, name := range []string{"a:b.txt", "q?#.txt", "<x>.txt", ".secret", "sub dir/in.txt"} {
++		if err := os.WriteFile(filepath.Join(root, name), []byte("data"), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := os.Symlink(outside, filepath.Join(root, "escape")); err != nil {
++		t.Fatal(err)
++	}
++
++	r := chi.NewRouter()
++	r.With(DirectoryIndex(root)).Get("/files/*", func(w http.ResponseWriter, r *http.Request) {
++		w.WriteHeader(http.StatusTeapot) // marks a pass-through
++	})
++
++	get := func(target string) *httptest.ResponseRecorder {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
++		return w
++	}
++
++	body := get("/files/").Body.String()
++	for _, want := range []string{`href="./a:b.txt"`, `href="./q%3F%23.txt"`, `&lt;x&gt;.txt`, `href="./sub%20dir/"`} {
++		if !strings.Contains(body, want) {
++			t.Errorf("missing %q in %s", want, body)
++		}
++	}
++	for _, unwanted := range []string{".secret", "escape", "<x>", `href="../"`} {
++		if strings.Contains(body, unwanted) {
++			t.Errorf("unexpected %q in %s", unwanted, body)
++		}
++	}
++
++	if body := get("/files/sub%20dir/").Body.String(); !strings.Contains(body, `href="./in.txt"`) || !strings.Contains(body, `href="../"`) {
++		t.Errorf("bad subfolder listing: %s", body)
++	}
++
++	w := get("/files/sub%20dir")
++	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "./sub%20dir/" {
++		t.Errorf("bad redirect: %d %q", w.Code, w.Header().Get("Location"))
++	}
++
++	for _, target := range []string{"/files/a:b.txt", "/files/missing", "/files/escape/", "/files/../", "/files/%2e%2e%2f"} {
++		if code := get(target).Code; code != http.StatusTeapot {
++			t.Errorf("%s: expected pass-through, got %d", target, code)
++		}
++	}
++}

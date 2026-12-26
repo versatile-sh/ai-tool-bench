@@ -1,0 +1,89 @@
+diff --git a/encode.go b/encode.go
+index 4933c05..3227320 100644
+--- a/encode.go
++++ b/encode.go
+@@ -503,16 +503,31 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	}
+ 	addFields(rt, rv, nil)
+ 
++	// Reports if a field is left out because of omitempty or omitzero.
++	isOmitted := func(fieldIndex []int) bool {
++		opts := getOptions(rt.FieldByIndex(fieldIndex).Tag)
++		fieldVal := rv.FieldByIndex(fieldIndex)
++		return (opts.omitempty && isEmpty(fieldVal)) || (opts.omitzero && isZero(eindirect(fieldVal)))
++	}
++
++	// Count the fields to write: in an inline table there is a comma after all of
++	// them except the last one.
++	left := 0
++	for _, fields := range [][][]int{fieldsDirect, fieldsSub} {
++		for _, fieldIndex := range fields {
++			if !isOmitted(fieldIndex) {
++				left++
++			}
++		}
++	}
++
+ 	writeFields := func(fields [][]int) {
+ 		for _, fieldIndex := range fields {
+ 			fieldType := rt.FieldByIndex(fieldIndex)
+ 			fieldVal := rv.FieldByIndex(fieldIndex)
+ 
+ 			opts := getOptions(fieldType.Tag)
+-			if opts.skip {
+-				continue
+-			}
+-			if opts.omitempty && isEmpty(fieldVal) {
++			if opts.skip || isOmitted(fieldIndex) {
+ 				continue
+ 			}
+ 
+@@ -527,13 +542,10 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 				keyName = opts.name
+ 			}
+ 
+-			if opts.omitzero && isZero(fieldVal) {
+-				continue
+-			}
+-
+ 			if inline {
+ 				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+-				if fieldIndex[0] != len(fields)-1 {
++				left--
++				if left > 0 {
+ 					enc.wf(", ")
+ 				}
+ 			} else {
+diff --git a/encode_test.go b/encode_test.go
+index 6dee1ea..8c50963 100644
+--- a/encode_test.go
++++ b/encode_test.go
+@@ -1221,6 +1221,28 @@ ArrayOfMixedSlices = [[1, 2], ["a", "b"]]
+ 			wantOutput: `arr = [[{a = ["hello", "world"], b = [1.12, 4.1], c = 1, d = {e = "E"}, f = {A = 1, B = 2}, g = [{A = 3, B = 4}, {A = 5, B = 6}]}]]`,
+ 		},
+ 
++		"tbl-in-arr-sub-table": {
++			input: map[string]any{
++				"A": [][]struct {
++					I int
++					M map[string]int
++				}{{{I: 1, M: map[string]int{"c": 2}}}},
++			},
++			wantOutput: "A = [[{I = 1, M = {c = 2}}]]",
++		},
++
++		"tbl-in-arr-omitted-fields": {
++			input: map[string]any{
++				"A": [][]struct {
++					S string `toml:"s,omitempty"`
++					I int    `toml:"i"`
++					Z int    `toml:"z,omitzero"`
++					L []int  `toml:"l,omitempty"`
++				}{{{I: 1}, {S: "x", I: 2}, {I: 3, Z: 4}, {I: 5, L: []int{6}}}},
++			},
++			wantOutput: `A = [[{i = 1}, {s = "x", i = 2}, {i = 3, z = 4}, {i = 5, l = [6]}]]`,
++		},
++
+ 		"slice of slice": {
+ 			input: struct {
+ 				Slices [][]struct{ Int int }

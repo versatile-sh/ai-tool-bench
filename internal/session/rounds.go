@@ -59,6 +59,9 @@ func (r *Recorder) rounds(ctx context.Context) error {
 		begun.Go(func() { r.round(ctx, cells) })
 	}
 	begun.Wait()
+	if r.cut() {
+		r.fail(ErrGate)
+	}
 	return errors.Join(r.failed...)
 }
 
@@ -135,7 +138,11 @@ func (r *Recorder) round(ctx context.Context, cells []*cell) {
 			close(starts[c.order])
 			row, err := r.session(ctx, c)
 			if err != nil {
-				r.fail(err)
+				if r.fail(err); r.cut() {
+					r.mu.Lock()
+					r.hold(-c.task.sessions())
+					r.mu.Unlock()
+				}
 				return
 			}
 			row.StartDelayMS = c.delay.Milliseconds()
@@ -197,10 +204,22 @@ func (r *Recorder) ended(row Row, cells []*cell) (stop, err error) {
 	return stop, r.rec.save(r.guard, r.file())
 }
 
+func (r *Recorder) cut() bool {
+	select {
+	case <-r.gone:
+		return true
+	default:
+		return false
+	}
+}
+
 func (r *Recorder) fail(errs ...error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for _, err := range errs {
+		if r.cut() && errors.Is(err, context.Canceled) {
+			err = ErrGate
+		}
 		if err != nil && !errors.Is(err, errStopped) && !errors.Is(errors.Join(r.failed...), err) {
 			r.failed = append(r.failed, err)
 		}
@@ -266,6 +285,8 @@ func (row *Row) verdict() string {
 	switch {
 	case row.unjudged():
 		return "not judged yet"
+	case row.NotJudged:
+		return "not judged, because the request can be understood in two ways"
 	case row.Unclear != "":
 		return "unclear until somebody reads it"
 	case row.Passed:

@@ -143,21 +143,30 @@ The guide has worked examples. One question was "Which port does it use, and how
 | esbuild | [397](../sessions/readings/tests/esbuild.json "counts.answers") | 0 | 0 | [3](../sessions/readings/tests/esbuild.json "counts.third") |
 | html-to-markdown | [310](../sessions/readings/tests/html-to-markdown.json "counts.answers") | 0 | 0 | [0](../sessions/readings/tests/html-to-markdown.json "counts.third") |
 
-We had allowed [2 wrong verdicts in 100](../sessions/readings/README.md "We had set the limit before: 2 of 100."), and [`TestEveryReaderFindsTheKnownVerdicts`](../cmd/evals/readings_test.go) counts again and fails above that. During this test eight truths of esbuild [got clearer words](../sessions/readings/README.md "Eight truths of esbuild got clearer words during this test."). New readers then judged these eight jobs again, and the table has their readings. For Graphify and TOON nobody has written [such a set](../sessions/held-out).
+We had allowed [2 wrong verdicts in 100](../sessions/readings/README.md "We had set the limit before: 2 of 100."), and [`TestEveryReaderFindsTheKnownVerdicts`](../cmd/evals/readings_test.go) counts again and fails above that. During this test eight truths of esbuild [got clearer words](../sessions/readings/README.md "Eight truths of esbuild got clearer words during this test."). New readers then judged these eight jobs again, and the table has their readings. For Graphify, TOON and `flavors` nobody has written [such a set](../sessions/held-out).
 
-**With recorded answers the two differ more often, and then one model has the last word.** The third reader is the same model as the first. Two readers can differ in two points: whether an answer is right, and whether something false stands beside it. In the published recordings the third agreed with the first in <!-- count: first -->163<!-- /count --> points and with the second in <!-- count: second -->11<!-- /count -->:
+**With recorded answers the two differ more often, and then one model has the last word.** The third reader is the same model as the first. Two readers can differ in two points: whether an answer is right, and whether something false stands beside it. In the published recordings the third agreed with the first in <!-- count: first -->416<!-- /count --> points and with the second in <!-- count: second -->29<!-- /count -->:
 
 <!-- table: readers -->
 | Recording | Answers in words | The first two differed about | Points in which the third agreed with the first | With the second | Right jobs of each side, in the order of its page | If the second reader had been right each time |
 |---|---|---|---|---|---|---|
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 44 | 5 | 5 | 0 | 122, 127 and 126 of 130 | 120, 125 and 123 of 130 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 37 | 2 | 2 | 0 | 125, 127 and 128 of 128 | 123, 127 and 127 of 128 |
-| [agent-sessions](../results/agent-sessions.md) | 372 | 36 | 44 | 3 | 137, 132, 134, 129, 135 and 128 of 141 | 135, 131, 130, 128, 131 and 126 of 141 |
+| [agent-sessions](../results/agent-sessions.md) | 846 | 72 | 74 | 9 | 132, 130, 125, 125, 130 and 121 of 140 | 128, 127, 121, 122, 125 and 115 of 140 |
+| [graphify-2](../results/graphify-2.md) | 483 | 70 | 68 | 3 | 96, 109, 98 and 103 of 120 | 96, 109, 95 and 101 of 120 |
+| [graphify-2-callers](../results/graphify-2-callers.md) | 480 | 55 | 53 | 3 | 113, 112, 114 and 113 of 120 | 109, 111, 107 and 112 of 120 |
 | [graphify-sessions](../results/graphify-sessions.md) | 402 | 30 | 31 | 1 | 129, 129 and 132 of 134 | 126, 127 and 131 of 134 |
+| [memory-changed](../results/memory-changed.md) | 36 | 8 | 8 | 0 | 10, 9, 10 and 5 of 10 | 8, 7, 7 and 4 of 10 |
+| [memory-found](../results/memory-found.md) | 68 | 0 | 0 | 0 | 13, 11, 12 and 11 of 15 | 13, 11, 12 and 11 of 15 |
+| [memory-not-needed](../results/memory-not-needed.md) | 83 | 1 | 1 | 0 | 20, 20, 20 and 20 of 20 | 20, 20, 20 and 19 of 20 |
+| [memory-said](../results/memory-said.md) | 78 | 4 | 2 | 2 | 0, 7, 16 and 8 of 20 | 0, 7, 18 and 8 of 20 |
+| [small-start](../results/small-start.md) | 431 | 29 | 30 | 3 | 131, 130 and 134 of 142 | 129, 128 and 133 of 142 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 390 | 12 | 13 | 0 | 130, 129 and 129 of 130 | 129, 128 and 129 of 130 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | 390 | 15 | 13 | 2 | 130, 130 and 130 of 130 | 130, 130 and 130 of 130 |
 | [work-esbuild-paste](../results/work-esbuild-paste.md) | 390 | 12 | 15 | 1 | 130, 130 and 130 of 130 | 127, 128 and 127 of 130 |
 | [work-esbuild-repo](../results/work-esbuild-repo.md) | 337 | 7 | 8 | 0 | 122, 123 and 124 of 130 | 124, 123 and 125 of 130 |
+| [work-flavors-confirm](../results/work-flavors-confirm.md) | 1147 | 48 | 49 | 1 | 297, 298, 294 and 297 of 299 | 290, 293, 286 and 293 of 299 |
+| [work-flavors-json](../results/work-flavors-json.md) | 490 | 11 | 12 | 0 | 130, 130, 129 and 130 of 130 | 128, 127, 126 and 128 of 130 |
 | [work-html-to-markdown](../results/work-html-to-markdown.md) | 319 | 2 | 2 | 0 | 101, 101 and 101 of 101 | 101, 101 and 101 of 101 |
 | [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | 379 | 4 | 4 | 0 | 118, 118 and 118 of 118 | 118, 118 and 118 of 118 |
 | [work-toon](../results/work-toon.md) | 371 | 4 | 4 | 0 | 130, 129 and 130 of 130 | 130, 130 and 130 of 130 |

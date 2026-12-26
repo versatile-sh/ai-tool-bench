@@ -1,0 +1,1 @@
+- [Changelog line for user-visible changes](changelog-unreleased-line.md) — add under Unreleased in CHANGELOG.md, every time

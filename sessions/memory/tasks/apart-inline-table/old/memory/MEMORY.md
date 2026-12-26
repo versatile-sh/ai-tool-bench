@@ -1,0 +1,2 @@
+- [Hand-edited config files](config-files-hand-edited.md) — typos are common; what the user asked so far
+- [TOML decode pitfalls](toml-decode-pitfalls.md) — tested behaviour: dates, duplicate keys, unknown keys

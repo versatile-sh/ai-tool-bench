@@ -1,0 +1,52 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..3409396 100644
+--- a/index.js
++++ b/index.js
+@@ -141,13 +141,14 @@ function solarTransit(dt, lw) {
+ 
+ // time the Sun reaches altitude h0 within the half day [a, b] between transit and nadir, given the
+ // sine of its altitude at both ends; NaN if it doesn't cross h0 there (altitude is monotonic over the
+-// half day, so a sign change means exactly one crossing). Seeds from the hour angle at transit
++// half day, so a sign change means exactly one crossing). NaN input (e.g. an invalid date) also gives NaN. Seeds from the hour angle at transit
+ // declination, then Newton on sin(h) kept inside a shrinking bracket, bisecting whenever a step
+ // leaves it — on near-grazing days the slope is tiny and plain Newton steps land days away.
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // negated so that NaN returns here too: it would never satisfy the loop's exit conditions
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN; // sun stays above / below this altitude all half day
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+@@ -234,8 +235,8 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+ 
+     // polar day/night: when the Sun never crosses the standard rise/set altitude, flag which side it
+     // stays on by comparing its altitude at solar noon (its daily maximum) against that threshold.
+-    if (result.sunrise === null && result.sunset === null) {
+-        const noonAlt = altitude(0, phi, dec);
++    const noonAlt = altitude(0, phi, dec); // NaN for invalid input, which is neither polar day nor night
++    if (result.sunrise === null && result.sunset === null && !isNaN(noonAlt)) {
+         const riseSetAlt = (times[0][0] + dh) * rad;
+         result.alwaysUp = noonAlt > riseSetAlt;
+         result.alwaysDown = noonAlt <= riseSetAlt;
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..f9da89b 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -300,3 +300,15 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++test('getTimes returns null events for an invalid date instead of looping forever', () => {
++    for (const utcOffset of [undefined, 120]) {
++        const r = SunCalc.getTimes(new Date(NaN), 50.45, 30.52, 0, utcOffset);
++        for (const [, rise, set] of SunCalc.times) {
++            assert.equal(r[rise], null, rise);
++            assert.equal(r[set], null, set);
++        }
++        assert.equal(r.alwaysUp, undefined);
++        assert.equal(r.alwaysDown, undefined);
++    }
++});

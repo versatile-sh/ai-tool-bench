@@ -1,0 +1,155 @@
+diff --git a/packages/browsers/src/httpUtil.ts b/packages/browsers/src/httpUtil.ts
+index 4e49b9d..72a8d37 100644
+--- a/packages/browsers/src/httpUtil.ts
++++ b/packages/browsers/src/httpUtil.ts
+@@ -5,7 +5,12 @@
+  */
+ 
+ import {createHash} from 'node:crypto';
+-import {createWriteStream, unlinkSync, type WriteStream} from 'node:fs';
++import {
++  createReadStream,
++  createWriteStream,
++  unlinkSync,
++  type WriteStream,
++} from 'node:fs';
+ import * as http from 'node:http';
+ import * as https from 'node:https';
+ import {URL, urlToHttpOptions} from 'node:url';
+@@ -148,6 +153,21 @@ class HashVerifier {
+   }
+ }
+ 
++/**
++ * Checks a file that is already on disk. Deletes it and throws on mismatch.
++ */
++export async function verifyFile(
++  url: URL,
++  filePath: string,
++  expectedHash: string,
++): Promise<void> {
++  const verifier = new HashVerifier();
++  for await (const chunk of createReadStream(filePath)) {
++    verifier.update(chunk as Buffer);
++  }
++  verifier.verify(url, filePath, expectedHash);
++}
++
+ class DownloadError extends Error {
+   isTransient: boolean;
+ 
+diff --git a/packages/browsers/src/install.ts b/packages/browsers/src/install.ts
+index 55a1510..21d543f 100644
+--- a/packages/browsers/src/install.ts
++++ b/packages/browsers/src/install.ts
+@@ -21,7 +21,7 @@ import {debug, DEBUG_PREFIXES, type Logger} from './debug.js';
+ import {DefaultProvider} from './DefaultProvider.js';
+ import {detectBrowserPlatform} from './detectPlatform.js';
+ import {unpackArchive} from './fileUtil.js';
+-import {downloadFile, headHttpRequest} from './httpUtil.js';
++import {downloadFile, headHttpRequest, verifyFile} from './httpUtil.js';
+ import {ProgressBar} from './ProgressBar.js';
+ import type {BrowserProvider} from './provider.js';
+ 
+@@ -480,6 +480,9 @@ async function installUrl(
+ 
+   if (!options.unpack) {
+     if (existsSync(archivePath)) {
++      if (options.expectedHash) {
++        await verifyFile(url, archivePath, options.expectedHash);
++      }
+       return archivePath;
+     }
+     const stagingDir = await mkdtemp(
+@@ -504,6 +507,9 @@ async function installUrl(
+         await rename(stagedArchivePath, archivePath);
+       } catch (error) {
+         if (isConcurrentPublishError(error) && existsSync(archivePath)) {
++          if (options.expectedHash) {
++            await verifyFile(url, archivePath, options.expectedHash);
++          }
+           return archivePath;
+         }
+         throw error;
+@@ -566,6 +572,9 @@ async function installUrl(
+       logger?.(DEBUG_PREFIXES.install)?.(
+         `Using existing archive at ${archivePath}`,
+       );
++      if (options.expectedHash) {
++        await verifyFile(url, archivePath, options.expectedHash);
++      }
+       archiveToUnpack = archivePath;
+       usedExistingArchive = true;
+     } else {
+diff --git a/packages/browsers/test/src/cachedArchiveHash.test.ts b/packages/browsers/test/src/cachedArchiveHash.test.ts
+new file mode 100644
+index 0000000..3ebf7a9
+--- /dev/null
++++ b/packages/browsers/test/src/cachedArchiveHash.test.ts
+@@ -0,0 +1,66 @@
++/**
++ * @license
++ * Copyright 2026 Google Inc.
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++import assert from 'node:assert';
++import {createHash} from 'node:crypto';
++import fs from 'node:fs';
++import os from 'node:os';
++import path from 'node:path';
++
++import {Browser, BrowserPlatform, install} from '../../lib/main.js';
++
++describe('install with a cached archive and expectedHash', () => {
++  let cacheDir: string;
++  let archivePath: string;
++
++  beforeEach(() => {
++    cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'puppeteer-hash-'));
++    const browserRoot = path.join(cacheDir, Browser.CHROME);
++    fs.mkdirSync(browserRoot, {recursive: true});
++    archivePath = path.join(browserRoot, '1-archive.zip');
++    fs.writeFileSync(archivePath, 'cached');
++  });
++
++  afterEach(() => {
++    fs.rmSync(cacheDir, {recursive: true, force: true});
++  });
++
++  function installCached(expectedHash: string, unpack: boolean) {
++    return install({
++      cacheDir,
++      browser: Browser.CHROME,
++      platform: BrowserPlatform.LINUX,
++      buildId: '1',
++      // A base URL disables the default provider fallback.
++      baseUrl: 'http://127.0.0.1:1',
++      providers: [
++        {
++          getName: () => 'test',
++          supports: () => true,
++          getDownloadUrl: () => new URL('http://127.0.0.1:1/archive.zip'),
++          getExecutablePath: () => 'chrome',
++        },
++      ],
++      expectedHash,
++      unpack: unpack as false,
++    });
++  }
++
++  it('returns the archive when the checksum matches', async () => {
++    const hash = createHash('sha256').update('cached').digest('hex');
++    assert.strictEqual(await installCached(hash, false), archivePath);
++  });
++
++  for (const unpack of [false, true]) {
++    it(`rejects and deletes a mismatching archive (unpack: ${unpack})`, async () => {
++      await assert.rejects(
++        installCached('0'.repeat(64), unpack),
++        /Integrity check failed/,
++      );
++      assert.strictEqual(fs.existsSync(archivePath), false);
++    });
++  }
++});

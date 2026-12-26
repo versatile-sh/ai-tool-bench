@@ -1,0 +1,82 @@
+diff --git a/changes/whole-emoji-at-line-end.md b/changes/whole-emoji-at-line-end.md
+new file mode 100644
+index 0000000..151b611
+--- /dev/null
++++ b/changes/whole-emoji-at-line-end.md
+@@ -0,0 +1,2 @@
++`--help` does not print broken characters any more when a long row of emoji goes over the end of a line.
++The row now continues on the next line with a whole emoji.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..c3966c3 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -22,6 +22,10 @@
+ //   Hello/ /there/ /--/ /you/ /goof-ball,/ /use/ /the/ /-b/ /option!/
+ const wordsep_simple_re = /([\t\n\x0b\x0c\r ]+)/
+ 
++// Tells the characters of a text apart the way a reader does.  In a string an
++// emoji takes two places at least, with a skin tone or as a family even more.
++const segmenter = new Intl.Segmenter('en', { granularity: 'grapheme' })
++
+ class TextWrapper {
+     /*
+      *  Object for wrapping/filling text.  The public interface consists of
+@@ -143,6 +147,23 @@ class TextWrapper {
+         return chunks
+     }
+ 
++    _split_long_words (chunks) {
++        /*
++         *  _split_long_words(chunks : [string]) -> [string]
++         *
++         *  Replace each word that is too long to fit in any line and that has
++         *  characters of more than one place by its single characters, so that
++         *  the lines are filled with whole ones.  All other chunks stay as
++         *  they are, plain words are cut in _handle_long_word().
++         */
++        const width = this.width - this.subsequent_indent.length
++        return chunks.flatMap(chunk => {
++            if (chunk.length <= width) return chunk
++            const characters = Array.from(segmenter.segment(chunk), part => part.segment)
++            return characters.length < chunk.length ? characters : chunk
++        })
++    }
++
+     _handle_long_word (reversed_chunks, cur_line, cur_len, width) {
+         /*
+          *  _handle_long_word(chunks : [string],
+@@ -163,15 +184,18 @@ class TextWrapper {
+ 
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+-        if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
+-
+-        // Otherwise, we have to preserve the long word intact.  Only add
++        const chunk = reversed_chunks[reversed_chunks.length - 1]
++        const is_character = chunk.length > 1 && segmenter.segment(chunk).containing(0).segment === chunk
++        if (this.break_long_words && !is_character) {
++            cur_line.push(chunk.slice(0, space_left))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(space_left)
++
++        // Otherwise, we have to preserve the long word intact, and also a
++        // single character that is wider than the line.  Only add
+         // it to the current line if there's nothing already there --
+         // that minimizes how much we violate the width constraint.
+-        } else if (!cur_line) {
+-            cur_line.push(...reversed_chunks.pop())
++        } else if (cur_line.length === 0) {
++            cur_line.push(reversed_chunks.pop())
+         }
+ 
+         // If we're not allowed to break long words, and there's already
+@@ -211,6 +235,8 @@ class TextWrapper {
+             }
+         }
+ 
++        if (this.break_long_words) chunks = this._split_long_words(chunks)
++
+         // Arrange in reverse order so items can be efficiently popped
+         // from a stack of chucks.
+         chunks = chunks.reverse()

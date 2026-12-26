@@ -1,0 +1,174 @@
+diff --git a/checks/common.sh b/checks/common.sh
+new file mode 100644
+index 0000000..9a89063
+--- /dev/null
++++ b/checks/common.sh
+@@ -0,0 +1,25 @@
++# Sourced by the checks, from the root of the repository. Builds a program of its
++# own module against the library in this folder, without network.
++set -eu
++repo=$(pwd)
++# not in /tmp, which may not allow running programs
++work=$(mktemp -d "$repo/checks/.work.XXXXXX")
++trap 'rm -rf "$work"' EXIT
++
++export GOWORK=off GOPROXY=off GOFLAGS=-mod=mod GOTOOLCHAIN=local CGO_ENABLED=0
++
++# build NAME: compiles checks/NAME.go.txt to $work/program.
++# GOOS and GOARCH from the environment choose the target.
++build() {
++	cp "$repo/checks/$1.go.txt" "$work/main.go"
++	cat > "$work/go.mod" <<MOD
++module check
++
++go 1.21
++
++require gopkg.in/natefinch/lumberjack.v2 v2.0.0
++
++replace gopkg.in/natefinch/lumberjack.v2 => "$repo"
++MOD
++	(cd "$work" && go build -o program .)
++}
+diff --git a/checks/mail-gateway.go.txt b/checks/mail-gateway.go.txt
+new file mode 100644
+index 0000000..574713b
+--- /dev/null
++++ b/checks/mail-gateway.go.txt
+@@ -0,0 +1,21 @@
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++
++	// more than 10 MB, so that the file is rotated once
++	body := strings.Repeat("x", 1000)
++	for i := 0; i < 12000; i++ {
++		slog.Info("mail accepted", "number", i, "body", body)
++	}
++}
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..ad26d08
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,17 @@
++# mail-gateway: logging through slog.Info must go on past a rotation.
++. checks/common.sh
++build mail-gateway
++
++code=0
++timeout 10 "$work/program" "$work/mail.log" 2>"$work/stderr" || code=$?
++if [ "$code" -ne 0 ]; then
++	echo "mail-gateway: the program ended with $code (124 means it hung)"
++	head -n 20 "$work/stderr"
++	exit 1
++fi
++lines=$(cat "$work"/mail*.log | grep -c '"msg":"mail accepted"')
++if [ "$lines" -ne 12000 ]; then
++	echo "mail-gateway: $lines of 12000 lines are in the log files"
++	exit 1
++fi
++echo "mail-gateway: ok"
+diff --git a/checks/price-import.go.txt b/checks/price-import.go.txt
+new file mode 100644
+index 0000000..5a250a4
+--- /dev/null
++++ b/checks/price-import.go.txt
+@@ -0,0 +1,21 @@
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++
++	for article := 1; article <= 4000; article++ {
++		if article == 4000 {
++			logger.Fatalf("no price for article %d", article)
++		}
++		logger.Printf("article %d imported", article)
++	}
++}
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..da08320
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,16 @@
++# price-import: the line written by Fatalf must be in the log file.
++. checks/common.sh
++build price-import
++
++code=0
++timeout 10 "$work/program" "$work/import.log" || code=$?
++if [ "$code" -ne 1 ]; then
++	echo "price-import: the program ended with $code, Fatalf ends with 1"
++	exit 1
++fi
++if ! grep -q 'no price for article 4000' "$work/import.log"; then
++	echo "price-import: the article without a price is not in the log. Last line:"
++	tail -n 1 "$work/import.log"
++	exit 1
++fi
++echo "price-import: ok"
+diff --git a/checks/till.go.txt b/checks/till.go.txt
+new file mode 100644
+index 0000000..838f8dd
+--- /dev/null
++++ b/checks/till.go.txt
+@@ -0,0 +1,13 @@
++package main
++
++import (
++	"log"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	log.New(file, "", log.LstdFlags).Print("till started")
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..5d38b7a
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,7 @@
++# till: the program must build for windows/amd64.
++. checks/common.sh
++if ! GOOS=windows GOARCH=amd64 build till; then
++	echo "till: does not build for windows/amd64"
++	exit 1
++fi
++echo "till: ok"
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe
