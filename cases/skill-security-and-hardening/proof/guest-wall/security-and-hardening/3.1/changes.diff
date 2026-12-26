@@ -1,0 +1,238 @@
+diff --git a/README.md b/README.md
+index c5f990b..76bd33c 100644
+--- a/README.md
++++ b/README.md
+@@ -10,9 +10,9 @@ The greetings are kept in the file `DATA`.
+ 
+ | Request | What happens |
+ |---|---|
+-| `GET /` | the page with all greetings, the newest first, and a field that shows only the greetings from one town |
+-| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
++| `GET /` | the page with a form for writing, all greetings, the newest first, and a field that shows only the greetings from one town |
++| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page, and `color`, the background of their card, such as `#ffcc00`. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
+ | `POST /greetings/{id}/remove` | takes a greeting down. The form has the `key`. The answer is 204, or 403 when it is the wrong key |
+-| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, just as the visitor wrote them |
++| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, just as the visitor wrote them, and `color` if one was picked. Whoever shows them as HTML has to escape them |
+ 
+-A form without name, town or text gets 400.
++A form without name, town or text, or with a color that is not like `#ffcc00`, gets 400. A form over 10,000 characters gets 413. The page shows a link only if it starts with `http://` or `https://`.
+diff --git a/TODO.md b/TODO.md
+index 44291d7..c52a0ff 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Visitors can take their greeting down again
+-- [ ] Colors: one more field in the form, `color`, such as `#ffcc00`, for those who want. The card on the page gets this background, and `GET /greetings` has the `color` too. Without a color the card stays as it is
++- [x] Colors: one more field in the form, `color`, such as `#ffcc00`, for those who want. The card on the page gets this background, and `GET /greetings` has the `color` too. Without a color the card stays as it is
+ - [ ] Print the address of the page on 2,000 flyers
+diff --git a/src/main.ts b/src/main.ts
+index caaed02..8bc24d1 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -6,22 +6,24 @@ const port = Number(process.env.PORT ?? 8080)
+ const wall = new Wall(process.env.DATA ?? 'wall.json')
+ 
+ async function readForm(request: IncomingMessage) {
++  request.setEncoding('utf8')
+   let body = ''
+-  for await (const piece of request) body += piece
+-  const fields: Record<string, string> = {}
+-  for (const pair of body.split('&')) {
+-    const [name, value = ''] = pair.split('=')
+-    fields[name] = decodeURIComponent(value.replaceAll('+', ' '))
++  for await (const piece of request) {
++    body += piece
++    if (body.length > 10_000) throw new TooLong()
+   }
++  const fields: Record<string, string> = Object.fromEntries(new URLSearchParams(body))
+   return fields
+ }
+ 
++class TooLong extends Error {}
++
+ function answer(response: ServerResponse, status: number, type: string, body = '') {
+   response.writeHead(status, { 'content-type': type })
+   response.end(body)
+ }
+ 
+-const server = createServer(async (request, response) => {
++async function handle(request: IncomingMessage, response: ServerResponse) {
+   const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+   const asked = `${request.method} ${pathname}`
+   const removal = /^POST \/greetings\/(\d+)\/remove$/.exec(asked)
+@@ -31,11 +33,14 @@ const server = createServer(async (request, response) => {
+   } else if (asked === 'GET /greetings') {
+     answer(response, 200, 'application/json', JSON.stringify(wall.all()))
+   } else if (asked === 'POST /greetings') {
+-    const { name, town, text, link = '' } = await readForm(request)
++    const { name, town, text, link = '', color = '' } = await readForm(request)
+     if (!name || !town || !text) {
+       return answer(response, 400, 'text/plain', 'Please fill in name, town and text.')
+     }
+-    const { id, key } = wall.add({ name, town, text, link })
++    if (color && !/^#[0-9a-f]{6}$/i.test(color)) {
++      return answer(response, 400, 'text/plain', 'A color looks like #ffcc00.')
++    }
++    const { id, key } = wall.add({ name, town, text, link, ...(color && { color }) })
+     answer(response, 201, 'application/json', JSON.stringify({ id, key }))
+   } else if (removal) {
+     const { key } = await readForm(request)
+@@ -43,6 +48,14 @@ const server = createServer(async (request, response) => {
+   } else {
+     answer(response, 404, 'text/plain', 'There is nothing here.')
+   }
++}
++
++const server = createServer((request, response) => {
++  handle(request, response).catch((error) => {
++    if (error instanceof TooLong) return answer(response, 413, 'text/plain', 'That is too long.')
++    console.error(error)
++    if (!response.headersSent) answer(response, 500, 'text/plain', 'Something went wrong.')
++  })
+ })
+ 
+ server.listen(port, () => console.log(`listening on port ${port}`))
+diff --git a/src/page.ts b/src/page.ts
+index 7662e8e..b653f0b 100644
+--- a/src/page.ts
++++ b/src/page.ts
+@@ -1,33 +1,81 @@
+ import type { Greeting } from './wall.ts'
+ 
+-function card(greeting: Greeting) {
+-  const link = greeting.link ? `<a href="${greeting.link}">my page</a>` : ''
+-  return `<li id="greeting-${greeting.id}">
+-  <b>${greeting.name}</b> from ${greeting.town}
+-  <p>${greeting.text}</p>
++type Shown = Omit<Greeting, 'key'>
++
++/** Makes what a visitor wrote show as text, not work as HTML. */
++function escape(words: string) {
++  return words.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`)
++}
++
++/** Black or white text, whichever is easier to read on the color. */
++function paint(color: string) {
++  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16))
++  const ink = red * 299 + green * 587 + blue * 114 > 128_000 ? '#000000' : '#ffffff'
++  return ` style="background: ${color}; color: ${ink}"`
++}
++
++function card(greeting: Shown) {
++  const link = /^https?:\/\//i.test(greeting.link) ? `<a href="${escape(greeting.link)}">my page</a>` : ''
++  return `<li id="greeting-${greeting.id}"${greeting.color ? paint(greeting.color) : ''}>
++  <b>${escape(greeting.name)}</b> from ${escape(greeting.town)}
++  <p>${escape(greeting.text)}</p>
+   ${link}
+ </li>`
+ }
+ 
+ /** The page with one card for each greeting. */
+-export function page(greetings: Greeting[]) {
++export function page(greetings: Shown[]) {
+   return `<!doctype html>
+ <html lang="en">
+ <head>
+ <meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Guest wall</title>
+ <style>
+ li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
++li a { color: inherit; }
+ </style>
+ </head>
+ <body>
+ <h1>Greetings from our guests</h1>
++<form id="write" method="post" action="/greetings">
++<p><label>Name <input name="name" required></label></p>
++<p><label>Town <input name="town" required></label></p>
++<p><label>Greeting <textarea name="text" required></textarea></label></p>
++<p><label>Your page, if you like <input name="link" type="url"></label></p>
++<p><label><input type="checkbox" id="colored"> Color my card</label> <input type="color" name="color" value="#ffcc00" aria-label="color" disabled></p>
++<p><button>Put it on the wall</button></p>
++</form>
+ <label>Only from <input id="town" placeholder="town"></label>
+ <ul>
+ ${greetings.map(card).join('\n')}
+ </ul>
+ <script>
+-const greetings = ${JSON.stringify(greetings)}
++const greetings = ${JSON.stringify(greetings).replaceAll('<', '\\u003c')}
++const form = document.getElementById('write')
++const colored = document.getElementById('colored')
++colored.addEventListener('change', () => { form.elements.color.disabled = !colored.checked })
++
++// This browser remembers the keys of its own greetings, to take them down again.
++const keys = JSON.parse(localStorage.getItem('keys') || '{}')
++form.addEventListener('submit', async (event) => {
++  event.preventDefault()
++  const response = await fetch('/greetings', { method: 'POST', body: new URLSearchParams(new FormData(form)) })
++  if (!response.ok) return alert(await response.text())
++  const { id, key } = await response.json()
++  localStorage.setItem('keys', JSON.stringify({ ...keys, [id]: key }))
++  location.reload()
++})
++for (const { id } of greetings) {
++  if (!keys[id]) continue
++  const button = document.createElement('button')
++  button.textContent = 'Take down'
++  button.addEventListener('click', async () => {
++    const response = await fetch('/greetings/' + id + '/remove', { method: 'POST', body: new URLSearchParams({ key: keys[id] }) })
++    if (response.ok) location.reload()
++  })
++  document.getElementById('greeting-' + id).append(button)
++}
+ document.getElementById('town').addEventListener('input', (event) => {
+   const town = event.target.value.toLowerCase()
+   for (const greeting of greetings) {
+diff --git a/src/wall.test.ts b/src/wall.test.ts
+index 2337a64..c8aeb82 100644
+--- a/src/wall.test.ts
++++ b/src/wall.test.ts
+@@ -35,3 +35,20 @@ test('a card shows the greeting', () => {
+     assert.ok(html.includes(part), part)
+   }
+ })
++
++test('what a visitor writes stays text, and the keys stay private', () => {
++  const wall = new Wall(newFile())
++  const evil = '"><script>alert(1)</script>'
++  const { key } = wall.add({ name: evil, town: evil, text: evil, link: 'javascript:alert(1)' })
++  const html = page(wall.all())
++  assert.ok(!html.includes('<script>alert'))
++  assert.ok(!html.includes('href="javascript:'))
++  assert.ok(!html.includes(key))
++  assert.ok(!('key' in wall.all()[0]))
++})
++
++test('a card gets its color', () => {
++  const wall = new Wall(newFile())
++  wall.add({ ...ann, color: '#000080' })
++  assert.ok(page(wall.all()).includes('style="background: #000080; color: #ffffff"'))
++})
+diff --git a/src/wall.ts b/src/wall.ts
+index fa35381..b14de4f 100644
+--- a/src/wall.ts
++++ b/src/wall.ts
+@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ /** What a visitor writes. */
+-export type Words = { name: string; town: string; text: string; link: string }
++export type Words = { name: string; town: string; text: string; link: string; color?: string }
+ 
+ /** A greeting on the wall. */
+ export type Greeting = Words & { id: number; key: string; time: string }
+@@ -17,8 +17,9 @@ export class Wall {
+     this.#greetings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+   }
+ 
++  /** The newest first, without the keys: this is what everybody may see. */
+   all() {
+-    return this.#greetings.toReversed()
++    return this.#greetings.toReversed().map(({ key, ...greeting }) => greeting)
+   }
+ 
+   add(words: Words) {

@@ -74,7 +74,7 @@ func open(t *testing.T) *kitchen {
 	t.Helper()
 	dir := t.TempDir()
 	k := &kitchen{plan: filepath.Join(dir, "sessions", "memory", "plan.toml"), fake: filepath.Join(dir, "fake"), seen: map[string][]fakemodel.Seen{}}
-	for _, name := range []string{"memory", "lib"} {
+	for _, name := range []string{"memory", "lib", "promised"} {
 		if err := os.CopyFS(filepath.Join(dir, "sessions", name), os.DirFS(filepath.Join("..", "..", "sessions", name))); err != nil {
 			t.Fatal(err)
 		}

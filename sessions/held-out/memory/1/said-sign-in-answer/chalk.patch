@@ -1,0 +1,88 @@
+diff --git a/request/require_token.go b/request/require_token.go
+new file mode 100644
+index 0000000..b04ea60
+--- /dev/null
++++ b/request/require_token.go
+@@ -0,0 +1,44 @@
++package request
++
++import (
++	"encoding/json"
++	"fmt"
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// RequireToken returns a middleware that checks the token of a request before it
++// calls the next handler. The token has to be sent as "Authorization: Bearer XX"
++// and has to be signed with HS256 using the given secret.
++//
++// A request without such a token, or with one that is expired or not valid yet,
++// ends here. It is answered with status 401 and the body {"error":"sign_in_again"}.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			_, err := ParseFromRequest(r, BearerExtractor{}, func(token *jwt.Token) (any, error) {
++				// The secret is for HS256 only, not for the other HMAC methods
++				if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
++					return nil, fmt.Errorf("unexpected signing method %v", token.Method.Alg())
++				}
++				return secret, nil
++			})
++			if err != nil {
++				signInAgain(w)
++				return
++			}
++			next.ServeHTTP(w, r)
++		})
++	}
++}
++
++// signInAgain writes the only answer that the clients understand as a missing login.
++func signInAgain(w http.ResponseWriter) {
++	// Not json.Encoder and not http.Error, they add a newline to the body
++	body, _ := json.Marshal(map[string]string{"error": "sign_in_again"})
++
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(http.StatusUnauthorized)
++	_, _ = w.Write(body)
++}
+diff --git a/request/require_token_example_test.go b/request/require_token_example_test.go
+new file mode 100644
+index 0000000..6aee314
+--- /dev/null
++++ b/request/require_token_example_test.go
+@@ -0,0 +1,32 @@
++package request
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func ExampleRequireToken() {
++	secret := []byte("my secret")
++	hello := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++		fmt.Fprint(w, "hello")
++	})
++	handler := RequireToken(secret)(hello)
++
++	// a request with a valid token reaches the handler
++	token, _ := jwt.New(jwt.SigningMethodHS256).SignedString(secret)
++	w := httptest.NewRecorder()
++	handler.ServeHTTP(w, makeExampleRequest("GET", "/", map[string]string{"Authorization": "Bearer " + token}, nil))
++	fmt.Println(w.Code, w.Body)
++
++	// a request without a token does not
++	w = httptest.NewRecorder()
++	handler.ServeHTTP(w, makeExampleRequest("GET", "/", nil, nil))
++	fmt.Println(w.Code, w.Body)
++
++	// Output:
++	// 200 hello
++	// 401 {"error":"sign_in_again"}
++}

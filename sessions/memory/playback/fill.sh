@@ -1,7 +1,8 @@
 #!/bin/sh
 # Fills the store of ai-memory with the earlier session of a job. The real Claude Code asks the same requests again, a server
 # in this container gives the recorded answers, and the hooks of ai-memory see what they would have seen on that day.
-# The project is as it was then. Afterwards it is again as the new session finds it, and so is the cache of Go.
+# At the end of a session Claude Code waits only shortly for its hooks. On our busy computer that cut off the note of
+# ai-memory, so here they get a minute. The project is as it was then. Afterwards it is again as the new session finds it, and so is the cache of Go.
 set -e
 mkdir /work/aside
 cp -a /work/repo /work/aside/repo
@@ -21,7 +22,7 @@ until ai-memory healthcheck >/dev/null 2>&1; do
   fi
   sleep 0.1
 done
-node /inputs/playback/play.mjs /inputs/old/project sh -c "$TALK"
+CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS=60000 node /inputs/playback/play.mjs /inputs/old/project sh -c "$TALK"
 node --no-warnings /inputs/playback/stored.mjs /inputs/old/project
 kill $server
 wait $server || true

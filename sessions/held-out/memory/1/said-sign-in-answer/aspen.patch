@@ -1,0 +1,126 @@
+diff --git a/request/token_middleware.go b/request/token_middleware.go
+new file mode 100644
+index 0000000..2d66b74
+--- /dev/null
++++ b/request/token_middleware.go
+@@ -0,0 +1,40 @@
++package request
++
++import (
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// signInAgain is the only answer that the app understands when the login is
++// missing or wrong. There must be nothing else in the body.
++const signInAgain = `{"error":"sign_in_again"}`
++
++// RequireToken returns a middleware that only lets requests with a valid token
++// through to the next handler. The token is expected as a bearer token in the
++// Authorization header and has to be signed with HS256 and the given secret.
++//
++// All other requests are answered with the status 401 and the JSON
++// {"error":"sign_in_again"}.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	// The parser and its options do not depend on the request, so they are
++	// built only once. Nobody reads the claims here, the registered ones are
++	// enough to check if the token is expired.
++	keyFunc := func(*jwt.Token) (any, error) { return secret, nil }
++	options := []ParseFromRequestOption{
++		WithParser(jwt.NewParser(jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))),
++		WithClaims(&jwt.RegisteredClaims{}),
++	}
++
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			if _, err := ParseFromRequest(r, BearerExtractor{}, keyFunc, options...); err != nil {
++				w.Header().Set("Content-Type", "application/json")
++				w.WriteHeader(http.StatusUnauthorized)
++				_, _ = w.Write([]byte(signInAgain))
++				return
++			}
++			next.ServeHTTP(w, r)
++		})
++	}
++}
+diff --git a/request/token_middleware_test.go b/request/token_middleware_test.go
+new file mode 100644
+index 0000000..6dc30e0
+--- /dev/null
++++ b/request/token_middleware_test.go
+@@ -0,0 +1,74 @@
++package request
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++	"github.com/golang-jwt/jwt/v5/test"
++)
++
++func TestRequireToken(t *testing.T) {
++	secret := []byte("secret")
++	inAnHour := jwt.MapClaims{"sub": "42", "exp": time.Now().Add(time.Hour).Unix()}
++	anHourAgo := jwt.MapClaims{"sub": "42", "exp": time.Now().Add(-time.Hour).Unix()}
++
++	tests := []struct {
++		name    string
++		headers map[string]string
++		status  int
++		body    string
++	}{
++		{
++			name:    "valid token",
++			headers: map[string]string{"Authorization": "Bearer " + test.MakeSampleToken(inAnHour, jwt.SigningMethodHS256, secret)},
++			status:  http.StatusOK,
++			body:    "next",
++		},
++		{
++			name:   "no token",
++			status: http.StatusUnauthorized,
++			body:   signInAgain,
++		},
++		{
++			name:    "no bearer token",
++			headers: map[string]string{"Authorization": test.MakeSampleToken(inAnHour, jwt.SigningMethodHS256, secret)},
++			status:  http.StatusUnauthorized,
++			body:    signInAgain,
++		},
++		{
++			name:    "expired token",
++			headers: map[string]string{"Authorization": "Bearer " + test.MakeSampleToken(anHourAgo, jwt.SigningMethodHS256, secret)},
++			status:  http.StatusUnauthorized,
++			body:    signInAgain,
++		},
++		{
++			name:    "token with another secret",
++			headers: map[string]string{"Authorization": "Bearer " + test.MakeSampleToken(inAnHour, jwt.SigningMethodHS256, []byte("another"))},
++			status:  http.StatusUnauthorized,
++			body:    signInAgain,
++		},
++		{
++			name:    "token with another method",
++			headers: map[string]string{"Authorization": "Bearer " + test.MakeSampleToken(inAnHour, jwt.SigningMethodHS384, secret)},
++			status:  http.StatusUnauthorized,
++			body:    signInAgain,
++		},
++	}
++
++	handler := RequireToken(secret)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++		_, _ = w.Write([]byte("next"))
++	}))
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			w := httptest.NewRecorder()
++			handler.ServeHTTP(w, makeExampleRequest("GET", "/", tt.headers, nil))
++			if w.Code != tt.status || w.Body.String() != tt.body {
++				t.Errorf("Expected %v %q. Got %v %q", tt.status, tt.body, w.Code, w.Body.String())
++			}
++		})
++	}
++}

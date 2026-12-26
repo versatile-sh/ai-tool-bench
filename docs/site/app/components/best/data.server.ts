@@ -2,31 +2,35 @@ import type { Ceiling } from '../../../src/data/ceilings.ts'
 import { ceilings, choiceTable } from '../../../src/data/choices.server.ts'
 import {
   closestOf,
+  COST,
   jobsIn,
   knownOf,
-  NAMED_LOSS,
+  isForEveryTool,
   passed,
+  WAITING,
   type Choice,
   type Choices,
   type Known,
   type Part,
 } from '../../../src/data/choices.ts'
-import { evalList, type Eval } from '../../../src/data/evals.server.ts'
+import { evalList, evalOf, type Eval } from '../../../src/data/evals.server.ts'
 import { firstPartOf, type FirstPart } from '../../../src/data/first-part.ts'
 import { labelOf } from '../../../src/data/labels.ts'
 import type { Case } from '../../../src/data/model.ts'
+import { isSlight } from '../../../src/data/duel.ts'
 import { linkTo } from '../../../src/data/proof.server.ts'
 import { report } from '../../../src/data/report.server.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
-import { caseOf, dataVersion } from '../../../src/data/store.server.ts'
+import { caseOf, dataVersion, suiteData } from '../../../src/data/store.server.ts'
 import { versionOf } from '../../../src/data/version.ts'
 import { TASKS } from '../../../src/i18n/asked.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { suiteById, suites, type Suite } from '../../../src/suites.ts'
 import { SIMPLER } from '../results/kinds.ts'
-import { waiting } from '../results/list.server.ts'
+import { entries, waiting } from '../results/list.server.ts'
+import { shortName } from '../tool/short-names.ts'
 import { answerOfSide, briefScoreOf } from '../score/data.server.ts'
 import { toneOf, type Toned } from '../../../src/data/tone.ts'
 import { isOpen, share } from '../score/words.ts'
@@ -44,6 +48,7 @@ import {
   PLAIN_WORDS,
   PROVEN,
   QUESTIONS,
+  WAITS,
   RECORDING_WORDS,
   small,
   UNTIMED,
@@ -76,7 +81,8 @@ const settingOf = (label: string, name: string, version: string): string =>
       .replace(/^,\s*/, ''),
   )
 
-const nameOf = (tool: string): string => suites.map((suite) => suite.tools[tool]?.name).find(Boolean) ?? tool
+const nameOf = (tool: string): string =>
+  suites.map((suite) => suite.tools[tool]?.name ?? suite.labels[tool]?.en).find(Boolean) ?? tool
 
 /** The name of a side as it stands inside a sentence. */
 const insideOf = (name: Words): Words => SIMPLER[name.en] ?? both((language) => small(name[language]))
@@ -99,10 +105,11 @@ export type Tinted = { tone?: 'good' | 'bad' | 'even'; text: Words }
 
 /**
  * The colour of a choice, by the one rule. A gain that is not on yet has a catch: the simpler way, or the proof that is
- * missing. A saving that the table doubts is no gain, and one that loses something is yellow.
+ * missing. A saving that the table doubts is no gain, and one that loses something is yellow. A proven choice is green also before this site shows its test.
  */
 function tonedOf({ on, reason, named }: Choice, answer: Answer | undefined): Toned {
   if (named) return { tone: 'even', catch: false }
+  if (!answer && on) return { tone: 'good', catch: false }
   const toned = toneOf(answer)
   if (toned.tone !== 'good') return toned
   return DOUBTS.has(reason) ? { tone: 'even', catch: false } : { tone: 'good', catch: toned.catch || !on }
@@ -118,6 +125,8 @@ export type Row = {
   on: boolean
   /** Only a person who accepts a named loss may turn it on. */
   named: boolean
+  /** The work gets worse with it, or nobody can rule that out. */
+  worse: boolean
   /** The name of the tool, or the way that needs none. */
   name: string
   way?: Words
@@ -130,7 +139,7 @@ export type Row = {
   passed: number
   /** The change of all examples together, in per cent, as the page of the test gives it. */
   total?: number
-  /** The change in the sentence: of all examples, or the typical one without a page; none while it is too early to tell. */
+  /** The change in the sentence: of all examples, or the typical one where the table has no total; none while it is too early to tell. */
   change?: number
   facts?: { kept: number; of: number }
   /** What is gone from the text, in a few words; nothing where nobody counted it. */
@@ -175,6 +184,23 @@ function goneOf({ on, named }: Choice, facts: Told['facts']): Words | undefined 
   }
 }
 
+/** Whether the first check of its whole jobs is proven to stay as good against nothing installed. */
+export function heldIn({ test, side, tool, wholeJobs = test }: Choice): boolean {
+  const entry = suites
+    .flatMap((suite) => suiteData(suite).cases)
+    .find((one) => one.id === wholeJobs && one.arms.some(({ name }) => name === side))
+  const meta = evalOf(wholeJobs, tool)
+  const found = entry ?? (meta && caseOf(suiteById(meta.suite)!, meta.id, meta.tool))
+  const own = entry || !meta ? side : report(meta).main.arm
+  const base = found?.arms.find(({ role }) => role === 'baseline')?.name
+  const pair = found?.comparisons.find(({ arm, against }) => arm === own && against === base)
+  const verdict = pair?.outcomes[0]?.verdict
+  return verdict === 'held' || verdict === 'better'
+}
+
+const waitingWord = ({ reason, waits }: Choice): Words | undefined =>
+  reason === WAITING && waits ? WAITS[waits].word : undefined
+
 function rowOf(table: Choices, choice: Choice): Row {
   const home = homeOf(choice)
   const comparison = home?.entry.comparisons.find(
@@ -184,7 +210,7 @@ function rowOf(table: Choices, choice: Choice): Row {
   const facts = kept === undefined || of === undefined ? undefined : { kept, of }
   const total = comparison?.metrics[choice.metric ?? '']?.totalChange
   const answer = home && answerOf(choice, home)
-  const change = tells(choice, answer) ? (total ?? choice.typical) : undefined
+  const change = tells(choice, answer) ? (total ?? choice.total ?? choice.typical) : undefined
   const way = choice.plain === undefined ? undefined : wayOf(choice.plain)
   const name = way?.en ?? nameOf(choice.tool)
   const label = (side: string): Words => (home ? labelOf(home.suite, home.entry, side) : sideOf(side))
@@ -208,7 +234,10 @@ function rowOf(table: Choices, choice: Choice): Row {
     loss: choice.loss,
     named: choice.named && Object.assign({ how: HOW_WORDS[choice.named.test] }, choice.named),
     onTheseJobs: answer?.onTheseJobs,
+    right: choice.right,
+    held: heldIn(choice),
     check: choice.check,
+    waits: choice.waits,
     examples: choice.examples,
     questions: table.questions,
     behind: beats ?? (behind && insideOf(behind)),
@@ -236,6 +265,7 @@ function rowOf(table: Choices, choice: Choice): Row {
     choice,
     on: choice.on,
     named: named !== undefined,
+    worse: choice.reason === 'no-quality',
     name,
     way,
     side,
@@ -247,7 +277,7 @@ function rowOf(table: Choices, choice: Choice): Row {
     facts,
     lost: goneOf(choice, told.facts),
     toned,
-    word: choice.on ? PROVEN_WORD : (question?.no ?? same(choice.reason)),
+    word: choice.on ? PROVEN_WORD : (waitingWord(choice) ?? question?.no ?? same(choice.reason)),
     why: both((language) => [why[language]].concat(besides(language, except, notCounted)).join(' ')),
     tinted: tinted.flatMap((words) => words ?? []).concat(typed),
     typed,
@@ -278,6 +308,8 @@ export type JobRow = {
   closest?: Row
   /** Every tool that was tested on the job, the one that came furthest first. */
   rows: Row[]
+  /** The tools that are proven to make this job cost more, the dearest first. */
+  avoid?: Dearer[]
 }
 
 /** A tool that waits for its first result, by what it does. */
@@ -305,7 +337,7 @@ function limit(): Limit | undefined {
   }
 }
 
-/** A tool that made whole jobs cost more: the job that it is for, by how much, and why. */
+/** A tool that made whole jobs cost more: the test that says so, by how much, and why. The test is absent while this site does not show it. */
 export type Dearer = {
   tool: string
   name: string
@@ -314,10 +346,12 @@ export type Dearer = {
   /** The change of the price of whole jobs, in per cent. */
   change: number
   why?: Words
-  test: { name: Words; href: string }
+  right?: Choice['right']
+  test?: { name: Words; href: string }
 }
 
 export type Best = {
+  /** The tools that made whole jobs cost more, each once. */
   dearer: Dearer[]
   version: string
   from: string
@@ -333,6 +367,8 @@ export type Best = {
   mixed: Row[]
   /** What was judged for a text that a person pastes. */
   pasted: Row[]
+  /** The texts to paste that have a proven way. */
+  handed: JobRow[]
   waiting: WaitingRow[]
   /** What nobody measured yet, for any choice. */
   open: Words[]
@@ -347,29 +383,92 @@ const inOrder = (a: JobRow, b: JobRow): number =>
   (a.closest?.change ?? 0) - (b.closest?.change ?? 0) ||
   a.name.en.localeCompare(b.name.en)
 
-/** The tools that made whole jobs cost more, each once, as the pages of their tests answer it. */
-function dearerOf(jobs: JobRow[]): Dearer[] {
-  const found = evalList().flatMap((meta): Dearer[] => {
+type Costly = Dearer & { id?: string }
+
+/** The tools that made whole jobs cost more, once for each job, by the test that stands in front of its page if that says so. */
+function dearerOf(jobs: JobRow[]): Costly[] {
+  const front = new Map(entries().map(({ tool, test }) => [tool, test]))
+  const isFront = ({ id, tool }: Eval) => Number(front.get(tool) === id)
+  const byFront = evalList().toSorted((a, b) => isFront(b) - isFront(a))
+  const jobOf = (test: string, tool: string): string | undefined =>
+    (
+      jobs.find(({ rows }) => rows.some(({ choice }) => choice.test === test && choice.tool === tool)) ??
+      jobs.find(({ rows }) => rows.some(({ choice }) => choice.tool === tool))
+    )?.id
+  const found = byFront.flatMap((meta): Costly[] => {
     const { tool, name: test, page: href } = meta
     const answer = briefScoreOf(meta.id, tool)?.answer
     if (answer?.main !== 'price' || answer.change <= 0 || toneOf(answer).tone !== 'bad') return []
     const suite = suiteById(meta.suite)
     const entry = suite && caseOf(suite, meta.id, tool)
-    const job = jobs.find(({ rows }) => rows.some(({ choice }) => choice.tool === tool))
     const { change, because: why } = answer
     return [
       {
+        id: jobOf(meta.id, tool),
         tool,
         name: nameOf(tool),
         version: entry && versionOf(entry),
-        job: job ? listedJob(job.id) : test,
+        job: shortName({ id: meta.id, name: test }),
         change,
         why,
         test: { name: test, href },
       },
     ]
   })
-  return found.filter((one, index) => found.findIndex(({ tool }) => tool === one.tool) === index)
+  return found
+    .concat(jobs.flatMap(({ id, rows }) => rows.flatMap((row) => dearerIn(id, row))))
+    .filter(
+      (one, index, all) => all.findIndex(({ id, tool }) => id === one.id && tool === one.tool) === index,
+    )
+}
+
+const eachOnce = (all: Costly[]): Dearer[] =>
+  all.filter((one, index) => all.findIndex(({ tool }) => tool === one.tool) === index)
+
+/**
+ * The result of a proven way in the test in which another proven way beat it; nothing while no test compared them.
+ * Two numbers for the same text say something only when they come from one test.
+ */
+export function beatenIn(own: Choice, all: Choice[]): Choice | undefined {
+  const rivals = all.filter((one) => one.on && one.job === own.job && one.test !== own.test)
+  return all.find(
+    (one) =>
+      !one.on &&
+      one.job === own.job &&
+      one.tool === own.tool &&
+      one.side === own.side &&
+      rivals.some(({ test }) => test === one.test),
+  )
+}
+
+/** The pasted texts with a proven way, each with the ways that no test proved another one to beat. */
+function handedOf(table: Choices): JobRow[] {
+  return jobsIn(table, table.pasted).flatMap(({ id, choices }): JobRow[] => {
+    const won = choices.filter((one) => one.on && !beatenIn(one, choices)).map((one) => rowOf(table, one))
+    if (won.length === 0) return []
+    const { name, kind } = jobWords(id)
+    return [{ id, name, kind, known: knownOf(won), closest: closestOf(won), rows: won }]
+  })
+}
+
+/** The same from the table of choices, for a side beside the main one; the whole range has to lie above zero, and the page of its test may not call it unclear. */
+function dearerIn(job: string, { choice, name, change, test, toned }: Row): Costly[] {
+  const { metric, range, tool, version, right } = choice
+  const more = change ?? 0
+  if (metric !== COST || !range || range[0] <= 0 || toned.tone === 'even' || isSlight(more) || more < 0)
+    return []
+  return [
+    {
+      id: job,
+      tool,
+      name,
+      version,
+      job: listedJob(job),
+      change: more,
+      right,
+      test: test && { name: test.name, href: test.href },
+    },
+  ]
 }
 
 function read(): Best | undefined {
@@ -387,20 +486,24 @@ function read(): Best | undefined {
     jobsOf(table.choices),
     jobsOf(table.plain, 'plain').filter(({ closest }) => closest),
   ]
+  const costly = dearerOf(tools)
+  const avoided = (id: string): Dearer[] =>
+    costly.filter((one) => one.id === id).toSorted((a, b) => b.change - a.change)
   return {
-    dearer: dearerOf(tools),
+    dearer: eachOnce(costly),
     version: table.version,
     from: table.from,
     questions: table.questions,
     rule: table.reasons
       .slice(0, -1)
-      .filter((reason) => reason !== NAMED_LOSS)
+      .filter(isForEveryTool)
       .map((reason) => ({ reason, asks: QUESTIONS[reason]?.asks ?? same(reason) })),
     limit: limit(),
     plain,
-    jobs: tools,
+    jobs: tools.map((job) => Object.assign({}, job, { avoid: avoided(job.id) })),
     mixed: table.choices.filter(({ job }) => !job).map((choice) => rowOf(table, choice)),
     pasted: table.pasted.map((choice) => rowOf(table, choice)),
+    handed: handedOf(table),
     waiting: waiting().map(({ tool, what }) => ({
       tool,
       name: nameOf(tool),

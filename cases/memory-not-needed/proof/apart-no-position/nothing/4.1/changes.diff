@@ -1,0 +1,50 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..b232473 100644
+--- a/index.js
++++ b/index.js
+@@ -147,7 +147,8 @@ function solarTransit(dt, lw) {
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // sun stays above / below this altitude all half day; negated so NaN input (e.g. invalid date) exits too
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN;
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+@@ -166,7 +167,8 @@ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+             if (abs(step) < 1e-5) return d; // ~1 s step, so quadratic convergence leaves ~µs error
+         } else {
+             d = (a + b) / 2;
+-            if (b - a < 1e-8) return d;
++            // far from J2000, adjacent doubles are over 1e-8 apart, so also stop when the bracket can't shrink
++            if (b - a < 1e-8 || d === a || d === b) return d;
+         }
+     }
+ }
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..3a98201 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -300,3 +300,21 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++test('getTimes returns null times instead of hanging on unusable input', {timeout: 5000}, () => {
++    const date = new Date('2026-06-21T12:00:00Z');
++    for (const args of [
++        [new Date(NaN), 50, 30],
++        [date, NaN, 30],
++        [date, 50, NaN],
++        [date, 50, 30, -1],
++        [date, 50, 30, 0, NaN]
++    ]) {
++        const result = SunCalc.getTimes(...args);
++        for (const [, riseName, setName] of SunCalc.times) {
++            assert.equal(result[riseName], null);
++            assert.equal(result[setName], null);
++        }
++    }
++    SunCalc.getTimes(new Date(-8.64e15), 50, 30); // earliest representable date must terminate
++});

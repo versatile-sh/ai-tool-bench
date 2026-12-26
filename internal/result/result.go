@@ -101,6 +101,10 @@ type Arm struct {
 	// Pasted stands on a way to shorten a text that a person hands over. It names the test and the side that
 	// measured the same way on single texts, as test/side, because only that test knows what the way leaves out.
 	Pasted string `json:"pasted,omitempty"`
+	// Ours marks a way that the people behind this benchmark made; the rule for a call is stricter with it.
+	Ours bool `json:"ours,omitempty"`
+	// Waits names what has to come before a way of ours is switched on, whatever its numbers are: ForARecording or ForAPerson.
+	Waits string `json:"waits,omitempty"`
 	// ToolRuns says in how many runs the tool was used at all, when somebody counted it.
 	ToolRuns *ToolRuns `json:"tool_runs,omitempty"`
 }

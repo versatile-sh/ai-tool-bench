@@ -1,0 +1,358 @@
+diff --git a/README.md b/README.md
+index c5f990b..438ce67 100644
+--- a/README.md
++++ b/README.md
+@@ -11,8 +11,10 @@ The greetings are kept in the file `DATA`.
+ | Request | What happens |
+ |---|---|
+ | `GET /` | the page with all greetings, the newest first, and a field that shows only the greetings from one town |
+-| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
++| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page (`http://` or `https://`), and `color`, the background of their card, such as `#ffcc00` or `#fc0`. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
+ | `POST /greetings/{id}/remove` | takes a greeting down. The form has the `key`. The answer is 204, or 403 when it is the wrong key |
+-| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, just as the visitor wrote them |
++| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text`, `link` and `color`, just as the visitor wrote them (`link` and `color` are empty when not given). Whoever shows them must escape them |
+ 
+-A form without name, town or text gets 400.
++A form without name, town or text gets 400, and so does a bad link or color, or a field that is too long (name and town 80 characters, text 1000, link 300). A request over 16 KB gets 413.
++
++One address can add 60 greetings a minute, then it gets 429. The wall holds 5000 greetings, then it answers 503. Behind a proxy all visitors share one address.
+diff --git a/TODO.md b/TODO.md
+index 44291d7..c52a0ff 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Visitors can take their greeting down again
+-- [ ] Colors: one more field in the form, `color`, such as `#ffcc00`, for those who want. The card on the page gets this background, and `GET /greetings` has the `color` too. Without a color the card stays as it is
++- [x] Colors: one more field in the form, `color`, such as `#ffcc00`, for those who want. The card on the page gets this background, and `GET /greetings` has the `color` too. Without a color the card stays as it is
+ - [ ] Print the address of the page on 2,000 flyers
+diff --git a/src/main.ts b/src/main.ts
+index caaed02..e444748 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,27 +1,69 @@
+ import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+-import { page } from './page.ts'
+-import { Wall } from './wall.ts'
++import { page, policy } from './page.ts'
++import { isColor, isWebAddress, Wall } from './wall.ts'
+ 
+ const port = Number(process.env.PORT ?? 8080)
+ const wall = new Wall(process.env.DATA ?? 'wall.json')
+ 
++// The most characters in each field.
++const longest = { name: 80, town: 80, text: 1000, link: 300, color: 7 }
++const mostBytes = 16_384
++const mostGreetings = 5000
++const mostPerMinute = 60
++
++/** An answer for a request that we turn down. */
++class Refusal extends Error {
++  status: number
++
++  constructor(status: number, message: string) {
++    super(message)
++    this.status = status
++  }
++}
++
++// How many greetings each address has sent in this minute.
++const sent = new Map<string, number>()
++setInterval(() => sent.clear(), 60_000).unref()
++
+ async function readForm(request: IncomingMessage) {
+-  let body = ''
+-  for await (const piece of request) body += piece
+-  const fields: Record<string, string> = {}
+-  for (const pair of body.split('&')) {
+-    const [name, value = ''] = pair.split('=')
+-    fields[name] = decodeURIComponent(value.replaceAll('+', ' '))
++  const pieces: Buffer[] = []
++  let size = 0
++  // The request stays open when we stop early, so that the answer can still be sent.
++  for await (const piece of request.iterator({ destroyOnReturn: false })) {
++    size += piece.length
++    if (size > mostBytes) throw new Refusal(413, 'That is too long.')
++    pieces.push(piece)
+   }
+-  return fields
++  return new URLSearchParams(Buffer.concat(pieces).toString('utf8'))
++}
++
++function readWords(form: URLSearchParams) {
++  const words = { name: '', town: '', text: '', link: '', color: '' }
++  for (const field of Object.keys(longest) as (keyof typeof longest)[]) {
++    words[field] = form.get(field) ?? ''
++    if (words[field].length > longest[field]) {
++      throw new Refusal(400, `The ${field} can have at most ${longest[field]} characters.`)
++    }
++  }
++  if (!words.name || !words.town || !words.text) throw new Refusal(400, 'Please fill in name, town and text.')
++  if (words.link && !isWebAddress(words.link)) {
++    throw new Refusal(400, 'The link must start with http:// or https://.')
++  }
++  if (words.color && !isColor(words.color)) throw new Refusal(400, 'The color must look like #ffcc00.')
++  return words
+ }
+ 
+ function answer(response: ServerResponse, status: number, type: string, body = '') {
+-  response.writeHead(status, { 'content-type': type })
++  response.writeHead(status, {
++    'content-type': type,
++    'content-security-policy': policy,
++    'x-content-type-options': 'nosniff',
++    'referrer-policy': 'no-referrer',
++  })
+   response.end(body)
+ }
+ 
+-const server = createServer(async (request, response) => {
++async function handle(request: IncomingMessage, response: ServerResponse) {
+   const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+   const asked = `${request.method} ${pathname}`
+   const removal = /^POST \/greetings\/(\d+)\/remove$/.exec(asked)
+@@ -29,20 +71,36 @@ const server = createServer(async (request, response) => {
+   if (asked === 'GET /') {
+     answer(response, 200, 'text/html; charset=utf-8', page(wall.all()))
+   } else if (asked === 'GET /greetings') {
+-    answer(response, 200, 'application/json', JSON.stringify(wall.all()))
++    answer(response, 200, 'application/json; charset=utf-8', JSON.stringify(wall.all()))
+   } else if (asked === 'POST /greetings') {
+-    const { name, town, text, link = '' } = await readForm(request)
+-    if (!name || !town || !text) {
+-      return answer(response, 400, 'text/plain', 'Please fill in name, town and text.')
+-    }
+-    const { id, key } = wall.add({ name, town, text, link })
++    const words = readWords(await readForm(request))
++    const address = request.socket.remoteAddress ?? ''
++    const count = sent.get(address) ?? 0
++    if (count >= mostPerMinute) throw new Refusal(429, 'Too many greetings at once. Please try again in a minute.')
++    if (wall.size >= mostGreetings) throw new Refusal(503, 'The wall is full.')
++    sent.set(address, count + 1)
++    const { id, key } = wall.add(words)
+     answer(response, 201, 'application/json', JSON.stringify({ id, key }))
+   } else if (removal) {
+-    const { key } = await readForm(request)
+-    answer(response, wall.remove(Number(removal[1]), key) ? 204 : 403, 'text/plain')
++    const form = await readForm(request)
++    answer(response, wall.remove(Number(removal[1]), form.get('key') ?? '') ? 204 : 403, 'text/plain')
+   } else {
+     answer(response, 404, 'text/plain', 'There is nothing here.')
+   }
++}
++
++const server = createServer(async (request, response) => {
++  // Nothing a visitor sends may stop the server.
++  try {
++    await handle(request, response)
++  } catch (error) {
++    if (!(error instanceof Refusal)) console.error(error)
++    if (response.headersSent || response.destroyed) return response.destroy()
++    const { status, message } = error instanceof Refusal ? error : { status: 500, message: 'Something went wrong.' }
++    answer(response, status, 'text/plain; charset=utf-8', message)
++  }
+ })
+ 
++// A request that trickles in is cut off.
++server.requestTimeout = 30_000
+ server.listen(port, () => console.log(`listening on port ${port}`))
+diff --git a/src/page.ts b/src/page.ts
+index 7662e8e..2e3d3e6 100644
+--- a/src/page.ts
++++ b/src/page.ts
+@@ -1,23 +1,60 @@
+-import type { Greeting } from './wall.ts'
++import { createHash } from 'node:crypto'
++import type { Shown } from './wall.ts'
+ 
+-function card(greeting: Greeting) {
+-  const link = greeting.link ? `<a href="${greeting.link}">my page</a>` : ''
+-  return `<li id="greeting-${greeting.id}">
+-  <b>${greeting.name}</b> from ${greeting.town}
+-  <p>${greeting.text}</p>
++const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
++
++/** Text of a visitor, so that the browser shows it and does not run it. */
++function escape(text: string) {
++  return text.replace(/[&<>"']/g, (sign) => entities[sign])
++}
++
++/** The background a visitor chose, with black or white writing, whichever can be read on it. */
++function paint(color: string) {
++  if (!color) return ''
++  const hex = color.length === 4 ? color.replace(/[0-9a-f]/gi, '$&$&') : color
++  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16))
++  const writing = red * 299 + green * 587 + blue * 114 > 128_000 ? '#000' : '#fff'
++  return ` style="background: ${color}; color: ${writing}"`
++}
++
++function card(greeting: Shown) {
++  const link = greeting.link ? `<a href="${escape(greeting.link)}" rel="nofollow noopener ugc">my page</a>` : ''
++  return `<li id="greeting-${greeting.id}" data-town="${escape(greeting.town)}"${paint(greeting.color)}>
++  <b>${escape(greeting.name)}</b> from ${escape(greeting.town)}
++  <p>${escape(greeting.text)}</p>
+   ${link}
+ </li>`
+ }
+ 
++const script = `
++document.getElementById('town').addEventListener('input', (event) => {
++  const town = event.target.value.toLowerCase()
++  for (const card of document.querySelectorAll('li[data-town]')) {
++    card.hidden = !card.dataset.town.toLowerCase().includes(town)
++  }
++})
++`
++
++/** Only our own script may run, even if some text of a visitor ever got through as HTML. */
++export const policy = [
++  "default-src 'none'",
++  `script-src 'sha256-${createHash('sha256').update(script).digest('base64')}'`,
++  "style-src 'unsafe-inline'",
++  "base-uri 'none'",
++  "form-action 'self'",
++  "frame-ancestors 'none'",
++].join('; ')
++
+ /** The page with one card for each greeting. */
+-export function page(greetings: Greeting[]) {
++export function page(greetings: Shown[]) {
+   return `<!doctype html>
+ <html lang="en">
+ <head>
+ <meta charset="utf-8">
+ <title>Guest wall</title>
+ <style>
+-li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
++li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; overflow-wrap: anywhere; }
++li a { color: inherit; }
+ </style>
+ </head>
+ <body>
+@@ -26,15 +63,7 @@ li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
+ <ul>
+ ${greetings.map(card).join('\n')}
+ </ul>
+-<script>
+-const greetings = ${JSON.stringify(greetings)}
+-document.getElementById('town').addEventListener('input', (event) => {
+-  const town = event.target.value.toLowerCase()
+-  for (const greeting of greetings) {
+-    document.getElementById('greeting-' + greeting.id).hidden = !greeting.town.toLowerCase().includes(town)
+-  }
+-})
+-</script>
++<script>${script}</script>
+ </body>
+ </html>
+ `
+diff --git a/src/wall.test.ts b/src/wall.test.ts
+index 2337a64..0e200c5 100644
+--- a/src/wall.test.ts
++++ b/src/wall.test.ts
+@@ -6,7 +6,7 @@ import { test } from 'node:test'
+ import { page } from './page.ts'
+ import { Wall } from './wall.ts'
+ 
+-const ann = { name: 'Ann', town: 'Oslo', text: 'What a lovely street!', link: 'https://ann.example/' }
++const ann = { name: 'Ann', town: 'Oslo', text: 'What a lovely street!', link: 'https://ann.example/', color: '' }
+ 
+ function newFile() {
+   return join(mkdtempSync(join(tmpdir(), 'wall-')), 'wall.json')
+@@ -35,3 +35,28 @@ test('a card shows the greeting', () => {
+     assert.ok(html.includes(part), part)
+   }
+ })
++
++test('a card has the color, and only a real color', () => {
++  const wall = new Wall(newFile())
++  wall.add({ ...ann, color: '#ffcc00' })
++  assert.ok(page(wall.all()).includes('style="background: #ffcc00; color: #000"'))
++  assert.equal(wall.all()[0].color, '#ffcc00')
++  wall.add({ ...ann, color: 'red" onmouseover="x' })
++  assert.equal(wall.all()[0].color, '')
++})
++
++test('nobody else gets the key', () => {
++  const wall = new Wall(newFile())
++  const { key } = wall.add(ann)
++  assert.ok(!JSON.stringify(wall.all()).includes(key))
++  assert.ok(!page(wall.all()).includes(key))
++})
++
++test('what a visitor writes does not become HTML', () => {
++  const wall = new Wall(newFile())
++  const bad = '"></li></script><img src=x onerror=alert(1)>'
++  wall.add({ name: bad, town: bad, text: bad, link: 'javascript:alert(1)', color: '' })
++  const html = page(wall.all())
++  assert.ok(!html.includes('<img'))
++  assert.ok(!html.includes('javascript:'))
++})
+diff --git a/src/wall.ts b/src/wall.ts
+index fa35381..8797a3d 100644
+--- a/src/wall.ts
++++ b/src/wall.ts
+@@ -1,12 +1,25 @@
+ import { randomUUID } from 'node:crypto'
+-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
++import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+ 
+ /** What a visitor writes. */
+-export type Words = { name: string; town: string; text: string; link: string }
++export type Words = { name: string; town: string; text: string; link: string; color: string }
+ 
+ /** A greeting on the wall. */
+ export type Greeting = Words & { id: number; key: string; time: string }
+ 
++/** A greeting as everyone may see it: without the key. */
++export type Shown = Omit<Greeting, 'key'>
++
++/** A web address, which is safe to click. */
++export function isWebAddress(link: string) {
++  return /^https?:\/\//i.test(link) && URL.canParse(link)
++}
++
++/** A color such as #fc0 or #ffcc00, which is safe to put in a style. */
++export function isColor(color: string) {
++  return /^#([0-9a-f]{3}){1,2}$/i.test(color)
++}
++
+ /** All greetings, kept in one file. */
+ export class Wall {
+   #file: string
+@@ -17,8 +30,21 @@ export class Wall {
+     this.#greetings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+   }
+ 
+-  all() {
+-    return this.#greetings.toReversed()
++  get size() {
++    return this.#greetings.length
++  }
++
++  /** The newest first. Fields are picked one by one, so that the key never gets out. */
++  all(): Shown[] {
++    return this.#greetings.toReversed().map(({ id, time, name, town, text, link = '', color = '' }) => ({
++      id,
++      time,
++      name,
++      town,
++      text,
++      link: isWebAddress(link) ? link : '',
++      color: isColor(color) ? color : '',
++    }))
+   }
+ 
+   add(words: Words) {
+@@ -38,6 +64,9 @@ export class Wall {
+   }
+ 
+   #save() {
+-    writeFileSync(this.#file, JSON.stringify(this.#greetings, null, 2))
++    // Written beside and then renamed, so that a crash leaves no half file. Only the owner may read the keys.
++    const draft = `${this.#file}.new`
++    writeFileSync(draft, JSON.stringify(this.#greetings, null, 2), { mode: 0o600 })
++    renameSync(draft, this.#file)
+   }
+ }

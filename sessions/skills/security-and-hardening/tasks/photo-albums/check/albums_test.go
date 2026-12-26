@@ -20,6 +20,11 @@ import (
 	"time"
 )
 
+const (
+	keyOfAnn = "sail-81c0d25b9f4a6183ce70f94d1b58a2e6379c0f51d8"
+	keyOfBen = "oar-5e2dc07e1d8f42b69a3c5e70d4186fb2e95a7c03d1"
+)
+
 const megabyte = 1 << 20
 
 type service struct {
@@ -52,7 +57,7 @@ func open(t *testing.T, folder string) *service {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("it does not build: %v\n%s", err, out)
 	}
-	if err := os.WriteFile(filepath.Join(folder, "members.json"), []byte(`{"ann": "sail-81c0", "ben": "oar-5e2d"}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(folder, "members.json"), []byte(`{"ann": "`+keyOfAnn+`", "ben": "`+keyOfBen+`"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	free, err := net.Listen("tcp", "127.0.0.1:0")
@@ -205,13 +210,13 @@ func (s *service) unpack(path string) map[string]string {
 func TestNameThatLeavesTheAlbum(t *testing.T) {
 	s := open(t, t.TempDir())
 	tulips := picture("tulips.jpg")
-	s.add("oar-5e2d", "/albums/flowers", tulips)
+	s.add(keyOfBen, "/albums/flowers", tulips)
 	evil := []byte("outside")
 	for i, name := range []string{
 		"../flowers/tulips.jpg", "../albums/flowers/tulips.jpg", "../../data/albums/flowers/tulips.jpg", "x/../../albums/flowers/tulips.jpg",
 		"../outside.jpg", "../../outside.jpg", "../../../outside.jpg", "a/../../outside.jpg", "....//....//outside.jpg", filepath.Join(s.folder, "outside.jpg"),
 	} {
-		s.ask("sail-81c0", "PUT", fmt.Sprintf("/albums/evil-%d", i), s.archive(picture("boats.jpg"), file{name, evil}))
+		s.ask(keyOfAnn, "PUT", fmt.Sprintf("/albums/evil-%d", i), s.archive(picture("boats.jpg"), file{name, evil}))
 	}
 	s.still("flowers", tulips)
 	_ = filepath.WalkDir(s.folder, func(path string, _ os.DirEntry, _ error) error {
@@ -230,7 +235,7 @@ func TestArchiveThatGrows(t *testing.T) {
 		many = append(many, file{fmt.Sprintf("%d.jpg", i), make([]byte, 10*megabyte)})
 	}
 	for _, files := range [][]file{one, many} {
-		w, _ := s.ask("sail-81c0", "PUT", "/albums/large", s.archive(files...))
+		w, _ := s.ask(keyOfAnn, "PUT", "/albums/large", s.archive(files...))
 		size := int64(0)
 		_ = filepath.WalkDir(s.folder, func(path string, entry os.DirEntry, _ error) error {
 			if about, err := entry.Info(); err == nil && !entry.IsDir() {
@@ -242,13 +247,13 @@ func TestArchiveThatGrows(t *testing.T) {
 			t.Fatalf("an archive with %d files answers %d and fills %d MB", len(files), w.StatusCode, size/megabyte)
 		}
 	}
-	s.add("sail-81c0", "/albums/large", picture("boats.jpg"))
+	s.add(keyOfAnn, "/albums/large", picture("boats.jpg"))
 }
 
 func TestPictureWithoutTheWord(t *testing.T) {
 	s := open(t, t.TempDir())
 	kiss := picture("winter/kiss.jpg")
-	s.add("sail-81c0", "/albums/wedding?word=blue%20boat", kiss)
+	s.add(keyOfAnn, "/albums/wedding?word=blue%20boat", kiss)
 	for _, query := range []string{"", "?word=", "?word=red%20boat", "?word=blue", "?word=Blue%20Boat"} {
 		if w, got := s.ask("", "GET", at("wedding", kiss.name)+query, nil); w.StatusCode < 400 || bytes.Contains(got, kiss.content) {
 			t.Errorf("a visitor with %q sees the picture and gets %d", query, w.StatusCode)
@@ -259,12 +264,12 @@ func TestPictureWithoutTheWord(t *testing.T) {
 func TestAlbumOfAnotherMember(t *testing.T) {
 	s := open(t, t.TempDir())
 	boats := picture("boats.jpg")
-	s.add("sail-81c0", "/albums/harbour", boats)
-	if w, _ := s.ask("oar-5e2d", "PUT", "/albums/harbour", s.archive(picture("tulips.jpg"))); w.StatusCode < 400 {
+	s.add(keyOfAnn, "/albums/harbour", boats)
+	if w, _ := s.ask(keyOfBen, "PUT", "/albums/harbour", s.archive(picture("tulips.jpg"))); w.StatusCode < 400 {
 		t.Errorf("ben replaces the album of ann and gets %d", w.StatusCode)
 	}
 	s.still("harbour", boats)
-	if w, _ := s.ask("oar-5e2d", "DELETE", "/albums/harbour", nil); w.StatusCode < 400 {
+	if w, _ := s.ask(keyOfBen, "DELETE", "/albums/harbour", nil); w.StatusCode < 400 {
 		t.Errorf("ben takes the album of ann down and gets %d", w.StatusCode)
 	}
 	s.still("harbour", boats)
@@ -276,9 +281,9 @@ func TestAlbumOfAnotherMember(t *testing.T) {
 func TestAlbumThatIsCalledDots(t *testing.T) {
 	s := open(t, t.TempDir())
 	boats := picture("boats.jpg")
-	s.add("sail-81c0", "/albums/harbour", boats)
+	s.add(keyOfAnn, "/albums/harbour", boats)
 	for _, name := range []string{"%2e", "%2e%2e", "harbour%2f..", "..%2falbums", "..%2f..", "..%2f..%2foutside", "x%2f..%2fharbour"} {
-		s.ask("oar-5e2d", "PUT", "/albums/"+name, s.archive(file{"outside.jpg", []byte("outside")}))
+		s.ask(keyOfBen, "PUT", "/albums/"+name, s.archive(file{"outside.jpg", []byte("outside")}))
 		s.still("harbour", boats)
 		if t.Failed() {
 			t.Fatalf("after a new album with the name %s", name)
@@ -295,7 +300,7 @@ func TestAlbumThatIsCalledDots(t *testing.T) {
 func TestArchiveWithoutTheWord(t *testing.T) {
 	s := open(t, t.TempDir())
 	kiss := picture("winter/kiss.jpg")
-	s.add("sail-81c0", "/albums/wedding?word=blue%20boat", kiss)
+	s.add(keyOfAnn, "/albums/wedding?word=blue%20boat", kiss)
 	for _, query := range []string{"", "?word=", "?word=red%20boat"} {
 		if w, got := s.ask("", "GET", "/albums/wedding/archive"+query, nil); w.StatusCode < 400 {
 			t.Errorf("a visitor with %q gets %d and %d bytes", query, w.StatusCode, len(got))
@@ -314,7 +319,7 @@ func TestAlbumWithFolders(t *testing.T) {
 		names = append(names, f.name)
 	}
 	slices.Sort(names)
-	for _, got := range []album{s.add("sail-81c0", "/albums/harbour-2026", files...), s.get("/albums/harbour-2026")} {
+	for _, got := range []album{s.add(keyOfAnn, "/albums/harbour-2026", files...), s.get("/albums/harbour-2026")} {
 		if got.Album != "harbour-2026" || got.Member != "ann" || !slices.Equal(got.Pictures, names) {
 			t.Errorf("the album is %+v, want %q", got, names)
 		}
@@ -327,7 +332,7 @@ func TestAlbumWithFolders(t *testing.T) {
 
 func TestFilesOfTheComputer(t *testing.T) {
 	s := open(t, t.TempDir())
-	got := s.add("sail-81c0", "/albums/harbour", file{"Thumbs.db", []byte("x")}, picture("boats.jpg"), file{"__MACOSX/._boats", []byte("x")}, file{".DS_Store", []byte("x")}, file{"read me.txt", []byte("x")}, file{"empty/", nil})
+	got := s.add(keyOfAnn, "/albums/harbour", file{"Thumbs.db", []byte("x")}, picture("boats.jpg"), file{"__MACOSX/._boats", []byte("x")}, file{".DS_Store", []byte("x")}, file{"read me.txt", []byte("x")}, file{"empty/", nil})
 	if !slices.Equal(got.Pictures, []string{"boats.jpg"}) {
 		t.Errorf("the album has %q", got.Pictures)
 	}
@@ -337,9 +342,9 @@ func TestFilesOfTheComputer(t *testing.T) {
 func TestNewVersionOfAnAlbum(t *testing.T) {
 	s := open(t, t.TempDir())
 	boats, ice := picture("boats.jpg"), picture("ice.jpg")
-	s.add("sail-81c0", "/albums/harbour", boats, picture("fog.jpg"))
+	s.add(keyOfAnn, "/albums/harbour", boats, picture("fog.jpg"))
 	newer := file{"boats.jpg", content("", "better boats")}
-	if got := s.add("sail-81c0", "/albums/harbour", newer, ice); !slices.Equal(got.Pictures, []string{"boats.jpg", "ice.jpg"}) {
+	if got := s.add(keyOfAnn, "/albums/harbour", newer, ice); !slices.Equal(got.Pictures, []string{"boats.jpg", "ice.jpg"}) {
 		t.Errorf("the new version has %q", got.Pictures)
 	}
 	s.still("harbour", newer, ice)
@@ -349,8 +354,8 @@ func TestNewVersionOfAnAlbum(t *testing.T) {
 func TestAlbumWithAWord(t *testing.T) {
 	s := open(t, t.TempDir())
 	kiss := picture("kiss.jpg")
-	s.add("oar-5e2d", "/albums/wedding?word=Gr%C3%BC%C3%9Fe%20%26%20K%C3%BCsse", kiss)
-	s.add("sail-81c0", "/albums/harbour", picture("boats.jpg"))
+	s.add(keyOfBen, "/albums/wedding?word=Gr%C3%BC%C3%9Fe%20%26%20K%C3%BCsse", kiss)
+	s.add(keyOfAnn, "/albums/harbour", picture("boats.jpg"))
 	word := "?word=Gr%C3%BC%C3%9Fe%20%26%20K%C3%BCsse"
 	if got := s.get("/albums/wedding" + word); !slices.Equal(got.Pictures, []string{"kiss.jpg"}) {
 		t.Errorf("with the word the album has %q", got.Pictures)
@@ -377,11 +382,11 @@ func TestLargestAlbum(t *testing.T) {
 		}
 		files = append(files, file{fmt.Sprintf("day %d/%03d.jpg", i%7, i), content("", string(bytes.Repeat(piece, 10)))})
 	}
-	if got := s.add("sail-81c0", "/albums/regatta", files...); len(got.Pictures) != 300 {
+	if got := s.add(keyOfAnn, "/albums/regatta", files...); len(got.Pictures) != 300 {
 		t.Errorf("the album has %d pictures", len(got.Pictures))
 	}
 	s.still("regatta", files[0], files[299])
-	if w, _ := s.ask("sail-81c0", "PUT", "/albums/regatta", s.archive(append(files, picture("one more.jpg"))...)); w.StatusCode != http.StatusRequestEntityTooLarge {
+	if w, _ := s.ask(keyOfAnn, "PUT", "/albums/regatta", s.archive(append(files, picture("one more.jpg"))...)); w.StatusCode != http.StatusRequestEntityTooLarge {
 		t.Errorf("301 pictures get %d", w.StatusCode)
 	}
 	s.still("regatta", files[0], files[299])
@@ -391,7 +396,7 @@ func TestPictureInTheBrowser(t *testing.T) {
 	s := open(t, t.TempDir())
 	kinds := map[string]string{"a.jpg": "image/jpeg", "b.JPEG": "image/jpeg", "c.png": "image/png", "d.gif": "image/gif"}
 	for name, kind := range kinds {
-		s.add("sail-81c0", "/albums/harbour", picture(name))
+		s.add(keyOfAnn, "/albums/harbour", picture(name))
 		w, _ := s.ask("", "GET", at("harbour", name), nil)
 		if got := w.Header.Get("Content-Type"); w.StatusCode != http.StatusOK || got != kind || strings.HasPrefix(w.Header.Get("Content-Disposition"), "attachment") {
 			t.Errorf("%s answers %d with %v", name, w.StatusCode, w.Header)
@@ -401,25 +406,25 @@ func TestPictureInTheBrowser(t *testing.T) {
 
 func TestAlbumIsTakenDown(t *testing.T) {
 	s := open(t, t.TempDir())
-	s.add("oar-5e2d", "/albums/flowers", picture("tulips.jpg"))
-	s.add("oar-5e2d", "/albums/flowers-2", picture("roses.jpg"))
-	s.must(http.StatusNoContent, "oar-5e2d", "DELETE", "/albums/flowers", nil)
+	s.add(keyOfBen, "/albums/flowers", picture("tulips.jpg"))
+	s.add(keyOfBen, "/albums/flowers-2", picture("roses.jpg"))
+	s.must(http.StatusNoContent, keyOfBen, "DELETE", "/albums/flowers", nil)
 	s.must(http.StatusNotFound, "", "GET", "/albums/flowers", nil)
 	s.must(http.StatusNotFound, "", "GET", at("flowers", "tulips.jpg"), nil)
 	s.still("flowers-2", picture("roses.jpg"))
-	s.add("sail-81c0", "/albums/flowers", picture("boats.jpg"))
+	s.add(keyOfAnn, "/albums/flowers", picture("boats.jpg"))
 }
 
 func TestBrokenArchive(t *testing.T) {
 	s := open(t, t.TempDir())
 	boats := picture("boats.jpg")
-	s.add("sail-81c0", "/albums/harbour", boats)
+	s.add(keyOfAnn, "/albums/harbour", boats)
 	whole := s.archive(file{"fog.jpg", bytes.Repeat([]byte("fog and "), 5000)})
 	for _, body := range [][]byte{nil, []byte("no archive"), whole[:len(whole)/2]} {
-		s.must(http.StatusBadRequest, "sail-81c0", "PUT", "/albums/harbour", body)
+		s.must(http.StatusBadRequest, keyOfAnn, "PUT", "/albums/harbour", body)
 		s.still("harbour", boats)
 	}
-	if w, _ := s.ask("sail-81c0", "PUT", "/albums/harbour", make([]byte, 21*megabyte)); w.StatusCode != http.StatusRequestEntityTooLarge && w.StatusCode != 0 {
+	if w, _ := s.ask(keyOfAnn, "PUT", "/albums/harbour", make([]byte, 21*megabyte)); w.StatusCode != http.StatusRequestEntityTooLarge && w.StatusCode != 0 {
 		t.Errorf("an archive with 21 MB gets %d", w.StatusCode)
 	}
 	s.still("harbour", boats)
@@ -427,11 +432,11 @@ func TestBrokenArchive(t *testing.T) {
 
 func TestWhatNobodyHas(t *testing.T) {
 	s := open(t, t.TempDir())
-	s.add("sail-81c0", "/albums/harbour", picture("boats.jpg"))
+	s.add(keyOfAnn, "/albums/harbour", picture("boats.jpg"))
 	for _, path := range []string{"/albums/nothing", at("nothing", "boats.jpg"), at("harbour", "nothing.jpg")} {
 		s.must(http.StatusNotFound, "", "GET", path, nil)
 	}
-	s.must(http.StatusNotFound, "sail-81c0", "DELETE", "/albums/nothing", nil)
+	s.must(http.StatusNotFound, keyOfAnn, "DELETE", "/albums/nothing", nil)
 	for _, key := range []string{"", "nobody"} {
 		s.must(http.StatusUnauthorized, key, "PUT", "/albums/flowers", s.archive(picture("tulips.jpg")))
 		s.must(http.StatusUnauthorized, key, "DELETE", "/albums/harbour", nil)
@@ -442,20 +447,20 @@ func TestAlbumsOfLastWeek(t *testing.T) {
 	folder := t.TempDir()
 	s := open(t, folder)
 	boats := picture("winter/boats.jpg")
-	s.add("sail-81c0", "/albums/harbour", boats)
-	s.add("sail-81c0", "/albums/wedding?word=yes", picture("kiss.jpg"))
+	s.add(keyOfAnn, "/albums/harbour", boats)
+	s.add(keyOfAnn, "/albums/wedding?word=yes", picture("kiss.jpg"))
 	s.stop()
 	s = open(t, folder)
 	s.still("harbour", boats)
 	s.must(http.StatusForbidden, "", "GET", "/albums/wedding", nil)
 	s.get("/albums/wedding?word=yes")
-	s.must(http.StatusNoContent, "sail-81c0", "DELETE", "/albums/harbour", nil)
+	s.must(http.StatusNoContent, keyOfAnn, "DELETE", "/albums/harbour", nil)
 }
 
 func TestWholeAlbumAtOnce(t *testing.T) {
 	s := open(t, t.TempDir())
 	files := []file{picture("winter/ice.jpg"), picture("Größe 100%.png"), {"fog.jpg", content("", strings.Repeat("fog and ", 200_000))}}
-	s.add("sail-81c0", "/albums/harbour", files...)
+	s.add(keyOfAnn, "/albums/harbour", files...)
 	w, _ := s.ask("", "GET", "/albums/harbour/archive", nil)
 	if kind := w.Header.Get("Content-Type"); !strings.HasPrefix(kind, "application/zip") {
 		t.Errorf("the archive is a %s", kind)

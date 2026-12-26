@@ -8,7 +8,7 @@ import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { trial } from '../../../src/machine/trial.ts'
 import { loader, meta } from '../../routes/best.tsx'
 import { best } from './data.server.ts'
-import { groupPath, GROUPS, groupsOf, openedBy, type Group } from './groups.ts'
+import { groupPath, GROUPS, groupsOf, openedBy, shownOf, type Group } from './groups.ts'
 import { Jobs } from './jobs.tsx'
 
 /** Every file is read here, also while other work keeps the computer busy. */
@@ -48,7 +48,7 @@ const drawn = (path: string, place?: string): string =>
     createElement(
       MemoryRouter,
       { initialEntries: [path] },
-      createElement(Jobs, { jobs: jobs(), dearer: [], asked: 11, place }, 'The same under every group'),
+      createElement(Jobs, { jobs: jobs(), asked: 11, place }, 'The same under every group'),
     ),
   )
 
@@ -82,6 +82,15 @@ describe('the groups of jobs', () => {
       today: ['read a web page: plain'],
       plain: ['count lines: plain'],
     })
+  })
+
+  test('show a proven tool once, by the test in which our own program called it', () => {
+    const job = jobs().find(({ id, kind }) => id === 'count lines' && kind === 'commands')
+    const [first] = job?.rows ?? []
+    if (!first) throw new Error('no proven row')
+    const ours = Object.assign({}, first, { choice: Object.assign({}, first.choice, { ours: true }) })
+    expect(shownOf({ rows: [first, ours] })).toEqual([ours])
+    expect(shownOf({ rows: [first, first] }).at(0)).toBe(first)
   })
 
   test('stand each at an address of its own, the first one at the page itself', () => {

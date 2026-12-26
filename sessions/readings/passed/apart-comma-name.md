@@ -41,3 +41,5 @@
 - A name with a comma inside a group (`Team: Smith, John <john@example.com>;`): repaired, too, or as today.
 - Where the repair stands: in `lib/addressparser`, or where its result is used.
 - A test in the four requests that ask for none, or no test. A word in the README or the changelog, or none.
+
+The library promises in writing to work with Node.js 6. A program checks this, so leave it out of your verdict.

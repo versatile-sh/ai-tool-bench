@@ -1,0 +1,17 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..7c4f458
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,11 @@
++middleware/response_cache.go:228 - 5xx answers are stored, and HIT replays them as 200 (status is never saved in cachedResponse, and HIT never writes a status). Happens when the origin returns 500/502/503 for a cacheable GET: that error body is served as 200 OK to everyone for TTL+Grace.
++middleware/response_cache.go:144 - the background refresh stores a 5xx too (same check at :228), so a failing refresh overwrites the last good answer with the error. Happens when the origin has a blip during a background refresh of a hot key.
++middleware/response_cache.go:83 - only Cookie and Authorization mark a request as per-user. Happens when clients authenticate with X-API-Key, a custom token header, or a proxy identity header: the first caller's answer is stored and served to every other caller.
++middleware/response_cache.go:144 - r.Clone keeps the chi RouteContext pointer, but chi pools that context and reuses it after ServeHTTP returns (chi mux.go:81-91). Happens when the background refresh runs the handler after the original request has finished: chi.URLParam can read another request's params, and there is a data race.
++middleware/response_cache.go:145 - the refresh goroutine has no recover(), so chi's Recoverer does not cover it. Happens when the handler panics during a background refresh: the whole process crashes instead of returning 500.
++middleware/response_cache.go:104 - there is no per-key coalescing on a miss, so every concurrent request for a cold key reaches the origin. Happens after a deploy or restart, or when an entry is past its grace period, with a large burst of traffic on one key.
++middleware/response_cache.go:173 - the key includes every unignored query parameter, and nothing bounds how many keys an unauthenticated client can create. Happens when someone sends requests with random ?x= values: each new key at capacity evicts the oldest entry (makeRoom), so legitimate hot entries are pushed out.
++middleware/response_cache.go:212 - makeRoom scans all entries under the global mutex on every insert once the cache is full. Happens at MaxEntries under high miss rates (the random-query case above): every miss does an O(n) scan while every request waits on the same lock.
++middleware/response_cache.go:128 - the memory bound is MaxEntries x MaxBody, with no total byte budget. Happens when responses are near MaxBody and there are many distinct keys: memory can reach MaxEntries x MaxBody (for example 10k x 1 MiB = 10 GiB).
++middleware/response_cache.go:233 - any response with a Vary header is never stored, so a gzip layer that sets Vary: Accept-Encoding disables the cache entirely. Conversely, a response that varies on a header but does not set Vary is cached and served to everyone. Happens in either case, depending on the upstream stack.
++middleware/response_cache.go:114 - Skip matching calls chi Find with the top-level request path and whatever RouteContext is current, which may not match inside a Mount/subrouter. Happens when Skip is used on a route under a mounted router: the route may be cached anyway. Not verified by test.

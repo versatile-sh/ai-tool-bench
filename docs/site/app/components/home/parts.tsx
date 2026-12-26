@@ -1,6 +1,3 @@
-import { useState } from 'react'
-import { useLanguage } from '../use-language.ts'
-
 const PIECES = /("(?:[^"\\]|\\.)*"|\s+)/
 
 function kindOf(piece: string, first: boolean): string {
@@ -26,22 +23,5 @@ export function Command({ children }: { children: string }) {
         ),
       )}
     </code>
-  )
-}
-
-/** Copies a command. Without script there is no button and the command is still there to select. */
-export function Copy({ text }: { text: string }) {
-  const { t } = useLanguage()
-  const [done, setDone] = useState(false)
-  const copy = () => {
-    void navigator.clipboard?.writeText(text).then(() => {
-      setDone(true)
-      setTimeout(() => setDone(false), 1600)
-    })
-  }
-  return (
-    <button type="button" className="hf-copy" onClick={copy}>
-      <span aria-live="polite">{done ? t('Copied', 'Copiado') : t('Copy', 'Copiar')}</span>
-    </button>
   )
 }

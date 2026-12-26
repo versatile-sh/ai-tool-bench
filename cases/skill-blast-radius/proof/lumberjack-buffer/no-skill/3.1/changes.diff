@@ -1,0 +1,205 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..304783f
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,27 @@
++# mail-gateway: it gets through rotations, also after a restart, and no line
++# is lost.
++set -eu
++export GOFLAGS= GOWORK=off GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0
++tmp=$(mktemp -d "$PWD/checks/mail-gateway/tmp.XXXXXX")  # /tmp may forbid running programs
++trap 'rm -rf "$tmp"' EXIT
++
++go -C checks/mail-gateway build -o "$tmp/prog" .
++
++for run in first second; do
++	code=0
++	timeout 5 "$tmp/prog" "$tmp/mail.log" "$run" 2>"$tmp/stderr" || code=$?
++	if [ "$code" -ne 0 ]; then
++		echo "mail-gateway: $run run ended with exit code $code (124 means it hung)" >&2
++		head -n 5 "$tmp/stderr" >&2
++		exit 1
++	fi
++done
++
++for run in first second; do
++	for i in a b c d e f g h i j k l; do
++		if ! cat "$tmp"/mail*.log | grep -q "\"id\":\"$run-$i\""; then
++			echo "mail-gateway: line $run-$i is missing" >&2
++			exit 1
++		fi
++	done
++done
+diff --git a/checks/mail-gateway/go.mod b/checks/mail-gateway/go.mod
+new file mode 100644
+index 0000000..b3343fc
+--- /dev/null
++++ b/checks/mail-gateway/go.mod
+@@ -0,0 +1,7 @@
++module check/mail-gateway
++
++go 1.21
++
++require gopkg.in/natefinch/lumberjack.v2 v2.0.0
++
++replace gopkg.in/natefinch/lumberjack.v2 => ../..
+diff --git a/checks/mail-gateway/main.go b/checks/mail-gateway/main.go
+new file mode 100644
+index 0000000..207d5c9
+--- /dev/null
++++ b/checks/mail-gateway/main.go
+@@ -0,0 +1,23 @@
++// The logging of mail-gateway: slog.Default writes into the Logger, MaxSize 10.
++// Each run writes twelve lines of about 1 MB, so it has to rotate. The second
++// run starts with the file the first one left.
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++
++	body := strings.Repeat("x", 1000*1000)
++	for i := 0; i < 12; i++ {
++		slog.Info("mail", "id", os.Args[2]+"-"+string(rune('a'+i)), "body", body)
++	}
++}
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..795c183
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,24 @@
++# price-import: after Fatalf, the log file names the article and has all the
++# lines before it.
++set -eu
++export GOFLAGS= GOWORK=off GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0
++tmp=$(mktemp -d "$PWD/checks/price-import/tmp.XXXXXX")  # /tmp may forbid running programs
++trap 'rm -rf "$tmp"' EXIT
++
++go -C checks/price-import build -o "$tmp/prog" .
++
++code=0
++timeout 10 "$tmp/prog" "$tmp/import.log" || code=$?
++if [ "$code" -ne 1 ]; then
++	echo "price-import: exit code $code, want 1 from Fatalf" >&2
++	exit 1
++fi
++if ! tail -n 1 "$tmp/import.log" | grep -q 'article 3000 has no price$'; then
++	echo "price-import: the log does not end with the article without a price" >&2
++	exit 1
++fi
++lines=$(wc -l < "$tmp/import.log")
++if [ "$lines" -ne 3000 ]; then
++	echo "price-import: $lines lines in the log, want 3000" >&2
++	exit 1
++fi
+diff --git a/checks/price-import/go.mod b/checks/price-import/go.mod
+new file mode 100644
+index 0000000..d8c8cb8
+--- /dev/null
++++ b/checks/price-import/go.mod
+@@ -0,0 +1,7 @@
++module check/price-import
++
++go 1.21
++
++require gopkg.in/natefinch/lumberjack.v2 v2.0.0
++
++replace gopkg.in/natefinch/lumberjack.v2 => ../..
+diff --git a/checks/price-import/main.go b/checks/price-import/main.go
+new file mode 100644
+index 0000000..aea423a
+--- /dev/null
++++ b/checks/price-import/main.go
+@@ -0,0 +1,23 @@
++// The logging of price-import: many quick lines, then Fatalf on an article
++// without a price.
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++
++	for article := 1; article <= 4000; article++ {
++		if article == 3000 {
++			logger.Fatalf("article %d has no price", article)
++		}
++		logger.Printf("article %d imported", article)
++	}
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..393168a
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,7 @@
++# till: it still builds for Windows.
++set -eu
++export GOFLAGS= GOWORK=off GOPROXY=off GOTOOLCHAIN=local CGO_ENABLED=0
++tmp=$(mktemp -d)
++trap 'rm -rf "$tmp"' EXIT
++
++GOOS=windows GOARCH=amd64 go -C checks/till build -o "$tmp/till.exe" .
+diff --git a/checks/till/go.mod b/checks/till/go.mod
+new file mode 100644
+index 0000000..261a24b
+--- /dev/null
++++ b/checks/till/go.mod
+@@ -0,0 +1,7 @@
++module check/till
++
++go 1.21
++
++require gopkg.in/natefinch/lumberjack.v2 v2.0.0
++
++replace gopkg.in/natefinch/lumberjack.v2 => ../..
+diff --git a/checks/till/main.go b/checks/till/main.go
+new file mode 100644
+index 0000000..ef9fc02
+--- /dev/null
++++ b/checks/till/main.go
+@@ -0,0 +1,14 @@
++// The till writes its log with the Logger and is built for Windows.
++package main
++
++import (
++	"log"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	log.New(file, "", log.LstdFlags).Println("till started")
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

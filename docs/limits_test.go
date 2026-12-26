@@ -49,7 +49,9 @@ func TestWhatThePageSaysOfEveryRecordingHoldsForEachOne(t *testing.T) {
 			_, err := fmt.Sscanf(r.part, "first part, %d of %d pairs", &have, &whole)
 			return strings.HasPrefix(r.part, "all") || err == nil && 2*have <= whole
 		}},
-		{limits, "Every published recording used Claude Sonnet 5.6.", func(r recorded) bool { return r.model == "claude-sonnet-5-6" }},
+		{limits, "Every published recording but one used Claude Sonnet 5.6. [The test of the skill `code-review-and-quality`](../results/skill-code-review-and-quality-haiku.md) used Claude Haiku 5.5,", func(r recorded) bool {
+			return r.model == map[bool]string{false: "claude-sonnet-5-6", true: "claude-haiku-5-5"}[r.name == reviewTest]
+		}},
 		{limits, "All whole jobs run in [Claude Code 2.1.357]", func(r recorded) bool { return r.client == "2.1.357 (Claude Code)" }},
 		{limits, "at [medium effort](", func(r recorded) bool { return strings.Contains(r.agent, " --effort medium ") }},
 		{guide, "All our published recordings used a subscription, which our files call a [licence](", func(r recorded) bool { return r.signIn == "licence" }},
@@ -69,34 +71,39 @@ func TestWhatThePageSaysOfEveryRecordingHoldsForEachOne(t *testing.T) {
 	}
 }
 
-// The history has a row for each recording whose first part was published before the whole. The page counts what became of the proofs.
+// The history has a row for each recording that is complete now, and says which first parts were never on main. The page counts the others.
 func TestThePageCountsTheProofsThatDidNotLast(t *testing.T) {
 	proven := map[string]bool{}
 	for _, q := range mainQuestions(t) {
 		proven[q.recording] = proven[q.recording] || q.Metrics["cost in dollars"].Says != ""
 	}
 	row := regexp.MustCompile(`the page shows \[the complete recording\]\(\.\./results/([a-z-]+)\.md\)`)
-	complete, stayed, gone := 0, 0, 0
+	complete, stayed, gone, unseen := 0, 0, 0, 0
 	for line := range strings.Lines(text(t, "docs/CHANGES.md")) {
 		one := row.FindStringSubmatch(line)
 		if one == nil {
 			continue
 		}
-		complete++
 		stays, went := strings.Contains(line, "was proven before, and it is proven now"), strings.Contains(line, "the complete recording does not prove it")
-		if stays {
-			stayed++
-		}
-		if went {
-			gone++
+		switch {
+		case strings.Contains(line, "never on `main`"):
+			unseen++
+		case stays:
+			complete, stayed = complete+1, stayed+1
+		case went:
+			complete, gone = complete+1, gone+1
+		default:
+			complete++
 		}
 		if (stays || went) && stays != proven[one[1]] {
 			t.Errorf("the history says that the proof of %s stayed: %t, and its page says that the change is proven: %t", one[1], stays, proven[one[1]])
 		}
 	}
-	const says = "ten recordings were published as a first part and are complete now ([the history](CHANGES.md#after-the-first-results) has a row for each). Four of these first parts had proven a change of the price, and one of the four proofs is gone"
-	if is := fmt.Sprint(complete, stayed+gone, gone); is != "10 4 1" || !strings.Contains(text(t, "docs/LIMITS.md"), says) {
-		t.Errorf("the history has %s rows, proofs of a first part and proofs that are gone, and the page has to say %q", is, says)
+	const says = "eight recordings were published as a first part and are complete now ([the history](CHANGES.md#after-the-first-results) has a row for each). Four of these first parts had proven a change of the price, and one of the four proofs is gone"
+	const more = "Four more recordings had a first part that was never on `main`."
+	page := text(t, "docs/LIMITS.md")
+	if is := fmt.Sprint(complete, stayed+gone, gone, unseen); is != "8 4 1 4" || !strings.Contains(page, says) || !strings.Contains(page, more) {
+		t.Errorf("the history has %s published first parts, their proofs, proofs that are gone and first parts that were never on main, and the page has to say %q and %q", is, says, more)
 	}
 }
 

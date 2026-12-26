@@ -1,0 +1,179 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..60ac7f7 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -270,6 +270,12 @@ $ pizza-options --cheese stilton
+ cheese: stilton
+ ```
+ 
++Use `.secret()` to show `***` instead of an option's values in the help and in invalid value errors, such as for a token saved from an earlier run:
++
++```js
++program.addOption(new Option('--token <token>').default(saved).secret());
++```
++
+ ### Other option types, negatable boolean and boolean|value
+ 
+ You can define a boolean option long name with a leading `no-` to set the option value to `false` when used.
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..108065c 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -709,13 +709,13 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     this.on('option:' + oname, (val) => {
+-      const invalidValueMessage = `error: option '${option.flags}' argument '${val}' is invalid.`;
++      const invalidValueMessage = `error: option '${option.flags}' argument '${option._displayValue(val)}' is invalid.`;
+       handleOptionValue(val, invalidValueMessage, 'cli');
+     });
+ 
+     if (option.envVar) {
+       this.on('optionEnv:' + oname, (val) => {
+-        const invalidValueMessage = `error: option '${option.flags}' value '${val}' from env '${option.envVar}' is invalid.`;
++        const invalidValueMessage = `error: option '${option.flags}' value '${option._displayValue(val)}' from env '${option.envVar}' is invalid.`;
+         handleOptionValue(val, invalidValueMessage, 'env');
+       });
+     }
+diff --git a/lib/help.js b/lib/help.js
+index d39a587..cf6d2fd 100644
+--- a/lib/help.js
++++ b/lib/help.js
+@@ -345,13 +345,13 @@ export class Help {
+         (option.isBoolean() && typeof option.defaultValue === 'boolean');
+       if (showDefault) {
+         extraInfo.push(
+-          `default: ${option.defaultValueDescription || JSON.stringify(option.defaultValue)}`,
++          `default: ${option.defaultValueDescription || option._displayValue(JSON.stringify(option.defaultValue))}`,
+         );
+       }
+     }
+     // preset for boolean and negated are more for programmer than end user
+     if (option.presetArg !== undefined && option.optional) {
+-      extraInfo.push(`preset: ${JSON.stringify(option.presetArg)}`);
++      extraInfo.push(`preset: ${option._displayValue(JSON.stringify(option.presetArg))}`);
+     }
+     if (option.envVar !== undefined) {
+       extraInfo.push(`env: ${option.envVar}`);
+diff --git a/lib/option.js b/lib/option.js
+index ff8886a..208ea79 100644
+--- a/lib/option.js
++++ b/lib/option.js
+@@ -30,6 +30,7 @@ export class Option {
+     this.envVar = undefined;
+     this.parseArg = undefined;
+     this.hidden = false;
++    this.isSecret = false;
+     this.argChoices = undefined;
+     this.conflictsWith = [];
+     this.implied = undefined;
+@@ -50,6 +51,33 @@ export class Option {
+     return this;
+   }
+ 
++  /**
++   * Keep the values of this option out of the help and error messages written by Commander.
++   *
++   * @example
++   * new Option('--token <token>').default(savedToken).secret();
++   *
++   * @param {boolean} [secret]
++   * @return {Option}
++   */
++
++  secret(secret = true) {
++    this.isSecret = !!secret;
++    return this;
++  }
++
++  /**
++   * The text to show for a value of this option in help and error messages.
++   *
++   * @param {string} text
++   * @return {string}
++   * @package
++   */
++
++  _displayValue(text) {
++    return this.isSecret ? '***' : text;
++  }
++
+   /**
+    * Preset to use when option used without option-argument, especially optional but also boolean and negated.
+    * The custom processing (parseArg) is called.
+diff --git a/tests/option.secret.test.js b/tests/option.secret.test.js
+new file mode 100644
+index 0000000..b62bba1
+--- /dev/null
++++ b/tests/option.secret.test.js
+@@ -0,0 +1,54 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import * as commander from '../index.js';
++
++function makeProgram(option) {
++  return new commander.Command()
++    .exitOverride()
++    .configureOutput({ writeErr: () => {} })
++    .addOption(option);
++}
++
++test('when option is secret then help hides default and preset', () => {
++  const program = makeProgram(
++    new commander.Option('--token [t]')
++      .default('saved-value')
++      .preset('preset-value')
++      .secret(),
++  );
++  const help = program.helpInformation();
++  assert.match(help, /default: \*\*\*, preset: \*\*\*/);
++  assert.doesNotMatch(help, /saved-value|preset-value/);
++});
++
++test('when secret(false) then help shows default', () => {
++  const program = makeProgram(
++    new commander.Option('--token <t>').default('saved-value').secret(false),
++  );
++  assert.match(program.helpInformation(), /default: "saved-value"/);
++});
++
++test('when secret option value is invalid then error hides it', () => {
++  const program = makeProgram(
++    new commander.Option('--token <t>').choices(['a']).secret(),
++  );
++  assert.throws(
++    () => program.parse(['--token', 'typed-value'], { from: 'user' }),
++    (err) => err.message.includes("'***'") && !err.message.includes('typed-value'),
++  );
++});
++
++test('when secret option env value is invalid then error hides it', (t) => {
++  process.env.SECRET_TEST_TOKEN = 'env-value';
++  t.after(() => delete process.env.SECRET_TEST_TOKEN);
++  const program = makeProgram(
++    new commander.Option('--token <t>')
++      .env('SECRET_TEST_TOKEN')
++      .choices(['a'])
++      .secret(),
++  );
++  assert.throws(
++    () => program.parse([], { from: 'user' }),
++    (err) => err.message.includes("'***'") && !err.message.includes('env-value'),
++  );
++});
+diff --git a/typings/index.d.ts b/typings/index.d.ts
+index 4c5667a..d5794cd 100644
+--- a/typings/index.d.ts
++++ b/typings/index.d.ts
+@@ -118,6 +118,11 @@ export class Option {
+    */
+   default(value: unknown, description?: string): this;
+ 
++  /**
++   * Keep the values of this option out of the help and error messages written by Commander.
++   */
++  secret(secret?: boolean): this;
++
+   /**
+    * Preset to use when option used without option-argument, especially optional but also boolean and negated.
+    * The custom processing (parseArg) is called.

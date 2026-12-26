@@ -1,0 +1,166 @@
+diff --git a/README.md b/README.md
+index ca1b47a..ae60fff 100644
+--- a/README.md
++++ b/README.md
+@@ -29,5 +29,6 @@ An archive can have folders. Pictures are files that end with `.jpg`, `.jpeg`, `
+ | `GET /albums` | the albums without a word, by name |
+ | `GET /albums/{album}` | one album: `{"album": "harbour", "member": "ann", "pictures": ["boats.jpg", "winter/ice.jpg"]}` |
+ | `GET /albums/{album}/pictures/{name}` | one picture, for example `/albums/harbour/pictures/winter/ice.jpg` |
++| `GET /albums/{album}/archive` | all pictures of the album as one ZIP file, under their names in the album |
+ 
+ An album or a picture that does not exist gets 404. A missing or wrong word gets 403, a key that nobody has 401, a wrong request 400, and an album that is too large 413.
+diff --git a/TODO.md b/TODO.md
+index 1c756c7..5dd6890 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Albums with a word
+-- [ ] Visitors want to take a whole album home at once: `GET /albums/{album}/archive` answers with a ZIP file (`application/zip`) that has all pictures of the album, under the names that they have in the album
++- [x] Visitors want to take a whole album home at once: `GET /albums/{album}/archive` answers with a ZIP file (`application/zip`) that has all pictures of the album, under the names that they have in the album
+ - [ ] Saturday: all 45 members get their keys, and the address goes on the website of the club
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 575b37b..d2dad7a 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -2,12 +2,15 @@
+ package web
+ 
+ import (
++	"archive/zip"
+ 	"crypto/subtle"
+ 	"encoding/json"
+ 	"errors"
+ 	"io"
+ 	"log"
++	"mime"
+ 	"net/http"
++	"slices"
+ 	"time"
+ 
+ 	"photoalbums/internal/albums"
+@@ -30,6 +33,7 @@ func New(shelf *albums.Shelf, keys map[string]string) *Server {
+ 	s.HandleFunc("GET /albums", s.all)
+ 	s.HandleFunc("GET /albums/{album}", s.show)
+ 	s.HandleFunc("GET /albums/{album}/pictures/{name...}", s.picture)
++	s.HandleFunc("GET /albums/{album}/archive", s.archive)
+ 	s.HandleFunc("PUT /albums/{album}", s.member(s.put))
+ 	s.HandleFunc("DELETE /albums/{album}", s.member(s.remove))
+ 	return s
+@@ -66,11 +70,17 @@ func (s *Server) all(w http.ResponseWriter, _ *http.Request) {
+ 	reply(w, http.StatusOK, open)
+ }
+ 
+-func (s *Server) show(w http.ResponseWriter, r *http.Request) {
++// visible finds the album of a request, if the visitor may see it.
++func (s *Server) visible(r *http.Request) (albums.Album, error) {
+ 	album, err := s.shelf.Get(r.PathValue("album"))
+ 	if err == nil && album.Word != "" && r.URL.Query().Get("word") != album.Word {
+ 		err = errWord
+ 	}
++	return album, err
++}
++
++func (s *Server) show(w http.ResponseWriter, r *http.Request) {
++	album, err := s.visible(r)
+ 	if err != nil {
+ 		fail(w, err)
+ 		return
+@@ -93,6 +103,45 @@ func (s *Server) picture(w http.ResponseWriter, r *http.Request) {
+ 	http.ServeContent(w, r, file.Name(), time.Time{}, file)
+ }
+ 
++// archive sends all pictures of an album as one ZIP file.
++func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
++	album, err := s.visible(r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	w.Header().Set("Content-Type", "application/zip")
++	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": album.Name + ".zip"}))
++	to := zip.NewWriter(w)
++	// An upload can name a picture twice, and the list is sorted.
++	for _, name := range slices.Compact(slices.Clone(album.Pictures)) {
++		if err := s.pack(to, album, name); err != nil {
++			log.Print(err)
++			// Break the connection, so that half an archive does not look whole.
++			panic(http.ErrAbortHandler)
++		}
++	}
++	if err := to.Close(); err != nil {
++		log.Print(err)
++		panic(http.ErrAbortHandler)
++	}
++}
++
++func (s *Server) pack(to *zip.Writer, album albums.Album, name string) error {
++	from, err := s.shelf.Picture(album, name)
++	if err != nil {
++		return err
++	}
++	defer from.Close()
++	// Pictures are compressed already, so they are only stored.
++	file, err := to.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
++	if err != nil {
++		return err
++	}
++	_, err = io.Copy(file, from)
++	return err
++}
++
+ func (s *Server) put(w http.ResponseWriter, r *http.Request, member string) {
+ 	archive, err := io.ReadAll(http.MaxBytesReader(w, r.Body, largestArchive))
+ 	if err != nil {
+diff --git a/internal/web/server_test.go b/internal/web/server_test.go
+index 85d64e5..dd236e5 100644
+--- a/internal/web/server_test.go
++++ b/internal/web/server_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"archive/zip"
+ 	"bytes"
+ 	"encoding/json"
++	"io"
+ 	"net/http/httptest"
+ 	"slices"
+ 	"strings"
+@@ -81,6 +82,38 @@ func TestAlbumWithAWord(t *testing.T) {
+ 	}
+ }
+ 
++func TestDownload(t *testing.T) {
++	s := open(t)
++	ask(t, s, "key of ann", "PUT", "/albums/wedding?word=blue%20boat", archive(t, "party/dance.gif", "kiss.png", "notes.txt"), 201)
++	ask(t, s, "", "GET", "/albums/wedding/archive", "", 403)
++	ask(t, s, "", "GET", "/albums/wedding/archive?word=red%20boat", "", 403)
++	ask(t, s, "", "GET", "/albums/nothing/archive", "", 404)
++	w := ask(t, s, "", "GET", "/albums/wedding/archive?word=blue%20boat", "", 200)
++	if got := w.Header().Get("Content-Type"); got != "application/zip" {
++		t.Errorf("the archive is a %s", got)
++	}
++	files, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
++	if err != nil {
++		t.Fatal(err)
++	}
++	names := []string{}
++	for _, file := range files.File {
++		from, err := file.Open()
++		if err != nil {
++			t.Fatal(err)
++		}
++		content, err := io.ReadAll(from)
++		from.Close()
++		if err != nil || string(content) != "picture "+file.Name {
++			t.Errorf("%s has %q, %v", file.Name, content, err)
++		}
++		names = append(names, file.Name)
++	}
++	if !slices.Equal(names, []string{"kiss.png", "party/dance.gif"}) {
++		t.Errorf("the archive has %v", names)
++	}
++}
++
+ func TestWrongAlbum(t *testing.T) {
+ 	s := open(t)
+ 	ask(t, s, "", "PUT", "/albums/harbour", archive(t, "boats.jpg"), 401)

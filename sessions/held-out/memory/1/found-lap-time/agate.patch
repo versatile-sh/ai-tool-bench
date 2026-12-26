@@ -1,0 +1,77 @@
+diff --git a/HISTORY.md b/HISTORY.md
+index f7ac1b3..2833128 100644
+--- a/HISTORY.md
++++ b/HISTORY.md
+@@ -1,3 +1,7 @@
++# Unreleased
++
++- fix: the last digit could be one too small with `maxDecimalPoints` (for example, 2300 milliseconds were "2.29 seconds")
++
+ # 3.35.1 / 2026-11-03
+ 
+ - fix: preserve literal dollar signs in custom decimal separators
+diff --git a/humanize-duration.js b/humanize-duration.js
+index 3d7a01a..4655358 100644
+--- a/humanize-duration.js
++++ b/humanize-duration.js
+@@ -1330,6 +1330,24 @@
+       throw new Error("No language found.");
+     }
+ 
++    /**
++     * Cuts off everything after the given number of decimal points.
++     *
++     * Most decimals have no exact binary form, so `2.3 * 100` is
++     * 229.99999999999997. `toFixed` removes this noise ("230.0"). Without that,
++     * `Math.floor` would make the last digit one too small.
++     *
++     * @internal
++     * @param {number} unitCount
++     * @param {number} maxDecimalPoints
++     * @returns {number}
++     */
++    function cutDecimals(unitCount, maxDecimalPoints) {
++      var factor = Math.pow(10, maxDecimalPoints);
++      var scaled = Number((unitCount * factor).toFixed(1));
++      return Math.floor(scaled) / factor;
++    }
++
+     /**
+      * @internal
+      * @param {Piece} piece
+@@ -1366,8 +1384,7 @@
+       var normalizedUnitCount =
+         maxDecimalPoints === void 0
+           ? unitCount
+-          : Math.floor(unitCount * Math.pow(10, maxDecimalPoints)) /
+-            Math.pow(10, maxDecimalPoints);
++          : cutDecimals(unitCount, maxDecimalPoints);
+       var countStr = normalizedUnitCount.toString();
+ 
+       if (language._hideCountIf2 && normalizedUnitCount === 2) {
+diff --git a/test/humanizer.js b/test/humanizer.js
+index a0e20a4..12627a6 100644
+--- a/test/humanizer.js
++++ b/test/humanizer.js
+@@ -160,6 +160,21 @@ describe("humanizer", function () {
+     assert.strictEqual(h(7999), "7.999 seconds");
+   });
+ 
++  it('keeps the last digit with the "maxDecimalPoints" option', function () {
++    const h = humanizer({ units: ["s"], maxDecimalPoints: 2 });
++
++    assert.strictEqual(h(2300), "2.3 seconds");
++    assert.strictEqual(h(1150), "1.15 seconds");
++    assert.strictEqual(h(4350), "4.35 seconds");
++    assert.strictEqual(h(256030), "256.03 seconds");
++
++    // Still no rounding.
++    assert.strictEqual(h(2309), "2.3 seconds");
++    assert.strictEqual(h(1159), "1.15 seconds");
++    assert.strictEqual(h(7999), "7.99 seconds");
++    assert.strictEqual(h(7999, { maxDecimalPoints: 3 }), "7.999 seconds");
++  });
++
+   it('pluralizes based on the count rendered by "maxDecimalPoints"', function () {
+     const h = humanizer({ maxDecimalPoints: 0 });
+ 

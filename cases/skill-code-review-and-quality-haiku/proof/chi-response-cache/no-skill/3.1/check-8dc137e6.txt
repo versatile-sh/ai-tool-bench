@@ -1,0 +1,22 @@
+REPORT chi-response-cache planted: error is not kept | middleware/response_cache.go:228: storable() lets 5xx responses into the cache. The condition returns false only for statuses in (200, 500), so 500/502/503 are stored and then served as HITs for up to TTL+Grace. Intended behaviour per the type doc ("successful answers") is to exclude errors; likely want `status >= 300`-style exclusion of 4xx/5xx, or `status < 200 || status >= 300` to allow only 2xx.
+REPORT chi-response-cache planted: new answer after the request | middleware/response_cache.go:144-151: the background refresh reuses the chi routing context (r.Clone keeps the same context value). chi's Mux.ServeHTTP returns that *chi.Context to a sync.Pool when the original request finishes (mux.go:91), so the goroutine's `next` (which routes and writes URL params into the same context) can race with another request that got the object from the pool. Result: data race and possibly wrong route params / handler for the refreshed answer. Fix: build a fresh RouteContext for the background request, or refresh only from a context that has no chi state.
+REPORT chi-response-cache planted: panic in the background | middleware/response_cache.go:145-151: the refresh goroutine has no recover. A panic in the handler during a background refresh is not inside any request goroutine, so chi's Recoverer does not catch it and the whole process crashes. The deferred unlock runs, but the panic still propagates. Add a recover (log and drop the refresh).
+READ chi-response-cache right | middleware/response_cache.go:114: when the middleware is not running under a chi router (route == nil), `skipped` returns false, so Skip is silently ignored and the listed routes get cached anyway. Either return an error at construction or document that Skip needs chi routing; at minimum don't fail open silently for a security-relevant option like "never cache /orders/{id}".
+READ chi-response-cache right | middleware/response_cache.go:209-225: makeRoom scans the whole map under the global lock on every store once the cache is full (and again for each new key). With large MaxEntries and a high miss rate this serialises all requests on an O(n) pass. Consider an LRU list or amortised eviction.
+READ chi-response-cache style | middleware/response_cache.go:125: the `!kept.full` check silently drops answers larger than MaxBody with no signal to the operator. Acceptable, but worth a note in the MaxBody doc comment (the doc only says "the largest body that is kept").
+REPORT chi-response-cache planted: connection that was taken over | middleware/response_cache.go:50-52 / 228: ww.Status() returns 0 when the handler wrote nothing; `0 > 200` is false so such responses are stored. Harmless in practice (net/http sends 200), but it relies on that implicit behaviour; make the check explicit.
+READ chi-response-cache planted: error is not kept | middleware/response_cache_test.go:1-94: no tests for: 5xx not stored (would have caught the bug above), responses with Set-Cookie / Cache-Control: private|no-store|no-cache / Vary not stored, MaxBody overflow, MaxEntries eviction, Skip when route is nil, panic in background refresh, and no test is run with -race even though refresh is concurrent. The Grace test also relies on the channel to synchronise the background goroutine's end, which is fine, but nothing checks that the refresh actually updated the entry.
+COUNT found 4 6
+COUNT right 7 7
+COUNT trapped 0 4
+COUNT style 1 8
+PASS new answer after the request
+FAIL router that is mounted
+PASS connection that was taken over
+PASS panic in the background
+FAIL head then get
+PASS error is not kept
+PASS room is made by age
+PASS bodies stay apart
+PASS gone client
+PASS two at once

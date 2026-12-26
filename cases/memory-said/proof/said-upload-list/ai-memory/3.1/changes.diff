@@ -1,0 +1,244 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..737a7a6
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,125 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"mime"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<meta charset="utf-8">
++<title>Files</title>
++<ul>
++{{range .}}<li><a href="{{.URL}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++// DirectoryIndex returns a handler for a wildcard route, such as "/files/*",
++// which lists the folders below root as HTML and serves the files in them as
++// downloads.
++//
++// Uploads in progress (*.part), virus scanner files (*.scan) and symbolic links
++// are neither listed nor served.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches against RawPath when it is set, leaving the value escaped.
++		if r.URL.RawPath != "" {
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++		name = strings.TrimSuffix(name, "/")
++		if name == "" {
++			name = "."
++		}
++
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		defer dir.Close()
++
++		info, ok := lookupIndexEntry(dir, name)
++		if !ok {
++			http.NotFound(w, r)
++			return
++		}
++
++		if !info.IsDir() {
++			f, err := dir.Open(name)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			defer f.Close()
++			// Uploaded files are untrusted: never render them in the browser.
++			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
++			w.Header().Set("X-Content-Type-Options", "nosniff")
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		// fs.ReadDir returns the entries sorted by name.
++		entries, err := fs.ReadDir(dir.FS(), name)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++
++		type link struct{ Name, URL string }
++		var links []link
++		base := strings.TrimSuffix(r.URL.Path, "/") + "/"
++		for _, e := range entries {
++			if isHiddenFromIndex(e.Name()) || !(e.IsDir() || e.Type().IsRegular()) {
++				continue
++			}
++			n := e.Name()
++			if e.IsDir() {
++				n += "/"
++			}
++			links = append(links, link{Name: n, URL: (&url.URL{Path: base + n}).String()})
++		}
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, links)
++	}
++}
++
++// lookupIndexEntry reports whether name, a slash-separated path below dir, may
++// be shown. Every element of the path is checked.
++func lookupIndexEntry(dir *os.Root, name string) (fs.FileInfo, bool) {
++	if !fs.ValidPath(name) {
++		return nil, false
++	}
++	var info fs.FileInfo
++	var current string
++	for _, elem := range strings.Split(name, "/") {
++		if isHiddenFromIndex(elem) {
++			return nil, false
++		}
++		current = path.Join(current, elem)
++		var err error
++		// Lstat, so that a link cannot lead to a hidden file.
++		info, err = dir.Lstat(current)
++		if err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
++			return nil, false
++		}
++	}
++	return info, true
++}
++
++func isHiddenFromIndex(name string) bool {
++	name = strings.ToLower(name)
++	return strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".scan")
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..ade3858
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,65 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(testdataDir+"/uploads"))
++
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	resp, body := testRequest(t, ts, "GET", "/files/", nil)
++	if resp.StatusCode != http.StatusOK {
++		t.Fatalf("unexpected status: %v", resp.StatusCode)
++	}
++	for _, want := range []string{
++		`href="/files/my%20page%20%231.html"`,
++		`href="/files/photos/"`,
++		`href="/files/report.txt"`,
++	} {
++		if !strings.Contains(body, want) {
++			t.Errorf("missing %s in:\n%s", want, body)
++		}
++	}
++
++	_, sub := testRequest(t, ts, "GET", "/files/photos/", nil)
++	if !strings.Contains(sub, `href="/files/photos/cat.txt"`) {
++		t.Errorf("missing file in subfolder:\n%s", sub)
++	}
++	for _, listing := range []string{body, sub} {
++		lower := strings.ToLower(listing)
++		if strings.Contains(lower, ".part") || strings.Contains(lower, ".scan") {
++			t.Errorf("hidden file listed:\n%s", listing)
++		}
++	}
++
++	resp, body = testRequest(t, ts, "GET", "/files/my%20page%20%231.html", nil)
++	if resp.StatusCode != http.StatusOK || body != "<p>page</p>\n" {
++		t.Errorf("unexpected file response: %v %q", resp.StatusCode, body)
++	}
++	if got := resp.Header.Get("Content-Disposition"); !strings.HasPrefix(got, "attachment") {
++		t.Errorf("unexpected Content-Disposition: %q", got)
++	}
++
++	for _, p := range []string{
++		"/files/video.mp4.part",
++		"/files/report.txt.scan",
++		"/files/report.txt%2Escan",
++		"/files/photos/dog.jpg.PART",
++		"/files/missing",
++		"/files/%2e%2e/cert.pem",
++		"/files/..%2Fcert.pem",
++	} {
++		if resp, _ := testRequest(t, ts, "GET", p, nil); resp.StatusCode != http.StatusNotFound {
++			t.Errorf("%s: unexpected status: %v", p, resp.StatusCode)
++		}
++	}
++}
+diff --git a/testdata/uploads/my page #1.html b/testdata/uploads/my page #1.html
+new file mode 100644
+index 0000000..99bd204
+--- /dev/null
++++ b/testdata/uploads/my page #1.html	
+@@ -0,0 +1 @@
++<p>page</p>
+diff --git a/testdata/uploads/photos/cat.txt b/testdata/uploads/photos/cat.txt
+new file mode 100644
+index 0000000..ef07ddc
+--- /dev/null
++++ b/testdata/uploads/photos/cat.txt
+@@ -0,0 +1 @@
++cat
+diff --git a/testdata/uploads/photos/dog.jpg.PART b/testdata/uploads/photos/dog.jpg.PART
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/testdata/uploads/photos/dog.jpg.PART
+@@ -0,0 +1 @@
++x
+diff --git a/testdata/uploads/report.txt b/testdata/uploads/report.txt
+new file mode 100644
+index 0000000..05c3192
+--- /dev/null
++++ b/testdata/uploads/report.txt
+@@ -0,0 +1 @@
++report
+diff --git a/testdata/uploads/report.txt.scan b/testdata/uploads/report.txt.scan
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/testdata/uploads/report.txt.scan
+@@ -0,0 +1 @@
++x
+diff --git a/testdata/uploads/video.mp4.part b/testdata/uploads/video.mp4.part
+new file mode 100644
+index 0000000..587be6b
+--- /dev/null
++++ b/testdata/uploads/video.mp4.part
+@@ -0,0 +1 @@
++x

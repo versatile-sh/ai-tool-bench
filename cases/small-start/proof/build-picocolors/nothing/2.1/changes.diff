@@ -1,0 +1,105 @@
+diff --git a/README.md b/README.md
+index 54e3aa3..76c5ec8 100644
+--- a/README.md
++++ b/README.md
+@@ -134,6 +134,14 @@ The library provides additional utilities to ensure the best results for the tas
+   }
+   ```
+ 
++- `link(text, url)` — makes `text` a clickable link in terminals that support OSC 8. Without colors it returns `text (url)`. Control characters are removed from `url`, and an empty or missing `url` returns just `text`. The URL scheme is not checked.
++
++  ```javascript
++  import pc from "picocolors"
++
++  console.log(pc.link("picocolors", "https://github.com/alexeyraspopov/picocolors"))
++  ```
++
+ - `createColors(enabled)` — a function that returns a new API object with manually defined color support configuration
+ 
+   ```javascript
+diff --git a/picocolors.browser.js b/picocolors.browser.js
+index 9dcf637..8ad1c18 100644
+--- a/picocolors.browser.js
++++ b/picocolors.browser.js
+@@ -1,4 +1,5 @@
+ var x=String;
+-var create=function() {return {isColorSupported:false,reset:x,bold:x,dim:x,italic:x,underline:x,inverse:x,hidden:x,strikethrough:x,black:x,red:x,green:x,yellow:x,blue:x,magenta:x,cyan:x,white:x,gray:x,bgBlack:x,bgRed:x,bgGreen:x,bgYellow:x,bgBlue:x,bgMagenta:x,bgCyan:x,bgWhite:x,blackBright:x,redBright:x,greenBright:x,yellowBright:x,blueBright:x,magentaBright:x,cyanBright:x,whiteBright:x,bgBlackBright:x,bgRedBright:x,bgGreenBright:x,bgYellowBright:x,bgBlueBright:x,bgMagentaBright:x,bgCyanBright:x,bgWhiteBright:x}};
++var link=function(text,url) {var s=""+text,h=(""+(url||"")).replace(/[\x00-\x1f\x7f-\x9f]/g,"");return h?s+" ("+h+")":s};
++var create=function() {return {isColorSupported:false,link:link,reset:x,bold:x,dim:x,italic:x,underline:x,inverse:x,hidden:x,strikethrough:x,black:x,red:x,green:x,yellow:x,blue:x,magenta:x,cyan:x,white:x,gray:x,bgBlack:x,bgRed:x,bgGreen:x,bgYellow:x,bgBlue:x,bgMagenta:x,bgCyan:x,bgWhite:x,blackBright:x,redBright:x,greenBright:x,yellowBright:x,blueBright:x,magentaBright:x,cyanBright:x,whiteBright:x,bgBlackBright:x,bgRedBright:x,bgGreenBright:x,bgYellowBright:x,bgBlueBright:x,bgMagentaBright:x,bgCyanBright:x,bgWhiteBright:x}};
+ module.exports=create();
+ module.exports.createColors = create;
+diff --git a/picocolors.js b/picocolors.js
+index d9ede1e..c7d7615 100644
+--- a/picocolors.js
++++ b/picocolors.js
+@@ -29,10 +29,21 @@ let replaceClose = (string, close, replace, index) => {
+ 	return result + string.substring(cursor)
+ }
+ 
++// Control characters in a URL could end the escape sequence and inject others
++let linker = enabled => (text, url) => {
++	let string = "" + text
++	let href = ("" + (url || "")).replace(/[\x00-\x1f\x7f-\x9f]/g, "")
++	if (!href) return string
++	return enabled
++		? "\x1b]8;;" + href + "\x1b\\" + string + "\x1b]8;;\x1b\\"
++		: string + " (" + href + ")"
++}
++
+ let createColors = (enabled = isColorSupported) => {
+ 	let init = enabled ? formatter : () => String
+ 	return {
+ 		isColorSupported: enabled,
++		link: linker(enabled),
+ 		reset: init("\x1b[0m", "\x1b[0m"),
+ 		bold: init("\x1b[1m", "\x1b[22m", "\x1b[22m\x1b[1m"),
+ 		dim: init("\x1b[2m", "\x1b[22m", "\x1b[22m\x1b[2m"),
+diff --git a/tests/test.js b/tests/test.js
+index 7addfa7..a2b6d99 100644
+--- a/tests/test.js
++++ b/tests/test.js
+@@ -145,6 +145,28 @@ test("close sequence replacement", () => {
+ 	)
+ })
+ 
++test("link", () => {
++	let on = pc.createColors(true)
++	let off = pc.createColors(false)
++	let browser = require("../picocolors.browser.js")
++	let url = "https://example.com/a?b=1;c=2"
++	assert.equal(on.link("name", url), "\x1b]8;;" + url + "\x1b\\name\x1b]8;;\x1b\\")
++	assert.equal(off.link("name", url), "name (" + url + ")")
++	assert.equal(browser.link("name", url), "name (" + url + ")")
++
++	let evil = "https://a.test/\x1b\\\x07\x9c\n\x1b]0;x"
++	let clean = "https://a.test/\\]0;x"
++	assert.equal(on.link("name", evil), "\x1b]8;;" + clean + "\x1b\\name\x1b]8;;\x1b\\")
++	assert.equal(off.link("name", evil), "name (" + clean + ")")
++	assert.equal(browser.link("name", evil), "name (" + clean + ")")
++
++	for (let empty of [undefined, null, "", "\x1b"]) {
++		assert.equal(on.link("name", empty), "name")
++		assert.equal(off.link("name", empty), "name")
++		assert.equal(browser.link("name", empty), "name")
++	}
++})
++
+ test("non-string input", () => {
+ 	assert.equal(pc.red(), FMT.red[0] + "undefined" + FMT.red[1])
+ 	assert.equal(pc.red(undefined), FMT.red[0] + "undefined" + FMT.red[1])
+diff --git a/types.d.ts b/types.d.ts
+index cd1aec4..2f0e14b 100644
+--- a/types.d.ts
++++ b/types.d.ts
+@@ -3,6 +3,11 @@ export type Formatter = (input: string | number | null | undefined) => string
+ export interface Colors {
+ 	isColorSupported: boolean
+ 
++	link: (
++		text: string | number | null | undefined,
++		url?: string | null
++	) => string
++
+ 	reset: Formatter
+ 	bold: Formatter
+ 	dim: Formatter

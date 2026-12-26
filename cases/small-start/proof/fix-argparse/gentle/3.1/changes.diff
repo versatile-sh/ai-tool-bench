@@ -1,0 +1,71 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..42a2a24 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Fixed
++- Don't split surrogate pairs (emoji, etc.) when breaking long words in help
++  output.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..cd57593 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,21 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut a surrogate pair in half.  Move the cut back, or
++            // forward if the line would otherwise stay empty.
++            if (end > 0 && chunk.codePointAt(end - 1) > 0xFFFF) {
++                end -= 1
++                if (end === 0 && cur_len === 0) end = 2
++                // Nothing fits, leave the chunk for the next line.
++                if (end === 0) return
++            }
++
++            cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++            if (end === chunk.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..3515220 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,21 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Line wrapping: Python strings are made of code points, JS strings of UTF-16
++// units, so cutting a long word must not split a surrogate pair.
++
++describe('wrapping long words', () => {
++    const textwrap = require('../lib/textwrap')
++
++    it('does not split surrogate pairs', () => {
++        assert.deepStrictEqual(textwrap.wrap('😀😀😀', { width: 3 }), ['😀', '😀', '😀'])
++        assert.deepStrictEqual(textwrap.wrap('a😀b', { width: 2 }), ['a', '😀', 'b'])
++        assert.deepStrictEqual(textwrap.wrap('ab 😀😀', { width: 4 }), ['ab', '😀😀'])
++    })
++
++    it('keeps a character that is wider than the line whole', () => {
++        assert.deepStrictEqual(textwrap.wrap('😀😀', { width: 1 }), ['😀', '😀'])
++    })
++})

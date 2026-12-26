@@ -1,0 +1,63 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..850a85c 100644
+--- a/index.js
++++ b/index.js
+@@ -153,7 +153,8 @@ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+     let d = dt + (rising ? -H0 : H0) / (2 * PI);
+ 
+-    for (;;) {
++    // an invalid date, position or height makes d NaN here, and no step would ever close in on it
++    while (!isNaN(d)) {
+         const c = sunCoords(toDaysTT(d));
+         const H = siderealTime(d, lw) - c.ra;
+         const k = cos(phi) * cos(c.dec);
+@@ -169,6 +170,7 @@ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+             if (b - a < 1e-8) return d;
+         }
+     }
++    return NaN;
+ }
+ 
+ // start of the civil day containing date in a zone utcOffset minutes ahead of UTC, as a ms timestamp
+diff --git a/test/invalid-input.test.js b/test/invalid-input.test.js
+new file mode 100644
+index 0000000..e6d6644
+--- /dev/null
++++ b/test/invalid-input.test.js
+@@ -0,0 +1,35 @@
++// getTimes with input it can't compute anything from: it has to come back, with null for every
++// time at which the sun would cross an altitude. After 2.1.1 it ran forever for these calls.
++
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import * as SunCalc from '../index.js';
++
++const day = new Date('2026-12-31T12:00:00Z');
++
++const calls = {
++    'an invalid date': [new Date('31.12.2026'), 48.85, 2.35],
++    'an invalid date with an offset': [new Date(NaN), 48.85, 2.35, 0, 60],
++    'no position': [day, undefined, undefined],
++    'an empty latitude': [day, NaN, 2.35],
++    'an empty longitude': [day, 48.85, NaN],
++    'an empty height': [day, 48.85, 2.35, NaN],
++    'a height below the horizon': [day, 48.85, 2.35, -5],
++    'an empty offset': [day, 48.85, 2.35, 0, NaN]
++};
++
++for (const [name, args] of Object.entries(calls)) {
++    test(`getTimes gives null times for ${name}`, () => {
++        const result = SunCalc.getTimes(...args);
++        for (const [, riseName, setName] of SunCalc.times) {
++            assert.equal(result[riseName], null, riseName);
++            assert.equal(result[setName], null, setName);
++        }
++        assert.ok('solarNoon' in result && 'nadir' in result);
++    });
++}
++
++test('getTimes still gives times where a coordinate is 0', () => {
++    assert.ok(SunCalc.getTimes(day, 0, 2.35).sunrise instanceof Date);
++    assert.ok(SunCalc.getTimes(day, 48.85, 0).sunrise instanceof Date);
++});

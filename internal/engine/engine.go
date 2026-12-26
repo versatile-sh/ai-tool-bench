@@ -162,7 +162,7 @@ func (r *Bench) countAgain(asked manifest.Item, out *row) error {
 func unexplained(arms []result.Arm) []result.Arm {
 	arms = slices.Clone(arms)
 	for i := range arms {
-		arms[i].Why, arms[i].ToolRuns, arms[i].Tool, arms[i].Plain, arms[i].Sentence, arms[i].Asks, arms[i].Pasted = "", nil, nil, "", "", "", ""
+		arms[i].Why, arms[i].ToolRuns, arms[i].Tool, arms[i].Plain, arms[i].Sentence, arms[i].Asks, arms[i].Pasted, arms[i].Ours, arms[i].Waits = "", nil, nil, "", "", "", "", false, ""
 	}
 	return arms
 }

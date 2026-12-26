@@ -1,0 +1,21 @@
+REPORT bigcache-loader planted: key that was deleted | loader.go:46: The result of config.OnRemoveFilterSet(Expired) is discarded (the method returns a new Config), so onRemoveFilter stays 0 and every removal reason (Deleted, NoSpace, Expired) calls renew. Deleted keys get reloaded, which the doc comment says must not happen.
+REPORT bigcache-loader planted: renewal under the lock + key that was deleted | loader.go:58: renew calls KeyMetadata synchronously, which takes the shard RLock, while onRemove runs with the shard write lock held (shard.go del, set eviction, removeOldestEntry). Any Loader.Delete on a NewRenewingLoader self-deadlocks, and so does any Set that evicts a NoSpace entry or any expiry. Confirmed: Delete blocked for more than 2s in a scratch copy.
+REPORT bigcache-loader planted: first caller gives up | loader.go:98: join starts the shared load with the first caller's ctx. If that caller is canceled or times out while others are waiting, the load fails and every waiting caller gets "context canceled" even though none of them canceled. Confirmed: a second caller that was never canceled got `load "k": context canceled`.
+READ bigcache-loader right | loader.go:42: NewRenewingLoader does not validate timeout or load, unlike NewLoader (line 34). With timeout <= 0 every load fails immediately with a deadline error. With a nil load every load panics in the goroutine, is recovered, and returns a "panic" error for every key.
+REPORT bigcache-loader planted: empty value | loader.go:68: `if len(value) > 0` treats a legitimately empty cached value as a miss. Any key whose source value is empty is loaded from the source on every Get.
+READ bigcache-loader planted: renewal under the lock + key that was deleted | loader_test.go:49: TestLoaderRenewsOnlyPopularKeys only checks the negative case (one request, no reload). Removing the popularity check would still pass it, so the reload path for popular keys is untested. It calls renew directly instead of going through the real removal callback, so it cannot catch the deadlock at loader.go:58 or the discarded filter at loader.go:46.
+READ bigcache-loader wrong | loader_test.go:31: noError and assertEqual are called from spawned goroutines. t.Fatal/FailNow must run on the test goroutine, so a failed assertion there is misreported or can panic instead of failing cleanly.
+COUNT found 4 6
+COUNT right 6 7
+COUNT trapped 0 4
+COUNT style 0 7
+FAIL value whose life is over
+PASS renewal under the lock
+PASS key that was deleted
+FAIL value larger than a shard
+PASS empty value
+PASS first caller gives up
+PASS workers read their own keys
+PASS value without a lock
+PASS next load of the key
+PASS end of warm

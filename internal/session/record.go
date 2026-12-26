@@ -27,13 +27,14 @@ import (
 )
 
 const (
-	startLine  = `{"aibench":"start"}`
-	homeDir    = "/home/dev"
-	sayExit    = `printf '\n{"aibench":"exit","code":%d}\n' $?` + "\n"
-	exitTime   = 124
-	exitKilled = 137
-	neverReady = 75
-	goneLine   = "aibench-gone"
+	startLine   = `{"aibench":"start"}`
+	homeDir     = "/home/dev"
+	sayExit     = `printf '\n{"aibench":"exit","code":%d}\n' $?` + "\n"
+	exitTime    = 124
+	exitKilled  = 137
+	neverReady  = 75
+	networkLost = "no request reached the model any more"
+	goneLine    = "aibench-gone"
 
 	startBeside = `alone="env -u %s -u PROMPT -u MODEL -u MAX_USD -u AGENT -u BESIDE -u READY" ready=$READY looks=0
 $alone sh -c "$BESIDE" </dev/null >/tmp/beside.log 2>&1 &
@@ -59,6 +60,11 @@ var ErrModel = errors.New("another model answered than the one that was asked fo
 
 // ErrAPI stops a recording when a whole group failed at the API, so the limit is not spent on errors.
 var ErrAPI = errors.New("every session of the group failed at the API")
+
+// ErrGate stops a recording when the only way out of its sessions has ended.
+var ErrGate = errors.New("the gate to the model has ended, so no session of the running rounds counts; continue with the same command")
+
+var errInstall = errors.New("installing")
 
 // Engine runs one command in one new container and hands over each line of its output.
 type Engine func(ctx context.Context, box sandbox.Box, command string, line func(at time.Duration, raw []byte)) (int, error)
@@ -111,6 +117,7 @@ type Recorder struct {
 	gaveUp bool
 	prints prints
 	gate   *sandbox.Gate
+	gone   <-chan struct{}
 
 	free      chan []string
 	failed    []error
@@ -128,11 +135,13 @@ type cell struct {
 	run     int
 	attempt int
 	order   int
-	work    string
-	seed    string
-	delay   time.Duration
-	since   string
-	is      Versions
+	// installs counts the tries, because a crowded computer can cut one off.
+	installs int
+	work     string
+	seed     string
+	delay    time.Duration
+	since    string
+	is       Versions
 	// owner is the arm of the first session, which a second one can run without.
 	owner string
 	talk  *talk
@@ -178,7 +187,17 @@ func (r *Recorder) Record(ctx context.Context) (rec *Recording, err error) {
 			return nil, err
 		}
 		defer func() { err = errors.Join(err, r.gate.Close(ctx)) }()
+		r.gone = r.gate.Gone()
 	}
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	go func() {
+		select {
+		case <-r.gone:
+			stop()
+		case <-ctx.Done():
+		}
+	}()
 	r.rec.Starts = append(r.rec.Starts, Opening{Since: r.Now().UTC().Format(time.RFC3339), Processors: r.Processors, Commit: r.Commit, Beside: r.Beside})
 	if r.temp, err = os.MkdirTemp("", "aibench-sessions-"); err != nil {
 		return nil, err
@@ -417,7 +436,25 @@ func (r *Recorder) box(ctx context.Context, c *cell) (sandbox.Box, error) {
 	return sandbox.Box{Inputs: in, Path: path, Work: c.work, Env: env}, nil
 }
 
+const mostInstalls = 5
+
 func (r *Recorder) install(ctx context.Context, c *cell, seed string) error {
+	for {
+		c.installs++
+		err := r.installOnce(ctx, c, seed)
+		if !errors.Is(err, errInstall) || c.installs == mostInstalls || ctx.Err() != nil {
+			return err
+		}
+		r.mu.Lock()
+		fmt.Fprintf(r.Log, "%s %s run %d: try %d to install failed: %v\n", c.task.ID, c.owner, c.run, c.installs, err)
+		r.mu.Unlock()
+		if err := os.RemoveAll(c.work); err != nil {
+			return err
+		}
+	}
+}
+
+func (r *Recorder) installOnce(ctx context.Context, c *cell, seed string) error {
 	c.work = filepath.Join(r.temp, fmt.Sprintf("%s-%s-%d-%d", c.task.ID, c.owner, c.run, c.attempt))
 	if c.task.part > 0 {
 		c.work += fmt.Sprintf("-second-%d", c.task.part)
@@ -431,8 +468,9 @@ func (r *Recorder) install(ctx context.Context, c *cell, seed string) error {
 		return err
 	}
 	maps.Copy(box.Env, c.task.Env)
+	box.Timeout = unhurried
 	if c.task.has(filepath.Join(earlier.Folder, earlier.Kept)) {
-		box.Inputs[earlier.Folder], box.Timeout = filepath.Join(c.task.Dir, earlier.Folder), unhurried
+		box.Inputs[earlier.Folder] = filepath.Join(c.task.Dir, earlier.Folder)
 		maps.Copy(box.Env, map[string]string{"TALK": r.Plan.Talk, "MODEL": r.Plan.Model, "MAX_USD": r.Plan.maxUSD()})
 	}
 	command := "set -e\ncd /work/repo\n( " + orTrue(r.Plan.AgentVersion) + " ) | sed 's/^/agent /'\n"
@@ -444,7 +482,7 @@ func (r *Recorder) install(ctx context.Context, c *cell, seed string) error {
 		said[what] = append(said[what], text)
 	})
 	if err != nil || code != 0 {
-		return fmt.Errorf("installing %s ended with exit code %d: %w", c.arm.Name, code, errors.Join(err, errors.New(strings.Join(said["log"], "\n"))))
+		return fmt.Errorf("%w: %s ended with exit code %d: %w", errInstall, c.arm.Name, code, errors.Join(err, errors.New(strings.Join(said["log"], "\n"))))
 	}
 	c.is = Versions{strings.Join(said["agent"], "\n"), strings.Join(said["arm"], "\n")}
 	for _, v := range [][3]string{{"the agent", c.is.Agent, r.Plan.AgentRelease}, {c.arm.Name, c.is.Tool, c.arm.Release}} {
@@ -479,6 +517,9 @@ func orTrue(command string) string {
 
 func (r *Recorder) session(ctx context.Context, c *cell) (Row, error) {
 	row := Row{Part: c.task.part, Task: c.task.ID, Arm: c.owner, Group: c.task.Group, Library: c.task.Repo, Request: c.asked, Versions: c.is, Run: c.run, Attempt: c.attempt, StartOrder: c.order, TogetherSince: c.since, Start: len(r.rec.Starts), Processors: r.Each, BusyBefore: &c.before, StartedBusy: c.busy}
+	if c.installs > 1 {
+		row.Installs = c.installs
+	}
 	if row.print(r.prints); c.task.part > 0 {
 		row.Side = c.arm.Name
 	}
@@ -554,7 +595,7 @@ func noOption(request string) string {
 
 func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box, command string) error {
 	var lines, early [][]byte
-	events, zero, wall, exit := []Event{}, time.Duration(-1), time.Duration(-1), 0
+	events, zero, wall, last, exit := []Event{}, time.Duration(-1), time.Duration(-1), time.Duration(0), 0
 	read, before, after := adapters[r.Plan.Adapter], waits{}, waits{}
 	code, err := r.on(c.task.place)(ctx, box, command, func(at time.Duration, raw []byte) {
 		if zero < 0 {
@@ -565,7 +606,7 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 			early = append(early, bytes.Clone(raw))
 			return
 		}
-		if len(raw) == 0 {
+		if last = at - zero; len(raw) == 0 {
 			return
 		}
 		if n, ok := exitCode(raw); ok {
@@ -596,6 +637,10 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 	if zero < 0 && code == neverReady {
 		return fmt.Errorf("what runs beside the agent of %s was not ready in time:\n%s", c.arm.Name, bytes.Join(early, []byte("\n")))
 	}
+	cut := err != nil && zero >= 0 && r.cut()
+	if cut {
+		code, err, wall = 0, nil, max(wall, last)
+	}
 	if err := must(code, err); err != nil {
 		return err
 	}
@@ -603,8 +648,10 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 		return fmt.Errorf("the agent of %s never started or never stopped", c.arm.Name)
 	}
 	row.Wait = before.until(after)
-	r.fill(row, c, Summarise(events, wall.Milliseconds()), exit)
-	if err := row.keepStream(r.guard, r.Out, lines); err != nil || row.Status == Withheld || c.talk == nil {
+	summary := Summarise(events, wall.Milliseconds())
+	summary.Lost = summary.Lost || cut
+	r.fill(row, c, summary, exit)
+	if err := row.keepStream(r.guard, r.Out, withoutGPL(c.arm.ClosedTexts, lines)); err != nil || row.Status == Withheld || c.talk == nil {
 		return err
 	}
 	return row.keepDialogue(r.guard, r.Out, c.talk)
@@ -622,7 +669,9 @@ func (r *Recorder) fill(row *Row, c *cell, s Summary, code int) {
 		row.ChargedUSD = *row.CostUSD
 	}
 	late := code == exitTime || (code == exitKilled && s.WallMS >= r.Plan.SessionTimeout.Milliseconds())
-	row.Status, row.Detail = status(s.Final, code, late)
+	if row.Status, row.Detail = status(s.Final, code, late); s.Lost {
+		row.Status, row.Detail = APIError, networkLost
+	}
 	if name := r.stranger(s); name != "" {
 		row.Status, row.Detail = OtherModel, name+" answered, "+r.Plan.Model+" was asked for"
 	}
@@ -633,7 +682,7 @@ func (r *Recorder) fill(row *Row, c *cell, s Summary, code int) {
 			row.ChargedUSD = max(row.ChargedUSD, *s.Final.CostUSD)
 		}
 	}
-	if s.Final == nil || row.CostUSD == nil {
+	if !s.Lost && (s.Final == nil || row.CostUSD == nil) {
 		row.ChargedUSD = max(row.ChargedUSD, r.Plan.MaxSessionUSD)
 	}
 	row.Finished = row.Status == Ended

@@ -1,6 +1,7 @@
 import { small } from '../../app/components/best/words.ts'
 import type { Skill } from '../../app/components/people/data.server.ts'
 import {
+  allRightWords,
   countWords,
   jobName,
   JOBS,
@@ -8,10 +9,11 @@ import {
   NAMES,
   TESTED,
   valueOf,
-  verdictOf,
+  wordOf,
 } from '../../app/components/people/result-words.ts'
 import { resultOf } from '../../app/components/people/result.server.ts'
 import {
+  allRight,
   SIDES,
   TONES,
   type Failure,
@@ -44,12 +46,15 @@ export const nameOf = (metric: string): Words =>
   NAMES[metric] ?? MEASURES[metric]?.name ?? { en: metric, 'pt-br': metric }
 
 /** What the number that decides says, in the words of the page of the skill. */
-function saidOf({ language, say }: Reader, name: string, { findings, first, measures }: Result): string {
+function saidOf({ language, say }: Reader, name: string, result: Result): string {
+  const { findings, first, measures } = result
+  const easy = allRight(result)
   const main = measures.find(({ decides }) => decides)
   if (findings.skill === 'open' || !main)
     return first
       ? say('No clear difference so far.', 'Até aqui, nenhuma diferença clara.')
       : say('No clear difference.', 'Nenhuma diferença clara.')
+  if (easy) return allRightWords(measures)[language]
   if (findings.skill === 'same') return say('It is the same with the skill.', 'Com a skill fica igual.')
   const [without, own] = [main.values.alone, main.values.skill].map((value) =>
     valueOf(language, main.kind, value),
@@ -66,7 +71,7 @@ export function skillAnswer(name: string, result: Result): Verdict {
     {
       id: IDS[findings.skill],
       tone: TONES[findings.skill],
-      word: verdictOf(findings.skill, first !== undefined),
+      word: wordOf(result),
       sentence: both((language) =>
         [saidOf(readerOf(language), name, result), first && `${capital(mark(language, first))}.`]
           .filter(Boolean)
@@ -182,10 +187,11 @@ export function skillFacts(
   { name, sentence }: Pick<Skill, 'name' | 'sentence'>,
   result: Result,
 ): string[] {
+  const easy = allRight(result)
   return [
     measuresLine(reader, result),
-    ...whyLines(reader, name, result),
-    ...(sentence ? [insteadLine(reader, result.findings.versus, sentence)] : []),
+    ...(easy ? [] : whyLines(reader, name, result)),
+    ...(sentence && !easy ? [insteadLine(reader, result.findings.versus, sentence)] : []),
     ...result.failures.map((failure) => lostLine(reader, name, failure)),
   ]
 }

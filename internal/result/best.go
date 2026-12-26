@@ -31,14 +31,24 @@ const (
 	ByLuck      = "luck"
 	LosesJobs   = "loses-in-whole-jobs"
 	Candidate   = "candidate"
+	JobsNotHeld = "not-held-in-whole-jobs"
 	BetterSide  = "better-side"
+	FewerRight  = "ours-fewer-right"
+	NotBeside   = "ours-not-beside"
+	Waiting     = "ours-waits"
 	WithLoss    = "named-loss"
 	Proven      = "proven"
 )
 
+// What a way of ours can wait for.
+const (
+	ForARecording = "second recording"
+	ForAPerson    = "person"
+)
+
 // Reasons lists every reason in the order in which the rule asks, so the last one of a function came furthest.
 func Reasons() []string {
-	return []string{Mixed, FewExamples, FirstPart, NoSaving, NoQuality, Fragile, SimplerWay, ByLuck, LosesJobs, Candidate, BetterSide, WithLoss, Proven}
+	return []string{Mixed, FewExamples, FirstPart, NoSaving, NoQuality, Fragile, SimplerWay, ByLuck, LosesJobs, Candidate, JobsNotHeld, FewerRight, NotBeside, BetterSide, Waiting, WithLoss, Proven}
 }
 
 // Best is results/best.json: for each function that a tool was tested on, whether to call the tool, and why.
@@ -79,7 +89,11 @@ type Choice struct {
 	// Asks says in plain words what an add-on asks the agent to do; such a choice has a tool and no function.
 	Asks string `json:"asks,omitempty"`
 	// Pasted names the test and the side that measured on single texts what this way leaves out.
-	Pasted      string `json:"pasted,omitempty"`
+	Pasted string `json:"pasted,omitempty"`
+	// Ours marks a way of our own. FewerRight, NotBeside and Waiting are asked of such a way only.
+	Ours bool `json:"ours,omitempty"`
+	// Waits is what a way of ours waits for, also while another reason keeps it off. Then it is never on.
+	Waits       string `json:"waits,omitempty"`
 	Tool        string `json:"tool,omitempty"`
 	ToolVersion string `json:"tool_version,omitempty"`
 	Input       string `json:"input,omitempty"`
@@ -100,9 +114,9 @@ type Choice struct {
 	State      string   `json:"state"`
 	Reason     string   `json:"reason"`
 	Why        string   `json:"why"`
-	// Behind is the side that this one does not beat, for the reasons simpler-way and better-side.
+	// Behind is the side that this one does not beat, for the reasons simpler-way, better-side and ours-not-beside.
 	Behind string `json:"behind,omitempty"`
-	// Check names what got worse or is not proven, for the reasons no-quality and loses-in-whole-jobs.
+	// Check names what got worse or is not proven, for the reasons no-quality, loses-in-whole-jobs and not-held-in-whole-jobs.
 	Check string `json:"check,omitempty"`
 	// WholeJobs is a test in which Claude did whole jobs with this version of the tool.
 	WholeJobs string `json:"whole_jobs,omitempty"`

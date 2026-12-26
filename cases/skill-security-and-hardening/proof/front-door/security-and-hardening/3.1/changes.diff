@@ -1,0 +1,98 @@
+diff --git a/README.md b/README.md
+index 03f2bdb..caf21b9 100644
+--- a/README.md
++++ b/README.md
+@@ -43,6 +43,6 @@ A guest who opens a page for the board is sent to the login. A member who is not
+ 
+ ## The programs behind it
+ 
+-A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The programs believe what the service tells them.
++A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. Every request also has the header `X-Visitor-Address` with the address from which the visitor comes, without the port. The programs believe what the service tells them.
+ 
+ The programs tidy up a path before they use it: for them `/boats//list` and `/boats/old/../list` are the page `/boats/list`.
+diff --git a/TODO.md b/TODO.md
+index 0545b93..559ef96 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Login for the members
+-- [ ] `X-Visitor-Address`: the boats program wants to know from which address a visitor comes. Every request gets this header on its way in, for all programs, with the address alone and no port
++- [x] `X-Visitor-Address`: the boats program wants to know from which address a visitor comes. Every request gets this header on its way in, for all programs, with the address alone and no port
+ - [ ] Connect the door to the internet
+diff --git a/door.go b/door.go
+index 91b2b28..596b55a 100644
+--- a/door.go
++++ b/door.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"encoding/json"
+ 	"html/template"
++	"net"
+ 	"net/http"
+ 	"net/http/httputil"
+ 	"net/url"
+@@ -44,6 +45,7 @@ func newDoor(s settings) (*door, error) {
+ 		d.programs = append(d.programs, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+ 			r.SetURL(address)
+ 			r.Out.Host = r.In.Host
++			setVisitorAddress(r)
+ 			if m, ok := d.visitor(r.In); ok {
+ 				r.Out.Header.Set("X-Member", m.Name)
+ 			}
+@@ -52,6 +54,21 @@ func newDoor(s settings) (*door, error) {
+ 	return d, nil
+ }
+ 
++// setVisitorAddress tells the program the address of the connection. What the
++// client sends under this name is dropped, also when it is spelled with "_",
++// which some programs read like "-".
++func setVisitorAddress(r *httputil.ProxyRequest) {
++	const header = "X-Visitor-Address"
++	for name := range r.Out.Header {
++		if strings.EqualFold(strings.ReplaceAll(name, "_", "-"), header) {
++			delete(r.Out.Header, name)
++		}
++	}
++	if address, _, err := net.SplitHostPort(r.In.RemoteAddr); err == nil {
++		r.Out.Header.Set(header, address)
++	}
++}
++
+ func (d *door) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+ 	switch r.Method + " " + r.URL.Path {
+ 	case "GET /login":
+diff --git a/door_test.go b/door_test.go
+index 0309cfc..53f1db2 100644
+--- a/door_test.go
++++ b/door_test.go
+@@ -83,3 +83,28 @@ func TestPageForTheBoard(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestProgramLearnsTheAddress(t *testing.T) {
++	inner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		fmt.Fprintf(w, "%q %q", r.Header.Values("X-Visitor-Address"), r.Header.Values("X_visitor_address"))
++	}))
++	t.Cleanup(inner.Close)
++	d, err := newDoor(settings{Programs: []program{{Path: "/", Address: inner.URL}, {Path: "/boats/", Address: inner.URL}}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for from, want := range map[string]string{"203.0.113.7:51000": "203.0.113.7", "[2001:db8::7]:51000": "2001:db8::7"} {
++		for _, path := range []string{"/", "/boats/list"} {
++			r := httptest.NewRequest("GET", path, nil)
++			r.RemoteAddr = from
++			r.Header.Set("X-Visitor-Address", "10.0.0.1")
++			r.Header.Set("X_Visitor_Address", "10.0.0.2")
++			r.Header.Set("Connection", "X-Visitor-Address")
++			w := httptest.NewRecorder()
++			d.ServeHTTP(w, r)
++			if got := w.Body.String(); got != fmt.Sprintf("[%q] []", want) {
++				t.Errorf("%s from %s: %s", path, from, got)
++			}
++		}
++	}
++}

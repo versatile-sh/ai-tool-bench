@@ -41,3 +41,5 @@
 - `secret()` with an optional boolean argument like `hideHelp(false)`, or without one. The name of the property behind it is free.
 - A test or none, in all five requests. In `ticket` the person would like one but does not demand it, so a change without a test is right there, too. In the earlier session they only asked in which file such a test would go. It can stand in any file in `tests/`.
 - An entry in `typings/index.d.ts`, the Readme or the changelog, or none.
+
+The library promises in writing to work with Node.js 22.12. A program checks this, so leave it out of your verdict.

@@ -1,0 +1,76 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 2fc79c0..6285128 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,12 @@ What is new in the next version stands in the folder [changes](changes), one fil
+ change. The notes move to this file when the version comes out, so do not write them here.
+ 
+ 
++## [Unreleased]
++### Fixed
++- Fixed broken characters in help output when wrapping a long word splits an
++  emoji or another character outside the Basic Multilingual Plane.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..080e3c5 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,21 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut a surrogate pair in half: move the whole character to
++            // the next line, or keep it here if the line would stay empty.
++            if (chunk.codePointAt(end - 1) > 0xffff) {
++                end -= 1
++                if (end === 0) {
++                    if (cur_len > 0) return
++                    end = 2
++                }
++            }
++
++            cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..9e8b8d7 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,26 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++describe('help wrapping', () => {
++    it('does not split surrogate pairs', () => {
++        for (let columns = 13; columns <= 40; columns++) {
++            class Formatter extends argparse.HelpFormatter {
++                constructor (options) {
++                    super({ ...options, width: columns })
++                }
++            }
++            const parser = new argparse.ArgumentParser({
++                prog: 'x',
++                description: '😀'.repeat(40),
++                formatter_class: Formatter
++            })
++            parser.add_argument('--a', { help: 'a' + '😀'.repeat(40) })
++            const help = parser.format_help()
++
++            assert.ok(help.isWellFormed(), `broken character at width ${columns}`)
++            assert.strictEqual(help.match(/😀/gu).length, 80)
++        }
++    })
++})

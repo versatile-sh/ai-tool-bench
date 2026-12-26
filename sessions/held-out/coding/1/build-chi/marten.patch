@@ -1,0 +1,164 @@
+diff --git b/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..eea9a75
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,90 @@
++package middleware
++
++import (
++	"errors"
++	"fmt"
++	"html"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"path"
++	"sort"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex lists the files and folders in root as an HTML page of links. It takes the same kind of root as
++// http.FileServer, so embedded files work as well:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex(http.Dir("./uploads")))
++//
++// The links of the folders open the list of the folder, and the links of the files send the file.
++func DirectoryIndex(root http.FileSystem) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		if r.URL.RawPath != "" {
++			// chi has matched the escaped path
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.Error(w, http.StatusText(http.StatusBadRequest), http.StatusBadRequest)
++				return
++			}
++		}
++
++		// with a slash in front, Clean can't leave the root
++		file, err := root.Open(path.Clean("/" + name))
++		if err != nil {
++			directoryIndexError(w, err)
++			return
++		}
++		defer file.Close()
++		info, err := file.Stat()
++		if err != nil {
++			directoryIndexError(w, err)
++			return
++		}
++
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++		if !info.IsDir() {
++			// an uploaded page must not run its scripts with the cookies of this site
++			w.Header().Set("Content-Security-Policy", "sandbox")
++			http.ServeContent(w, r, info.Name(), info.ModTime(), file)
++			return
++		}
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			// the links on the page are relative to the folder
++			w.Header().Set("Location", "./"+url.PathEscape(path.Base(r.URL.Path))+"/")
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		entries, err := file.Readdir(-1)
++		if err != nil {
++			directoryIndexError(w, err)
++			return
++		}
++		sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		fmt.Fprint(w, "<!DOCTYPE html>\n<ul>\n")
++		for _, entry := range entries {
++			href, text := "./"+url.PathEscape(entry.Name()), entry.Name()
++			if entry.IsDir() {
++				href, text = href+"/", text+"/"
++			}
++			fmt.Fprintf(w, "<li><a href=\"%s\">%s</a></li>\n", html.EscapeString(href), html.EscapeString(text))
++		}
++		fmt.Fprint(w, "</ul>\n")
++	}
++}
++
++func directoryIndexError(w http.ResponseWriter, err error) {
++	status := http.StatusInternalServerError
++	if errors.Is(err, fs.ErrNotExist) {
++		status = http.StatusNotFound
++	} else if errors.Is(err, fs.ErrPermission) {
++		status = http.StatusForbidden
++	}
++	http.Error(w, http.StatusText(status), status)
++}
+diff --git b/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..062df51
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,62 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	dir := t.TempDir()
++	for name, content := range map[string]string{
++		"secret.txt":                "secret",
++		"uploads/a b.txt":           "text",
++		"uploads/q?#.txt":           "odd",
++		"uploads/<i>&.txt":          "",
++		"uploads/docs/in.txt":       "",
++		"uploads/docs/x/y.txt":      "",
++		"uploads/docs/x/index.html": "<h1>hi</h1>",
++	} {
++		file := filepath.Join(dir, filepath.FromSlash(name))
++		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(http.Dir(filepath.Join(dir, "uploads"))))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	for _, tt := range []struct {
++		path string
++		code int
++		want string
++	}{
++		{"/files/", 200, "a%20b.txt\">a b.txt</a>"},
++		{"/files/", 200, "q%3F%23.txt\">"},
++		{"/files/", 200, "&lt;i&gt;&amp;.txt</a>"},
++		{"/files/", 200, "docs/\">docs/</a>"},
++		{"/files/docs/", 200, "in.txt\">in.txt</a>"},
++		{"/files/docs", 200, "in.txt\">in.txt</a>"},
++		{"/files/docs/x/", 200, "y.txt\">y.txt</a>"},
++		{"/files/q%3F%23.txt", 200, "odd"},
++		{"/files/nope/", 404, ""},
++		{"/files/..%2fsecret.txt", 404, ""},
++		{"/files/docs%2f..%2f..%2fsecret.txt", 404, ""},
++		{"/files/docs/x/", 200, "index.html\">index.html</a>"},
++	} {
++		res, body := testRequest(t, ts, "GET", tt.path, nil)
++		if res.StatusCode != tt.code || !strings.Contains(body, tt.want) {
++			t.Errorf("%s: %d %q, want %d and %q", tt.path, res.StatusCode, body, tt.code, tt.want)
++		}
++	}
++}

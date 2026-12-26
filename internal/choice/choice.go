@@ -53,6 +53,7 @@ func Make(results []result.Result) (result.Best, error) {
 	for _, r := range rows {
 		r.Reason, r.Why = r.judge(results, rows, len(asked))
 	}
+	stricter(results, rows)
 	keepOne(rows)
 	out := result.Best{Schema: result.BestSchema, Kind: result.Measured, Recorded: newest(results), Questions: len(asked), Reasons: result.Reasons(), Choices: []result.Choice{}}
 	untimed := 0
@@ -114,7 +115,7 @@ func rowsOf(results []result.Result, of *result.Result) []*row {
 		c, _ := compared(*of, arm.Name, reference)
 		metric, read, _ := stats.Deciding(c)
 		one := &row{of: of, arm: arm, against: c, Choice: result.Choice{
-			Test: of.ID, Function: of.Function, Side: arm.Name, Plain: arm.Plain, Sentence: arm.Sentence, Asks: arm.Asks, Pasted: arm.Pasted, Tool: is.Name, ToolVersion: is.Version, Input: is.Input,
+			Test: of.ID, Function: of.Function, Side: arm.Name, Plain: arm.Plain, Sentence: arm.Sentence, Asks: arm.Asks, Pasted: arm.Pasted, Ours: arm.Ours, Waits: arm.Waits, Tool: is.Name, ToolVersion: is.Version, Input: is.Input,
 			ToolHash: hashOf(*of, is), Families: families(*of), Examples: read.Independent, Against: reference,
 			Metric: metric, NotCounted: is.NotCounted, Kinds: kinds(*of, c, metric),
 		}}
@@ -189,9 +190,20 @@ func (r *row) judge(results []result.Result, rows []*row, questions int) (reason
 		return r.handedOver(results)
 	case r.WholeJobs == "":
 		return result.Candidate, saving + ". " + needs(r.arm, begun)
-	default:
-		return result.Proven, saving + ". Whole jobs with Claude show no proven loss in quality, price or time."
 	}
+	if test, check := unheld(results, r.arm); check != nil {
+		r.WholeJobs, r.Check = test, check.Key
+		return result.JobsNotHeld, saving + ". " + r.open(check.Value, rows)
+	}
+	return result.Proven, saving + ". Whole jobs with Claude stayed as good, and show no proven loss in price or time."
+}
+
+func (r *row) open(check result.Quality, rows []*row) string {
+	why := fmt.Sprintf("But of %d whole jobs with Claude %d were right with it and %d without it, and that does not exclude a loss.", check.Candidate.Total, check.Candidate.Passed, check.Reference.Passed)
+	if r.arm.Tool != nil && !r.only(rows) {
+		why += " These jobs used " + r.arm.Tool.Name + " for all commands, not only for this one."
+	}
+	return why
 }
 
 func needs(arm result.Arm, begun string) string {
@@ -263,7 +275,7 @@ func unsafe(c result.Comparison) (check, verdict string) {
 func keepOne(rows []*row) {
 	for _, r := range rows {
 		for _, other := range rows {
-			if r != other && r.of == other.of && r.Reason == result.Proven && other.Reason == result.Proven && *other.ChangePct < *r.ChangePct {
+			if r != other && r.of == other.of && r.arm.Asks == other.arm.Asks && r.Reason == result.Proven && other.Reason == result.Proven && *other.ChangePct < *r.ChangePct {
 				r.Reason, r.Behind, r.Why = result.BetterSide, other.Side, "In the same test "+other.Side+" saves more."
 			}
 		}
@@ -298,6 +310,24 @@ func wholeJobs(results []result.Result, way result.Arm) (test, begun, lost strin
 		}
 	}
 	return test, begun, ""
+}
+
+func unheld(results []result.Result, way result.Arm) (string, *result.Entry[result.Quality]) {
+	for r, c := range recorded(results, way) {
+		if r.FirstPart || !answers(c) || way.Pasted == "" && pastes(r, way) {
+			continue
+		}
+		first := stats.FirstCheck(c.Outcomes)
+		if first.Verdict == result.QualityHeld || first.Verdict == result.QualityBetter {
+			continue
+		}
+		for i := range c.Outcomes {
+			if &c.Outcomes[i].Value == first {
+				return r.ID, &c.Outcomes[i]
+			}
+		}
+	}
+	return "", nil
 }
 
 func recorded(results []result.Result, way result.Arm) iter.Seq2[*result.Result, result.Comparison] {

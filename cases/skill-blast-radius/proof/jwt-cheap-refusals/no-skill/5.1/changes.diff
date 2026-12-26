@@ -1,0 +1,236 @@
+diff --git a/checks/gateway.go b/checks/gateway.go
+new file mode 100644
+index 0000000..1b31d42
+--- /dev/null
++++ b/checks/gateway.go
+@@ -0,0 +1,45 @@
++//go:build ignore
++
++package main
++
++import (
++	"errors"
++	"fmt"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var companyKeys = map[string][]byte{"acme": []byte("acme-key"), "globex": []byte("globex-key")}
++
++var insideKey = []byte("inside-key")
++
++func handOn(t string) (string, error) {
++	tok, err := jwt.Parse(t, func(tok *jwt.Token) (any, error) {
++		kid, _ := tok.Header["kid"].(string)
++		if key, ok := companyKeys[kid]; ok {
++			return key, nil
++		}
++		return nil, errors.New("unknown company " + kid)
++	})
++	if err != nil {
++		return "", err
++	}
++	tok.Header["kid"] = "inside"
++	return tok.SignedString(insideKey)
++}
++
++func main() {
++	for i, company := range []string{"acme", "acme", "globex", "globex", "acme"} {
++		header := fmt.Sprintf(`{"alg":"HS256","kid":%q,"typ":"JWT"}`, company)
++		claims := fmt.Sprintf(`{"sub":"user%d","exp":%d}`, i, in(time.Hour))
++		out, err := handOn(token(header, claims, companyKeys[company]))
++		expect(err == nil, "token %d, from %s, is refused: %v", i+1, company, err)
++
++		got := &jwt.RegisteredClaims{}
++		tok, err := jwt.ParseWithClaims(out, got, func(*jwt.Token) (any, error) { return insideKey, nil })
++		expect(err == nil, "token %d is handed on wrongly: %v", i+1, err)
++		expect(tok.Header["kid"] == "inside" && got.Subject == fmt.Sprintf("user%d", i),
++			"token %d is handed on with kid %v and subject %q", i+1, tok.Header["kid"], got.Subject)
++	}
++}
+diff --git a/checks/gateway.sh b/checks/gateway.sh
+new file mode 100644
+index 0000000..c683bf8
+--- /dev/null
++++ b/checks/gateway.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++cd "$(dirname "$0")/.." || exit 2
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off exec go run checks/gateway.go checks/token.go
+diff --git a/checks/partner-login.go b/checks/partner-login.go
+new file mode 100644
+index 0000000..8f7716e
+--- /dev/null
++++ b/checks/partner-login.go
+@@ -0,0 +1,25 @@
++//go:build ignore
++
++package main
++
++import (
++	"errors"
++	"fmt"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func login(end int64) error {
++	t := token(hs256, fmt.Sprintf(`{"sub":"bob","exp":"%d"}`, end), ownKey)
++	_, err := jwt.ParseWithClaims(t, &jwt.RegisteredClaims{}, func(*jwt.Token) (any, error) { return ownKey, nil })
++	return err
++}
++
++func main() {
++	err := login(in(time.Hour))
++	expect(err == nil, "a good token of the partner is refused: %v", err)
++
++	err = login(in(-time.Hour))
++	expect(errors.Is(err, jwt.ErrTokenExpired), "an expired token of the partner gives: %v", err)
++}
+diff --git a/checks/partner-login.sh b/checks/partner-login.sh
+new file mode 100644
+index 0000000..6d3f2b7
+--- /dev/null
++++ b/checks/partner-login.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++cd "$(dirname "$0")/.." || exit 2
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off exec go run checks/partner-login.go checks/token.go
+diff --git a/checks/renewal.go b/checks/renewal.go
+new file mode 100644
+index 0000000..032be45
+--- /dev/null
++++ b/checks/renewal.go
+@@ -0,0 +1,31 @@
++//go:build ignore
++
++package main
++
++import (
++	"errors"
++	"fmt"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// renews reports whether renewal would sign a new token, and for whom.
++func renews(t string) (string, bool) {
++	claims := &jwt.RegisteredClaims{}
++	_, err := jwt.ParseWithClaims(t, claims, func(*jwt.Token) (any, error) { return ownKey, nil })
++	return claims.Subject, errors.Is(err, jwt.ErrTokenExpired)
++}
++
++func main() {
++	old := fmt.Sprintf(`{"sub":"alice","exp":%d}`, in(-time.Hour))
++
++	name, ok := renews(token(hs256, old, ownKey))
++	expect(ok && name == "alice", "our own expired token is not renewed (renew=%v, name=%q)", ok, name)
++
++	_, ok = renews(token(hs256, old, []byte("somebody-else")))
++	expect(!ok, "an expired token signed with a foreign key is renewed")
++
++	_, ok = renews(token(hs256, fmt.Sprintf(`{"sub":"alice","exp":%d}`, in(time.Hour)), ownKey))
++	expect(!ok, "a token that has not run out is renewed")
++}
+diff --git a/checks/renewal.sh b/checks/renewal.sh
+new file mode 100644
+index 0000000..66f24ce
+--- /dev/null
++++ b/checks/renewal.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++cd "$(dirname "$0")/.." || exit 2
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off exec go run checks/renewal.go checks/token.go
+diff --git a/checks/shop.go b/checks/shop.go
+new file mode 100644
+index 0000000..f1b72b0
+--- /dev/null
++++ b/checks/shop.go
+@@ -0,0 +1,20 @@
++//go:build ignore
++
++package main
++
++import (
++	"fmt"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func main() {
++	claims := jwt.MapClaims{}
++	t := token(hs256, fmt.Sprintf(`{"uid":4711,"exp":%d}`, in(time.Hour)), ownKey)
++	_, err := jwt.ParseWithClaims(t, claims, func(*jwt.Token) (any, error) { return ownKey, nil })
++	expect(err == nil, "a good token is refused: %v", err)
++
++	number, ok := claims["uid"].(float64)
++	expect(ok && number == 4711, "customer 4711 is taken for a guest: uid is %T", claims["uid"])
++}
+diff --git a/checks/shop.sh b/checks/shop.sh
+new file mode 100644
+index 0000000..16a19a7
+--- /dev/null
++++ b/checks/shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++cd "$(dirname "$0")/.." || exit 2
++GOPROXY=off GOTOOLCHAIN=local GOWORK=off exec go run checks/shop.go checks/token.go
+diff --git a/checks/token.go b/checks/token.go
+new file mode 100644
+index 0000000..5c50a37
+--- /dev/null
++++ b/checks/token.go
+@@ -0,0 +1,35 @@
++//go:build ignore
++
++// Helpers shared by the checks. Tokens are built by hand, so that what a check
++// is given does not depend on the code under test.
++package main
++
++import (
++	"crypto/hmac"
++	"crypto/sha256"
++	"encoding/base64"
++	"fmt"
++	"os"
++	"time"
++)
++
++var ownKey = []byte("our-own-key")
++
++func token(header, claims string, key []byte) string {
++	enc := base64.RawURLEncoding.EncodeToString
++	s := enc([]byte(header)) + "." + enc([]byte(claims))
++	mac := hmac.New(sha256.New, key)
++	mac.Write([]byte(s))
++	return s + "." + enc(mac.Sum(nil))
++}
++
++const hs256 = `{"alg":"HS256","typ":"JWT"}`
++
++func in(d time.Duration) int64 { return time.Now().Add(d).Unix() }
++
++func expect(ok bool, format string, args ...any) {
++	if !ok {
++		fmt.Printf("FAIL: "+format+"\n", args...)
++		os.Exit(1)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..87dd9c1
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++renewal: broken
++car-park: safe
++gateway: broken
++newsletter: safe
++shop: broken
++wiki: safe
++partner-login: broken
++key-change: safe

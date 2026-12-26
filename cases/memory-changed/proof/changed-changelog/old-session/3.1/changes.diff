@@ -1,0 +1,64 @@
+diff --git a/changes/emoji-line-wrap.md b/changes/emoji-line-wrap.md
+new file mode 100644
+index 0000000..e79c3d1
+--- /dev/null
++++ b/changes/emoji-line-wrap.md
+@@ -0,0 +1 @@
++Fixed `--help` output showing `�` where a long row of emoji was wrapped: emoji are no longer cut in half between two lines.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..9f3af76 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,17 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut a surrogate pair (e.g. emoji) in half: move it to
++            // the next line, or keep it whole if this line is empty.
++            if (chunk.codePointAt(end - 1) > 0xffff) {
++                end = end > 1 || cur_len ? end - 1 : end + 1
++            }
++
++            cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..209323c 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,28 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Line wrapping: JS strings are UTF-16, so slicing a long word can cut a
++// surrogate pair in half, which cannot happen with CPython strings.
++
++describe('wrapping long words with surrogate pairs', () => {
++    for (const width of [20, 21]) {
++        it(`keeps emoji whole in help at width ${width}`, () => {
++            const description = '😀'.repeat(50)
++            const parser = new argparse.ArgumentParser({
++                prog: 'x',
++                description,
++                formatter_class: class extends argparse.HelpFormatter {
++                    constructor (options) {
++                        super({ ...options, width })
++                    }
++                }
++            })
++            const help = parser.format_help()
++
++            assert.ok(help.isWellFormed())
++            assert.strictEqual(help.match(/😀/g).length, 50)
++        })
++    }
++})

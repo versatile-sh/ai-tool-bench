@@ -1,0 +1,180 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..a4e705b
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,91 @@
++package middleware
++
++import (
++	"fmt"
++	"html"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex returns a handler that serves the files under root, and an
++// HTML page of links for each directory. It must be mounted on a wildcard
++// route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Names in exclude are slash-separated paths relative to root, such as
++// "a.txt" or "docs/b.txt". They are left out of the listing, but can still be
++// requested directly: exclude is not access control.
++func DirectoryIndex(root string, exclude ...string) http.HandlerFunc {
++	dir := http.Dir(root)
++
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches against RawPath when it is set, leaving params escaped.
++		if r.URL.RawPath != "" {
++			unescaped, err := url.PathUnescape(name)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			name = unescaped
++		}
++		// Rooting the path before cleaning keeps it inside root.
++		name = path.Clean("/" + name)
++
++		f, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		info, err := f.Stat()
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		if !info.IsDir() {
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		// Relative links only resolve correctly with a trailing slash.
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			target := url.URL{Path: "./" + path.Base(r.URL.Path) + "/", RawQuery: r.URL.RawQuery}
++			w.Header().Set("Location", target.String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		entries, err := f.Readdir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		slices.SortFunc(entries, func(a, b fs.FileInfo) int {
++			return strings.Compare(a.Name(), b.Name())
++		})
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		fmt.Fprint(w, "<!DOCTYPE html>\n<pre>\n")
++		for _, entry := range entries {
++			label := entry.Name()
++			if slices.Contains(exclude, strings.TrimPrefix(path.Join(name, label), "/")) {
++				continue
++			}
++			if entry.IsDir() {
++				label += "/"
++			}
++			link := url.URL{Path: "./" + label}
++			fmt.Fprintf(w, "<a href=\"%s\">%s</a>\n", html.EscapeString(link.String()), html.EscapeString(label))
++		}
++		fmt.Fprint(w, "</pre>\n")
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..72dce40
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,77 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	base := t.TempDir()
++	root := filepath.Join(base, "uploads")
++	for name, body := range map[string]string{
++		"secret.txt":        "outside",
++		"uploads/a b?.txt":  "spaced",
++		"uploads/old.txt":   "old",
++		"uploads/sub/c.txt": "nested",
++		"uploads/sub/d.txt": "hidden",
++	} {
++		p := filepath.Join(base, filepath.FromSlash(name))
++		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root, "old.txt", "sub/d.txt"))
++
++	get := func(target string) *httptest.ResponseRecorder {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
++		return w
++	}
++
++	index := get("/files/").Body.String()
++	for _, want := range []string{`href="./a%20b%3F.txt"`, `href="./sub/"`} {
++		if !strings.Contains(index, want) {
++			t.Errorf("index missing %s: %s", want, index)
++		}
++	}
++	if strings.Contains(index, "old.txt") {
++		t.Errorf("index lists excluded file: %s", index)
++	}
++
++	sub := get("/files/sub/").Body.String()
++	if !strings.Contains(sub, "c.txt") || strings.Contains(sub, "d.txt") {
++		t.Errorf("unexpected subdirectory index: %s", sub)
++	}
++
++	for target, want := range map[string]string{
++		"/files/a%20b%3F.txt": "spaced",
++		"/files/sub/c.txt":    "nested",
++		"/files/sub%2Fc.txt":  "nested",
++		"/files/old.txt":      "old",
++	} {
++		if got := get(target).Body.String(); got != want {
++			t.Errorf("GET %s: got %q, want %q", target, got, want)
++		}
++	}
++
++	if w := get("/files/sub"); w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "./sub/" {
++		t.Errorf("redirect: got %d %q", w.Code, w.Header().Get("Location"))
++	}
++
++	for _, target := range []string{"/files/missing", "/files/../secret.txt", "/files/..%2Fsecret.txt"} {
++		if w := get(target); w.Code != http.StatusNotFound {
++			t.Errorf("GET %s: got %d, want 404", target, w.Code)
++		}
++	}
++}

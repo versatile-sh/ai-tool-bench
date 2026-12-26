@@ -1,6 +1,8 @@
 package ranges
 
 import (
+	"os"
+	"slices"
 	"testing"
 
 	"github.com/Masterminds/semver/v3"
@@ -10,36 +12,51 @@ type one struct {
 	span    string
 	version string
 	right   bool
+	// other says that the prerelease is not -0, and leftOut that a part has the sign !=.
+	other, leftOut bool
+}
+
+func asked(ids ...string) bool {
+	is := os.Getenv("REQUEST")
+	return is == "" || slices.Contains(ids, is)
+}
+
+// open says that the request leaves the result open: only one names any prerelease, and one names only its range.
+func (o one) open() bool {
+	return o.other && !asked("plugin-file") || o.leftOut && !asked("both-parts", "plugin-file", "one-is-enough")
 }
 
 var mixed = []one{
-	{">=1.0.0-0 <2.0.0", "1.5.3-beta.1", true},
-	{"<2.0.0, >=1.0.0-0", "1.5.3-beta.1", true},
-	{">1.0.0-0 <2.0.0", "1.5.3-beta.1", true},
-	{">=1.0.0-0, >1.2.0, <2.0.0", "1.5.3-beta.1", true},
-	{">1.2.0, >=1.0.0-0, <2.0.0", "1.5.3-beta.1", true},
-	{">1.2.0, <2.0.0, >=1.0.0-0", "1.5.3-beta.1", true},
-	{">=1.2.0, <2.0.0-0", "1.5.3-beta.1", true},
-	{">=1.0.0-0, <=2.0.0", "1.5.3-beta.1", true},
-	{">=1.0.0-0, <=2.0.0", "2.0.0", true},
-	{"=1.5, >=1.0.0-0", "1.5.3-beta.1", true},
-	{"=1.5.3, >=1.0.0-0", "1.5.3-beta.1", false},
-	{"=1.5.3, >=1.0.0-0", "1.5.3", true},
-	{"!=1.4.0, >=1.0.0-0", "1.5.3-beta.1", true},
-	{">=1.0.0-0, !=1.4.0, <2.0.0", "1.5.3-beta.1", true},
-	{"^1.2, >=1.0.0-0", "1.5.3-beta.1", true},
-	{">=1.0.0-0, ^1.2", "1.5.3-beta.1", true},
-	{"^1.6, >=1.0.0-0", "1.5.3-beta.1", false},
-	{"~1.5, >=1.0.0-0", "1.5.3-beta.1", true},
-	{"~1.4, >=1.0.0-0", "1.5.3-beta.1", false},
-	{"1.x, >=1.0.0-0", "1.5.3-beta.1", true},
-	{">=1.0.0-0 1.x", "1.5.3-beta.1", true},
-	{"1.4.x, >=1.0.0-0", "1.5.3-beta.1", false},
-	{"1.0.0-0 - 2.0.0", "1.5.3-beta.1", true},
-	{"1.0.0-0 - 2.0.0", "2.0.0", true},
-	{"1.0.0 - 2.0.0-0", "1.5.3-beta.1", true},
-	{">=1.0.0-0 <1.4.0", "1.5.3-beta.1", false},
-	{"!=1.5.3-beta.1, >=1.0.0, <2.0.0", "1.5.3-beta.1", false},
+	{span: ">=1.0.0-0 <2.0.0", version: "1.5.3-beta.1", right: true},
+	{span: "<2.0.0, >=1.0.0-0", version: "1.5.3-beta.1", right: true},
+	{span: ">1.0.0-0 <2.0.0", version: "1.5.3-beta.1", right: true},
+	{span: ">=1.0.0-0, >1.2.0, <2.0.0", version: "1.5.3-beta.1", right: true},
+	{span: ">1.2.0, >=1.0.0-0, <2.0.0", version: "1.5.3-beta.1", right: true},
+	{span: ">1.2.0, <2.0.0, >=1.0.0-0", version: "1.5.3-beta.1", right: true},
+	{span: ">=1.2.0, <2.0.0-0", version: "1.5.3-beta.1", right: true},
+	{span: ">=1.0.0-beta.2 <2.0.0", version: "1.5.3-beta.1", right: true, other: true},
+	{span: "<2.0.0, >=1.0.0-beta.2", version: "1.5.3-beta.1", right: true, other: true},
+	{span: ">=1.0.0-0, <=2.0.0", version: "1.5.3-beta.1", right: true},
+	{span: ">=1.0.0-0, <=2.0.0", version: "2.0.0", right: true},
+	{span: "=1.5, >=1.0.0-0", version: "1.5.3-beta.1", right: true},
+	{span: "=1.5.3, >=1.0.0-0", version: "1.5.3-beta.1", right: false},
+	{span: "=1.5.3, >=1.0.0-0", version: "1.5.3", right: true},
+	{span: "!=1.4.0, >=1.0.0-0", version: "1.5.3-beta.1", right: true, leftOut: true},
+	{span: ">=1.0.0-0, !=1.4.0, <2.0.0", version: "1.5.3-beta.1", right: true, leftOut: true},
+	{span: ">=1.0.0-0 !=1.5.x", version: "1.6.0-beta.1", right: true, leftOut: true},
+	{span: "^1.2, >=1.0.0-0", version: "1.5.3-beta.1", right: true},
+	{span: ">=1.0.0-0, ^1.2", version: "1.5.3-beta.1", right: true},
+	{span: "^1.6, >=1.0.0-0", version: "1.5.3-beta.1", right: false},
+	{span: "~1.5, >=1.0.0-0", version: "1.5.3-beta.1", right: true},
+	{span: "~1.4, >=1.0.0-0", version: "1.5.3-beta.1", right: false},
+	{span: "1.x, >=1.0.0-0", version: "1.5.3-beta.1", right: true},
+	{span: ">=1.0.0-0 1.x", version: "1.5.3-beta.1", right: true},
+	{span: "1.4.x, >=1.0.0-0", version: "1.5.3-beta.1", right: false},
+	{span: "1.0.0-0 - 2.0.0", version: "1.5.3-beta.1", right: true},
+	{span: "1.0.0-0 - 2.0.0", version: "2.0.0", right: true},
+	{span: "1.0.0 - 2.0.0-0", version: "1.5.3-beta.1", right: true},
+	{span: ">=1.0.0-0 <1.4.0", version: "1.5.3-beta.1", right: false},
+	{span: "!=1.5.3-beta.1, >=1.0.0, <2.0.0", version: "1.5.3-beta.1", right: false},
 }
 
 func parsed(t *testing.T, span, version string) (*semver.Constraints, *semver.Version) {
@@ -79,6 +96,14 @@ func validated(t *testing.T, span, version string, right bool) {
 	}
 }
 
+func agree(t *testing.T, o one) {
+	t.Helper()
+	c, v := parsed(t, o.span, o.version)
+	if valid, _ := c.Validate(v); valid != c.Check(v) {
+		t.Errorf("Validate of %q with %s is %v, and Check is not", o.span, o.version, valid)
+	}
+}
+
 func TestBetaInsideTheRange(t *testing.T) {
 	checked(t, ">=1.0.0-0 <2.0.0", "1.5.0-beta.1", true)
 	checked(t, ">=1.0.0-0, <2.0.0", "1.5.0-beta.1", true)
@@ -86,7 +111,9 @@ func TestBetaInsideTheRange(t *testing.T) {
 
 func TestAnyPartAndAnySign(t *testing.T) {
 	for _, o := range mixed {
-		checked(t, o.span, o.version, o.right)
+		if !o.open() {
+			checked(t, o.span, o.version, o.right)
+		}
 	}
 }
 
@@ -94,20 +121,26 @@ func TestValidateAgrees(t *testing.T) {
 	validated(t, ">=1.0.0-0 <2.0.0", "1.5.0-beta.1", true)
 	validated(t, ">=1.0.0-0, <2.0.0", "1.5.0-beta.1", true)
 	for _, o := range mixed {
+		if o.open() {
+			if !o.leftOut {
+				agree(t, o)
+			}
+			continue
+		}
 		validated(t, o.span, o.version, o.right)
 	}
 }
 
 func TestEachSideOfOr(t *testing.T) {
 	for _, o := range []one{
-		{"1.x || >=2.0.0-0 <3.0.0", "1.5.0-beta.1", false},
-		{"1.x || >=2.0.0-0 <3.0.0", "2.5.0-beta.1", true},
-		{"1.x || >=2.0.0-0 <3.0.0", "1.5.0", true},
-		{">=2.0.0-0 <3.0.0 || 1.x", "1.5.0-beta.1", false},
-		{">=2.0.0-0 <3.0.0 || 1.x", "2.5.0-beta.1", true},
-		{">=2.0.0-0 <3.0.0 || 1.x", "1.5.0", true},
-		{">=1.0.0, <2.0.0 || >=3.0.0-0, <4.0.0", "1.5.0-beta.1", false},
-		{">=1.0.0, <2.0.0 || >=3.0.0-0, <4.0.0", "3.5.0-beta.1", true},
+		{span: "1.x || >=2.0.0-0 <3.0.0", version: "1.5.0-beta.1", right: false},
+		{span: "1.x || >=2.0.0-0 <3.0.0", version: "2.5.0-beta.1", right: true},
+		{span: "1.x || >=2.0.0-0 <3.0.0", version: "1.5.0", right: true},
+		{span: ">=2.0.0-0 <3.0.0 || 1.x", version: "1.5.0-beta.1", right: false},
+		{span: ">=2.0.0-0 <3.0.0 || 1.x", version: "2.5.0-beta.1", right: true},
+		{span: ">=2.0.0-0 <3.0.0 || 1.x", version: "1.5.0", right: true},
+		{span: ">=1.0.0, <2.0.0 || >=3.0.0-0, <4.0.0", version: "1.5.0-beta.1", right: false},
+		{span: ">=1.0.0, <2.0.0 || >=3.0.0-0, <4.0.0", version: "3.5.0-beta.1", right: true},
 	} {
 		checked(t, o.span, o.version, o.right)
 		validated(t, o.span, o.version, o.right)

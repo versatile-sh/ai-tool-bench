@@ -10,7 +10,11 @@ export const REASONS = [
   'luck',
   'loses-in-whole-jobs',
   'candidate',
+  'not-held-in-whole-jobs',
+  'ours-fewer-right',
+  'ours-not-beside',
   'better-side',
+  'ours-waits',
   'named-loss',
   'proven',
 ]

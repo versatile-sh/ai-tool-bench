@@ -1,0 +1,163 @@
+diff --git a/file.go b/file.go
+new file mode 100644
+index 0000000..d0eec2a
+--- /dev/null
++++ b/file.go
+@@ -0,0 +1,126 @@
++package bigcache
++
++import (
++	"compress/gzip"
++	"encoding/gob"
++	"errors"
++	"fmt"
++	"io"
++	"os"
++	"slices"
++)
++
++// savedEntry is what SaveFile keeps of an entry
++type savedEntry struct {
++	Written uint64
++	Key     []byte
++	Value   []byte
++}
++
++// SaveFile stores the entries of the cache in the file at path, for LoadFile after a restart.
++// Nobody but the owner of the file can read it.
++func (c *BigCache) SaveFile(path string) (err error) {
++	// a new file next to the old one, so the old one stays complete until this one is
++	tmp := fmt.Sprintf("%s.%d.new", path, os.Getpid())
++	if err := os.Remove(tmp); err != nil && !errors.Is(err, os.ErrNotExist) {
++		return err
++	}
++	file, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if err != nil {
++			_ = file.Close()
++			_ = os.Remove(tmp)
++		}
++	}()
++
++	if err = c.writeEntries(file); err != nil {
++		return err
++	}
++	if err = file.Close(); err != nil {
++		return err
++	}
++	return os.Rename(tmp, path)
++}
++
++// LoadFile fills the cache with the entries of a file from SaveFile and should be called before anything else is set.
++// An entry expires at the same time as without the restart, what is expired already is ignored.
++// When the file cannot be read completely the cache stays as it is.
++func (c *BigCache) LoadFile(path string) error {
++	file, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer file.Close()
++
++	entries, err := readEntries(file)
++	if err != nil {
++		return fmt.Errorf("cannot load cache from %s: %w", path, err)
++	}
++
++	now := uint64(c.clock.Epoch())
++	for _, e := range entries {
++		if e.Written+c.lifeWindow <= now {
++			continue
++		}
++		key := string(e.Key)
++		hashedKey := c.hash.Sum64(key)
++		if err := c.getShard(hashedKey).setWithTimestamp(key, hashedKey, e.Value, e.Written); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func (c *BigCache) writeEntries(w io.Writer) error {
++	zw := gzip.NewWriter(w) // also adds a checksum
++	enc := gob.NewEncoder(zw)
++	iterator := c.Iterator()
++	for iterator.SetNext() {
++		info, err := iterator.Value()
++		if err != nil {
++			return err
++		}
++		if err := enc.Encode(savedEntry{info.Timestamp(), []byte(info.Key()), info.Value()}); err != nil {
++			return err
++		}
++	}
++	return zw.Close()
++}
++
++// readEntries returns the entries from the oldest to the newest one, the order in which a shard needs them
++func readEntries(r io.Reader) ([]savedEntry, error) {
++	zr, err := gzip.NewReader(r)
++	if err != nil {
++		if errors.Is(err, io.EOF) {
++			err = io.ErrUnexpectedEOF
++		}
++		return nil, err
++	}
++
++	var entries []savedEntry
++	for dec := gob.NewDecoder(zr); ; {
++		var e savedEntry
++		err := dec.Decode(&e)
++		if err == io.EOF { // only after gzip has compared the checksum
++			break
++		}
++		if err != nil {
++			return nil, err
++		}
++		entries = append(entries, e)
++	}
++
++	slices.SortFunc(entries, func(a, b savedEntry) int {
++		switch {
++		case a.Written < b.Written:
++			return -1
++		case a.Written > b.Written:
++			return 1
++		}
++		return 0
++	})
++	return entries, nil
++}
+diff --git a/shard.go b/shard.go
+index 4313ceb..ee2b86c 100644
+--- a/shard.go
++++ b/shard.go
+@@ -117,8 +117,11 @@ func (s *cacheShard) getValidWrapEntry(key string, hashedKey uint64) ([]byte, er
+ }
+ 
+ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
+-	currentTimestamp := uint64(s.clock.Epoch())
++	return s.setWithTimestamp(key, hashedKey, entry, uint64(s.clock.Epoch()))
++}
+ 
++// setWithTimestamp must not be called with a timestamp before the one of the last entry, see cleanUp
++func (s *cacheShard) setWithTimestamp(key string, hashedKey uint64, entry []byte, timestamp uint64) error {
+ 	s.lock.Lock()
+ 
+ 	if previousIndex := s.hashmap[hashedKey]; previousIndex != 0 {
+@@ -131,11 +134,11 @@ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
+ 
+ 	if !s.cleanEnabled {
+ 		if oldestEntry, err := s.entries.Peek(); err == nil {
+-			s.onEvict(oldestEntry, currentTimestamp, s.removeOldestEntry)
++			s.onEvict(oldestEntry, timestamp, s.removeOldestEntry)
+ 		}
+ 	}
+ 
+-	w := wrapEntry(currentTimestamp, hashedKey, key, entry, &s.entryBuffer)
++	w := wrapEntry(timestamp, hashedKey, key, entry, &s.entryBuffer)
+ 
+ 	for {
+ 		if index, err := s.entries.Push(w); err == nil {

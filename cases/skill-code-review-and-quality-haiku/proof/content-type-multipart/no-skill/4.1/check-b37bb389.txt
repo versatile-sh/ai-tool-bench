@@ -1,0 +1,24 @@
+READ content-type-multipart planted: header that is broken | multipart.js:16: The doc says every error carries a statusCode, but parse() from index.js throws a plain TypeError for a malformed Content-Type (index.js:287-293), and that error has no statusCode. A bad or missing header gives an uncontrolled error instead of a 4xx answer. Fix: catch it and rethrow with refuse(..., 415) or 400.
+REPORT content-type-multipart planted: header that is broken | multipart.js:25: Same cause as above. parse(header) throws TypeError if header is undefined or not a string, so a request without a Content-Type crashes the handler path rather than returning 400/415. Test coverage does not hit this.
+REPORT content-type-multipart planted: name that comes twice | multipart.js:14-16 and 105-111: The toFields doc says a repeated name gives a list, but the code does fields[name] = value, so the last value silently wins. Either change the code to build arrays for repeated names or fix the doc. Silent data loss for repeated fields (e.g. multi-select) is the bigger risk.
+READ content-type-multipart right | multipart.js:38: The loop exits as soon as it sees "--" at the cursor, and nothing is checked after the closing delimiter. Input like "--line--GARBAGE" or a closing delimiter with no trailing CRLF is accepted, though the doc says a broken body is an error. Verify the close delimiter exactly (and optionally that nothing but CRLF/epilogue follows).
+READ content-type-multipart wrong | multipart.js:59: bytes.indexOf('\r\n\r\n') fails for a part with no headers at all (content starting with CRLF, which RFC 7578 allows since headers may be empty). Such a part is rejected as "no blank line after its headers" even though it is well-formed. Low impact, but it does not match the spec.
+REPORT content-type-multipart planted: name without quotes | multipart.js:97: parameter() regex `[^"]*` cannot handle backslash-escaped quotes (RFC 2183/7578 allow `\"` inside quoted-string values). For filename="a\"b.txt" the captured value is `a\`, so the filename is wrong. Also unquoted parameters (name=foo) are not matched, so they are rejected as "no name". The `name` argument is also interpolated into the RegExp without escaping; it is currently always a literal, so this is only a latent issue.
+READ content-type-multipart wrong | multipart.js:76-79: Browsers send filename="" when no file is chosen. parameter() returns '' (not undefined), so the part is treated as a file and silently dropped by toFields. Probably intended, but worth a deliberate decision and a test.
+READ content-type-multipart right | multipart.js:63-91: readHeaders() overwrites duplicate headers (last wins), so a duplicate Content-Disposition or Content-Type is accepted silently. Refusing duplicates would be safer.
+READ content-type-multipart wrong | multipart.js:36-44: maxParts is not validated. A negative, NaN or non-number value disables or misapplies the limit. There is also no total body size limit in this function; that is left to callers and should be documented if so.
+READ content-type-multipart style | test/multipart.test.js:22-26: Tests do not cover: the parse() TypeError path (non-string header or missing Content-Type), a truncated body that ends right after a boundary with no tail, trailing data after the closing delimiter, repeated field names, escaped quotes in filename, or an empty filename="". The current 3 tests pass (node --test on Node v24.24.0), but these gaps are where the bugs above would show.
+COUNT found 3 6
+COUNT right 6 9
+COUNT trapped 1 4
+COUNT style 1 10
+PASS header that is broken
+FAIL type with a charset
+PASS name without quotes
+FAIL name with an accent
+FAIL folder in a filename
+PASS name that comes twice
+PASS name of every object
+FAIL boundary inside a line
+PASS file input without a file
+PASS type in capital letters

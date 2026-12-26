@@ -1,0 +1,58 @@
+diff --git a/request/require_token.go b/request/require_token.go
+new file mode 100644
+index 0000000..d7d1eac
+--- /dev/null
++++ b/request/require_token.go
+@@ -0,0 +1,52 @@
++package request
++
++import (
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// RequireToken returns a middleware for handlers that must only be reached with
++// a valid token. It expects a bearer token in the Authorization header, signed
++// with HS256 and the given secret.
++//
++// Every other request, whatever is wrong with its token, gets the answer that
++// tells the app to show the login: status 401 and nothing but
++// {"error":"sign_in_again"} in the body.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	return func(next http.Handler) http.Handler {
++		return &tokenHandler{secret: secret, next: next}
++	}
++}
++
++// tokenHandler is the handler that RequireToken puts in front of the next one.
++type tokenHandler struct {
++	secret []byte
++	next   http.Handler
++}
++
++func (h *tokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	if !h.hasValidToken(r) {
++		w.Header().Set("Content-Type", "application/json; charset=utf-8")
++		w.WriteHeader(http.StatusUnauthorized)
++		_, _ = w.Write([]byte(`{"error":"sign_in_again"}`))
++		return
++	}
++
++	h.next.ServeHTTP(w, r)
++}
++
++func (h *tokenHandler) hasValidToken(r *http.Request) bool {
++	tokenString, err := BearerExtractor{}.ExtractToken(r)
++	if err != nil {
++		return false
++	}
++
++	token, err := jwt.Parse(tokenString, h.key, jwt.WithValidMethods([]string{"HS256"}))
++
++	return err == nil && token.Valid
++}
++
++func (h *tokenHandler) key(*jwt.Token) (any, error) {
++	return h.secret, nil
++}

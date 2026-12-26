@@ -1,0 +1,13 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..6a313cb
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,7 @@
++loader.go:58 - renew calls KeyMetadata, which takes the shard read lock, from OnRemoveWithReason, which runs while the same shard's write lock is held (shard.go del/set/removeOldestEntry). Self-deadlock: Delete of any existing key on a NewRenewingLoader cache hangs forever (reproduced), and so does a Set that evicts an expired entry (reproduced).
++loader.go:46 - OnRemoveFilterSet returns a new Config and the result is discarded, so the Expired-only filter never applies. renew also runs for Deleted and NoSpace, contrary to the doc comment "Keys that were deleted stay away" (reproduced: Delete reached renew).
++loader.go:98 - the load runs under the first caller's ctx (go l.run(ctx, ...), and run derives from it at line 104). If that caller cancels or times out, every other waiter for the same key gets "context canceled" though they never cancelled (reproduced). Happens on a busy path whenever one request gives up while others share its load.
++loader.go:122 - Delete does not stop an in-flight load: if Delete runs while run() is loading, run() then Sets the old value at line 122, so the stale value stays cached until its life ends. Found by reading, not reproduced.
++loader.go:68 - a cached empty value (len 0, no error) is treated as a miss, so every Get for it goes back to the source. Found by reading; wasteful, not a correctness break.
++loader.go:165 - Warm keeps feeding keys after ctx is cancelled and workers keep serving cache hits (Get checks ctx only on a miss, at line 77), so it does extra work after the first error. Found by reading; no hang.
++loader_test.go:49 - TestLoaderRenewsOnlyPopularKeys calls renew() directly and never triggers an eviction or Delete through the cache, which is why the deadlock in loader.go:58 passes the suite. Add a test that goes through a real Delete and a real expiry.

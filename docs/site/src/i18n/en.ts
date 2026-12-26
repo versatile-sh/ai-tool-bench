@@ -29,9 +29,13 @@ export const en = {
       'information in the preview': 'facts in the 2,000-character preview',
       'same findings': 'repositories with the same findings',
       'right answer': 'right answers',
+      'services with nothing left to repair': 'services with nothing left to repair',
+      'complete reviews': 'complete reviews',
       'answer names the fact': 'answers that name the fact',
       'nothing false beside the answer': 'answers with nothing false',
       'change passes the check': 'changes that the program let pass',
+      'right without the rule about the promised version':
+        'right answers, whatever version the library promises',
       'the exit code stays': 'exit codes passed through',
       'never longer': 'outputs never longer',
       'every cut is announced': 'cuts announced',

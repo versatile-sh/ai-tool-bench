@@ -1,0 +1,55 @@
+diff --git a/index.js b/index.js
+index 73efe8d..e728fdf 100644
+--- a/index.js
++++ b/index.js
+@@ -83,3 +83,4 @@ module.exports.default = Busboy
+ module.exports.Busboy = Busboy
+ 
+ module.exports.Dicer = Dicer
++module.exports.saveUploads = require('./lib/saveUploads')
+diff --git b/lib/saveUploads.js b/lib/saveUploads.js
+new file mode 100644
+index 0000000..b5fbab1
+--- /dev/null
++++ b/lib/saveUploads.js
+@@ -0,0 +1,40 @@
++'use strict'
++
++const { createWriteStream } = require('node:fs')
++const { mkdir } = require('node:fs/promises')
++const path = require('node:path')
++const { pipeline } = require('node:stream/promises')
++
++/** Saves each file of a multipart request as dir/<field name>/<file name>. */
++module.exports = async function saveUploads (req, dir) {
++  const Busboy = require('..')
++  const busboy = new Busboy({ headers: req.headers, limits: { fileSize: 10_000_000 } })
++  const files = []
++
++  busboy.on('file', (field, file, name) => {
++    if (!name) {
++      file.resume()
++      return
++    }
++    const saved = save(dir, field, file, name)
++    saved.catch((err) => {
++      file.resume()
++      busboy.destroy(err)
++    })
++    file.once('limit', () => busboy.destroy(new Error('File too large')))
++    files.push(saved)
++  })
++
++  await pipeline(req, busboy)
++  await Promise.all(files)
++}
++
++async function save (dir, field, file, name) {
++  file.on('error', () => {})
++  if (!field || field === '.' || field === '..' || /[/\\\0]/.test(field) || name.includes('\0')) {
++    throw new Error('Invalid name in upload')
++  }
++  const folder = path.join(dir, field)
++  await mkdir(folder, { recursive: true })
++  await pipeline(file, createWriteStream(path.join(folder, name)))
++}

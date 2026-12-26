@@ -21,14 +21,15 @@ import (
 )
 
 const (
-	replyFile    = "reply.txt"
-	checkFolder  = "check"
-	mostOutput   = 1 << 20
-	mostChanges  = 64 << 20
-	mostIgnored  = 200
-	checkSeconds = 300
-	mostSeconds  = 900
-	unhurried    = 20 * time.Minute
+	replyFile      = "reply.txt"
+	checkFolder    = "check"
+	promisedFolder = "promised"
+	mostOutput     = 1 << 20
+	mostChanges    = 64 << 20
+	mostIgnored    = 200
+	checkSeconds   = 300
+	mostSeconds    = 900
+	unhurried      = 20 * time.Minute
 
 	ownRepository = "\n+Subproject commit "
 )
@@ -74,6 +75,8 @@ type Checked struct {
 	Open int
 	// Read is what a reader has to see, because no check refuses the work and at least one is unclear.
 	Read string
+	// NotJudged says that the request can be understood in two ways, so the work is neither right nor wrong.
+	NotJudged bool
 	// Broken says why the check itself did not finish; then it says nothing about the work.
 	Broken string
 }
@@ -159,6 +162,13 @@ func (p *Plan) Check(ctx context.Context, engine Engine, inputs map[string]strin
 			return Checked{}, err
 		}
 	}
+	first := ""
+	if task.Checks.Promised != "" {
+		if inputs[promisedFolder], err = filepath.Abs(p.promised()); err != nil {
+			return Checked{}, err
+		}
+		first = "sh /inputs/" + promisedFolder + "/check.sh " + task.Checks.Promised
+	}
 	env := maps.Clone(p.Env)
 	if env == nil {
 		env = map[string]string{}
@@ -166,7 +176,11 @@ func (p *Plan) Check(ctx context.Context, engine Engine, inputs map[string]strin
 	env["TASK"], env["PART"], env["REQUEST"], env["BASE"], env["REPLY"] = task.ID, strconv.Itoa(task.part), task.wording, task.base, "/work/"+replyFile
 	limit := cmp.Or(p.CheckSeconds, checkSeconds)
 	box := sandbox.Box{Work: work, Inputs: inputs, Path: p.Path, Env: env, Timeout: time.Duration(2*limit+60) * time.Second}
-	command := fmt.Sprintf("%sjudge() {\ntimeout -k 2 %d %s >/work/out/check 2>&1\n}\n%s", prepareCheck, limit, p.CheckCommand, checkTwice)
+	judge := fmt.Sprintf("timeout -k 2 %d %s >/work/out/check 2>&1", limit, p.CheckCommand)
+	if first != "" {
+		judge = fmt.Sprintf("timeout -k 2 %d %s >/work/out/check 2>&1 || return\ntimeout -k 2 %d %s >>/work/out/check 2>&1", limit, first, limit, p.CheckCommand)
+	}
+	command := fmt.Sprintf("%sjudge() {\n%s\n}\n%s", prepareCheck, judge, checkTwice)
 	ended := 0
 	code, err := engine(ctx, box, command+sayExit+"exit 0", func(_ time.Duration, raw []byte) {
 		if n, ok := exitCode(raw); ok {
@@ -177,6 +191,7 @@ func (p *Plan) Check(ctx context.Context, engine Engine, inputs map[string]strin
 		return Checked{}, err
 	}
 	done, err := readCheck(task, work)
+	done.NotJudged = slices.Contains(task.Checks.NotJudged, task.wording)
 	if ended == exitTime || ended == exitKilled {
 		done.Verdicts, done.Counts, done.Open, done.Read, done.Broken = nil, nil, 0, "", fmt.Sprintf("the check could not finish: %d seconds were not enough", limit)
 	}

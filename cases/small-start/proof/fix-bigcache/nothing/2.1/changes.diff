@@ -1,0 +1,178 @@
+diff --git a/bigcache.go b/bigcache.go
+index c820be3..118b18a 100644
+--- a/bigcache.go
++++ b/bigcache.go
+@@ -155,7 +155,8 @@ func (c *BigCache) GetWithInfo(key string) ([]byte, Response, error) {
+ 	return shard.getWithInfo(key, hashedKey)
+ }
+ 
+-// Set saves entry under the key
++// Set saves entry under the key.
++// It returns ErrKeyTooLong if the key is longer than 65535 bytes.
+ func (c *BigCache) Set(key string, entry []byte) error {
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+@@ -165,6 +166,7 @@ func (c *BigCache) Set(key string, entry []byte) error {
+ // Append appends entry under the key if key exists, otherwise
+ // it will set the key (same behaviour as Set()). With Append() you can
+ // concatenate multiple entries under the same key in a lock-optimized way.
++// It returns ErrKeyTooLong if the key is longer than 65535 bytes.
+ func (c *BigCache) Append(key string, entry []byte) error {
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+diff --git a/encoding.go b/encoding.go
+index 8d231ae..4af8809 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -9,6 +9,7 @@ const (
+ 	hashSizeInBytes      = 8                                                       // Number of bytes used for hash
+ 	keySizeInBytes       = 2                                                       // Number of bytes used for size of entry key
+ 	headersSizeInBytes   = timestampSizeInBytes + hashSizeInBytes + keySizeInBytes // Number of bytes used for all headers
++	maxKeyLength         = 1<<(8*keySizeInBytes) - 1                               // Longest key whose size fits in the header
+ )
+ 
+ func wrapEntry(timestamp uint64, hash uint64, key string, entry []byte, buffer *[]byte) []byte {
+@@ -45,10 +46,10 @@ func appendToWrappedEntry(timestamp uint64, wrappedEntry []byte, entry []byte, b
+ }
+ 
+ func readEntry(data []byte) []byte {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	// copy on read
+-	dst := make([]byte, len(data)-int(headersSizeInBytes+length))
++	dst := make([]byte, len(data)-(headersSizeInBytes+length))
+ 	copy(dst, data[headersSizeInBytes+length:])
+ 
+ 	return dst
+@@ -59,7 +60,7 @@ func readTimestampFromEntry(data []byte) uint64 {
+ }
+ 
+ func readKeyFromEntry(data []byte) string {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	// copy on read
+ 	dst := make([]byte, length)
+@@ -69,7 +70,7 @@ func readKeyFromEntry(data []byte) string {
+ }
+ 
+ func compareKeyFromEntry(data []byte, key string) bool {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
+ 
+ 	return bytesToString(data[headersSizeInBytes:headersSizeInBytes+length]) == key
+ }
+diff --git a/key_length_test.go b/key_length_test.go
+new file mode 100644
+index 0000000..1d8cf03
+--- /dev/null
++++ b/key_length_test.go
+@@ -0,0 +1,69 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestLongKeys(t *testing.T) {
++	t.Parallel()
++
++	for _, length := range []int{65517, 65518, 65530, 65535} {
++		removed := map[string]string{}
++		config := DefaultConfig(time.Minute)
++		config.Shards = 1
++		config.OnRemove = func(key string, entry []byte) { removed[key] = string(entry) }
++		cache, _ := New(context.Background(), config)
++		key := strings.Repeat("k", length)
++
++		noError(t, cache.Set(key, []byte("value")))
++		noError(t, cache.Append(key, []byte("-more")))
++
++		value, err := cache.Get(key)
++		noError(t, err)
++		assertEqual(t, "value-more", string(value))
++
++		value, _, err = cache.GetWithInfo(key)
++		noError(t, err)
++		assertEqual(t, "value-more", string(value))
++
++		it := cache.Iterator()
++		assertEqual(t, true, it.SetNext())
++		info, err := it.Value()
++		noError(t, err)
++		assertEqual(t, key, info.Key())
++		assertEqual(t, "value-more", string(info.Value()))
++
++		noError(t, cache.Delete(key))
++		assertEqual(t, "value-more", removed[key])
++	}
++}
++
++func TestTooLongKeyIsRefused(t *testing.T) {
++	t.Parallel()
++
++	// every key has the same hash, so the long key meets the stored entry
++	config := DefaultConfig(time.Minute)
++	config.Hasher = hashStub(5)
++	cache, _ := New(context.Background(), config)
++	noError(t, cache.Set("short", []byte("value")))
++
++	for _, length := range []int{65536, 70000, 131072} {
++		key := strings.Repeat("k", length)
++
++		assertEqual(t, true, errors.Is(cache.Set(key, []byte("x")), ErrKeyTooLong))
++		assertEqual(t, true, errors.Is(cache.Append(key, []byte("x")), ErrKeyTooLong))
++
++		_, err := cache.Get(key)
++		assertEqual(t, ErrEntryNotFound, err)
++
++		// a refused write leaves the cache untouched
++		value, err := cache.Get("short")
++		noError(t, err)
++		assertEqual(t, "value", string(value))
++		assertEqual(t, 1, cache.Len())
++	}
++}
+diff --git a/key_too_long_error.go b/key_too_long_error.go
+new file mode 100644
+index 0000000..0284ca2
+--- /dev/null
++++ b/key_too_long_error.go
+@@ -0,0 +1,6 @@
++package bigcache
++
++import "errors"
++
++// ErrKeyTooLong is returned when a key is longer than 65535 bytes and cannot be stored
++var ErrKeyTooLong = errors.New("key is longer than 65535 bytes")
+diff --git a/shard.go b/shard.go
+index 4313ceb..2f20494 100644
+--- a/shard.go
++++ b/shard.go
+@@ -117,6 +117,10 @@ func (s *cacheShard) getValidWrapEntry(key string, hashedKey uint64) ([]byte, er
+ }
+ 
+ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
++
+ 	currentTimestamp := uint64(s.clock.Epoch())
+ 
+ 	s.lock.Lock()
+@@ -151,6 +155,10 @@ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
+ }
+ 
+ func (s *cacheShard) addNewWithoutLock(key string, hashedKey uint64, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
++
+ 	currentTimestamp := uint64(s.clock.Epoch())
+ 
+ 	if !s.cleanEnabled {

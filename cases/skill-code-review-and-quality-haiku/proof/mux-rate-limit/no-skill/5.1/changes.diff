@@ -1,0 +1,16 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..c50aa22
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,10 @@
++ratelimit.go:61 Parallel limit is never enforced through the router: Router.Match (mux.go:151-157) calls the middleware on every request, so handler() runs per request and makes a new slots channel each time; a second concurrent request reaches the handler (confirmed: the probe hung waiting on a handler that should have been rejected with 503). The unit test only passes because it calls handler() once.
++ratelimit.go:140 take() rejects a request but never updates b.seen (only the allowed path at line 145 does), so the refill is counted again from the old timestamp; with PerMinute 1 and Burst 1 a client is allowed again at 11s instead of 60s (confirmed by a probe). Set b.seen = now on every call.
++ratelimit.go:155 makeRoom() clears the whole map when MaxEntries is reached, so anyone who can create MaxEntries distinct client/route keys (e.g. many source addresses) resets every client's bucket and bypasses the limit; evict the least recently seen entries instead.
++ratelimit.go:46 The doc says requests that fit no route are limited, but middleware only runs on matched routes (mux.go:151-157), so 404 and 405 responses are not limited; fix the comment or the behaviour.
++ratelimit.go:64 Retry-After uses int(wait.Seconds()), which truncates, so any wait under one second is sent as "0" (retry immediately); round up.
++ratelimit.go:63 The rate token is taken before the Parallel check, so requests rejected with 503 for concurrency still consume the client's per-minute budget.
++ratelimit.go:102 If the X-Forwarded-For header is missing, empty or not a bare IP (e.g. "ip:port" or a hostname), the loop stops and the proxy's own address becomes the key, so all clients behind that proxy share one bucket.
++ratelimit.go:107 The address taken from X-Forwarded-For is not passed through Unmap() like the RemoteAddr path, so the same client can get two different keys (IPv4 vs IPv4-mapped IPv6 form).
++ratelimit.go:151 refilled() does not clamp at zero, so if Now goes backwards (clock change or a custom clock) tokens can go negative and the Retry-After wait becomes very large.
++ratelimit_test.go:39 TestRateLimitParallel builds the handler directly and never goes through the Router, so it cannot catch the per-request middleware bug at ratelimit.go:61; no test covers the early-refill bug at ratelimit.go:140 either.

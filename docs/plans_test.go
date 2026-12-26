@@ -18,6 +18,7 @@ import (
 var casesOfPlan = map[string][]string{
 	"sessions/README.md":                                {"sessions/case.toml"},
 	"sessions/graphify.md":                              {"sessions/graphify-case.toml"},
+	"sessions/graphify-2.md":                            {"sessions/graphify-2-case.toml", "sessions/graphify-2-callers-case.toml"},
 	"sessions/reading/README.md":                        {"sessions/reading/cases/*.toml"},
 	"sessions/rewrite/README.md":                        {"sessions/rewrite-*-case.toml", "sessions/rewrite/cases/*/case.toml"},
 	"sessions/skills/blast-radius/README.md":            {"sessions/skills/blast-radius/case.toml"},

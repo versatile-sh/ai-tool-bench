@@ -8,9 +8,9 @@ import type { Tool } from './data.server.ts'
 import type { Picking } from './use-pick.ts'
 import { hasVerdict, judged } from './words.ts'
 
-const FIRST: MeasureId[] = ['price', 'right', 'total', 'reasoned']
+const FIRST: MeasureId[] = ['price', 'right', 'wait', 'reasoned']
 
-const MORE: MeasureId[] = ['wait', 'read', 'written', 'toolCalls', 'requests', 'thinkingCalls']
+const MORE: MeasureId[] = ['read', 'written', 'toolCalls', 'requests', 'thinkingCalls']
 
 function Rows({ ids, tool }: { ids: MeasureId[]; tool: Tool }) {
   const { language, t } = useLanguage()
@@ -78,7 +78,7 @@ export function Job({ tools, pick }: { tools: Tool[]; pick: Picking }) {
       <p className="lp-what">{shown.what[language]}</p>
       <Rows ids={FIRST} tool={shown} />
       <details className="lp-more">
-        <summary>{t('Waiting, text, tools and more', 'Espera, texto, ferramentas e mais')}</summary>
+        <summary>{t('Text, tools and more', 'Texto, ferramentas e mais')}</summary>
         <Rows ids={MORE} tool={shown} />
       </details>
       <p className="lp-after">

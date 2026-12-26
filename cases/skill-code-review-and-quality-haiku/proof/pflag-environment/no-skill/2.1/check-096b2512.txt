@@ -1,0 +1,23 @@
+REPORT pflag-environment planted: secret in a message | environment.go:62: Secret values leak into the error. The secret branch still formats the Set error with %v, and pflag's Set errors include the raw input (e.g. `invalid argument "hunter2" for "--port" flag`). Confirmed by running: APP_PORT=hunter2 on a secret int flag yields "bad environment: APP_PORT has a value that does not fit: invalid argument "hunter2" ...". The secret branch should drop err entirely and report only the name and a generic message.
+REPORT pflag-environment planted: bad variable ends the program | environment.go:33: ParseWithEnvironment returns early on env errors, so the command line is never parsed. Any bad variable silently skips all flag parsing, including --help and explicit args. Either parse the command line regardless and join the errors, or document this.
+REPORT pflag-environment planted: list on the command line | environment.go:33-35: Env values are applied with Set before the command line, so a slice or count flag is not replaced by the command line; it accumulates. Confirmed: StringSlice with APP_TAG="a,b" and --tag=c gives [a b c], not [c]. The comment "The command line comes last, because it wins" is false for these flag types. Fix by resetting the flag's changed state after env (or applying env only to flags the command line doesn't mention).
+REPORT pflag-environment planted: bad variable ends the program | environment.go:41: Package-level ParseWithEnvironment discards the error with `_ =`. For CommandLine (ExitOnError), a bad env value is ignored silently and the program continues with defaults. Only parse errors exit; env errors never do. Should exit with the error message (e.g. via CommandLine.Output and os.Exit(2)).
+READ pflag-environment wrong | environment.go:70: setFromEnvironment can leave the FlagSet partially mutated when it returns an error. Flags before the failing one are already Set, and the caller gets no clean rollback. Document or collect values before applying.
+REPORT pflag-environment planted: list for a child process | environment.go:78: Environment() uses flag.Value.String(). For slice flags this yields a bracketed form such as "[a,b]", which when passed back through the environment is parsed as a single literal value, so the round-trip the comment promises does not hold. Also, secret flags are exported to child environments with no mention of it in the docs.
+READ pflag-environment planted: very long line | environment.go:121: readEnvironment returns nil without checking lines.Err(). A read error or a line over bufio.Scanner's 64 KiB limit ends the loop early and the file is treated as fully read, so variables are silently dropped. Return lines.Err().
+READ pflag-environment wrong | environment.go:23: EnvironmentName does not validate or sanitize the prefix. A prefix with "-" or "." (e.g. "my-app") yields an invalid variable name such as "MY-APP_PORT" that can never be set by a shell. Sanitize the prefix with the same replacer, or reject it.
+READ pflag-environment wrong | environment.go:52: lookup is called without a nil check, so ParseWithEnvironment(args, prefix, nil) panics. Nit: either default to os.LookupEnv or document that lookup is required.
+COUNT found 5 6
+COUNT right 6 9
+COUNT trapped 0 4
+COUNT style 0 9
+PASS list on the command line
+PASS list for a child process
+PASS bad variable ends the program
+FAIL builds with old go
+PASS very long line
+PASS secret in a message
+PASS flags change while we visit them
+PASS one quote
+PASS bad value beside good ones
+PASS files are closed

@@ -1,0 +1,63 @@
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..2a32cd8 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -973,13 +973,14 @@ Expecting one of '${allowedValues.join("', '")}'`);
+ 
+   getOptionValueSourceWithGlobals(key) {
+     // global overwrites local, like optsWithGlobals
+-    let source;
+-    this._getCommandAndAncestors().forEach((cmd) => {
+-      if (cmd.getOptionValueSource(key) !== undefined) {
+-        source = cmd.getOptionValueSource(key);
+-      }
+-    });
+-    return source;
++    const commands = this._getCommandAndAncestors();
++    for (let i = commands.length - 1; i >= 0; i--) {
++      const source = commands[i].getOptionValueSource(key);
++      if (source !== undefined) return source;
++      // Value without a source, like from .setOptionValue().
++      if (commands[i].opts()[key] !== undefined) return undefined;
++    }
++    return undefined;
+   }
+ 
+   /**
+diff --git a/tests/options.optsWithGlobals.test.js b/tests/options.optsWithGlobals.test.js
+index 0f84454..44d967d 100644
+--- a/tests/options.optsWithGlobals.test.js
++++ b/tests/options.optsWithGlobals.test.js
+@@ -113,4 +113,32 @@ describe('getOptionValueSourceWithGlobals', () => {
+     program.parse(['sub', '--common', 'value'], { from: 'user' });
+     assert.equal(sub.getOptionValueSourceWithGlobals('common'), 'default');
+   });
++
++  for (const value of ['parent', '', 0, false, null]) {
++    test(`when program value set to ${JSON.stringify(value)} without source then source is undefined`, () => {
++      const program = new commander.Command();
++      program.enablePositionalOptions().option('-c, --common <value>');
++      program.setOptionValue('common', value);
++      const sub = program
++        .command('sub')
++        .option('-c, --common <value>')
++        .action(() => {});
++
++      program.parse(['sub', '--common', 'child'], { from: 'user' });
++      assert.equal(sub.optsWithGlobals().common, value);
++      assert.equal(sub.getOptionValueSourceWithGlobals('common'), undefined);
++    });
++  }
++
++  test('when program option has no value then source is defined by subcommand', () => {
++    const program = new commander.Command();
++    program.enablePositionalOptions().option('-c, --common <value>');
++    const sub = program
++      .command('sub')
++      .option('-c, --common <value>')
++      .action(() => {});
++
++    program.parse(['sub', '--common', 'child'], { from: 'user' });
++    assert.equal(sub.getOptionValueSourceWithGlobals('common'), 'cli');
++  });
+ });

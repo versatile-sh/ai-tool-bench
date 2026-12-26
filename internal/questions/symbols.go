@@ -452,7 +452,8 @@ func (p *project) definition(s symbol) ([]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	first, name := s.whole.Start.Line, s.at.Start.Line
+	name := s.at.Start.Line
+	first := min(s.whole.Start.Line, name)
 	for first < name && comment(strings.TrimSpace(lines[first])) {
 		first++
 	}

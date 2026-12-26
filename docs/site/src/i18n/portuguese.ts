@@ -77,6 +77,31 @@ const ADDED: [RegExp, (...found: string[]) => string][] = [
     (passed, wrong) =>
       `As checagens deixaram passar ${passed} mudanças, e leitores que não viam o lado disseram que algumas estão erradas: ${wrong}.`,
   ],
+  [
+    / Rounds recorded again on every side, because the program that leads the sessions to the model had ended: (\d+), with (\d+) sessions\./,
+    (rounds, sessions) =>
+      `Rodadas gravadas de novo em todos os lados, porque o programa que leva as sessões até o modelo tinha parado: ${rounds}, com ${sessions} sessões.`,
+  ],
+  [
+    / Installing a side failed at first and began again from a clean state: ([\w-]+) before (\d+) sessions, with at most (\d+) tries\./,
+    (side, sessions, tries) =>
+      `A instalação de um lado falhou no começo e recomeçou do zero: ${side} antes de ${sessions} ${sessions === '1' ? 'sessão' : 'sessões'}, com no máximo ${tries} tentativas.`,
+  ],
+  [
+    / A change is right only when it still works with the version of Go or Node\.js that the library promises in writing\. No session is wrong for this reason alone, so all numbers are the same without it\./,
+    () =>
+      'Uma mudança só está certa quando ainda funciona com a versão do Go ou do Node.js que a biblioteca promete por escrito. Nenhuma sessão está errada só por isso, então todos os números são iguais sem essa regra.',
+  ],
+  [
+    / The words of this request can be understood as a question, so its sessions count for price, tokens and time, but not for right and wrong, on every side: ([\w-]+ [\w-]+), (\d+) sessions?\./,
+    (request, sessions) =>
+      `As palavras deste pedido podem ser entendidas como uma pergunta, então as sessões dele contam para preço, tokens e tempo, mas não como certas nem como erradas, em todos os lados: ${request}, ${sessions} ${sessions === '1' ? 'sessão' : 'sessões'}.`,
+  ],
+  [
+    / A change is right only when it still works with the version of Go or Node\.js that the library promises in writing\. Sessions that are wrong for this reason alone: ([^.]+)\. One line of the table has the numbers without this rule\./,
+    (wrong) =>
+      `Uma mudança só está certa quando ainda funciona com a versão do Go ou do Node.js que a biblioteca promete por escrito. Sessões que estão erradas só por isso: ${wrong}. Uma linha da tabela tem os números sem essa regra.`,
+  ],
 ]
 
 /** The numbers up to thirteen as words, before a masculine and before a feminine noun. */

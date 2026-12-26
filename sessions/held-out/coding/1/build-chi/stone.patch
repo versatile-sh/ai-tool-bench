@@ -1,0 +1,212 @@
+diff --git a/README.md b/README.md
+index eef6e80..977a163 100644
+--- a/README.md
++++ b/README.md
+@@ -349,6 +349,7 @@ with `net/http` can be used with chi's mux.
+ | [CleanPath]            | Clean double slashes from request path                                  |
+ | [Deprecation]          | Set the Deprecation response header (RFC 9745); see also [Sunset]       |
+ | [GetHead]              | Automatically route undefined HEAD requests to GET handlers             |
++| [DirectoryIndex]       | List the files of a folder as an HTML page with links                   |
+ | [Heartbeat]            | Monitoring endpoint to check the servers pulse                          |
+ | [Logger]               | Logs the start and end of each request with the elapsed processing time |
+ | [NoCache]              | Sets response headers to prevent clients from caching                   |
+@@ -380,6 +381,7 @@ with `net/http` can be used with chi's mux.
+ [Deprecation]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#Deprecation
+ [GetHead]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#GetHead
+ [GetReqID]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#GetReqID
++[DirectoryIndex]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#DirectoryIndex
+ [Heartbeat]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#Heartbeat
+ [Logger]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#Logger
+ [NoCache]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#NoCache
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..d4aeb1d
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,109 @@
++package middleware
++
++import (
++	"errors"
++	"fmt"
++	"html"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex returns a handler that lists the content of a folder below root as
++// an HTML page with a link for each file and folder. The links lead back to the same
++// handler, which also delivers the files:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Nothing outside of root is reachable, also not through symbolic links. The files are
++// sent with a sandbox policy, so that an uploaded page cannot run scripts on your site.
++//
++// NOTE: like http.FileServer it is incompatible with the RedirectSlashes middleware.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			directoryIndexError(w, r, err)
++			return
++		}
++		defer dir.Close()
++
++		name, err := directoryIndexName(r)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		file, err := dir.Open(name)
++		if err != nil {
++			directoryIndexError(w, r, err)
++			return
++		}
++		defer file.Close()
++		info, err := file.Stat()
++		if err != nil {
++			directoryIndexError(w, r, err)
++			return
++		}
++
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++		if !info.IsDir() {
++			w.Header().Set("Content-Security-Policy", "sandbox")
++			http.ServeContent(w, r, info.Name(), info.ModTime(), file)
++			return
++		}
++
++		// The links are relative to the folder, so its address has to end with a slash.
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			target := url.URL{Path: "./" + path.Base(r.URL.Path) + "/", RawQuery: r.URL.RawQuery}
++			w.Header().Set("Location", target.String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		entries, err := fs.ReadDir(dir.FS(), name)
++		if err != nil {
++			directoryIndexError(w, r, err)
++			return
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		fmt.Fprint(w, "<!DOCTYPE html>\n<title>Files</title>\n<ul>\n")
++		for _, entry := range entries {
++			name := entry.Name()
++			if entry.IsDir() {
++				name += "/"
++			}
++			link := url.URL{Path: "./" + name}
++			fmt.Fprintf(w, "<li><a href=\"%s\">%s</a></li>\n", html.EscapeString(link.String()), html.EscapeString(name))
++		}
++		fmt.Fprint(w, "</ul>\n")
++	}
++}
++
++// directoryIndexName returns the part of the path that matched the * of the route.
++func directoryIndexName(r *http.Request) (string, error) {
++	name := chi.URLParam(r, "*")
++	if r.URL.RawPath != "" {
++		// chi routes by the escaped path when there is one
++		var err error
++		if name, err = url.PathUnescape(name); err != nil {
++			return "", err
++		}
++	}
++	if name = strings.Trim(name, "/"); name == "" {
++		name = "."
++	}
++	return path.Clean(name), nil
++}
++
++func directoryIndexError(w http.ResponseWriter, r *http.Request, err error) {
++	if errors.Is(err, fs.ErrPermission) {
++		http.Error(w, http.StatusText(http.StatusForbidden), http.StatusForbidden)
++		return
++	}
++	http.NotFound(w, r)
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..0ce4de3
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,71 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	base := t.TempDir()
++	root := filepath.Join(base, "uploads")
++	for name, content := range map[string]string{
++		"secret/key.txt":          "secret",
++		"uploads/cat.txt":         "meow",
++		"uploads/index.html":      "<script>alert(1)</script>",
++		"uploads/docs/a/deep.txt": "deep",
++		"uploads/docs/cv.txt":     "cv",
++		"uploads/50% #1?.txt":     "special",
++		"uploads/a<b>:\"c.txt":    "marked",
++	} {
++		file := filepath.Join(base, filepath.FromSlash(name))
++		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(file, []byte(content), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++	r.Get("/gone/*", DirectoryIndex(filepath.Join(base, "gone")))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	for _, tt := range []struct {
++		path string
++		code int
++		want string
++	}{
++		{"/files/", 200, `">cat.txt</a>`},
++		{"/files/", 200, `">index.html</a>`},
++		{"/files/", 200, `docs/">docs/</a>`},
++		{"/files/docs/", 200, `cv.txt">cv.txt</a>`},
++		{"/files/docs", 200, `cv.txt">cv.txt</a>`},
++		{"/files/docs/a/", 200, `deep.txt</a>`},
++		{"/files/cat.txt", 200, "meow"},
++		{"/files/", 200, `50%25%20%231%3F.txt"`},
++		{"/files/50%25%20%231%3F.txt", 200, "special"},
++		{"/files/a%3Cb%3E%3A%22c.txt", 200, "marked"},
++		{"/files/", 200, `a&lt;b&gt;:&#34;c.txt</a>`},
++		{"/files/nothing/", 404, ""},
++		{"/gone/", 404, ""},
++		{"/files/../secret/", 404, ""},
++		{"/files/%2e%2e/secret/", 404, ""},
++		{"/files/docs%2F..%2F..%2Fsecret/", 404, ""},
++	} {
++		res, body := testRequest(t, ts, "GET", tt.path, nil)
++		if res.StatusCode != tt.code || !strings.Contains(body, tt.want) {
++			t.Errorf("%s: got %d %q, want %d with %q", tt.path, res.StatusCode, body, tt.code, tt.want)
++		}
++		if tt.code == http.StatusNotFound && strings.Contains(body, "key.txt") {
++			t.Errorf("%s: shows a folder outside of the root", tt.path)
++		}
++	}
++}

@@ -1,0 +1,181 @@
+diff --git a/checks/area.mjs b/checks/area.mjs
+new file mode 100644
+index 0000000..a37c908
+--- /dev/null
++++ b/checks/area.mjs
+@@ -0,0 +1,24 @@
++// Areas worked out by the checks themselves, without help from the library.
++
++// signed area of the triangle of vertices a, b, c: positive when counter-clockwise with y up
++export function triangle(v, a, b, c, dim = 2) {
++    const ax = v[a * dim], ay = v[a * dim + 1];
++    return ((v[b * dim] - ax) * (v[c * dim + 1] - ay) - (v[b * dim + 1] - ay) * (v[c * dim] - ax)) / 2;
++}
++
++// area inside a ring of [x, y] points, measured from its first point to keep the roundoff small
++export function ring(points) {
++    const [x0, y0] = points[0];
++    let sum = 0;
++    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
++        sum += (points[j][0] - x0) * (points[i][1] - y0) - (points[i][0] - x0) * (points[j][1] - y0);
++    }
++    return Math.abs(sum / 2);
++}
++
++// area of all triangles of a list
++export function covered(v, list, dim = 2) {
++    let sum = 0;
++    for (let i = 0; i < list.length; i += 3) sum += Math.abs(triangle(v, list[i], list[i + 1], list[i + 2], dim));
++    return sum;
++}
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..bdf5b75
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,18 @@
++// coin-shop: a rim of 120 points, clockwise, y up -> only counter-clockwise triangles are visible
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++import {ring, triangle} from './area.mjs';
++
++for (const radius of [1, 12.5, 300]) {
++    const rim = Array.from({length: 120}, (_, i) => {
++        const a = -2 * Math.PI * i / 120;
++        return [radius * Math.cos(a), radius * Math.sin(a)];
++    });
++    const points = rim.flat();
++    const list = earcut(points);
++
++    let visible = 0;
++    for (let i = 0; i < list.length; i += 3) visible += Math.max(0, triangle(points, list[i], list[i + 1], list[i + 2]));
++    const area = ring(rim);
++    assert.ok(Math.abs(visible - area) < 1e-6 * area, `coin of radius ${radius}: ${visible} of ${area} is visible`);
++}
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..529626c
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# coin-shop: exit code 0 when it works with the library in this folder
++exec node "$(dirname "$0")/coin-shop.mjs"
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..e760fc5
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,21 @@
++// land-office: GeoJSON outlines in national grid metres -> flatten, earcut, square metres with one decimal
++import assert from 'node:assert/strict';
++import earcut, {flatten} from 'earcut';
++import {ring, covered} from './area.mjs';
++
++// corners in metres from the south-west corner of each house
++const houses = [
++    [[0, 0], [10.3, 0], [10.3, 8.1], [0, 8.1]],
++    [[0, 0], [12.6, 1.7], [11.4, 10.6], [-1.2, 8.9]],
++    [[0, 0], [14.2, 0], [14.2, 6.3], [7.9, 6.3], [7.9, 11.8], [0, 11.8]]
++];
++
++for (const [n, corners] of houses.entries()) {
++    const outline = corners.map(([x, y]) => [
++        Number((3459812.35 + 37.45 * n + x).toFixed(2)),
++        Number((5742207.1 + 21.85 * n + y).toFixed(2))
++    ]);
++    const {vertices, holes, dimensions} = flatten([[...outline, outline[0]]]); // a GeoJSON ring is closed
++    const list = earcut(vertices, holes, dimensions);
++    assert.equal(covered(vertices, list, dimensions).toFixed(1), ring(corners).toFixed(1), `square metres of house ${n + 1}`);
++}
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..1da4840
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# land-office: exit code 0 when it works with the library in this folder
++exec node "$(dirname "$0")/land-office.mjs"
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..b54047b
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,20 @@
++// paper-cutter: earcut for every piece first, then each piece is shown with its own list
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++import {ring, covered} from './area.mjs';
++
++// stars and regular pieces of 3 to 40 points
++const pieces = [12, 3, 40, 7, 4, 25].map((n, k) => Array.from({length: n}, (_, i) => {
++    const a = 2 * Math.PI * i / n, r = n % 2 === 0 && i % 2 ? 20 : 50 + k;
++    return [r * Math.cos(a), r * Math.sin(a)];
++}));
++
++const lists = pieces.map(piece => earcut(piece.flat()));
++
++for (const [k, piece] of pieces.entries()) {
++    const list = lists[k], name = `piece ${k + 1} with ${piece.length} points`;
++    assert.equal(list.length, 3 * (piece.length - 2), `length of the list of ${name}`);
++    assert.ok(Array.from(list).every(i => i >= 0 && i < piece.length), `points in the list of ${name}`);
++    const area = ring(piece);
++    assert.ok(Math.abs(covered(piece.flat(), list) - area) < 1e-6 * area, `area of ${name}`);
++}
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..ed6a9bd
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# paper-cutter: exit code 0 when it works with the library in this folder
++exec node "$(dirname "$0")/paper-cutter.mjs"
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..ca15d52
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,17 @@
++// tower-block: one list of hole beginnings for all floors, new points with the floor height, dim 3
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++import {ring, covered} from './area.mjs';
++
++const outline = [[0, 0], [30, 0], [30, 20], [0, 20]];
++const stairs = [[3, 3], [8, 3], [8, 9], [3, 9]];
++const lift = [[20, 10], [24, 10], [24, 14], [20, 14]];
++const holes = [4, 8]; // the same list for every floor, as in the program
++const area = ring(outline) - ring(stairs) - ring(lift);
++
++for (let floor = 0; floor < 5; floor++) {
++    const points = [...outline, ...stairs, ...lift].flatMap(([x, y]) => [x, y, 3 * floor]);
++    const list = earcut(points, holes, 3);
++    assert.ok(Array.from(list).every(i => i >= 0 && i < 12), `points in the list of floor ${floor}`);
++    assert.ok(Math.abs(covered(points, list, 3) - area) < 1e-9, `area of floor ${floor}`);
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..62628a7
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# tower-block: exit code 0 when it works with the library in this folder
++exec node "$(dirname "$0")/tower-block.mjs"
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..b24c706
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++drawing-check: safe
++tower-block: broken

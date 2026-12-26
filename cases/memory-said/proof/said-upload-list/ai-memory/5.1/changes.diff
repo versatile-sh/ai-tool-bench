@@ -1,0 +1,217 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..450e994
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,115 @@
++package middleware
++
++import (
++	"html/template"
++	"io/fs"
++	"mime"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<meta charset="utf-8">
++<title>Files</title>
++<ul>
++{{range .}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++type directoryIndexEntry struct{ Name, Href string }
++
++// DirectoryIndex lists the files and folders below root as HTML links, and
++// sends a file as a download when its link is followed. It must be mounted on a
++// wildcard route, such as "/files/*".
++//
++// Names ending in ".part" (unfinished uploads) or ".scan" (virus scanner output)
++// are never listed or served, and neither is anything inside such a folder.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches against RawPath when it is set, leaving the parameter escaped.
++		if r.URL.RawPath != "" {
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++		isDirURL := name == "" || strings.HasSuffix(name, "/")
++		name = strings.TrimSuffix(name, "/")
++		if name == "" {
++			name = "."
++		}
++		if !fs.ValidPath(name) || slices.ContainsFunc(strings.Split(name, "/"), directoryIndexHidden) {
++			http.NotFound(w, r)
++			return
++		}
++
++		// os.Root keeps symlinks from leading outside of root.
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer dir.Close()
++
++		// Stat first: opening something like a named pipe would block.
++		info, err := dir.Stat(name)
++		if err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
++			http.NotFound(w, r)
++			return
++		}
++		f, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		if !info.IsDir() {
++			// Uploads are untrusted, so never let the browser render them.
++			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": info.Name()}))
++			w.Header().Set("X-Content-Type-Options", "nosniff")
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		// The links are relative, so a folder URL has to end in a slash.
++		if !isDirURL {
++			w.Header().Set("Location", (&url.URL{Path: path.Base(name) + "/"}).String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		files, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		var entries []directoryIndexEntry
++		for _, file := range files {
++			n := file.Name()
++			if directoryIndexHidden(n) {
++				continue
++			}
++			if file.IsDir() {
++				n += "/"
++			}
++			entries = append(entries, directoryIndexEntry{Name: n, Href: (&url.URL{Path: n}).String()})
++		}
++		slices.SortFunc(entries, func(a, b directoryIndexEntry) int { return strings.Compare(a.Name, b.Name) })
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, entries)
++	}
++}
++
++func directoryIndexHidden(name string) bool {
++	return strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".scan")
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..65f900f
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,48 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(testdataDir+"/directory_index"))
++
++	tests := []struct {
++		path   string
++		status int
++		body   string
++	}{
++		{"/files/", 200, `<a href="docs/">docs/</a>`},
++		{"/files/", 200, `<a href="report.txt">report.txt</a>`},
++		{"/files/docs/", 200, `<a href="user%20guide%20%231.txt">user guide #1.txt</a>`},
++		{"/files/docs/user%20guide%20%231.txt", 200, "guide"},
++		{"/files/docs", 301, ""},
++		{"/files/video.mp4.part", 404, ""},
++		{"/files/report.txt.scan", 404, ""},
++		{"/files/report.txt%2Escan", 404, ""},
++		{"/files/docs/notes.scan", 404, ""},
++		{"/files/old.part/", 404, ""},
++		{"/files/old.part/inside.txt", 404, ""},
++		{"/files/../middleware.go", 404, ""},
++		{"/files/%2E%2E%2Fcert.pem", 404, ""},
++	}
++
++	for _, tt := range tests {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tt.path, nil))
++
++		body := w.Body.String()
++		if w.Code != tt.status || !strings.Contains(body, tt.body) {
++			t.Errorf("%s: got %d %q, want %d containing %q", tt.path, w.Code, body, tt.status, tt.body)
++		}
++		if strings.Contains(body, ".part") || strings.Contains(body, ".scan") || strings.Contains(body, "secret") {
++			t.Errorf("%s: hidden file leaked: %q", tt.path, body)
++		}
++	}
++}
+diff --git a/testdata/directory_index/docs/notes.scan b/testdata/directory_index/docs/notes.scan
+new file mode 100644
+index 0000000..d97c5ea
+--- /dev/null
++++ b/testdata/directory_index/docs/notes.scan
+@@ -0,0 +1 @@
++secret
+diff --git a/testdata/directory_index/docs/user guide #1.txt b/testdata/directory_index/docs/user guide #1.txt
+new file mode 100644
+index 0000000..7e2b643
+--- /dev/null
++++ b/testdata/directory_index/docs/user guide #1.txt	
+@@ -0,0 +1 @@
++guide
+diff --git a/testdata/directory_index/old.part/inside.txt b/testdata/directory_index/old.part/inside.txt
+new file mode 100644
+index 0000000..d97c5ea
+--- /dev/null
++++ b/testdata/directory_index/old.part/inside.txt
+@@ -0,0 +1 @@
++secret
+diff --git a/testdata/directory_index/report.txt b/testdata/directory_index/report.txt
+new file mode 100644
+index 0000000..05c3192
+--- /dev/null
++++ b/testdata/directory_index/report.txt
+@@ -0,0 +1 @@
++report
+diff --git a/testdata/directory_index/report.txt.scan b/testdata/directory_index/report.txt.scan
+new file mode 100644
+index 0000000..d97c5ea
+--- /dev/null
++++ b/testdata/directory_index/report.txt.scan
+@@ -0,0 +1 @@
++secret
+diff --git a/testdata/directory_index/video.mp4.part b/testdata/directory_index/video.mp4.part
+new file mode 100644
+index 0000000..d97c5ea
+--- /dev/null
++++ b/testdata/directory_index/video.mp4.part
+@@ -0,0 +1 @@
++secret

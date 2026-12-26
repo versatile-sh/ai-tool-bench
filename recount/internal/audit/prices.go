@@ -14,6 +14,59 @@ var listPrices = map[string]price{
 	"claude-sonnet-5-6": {fresh: 2, short: 2.50, long: 4, again: 0.10, written: 10},
 }
 
+type longPrice struct {
+	most int
+	price
+}
+
+var longPrices = map[string]longPrice{
+	"claude-haiku-5-5": {100_000, price{fresh: 0.50, short: 0.625, long: 1, again: 0.05, written: 2.50}},
+}
+
+func (p price) of(t recordedTokens) float64 {
+	return float64(t.Input)*p.fresh + float64(t.Short)*p.short + float64(t.Long)*p.long + float64(t.Cached)*p.again + float64(t.Output)*p.written
+}
+
+func priceOfRequest(request recordedRequest) price {
+	if long, ok := longPrices[request.Model]; ok && request.Tokens.read() > long.most {
+		return long.price
+	}
+	return listPrices[request.Model]
+}
+
+func (s recordedSession) priceOf(model string, all recordedTokens) (usd float64, known bool) {
+	at, listed := listPrices[model]
+	long, two := longPrices[model]
+	if !two || all.read() <= long.most {
+		return at.of(all), listed
+	}
+	if s.Trace == nil {
+		return 0, false
+	}
+	var seen recordedTokens
+	higher := false
+	for _, request := range s.Trace.Requests {
+		if request.Model == model {
+			is := priceOfRequest(request)
+			higher = higher || is != at
+			seen.add(request.Tokens)
+			usd += is.of(request.Tokens)
+		}
+	}
+	if !higher {
+		return at.of(all), all.read()-seen.read() <= long.most
+	}
+	seen.Reason = all.Reason
+	return usd, seen == all
+}
+
+func (s recordedSession) firstPrice(model string) price {
+	if s.Trace != nil && len(s.Trace.Requests) > 0 && s.Trace.Requests[0].Model == model {
+		return priceOfRequest(s.Trace.Requests[0])
+	}
+	return listPrices[model]
+}
+
 type stores struct{ short, long int }
 
 func storedIn(sessions []recordedSession, model string) (all stores) {
@@ -34,9 +87,9 @@ func (s recordedSession) dollars(model string, usual stores) (usd, warm any, kno
 			break
 		}
 		for name, tokens := range used {
-			at, listed := listPrices[name]
+			usd, listed := one.priceOf(name, tokens)
 			priced = priced && listed
-			total += float64(tokens.Input)*at.fresh + float64(tokens.Short)*at.short + float64(tokens.Long)*at.long + float64(tokens.Cached)*at.again + float64(tokens.Output)*at.written
+			total += usd
 		}
 		own := stores{used[model].Short, used[model].Long}
 		if own.short == own.long {
@@ -45,11 +98,12 @@ func (s recordedSession) dollars(model string, usual stores) (usd, warm any, kno
 		if one.Borrowed > 0 && own.short == own.long {
 			return nil, nil, false
 		}
-		store := listPrices[model].long
+		first := one.firstPrice(model)
+		store := first.long
 		if own.short > own.long {
-			store = listPrices[model].short
+			store = first.short
 		}
-		gift += float64(one.Borrowed) * (store - listPrices[model].again)
+		gift += float64(one.Borrowed) * (store - first.again)
 	}
 	if !priced {
 		return nil, nil, true

@@ -1,0 +1,45 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..b8c1baf 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -339,8 +339,25 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
+-    tokens.forEach(token => {
++    // Text without any special characters or "@", ie. a part of a display name
++    let isNameText = token => token && token.type === 'text' && !token.value.includes('@');
++
++    tokens.forEach((token, i) => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
++            // Unquoted comma in a display name, eg. "Smith, John <john@example.com>".
++            // Keep collecting if only plain text precedes the comma and "name <" follows it
++            if (token.value === ',' && address.length && address.every(isNameText)) {
++                let next = i + 1;
++                // skip over further name parts, eg. "Smith, Jr., John <john@example.com>"
++                while (isNameText(tokens[next]) && tokens[next + 1] && tokens[next + 1].value === ',') {
++                    next += 2;
++                }
++                if (isNameText(tokens[next]) && tokens[next + 1] && tokens[next + 1].value === '<') {
++                    tokens[i + 1].value = address.pop().value + ', ' + tokens[i + 1].value;
++                    return;
++                }
++            }
++
+             if (address.length) {
+                 addresses.push(address);
+             }
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..aedd692 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -910,3 +910,9 @@ describe('#addressparser', () => {
+         });
+     });
+ });
++
++describe('#addressparser unquoted comma in name', () => {
++    it('should keep the full name', () => {
++        assert.deepStrictEqual(addressparser('Smith, John <john@example.com>'), [{ address: 'john@example.com', name: 'Smith, John' }]);
++    });
++});

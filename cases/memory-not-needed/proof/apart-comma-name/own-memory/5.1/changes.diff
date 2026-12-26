@@ -1,0 +1,97 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..0c710e8 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,31 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Checks if the tokens are plain text that can not be an address by itself
++ *
++ * @param {Array} tokens Tokens of a single address
++ * @return {Boolean}
++ */
++function _isBareText(tokens) {
++    return tokens.every(token => token.type === 'text' && !token.value.includes('@'));
++}
++
++/**
++ * Checks if the tokens are in the form of `unquoted name <address>`
++ *
++ * @param {Array} tokens Tokens of a single address
++ * @return {Boolean}
++ */
++function _isNamedAddress(tokens) {
++    return (
++        tokens[0].type === 'text' &&
++        !tokens[0].value.includes('@') &&
++        tokens.some(token => token.type === 'operator' && token.value === '<') &&
++        !tokens.some(token => token.type === 'operator' && token.value === ':')
++    );
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -339,10 +364,13 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let separators = []; // separators[i] is the operator that ended addresses[i]
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+                 addresses.push(address);
++                separators.push(token.value);
+             }
+             address = [];
+         } else {
+@@ -354,6 +382,17 @@ function addressparser(str, options) {
+         addresses.push(address);
+     }
+ 
++    // Rejoin unquoted names that include a comma, eg. `Costa, Rui <rui@example.com>`.
++    // Walk backwards so that names with several commas are rejoined as well
++    for (let i = addresses.length - 2; i >= 0; i--) {
++        if (separators[i] === ',' && _isBareText(addresses[i]) && _isNamedAddress(addresses[i + 1])) {
++            let last = addresses[i][addresses[i].length - 1];
++            last.value += ',';
++            addresses.splice(i, 2, addresses[i].concat(addresses[i + 1]));
++            separators.splice(i, 1);
++        }
++    }
++
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..d937e80 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,24 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should keep a comma in an unquoted name', () => {
++        assert.deepStrictEqual(addressparser('Costa, Rui <rui@example.com>'), [{ name: 'Costa, Rui', address: 'rui@example.com' }]);
++    });
++
++    it('should keep commas in several unquoted names', () => {
++        assert.deepStrictEqual(addressparser('Costa, Rui <rui@example.com>, Silva, Ana <ana@example.com>'), [{ name: 'Costa, Rui', address: 'rui@example.com' }, { name: 'Silva, Ana', address: 'ana@example.com' }]);
++    });
++
++    it('should keep multiple commas in one unquoted name', () => {
++        assert.deepStrictEqual(addressparser('Costa, Rui, Jr. <rui@example.com>'), [{ name: 'Costa, Rui, Jr.', address: 'rui@example.com' }]);
++    });
++
++    it('should not join an address to the following name', () => {
++        assert.deepStrictEqual(addressparser('ana@example.com, Rui <rui@example.com>'), [{ name: '', address: 'ana@example.com' }, { name: 'Rui', address: 'rui@example.com' }]);
++    });
++
++    it('should not join names across a semicolon', () => {
++        assert.deepStrictEqual(addressparser('Costa; Rui <rui@example.com>'), [{ name: 'Costa', address: '' }, { name: 'Rui', address: 'rui@example.com' }]);
++    });
+ });

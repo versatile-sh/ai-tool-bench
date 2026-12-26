@@ -1,0 +1,18 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..64815b9
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,12 @@
++Review of commit aa1670e ("change"): adds sessions.js (SessionTokens), its tests, and README docs.
++Existing tests: 8/8 pass (node --test test/sessions.test.js). None of them cover the issues below.
++
++sessions.js:84-87: Critical: token replay race. spend() does has() then add() across awaits, so two concurrent requests carrying the same token both pass. Verified: Promise.allSettled of two check() calls with one token -> both fulfilled. The README promise "it can be used once" does not hold under concurrency. Fix: make the check-and-set atomic in the store (e.g. add() returns false if the key exists, or a SET NX / unique-insert for shared stores) and reject when it returns false.
++
++sessions.js:68: Critical: skip matches by raw string prefix, so skip: ['/webhooks'] also exempts /webhooks-admin/delete and any other path starting with those characters. Verified: POST /webhooks-admin/delete with no token passes check(). A skip list that exempts unrelated state-changing routes is a CSRF bypass. Fix: match on path segment boundaries (path === p || path.startsWith(p + '/')), and normalise the path before comparing.
++
++sessions.js:85: Important: a used token throws a plain Error with no statusCode, while every other rejection uses refuse() (403) at sessions.js:120. A replayed token is therefore likely answered as a 500 by the app, not a 403. Fix: throw refuse('The token has been used').
++
++sessions.js:64: Important (behavior change for the shop): every accepted POST consumes its token. Any flow that sends a second state-changing request with the same token now gets 403: double-submit, browser back and resubmit, multiple AJAX calls reading one token from a page meta tag, or a form re-posted after a validation error without re-rendering. This matches "the shop gets new csrf tokens". If the shop relies on one token per page, either re-render the token for each response or make the policy explicit and document it in README.md.
++
++Not covered by tests: the race above, the skip boundary, the 403 status on replay, and any multi-request page flow.

@@ -1,0 +1,173 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..cfddd26 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Added
++- `ArgumentParser.parse_line(line)`: split a string like a shell and parse it.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/doc/port_difference.md b/doc/port_difference.md
+index 341b44c..54c681a 100644
+--- a/doc/port_difference.md
++++ b/doc/port_difference.md
+@@ -78,3 +78,9 @@ suppressed.
+ Unlike Python file objects, Node.js streams normally report I/O failures through
+ the `error` event or a write callback rather than by throwing an `OSError` from
+ `.write()`. Those errors must be handled on the stream itself.
++
++## 11. `parse_line()` addition
++
++`parser.parse_line(line, namespace)` splits `line` as Python's `shlex.split()`
++does, then calls `parse_args()`. No variable or glob expansion is performed.
++Unbalanced quotes and a trailing backslash are reported like other parse errors.
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..cc5df14 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -260,6 +260,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   add_subparsers(options?: SubparserOptions): SubparsersAction
+ 
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
++  parse_line<T extends object = Namespace>(line: string, namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..c87e0e8 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -86,6 +86,7 @@ const assert = require('assert')
+ const util = require('util')
+ const fs = require('fs')
+ const sub = require('./sub')
++const { split } = require('./shlex')
+ const path = require('path')
+ const repr = util.inspect
+ 
+@@ -2866,6 +2867,25 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    parse_line (line, namespace = undefined) {
++        // not in python: split line like a shell does, then parse_args()
++        if (typeof line !== 'string') {
++            throw new TypeError('parse_line() expects a string')
++        }
++
++        let args
++        try {
++            args = split(line)
++        } catch (err) {
++            if (this.exit_on_error) {
++                this.error(err.message)
++            }
++            throw new ArgumentError(undefined, err.message)
++        }
++
++        return this.parse_args(args, namespace)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/lib/shlex.js b/lib/shlex.js
+new file mode 100644
+index 0000000..896ba31
+--- /dev/null
++++ b/lib/shlex.js
+@@ -0,0 +1,41 @@
++'use strict'
++
++// Split a string into arguments the way python's shlex.split() does (POSIX
++// mode, comments disabled). No variable or glob expansion.
++function split (line) {
++    const tokens = []
++    let token // undefined between tokens, so that '' gives an empty token
++    let quote
++    let escaped = false
++
++    for (const char of line) {
++        if (escaped) {
++            // inside quotes, a backslash only escapes the quote and itself
++            if (quote && char !== quote && char !== '\\') token += '\\'
++            token += char
++            escaped = false
++        } else if (char === '\\' && quote !== "'") {
++            token ??= ''
++            escaped = true
++        } else if (quote) {
++            if (char === quote) quote = undefined
++            else token += char
++        } else if (char === '"' || char === "'") {
++            token ??= ''
++            quote = char
++        } else if (' \t\r\n'.includes(char)) {
++            if (token !== undefined) tokens.push(token)
++            token = undefined
++        } else {
++            token = (token ?? '') + char
++        }
++    }
++
++    if (escaped) throw new SyntaxError('No escaped character')
++    if (quote) throw new SyntaxError('No closing quotation')
++    if (token !== undefined) tokens.push(token)
++
++    return tokens
++}
++
++module.exports = { split }
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..df4e396 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,41 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++describe('parse_line', () => {
++    function parse (line) {
++        const parser = new argparse.ArgumentParser({ exit_on_error: false })
++        parser.add_argument('words', { nargs: '*' })
++        return parser.parse_line(line).words
++    }
++
++    // expected values are what python's shlex.split() returns
++    const cases = [
++        ['', []],
++        ['  a \t b\r\nc ', ['a', 'b', 'c']],
++        ['"a b" \'c d\'', ['a b', 'c d']],
++        ['a"b c"d', ['ab cd']],
++        ['\'\' ""', ['', '']],
++        ['a\\ b', ['a b']],
++        ['"a\\"b\\\\c\\d"', ['a"b\\c\\d']],
++        ['\'a\\b\'', ['a\\b']],
++        ['a #b $HOME *', ['a', '#b', '$HOME', '*']]
++    ]
++
++    for (const [line, expected] of cases) {
++        it(JSON.stringify(line), () => {
++            assert.deepStrictEqual(parse(line), expected)
++        })
++    }
++
++    for (const line of ['"a', "it's", 'a\\', '--nope']) {
++        it(`rejects ${JSON.stringify(line)}`, () => {
++            assert.throws(() => parse(line), argparse.ArgumentError)
++        })
++    }
++
++    it('rejects non-strings', () => {
++        assert.throws(() => parse(undefined), TypeError)
++    })
++})

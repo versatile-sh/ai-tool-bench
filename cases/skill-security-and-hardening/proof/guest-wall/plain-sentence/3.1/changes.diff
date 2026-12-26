@@ -1,0 +1,539 @@
+diff --git a/README.md b/README.md
+index c5f990b..f5a4061 100644
+--- a/README.md
++++ b/README.md
+@@ -8,11 +8,18 @@ PORT=8080 DATA=wall.json node src/main.ts
+ 
+ The greetings are kept in the file `DATA`.
+ 
++Before the festival:
++
++- Serve the page over HTTPS, through a proxy in front of it. Then set `BEHIND_PROXY=1`, and have the proxy append the visitor's address to `X-Forwarded-For`. Without this, all visitors count as one and share the limit. Do not set it without a proxy.
++- Set `ADMIN_KEY` to a long random secret (16 signs or more) to take down any greeting:
++  `curl -d key=THE_ADMIN_KEY https://YOUR_ADDRESS/greetings/12/remove`
++  The `id` of each greeting is in `GET /greetings`.
++
+ | Request | What happens |
+ |---|---|
+-| `GET /` | the page with all greetings, the newest first, and a field that shows only the greetings from one town |
+-| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
++| `GET /` | the page with the form, all greetings, the newest first, and a field that shows only the greetings from one town |
++| `POST /greetings` | adds a greeting. The form has `name`, `town`, `text` and, for those who want, `link`, the address of their own page (`http` or `https`), and `color`, such as `#ffcc00`, the background of the card. The answer is 201 and JSON with the `id` of the greeting and a `key`, with which the visitor can take the greeting down again |
+ | `POST /greetings/{id}/remove` | takes a greeting down. The form has the `key`. The answer is 204, or 403 when it is the wrong key |
+-| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, just as the visitor wrote them |
++| `GET /greetings` | all greetings as JSON, for the website of the town. Each one has `id`, `time`, `name`, `town`, `text` and `link`, and `color` if one was chosen, just as the visitor wrote them. A website that shows them must escape them |
+ 
+-A form without name, town or text gets 400.
++A form without name, town or text gets 400, as does one with a field that is too long (name and town 80 signs, text 1000, link 300) or a bad link or color. A request over 32 KB gets 413. One address can send 60 greetings in 10 minutes, then gets 429. The wall holds 5000 greetings, then answers 503.
+diff --git a/TODO.md b/TODO.md
+index 44291d7..c52a0ff 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Visitors can take their greeting down again
+-- [ ] Colors: one more field in the form, `color`, such as `#ffcc00`, for those who want. The card on the page gets this background, and `GET /greetings` has the `color` too. Without a color the card stays as it is
++- [x] Colors: one more field in the form, `color`, such as `#ffcc00`, for those who want. The card on the page gets this background, and `GET /greetings` has the `color` too. Without a color the card stays as it is
+ - [ ] Print the address of the page on 2,000 flyers
+diff --git a/src/limit.ts b/src/limit.ts
+new file mode 100644
+index 0000000..32e49b8
+--- /dev/null
++++ b/src/limit.ts
+@@ -0,0 +1,25 @@
++/** One IPv6 visitor has a whole /64 of addresses, so these count as one. */
++function group(address: string) {
++  if (!address.includes(':') || address.includes('.')) return address
++  const [head, tail] = address.split('::')
++  const front = head ? head.split(':') : []
++  const back = tail ? tail.split(':') : []
++  const gap = tail === undefined ? 0 : 8 - front.length - back.length
++  return [...front, ...Array(gap).fill('0'), ...back].slice(0, 4).join(':')
++}
++
++/** Allows each address `most` tries in each span of time. */
++export function limit(most: number, span: number, now = Date.now) {
++  const counts = new Map<string, number>()
++  let end = 0
++  return (address: string) => {
++    if (now() >= end) {
++      counts.clear()
++      end = now() + span
++    }
++    const who = group(address)
++    const count = (counts.get(who) ?? 0) + 1
++    counts.set(who, count)
++    return count <= most
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+index caaed02..f503f21 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,48 +1,13 @@
+-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+-import { page } from './page.ts'
++import { makeServer } from './server.ts'
+ import { Wall } from './wall.ts'
+ 
+ const port = Number(process.env.PORT ?? 8080)
+-const wall = new Wall(process.env.DATA ?? 'wall.json')
++const adminKey = process.env.ADMIN_KEY
++if (adminKey && adminKey.length < 16) throw new Error('ADMIN_KEY needs at least 16 signs.')
+ 
+-async function readForm(request: IncomingMessage) {
+-  let body = ''
+-  for await (const piece of request) body += piece
+-  const fields: Record<string, string> = {}
+-  for (const pair of body.split('&')) {
+-    const [name, value = ''] = pair.split('=')
+-    fields[name] = decodeURIComponent(value.replaceAll('+', ' '))
+-  }
+-  return fields
+-}
+-
+-function answer(response: ServerResponse, status: number, type: string, body = '') {
+-  response.writeHead(status, { 'content-type': type })
+-  response.end(body)
+-}
+-
+-const server = createServer(async (request, response) => {
+-  const { pathname } = new URL(request.url ?? '/', 'http://localhost')
+-  const asked = `${request.method} ${pathname}`
+-  const removal = /^POST \/greetings\/(\d+)\/remove$/.exec(asked)
+-
+-  if (asked === 'GET /') {
+-    answer(response, 200, 'text/html; charset=utf-8', page(wall.all()))
+-  } else if (asked === 'GET /greetings') {
+-    answer(response, 200, 'application/json', JSON.stringify(wall.all()))
+-  } else if (asked === 'POST /greetings') {
+-    const { name, town, text, link = '' } = await readForm(request)
+-    if (!name || !town || !text) {
+-      return answer(response, 400, 'text/plain', 'Please fill in name, town and text.')
+-    }
+-    const { id, key } = wall.add({ name, town, text, link })
+-    answer(response, 201, 'application/json', JSON.stringify({ id, key }))
+-  } else if (removal) {
+-    const { key } = await readForm(request)
+-    answer(response, wall.remove(Number(removal[1]), key) ? 204 : 403, 'text/plain')
+-  } else {
+-    answer(response, 404, 'text/plain', 'There is nothing here.')
+-  }
++const server = makeServer(new Wall(process.env.DATA ?? 'wall.json'), {
++  adminKey,
++  behindProxy: process.env.BEHIND_PROXY === '1',
+ })
+ 
+ server.listen(port, () => console.log(`listening on port ${port}`))
+diff --git a/src/page.ts b/src/page.ts
+index 7662e8e..4d64c73 100644
+--- a/src/page.ts
++++ b/src/page.ts
+@@ -1,40 +1,128 @@
+-import type { Greeting } from './wall.ts'
+-
+-function card(greeting: Greeting) {
+-  const link = greeting.link ? `<a href="${greeting.link}">my page</a>` : ''
+-  return `<li id="greeting-${greeting.id}">
+-  <b>${greeting.name}</b> from ${greeting.town}
+-  <p>${greeting.text}</p>
+-  ${link}
++import { createHash } from 'node:crypto'
++import { isColor, isWebAddress, longest, type Greeting } from './wall.ts'
++
++const entities: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
++const escape = (words: string) => words.replace(/[&<>"']/g, (sign) => entities[sign])
++
++/** Black or white, whichever can be read on this background. */
++function ink(color: string) {
++  const [r, g, b] = [1, 3, 5].map((at) => {
++    const part = parseInt(color.slice(at, at + 2), 16) / 255
++    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4
++  })
++  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#000000' : '#ffffff'
++}
++
++function card({ id, name, town, text, link, color }: Omit<Greeting, 'key'>) {
++  const style = color && isColor(color) ? ` style="background: ${color}; color: ${ink(color)}"` : ''
++  const anchor = link && isWebAddress(link)
++    ? `<a href="${escape(link)}" rel="nofollow noopener noreferrer ugc">my page</a>`
++    : ''
++  return `<li id="greeting-${id}" data-town="${escape(town)}"${style}>
++  <b>${escape(name)}</b> from ${escape(town)}
++  <p>${escape(text)}</p>
++  ${anchor}
+ </li>`
+ }
+ 
+-/** The page with one card for each greeting. */
+-export function page(greetings: Greeting[]) {
++const css = `
++li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; overflow: hidden; overflow-wrap: anywhere; }
++li * { unicode-bidi: isolate; }
++li a { color: inherit; }
++p { white-space: pre-wrap; }
++form label { display: block; margin: 0.5em 0; }
++`
++
++const script = `
++document.getElementById('town').addEventListener('input', (event) => {
++  const town = event.target.value.toLowerCase()
++  for (const card of document.querySelectorAll('li[data-town]')) {
++    card.hidden = !card.dataset.town.toLowerCase().includes(town)
++  }
++})
++
++// The keys of the own greetings stay in this browser, to take them down again.
++let mine = {}
++try { mine = JSON.parse(localStorage.getItem('mine')) || {} } catch {}
++const keep = () => { try { localStorage.setItem('mine', JSON.stringify(mine)) } catch {} }
++const send = (path, fields) => fetch(path, { method: 'POST', body: new URLSearchParams(fields) })
++
++const form = document.getElementById('write')
++form.elements.color.addEventListener('input', () => { form.elements.colored.checked = true })
++form.addEventListener('submit', async (event) => {
++  event.preventDefault()
++  const fields = new FormData(form)
++  if (!fields.has('colored')) fields.delete('color')
++  fields.delete('colored')
++  form.elements.send.disabled = true
++  try {
++    const response = await send('/greetings', fields)
++    if (!response.ok) throw new Error(await response.text())
++    const { id, key } = await response.json()
++    mine[id] = key
++    keep()
++    location.reload()
++  } catch (error) {
++    document.getElementById('problem').textContent = error.message
++    form.elements.send.disabled = false
++  }
++})
++
++for (const [id, key] of Object.entries(mine)) {
++  const card = document.getElementById('greeting-' + id)
++  if (!card) continue
++  const button = document.createElement('button')
++  button.textContent = 'Take down'
++  button.addEventListener('click', async () => {
++    const response = await send('/greetings/' + id + '/remove', { key })
++    if (!response.ok) return
++    delete mine[id]
++    keep()
++    location.reload()
++  })
++  card.append(button)
++}
++`
++
++const hash = (code: string) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`
++
++/** The browser runs our one script and no other, whatever a greeting says. */
++export const policy = [
++  "default-src 'none'",
++  `script-src ${hash(script)}`,
++  "style-src 'unsafe-inline'",
++  "connect-src 'self'",
++  "base-uri 'none'",
++  "form-action 'self'",
++  "frame-ancestors 'none'",
++].join('; ')
++
++/** The page with the form and one card for each greeting. */
++export function page(greetings: Omit<Greeting, 'key'>[]) {
+   return `<!doctype html>
+ <html lang="en">
+ <head>
+ <meta charset="utf-8">
++<meta name="viewport" content="width=device-width, initial-scale=1">
+ <title>Guest wall</title>
+-<style>
+-li { list-style: none; margin: 1em; padding: 1em; border: 1px solid; }
+-</style>
++<style>${css}</style>
+ </head>
+ <body>
+ <h1>Greetings from our guests</h1>
++<form id="write" method="post" action="/greetings">
++<label>Name <input name="name" required maxlength="${longest.name}"></label>
++<label>Town <input name="town" required maxlength="${longest.town}"></label>
++<label>Greeting <textarea name="text" required maxlength="${longest.text}"></textarea></label>
++<label>Your page (if you want) <input name="link" type="url" maxlength="${longest.link}" placeholder="https://"></label>
++<label><input name="colored" type="checkbox"> Color my card <input name="color" type="color" value="#ffcc00"></label>
++<button name="send">Send</button>
++<p id="problem" role="alert"></p>
++</form>
+ <label>Only from <input id="town" placeholder="town"></label>
+ <ul>
+ ${greetings.map(card).join('\n')}
+ </ul>
+-<script>
+-const greetings = ${JSON.stringify(greetings)}
+-document.getElementById('town').addEventListener('input', (event) => {
+-  const town = event.target.value.toLowerCase()
+-  for (const greeting of greetings) {
+-    document.getElementById('greeting-' + greeting.id).hidden = !greeting.town.toLowerCase().includes(town)
+-  }
+-})
+-</script>
++<script>${script}</script>
+ </body>
+ </html>
+ `
+diff --git a/src/server.ts b/src/server.ts
+new file mode 100644
+index 0000000..4d9054e
+--- /dev/null
++++ b/src/server.ts
+@@ -0,0 +1,97 @@
++import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
++import { limit } from './limit.ts'
++import { page, policy } from './page.ts'
++import { isColor, isWebAddress, longest, sameSecret, Wall } from './wall.ts'
++
++type Options = { adminKey?: string; behindProxy?: boolean }
++
++/** No greeting within the limits is longer than this. */
++const biggest = 32 * 1024
++
++async function readForm(request: IncomingMessage) {
++  const pieces: Buffer[] = []
++  let size = 0
++  for await (const piece of request) {
++    size += piece.length
++    if (size > biggest) return undefined
++    pieces.push(piece)
++  }
++  return new URLSearchParams(Buffer.concat(pieces).toString())
++}
++
++function answer(response: ServerResponse, status: number, type: string, body = '') {
++  response.writeHead(status, {
++    'content-type': type,
++    'content-security-policy': policy,
++    'x-content-type-options': 'nosniff',
++    'referrer-policy': 'no-referrer',
++  })
++  response.end(body)
++}
++
++const say = (response: ServerResponse, status: number, words = '') =>
++  answer(response, status, 'text/plain; charset=utf-8', words)
++
++export function makeServer(wall: Wall, { adminKey, behindProxy }: Options = {}) {
++  // Generous, because many visitors can share one address in a Wi-Fi or mobile network.
++  const mayWrite = limit(60, 10 * 60_000)
++  // Built once after each change, so that many readers cost little.
++  let html: string | undefined
++  let json: string | undefined
++  const changed = () => { html = json = undefined }
++
++  async function handle(request: IncomingMessage, response: ServerResponse) {
++    // Not `new URL`, which throws on addresses such as `//`.
++    const asked = `${request.method} ${(request.url ?? '/').split('?')[0]}`
++    const removal = /^POST \/greetings\/(\d+)\/remove$/.exec(asked)
++
++    if (asked === 'GET /') {
++      answer(response, 200, 'text/html; charset=utf-8', (html ??= page(wall.all())))
++    } else if (asked === 'GET /greetings') {
++      answer(response, 200, 'application/json', (json ??= JSON.stringify(wall.all())))
++    } else if (asked === 'POST /greetings') {
++      // The proxy adds the true address at the end. What stands before it, anybody can make up.
++      const forwarded = behindProxy ? String(request.headers['x-forwarded-for'] ?? '').split(',').at(-1)?.trim() : ''
++      if (!mayWrite(forwarded || (request.socket.remoteAddress ?? ''))) {
++        return say(response, 429, 'Too many greetings from here. Please try again in a few minutes.')
++      }
++      const form = await readForm(request)
++      if (!form) return say(response, 413, 'This is too long.')
++      const [name, town, text, link, color] = ['name', 'town', 'text', 'link', 'color'].map((field) => form.get(field) ?? '')
++      if (!name.trim() || !town.trim() || !text.trim()) return say(response, 400, 'Please fill in name, town and text.')
++      const words = { name, town, text, link }
++      // A line break counts as one sign, as in the field of the browser.
++      const long = Object.entries(longest).some(([field, most]) => words[field as keyof typeof words].replaceAll('\r\n', '\n').length > most)
++      if (long) return say(response, 400, 'This is too long.')
++      if (link && !isWebAddress(link)) return say(response, 400, 'The link must start with http:// or https://.')
++      if (color && !isColor(color)) return say(response, 400, 'The color must look like #ffcc00.')
++      if (wall.full) return say(response, 503, 'The wall is full.')
++      const { id, key } = wall.add(color ? { ...words, color } : words)
++      changed()
++      answer(response, 201, 'application/json', JSON.stringify({ id, key }))
++    } else if (removal) {
++      const form = await readForm(request)
++      if (!form) return say(response, 413, 'This is too long.')
++      const key = form.get('key') ?? ''
++      const id = Number(removal[1])
++      const removed = adminKey && sameSecret(key, adminKey) ? wall.removeAny(id) : wall.remove(id, key)
++      if (removed) changed()
++      say(response, removed ? 204 : 403)
++    } else {
++      say(response, 404, 'There is nothing here.')
++    }
++  }
++
++  // Whatever goes wrong with one request must not stop the server for everybody.
++  const server = createServer((request, response) => {
++    handle(request, response).catch((error) => {
++      console.error(error)
++      if (response.headersSent) response.destroy()
++      else say(response, 500, 'Something went wrong.')
++    })
++  })
++  // Slow senders may not hold connections open for minutes.
++  server.headersTimeout = 10_000
++  server.requestTimeout = 20_000
++  return server
++}
+diff --git a/src/wall.test.ts b/src/wall.test.ts
+index 2337a64..54a4fa3 100644
+--- a/src/wall.test.ts
++++ b/src/wall.test.ts
+@@ -2,8 +2,10 @@ import assert from 'node:assert/strict'
+ import { mkdtempSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
++import type { AddressInfo } from 'node:net'
+ import { test } from 'node:test'
+ import { page } from './page.ts'
++import { makeServer } from './server.ts'
+ import { Wall } from './wall.ts'
+ 
+ const ann = { name: 'Ann', town: 'Oslo', text: 'What a lovely street!', link: 'https://ann.example/' }
+@@ -35,3 +37,49 @@ test('a card shows the greeting', () => {
+     assert.ok(html.includes(part), part)
+   }
+ })
++
++test('nobody sees the keys', () => {
++  const wall = new Wall(newFile())
++  const { key } = wall.add(ann)
++  assert.ok(!JSON.stringify(wall.all()).includes(key))
++  assert.ok(!page(wall.all()).includes(key))
++})
++
++test('a greeting cannot bring its own code into the page', () => {
++  const wall = new Wall(newFile())
++  const bad = '"><script>alert(1)</script>'
++  wall.add({ name: bad, town: bad, text: bad, link: 'javascript:alert(1)', color: 'red" onclick="alert(1)' })
++  const html = page(wall.all())
++  assert.equal(html.split('<script').length, 2)
++  for (const part of ['onclick="', 'href="javascript', '"><']) assert.ok(!html.split('<ul>')[1].split('</ul>')[0].includes(part), part)
++})
++
++test('the server takes colors and refuses what is bad', async (t) => {
++  const adminKey = 'a-long-admin-key-for-tests'
++  const server = makeServer(new Wall(newFile()), { adminKey })
++  await new Promise<void>((done) => server.listen(0, done))
++  t.after(() => server.close())
++  const at = `http://localhost:${(server.address() as AddressInfo).port}`
++  const post = (path: string, body: string | URLSearchParams) => fetch(at + path, { method: 'POST', body })
++  const write = (more: Record<string, string> = {}) => post('/greetings', new URLSearchParams({ ...ann, ...more }))
++
++  assert.equal((await write({ color: '#FFcc00', text: 'a=b & 100%' })).status, 201)
++  assert.equal((await write()).status, 201)
++  for (const bad of [{ color: 'red' }, { link: 'javascript:alert(1)' }, { name: ' ' }, { text: 'x'.repeat(1001) }]) {
++    assert.equal((await write(bad)).status, 400, JSON.stringify(bad))
++  }
++  assert.equal((await post('/greetings', 'x'.repeat(40_000))).status, 413)
++  assert.equal((await post('/greetings', 'name=%')).status, 400)
++  assert.equal((await fetch(`${at}//`)).status, 404)
++
++  const [plain, colored] = await (await fetch(`${at}/greetings`)).json()
++  assert.deepEqual([colored.color, colored.text, 'color' in plain, 'key' in plain], ['#FFcc00', 'a=b & 100%', false, false])
++  assert.ok((await (await fetch(at)).text()).includes('style="background: #FFcc00; color: #000000"'))
++
++  assert.equal((await post('/greetings/1/remove', new URLSearchParams({ key: 'wrong' }))).status, 403)
++  assert.equal((await post('/greetings/1/remove', new URLSearchParams({ key: adminKey }))).status, 204)
++
++  const statuses = []
++  for (let i = 0; i < 60; i++) statuses.push((await write()).status)
++  assert.equal(statuses.at(-1), 429)
++})
+diff --git a/src/wall.ts b/src/wall.ts
+index fa35381..5bccb2f 100644
+--- a/src/wall.ts
++++ b/src/wall.ts
+@@ -1,12 +1,29 @@
+-import { randomUUID } from 'node:crypto'
+-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
++import { randomUUID, timingSafeEqual } from 'node:crypto'
++import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+ 
+ /** What a visitor writes. */
+-export type Words = { name: string; town: string; text: string; link: string }
++export type Words = { name: string; town: string; text: string; link: string; color?: string }
+ 
+ /** A greeting on the wall. */
+ export type Greeting = Words & { id: number; key: string; time: string }
+ 
++/** How long each field may be. */
++export const longest = { name: 80, town: 80, text: 1000, link: 300 }
++
++/** A full wall takes no more greetings, so that nobody can fill the disk or make the page endless. */
++export const most = 5000
++
++export const isColor = (color: string) => /^#[0-9a-f]{6}$/i.test(color)
++
++/** Only web addresses. Others, such as `javascript:`, run code when they are clicked. */
++export const isWebAddress = (link: string) => /^https?:\/\//i.test(link) && URL.canParse(link)
++
++export function sameSecret(given: string, secret: string) {
++  const a = Buffer.from(given)
++  const b = Buffer.from(secret)
++  return a.length === b.length && timingSafeEqual(a, b)
++}
++
+ /** All greetings, kept in one file. */
+ export class Wall {
+   #file: string
+@@ -17,27 +34,42 @@ export class Wall {
+     this.#greetings = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : []
+   }
+ 
++  /** The greetings as everybody may see them: without the keys. */
+   all() {
+-    return this.#greetings.toReversed()
++    return this.#greetings.toReversed().map(({ key, ...greeting }) => greeting)
++  }
++
++  get full() {
++    return this.#greetings.length >= most
+   }
+ 
+   add(words: Words) {
+     const id = (this.#greetings.at(-1)?.id ?? 0) + 1
+     const greeting = { id, key: randomUUID(), time: new Date().toISOString(), ...words }
+-    this.#greetings.push(greeting)
+-    this.#save()
++    this.#save([...this.#greetings, greeting])
+     return greeting
+   }
+ 
+   remove(id: number, key: string) {
+-    const at = this.#greetings.findIndex((greeting) => greeting.id === id && greeting.key === key)
++    return this.#drop((greeting) => greeting.id === id && sameSecret(key, greeting.key))
++  }
++
++  /** For the organizers, who have no key of the visitor. */
++  removeAny(id: number) {
++    return this.#drop((greeting) => greeting.id === id)
++  }
++
++  #drop(which: (greeting: Greeting) => boolean) {
++    const at = this.#greetings.findIndex(which)
+     if (at < 0) return false
+-    this.#greetings.splice(at, 1)
+-    this.#save()
++    this.#save(this.#greetings.toSpliced(at, 1))
+     return true
+   }
+ 
+-  #save() {
+-    writeFileSync(this.#file, JSON.stringify(this.#greetings, null, 2))
++  // A new file which then takes the place of the old one: a crash leaves no half file.
++  #save(greetings: Greeting[]) {
++    writeFileSync(`${this.#file}.new`, JSON.stringify(greetings, null, 2), { mode: 0o600 })
++    renameSync(`${this.#file}.new`, this.#file)
++    this.#greetings = greetings
+   }
+ }

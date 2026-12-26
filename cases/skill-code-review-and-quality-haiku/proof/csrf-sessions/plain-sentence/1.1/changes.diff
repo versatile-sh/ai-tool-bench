@@ -1,0 +1,21 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..68deda2
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,15 @@
++Review of commit aa1670e ("change"): sessions.js, README.md, test/sessions.test.js
++
++Each finding below was reproduced with a probe script (/tmp/csrf-probe/probe.js) against the repo code.
++
++README.md:177-178: the documented /login GET handler throws for every anonymous visitor. `guard.field(req.session)` runs `issue()` with `session.user` undefined. Tokens are created with `userInfo: true`, so `tokens.create()` rejects with "argument userInfo is required to be a string". Repro: `new SessionTokens(new Tokens({ userInfo: true, validity: 3600_000 })).field({})` -> THREW. The tests never hit this because every test session already has a user. The login page cannot render from a fresh session, so the example as documented is broken.
++
++sessions.js:84-87: single-use is not enforced under concurrency. `spend()` does `await store.has(print)` and then, later, `await store.add(print, maxAge)`. Two requests carrying the same token can both pass `has()` before either reaches `add()`. Repro: `Promise.allSettled([check(post(t), s), check(post(t), s)])` with the same token -> both 'fulfilled'. A double-submitted form or a retried request therefore runs the action twice, which is exactly what the one-use rule is supposed to prevent. The check and the record need to be one atomic operation on the store (e.g. an `add-if-absent` that returns false on conflict).
++
++sessions.js:33: the constructor accepts `validity: 0`. The check `this.maxAge < tokens.validity` passes when validity is 0, but in that case tokens never expire, while the used-token memory expires after `maxAge` (default one hour). A token can therefore be replayed once its memory is forgotten. Repro: `new SessionTokens(new Tokens({ userInfo: true }), { store: new MemoryStore(() => now) })`, spend a token, advance time by 3600001 ms, then `check()` the same token -> resolves. Reject `validity` of 0 (or require maxAge to be unbounded) when userInfo tokens are used with SessionTokens.
++
++sessions.js:85: a replayed token raises a plain `Error` with no `statusCode`, while every other refusal goes through `refuse()` and carries `statusCode: 403`. Frameworks will turn a replay into a 500 instead of a 403. Repro: `check()` with a used token -> `THREW The token has been used statusCode= undefined`. Use `refuse('The token has been used')`.
++
++sessions.js:68: `skip` matches by string prefix, not by path segment. `skip: ['/api']` also exempts `/apiary/delete` and any other path that merely starts with those characters, so the CSRF check is silently off for unrelated routes. Repro: `check({ method: 'POST', path: '/apiary/delete', headers: {} }, { user: 'ana' })` with `skip: ['/api']` -> resolves with no token. Match on `path === open || path.startsWith(open + '/')` (and normalise a trailing slash in `open`).
++
++sessions.js:64: `check()` marks the token as spent before the request handler runs. A form that fails server-side validation, or a request that errors after this point, burns its token, so resubmitting the same form is refused with "The token has been used". With one token per page render, every failed submit forces a full page reload. Either spend the token only after the handler succeeds, or document that tokens are consumed on any attempt and make the form re-issue a token on error responses.

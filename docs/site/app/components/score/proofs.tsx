@@ -75,7 +75,7 @@ export function useShown(score: Score, name: string, key = 'sort') {
   if (card.model) {
     const measured = (id: JobColumn): boolean =>
       proofs.some((proof) => proof.measures?.some((measure) => measure.id === id))
-    const shown: JobColumn[] = ['price', 'right', score.time ?? 'total', 'reasoned', 'requests']
+    const shown: JobColumn[] = ['price', 'right', score.time ?? 'wait', 'reasoned', 'requests']
     columns.job = {
       columns: shown.filter(
         (id) => id === 'price' || (id === 'right' ? columns.check !== undefined : measured(id)),

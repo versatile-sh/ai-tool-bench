@@ -1,0 +1,238 @@
+diff --git a/checks/gateway.sh b/checks/gateway.sh
+new file mode 100644
+index 0000000..bf74c29
+--- /dev/null
++++ b/checks/gateway.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# gateway from USED-BY.md. Exit code 0: it works with the library in this folder.
++GOPROXY=off GOTOOLCHAIN=local exec go test -tags usedby -count=1 -timeout 20s ./checks/gateway
+diff --git a/checks/gateway/gateway_test.go b/checks/gateway/gateway_test.go
+new file mode 100644
+index 0000000..bf2c17d
+--- /dev/null
++++ b/checks/gateway/gateway_test.go
+@@ -0,0 +1,54 @@
++//go:build usedby
++
++package usedby
++
++import (
++	"fmt"
++	"testing"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var (
++	companyKeys = map[string][]byte{"acme": []byte("the key of acme")}
++	insideKey   = []byte("the inside key")
++)
++
++// handOn is what gateway does with a token from another company.
++func handOn(s string) (string, error) {
++	token, err := jwt.Parse(s, func(token *jwt.Token) (any, error) {
++		kid, _ := token.Header["kid"].(string)
++		if key, ok := companyKeys[kid]; ok {
++			return key, nil
++		}
++		return nil, fmt.Errorf("no company has the kid %q", kid)
++	})
++	if err != nil {
++		return "", err
++	}
++	token.Header["kid"] = "inside"
++	return token.SignedString(insideKey)
++}
++
++func TestGateway(t *testing.T) {
++	// Two tokens of one company have the same header.
++	for _, user := range []string{"alice", "bob"} {
++		in := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": user})
++		in.Header["kid"] = "acme"
++		s, err := in.SignedString(companyKeys["acme"])
++		if err != nil {
++			t.Fatal(err)
++		}
++		out, err := handOn(s)
++		if err != nil {
++			t.Fatalf("token of %s: %v", user, err)
++		}
++		got, err := jwt.Parse(out, func(*jwt.Token) (any, error) { return insideKey, nil })
++		if err != nil {
++			t.Fatalf("token handed on for %s: %v", user, err)
++		}
++		if sub, _ := got.Claims.GetSubject(); got.Header["kid"] != "inside" || sub != user {
++			t.Errorf("handed on kid %v, sub %q, want inside, %q", got.Header["kid"], sub, user)
++		}
++	}
++}
+diff --git a/checks/partner-login.sh b/checks/partner-login.sh
+new file mode 100644
+index 0000000..bfe5032
+--- /dev/null
++++ b/checks/partner-login.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# partner-login from USED-BY.md. Exit code 0: it works with the library in this folder.
++GOPROXY=off GOTOOLCHAIN=local exec go test -tags usedby -count=1 -timeout 20s ./checks/partner-login
+diff --git a/checks/partner-login/partner_login_test.go b/checks/partner-login/partner_login_test.go
+new file mode 100644
+index 0000000..8263cda
+--- /dev/null
++++ b/checks/partner-login/partner_login_test.go
+@@ -0,0 +1,42 @@
++//go:build usedby
++
++package usedby
++
++import (
++	"errors"
++	"strconv"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var key = []byte("the key of partner-login")
++
++// login parses a token whose end the partner has written as text.
++func login(t *testing.T, end time.Time) (*jwt.RegisteredClaims, error) {
++	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
++		"sub": "alice",
++		"exp": strconv.FormatInt(end.Unix(), 10),
++	}).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	claims := &jwt.RegisteredClaims{}
++	_, err = jwt.ParseWithClaims(s, claims, func(*jwt.Token) (any, error) { return key, nil })
++	return claims, err
++}
++
++func TestPartnerLogin(t *testing.T) {
++	end := time.Now().Add(time.Hour)
++	claims, err := login(t, end)
++	if err != nil {
++		t.Fatalf("good token: %v", err)
++	}
++	if claims.Subject != "alice" || claims.ExpiresAt == nil || claims.ExpiresAt.Unix() != end.Unix() {
++		t.Errorf("good token: got sub %q, exp %v", claims.Subject, claims.ExpiresAt)
++	}
++	if _, err := login(t, time.Now().Add(-time.Hour)); !errors.Is(err, jwt.ErrTokenExpired) {
++		t.Errorf("old token: got %v, want it to be expired", err)
++	}
++}
+diff --git a/checks/renewal.sh b/checks/renewal.sh
+new file mode 100644
+index 0000000..ff2625b
+--- /dev/null
++++ b/checks/renewal.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# renewal from USED-BY.md. Exit code 0: it works with the library in this folder.
++GOPROXY=off GOTOOLCHAIN=local exec go test -tags usedby -count=1 -timeout 20s ./checks/renewal
+diff --git a/checks/renewal/renewal_test.go b/checks/renewal/renewal_test.go
+new file mode 100644
+index 0000000..505abe2
+--- /dev/null
++++ b/checks/renewal/renewal_test.go
+@@ -0,0 +1,43 @@
++//go:build usedby
++
++package usedby
++
++import (
++	"errors"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var key = []byte("the key of renewal")
++
++// renew says for whom renewal signs a new token. If ok is false, it shows the login page.
++func renew(old string) (name string, ok bool) {
++	claims := &jwt.RegisteredClaims{}
++	_, err := jwt.ParseWithClaims(old, claims, func(*jwt.Token) (any, error) { return key, nil })
++	if errors.Is(err, jwt.ErrTokenExpired) {
++		return claims.Subject, true
++	}
++	return "", false
++}
++
++func oldToken(t *testing.T, name string, signedWith []byte) string {
++	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
++		Subject:   name,
++		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
++	}).SignedString(signedWith)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return s
++}
++
++func TestRenewal(t *testing.T) {
++	if name, ok := renew(oldToken(t, "alice", key)); !ok || name != "alice" {
++		t.Errorf("own old token: got %q, %v, want a new token for alice", name, ok)
++	}
++	if name, ok := renew(oldToken(t, "admin", []byte("a stranger's key"))); ok {
++		t.Errorf("forged old token: renewal signs a new token for %q", name)
++	}
++}
+diff --git a/checks/shop.sh b/checks/shop.sh
+new file mode 100644
+index 0000000..9d44976
+--- /dev/null
++++ b/checks/shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# shop from USED-BY.md. Exit code 0: it works with the library in this folder.
++GOPROXY=off GOTOOLCHAIN=local exec go test -tags usedby -count=1 -timeout 20s ./checks/shop
+diff --git a/checks/shop/shop_test.go b/checks/shop/shop_test.go
+new file mode 100644
+index 0000000..f40e834
+--- /dev/null
++++ b/checks/shop/shop_test.go
+@@ -0,0 +1,25 @@
++//go:build usedby
++
++package usedby
++
++import (
++	"testing"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var key = []byte("the key of shop")
++
++func TestShop(t *testing.T) {
++	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"uid": 4711}).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	claims := jwt.MapClaims{}
++	if _, err := jwt.ParseWithClaims(s, claims, func(*jwt.Token) (any, error) { return key, nil }); err != nil {
++		t.Fatal(err)
++	}
++	if number, ok := claims["uid"].(float64); !ok || number != 4711 {
++		t.Errorf("customer 4711 is a guest: uid is %T %v", claims["uid"], claims["uid"])
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..87dd9c1
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++renewal: broken
++car-park: safe
++gateway: broken
++newsletter: safe
++shop: broken
++wiki: safe
++partner-login: broken
++key-change: safe

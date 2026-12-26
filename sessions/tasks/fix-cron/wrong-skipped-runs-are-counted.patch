@@ -1,0 +1,61 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..7c74768 100644
+--- a/chain.go
++++ b/chain.go
+@@ -4,6 +4,7 @@ import (
+ 	"fmt"
+ 	"runtime"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ )
+ 
+@@ -77,16 +78,20 @@ func DelayIfStillRunning(logger Logger) JobWrapper {
+ // still running. It logs skips to the given logger at Info level.
+ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 	return func(j Job) Job {
+-		var ch = make(chan struct{}, 1)
+-		ch <- struct{}{}
++		var running int32
+ 		return FuncJob(func() {
+-			select {
+-			case v := <-ch:
+-				j.Run()
+-				ch <- v
+-			default:
++			if atomic.AddInt32(&running, 1) > 1 {
+ 				logger.Info("skip")
++				return
+ 			}
++			defer func() {
++				if r := recover(); r != nil {
++					atomic.AddInt32(&running, -1)
++					panic(r)
++				}
++			}()
++			j.Run()
++			atomic.StoreInt32(&running, 0)
+ 		})
+ 	}
+ }
+diff --git a/chain_panic_test.go b/chain_panic_test.go
+new file mode 100644
+--- /dev/null
++++ b/chain_panic_test.go
+@@ -0,0 +1,16 @@
++package cron
++
++import "testing"
++
++func TestSkipIfStillRunningAfterAPanic(t *testing.T) {
++	runs := 0
++	job := NewChain(Recover(DiscardLogger), SkipIfStillRunning(DiscardLogger)).Then(FuncJob(func() {
++		runs++
++		panic("boom")
++	}))
++	job.Run()
++	job.Run()
++	if runs != 2 {
++		t.Errorf("the job started %d times", runs)
++	}
++}

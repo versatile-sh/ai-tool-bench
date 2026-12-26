@@ -12,7 +12,7 @@ function run (args, prepare = () => {}, { asProperties = false, preset } = {}) {
 }
 
 export const unknownSourceOfTheParent = () => {
-  for (const value of ['p', '', 0, false]) {
+  for (const value of ['p', '', 0, false, null]) {
     const sub = run(['sub', '--common', 'x'], (p) => p.setOptionValue('common', value))
     assert.equal(sub.optsWithGlobals().common, value)
     assert.equal(sub.getOptionValueSourceWithGlobals('common'), undefined, `${JSON.stringify(value)} without a source`)
@@ -38,6 +38,13 @@ export const optionOfTheCommandOnly = () => {
   assert.equal(sub.getOptionValueSourceWithGlobals('nothing'), undefined)
 }
 export const threeLevels = () => {
+  const outer = new Command().enablePositionalOptions().option('--common <value>')
+  const between = outer.command('middle').enablePositionalOptions().option('--common <value>')
+  const inner = between.command('sub').option('--common <value>').action(() => {})
+  between.setOptionValue('common', 'set')
+  outer.parse(['--common', 'typed', 'middle', 'sub', '--common', 'x'], { from: 'user' })
+  assert.equal(inner.optsWithGlobals().common, 'typed')
+  assert.equal(inner.getOptionValueSourceWithGlobals('common'), 'cli', 'the program has a value from the command line')
   for (const outermost of [true, false]) {
     const top = new Command().enablePositionalOptions().option('--common <value>')
     const middle = top.command('middle').enablePositionalOptions().option('--common <value>')

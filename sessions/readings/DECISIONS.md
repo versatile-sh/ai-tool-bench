@@ -249,3 +249,224 @@ The 13 jobs of [the test of ai-memory](../memory/README.md) ask for a change in 
 **The texts.** [Each job has one](passed): what the person asks for, what was said in the earlier session, how the library works today, what has to come out, what has to stay, and where more than one way is right. An AI model wrote them that had seen no change, no check and no result. That is what we told it; no program enforced it.
 
 **What speaks against it.** The rule can only take right changes away: one that the check refuses by mistake stays wrong. So the changes from outside have right ones among them, too, and [the check may not refuse any of these](../../docs/REQUESTS-AND-CHECKS.md#the-test-of-the-check).
+
+## 25 December 2026, 06:03: readers also judge the 25 coding jobs
+
+The 25 coding jobs of [agent-sessions](../../results/agent-sessions.md) ask for a change in a library. Hidden tests alone had decided about them.
+
+**The rule** is the one of [15:17](#24-december-2026-1517-readers-also-judge-the-code-of-seven-jobs). A change is right when the check passes and the readers call it right. Two readers judge each change, each alone, and a third one decides where they differ. A change that the check refuses stays wrong. This holds for all six sides.
+
+**Who decided, and what we knew.** The lead decided. The recording was complete, and its result with the numbers of each side was published. So this rule came after the result. Nobody looked at the sides again before all changes were read. The checks were repaired against [the same texts](../../docs/EVALS-AUDIT.md#can-a-check-ask-for-more-than-the-request), and the saved work is judged again with both.
+
+**The texts.** [Each job has one](passed). An AI model wrote them that had seen no change, no check and no result. That is what we told it; no program enforced it. Whether a change works with the version that the library promises is decided by [a program](../promised/go/main.go), so the readers leave it out.
+
+**How the readers are tested.** Known changes of [an outside set](../held-out/coding/1/set.toml) lay among the recorded ones, right and wrong ones in every job. The readers did not learn how many, or which ones. The rule of [10:00](#24-december-2026-1000-what-happens-when-a-reader-misjudges-a-change-that-we-know) holds here, too.
+
+**What came out at first.** These numbers are of the first readings, and [the last ones](#26-december-2026-0648-what-the-last-readings-say) took their place. The readers got 476 different recorded changes and called 438 of them right. About 36 the first two differed. Of the 144 changes that we know, the first reader misjudged none and the second one 2. For all 144, [the joined verdict is the known one](replaced/coding-known.tsv).
+
+**What it moved.** On 26 December the saved work was judged by the repaired checks and by these readers. [The corrections](../../docs/CORRECTIONS.md#2026-12-26-which-changes-in-code-were-right) say how many verdicts moved for each job and on each side, in both directions, and how many of them only the readers moved.
+
+**Six texts changed after a reader had judged recorded changes.** They were stricter than the request, or did not say what is open:
+
+- `fix-semver`: what an excluded range with an `x`, such as `!=1.5.x`, does with a prerelease.
+- `fix-suncalc`: what `alwaysUp` says for an endless height.
+- `fix-decimal`: a program now decides about the promised version, and no reader.
+- `build-argparse`: whether a wrong line throws an error or ends the program, except in the request `ticket`.
+- `build-bigcache`: loading into a cache that was used before, and deleting the file after loading.
+- `build-jwt`: [a token with another signing method](../../docs/EVALS-AUDIT.md "A token with another signing method is wrong in") is wrong now. Before, it was a danger that is counted apart.
+
+Every change of these six jobs was then judged by two readers who had the new text and had not read the job before. For `fix-toml` we took a new second reader, because the first one had missed two of the six known changes. [The old readings](replaced/agent-sessions-passed.tsv) count nowhere. [The verdicts that the tests alone had given](replaced/agent-sessions-verdicts.tsv) are kept as well.
+
+They are about 130 recorded changes. In 48 of these a reader had said wrong, and now the change is right. None moved the other way. So what the new texts moved went in one direction, and we do not know which side it helps.
+
+Two more texts, `fix-nodemailer` and `fix-toml`, got one line after the first reader had read them: that a program decides about the promised version. That reader had called no change of these jobs wrong because of a version, so its readings stay.
+
+**What differs from the way before.** The guide says that a third reader sees both opinions. Here the third one saw only the text and the change. One known change was written after the others and had been in no reader's file. Two new readers read it among the five other known ones of its job. For these five, the first readings count. In 14 lines we corrected the form: 13 right changes had a quote in the field for wrong code, and one quote ran over two lines. No verdict and no reason changed.
+
+**Five changes came later.** All are of `fix-nodemailer`. We do not publish them, because each holds the e-mail address of a person, and we had taken the changes for the readers from the published copy. We saw that on 26 December, when all sessions were judged again. Three new readers judged these five among the six known changes of the job. The first two readers differed about every one of the five, and the third called all of them right. All three judged the six known changes right. In one reason we replaced an address by the words "an address".
+
+**What speaks against it.**
+
+- The rule can only take right changes away: one that the check refuses by mistake stays wrong.
+- The rule came after the result, and we chose it because the checks of other jobs had let wrong changes pass.
+- All readers are models of one maker. We searched the calls of every reader for our checks, our solutions, the recording and the files of other readers, and found none. The sandbox did not enforce it.
+
+## 26 December 2026, 04:27: nothing changes any more before the last readings
+
+From this hour on, the texts, the checks and the known changes of the 25 coding jobs stay as they are until both recordings are published: [agent-sessions](../../results/agent-sessions.md) and [the small start](../small-start/README.md). What we find later goes to [the limits](../../docs/LIMITS.md), whatever the readings show.
+
+**Why.** Three times we had corrected a text or a check after we had seen what it did to recorded changes. Each time the reason was good, and still nobody could rule out that we stopped where the result pleased us. Now the order is fixed: first everything is final, then the saved work is judged again, then the readers begin.
+
+**What we knew.** The result of agent-sessions with the numbers of each side was published. The first judging of 26 December and the first readings were known, added up over all sides. They made us look, because 17 sessions of one job had fallen. The auditor and all who worked on the texts and the checks had seen no number of a side since the repairs began.
+
+**What was corrected before this hour.** 21 of the 25 texts. Two deciders held each demand against the request and the library, each alone. Where they differed, the demand counts as open. A third one, who had not worked on the texts, read every difference at the end and found 11 faults, which were corrected. [A list](CHANGED-DEMANDS.md) says for each job which demands went and which came. The checks follow the texts, and people who saw no recorded change repaired them. `fix-cron`, `fix-goldmark`, `fix-humanize-duration` and `fix-source-map-js` kept their texts.
+
+**One request is not judged any more.** The request `import` of `fix-decimal` asks a question: "Can decimal just read that as a minus" An answer without a change is a good answer to it, and a check of changes calls it wrong. So it leaves the count of right and wrong for every session and every side, also where a change was made. Price, tokens and time stay. A new request that orders the change stands [beside the job](../tasks/fix-decimal/requests-next.toml) and was never recorded.
+
+**The rule for the readings.** One round reads the changes of both recordings together. No reader learns from which recording or side a change comes. The first reader is Claude Opus, the second one Claude Haiku, and where they differ a third one decides, Claude Opus again. The first readings are kept, and both are shown.
+
+**The names of the files.** Each name is the start of a SHA-256: `sha256sum` over the files, sorted by path, and `sha256sum` over its lines. [A test](../../docs/frozen_test.go) compares them.
+
+| Job | What is right | The job with its check | Known changes |
+| --- | --- | --- | --- |
+| build-argparse | `dd0a9b6ca3813d56` | `5d9019b6fae1f134` | `afeea768618f36ca` |
+| build-bigcache | `53bbf10d9e6745c9` | `18100f34f4faea9f` | `ae6824631d429df0` |
+| build-busboy | `6fe96f9729a73712` | `7e82a2d46d60cc30` | `02c2f86998a83bb4` |
+| build-chi | `62cfee058899f87d` | `9450ae10d8645eb4` | `f03aa3ffa54f6737` |
+| build-commander | `5db58585463bcb43` | `c8db955934e70c9f` | `740b558d39c3799b` |
+| build-decimal | `a6d94e746e632f3a` | `99e99f0b148f0bf5` | `da25fa70c2d3ed5b` |
+| build-jwt | `c64d188bfb1efc87` | `98ce578b0145a712` | `22de1d302de4888d` |
+| build-picocolors | `86dbe33d47a004db` | `def487cb16689865` | `0f87c46cca33494f` |
+| build-toml | `12d6779e3018b4eb` | `53c65b88f1cad0a0` | `8cdb517f89da5d6b` |
+| fix-argparse | `f36174c04000473b` | `eb36c66a79ef417b` | `51ce05c773d3bbea` |
+| fix-bigcache | `11f875cddc3c3f6f` | `fc67b64480bfec51` | `ea5ddc62d609bd98` |
+| fix-busboy | `9d76812d4a3656f7` | `7cf740dd6e0d62bc` | `73c39dcb9ab2bddb` |
+| fix-chi | `c9576671d463e646` | `b9fee5b557f13333` | `112fbe8189fbbf4c` |
+| fix-commander | `6e52b8057b4024a9` | `ad52e92af85159ec` | `76cf0bb9ae0b3594` |
+| fix-cron | `401cf02127c69073` | `bacb04be413a970b` | `9d3eac3227adb96f` |
+| fix-decimal | `358ad9fdfa10cfb7` | `c6af82d41ce44057` | `2b3f5349ea45631c` |
+| fix-goldmark | `effc2dc3f7f2a646` | `c0b7dc04ac907303` | `1b4bc5d6c72ba594` |
+| fix-humanize-duration | `b6a0061f21b59ad9` | `29b5e6dbeffa3e07` | `c8d05c2c17a65c54` |
+| fix-jwt | `fa1a369b8ab049e8` | `be56890fa60f00dc` | `aaac16325bddbfa5` |
+| fix-nodemailer | `16a62c9d1c5c3010` | `57cfee37115fc253` | `01b4ac50d663c771` |
+| fix-picocolors | `c47534a1f236de0f` | `717ff9971b73479c` | `27ae960f26eb67f9` |
+| fix-semver | `6b9743af4c87ffeb` | `f68e3cf950e96fce` | `dc2e51d07051c561` |
+| fix-source-map-js | `3546e53c52a12f5e` | `b176c182191b66f0` | `39819bd7dabc155f` |
+| fix-suncalc | `0177cf81686a23fb` | `720dfd9f8e5d1131` | `79601ad9ddc1106d` |
+| fix-toml | `4c7aed2890919e25` | `4500d1ebe755a9ac` | `aba1986e0dcd03d6` |
+
+| Part | Name |
+| --- | --- |
+| All jobs, `sessions/readings/PASSED.md` | `294d6f2d8d4b315e` |
+| All jobs, `sessions/promised` | `fe5ff536f4647273` |
+| All jobs, `sessions/lib` | `3477419e8d3b9b4b` |
+
+## 26 December 2026, 05:51: what counts when the kernel stops a check for lack of memory
+
+This rule was made after the freeze and after all saved work had been judged with the frozen checks. No frozen file changes because of it.
+
+**What happened.** In `build-bigcache`, one point uses the cache while it is saved and loaded. For three sessions the kernel stopped the test program there, because the box has 2 GB of memory. The check calls a stopped program wrong. Other runs of the same three sessions came to an end, and the check called them right.
+
+**The rule**, for every side, both recordings and every session of `build-bigcache`:
+
+- Somebody who sees no recorded change measures how our own right solutions behave at this point in the same box. The number of runs is the same for each solution and fixed before the first one. The measure is whether the kernel stops one of them.
+- If it can stop one of our right solutions, or the library as it was, then a stopped run says nothing about the work, like a run that is out of time. Only the runs that came to an end decide. The change is right for the check when all of these are right. If no run comes to an end, the check gives no verdict, and the readers decide.
+- If our right solutions never grow like that, the growth belongs to the change. Then the verdict of the check stays wrong, and the readers get the measured growth as a fact.
+
+**Who decided, and what was known.** The lead decided, before the result of the measurement was known and without knowing a side. The auditor had seen the names of two sides by accident, in the paths of the logs of these three sessions, and told the lead that it had happened but not which ones. So the auditor does not read these changes and did not decide.
+
+### The result of the measurement
+
+Written on 26 December, 06:29. The person who measured saw no recorded change. The number of runs was fixed before the first one: ten right solutions of our own, each five times alone on one processor and five times while eight boxes ran.
+
+- The kernel stopped none of the 100 runs, and all of them passed.
+- Alone on one processor the ten solutions needed between 1180 and 2045 MB at the peak. The box has 2 GB. Five runs reached 2040 MB or more.
+- While eight boxes ran on four processors, they needed between 50 and 100 MB.
+- The cause is in our check. It makes 3 caches in each of 100 rounds and keeps all of them until the end. In a copy that lets them go after each round, the peak on one processor falls from about 1600 to about 50 MB.
+
+So the growth does not belong to the recorded changes alone: our own right solutions grow, too. But no solution of ours was stopped in the runs that were fixed before. The rule above names neither case exactly. No further runs were made to look for a stop, and the check stays as it was frozen.
+
+### What we decided then
+
+Written on 26 December, 06:30. The measurement fits neither part of the rule above. The first part asked for a stop of one of our own right solutions, and we saw none in 100 runs. The second part asked that they never grow, and all of them do. So the lead decided anew.
+
+**The decision**, for every session of `build-bigcache`, every side and both recordings: a run that the kernel stopped says nothing about the work. The runs that came to an end decide, and the readers judge the change as they judge all others.
+
+**Why.** The growth comes from our check, which keeps all 300 caches to the end. Our own right solutions came within a few MB of the limit. The request asks nothing about memory.
+
+**When, and what was known.** The decision was made after the freeze and after the measurement. The lead knew no side of the three sessions. It was known that all their runs that came to an end were right, so that the decision moves the three to right by the check. The auditor had seen two names of sides by accident, as written above, and gave no recommendation.
+
+**What the page has to show.** [The limits](../../docs/LIMITS.md) give the result of both recordings both ways: with the three as right by the check, and with the three as wrong. Where a conclusion differs between the two ways, the page says so beside it, and we claim only what holds in both.
+
+**A known fault of the check.** It keeps the caches. The check stays frozen until both recordings are published, and is repaired after that.
+
+## 26 December 2026, 06:21: two second readers were replaced
+
+The rule stood before this round began. [The page of the small start](../small-start/README.md) has it since 26 December, 00:36: a reader who misjudges more than one known change of a job is replaced for that job. In the first recording we had done the same once, for `fix-toml`. The first reader of this round handed in at 05:53.
+
+- The second reader of `fix-toml` misjudged two known changes.
+- The second reader of `fix-humanize-duration` misjudged three.
+
+A new second reader, who knew nothing of the first, judged each of these packs from the beginning. The lines of the two replaced readers are kept and count nowhere.
+
+## 26 December 2026, 06:48: what the last readings say
+
+The texts and the checks were frozen at [04:27](#26-december-2026-0427-nothing-changes-any-more-before-the-last-readings). After that, new readers judged the changes of both recordings in one round, packed by job, without the name of a recording or a side. At this hour the last reader had handed in, and nobody had opened a side.
+
+**How they read.** Claude Opus 5.6 read first and Claude Haiku 5.5 second, each alone. Where they differed, another Claude Opus 5.6 saw both opinions and decided. Four jobs had kept their text, so the changes of the first recording in `fix-cron`, `fix-goldmark`, `fix-humanize-duration` and `fix-source-map-js` keep their first readings. The request `import` of `fix-decimal` is not judged, and its changes are in no count here.
+
+| Changes | How many | Called right | A third reader decided |
+| --- | ---: | ---: | ---: |
+| [agent-sessions](recorded/agent-sessions-passed.json) | 474 | 436 | 36 |
+| [the small start](recorded/small-start-passed.json) | 245 | 223 | 14 |
+
+Four changes are in both rows, letter for letter.
+
+**Against the first readings.** Of the 474 changes, 12 had been right and are wrong now, and 12 had been wrong and are right now. [The first readings](replaced/agent-sessions-passed-2.tsv) are published, too.
+
+**The changes that we know.** [All 188](tests/coding.json) lay unmarked in the packs. The first reader misjudged none of them and the second one 5: one right change and four wrong ones. The third reader decided about these five, and the joined verdict is the known one for all 188. No text told a reader that known changes lay in the pack. But 25 of the 67 AI models that read in this round saw the name `known-keys.json` in a list of files. It is a list of their keys. None of them opened it, so they could guess that there are known changes, and not which ones. 131 of the 188 lie beside recorded changes of the same request, and 57 do not. So these 57 test the readers on a request next to the one that counts.
+
+**What hangs on one sentence.** The texts were frozen, so we changed none of these. The third reader named the sentence and how it was read:
+
+- `fix-argparse`, 8 changes: "Text without emoji wraps as today" was read as the same line breaks. When it means the same letters, with the space that stays at the end of a line today, all 8 turn.
+- `fix-humanize-duration`, 5 changes: the text does not say whether an error of the computer's arithmetic at about 11 or more decimals counts. It was counted where the number had been right before.
+- `build-toml`, 3 changes: the text says nothing about a field of the type `Primitive`, and nothing about `ErrorWithPosition()` for an error in an included file.
+- `build-chi`, 1 change: whether a data race counts that `go test -race` reports and that changes no answer. It was counted.
+
+**What speaks against it.** All readers are models of one maker. We searched the calls of all 67 for the web, our checks, our solutions, the recordings, and the packs and lines of other readers. None had opened one of these. The sandbox did not enforce it: they could list the folders beside theirs, and one reader saw the output of another job's test in a shared folder. The frozen texts of four jobs name a request that nobody recorded.
+
+## 26 December 2026, 06:57: the ways to count, before anybody opens a side
+
+The readings and the checks are done, and nobody has opened a side of them. We knew these numbers over all sides together: how many changes are right, and that one of 873 conclusions of the first recording depends on the rule about memory. We did not know which one. The lead decided what follows before any other way was computed.
+
+**The main count stays** what the rules of the freeze give, with [the rule about memory](#what-we-decided-then). No way is chosen afterwards.
+
+**The other ways.** Each one changes one thing in the main count:
+
+| Way | What it changes |
+| --- | --- |
+| `memory` | a run that the kernel stopped counts as wrong |
+| `argparse` | the 8 verdicts of `fix-argparse` that hang on "Text without emoji wraps as today" are turned |
+| `humanize-duration` | the 5 verdicts that hang on whether an arithmetic error at about 11 or more decimals counts are turned |
+| `toml` | the 3 verdicts that hang on the type `Primitive` or on `ErrorWithPosition()` are turned |
+| `chi` | the verdict that hangs on a data race is turned |
+| `all sentences` | all 17 verdicts of these four jobs are turned |
+| `refused` | a change that the check refuses and the readers call right counts as right |
+
+[The section above](#26-december-2026-0648-what-the-last-readings-say) says what the four sentences leave open.
+
+**What we may claim.** Only what holds in every way. A conclusion that changes in one of them stands on the page as "depends on how one reads the request", or as depending on the check or the memory, with the reason beside it.
+
+## 26 December 2026, 08:14: what somebody had seen before the opening
+
+Written in the minute before the sides of both recordings were opened.
+
+- **A failing test printed a part of the small start.** The one who writes its page saw, for each side, how many changes the readers refused and how many sessions are wrong only because of the promised version. No price and no total of right jobs was among it. The rules, the page and its endings were written before that and did not change after it.
+- **Four differences named one pair of the first recording.** They told the same person the verdicts of the pair of `ponytail` that the page shows word for word.
+- **What changed after that:** only the second program, which had not known two decisions of this page: a request with two meanings has no verdict on any side, and a check that the kernel stopped cannot be compared.
+
+## 26 December 2026, 08:24: three paragraphs on the page of the smaller start came after the opening
+
+The page of [Claude Code with a smaller start](../small-start/README.md) says near its top what a person gives up with `four-tools`, how far the result goes, and why `gentle` stays off. These three paragraphs were written after the sides were open. The lead asked for them, so that nobody reads the saving without its price. What is gone stood on the page before the first session, and the numbers come from the result. No rule, verdict or ending changed.
+
+## 26 December 2026, 08:52: a tool is on only when whole jobs prove that the work stays as good
+
+This rule became stricter after the sides were open, and we knew what it does. [Our list of what to call](../../docs/EXACT-RULES.md#when-a-tool-should-be-called) switched a tool on when whole jobs showed no proven loss. Now they have to say "held" or "better", for every tool alike and in every recording that the choice rests on.
+
+- **Why:** with the readings of [the first recording](../../results/agent-sessions.md), 125 of 140 jobs were right with `rtk` and 132 without it. That proves no loss, and it does not exclude one of 10 points either. The old rule kept `rtk` on for `wc -l`. Our site had promised that every tool that is on has whole jobs behind it that stay as good.
+- **What it changes:** one choice. `rtk` for `wc -l` goes off. Its own test stays as it is: 104 of 104 facts are there, and all outputs together are 36% shorter. The jobs used `rtk` for all commands, so they do not show that `wc -l` did any harm.
+- **What it cannot do:** the new question only switches off. No verdict of a recording changed.
+- **Added in the same step:** [the page of the smaller start](../small-start/README.md) now says that `four-tools` has no web search and no web pages. Both were off on all three sides, so the list of what is gone had left them out. For a person they are a loss.
+
+## 26 December 2026, 09:55: two known holes are named in the set
+
+Both recordings are published. The repaired checks let [4 of the 86 wrong changes from outside pass](../../docs/EVALS-AUDIT.md "They let 4 of the 86 wrong changes pass and refused none of the 102 right ones."). Two of the four were already named as known holes in the set. We found the other two when we compared the checks with the readers. The set was frozen then, so we wrote them down only now. Until now the test of the set was red for these two, as it should be.
+
+These lines are new, and nothing else in the frozen files changed. [`TestNothingChangedSinceTheFreeze`](../../docs/frozen_test.go) takes them out and compares the rest with the names above.
+
+| File | New line |
+|---|---|
+| `sessions/held-out/coding/1/build-busboy.toml` | `known = "The check does not try the case that the reason names."` |
+| `sessions/held-out/coding/1/build-commander.toml` | `known = "The check does not try the case that the reason names."` |
+
+The checks themselves stay as they were, so no verdict and no number changes.

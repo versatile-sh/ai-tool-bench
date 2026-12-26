@@ -1,0 +1,94 @@
+diff --git a/lib/mime-node/index.js b/lib/mime-node/index.js
+index 30c9d5c..c950a1c 100644
+--- a/lib/mime-node/index.js
++++ b/lib/mime-node/index.js
+@@ -1032,11 +1032,44 @@ class MimeNode {
+                     address.name = address.name || '';
+                     return [address];
+                 }
+-                return addressparser(address);
++                return this._joinNames(addressparser(address));
+             })
+         );
+     }
+ 
++    /**
++     * Puts unquoted names with a comma together again. The parser splits "Smith, John <john@example.com>"
++     * into an entry that has a name but no address, and the person with the rest of the name.
++     *
++     * @param {Array} addresses Address objects from one string
++     * @return {Array} Address objects, each with the whole name
++     */
++    _joinNames(addresses) {
++        let list = [];
++        let parts = [];
++
++        addresses.forEach(entry => {
++            if (entry.name && !entry.address && !entry.group) {
++                parts.push(entry);
++                return;
++            }
++
++            if (entry.name && entry.address) {
++                entry.name = parts
++                    .map(part => part.name)
++                    .concat(entry.name)
++                    .join(', ');
++            } else {
++                // a group or an address without a name, the text before it does not belong to it
++                list = list.concat(parts);
++            }
++            parts = [];
++            list.push(entry);
++        });
++
++        return list.concat(parts);
++    }
++
+     /**
+      * Normalizes a header key, uses Camel-Case form, except for uppercase MIME-
+      *
+diff --git a/test/mime-node/mime-node-test.js b/test/mime-node/mime-node-test.js
+index f2d7f53..68090a3 100644
+--- a/test/mime-node/mime-node-test.js
++++ b/test/mime-node/mime-node-test.js
+@@ -1622,4 +1622,39 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
+             });
+         });
+     });
++
++    describe('Unquoted names with a comma', () => {
++        let header = (key, value) => {
++            let mb = new MimeNode('text/plain').setHeader(key, value);
++            return {
++                line: mb
++                    .buildHeaders()
++                    .split(/\r\n(?!\s)/)
++                    .find(line => line.startsWith(key + ': '))
++                    .replace(/\r\n/g, ''),
++                to: mb.getEnvelope().to
++            };
++        };
++
++        it('should keep the whole name', () => {
++            assert.strictEqual(header('From', 'Miller, Anna <anna@example.com>').line, 'From: "Miller, Anna" <anna@example.com>');
++            assert.strictEqual(header('Cc', 'Costa, Rui <rui@example.com>').line, 'Cc: "Costa, Rui" <rui@example.com>');
++            assert.deepStrictEqual(header('To', 'Smith, John, PhD <john@example.com>, Weber, Lisa <lisa@example.com>'), {
++                line: 'To: "Smith, John, PhD" <john@example.com>, "Weber, Lisa" <lisa@example.com>',
++                to: ['john@example.com', 'lisa@example.com']
++            });
++        });
++
++        it('should keep several recipients apart', () => {
++            assert.deepStrictEqual(header('To', 'ann@example.com, Smith, John <john@example.com>, Bob <bob@example.com>'), {
++                line: 'To: ann@example.com, "Smith, John" <john@example.com>, Bob <bob@example.com>',
++                to: ['ann@example.com', 'john@example.com', 'bob@example.com']
++            });
++            assert.deepStrictEqual(header('To', 'Team: ann@example.com, carl@example.com;, Bob <bob@example.com>').to, [
++                'ann@example.com',
++                'carl@example.com',
++                'bob@example.com'
++            ]);
++        });
++    });
+ });

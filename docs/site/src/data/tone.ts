@@ -17,12 +17,12 @@ export type Toned = { tone: Tone; catch: boolean; lossy?: boolean }
  */
 export function toneOf(answer: Answer | undefined): Toned {
   if (!answer) return { tone: 'none', catch: false }
-  const { change, proven, spoiled, fewer, lost, doubt, simpler } = answer
+  const { change, proven, spoiled, fewer, lost, doubt, simpler, luck } = answer
   const moved = proven && !isSlight(change)
   if (spoiled || (moved && (change > 0 || fewer))) return { tone: 'bad', catch: false }
   if (!moved) return { tone: 'even', catch: false }
   if (lost) return { tone: 'even', catch: false, lossy: true }
-  return { tone: 'good', catch: doubt === true || simpler !== undefined }
+  return { tone: 'good', catch: doubt === true || simpler !== undefined || luck !== undefined }
 }
 
 /** The colour of one measure: a proven gain or loss that is no trifle. A gain has none where the work got worse. */
@@ -68,9 +68,9 @@ export const TONE_MEANINGS: Record<Tone | 'catch' | 'job', Words> = {
   },
   none: { en: 'Grey: no result yet.', 'pt-br': 'Cinza: ainda sem resultado.' },
   catch: {
-    en: 'With a catch: it is green, but a simpler way does as well, or it is not proven yet that the work stays as good.',
+    en: 'With a catch: it is green, but a simpler way does as well, or it is not proven yet that the work stays as good, or with all questions counted together the saving could be luck.',
     'pt-br':
-      'Com ressalva: é verde, mas um jeito mais simples faz igual, ou ainda não está provado que o trabalho continua tão bom.',
+      'Com ressalva: é verde, mas um jeito mais simples faz igual, ou ainda não está provado que o trabalho continua tão bom, ou, contando todas as perguntas juntas, a economia pode ser sorte.',
   },
   job: {
     en: 'In a list of jobs or examples a colour is about that one: green when it got better and nothing was lost, yellow when it changed by under one per cent or something was lost, red when it got worse.',

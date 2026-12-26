@@ -52,6 +52,9 @@ func run(root string, args []string) error {
 		if row.AloneUSD == nil || row.CostUSD == nil {
 			return fmt.Errorf("%s has no price", row.Stream)
 		}
+		if row.SentLongPrompt() {
+			return fmt.Errorf("%s has a request with a long prompt, which costs more than the price that this count uses", row.Stream)
+		}
 		one, err := ceiling.Count(args[2], row.Stream, row.StreamSHA256, price)
 		if err != nil {
 			return err

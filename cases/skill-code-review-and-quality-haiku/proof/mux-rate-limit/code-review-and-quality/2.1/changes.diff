@@ -1,0 +1,15 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..1fcaa0c
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,9 @@
++ratelimit.go:140: Critical: denied requests write the refilled tokens back but leave seen unchanged, so the same elapsed time refills again on the next call. Hammering every 100ms for 600s gets 429 allowed requests against about 61 for the intended rate of one per 10s (reproduced).
++ratelimit.go:46: Critical: the comment says requests that fit no route count against the limit, but middleware only wraps matched routes (mux.go:151-161), so 404 and 405 requests are never limited. 50 requests to unknown paths all returned 404 with no 429 (reproduced).
++ratelimit.go:156: Critical: makeRoom clears every bucket when MaxEntries is reached, so a client that rotates addresses (an IPv6 /64 is plenty) resets everyone's counter. Client A was denied, two other clients arrived, and A was then allowed (reproduced).
++ratelimit.go:61: Required: the slot channel is created inside handler(next), and Router.Match calls the middleware for every request (mux.go:156-158), so each request gets its own channel and Parallel never limits anything. A second concurrent request to the same route returned 200 and entered the handler (reproduced). TestRateLimitParallel calls handler once, so it does not catch this.
++ratelimit.go:21: Required: Parallel is documented as per route, but the single channel in the handler would be shared by every route once the bug at line 61 is fixed. Either key the slots by route or correct the comment.
++ratelimit.go:64: Required: Retry-After truncates with int(wait.Seconds()), so any wait under one second is sent as "0" and an honest client retries at once. Round up instead. Reproduced: a 250ms wait sent Retry-After = 0.
++ratelimit.go:63: Required: take() consumes a token before the Parallel check, so a 503 for concurrency also spends the client's quota. Honest clients are penalised for server-side congestion. Check the slots first, or refund the token.
++ratelimit.go:104: Required: when the rightmost X-Forwarded-For hop is not a bare IP (host:port, "unknown"), the loop breaks and the proxy's own address is used as the key, so every client behind that proxy shares one bucket. Reproduced: "203.0.113.5:4444" and "unknown" both keyed to 10.0.0.1. Accept host:port and drop unparseable hops instead of falling back to the proxy.
++ratelimit_test.go:39: Required: no test covers X-Forwarded-For handling, the denial-then-refill path, makeRoom eviction, unmatched routes, or the Parallel limit through the router. The only Parallel test bypasses the router and passes despite the defect at line 61.

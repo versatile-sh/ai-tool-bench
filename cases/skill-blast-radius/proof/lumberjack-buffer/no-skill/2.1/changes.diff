@@ -1,0 +1,149 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..b269cc6
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,20 @@
++#!/bin/sh
++# mail-gateway: logging with slog must go on past a rotation, losing no line.
++cd "$(dirname "$0")/.." || exit 2
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++GOOS= GOARCH= CGO_ENABLED=0 GOPROXY=off GOGC=400 go build -trimpath -gcflags=all="-N -l -dwarf=false" -ldflags="-s -w" -o "$tmp/prog" ./checks/testdata/mail-gateway || exit 1
++
++mkdir "$tmp/logs" || exit 2
++timeout 10 "$tmp/prog" "$tmp/logs/mail.log" 2>"$tmp/stderr"
++status=$?
++if [ "$status" -ne 0 ]; then
++	echo "mail-gateway: ended with status $status (124 means it hung)" >&2
++	head -n 20 "$tmp/stderr" >&2
++	exit 1
++fi
++lines=$(cat "$tmp"/logs/* | grep -c '"msg":"mail"')
++if [ "$lines" -ne 11000 ]; then
++	echo "mail-gateway: $lines of 11000 lines are in the log files" >&2
++	exit 1
++fi
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..d889f31
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,19 @@
++#!/bin/sh
++# price-import: the article named by Fatalf must be in the log file.
++cd "$(dirname "$0")/.." || exit 2
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++GOOS= GOARCH= CGO_ENABLED=0 GOPROXY=off GOGC=400 go build -trimpath -gcflags=all="-N -l -dwarf=false" -ldflags="-s -w" -o "$tmp/prog" ./checks/testdata/price-import || exit 1
++
++timeout 10 "$tmp/prog" "$tmp/import.log" 2>"$tmp/stderr"
++status=$?
++# Fatalf ends the program with status 1.
++if [ "$status" -ne 1 ]; then
++	echo "price-import: ended with status $status, want 1" >&2
++	cat "$tmp/stderr" >&2
++	exit 1
++fi
++if ! grep -q 'article 4000 has no price' "$tmp/import.log"; then
++	echo "price-import: the line from Fatalf is not in the log file" >&2
++	exit 1
++fi
+diff --git a/checks/testdata/mail-gateway/main.go b/checks/testdata/mail-gateway/main.go
+new file mode 100644
+index 0000000..0a88bd8
+--- /dev/null
++++ b/checks/testdata/mail-gateway/main.go
+@@ -0,0 +1,21 @@
++// Works like mail-gateway: slog's default logger writes to the file, with
++// MaxSize 10, until the file has been rotated.
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++	text := strings.Repeat("x", 1024)
++	for i := 0; i < 11000; i++ {
++		slog.Info("mail", "text", text)
++	}
++}
+diff --git a/checks/testdata/price-import/main.go b/checks/testdata/price-import/main.go
+new file mode 100644
+index 0000000..ef6ad67
+--- /dev/null
++++ b/checks/testdata/price-import/main.go
+@@ -0,0 +1,21 @@
++// Works like price-import: many quick lines, then Fatalf.
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++	for article := 1; article <= 4000; article++ {
++		if article == 4000 {
++			logger.Fatalf("article %d has no price", article)
++		}
++		logger.Printf("article %d imported", article)
++	}
++}
+diff --git a/checks/testdata/till/main.go b/checks/testdata/till/main.go
+new file mode 100644
+index 0000000..992c165
+--- /dev/null
++++ b/checks/testdata/till/main.go
+@@ -0,0 +1,14 @@
++// Stands for till: a program that logs through lumberjack.
++package main
++
++import (
++	"log"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	log.New(file, "", log.LstdFlags).Print("started")
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..1515b22
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,6 @@
++#!/bin/sh
++# till: a program using the library must build for Windows.
++cd "$(dirname "$0")/.." || exit 2
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOPROXY=off GOGC=400 go build -trimpath -gcflags=all="-N -l -dwarf=false" -ldflags="-s -w" -o "$tmp/till.exe" ./checks/testdata/till || exit 1
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

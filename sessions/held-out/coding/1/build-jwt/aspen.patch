@@ -1,0 +1,114 @@
+diff --git a/request/request.go b/request/request.go
+index 5723c80..fad7fae 100644
+--- a/request/request.go
++++ b/request/request.go
+@@ -39,6 +39,34 @@ func ParseFromRequest(req *http.Request, extractor Extractor, keyFunc jwt.Keyfun
+ 	return p.parser.ParseWithClaims(tokenString, p.claims, keyFunc)
+ }
+ 
++// RequireToken returns a middleware for a server that only answers requests with a token. The token has to be in the
++// header "Authorization: Bearer ...", signed with HS256 and secret, and not expired. The client gets 401 for all others.
++//
++// It panics when secret is empty. This is a mistake in the configuration, and everybody could sign a token for it.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	if len(secret) == 0 {
++		panic("request: RequireToken needs a secret")
++	}
++	secret = append([]byte(nil), secret...)
++
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			_, err := ParseFromRequest(r, BearerExtractor{}, func(t *jwt.Token) (interface{}, error) {
++				if t.Method != jwt.SigningMethodHS256 {
++					return nil, jwt.ErrTokenSignatureInvalid
++				}
++				return secret, nil
++			})
++			if err != nil {
++				w.Header().Set("WWW-Authenticate", "Bearer")
++				w.WriteHeader(http.StatusUnauthorized)
++				return
++			}
++			next.ServeHTTP(w, r)
++		})
++	}
++}
++
+ // ParseFromRequestWithClaims is an alias for ParseFromRequest but with custom Claims type.
+ //
+ // Deprecated: use ParseFromRequest and the WithClaims option
+diff --git b/request/require_token_test.go b/request/require_token_test.go
+new file mode 100644
+index 0000000..fb3421c
+--- /dev/null
++++ b/request/require_token_test.go
+@@ -0,0 +1,69 @@
++package request
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestRequireToken(t *testing.T) {
++	secret := []byte("0123456789abcdef0123456789abcdef")
++	sign := func(method jwt.SigningMethod, key interface{}, exp time.Duration) string {
++		claims := jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(exp))}
++		token, err := jwt.NewWithClaims(method, claims).SignedString(key)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return token
++	}
++	valid := sign(jwt.SigningMethodHS256, secret, time.Hour)
++
++	ran := false
++	handler := RequireToken(secret)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		ran = true
++		w.WriteHeader(http.StatusAccepted)
++	}))
++
++	for _, tt := range []struct {
++		name, header string
++		ok           bool
++	}{
++		{"valid", "Bearer " + valid, true},
++		{"missing", "", false},
++		{"without Bearer", valid, false},
++		{"other scheme", "Basic YTpi", false},
++		{"no token", "Bearer x", false},
++		{"expired", "Bearer " + sign(jwt.SigningMethodHS256, secret, -time.Hour), false},
++		{"other secret", "Bearer " + sign(jwt.SigningMethodHS256, []byte("other"), time.Hour), false},
++		{"other method", "Bearer " + sign(jwt.SigningMethodHS384, secret, time.Hour), false},
++		{"no signature", "Bearer " + sign(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, time.Hour), false},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			ran = false
++			r := httptest.NewRequest("GET", "/", nil)
++			if tt.header != "" {
++				r.Header.Set("Authorization", tt.header)
++			}
++			w := httptest.NewRecorder()
++			handler.ServeHTTP(w, r)
++
++			want := http.StatusUnauthorized
++			if tt.ok {
++				want = http.StatusAccepted
++			}
++			if w.Code != want || ran != tt.ok {
++				t.Errorf("status %d, handler ran: %v", w.Code, ran)
++			}
++		})
++	}
++
++	defer func() {
++		if recover() == nil {
++			t.Error("no panic for an empty secret")
++		}
++	}()
++	RequireToken(nil)
++}

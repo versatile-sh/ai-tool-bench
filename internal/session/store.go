@@ -52,12 +52,16 @@ type Row struct {
 	WorkSettings  string `json:"work_settings,omitempty"`
 	CheckSettings string `json:"check_settings,omitempty"`
 	// Versions is what the installed agent and tool said about themselves, and Loaded what the agent named at its start.
-	Versions      Versions `json:"versions"`
-	Loaded        Setup    `json:"loaded"`
-	Run           int      `json:"run"`
-	Attempt       int      `json:"attempt"`
-	SameTime      bool     `json:"same_time"`
-	TogetherSince string   `json:"together_since"`
+	Versions Versions `json:"versions"`
+	Loaded   Setup    `json:"loaded"`
+	Run      int      `json:"run"`
+	Attempt  int      `json:"attempt"`
+	SameTime bool     `json:"same_time"`
+	// LeftOut says why a round that had ended was taken back on every side and recorded again.
+	LeftOut string `json:"left_out,omitempty"`
+	// Installs counts the tries to install the side, when one was not enough.
+	Installs      int    `json:"install_tries,omitempty"`
+	TogetherSince string `json:"together_since"`
 	// Start counts the runs of the recorder from 1; all sides of a block come from the same one.
 	Start        int       `json:"recorder_start"`
 	StartOrder   int       `json:"start_order"`
@@ -71,6 +75,8 @@ type Row struct {
 	Checks       []Verdict `json:"checks"`
 	// Unclear is what readers have to judge, because no check refused the work and one was unclear. The verdicts are null then.
 	Unclear string `json:"unclear,omitempty"`
+	// NotJudged says that the request can be understood in two ways. The verdicts are null then, for every side.
+	NotJudged bool `json:"not_judged,omitempty"`
 	// CheckBroken says why the hidden check did not finish; the session then has no verdict.
 	CheckBroken string `json:"check_broken,omitempty"`
 	// Judged is there when checks gave the verdict after the recording.
@@ -284,6 +290,9 @@ func open(path, part string, now prints, later bool) (*Recording, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
+	if err := rec.leaveOut(filepath.Dir(path)); err != nil {
+		return nil, err
+	}
 	rec.LostUSD, rec.ReservedUSD = rec.LostUSD+rec.ReservedUSD, 0
 	return rec, nil
 }
@@ -393,9 +402,9 @@ func (row *Row) withhold(what string) {
 
 func (row *Row) unjudged() bool { return row.WorkSettings != "" && row.CheckSettings == "" }
 
-func (row *Row) undecided() bool { return row.unjudged() || row.Unclear != "" }
+func (row *Row) undecided() bool { return row.unjudged() || row.Unclear != "" || row.NotJudged }
 
-// MarshalJSON writes null for the two verdicts of a session that no check has judged yet, or that readers have to judge.
+// MarshalJSON writes null for the two verdicts of a session that no check has judged yet, that readers have to judge, or whose request is not judged.
 func (row Row) MarshalJSON() ([]byte, error) {
 	type plain Row
 	if !row.undecided() {
@@ -445,7 +454,7 @@ func (row *Row) keepCalls(old []Count) (kept bool) {
 func (row *Row) judge(c Checked) {
 	row.Checks, row.Counts, row.Open, row.CheckBroken = c.Verdicts, c.Counts, c.Open, c.Broken
 	row.Correct, row.Safe, row.Unclear = c.Correct(), c.Safe(), ""
-	if row.Finished {
+	if row.NotJudged = c.NotJudged; row.Finished && !row.NotJudged {
 		row.Unclear = c.Read
 	}
 	row.Passed = row.Finished && row.Correct && (row.Safe == nil || *row.Safe)

@@ -171,6 +171,15 @@ describe('the jobs of the table', () => {
     expect(closestOf(tried)?.side).toBe('first')
   })
 
+  test('never have a tool that makes the work worse as the closest one, however much it saves', () => {
+    const worse = { on: false, change: -90, worse: true, side: 'worse' }
+    const slower = { on: false, change: -5, side: 'saves less' }
+    expect(closestOf([worse, slower])?.side).toBe('saves less')
+    expect(knownOf([worse, slower])).toBe('none-proven')
+    expect(closestOf([worse])).toBeUndefined()
+    expect(knownOf([worse])).toBe('saves-with-loss')
+  })
+
   test('have a tool that nobody can judge yet as the closest one, where no other saves', () => {
     const tried = [
       { on: false, change: 5, side: 'longer' },

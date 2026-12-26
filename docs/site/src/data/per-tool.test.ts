@@ -77,6 +77,20 @@ describe('partsOfTools', () => {
   })
 })
 
+describe('a main tool that was compared with a guest', () => {
+  const parts = partsOfTools(recorded, ['rtk', 'caveman'], ['caveman'])
+
+  test('keeps its own result whole, and the guest gets one of its own', () => {
+    expect(parts).toHaveLength(2)
+    expect(parts[0]).toEqual(recorded)
+    expect(parts[1]).toMatchObject({
+      tool: 'caveman',
+      arms: [{ name: 'no-tool' }, { name: 'does-nothing' }, { name: 'caveman' }, { name: 'one-sentence' }],
+    })
+    expect(JSON.stringify(parts[1])).not.toContain('rtk')
+  })
+})
+
 describe('standsApart', () => {
   test('is true only for a result that says why it counts nowhere', () => {
     const why = 'The sessions of this test are counted in work-toon.'

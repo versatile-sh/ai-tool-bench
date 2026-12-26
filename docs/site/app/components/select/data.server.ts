@@ -1,6 +1,15 @@
-import { COST } from '../../../src/data/choices.ts'
+import { choiceTable } from '../../../src/data/choices.server.ts'
+import { COST, WAITING, type Choice } from '../../../src/data/choices.ts'
 import { isSlight } from '../../../src/data/duel.ts'
-import { CALLS, TABLE, TABLE_AT, type Call, type Right } from '../../../src/data/select-calls.server.ts'
+import {
+  CALLS,
+  INSTALLED,
+  TABLE,
+  TABLE_AT,
+  type Call,
+  type Right,
+} from '../../../src/data/select-calls.server.ts'
+import { WHYS, type Why } from '../../../src/data/select-names.ts'
 import type { Standing } from '../../../src/data/select.ts'
 import { evalOf } from '../../../src/data/evals.server.ts'
 import type { Words } from '../../../src/data/status.ts'
@@ -8,8 +17,8 @@ import { dataVersion } from '../../../src/data/store.server.ts'
 import type { Toned } from '../../../src/data/tone.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { decidedBy } from '../best/badges.ts'
-import { best, choiceRows, type Row } from '../best/data.server.ts'
-import { jobWords, lossBadge, QUESTIONS, wayWords } from '../best/words.ts'
+import { beatenIn, best, choiceRows, type Dearer, type Row } from '../best/data.server.ts'
+import { jobWords, lossBadge, QUESTIONS, WAITS, wayWords } from '../best/words.ts'
 import { displayTool } from '../bench.tsx'
 import { capital, share } from '../score/words.ts'
 import { ORDER, PASTED, type Counts } from './words.ts'
@@ -31,6 +40,14 @@ export type CallRow = {
   to: Words
   tool?: string
   standing: Standing
+  /** Set for what the program has, or does by itself, only from its next version on. */
+  next?: boolean
+  /** Set for a proven way that another one of ours beat in the same test. */
+  second?: boolean
+  /** The test and the side that its number comes from. */
+  from?: string
+  /** The kind of question that it answers. */
+  kind?: string
   /** Why it stands there: the question that decided, by its name in the rule, a few words and a sentence. */
   reason: string
   no: Words
@@ -81,6 +98,8 @@ export type Select = {
   /** Where everybody can read the table of the program that this is made from, and the day of its newest recording. */
   tableAt?: string
   recorded?: Words
+  /** The version that people can install, while the table is of the next one and the address leads to the older table. */
+  installed?: string
 }
 
 const WHOLE: Words = { en: 'The whole test', 'pt-br': 'O teste inteiro' }
@@ -95,14 +114,23 @@ const typedOf = ({ typed, ending }: Call): Words | undefined => {
     : { en: `${typed} file${ending}`, 'pt-br': `${typed} arquivo${ending}` }
 }
 
-/** The change that the benchmark found; of the one kind of example that the call is about, where there is one. */
-function briefOf({ change, choice: { named, metric = '' }, parts }: Row, kind?: string): Brief | undefined {
-  const own = parts.find(({ part }) => part.name === kind)?.part.typical
-  const by = own ?? named?.change ?? change
+/** The change that the benchmark found: of the whole test, so that it is the number of its page. */
+function briefOf({ change, choice: { named, metric = '' } }: Row): Brief | undefined {
+  const by = named?.change ?? change
   if (by === undefined || isSlight(by)) return undefined
   const number = both((language) => share(language, by))
   return { number, of: wayWords(named ? COST : metric, by) }
 }
+
+/** That whole jobs cost more with a tool, as a sentence and in a few words. */
+export const moreWords = (change: number): Words => ({
+  en: `Whole jobs cost ${share('en', change)} more with it.`,
+  'pt-br': `Com ele, as tarefas inteiras custam ${share('pt-br', change)} mais.`,
+})
+const shortMore = (change: number): Words => ({
+  en: `Whole jobs cost ${share('en', change)} more`,
+  'pt-br': `As tarefas inteiras custam ${share('pt-br', change)} mais`,
+})
 
 const NOTHING_LOST: Words = { en: 'nothing is lost', 'pt-br': 'nada se perde' }
 
@@ -113,9 +141,16 @@ function losesOf({ lost, choice: { named } }: Row): Words | undefined {
   return lost && { en: `loses ${lost.en}`, 'pt-br': `perde ${lost['pt-br']}` }
 }
 
+const SECOND_WHY: Words = {
+  en: 'It saves and loses nothing, but in the same test our own way costs less. So it is called only for a text that ours was not tested with.',
+  'pt-br':
+    'Economiza e não perde nada, mas no mesmo teste o nosso jeito custa menos. Por isso ele só é chamado para um texto com que o nosso não foi testado.',
+}
+
 /** The sentence of the program, and after it that of the benchmark where the two do not decide by the same thing. */
-const whyOf = ({ reason, said, kind }: Call, row: Row | undefined): Words =>
+const whyOf = ({ reason, said, kind, second }: Renewed, row: Row | undefined): Words =>
   both((language) => {
+    if (second && row) return SECOND_WHY[language]
     const own = `${capital(said[language])}.`
     if (!row) return own
     if (kind) return `${own} ${WHOLE[language]}: ${row.why[language]}`
@@ -129,7 +164,80 @@ function testOf({ test }: Call, row: Row | undefined): CallRow['test'] {
   return found && { name: found.name, href: found.page }
 }
 
-function rowOf(call: Call, row: Row | undefined): CallRow | PastedRow {
+/** How a call stands after a newer test of our own program: the table of the program is written before it. */
+export type Renewed = Call &
+  Pick<CallRow, 'next'> & {
+    /** Set for a proven way that comes second: another one of ours beat it in the same test. */
+    second?: boolean
+  }
+
+/** What a way does that another one of ours is asked before. */
+export const SECOND: Words = {
+  en: 'for a text that ours was not tested with',
+  'pt-br': 'para um texto com que o nosso não foi testado',
+}
+
+/** Ways for the same text show the test that compared them, so that their numbers can stand side by side. */
+export function sideBySide(calls: Renewed[], choices: Choice[]): Renewed[] {
+  return calls.map((call) => {
+    const { test, side, standing } = call
+    const own = standing === 'on' ? choices.find((one) => one.test === test && one.side === side) : undefined
+    const beaten = own?.on ? beatenIn(own, choices) : undefined
+    const ours = beaten && calls.some((one) => one.ours && one.standing === 'on' && one.test === beaten.test)
+    return beaten && ours
+      ? Object.assign({}, call, { test: beaten.test, right: beaten.right, second: true })
+      : call
+  })
+}
+
+const whyFor = (reason: string): Why =>
+  Object.values(WHYS).find((one) => one.reason === reason) ?? { reason, said: same(reason) }
+
+/** A start of Claude Code by the start of its id; the rest of it is the side of the test. */
+const START = 'claude-short.'
+
+/** A start that the program calls untested, with the test that the benchmark holds of it by now. What is on is up to the program. */
+function startOf(call: Call, choices: Choice[]): Renewed | undefined {
+  if (!call.id.startsWith(START) || call.test) return undefined
+  const own = choices.find(({ ours, plain, side }) => ours && plain && START + side === call.id)
+  if (!own || own.on) return undefined
+  const waits = own.reason === WAITING ? own.waits : undefined
+  return Object.assign({}, call, whyFor(own.reason), {
+    test: own.test,
+    side: own.side,
+    right: own.right,
+    counted: true,
+    no: waits && WAITS[waits].word,
+    standing: waits === 'second recording' ? ('waits' as const) : ('off' as const),
+  })
+}
+
+/**
+ * A call that answers one kind of question is decided by the test in which our own program asked it, as soon as the
+ * benchmark holds one. Until the program has a new table, this is newer than what it says about itself.
+ */
+export function renewed(call: Call, choices: Choice[]): Renewed {
+  const start = startOf(call, choices)
+  if (start) return start
+  const { tool, kind, standing } = call
+  const own = choices.find(
+    (one) =>
+      one.ours && kind !== undefined && one.tool === tool && one.parts.some(({ name }) => name === kind),
+  )
+  const part = own?.parts.find(({ name }) => name === kind)
+  if (!own || !part || own.test === call.test) return call
+  const on = own.on && part.on
+  return Object.assign({}, call, { no: undefined }, whyFor(on || !own.on ? own.reason : 'no-saving'), {
+    test: own.test,
+    side: own.side,
+    right: own.right,
+    counted: true,
+    standing: on ? ('on' as const) : ('off' as const),
+    next: on && (call.next || standing !== 'on'),
+  })
+}
+
+function rowOf(call: Renewed, row: Row | undefined): CallRow | PastedRow {
   const { id, name, category, ours, tool, plain, standing, reason, said, no, counted, kind, right } = call
   const job = row?.choice.job
   /** A call that waits without a number was measured in another way than the one that the program would use. */
@@ -143,10 +251,14 @@ function rowOf(call: Call, row: Row | undefined): CallRow | PastedRow {
     to: row?.way ?? (tool || plain ? same(plain ?? displayTool(tool ?? '')) : name),
     tool,
     standing,
+    next: call.next,
+    second: call.second,
+    from: `${call.test} ${call.side}`,
+    kind,
     reason,
     no: no ?? QUESTIONS[reason]?.no ?? both((language) => capital(said[language])),
     said,
-    brief: row && measured ? briefOf(row, kind) : undefined,
+    brief: row && measured ? briefOf(row) : undefined,
     why: whyOf(call, row),
     lost: row?.lost,
     loses: row && losesOf(row),
@@ -165,6 +277,27 @@ function rowOf(call: Call, row: Row | undefined): CallRow | PastedRow {
     inside: words?.inside ?? name,
     behind: row?.behind,
   })
+}
+
+/** A call that is off because its tool makes a job dearer says so with the number, and not only that nothing is saved. */
+function dearerRow(row: CallRow | PastedRow, dearer: Dearer[]): CallRow | PastedRow {
+  const { standing, reason, brief, priced, toned, change } = row
+  if (standing !== 'off') return row
+  if (reason === 'loses-in-whole-jobs') {
+    const found = dearer.find(({ tool }) => tool === row.tool)
+    if (!found) return row
+    const said = moreWords(found.change)
+    const why = both((language) => [said[language], found.why?.[language]].filter(Boolean).join(' '))
+    const bad: Toned = { tone: 'bad', catch: false }
+    return Object.assign({}, row, {
+      no: shortMore(found.change),
+      why,
+      toned: bad,
+      test: found.test ?? row.test,
+    })
+  }
+  if (!brief || !priced || toned.tone !== 'bad' || change <= 0) return row
+  return Object.assign({}, row, { no: both((language) => `${brief.number[language]} ${brief.of[language]}`) })
 }
 
 export const isPasted = (row: CallRow | PastedRow): row is PastedRow => 'text' in row
@@ -213,17 +346,21 @@ function examplesOf(rows: CallRow[]): Example[] {
     .slice(0, SHOWN)
 }
 
-const countsOf = (all: { standing: Standing }[]): Counts => {
+const countsOf = (all: Pick<CallRow, 'standing' | 'next'>[]): Counts => {
   const of = (standing: Standing): number => all.filter((one) => one.standing === standing).length
-  return { all: all.length, on: of('on'), asks: of('asks'), waits: of('waits'), off: of('off') }
+  const next = all.filter((one) => one.standing === 'on' && one.next).length || undefined
+  return { all: all.length, on: of('on'), asks: of('asks'), waits: of('waits'), off: of('off'), next }
 }
 
 /** What our own program does with each of its calls: the state from its own table, the numbers from the benchmark. */
 export function selectOf(
-  calls: Call[],
+  calls: Renewed[],
   chosen: Map<string, Row>,
-): Omit<Select, 'questions' | 'most' | 'tableAt' | 'recorded'> {
-  const rows = calls.map((call) => rowOf(call, chosen.get(`${call.test} ${call.side}`))).toSorted(further)
+  dearer: Dearer[] = [],
+): Omit<Select, 'questions' | 'most' | 'tableAt' | 'recorded' | 'installed'> {
+  const rows = calls
+    .map((call) => dearerRow(rowOf(call, chosen.get(`${call.test} ${call.side}`)), dearer))
+    .toSorted(further)
   const kinds = new Map(calls.flatMap(({ category }) => (category ? [[category.en, category] as const] : [])))
   return {
     counts: countsOf(rows),
@@ -252,10 +389,20 @@ export function select(): Select | undefined {
     known = {
       version,
       found: table && {
-        ...selectOf(CALLS, choiceRows()),
+        ...selectOf(
+          sideBySide(
+            CALLS.map((call) =>
+              renewed(call, (choiceTable()?.choices ?? []).concat(choiceTable()?.plain ?? [])),
+            ),
+            choiceTable()?.pasted ?? [],
+          ),
+          choiceRows(),
+          table.dearer,
+        ),
         questions: table.rule.length,
         most: table.limit?.usual.most,
         tableAt: TABLE_AT || undefined,
+        installed: INSTALLED,
         recorded: recorded === undefined ? undefined : recordedOn(recorded),
       },
     }

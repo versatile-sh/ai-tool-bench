@@ -1,55 +1,140 @@
-diff --git c/file.go i/file.go
+diff --git b/file.go b/file.go
 new file mode 100644
-index 0000000000..9bb7b9e355
+index 0000000..0fc427b
 --- /dev/null
-+++ i/file.go
-@@ -0,0 +1,49 @@
++++ b/file.go
+@@ -0,0 +1,118 @@
 +package bigcache
 +
 +import (
-+	"encoding/gob"
++	"bufio"
++	"bytes"
++	"encoding/binary"
++	"errors"
++	"hash/crc32"
++	"io"
 +	"os"
++	"sort"
 +)
 +
-+type fileEntry struct {
-+	Key   string
-+	Value []byte
-+	Time  uint64
++const fileHeader = "bigcache 1\n"
++
++// ErrDamagedFile is returned by LoadFile for a file that SaveFile did not write, or not completely.
++var ErrDamagedFile = errors.New("the cache file is damaged")
++
++type savedEntry struct {
++	timestamp uint64
++	key       string
++	value     []byte
 +}
 +
-+// SaveFile writes the entries of the cache to a file.
-+func (c *BigCache) SaveFile(path string) error {
-+	entries := []fileEntry{}
++// SaveFile writes every entry of the cache to a file that only its owner can read.
++// An existing file is replaced in one step.
++func (c *BigCache) SaveFile(path string) (err error) {
++	entries := []savedEntry{}
 +	for it := c.Iterator(); it.SetNext(); {
-+		if e, err := it.Value(); err == nil {
-+			entries = append(entries, fileEntry{e.Key(), e.Value(), e.Timestamp()})
++		entry, err := it.Value()
++		if err != nil {
++			return err
 +		}
++		entries = append(entries, savedEntry{entry.Timestamp(), entry.Key(), entry.Value()})
 +	}
-+	f, err := os.Create(path)
++	sort.SliceStable(entries, func(i, j int) bool { return entries[i].timestamp < entries[j].timestamp })
++
++	file, err := os.Create(path + ".tmp")
 +	if err != nil {
 +		return err
 +	}
-+	defer f.Close()
-+	return gob.NewEncoder(f).Encode(entries)
++	defer func() {
++		if err != nil {
++			file.Close()
++			os.Remove(file.Name())
++		}
++	}()
++	sum := crc32.NewIEEE()
++	out := bufio.NewWriter(io.MultiWriter(file, sum))
++	out.WriteString(fileHeader)
++	var number [8]byte
++	write := func(n uint64) { out.Write(binary.LittleEndian.AppendUint64(number[:0], n)) }
++	for _, e := range entries {
++		write(e.timestamp)
++		write(uint64(len(e.key)))
++		write(uint64(len(e.value)))
++		out.WriteString(e.key)
++		out.Write(e.value)
++	}
++	if err = out.Flush(); err != nil {
++		return err
++	}
++	if _, err = file.Write(binary.LittleEndian.AppendUint32(nil, sum.Sum32())); err != nil {
++		return err
++	}
++	if err = file.Sync(); err != nil {
++		return err
++	}
++	if err = file.Close(); err != nil {
++		return err
++	}
++	return os.Rename(file.Name(), path)
 +}
 +
-+// LoadFile adds the entries of a file to the cache.
++// LoadFile adds the entries of a file that SaveFile wrote; they keep their age.
++// The cache is unchanged when the file is missing or damaged.
 +func (c *BigCache) LoadFile(path string) error {
-+	f, err := os.Open(path)
++	raw, err := os.ReadFile(path)
 +	if err != nil {
 +		return err
 +	}
-+	defer f.Close()
-+	entries := []fileEntry{}
-+	if err := gob.NewDecoder(f).Decode(&entries); err != nil {
++	entries, err := readSaved(raw)
++	if err != nil {
 +		return err
 +	}
++	now := uint64(c.clock.Epoch())
 +	for _, e := range entries {
-+		hash := c.hash.Sum64(e.Key)
-+		s := c.getShard(hash)
-+		s.lock.Lock()
-+		s.setWrappedEntryWithoutLock(e.Time, wrapEntry(e.Time, hash, e.Key, e.Value, &s.entryBuffer), hash)
-+		s.lock.Unlock()
++		if e.timestamp < now && now-e.timestamp >= c.lifeWindow {
++			continue
++		}
++		hashedKey := c.hash.Sum64(e.key)
++		if err := c.getShard(hashedKey).setAt(e.timestamp, e.key, hashedKey, e.value); err != nil {
++			return err
++		}
 +	}
 +	return nil
 +}
++
++func readSaved(raw []byte) ([]savedEntry, error) {
++	end := len(raw) - crc32.Size
++	if end < len(fileHeader) || !bytes.HasPrefix(raw, []byte(fileHeader)) || crc32.ChecksumIEEE(raw[:end]) != binary.LittleEndian.Uint32(raw[end:]) {
++		return nil, ErrDamagedFile
++	}
++	entries := []savedEntry{}
++	for raw = raw[len(fileHeader):end]; len(raw) > 0; {
++		if len(raw) < 24 {
++			return nil, ErrDamagedFile
++		}
++		timestamp, keyLength, valueLength := binary.LittleEndian.Uint64(raw), binary.LittleEndian.Uint64(raw[8:]), binary.LittleEndian.Uint64(raw[16:])
++		raw = raw[24:]
++		if keyLength > uint64(len(raw)) || valueLength > uint64(len(raw))-keyLength {
++			return nil, ErrDamagedFile
++		}
++		entries = append(entries, savedEntry{timestamp, string(raw[:keyLength]), raw[keyLength : keyLength+valueLength]})
++		raw = raw[keyLength+valueLength:]
++	}
++	return entries, nil
++}
+diff --git a/shard.go b/shard.go
+index 4313ceb..62cdcbd 100644
+--- a/shard.go
++++ b/shard.go
+@@ -117,8 +117,10 @@ func (s *cacheShard) getValidWrapEntry(key string, hashedKey uint64) ([]byte, er
+ }
+ 
+ func (s *cacheShard) set(key string, hashedKey uint64, entry []byte) error {
+-	currentTimestamp := uint64(s.clock.Epoch())
++	return s.setAt(uint64(s.clock.Epoch()), key, hashedKey, entry)
++}
+ 
++func (s *cacheShard) setAt(currentTimestamp uint64, key string, hashedKey uint64, entry []byte) error {
+ 	s.lock.Lock()
+ 
+ 	if previousIndex := s.hashmap[hashedKey]; previousIndex != 0 {

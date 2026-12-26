@@ -1,0 +1,113 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..3f0a8a6 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,29 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Checks if a comma separated part can only be the start of a display name,
++ * eg. "Miller" in "Miller, Anna <anna@example.com>". Such a part is plain
++ * unquoted text without an "@", so it can not be an address by itself
++ *
++ * @param {Array} tokens Tokens of the part
++ * @return {Boolean}
++ */
++function _isNamePrefix(tokens) {
++    return tokens.every(token => token.type === 'text' && !token.value.includes('@'));
++}
++
++/**
++ * Checks if a comma separated part looks like "Name <user@domain>" with an unquoted name
++ *
++ * @param {Array} tokens Tokens of the part
++ * @return {Boolean}
++ */
++function _isNamedAddress(tokens) {
++    let [name, bracket, address] = tokens;
++    return Boolean(address) && name.type === 'text' && !name.value.includes('@') && bracket.value === '<' && address.value.includes('@');
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -339,10 +362,30 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    // Preceding parts that might turn out to belong to an unquoted "Last, First" name
++    let namePrefixes = [];
++
++    let addPart = (part, delimiter) => {
++        // only a comma can be a part of a name, a semicolon always separates
++        if (delimiter === ',' && _isNamePrefix(part)) {
++            namePrefixes.push(part);
++            return;
++        }
++
++        if (_isNamedAddress(part)) {
++            let names = namePrefixes.concat([part.slice(0, 1)]);
++            part[0].value = names.map(tokens => tokens.map(token => token.value).join(' ')).join(', ');
++        } else {
++            addresses.push(...namePrefixes);
++        }
++        namePrefixes = [];
++        addresses.push(part);
++    };
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+-                addresses.push(address);
++                addPart(address, token.value);
+             }
+             address = [];
+         } else {
+@@ -351,9 +394,11 @@ function addressparser(str, options) {
+     });
+ 
+     if (address.length) {
+-        addresses.push(address);
++        addPart(address);
+     }
+ 
++    addresses.push(...namePrefixes);
++
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..531aa2a 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,29 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should keep a comma in an unquoted name', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>'), [{ address: 'anna@example.com', name: 'Miller, Anna' }]);
++    });
++
++    it('should parse several recipients with unquoted commas in names', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>, Smith, Bob <bob@example.com>'), [
++            { address: 'anna@example.com', name: 'Miller, Anna' },
++            { address: 'bob@example.com', name: 'Smith, Bob' }
++        ]);
++    });
++
++    it('should not join an address with the following name', () => {
++        assert.deepStrictEqual(addressparser('anna@example.com, Bob <bob@example.com>'), [
++            { address: 'anna@example.com', name: '' },
++            { address: 'bob@example.com', name: 'Bob' }
++        ]);
++    });
++
++    it('should not join a name before a semicolon', () => {
++        assert.deepStrictEqual(addressparser('Miller; Anna <anna@example.com>'), [
++            { address: '', name: 'Miller' },
++            { address: 'anna@example.com', name: 'Anna' }
++        ]);
++    });
+ });

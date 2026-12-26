@@ -1,0 +1,89 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..f68118b 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -300,6 +300,16 @@ class Tokenizer {
+     }
+ }
+ 
++/**
++ * Checks if the tokens are only a name or a part of it, so without an address, quotes or comments
++ *
++ * @param {Array} tokens Tokens between two separators
++ * @return {Boolean} True if it is a name
++ */
++function _isName(tokens) {
++    return tokens.length === 1 && tokens[0].type === 'text' && /^[\w .'-]+$/.test(tokens[0].value);
++}
++
+ /**
+  * Maximum recursion depth for parsing nested groups.
+  * RFC 5322 doesn't allow nested groups, so this is a safeguard against
+@@ -338,18 +348,35 @@ function addressparser(str, options) {
+     let addresses = [];
+     let address = [];
+     let parsedAddresses = [];
++    let names = []; // Names with a comma after them, they may be the start of a longer name
++
++    let addNames = () => {
++        names.forEach(name => addresses.push(name));
++        names = [];
++    };
+ 
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
++            if (token.value === ',' && _isName(address)) {
++                names.push(address);
++            } else {
++                addNames();
++                if (address.length) {
++                    addresses.push(address);
++                }
+             }
+             address = [];
+         } else {
++            if (token.type === 'operator' && token.value === '<' && names.length && _isName(address)) {
++                // Not a list but one name with a comma in it: "Smith, John <john@example.com>"
++                address = [{ type: 'text', value: names.concat([address]).map(name => name[0].value).join(', ') }];
++                names = [];
++            }
+             address.push(token);
+         }
+     });
+ 
++    addNames();
+     if (address.length) {
+         addresses.push(address);
+     }
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..81b8cf4 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -64,6 +64,25 @@ describe('#addressparser', () => {
+         assert.deepStrictEqual(addressparser(input), expected);
+     });
+ 
++    it('should handle unquoted name with a comma correctly', () => {
++        let input = 'Smith, John <john@example.com>, andris@tr.ee, Weber, Lisa <lisa@example.com>';
++        let expected = [
++            {
++                name: 'Smith, John',
++                address: 'john@example.com'
++            },
++            {
++                name: '',
++                address: 'andris@tr.ee'
++            },
++            {
++                name: 'Weber, Lisa',
++                address: 'lisa@example.com'
++            }
++        ];
++        assert.deepStrictEqual(addressparser(input), expected);
++    });
++
+     it('should handle unquoted name, unquoted address correctly', () => {
+         let input = 'andris andris@tr.ee';
+         let expected = [

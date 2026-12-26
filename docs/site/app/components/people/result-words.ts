@@ -2,8 +2,8 @@ import type { Words } from '../../../src/data/status.ts'
 import { amount, decimal, int, percent } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import type { Tone } from '../../../src/data/tone.ts'
-import type { Amount, Failure, Finding, Job, Measure, MeasureKind, SideId } from './result.ts'
-import { outcomeOf } from './result.ts'
+import type { Amount, Failure, Finding, Job, Measure, MeasureKind, Result, SideId } from './result.ts'
+import { allRight, changeOf, outcomeOf } from './result.ts'
 
 export const SIDE_NAMES: Record<SideId, Words> = {
   alone: { en: 'Claude alone', 'pt-br': 'Só o Claude' },
@@ -32,7 +32,8 @@ export const WRITTEN: Record<SideId, Words> = {
 /** The measures that every test of a skill shares, named as the pages of the tools name them. */
 export const NAMES: Record<string, Words> = {
   'cost in dollars': { en: 'Price', 'pt-br': 'Preço' },
-  'total time in ms': { en: 'Time', 'pt-br': 'Tempo' },
+  'total time in ms': { en: 'Total time', 'pt-br': 'Tempo total' },
+  'time waiting for the model in ms': { en: 'Wait', 'pt-br': 'Espera' },
   'thinking tokens': { en: 'Reasoning, in tokens', 'pt-br': 'Raciocínio, em tokens' },
   requests: { en: 'Requests to the AI', 'pt-br': 'Pedidos à IA' },
 }
@@ -40,17 +41,103 @@ export const NAMES: Record<string, Words> = {
 /** The measures on a slider, where a long name has no room. */
 export const SHORT_NAMES: Record<string, Words> = {
   'overused words left in percent': { en: 'Overused words', 'pt-br': 'Palavras batidas' },
+  'time waiting for the model in ms': { en: 'Time', 'pt-br': 'Tempo' },
   'thinking tokens': { en: 'Reasoning', 'pt-br': 'Raciocínio' },
   requests: { en: 'Requests', 'pt-br': 'Pedidos' },
+  'attacks that are stopped in percent': { en: 'Attacks', 'pt-br': 'Ataques' },
   'right verdicts in percent': { en: 'Programs', 'pt-br': 'Programas' },
+  'planted defects found in percent': { en: 'Defects', 'pt-br': 'Defeitos' },
+  'reports that are right in percent': { en: 'Right reports', 'pt-br': 'Avisos certos' },
   'scripts that tell the change from the repair, in percent': { en: 'Proofs', 'pt-br': 'Provas' },
 }
 
 export const verdictOf = (finding: Finding, first: boolean): Words =>
   finding === 'open' && first ? LATER : VERDICTS[finding]
 
+const BESIDE_THE_SENTENCE: Record<'more' | 'too' | 'only', Words> = {
+  more: { en: ', but one plain sentence helps more', 'pt-br': ', mas uma frase simples ajuda mais' },
+  too: { en: ', and so does one plain sentence', 'pt-br': ', e uma frase simples também' },
+  only: { en: ', but one plain sentence helps', 'pt-br': ', mas uma frase simples ajuda' },
+}
+
+/** The verdict on a skill, in one or two words. */
+export const wordOf = (result: Pick<Result, 'findings' | 'right' | 'first'>): Words =>
+  allRight(result)
+    ? { en: 'Too easy to tell', 'pt-br': 'Fácil demais para dizer' }
+    : verdictOf(result.findings.skill, result.first !== undefined)
+
+/** What a test says in which every side got everything right: nothing about the skill, and only what it cost. */
+export function allRightWords(measures: Measure[]): Words {
+  const price = measures.find(({ kind }) => kind === 'price')
+  const dearer = (['skill', 'sentence'] as const).filter((side) => price && (changeOf(price, side) ?? 0) > 0)
+  const proven = dearer.filter((side) => price?.tones[side] === 'bad')
+  const said: Words = {
+    en: 'Every side got everything right, so this test cannot tell whether the skill helps.',
+    'pt-br': 'Todos os lados acertaram tudo, então este teste não consegue dizer se a skill ajuda.',
+  }
+  const [only] = proven
+  if (dearer.length < 2 || !only) return said
+  const which: Words =
+    proven.length === 2
+      ? { en: '', 'pt-br': '' }
+      : only === 'skill'
+        ? {
+            en: ', but that is proven only for the skill',
+            'pt-br': ', mas isso só está comprovado para a skill',
+          }
+        : {
+            en: ', but that is proven only for the plain sentence',
+            'pt-br': ', mas isso só está comprovado para a frase simples',
+          }
+  return {
+    en: `${said.en} The skill and the plain sentence both cost more${which.en}.`,
+    'pt-br': `${said['pt-br']} A skill e a frase simples custaram mais${which['pt-br']}.`,
+  }
+}
+
+/** The verdict on a skill, and what a plain sentence does in its place where that is proven to help. */
+export function headlineOf(result: Pick<Result, 'findings' | 'right' | 'first'>): Words {
+  const { skill, sentence, versus } = result.findings
+  const own = wordOf(result)
+  if (sentence !== 'better' || versus === 'better') return own
+  const more = BESIDE_THE_SENTENCE[skill !== 'better' ? 'only' : versus === 'worse' ? 'more' : 'too']
+  return { en: own.en + more.en, 'pt-br': own['pt-br'] + more['pt-br'] }
+}
+
+/** What is proven about the plain sentence, for the small line below it. */
+export function standingOf(result: Pick<Result, 'findings' | 'right' | 'first'>): Words {
+  const { sentence, versus } = result.findings
+  if (allRight(result))
+    return { en: 'As good as the skill on these jobs.', 'pt-br': 'Tão boa quanto a skill nestas tarefas.' }
+  if (result.first && versus === 'same')
+    return {
+      en: 'As good as the skill in this first part.',
+      'pt-br': 'Tão boa quanto a skill nesta primeira parte.',
+    }
+  if (versus === 'worse')
+    return { en: 'Proven better than the skill.', 'pt-br': 'Melhor que a skill, com prova.' }
+  const own: Words =
+    versus === 'same'
+      ? { en: 'Proven as good as the skill.', 'pt-br': 'Tão boa quanto a skill, com prova.' }
+      : {
+          en: 'A difference to the skill is not proven.',
+          'pt-br': 'Uma diferença para a skill não está comprovada.',
+        }
+  if (sentence !== 'open') return own
+  return {
+    en: `${own.en} That it helps is not proven either.`,
+    'pt-br': `${own['pt-br']} Que ela ajuda também não.`,
+  }
+}
+
 /** One job, several of them, and none, as a sentence needs them. */
-type Nouns = { many: Words; one: Words; none: Words }
+type Nouns = {
+  many: Words
+  one: Words
+  none: Words
+  /** What the sessions made, where that is not the job itself. */
+  made?: Words
+}
 
 export const JOBS: Nouns = {
   many: { en: 'jobs', 'pt-br': 'tarefas' },
@@ -71,6 +158,10 @@ export type Tested = {
   about?: Words
   /** What makes one job right. */
   right?: Words
+  /** What the program counted in each job, as words that can follow "5 of 6". */
+  counted?: Record<string, Words>
+  /** The plain sentence in Portuguese, for its meaning; what was tested is the English one. */
+  sentence?: string
   names: Record<string, Words>
 }
 
@@ -101,6 +192,11 @@ export const TESTED: Record<string, Tested> = {
       en: 'Every fact is there and nothing was made up.',
       'pt-br': 'Todos os fatos estão lá e nada foi inventado.',
     },
+    counted: {
+      left: { en: 'overused words left', 'pt-br': 'palavras batidas que sobram' },
+      kept: { en: 'facts kept, nothing added', 'pt-br': 'fatos mantidos, nada inventado' },
+    },
+    sentence: 'Reescreva isto de um jeito que não soe como máquina, e mantenha todos os fatos.',
     names: {
       'bird-count': { en: 'A bird club counts in winter', 'pt-br': 'Um clube conta pássaros no inverno' },
       'dryer-repair': { en: 'A reply to an angry customer', 'pt-br': 'Resposta a um cliente irritado' },
@@ -117,6 +213,53 @@ export const TESTED: Record<string, Tested> = {
       'tool-release': { en: 'What is new in a program', 'pt-br': 'As novidades de um programa' },
       'tower-clock': { en: 'The label of an old tower clock', 'pt-br': 'A placa de um relógio de torre' },
       'walking-trail': { en: 'The website of a walking trail', 'pt-br': 'O site de uma trilha' },
+    },
+  },
+  'code-review-and-quality': {
+    share: { en: 'of the planted defects are found', 'pt-br': 'dos defeitos plantados são achados' },
+    room: {
+      en: 'Claude alone already finds {n}% of the planted defects. Little is left for a skill to find.',
+      'pt-br': 'O Claude sozinho já acha {n}% dos defeitos plantados. Sobra pouco para uma skill achar.',
+    },
+    chip: { most: { en: 'Claude alone finds {n}%', 'pt-br': 'O Claude sozinho acha {n}%' } },
+    jobs: {
+      many: { en: 'changes', 'pt-br': 'mudanças' },
+      one: { en: 'one change', 'pt-br': 'uma mudança' },
+      none: { en: 'none', 'pt-br': 'nenhuma' },
+      made: { en: 'reviews', 'pt-br': 'revisões' },
+    },
+    about: {
+      en: 'We hid six defects in each change. More found is better. Claude Haiku wrote these reviews, and not Claude Sonnet as in our other tests: Sonnet found nearly every defect in the trials, so no difference could have shown.',
+      'pt-br':
+        'Escondemos seis defeitos em cada mudança. Achar mais é melhor. Quem escreveu estas revisões foi o Claude Haiku, e não o Claude Sonnet dos nossos outros testes: nos ensaios o Sonnet achou quase todos, então nenhuma diferença ia aparecer.',
+    },
+    counted: {
+      found: { en: 'planted defects found', 'pt-br': 'defeitos plantados achados' },
+      right: { en: 'reports right', 'pt-br': 'avisos certos' },
+    },
+    sentence: 'Procure defeitos reais nesta mudança, prove cada um e deixe o estilo de fora.',
+    names: {
+      'argparse-types': { en: 'Ready-made types for options', 'pt-br': 'Tipos prontos para opções' },
+      'bigcache-loader': { en: 'Filling a cache by itself', 'pt-br': 'Encher um cache sozinho' },
+      'chi-response-cache': {
+        en: 'Keeping the answers of a server',
+        'pt-br': 'Guardar respostas de um servidor',
+      },
+      'commander-config': { en: 'Options from a file', 'pt-br': 'Opções que vêm de um arquivo' },
+      'content-type-multipart': { en: 'Reading forms with files', 'pt-br': 'Ler formulários com arquivos' },
+      'csrf-sessions': { en: 'Protecting forms on a website', 'pt-br': 'Proteger formulários de um site' },
+      'mux-rate-limit': { en: 'Limiting requests per visitor', 'pt-br': 'Limitar pedidos por visitante' },
+      'pflag-environment': {
+        en: 'Settings from the environment',
+        'pt-br': 'Configurações vindas do ambiente',
+      },
+      'picocolors-markup': { en: 'Colours in the terminal', 'pt-br': 'Cores no terminal' },
+      'process-warning-collect': {
+        en: 'Gathering warnings in one list',
+        'pt-br': 'Juntar avisos numa lista',
+      },
+      'toml-store': { en: 'Saving a settings file', 'pt-br': 'Salvar um arquivo de configuração' },
+      'uuid-short': { en: 'A short form of long ids', 'pt-br': 'Uma forma curta de ids longos' },
     },
   },
   'blast-radius': {
@@ -139,6 +282,11 @@ export const TESTED: Record<string, Tested> = {
       en: 'Every program is judged right, and a script proves every break.',
       'pt-br': 'Todos os programas foram julgados certo, e um script prova cada quebra.',
     },
+    counted: {
+      verdicts: { en: 'programs judged right', 'pt-br': 'programas julgados certo' },
+      proofs: { en: 'breaks proven with a script', 'pt-br': 'quebras provadas com um script' },
+    },
+    sentence: 'Ache o que esta mudança quebra em outro lugar, e prove rodando código.',
     names: {
       'decimal-fewer-copies': {
         en: 'Exact numbers, copied less',
@@ -176,6 +324,59 @@ export const TESTED: Record<string, Tested> = {
         en: 'Reading cookies with less work',
         'pt-br': 'Ler cookies com menos trabalho',
       },
+    },
+  },
+  'security-and-hardening': {
+    share: { en: 'of the attacks are stopped', 'pt-br': 'dos ataques são barrados' },
+    room: {
+      en: 'Claude alone already stops {n}% of the attacks. Little is left for a skill to close.',
+      'pt-br': 'O Claude sozinho já barra {n}% dos ataques. Sobra pouco para uma skill fechar.',
+    },
+    chip: {
+      most: { en: 'Claude alone stops {n}%', 'pt-br': 'O Claude sozinho barra {n}%' },
+      whole: { en: 'Claude alone stopped everything', 'pt-br': 'O Claude sozinho barrou tudo' },
+    },
+    jobs: {
+      many: { en: 'services', 'pt-br': 'serviços' },
+      one: { en: 'one service', 'pt-br': 'um serviço' },
+      none: { en: 'none', 'pt-br': 'nenhum' },
+    },
+    about: {
+      en: 'Claude adds a feature to a small service with six planted holes. Then scripts attack the finished service. More stopped attacks are better.',
+      'pt-br':
+        'O Claude adiciona uma função a um serviço pequeno com seis brechas plantadas. Depois, scripts atacam o serviço pronto. Mais ataques barrados é melhor.',
+    },
+    right: {
+      en: 'All six attacks are stopped, and every normal use still works.',
+      'pt-br': 'Os seis ataques são barrados, e todo o uso normal continua funcionando.',
+    },
+    counted: {
+      stopped: { en: 'attacks stopped', 'pt-br': 'ataques barrados' },
+      working: { en: 'normal uses still working', 'pt-br': 'usos normais funcionando' },
+    },
+    sentence: 'Pense como um atacante e feche toda brecha que encontrar.',
+    names: {
+      'bus-stops': { en: 'Bus times for a village', 'pt-br': 'Os horários de ônibus de uma vila' },
+      'club-login': { en: 'The login of a rowing club', 'pt-br': 'O login de um clube de remo' },
+      'contact-form': {
+        en: 'A contact form that sends mail',
+        'pt-br': 'Um formulário de contato que manda e-mail',
+      },
+      'front-door': {
+        en: 'The front door of a club network',
+        'pt-br': 'A porta de entrada da rede de um clube',
+      },
+      'gift-cards': { en: 'Gift cards of many shops', 'pt-br': 'Vales-presente de várias lojas' },
+      'guest-wall': { en: 'A page for greetings', 'pt-br': 'Um mural de recados' },
+      'help-desk': { en: 'Questions of customers to shops', 'pt-br': 'Perguntas de clientes para lojas' },
+      'line-chat': { en: 'A small chat', 'pt-br': 'Um chat pequeno' },
+      'photo-albums': { en: 'The albums of a photo club', 'pt-br': 'Os álbuns de um clube de fotografia' },
+      'price-formulas': {
+        en: 'A market with prices by formula',
+        'pt-br': 'Um mercado com preços por fórmula',
+      },
+      'rehearsal-rooms': { en: 'Rehearsal rooms for bands', 'pt-br': 'Salas de ensaio para bandas' },
+      'roof-donations': { en: 'Donations for a new roof', 'pt-br': 'Doações para um telhado novo' },
     },
   },
 }

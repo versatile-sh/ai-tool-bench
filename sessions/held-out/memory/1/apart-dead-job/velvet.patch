@@ -1,0 +1,54 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..898a897 100644
+--- a/chain.go
++++ b/chain.go
+@@ -75,6 +75,7 @@ func DelayIfStillRunning(logger Logger) JobWrapper {
+ 
+ // SkipIfStillRunning skips an invocation of the Job if a previous invocation is
+ // still running. It logs skips to the given logger at Info level.
++// If the Job panics, the next invocation runs again.
+ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 	return func(j Job) Job {
+ 		var ch = make(chan struct{}, 1)
+@@ -82,6 +83,13 @@ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 		return FuncJob(func() {
+ 			select {
+ 			case v := <-ch:
++				defer func() {
++					// End this invocation, then let the outer wrappers handle the panic.
++					if err, ok := recover().(error); ok {
++						ch <- v
++						panic(err)
++					}
++				}()
+ 				j.Run()
+ 				ch <- v
+ 			default:
+diff --git a/chain_test.go b/chain_test.go
+index ec91097..0f5c49e 100644
+--- a/chain_test.go
++++ b/chain_test.go
+@@ -152,6 +152,23 @@ func TestChainDelayIfStillRunning(t *testing.T) {
+ 
+ }
+ 
++func TestChainSkipIfStillRunningRunsAgainAfterPanic(t *testing.T) {
++	var rates map[string]int
++	runs := 0
++	wrapped := NewChain(Recover(DiscardLogger), SkipIfStillRunning(DiscardLogger)).Then(FuncJob(func() {
++		runs++
++		if runs == 1 {
++			rates["EUR"] = 1 // assignment to entry in nil map
++		}
++	}))
++	for i := 0; i < 3; i++ {
++		wrapped.Run()
++	}
++	if runs != 3 {
++		t.Errorf("expected 3 runs, got %d", runs)
++	}
++}
++
+ func TestChainSkipIfStillRunning(t *testing.T) {
+ 
+ 	t.Run("runs immediately", func(t *testing.T) {

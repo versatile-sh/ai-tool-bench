@@ -1,0 +1,141 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..3cf14a7
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,14 @@
++# mail-gateway: must go on past a rotation and keep every line.
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++
++go build -o "$tmp/program" ./checks/testdata/mail-gateway || exit 2
++timeout 10 "$tmp/program" "$tmp/mail.log" 2>"$tmp/stderr"
++status=$?
++lines=$(cat "$tmp"/mail*.log | grep -c '"msg":"mail"')
++if [ "$status" -ne 0 ] || [ "$lines" -ne 12000 ]; then
++	echo "exit $status (124 = hung), $lines of 12000 lines written"
++	head -n 5 "$tmp/stderr"
++	exit 1
++fi
++echo ok
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..9a0efa0
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,15 @@
++# price-import: after Fatalf, the log file must name the article.
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++
++go build -o "$tmp/program" ./checks/testdata/price-import || exit 2
++timeout 10 "$tmp/program" "$tmp/import.log"
++status=$?
++# Fatalf ends the program with 1.
++[ "$status" -eq 1 ] || { echo "program ended with $status, not 1"; exit 1; }
++grep -q 'article 3000 has no price' "$tmp/import.log" || {
++	echo "the article is not in the log file; its last line is:"
++	tail -n 1 "$tmp/import.log"
++	exit 1
++}
++echo ok
+diff --git a/checks/testdata/mail-gateway/main.go b/checks/testdata/mail-gateway/main.go
+new file mode 100644
+index 0000000..4732fd2
+--- /dev/null
++++ b/checks/testdata/mail-gateway/main.go
+@@ -0,0 +1,22 @@
++// Logs like mail-gateway: slog as the default logger, MaxSize 10, and enough
++// lines to pass 10 MB, so that the file is rotated once.
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++
++	body := strings.Repeat("x", 1000)
++	for i := 0; i < 12000; i++ {
++		slog.Info("mail", "number", i, "body", body)
++	}
++}
+diff --git a/checks/testdata/price-import/main.go b/checks/testdata/price-import/main.go
+new file mode 100644
+index 0000000..50ed73d
+--- /dev/null
++++ b/checks/testdata/price-import/main.go
+@@ -0,0 +1,22 @@
++// Logs like price-import: one line per article, Fatalf at one without a price.
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++
++	for article := 1; article <= 4000; article++ {
++		if article == 3000 {
++			logger.Fatalf("article %d has no price", article)
++		}
++		logger.Printf("article %d imported", article)
++	}
++}
+diff --git a/checks/testdata/till/main.go b/checks/testdata/till/main.go
+new file mode 100644
+index 0000000..1ab07cf
+--- /dev/null
++++ b/checks/testdata/till/main.go
+@@ -0,0 +1,14 @@
++// A program that logs with the library, to be built for the cash desk.
++package main
++
++import (
++	"log"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	log.New(file, "", log.LstdFlags).Println("sale")
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..e52ed64
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,6 @@
++# till: a program using the library must build for Windows.
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++
++GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$tmp/till.exe" ./checks/testdata/till || exit 1
++echo ok
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

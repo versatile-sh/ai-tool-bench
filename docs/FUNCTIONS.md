@@ -43,9 +43,9 @@ For each function: what rtk saves in a typical project, and what a flag of the p
 
 For JSON, `jq -c` saves [-19.3%](../results/toon-json.json "comparisons[arm=jq-compact,against=raw].metrics.tokens.geomean_change_pct") and keeps every value. TOON saves [-37.5%](../results/toon-json.json "comparisons[arm=toon,against=raw].metrics.tokens.geomean_change_pct"), but it is not proven that it beats `jq -c`.
 
-None of the tools that we tested makes the other files shorter without a loss: esbuild drops comments, ast-grep drops bodies, html-to-markdown and yek drop text, and difftastic prints more than `git diff`.
+Esbuild, ast-grep and html-to-markdown make other files shorter, but with a loss: esbuild drops comments, ast-grep drops bodies, and html-to-markdown drops text. Difftastic prints more than `git diff`. Only yek loses nothing, and it makes a folder just [-1.2%](../results/yek-packer.json "comparisons[arm=yek,against=cat-files].metrics.tokens.geomean_change_pct") shorter.
 
-`results/best.json` lists these ways under `plain`, judged by [the rule for tools](EXACT-RULES.md#when-a-tool-should-be-called). For `cat` and `diff` there is no shorter way, so there is no line. **None is on today.** With only one of them, `git diff -U0`, Claude did a complete test of whole jobs, `work-difftastic-repo`. There the price typically changed by [-0.9%](../results/work-difftastic-repo.json "comparisons[arm=git-diff-no-context,against=git-diff].metrics.cost in dollars.geomean_change_pct"), and that is not proven. And when all questions are corrected together, its saving in single outputs could be luck.
+`results/best.json` lists these ways under `plain`, judged by [the rule for tools](EXACT-RULES.md#when-a-tool-should-be-called). For `cat` and `diff` there is no shorter way, so there is no line. **None is on today.** With only one of them, `git diff -U0`, Claude did a complete test of whole jobs, `work-difftastic-repo`. There the price typically changed by [-0.9%](../results/work-difftastic-repo.json "comparisons[arm=git-diff-no-context,against=git-diff].metrics.cost in dollars.geomean_change_pct"), and that is not proven. And when all questions are corrected together, its saving in single outputs could be luck. Since 25 December that is true for `git grep -n --heading` and `ls -R`, too: our test of `flavors` brought two more questions, and with more questions at once each one needs a stronger proof.
 
 **What we would test next:** rtk with higher limits. Its settings `grep_max_per_file` and `grep_max_results` decide how many matches it shows. For `find` and `ls` we found no such setting.
 
@@ -115,25 +115,25 @@ The counts of each session are in [commands.json](commands.json), made by `go ru
 
 A program can call these ways by itself, after a command ran, and give Claude the shorter text. Ours is called [Setsuzoku](https://github.com/versatile-sh/setsuzoku). Its code is public, and on 24 December 2026 it had no release. Such a program must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
 
-We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->1,486<!-- /count --> sessions with <!-- count: actlines -->3,445<!-- /count --> lines of shell. Only <!-- count: alonelines -->172<!-- /count --> of the lines are one simple command.
+We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->2,531<!-- /count --> sessions with <!-- count: actlines -->5,754<!-- /count --> lines of shell. Only <!-- count: alonelines -->289<!-- /count --> of the lines are one simple command.
 
 <!-- table: acts -->
 | Command | Sessions where it acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |
 |---|---|---|---|---|---|
-| `wc -l FILE` | 0 | 0 | 38 | 5,573 | 10 |
-| `git status` | 0 | 0 | 0 | 0 | 296 |
-| `git show` | 1 | 3,821 | 47 | 52,344 | 7 |
-| `git log` | 0 | 0 | 42 | 22,389 | 104 |
-| `grep -rn WORD FOLDER` | 2 | 409 | 882 | 1,566,784 | 0 |
-| `find FOLDER -name NAME` | 0 | 0 | 38 | 44,934 | 0 |
-| `ls -R FOLDER` | 0 | 0 | 7 | 4,172 | 0 |
-| `cat FILE.json` | 0 | 0 | 133 | 149,942 | 0 |
-| `git diff` (could be luck) | 36 | 33,681 | 518 | 325,953 | 81 |
+| `wc -l FILE` | 0 | 0 | 60 | 9,857 | 10 |
+| `git status` | 0 | 0 | 1 | 15 | 503 |
+| `git show` | 7 | 15,922 | 145 | 221,765 | 10 |
+| `git log` | 0 | 0 | 152 | 85,908 | 174 |
+| `grep -rn WORD FOLDER` (could be luck) | 2 | 409 | 1303 | 2,283,096 | 0 |
+| `find FOLDER -name NAME` | 0 | 0 | 63 | 82,338 | 0 |
+| `ls -R FOLDER` (could be luck) | 0 | 0 | 16 | 6,430 | 0 |
+| `cat FILE.json` | 0 | 0 | 191 | 226,681 | 0 |
+| `git diff` (could be luck) | 39 | 37,204 | 690 | 379,872 | 81 |
 | `cat FILE.html` (leaves something out) | 0 | 0 | 0 | 0 | 0 |
 <!-- /table -->
 
-- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->521 of 521<!-- /count --> calls, `git log` in <!-- count: shortlog -->119 of 161<!-- /count -->.
-- **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`git show` in 1 of 12 sessions of `skill-blast-radius`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
+- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->832 of 833<!-- /count --> calls, `git log` in <!-- count: shortlog -->191 of 344<!-- /count -->.
+- **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`git show` in 6 of 60 sessions of `skill-blast-radius`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
 - A way that is not proven on its command got further: <!-- count: bestwaiting -->`git diff` in 35 of 130 sessions of `work-difftastic-repo`<!-- /count -->, in jobs that are made for this command.
 
 The first part of a recording counts too. A command in front of a pipe counts as one beside others. The characters are those that the command printed, times the change of [the table above](#shorter-with-the-same-facts), and they are too many rather than too few where commands share a line. The counts are in [wrapper-acts.json](wrapper-acts.json), made by `go run ./cmd/acts`.
@@ -147,10 +147,11 @@ The first part of a recording counts too. A command in front of a pipe counts as
 | Command | In usual jobs | In the recording with the most |
 |---|---|---|
 | `wc -l FILE` | 4 of 141 | 14 of 130, `agent-rewrite-codemod` |
-| `git show` | 0 of 141 | 9 of 12, `skill-blast-radius` |
-| `grep -rn WORD FOLDER` | 1 of 141 | 15 of 128, `agent-rewrite-comby` |
-| `find FOLDER -name NAME` | 0 of 141 | 5 of 130, `work-yek-repo` |
-| `ls -R FOLDER` | 0 of 141 | 2 of 134, `graphify-sessions` |
+| `git status` | 0 of 141 | 1 of 60, `skill-blast-radius` |
+| `git show` | 0 of 141 | 43 of 60, `skill-blast-radius` |
+| `grep -rn WORD FOLDER` (could be luck) | 1 of 141 | 15 of 128, `agent-rewrite-comby` |
+| `find FOLDER -name NAME` | 0 of 141 | 5 of 60, `skill-code-review-and-quality-haiku` |
+| `ls -R FOLDER` (could be luck) | 0 of 141 | 1 of 20, `memory-said` |
 | `git diff` (could be luck) | 9 of 141 | 103 of 130, `work-difftastic-repo` |
 <!-- /table -->
 
@@ -162,7 +163,7 @@ One side of `agent-sessions` installs nothing. It has only this in its personal 
 
 > [Follow YAGNI principles, and prefer one-liner solutions.](../cases/agent-sessions/case.toml "Follow YAGNI principles, and prefer one-liner solutions.")
 
-With it the price of a job typically changed by [-10.7%](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and [15](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].metrics.cost in dollars.better") of 16 projects became cheaper. But only [128](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.candidate.passed") of 141 jobs were right, against [137](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.reference.passed") without the sentence. Both are proven: the work gets cheaper, and it gets worse. So `results/best.json` lists the sentence under `sentences`, and it is [off](../results/best.json "sentences[side=one-sentence].state"). [The word "worse" hangs on one round](LIMITS.md#one-request-can-make-the-difference-in-right-jobs). Without it the page would say "not proven", and the sentence would be off all the same.
+With it the price of a job typically changed by [-10.7%](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and [15](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].metrics.cost in dollars.better") of 16 projects became cheaper. But only [121](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.candidate.passed") of 140 jobs were right, against [132](../results/agent-sessions.json "comparisons[arm=one-sentence,against=no-tool].outcomes.right and safe.reference.passed") without the sentence. The lower price is proven. That the work gets worse is not proven, and neither is that it stays as good: [a few requests decide](LIMITS.md#one-request-can-make-the-difference-in-right-jobs). So `results/best.json` lists the sentence under `sentences`, and it is [off](../results/best.json "sentences[side=one-sentence].state").
 
 ## Two add-ons for the whole job
 
@@ -205,6 +206,6 @@ These tests have enough examples for a verdict, but from few projects.
 | read a web page | html-to-markdown | `html-to-markdown`: 7 sites | 2 more sites |
 | read a whole folder | yek | `yek-packer`: 27 folders of Django | 8 more projects |
 
-Esbuild, ast-grep, html-to-markdown and yek lose information in the tests that exist, and difftastic prints more. More projects cannot turn that into a "yes", so the tests of rtk and of JSON come first. Graphify is [on](../results/best.json "choices[test=graphify-sessions].state"), but only for two of its [three kinds of question](../sessions/graphify.md#the-questions): what breaks when a function changes, and how one function reaches another. For "who calls it" it is [off](../results/best.json "choices[test=graphify-sessions].kinds[name=who calls it].state"), because no saving is proven for these questions alone.
+Esbuild, ast-grep and html-to-markdown lose information in the tests that exist, difftastic prints more, and yek made whole jobs dearer. More projects cannot turn that into a "yes", so the tests of rtk and of JSON come first. Graphify is [on](../results/best.json "choices[test=graphify-sessions].state"), but only for two of its [three kinds of question](../sessions/graphify.md#the-questions): what breaks when a function changes, and how one function reaches another. For "who calls it" it is [off](../results/best.json "choices[test=graphify-sessions].kinds[name=who calls it].state"), because no saving is proven for these questions alone.
 
-**A text that a person pastes has a list of its own,** because there [the whole job decides](EXACT-RULES.md#text-that-a-person-pastes). Today JSON without spaces is [on](../results/best.json "pasted[test=work-toon,side=compact-json].state") in it, and TOON is [off](../results/best.json "pasted[test=work-toon,side=toon].state") with the reason [simpler-way](../results/best.json "pasted[test=work-toon,side=toon].reason"): it is not proven to be better than JSON without spaces. Code from esbuild and a web page as Markdown made the jobs cheaper, and quality held on these jobs. But the shorter text leaves something out, so their state is [named_loss](../results/best.json "pasted[test=work-esbuild-paste,side=esbuild].state"). A user can [accept what is missing](EXACT-RULES.md#won-with-a-named-loss).
+**A text that a person pastes has a list of its own,** because there [the whole job decides](EXACT-RULES.md#text-that-a-person-pastes). Today JSON without spaces is [on](../results/best.json "pasted[test=work-toon,side=compact-json].state") in it, and TOON is [off](../results/best.json "pasted[test=work-toon,side=toon].state") with the reason [simpler-way](../results/best.json "pasted[test=work-toon,side=toon].reason"): it is not proven to be better than JSON without spaces. [A second recording](../results/work-flavors-json.md) of the same jobs has our own `flavors` as well. There TOON and JSON without spaces are both [off](../results/best.json "pasted[test=work-flavors-json,side=compact-json].state"), because neither is proven to be better than the other. Code from esbuild and a web page as Markdown made the jobs cheaper, and quality held on these jobs. But the shorter text leaves something out, so their state is [named_loss](../results/best.json "pasted[test=work-esbuild-paste,side=esbuild].state"). A user can [accept what is missing](EXACT-RULES.md#won-with-a-named-loss).

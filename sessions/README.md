@@ -12,7 +12,7 @@
 
 The sides, the sizes and the main questions of this plan were written before its first session. Some requests, checks and rules changed after that. [The list of changes](../docs/CHANGES.md) says when, and what we knew then.
 
-The other plans have pages of their own: [tools that shorten what is read](reading/README.md), [Graphify](graphify.md) and [Claude Code with a smaller start](small-start/README.md).
+The other plans have pages of their own: [tools that shorten what is read](reading/README.md), [Graphify](graphify.md), [Graphify as Setsuzoku calls it](graphify-2.md) and [Claude Code with a smaller start](small-start/README.md).
 
 comby and codemod, two programs that change code by one rule, have [jobs, checks and plans of their own](rewrite/README.md).
 
@@ -78,7 +78,7 @@ text = "fix teh parser pls"
 - A request may begin with a dash, as people write a list or an option. Claude Code would take it for an option of its own and ask nobody. So the recorder puts one space before it, on every side, and that space is part of the text that the model gets. No session of a published recording was ever asked such a request. [One session of a trial](reading/README.md#requests-that-lead-into-the-folder) was, before this rule, and it stopped with an error.
 - Each row of `sessions.json` keeps the `id`, the `style` and the SHA-256 of the text without the space around it. `tasks` has the full texts. `measures.json` has `request` and `request_style`.
 - A run that is recorded keeps its words: when they change, the folder is refused. Requests that no run has used yet can still change, and new ones can be added.
-- **24 requests are younger than the others**, ten in the Go libraries and fourteen in the JavaScript ones. We wrote them on 2026-12-24, after the first part of this recording was published, because [the plan](plan.toml "A program drew this once with the seed 20261224, before any session.") asks for more short and middle requests than 14 of the jobs had. In each file they stand behind the older three. Nobody chose them by a result.
+- **24 requests are younger than the others**, ten in the Go libraries and fourteen in the JavaScript ones. We wrote them on 2026-12-24, when we knew the results of the first part of this recording. That part never stood on `main`: what is published there is the complete recording. We wrote them because [the plan](plan.toml "A program drew this once with the seed 20261224, before any session.") asks for more short and middle requests than 14 of the jobs had. In each file they stand behind the older three. Nobody chose them by a result.
 - **Several wordings are not more evidence.** They belong to one job, and the jobs of one library still count once.
 - A job with a single `prompt` works as before.
 
@@ -204,15 +204,14 @@ jq -r '[.sessions[] | {all: (.tokens.input + .tokens.cache_write_5m + .tokens.ca
 
 ### How the dollars are counted
 
-[Tokens and price](../docs/TOKENS-AND-PRICE.md) explains every step with one session that is counted by hand. In short: the price comes from the tokens of each kind and the price table in the plan. What another session had stored is priced as if this session had stored it itself (`list_price_alone_usd`). One that stored nothing takes the kind of storing of the others. `look`, `judge` and `publish` count both prices again from the tokens and say how many sessions have another one than the file. So leave an hour between a trial and a recording that asks the same words. The amount that Claude Code prints is kept beside it, for comparison only.
+[Tokens and price](../docs/TOKENS-AND-PRICE.md) explains every step with one session that is counted by hand. In short: the price comes from the tokens of each kind and the price table in the plan. What another session had stored is priced as if this session had stored it itself (`list_price_alone_usd`). One that stored nothing takes the kind of storing of the others. `look`, `judge` and `publish` count both prices again from the tokens and say how many sessions have another one than the file. So leave an hour between a trial and a recording that asks the same words. A request to Haiku 5.5 with a prompt over 100,000 tokens [costs five times as much](../docs/TOKENS-AND-PRICE.md), and `look` and `publish` count it so from the saved stream. The amount that Claude Code prints is kept beside it, for comparison only.
 
 **A case can show the price with the gift as well.** It names the field `cost_warm_usd`, and then `measures.json` has it beside `cost_usd` ([`Measures`](../internal/session/measures.go), [`TestTheSmallStartShowsBothPricesOfTheSameSessions`](../internal/session/small_start_test.go)). That is the price of the same session for somebody whose last one is less than an hour old. It matters where a side changes the beginning itself, because the gift makes exactly that part cheap.
 
-Three things are not corrected:
+Two things are not corrected:
 
 - **The time that such a gift saves.** The random order of the sides spreads it over all of them.
 - **A gift to a helper agent** inside a session.
-- **Long prompts for Haiku 5.5.** The table has the price up to 100,000 tokens, and longer ones [cost five times as much](https://platform.claude.com/docs/en/about-claude/pricing "read 2026-12-24").
 
 ### What each size can answer
 
@@ -443,9 +442,9 @@ Some tools are made for a talk with a person, or for a handover to somebody else
 
 **A sentence instead of a skill.** `prompt_suffix` is put after the prompt. So one side can get the short sentence with which a person would ask for the same thing.
 
-**A program beside the agent.** Some tools need a server that runs all the time. `beside` of an arm is its command, and `ready` is a command that succeeds as soon as the server answers. The recorder starts the server in the container of the session, asks `ready` again and again, and starts the agent only then. The time of the session begins after that. A server that is not ready in half a minute stops the recording. It never gets the sign-in or the request. When it no longer answers after the agent has ended, the row says `beside_gone`.
+**A program beside the agent.** Some tools need a server that runs all the time. `beside` of an arm is its command, and `ready` is a command that succeeds as soon as the server answers. The recorder starts the server in the container of the session, asks `ready` again and again, and starts the agent only then. The time of the session begins after that. A server that is not ready in half a minute stops the recording. When a side cannot be installed, the recorder begins again from a clean copy, five times at the most, and `install_tries` counts them. It never gets the sign-in or the request. When it no longer answers after the agent has ended, the row says `beside_gone`.
 
-**Where a session can go.** `reach` in the plan names hosts with their port, such as `api.anthropic.com:443`. The container of the agent then has no other way out. It sits in a network of its own, and [a small proxy](../internal/sandbox/gate.mjs) leads to these hosts and refuses every other one. `refused_hosts` in `sessions.json` counts who was asked for. A plan without `reach` leaves the internet open, and the plan above is one of them.
+**Where a session can go.** `reach` in the plan names hosts with their port, such as `api.anthropic.com:443`. The container of the agent then has no other way out. It sits in a network of its own, and [a small proxy](../internal/sandbox/gate.mjs) leads to these hosts and refuses every other one. It cuts the connection, as if there were no internet, because an answer that says no makes `npm ci` ask again without a pause and without an end. `refused_hosts` in `sessions.json` counts who was asked for. When the proxy itself ends, the recorder stops at once and nothing of the running rounds counts. A plan without `reach` leaves the internet open, and the plan above is one of them.
 
 **An old session that goes on.** With `--continue` in its `flags`, a side goes on with the last session in its folder instead of beginning a new one. Two lines in the file of that session change what is measured. Both are easy to miss. We found them in Claude Code 2.1.357:
 

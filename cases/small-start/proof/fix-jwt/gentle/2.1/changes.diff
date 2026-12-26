@@ -1,0 +1,63 @@
+diff --git a/parser.go b/parser.go
+index 5a912a6..2426878 100644
+--- a/parser.go
++++ b/parser.go
+@@ -192,7 +192,11 @@ func (p *Parser) ParseUnverified(tokenString string, claims Claims) (token *Toke
+ 		return token, parts, newError("signing method (alg) is unspecified", ErrTokenUnverifiable)
+ 	}
+ 
+-	// Parse token signature
++	// Parse token signature. The base64 decoder silently skips CR and LF, so
++	// they need to be rejected explicitly.
++	if strings.ContainsAny(parts[2], "\r\n") {
++		return token, parts, newError("signature contains a newline character", ErrTokenMalformed)
++	}
+ 	token.Signature, err = p.DecodeSegment(parts[2])
+ 	if err != nil {
+ 		return token, parts, newError("could not base64 decode signature", ErrTokenMalformed, err)
+diff --git a/parser_test.go b/parser_test.go
+index 7435606..0c51c3c 100644
+--- a/parser_test.go
++++ b/parser_test.go
+@@ -889,3 +889,41 @@ func benchmarkSigning(b *testing.B, method jwt.SigningMethod, key any) {
+ 		}
+ 	})
+ }
++
++func TestParser_SignatureNewline(t *testing.T) {
++	key := []byte("secret")
++	token, err := jwt.New(jwt.SigningMethodHS256).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++
++	tests := []struct {
++		name        string
++		tokenString string
++	}{
++		{"trailing LF", token + "\n"},
++		{"trailing CR", token + "\r"},
++		{"trailing CRLF", token + "\r\n"},
++		{"LF inside signature", token[:len(token)-4] + "\n" + token[len(token)-4:]},
++		{"CR inside signature", token[:len(token)-4] + "\r" + token[len(token)-4:]},
++	}
++	options := map[string][]jwt.ParserOption{
++		"default": nil,
++		"strict":  {jwt.WithStrictDecoding()},
++		"padding": {jwt.WithPaddingAllowed()},
++	}
++
++	for _, tt := range tests {
++		for optName, opts := range options {
++			t.Run(tt.name+"/"+optName, func(t *testing.T) {
++				parsed, err := jwt.Parse(tt.tokenString, func(*jwt.Token) (any, error) { return key, nil }, opts...)
++				if !errors.Is(err, jwt.ErrTokenMalformed) {
++					t.Errorf("expected ErrTokenMalformed, got %v", err)
++				}
++				if parsed.Valid {
++					t.Error("token must not be valid")
++				}
++			})
++		}
++	}
++}

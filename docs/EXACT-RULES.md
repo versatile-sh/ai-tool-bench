@@ -76,7 +76,7 @@ The program puts the sums of the runs into the first form, and not their average
 2. **`m` is the mean of the families.** Every family weighs the same.
 3. **The typical change** (`geomean_change_pct`) is `m` as a percentage: `(1 + m) / (1 - m) - 1` in a recording in pairs, and `e^m - 1` item by item. In a recording, `m` counts as 0.999 when it is larger, so no percentage is above +199,800%. The field has its name from the second form, which is a geometric mean. The first one is none.
 4. **The median change** (`median_change_pct`) belongs to the family in the middle. With an even number of families, a recording takes the mean of the two middle values and turns it into a percentage. Item by item, it is the mean of the two middle percentages.
-5. **The totals** (`reference_total`, `candidate_total`) add up the numbers of the jobs, as the scoreboard does, and `total_change_pct` compares the two sums. In a recording a sum can be 0. When only `a` is 0, the change is +199,800%, and when both are 0, it is 0.
+5. **The totals** (`reference_total`, `candidate_total`) add up the numbers of the jobs, as the scoreboard does, and `total_change_pct` compares the two sums. In a recording a sum can be 0. When only `a` is 0, the change is +199,800%, and when both are 0, it is 0. Percentages cannot be added up. So for a share, whose field ends with `_pct`, every page shows the average of the jobs, with four digits. The two fields keep the sum, and `total_change_pct` is the same for both.
 
 So `n`, `dropped` and the totals count **jobs**, and everything else uses one value for each **family**: the typical change, the median, `better`, `worse`, `equal`, the range and every test.
 
@@ -312,6 +312,7 @@ A round is one run of one job, started on all sides at the same moment. A busy c
 8. **A first part never says "held" or "better".** Both become `not proven`, with the reason in `pairs.lost_to`. "Worse" may stand there.
 9. `general` is true from 35 families on. Below that, the page says "held on these jobs".
 10. **The largest loss.** For each family, take the right answers of the reference minus those of `arm`, divided by the pairs of the family. `largest_loss` names the family with the largest share and both counts. When two shares are equal, the family with more pairs comes first, and then the name that comes first in the alphabet. The field is absent when no family has fewer right answers than before. It decides nothing, and the page names it beside the verdict.
+11. **One side alone**, such as "57 of 60" on the scoreboard, counts every session of the side that was judged, also one whose partner was not. So a side can hold more sessions there than in a comparison.
 
 Example: 65 pairs in 13 projects. The tool lost two pairs in one project and won one in another.
 
@@ -524,9 +525,26 @@ The rule asks these questions in this order. The first "no" gives the `reason`, 
 | Is the coin test still below 0.05 when all functions are corrected together (Holm)? | `luck` |
 | Is every test with whole jobs free of a proven loss in quality, cost or time? | `loses-in-whole-jobs`, and `check` names the loss |
 | Did Claude do whole jobs with this version of the tool? | `candidate` |
+| Is the work of all these jobs proven to stay as good? Only "held" and "better" count as yes | `not-held-in-whole-jobs`, and `check` names what is open |
 | Does no other side of the same test save more? | `better-side`, and `behind` names it |
 
-After eleven times "yes" the reason is `proven` and the tool is `on`.
+After twelve times "yes" the reason is `proven` and the tool is `on`.
+
+### Our own ways have to do more
+
+Some ways are ours: we wrote them, and we gain when somebody uses them. The case marks such a side with `ours`. The owner of this benchmark decided on 24 December 2026 that they get two more questions, after the ones above:
+
+| Question for a way of our own | Reason when the answer is no |
+|---|---|
+| Were at least as many whole jobs right with it as without it? One job less is a "no". So is a recording in which the two sides have not the same number of checked jobs | `ours-fewer-right` |
+| When a tool or a plain way of somebody else is `on` for the same function: does ours save at least as much in every test that has both? A test of another function does not count | `better-side`, and `behind` names the other one |
+| Is there such a test at all? | `ours-not-beside` |
+| Has everything happened that its plan wants first? The case names it with `waits`: a `second recording`, or a `person` who decides | `ours-waits` |
+
+- **Why stricter.** For a tool of somebody else, "held" is enough: a loss of ten points is excluded, and a smaller one is possible. The same words about our own work would sound like an excuse.
+- **Why a way can wait.** Added on 26 December 2026, when a recording was complete and nobody had opened a side of it. [The page of the smaller starts](../sessions/small-start/README.md#what-counts-as-proven) had promised since 24 December that `gentle` waits for a second recording, and that `four-tools` is always the choice of a person. The list did not know that and could have switched both on. Waiting can only keep a way of ours off.
+- **What it costs us.** A way that loses nothing at all still has a few jobs less right in about half of all recordings, by luck alone. Then it waits, and a person can turn it on by hand.
+- **What does not change.** The verdict of the recording stays as it is, and so do the rules for every other tool.
 
 ### Won with a named loss
 
@@ -547,13 +565,13 @@ The size of the single text is still published beside it, with its own `correcte
 - **`plain`** is a second list: the ways without any tool, such as `git status -sb`. The same questions decide, and all of them are corrected together with the tools. A way is named by its words, so the same words name it in a test with whole jobs.
 - **`sentences`** is a third list: texts for the personal instructions, word for word as they were recorded. The same questions decide, with three differences. A sentence needs no `function`, because the whole job is what it changes. The saving comes from the whole jobs themselves. And it need not beat `does-nothing`, which is an add-on, while a sentence needs none. No test here compares a sentence with another one of the same length, so nobody knows which of its words help.
 - **`pasted`** is a fourth list: ways to shorten a text that a person hands over, such as a web page. [The rule for them](#text-that-a-person-pastes) is the same one, asked of the whole job.
-- **`asks`** stands on an add-on that changes the whole job and no single command. It says in our words what the add-on asks the agent to do. Its line stands under `choices`, with name and version, and it is judged exactly like a sentence. So it need not beat `does-nothing` either: whoever installs it asks whether the job gets cheaper than without it. The comparison with `does-nothing` stands beside it on the page.
+- **`asks`** stands on an add-on, or on a plain way to start the agent, that changes the whole job and no single command. Two of them in one test are not the same thing, so the one that saves more does not turn the other one off. It says in our words what the add-on asks the agent to do. Its line stands under `choices`, with name and version, or under `plain`, and it is judged exactly like a sentence. So it need not beat `does-nothing` either: whoever installs it asks whether the job gets cheaper than without it. The comparison with `does-nothing` stands beside it on the page.
 - **Jobs with Claude count** when the model is a Claude model, the tool has the same name and version (or the plain way the same words), the tool was used at least once, somebody checked the results, and cost and time have a range: those of one right result where the test counts it, those of one job elsewhere. A tool that loses there is off for every function. The first part of a recording counts only when it shows a loss, and never as a "yes".
 - **What a "yes" about whole jobs does not say.** No proven loss is not the same as proven to be harmless. A small test can miss a small loss, and the quality of that test shows how large it can be.
 - **`confirmed_by`** names a second test of the same function without a shared family that is `on` too. It is a plus and no condition.
 - **`added_ms`** is what the tool adds to one call: the middle example and the one at 95%. It comes from the case `<test>-speed` and is empty until that was timed on a quiet computer.
 - **`total_change_pct`** compares the two sums over the whole test, and `change_pct` beside it is [the typical change](#the-number-of-a-job). In a sum a long output weighs more than a short one, so the two can be far apart. For `wc -l` with `rtk` a typical output changed by [-68.3%](../results/best.json "choices[test=rtk-wc,side=rtk].change_pct"), and all outputs together by [-36.2%](../results/best.json "choices[test=rtk-wc,side=rtk].total_change_pct"). Whoever shows one number shows the total. **No state rests on it:** the rule asks only the typical change and its range. `saving` has the same field.
-- **`right`** counts the right jobs with the tool and without it, for example [126](../results/best.json "choices[test=agent-rewrite-codemod,side=codemod].right.with") and [122](../results/best.json "choices[test=agent-rewrite-codemod,side=codemod].right.without") of [130](../results/best.json "choices[test=agent-rewrite-codemod,side=codemod].right.of") with codemod. They come from the first check of the test in `whole_jobs`, or of the test itself when that is a complete recording with Claude. Without such a recording the field is missing. No state rests on it: the rule asks for the verdict on quality and not for these two numbers.
+- **`right`** counts the right jobs with the tool and without it, for example [126](../results/best.json "choices[test=agent-rewrite-codemod,side=codemod].right.with") and [122](../results/best.json "choices[test=agent-rewrite-codemod,side=codemod].right.without") of [130](../results/best.json "choices[test=agent-rewrite-codemod,side=codemod].right.of") with codemod. They come from the first check of the test itself when that is a complete recording with Claude, and else of the test in `whole_jobs`. Without such a recording the field is missing. For a tool of somebody else no state rests on it: the rule asks for the verdict on quality and not for these two numbers. [Our own ways](#our-own-ways-have-to-do-more) need them.
 - **`recorded`** is the day of the newest recording in the file.
 - **`kinds`** are the kinds of question inside one test, such as "who calls it". Each has its own change, and `items` and `better` say how many questions there were and how many got cheaper. A kind is `on` only when the whole choice is `on` and the saving is proven for this kind too, with all kinds of the test corrected together. So a kind can take a part away from a choice and never add one.
 - **`not_counted`** is a cost of the tool that the numbers of this test leave out, such as the time to build an index. The case names it.
@@ -576,6 +594,8 @@ When a person pastes a text, no command prints it, so the test of a command says
 
 - **A win there switches nothing on.** A program that shortens every file would take the original away from the agent, and nobody recorded that. We tested [two functions of esbuild](../results/esbuild-minify.md), so by [rule 6 for a named loss](#won-with-a-named-loss) it also gives no user a choice.
 - **A proven loss there switches the line for pasted JavaScript off,** by question 1 above.
+
+The complete recording proved neither. With esbuild the price of a job typically changed by [+0.3%](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.geomean_change_pct"), which is [not proven](../results/work-esbuild-repo.json "comparisons[arm=esbuild-command,against=no-tool].metrics.cost in dollars.verdict"). So nothing was switched on, and nothing off.
 
 The function of such a line ends in ", pasted", so a yes for it is no yes for the command. The hash is that of the tool in the test of the single texts, and name and version have to be the same in both. The two must also call the tool with the same options and from the same download. A test takes the command out of the recording and compares it with the one of the single texts ([`TestAPastedTextComesFromTheCommandOfTheSideThatItNames`](same_command_test.go)).
 

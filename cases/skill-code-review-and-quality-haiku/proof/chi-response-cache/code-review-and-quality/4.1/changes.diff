@@ -1,0 +1,22 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..cb9a45f
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,16 @@
++middleware/response_cache.go:228 — storable() lets 5xx through (the check is `> 200 && < 500`, so 500-599 are stored): one upstream 500 is cached and served as 200 "HIT" to everyone for TTL+Grace; verified with a probe (first call 500, second call 200 X-Cache=HIT, handler ran once).
++middleware/response_cache.go:228 — the stored status is never kept and HIT always writes 200: any non-200 that gets stored (the 5xx case above) comes back as 200 with the error body.
++middleware/response_cache.go:83 — only Cookie and Authorization bypass the cache: a request with X-API-Key (or any custom auth header) is cached under a key that ignores the header, so alice's private 200 is served to an anonymous request for the same path; verified with a probe.
++middleware/response_cache.go:151 — background refresh runs next.ServeHTTP in a bare goroutine with no recover: a panic in the handler during a stale-while-revalidate refresh crashes the whole process, because chi's Recoverer only wraps request goroutines.
++middleware/response_cache.go:151 — the refresh is driven by the first client's request clone (headers, Host, cookies absent): whatever that request's headers produce is served to all later clients, with no Vary check on the request side, so IP- or Accept-Language-dependent answers leak across clients that don't send Vary.
++middleware/response_cache.go:173 — the key contains the raw Host and every non-ignored query parameter with no cap: clients that append random params (cache busters like ?_=<ts>) or vary Host churn the cache, evicting hot entries once MaxEntries is reached.
++middleware/response_cache.go:209 — makeRoom scans the whole map under the single mutex on every store when full: with a large MaxEntries, each miss costs O(MaxEntries) inside a lock that every request also takes in lookup, so throughput collapses under miss-heavy traffic.
++middleware/response_cache.go:137 — one global sync.Mutex guards lookup, store, refresh and Len on every request, so all requests serialize on it even for pure hits.
++middleware/response_cache.go:104 — misses are not single-flighted: when an entry passes TTL+Grace (or on cold start), every concurrent request for that key goes to origin at once (the doc comment admits this); under heavy traffic that is a stampede against the backend exactly when it is slowest.
++middleware/response_cache.go:28 — memory is bounded by MaxEntries but not by bytes: MaxEntries=10000 with MaxBody=1<<20 can hold ~10 GB of bodies plus headers, and there is no default or validation for either limit.
++middleware/response_cache.go:100 — HIT ignores the request's conditional and range headers: If-None-Match and Range requests get a full 200 with the body instead of 304 or 206, so clients and CDNs that rely on validators see the wrong response.
++middleware/response_cache.go:114 — Skip relies on chi.RouteContext; when the middleware is mounted without chi (plain net/http, or a wrapper that runs before routing), route is nil and Skip is silently ignored, so /orders/{id} gets cached with no error.
++middleware/response_cache.go:114 — route.Routes.Find is called on the live request's RouteContext during middleware, before routing finishes; the chi internals it touches are not documented as safe for this, and the test only covers a single top-level r.Use, not r.Route, r.Mount or r.With.
++middleware/response_cache.go:233 — storable() rejects responses that carry Vary at all, which means any API that sends a standard Vary (Accept-Encoding, for example) is never cached; the feature is silently a no-op for those endpoints (check hit rate before relying on it).
++middleware/response_cache.go:186 — expired entries are only removed when the map is full at the next store; Len() reports them, so the reported size and the memory actually held can stay far above the live working set between stores.
++middleware/response_cache_test.go:1 — no test covers the 5xx case, the custom-auth-header case, Vary/Set-Cookie rejection, Skip under a non-chi mount, or concurrent access (none run under -race with parallel requests); the existing 4 tests pass with -race, which is why these slipped through.

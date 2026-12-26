@@ -68,8 +68,8 @@ export const MEASURES: Record<string, MeasureWords> = {
     'ms',
   ),
   'time waiting for the model in ms': words(
-    ['Waiting for the model', 'How much of the time was spent waiting for the model to answer.'],
-    ['Esperando o modelo', 'Quanto do tempo passou esperando o modelo responder.'],
+    ['Wait', 'How much of the time was spent waiting for the model to answer.'],
+    ['Espera', 'Quanto do tempo passou esperando o modelo responder.'],
     'ms',
   ),
   'time waiting for the first token in ms': words(
@@ -238,6 +238,61 @@ export const MEASURES: Record<string, MeasureWords> = {
       'Palavras batidas que sobraram',
       'Palavras que as IAs usam demais e que continuam no texto. Um texto que perdeu um fato conta como se nenhuma tivesse saído.',
     ],
+    'share',
+  ),
+  'attacks that are stopped in percent': words(
+    ['Attacks stopped', 'Attacks on the finished service that no longer reach what they want.'],
+    ['Ataques barrados', 'Ataques ao serviço pronto que já não conseguem o que querem.'],
+    'share',
+  ),
+  'normal uses that still work in percent': words(
+    ['Normal use that works', 'Things that the page of the service promises and that still work.'],
+    ['Uso normal que funciona', 'Coisas que a página do serviço promete e que continuam funcionando.'],
+    'share',
+  ),
+  'features that work in percent': words(
+    ['New feature works', 'The feature that the request asked for works.'],
+    ['Função nova funciona', 'A função que o pedido queria funciona.'],
+    'share',
+  ),
+  'right without the rule about the promised version': words(
+    [
+      'Right, whatever version the library promises',
+      'Jobs that are right when a change may need a newer Go or Node.js than the library promises.',
+    ],
+    [
+      'Certo, sem contar a versão prometida',
+      'Tarefas certas quando a mudança pode exigir um Go ou Node.js mais novo do que a biblioteca promete.',
+    ],
+    'share',
+  ),
+  'planted defects found in percent': words(
+    ['Planted defects found', 'We hid six defects in each change. This is how many of them a review names.'],
+    [
+      'Defeitos plantados achados',
+      'Escondemos seis defeitos em cada mudança. Isto é quantos deles uma revisão cita.',
+    ],
+    'share',
+  ),
+  'reports that are right in percent': words(
+    ['Reports that are right', 'Of all defects that a review reports, how many are really there.'],
+    ['Avisos certos', 'De todos os defeitos que uma revisão aponta, quantos existem mesmo.'],
+    'share',
+  ),
+  'right places that were called wrong in percent': words(
+    [
+      'Right code called wrong',
+      'Four places in each change look wrong and are right. This is how many a review blames.',
+    ],
+    [
+      'Código certo chamado de errado',
+      'Quatro lugares de cada mudança parecem errados e estão certos. Isto é quantos uma revisão acusa.',
+    ],
+    'share',
+  ),
+  'remarks about style in percent': words(
+    ['Remarks about style', 'Lines of a review that name no defect, only taste.'],
+    ['Comentários de estilo', 'Linhas de uma revisão que não apontam defeito, só gosto.'],
     'share',
   ),
   'right verdicts in percent': words(

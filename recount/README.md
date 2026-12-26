@@ -17,6 +17,7 @@ The first run downloads the two vocabulary files of tiktoken into `recount/.cach
 - Exit codes, and the size of the text a tool adds: neither can be read from the published texts.
 - The SHA-256, size and facts of a text that is published cut at 30,000 characters. A text published in full is checked in full.
 - What a withheld text would show: its size, its facts and its promises. The published values then enter the totals, and the text must still have a size and a SHA-256. A published text with the e-mail address of a person is a difference.
+- What the check `use while saving and loading` would say where the kernel stopped its published run for lack of memory. [By our decision](../sessions/readings/DECISIONS.md#26-december-2026-0551-what-counts-when-the-kernel-stops-a-check-for-lack-of-memory), such a run says nothing, and the runs that came to an end are not published.
 - The command that a hook of a tool chooses, and the preview of a text that is published cut when the case does not measure its bytes: the notice states the full size.
 - The pages in `results/*.md`, except the sentence of each verdict. In the README of the benchmark, the two tables and the totals below them are checked.
 
@@ -26,7 +27,11 @@ For a case with a `recording.json`, the requests, the reasoning calls, the four 
 
 The tokens of a session are added up over its requests, each kind alone, also those stored for five minutes and those stored for one hour. The published total of the session and of each model must be this sum, and the price is computed from it. When a session had a helper, only the client knows the totals, and this program takes them. When an answer broke off and the agent asked again, nobody published how much of it was written. The output of this session must then be at least the sum of its requests, and this program takes the total of the client.
 
+A request to Claude Haiku 5.5 with a prompt over 100,000 tokens has its own, higher price. This program has both prices in its own list and chooses one for each request. Where the requests do not show all that the model read and wrote, it expects no price.
+
 In how many sessions the agent used the tool is counted again too, from the field that the case names, over the same sessions as in `measures.json`.
+
+When a recording publishes what the hidden check of a session printed, this program reads that text itself. Each verdict and each count of the session must stand there, such as "4 of 6 defects found". Whether the session was right, safe and passed then follows from the verdicts. So the main number of a test of a skill is counted from the printed text up to the verdict. Where a request can be understood in two ways, no session of any side may have a verdict. Older recordings do not publish it, and then only the last step is checked. The check itself is not repeated here: [`go run ./cmd/sessions judge`](../sessions/README.md) does that where the workspaces are.
 
 It also decides again which times a busy computer spoiled, from the wait and the work that `recording.json` holds for each session of a round. Where the case has a `readings.json`, it counts the votes of the readers about each free answer again and joins them with the checks.
 
@@ -71,7 +76,7 @@ Five standard errors means a correct result is refused about once in two million
 | Several losses | The first loss follows ", but" and every later one "and", because the sentence then already has a "but" |
 | Promises and no saving | The sentence says only what happened to the promises, without the words about the items where quality was checked |
 | Main questions | That a mark was set before the recording cannot be read from the results. The mark of the case file is used |
-| Tables of the README | The total is rounded to the digits shown. The columns of a whole job show the change of its price, its reasoning and its time, whatever the test asked about, and the last one then names what it asked |
+| Tables of the README | The total is rounded to the digits shown. A measure in percent has no total, and its average over the jobs is expected. The columns of a whole job show the change of its price, its reasoning and its time, whatever the test asked about, and the last one then names what it asked |
 | Special tokens | Text such as `<\|endoftext\|>` is counted as plain text. No published text has one |
 | `lines` of a text | A last line without a line break counts. No case uses it yet |
 | Cut texts | The note at the end is not part of the text; the first 30,000 characters are exact |

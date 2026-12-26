@@ -24,7 +24,7 @@ const telling = (rows: CallRow[]): CallRow | undefined =>
 
 const nameOf = ({ job = '', text }: PastedRow): Words => PASTED[job]?.one ?? text
 
-/** The choices of the picture: commands first, then texts that a person pastes, each once. */
+/** The choices of the picture: what is on first, then commands, then pasted texts, each once. */
 export function casesOf({ examples, pasted }: Pick<Select, 'examples' | 'pasted'>): Case[] {
   const texts = [...new Set(pasted.map((row) => nameOf(row).en))]
   const asked = pasted.some(({ standing }) => standing === 'asks')
@@ -40,5 +40,7 @@ export function casesOf({ examples, pasted }: Pick<Select, 'examples' | 'pasted'
     const [first] = rows
     return row && first ? [{ id, pasted: true, name: nameOf(first), what: first.text, row }] : []
   })
-  return [...commands.slice(0, COMMANDS), ...given.slice(0, TEXTS)]
+  const shown = [...commands.slice(0, COMMANDS), ...given.slice(0, TEXTS)]
+  const isOn = ({ row }: Case) => row.standing === 'on'
+  return [...shown.filter(isOn), ...shown.filter((one) => !isOn(one))]
 }

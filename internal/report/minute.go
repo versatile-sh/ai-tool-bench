@@ -45,7 +45,7 @@ func wholeJobs(index result.Index) []wholeJob {
 		if !byModel(c) {
 			continue
 		}
-		for _, v := range mainOnes(c) {
+		for _, v := range append(mainOnes(c), sideTools(c)...) {
 			if v.Effect != nil {
 				jobs = append(jobs, wholeJob{of: c, is: v, name: tool(v)})
 				tests[tool(v)]++
@@ -61,6 +61,18 @@ func wholeJobs(index result.Index) []wholeJob {
 		return cmp.Compare(a.is.GeomeanChangePct, b.is.GeomeanChangePct)
 	})
 	return jobs
+}
+
+func sideTools(c result.IndexCase) []result.IndexVerdict {
+	main := mainOnes(c)
+	var found []result.IndexVerdict
+	for _, v := range c.Verdicts {
+		listed := slices.ContainsFunc(main, func(m result.IndexVerdict) bool { return tool(m) == v.Tool })
+		if !listed && v.Tool != "" && v.Against == original(c.Standings) {
+			found = append(found, v)
+		}
+	}
+	return found
 }
 
 func (j wholeJob) group() string {

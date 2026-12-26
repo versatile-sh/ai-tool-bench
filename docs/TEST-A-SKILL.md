@@ -93,4 +93,4 @@ It cannot show whether an agent uses your tool by itself, how well it works with
 ## What this does not prove
 
 - **You want one side to win.** You chose the jobs and wrote the checks and the plain sentence. Before the first session, show them to somebody who does not care which side wins. [We have the same weakness](LIMITS.md#we-plan-test-and-judge-ourselves).
-- **A result holds for what was tested:** this version of your tool, [this agent and this model](LIMITS.md#one-agent-and-one-model-so-far), in these projects.
+- **A result holds for what was tested:** this version of your tool, [this agent and this model](LIMITS.md#one-agent-and-nearly-always-one-model), in these projects.

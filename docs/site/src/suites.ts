@@ -1,3 +1,4 @@
+import { PROGRAM_ID } from './data/program.ts'
 import type { LanguageId } from './languages.ts'
 
 export type DocId = 'method' | 'findings' | 'add'
@@ -9,6 +10,8 @@ export type ToolEntry = {
   what?: Record<LanguageId, string>
   url?: string
   name?: string
+  /** Said beside the tested version, where the public release carries another number. */
+  release?: Record<LanguageId, string>
   /** The pinned input that is the tool, when it is not named after it; its address holds the version. */
   pin?: string
 }
@@ -41,6 +44,8 @@ export type Suite = {
   own: string[]
   /** The tools whose jobs with a real agent have no result yet. */
   awaited: Record<string, Awaited>
+  /** The tools that stood beside the main one in a test; each gets a result of its own from it. */
+  guests: Record<string, string[]>
   /** The tools that get a test of whole jobs with a model; a page says so until it has its result. */
   planned: string[]
   /** In the order a page shows them. */
@@ -69,8 +74,15 @@ export const suites: Suite[] = [
     results: 'results',
     cases: 'cases',
     docs: { method: 'docs/METHOD.md', findings: 'docs/FINDINGS.md', add: 'docs/ADD-A-CASE.md' },
-    toolOfCase: { 'html-to-markdown': 'html-to-markdown', 'ast-grep-outline': 'ast-grep' },
-    own: ['vxc'],
+    toolOfCase: {
+      'html-to-markdown': 'html-to-markdown',
+      'ast-grep-outline': 'ast-grep',
+      'memory-said': 'ai-memory',
+      'memory-found': 'ai-memory',
+      'memory-changed': 'ai-memory',
+      'memory-not-needed': 'ai-memory',
+    },
+    own: ['vxc', 'flavors', 'small-start'],
     awaited: {
       rtk: WITH_CLAUDE,
       caveman: WITH_CLAUDE,
@@ -78,6 +90,12 @@ export const suites: Suite[] = [
       graphify: {},
       comby: {},
       codemod: {},
+    },
+    guests: {
+      'graphify-2': ['serena', 'tokensave'],
+      'graphify-2-callers': ['serena', 'tokensave'],
+      'work-flavors-confirm': ['toon'],
+      'work-flavors-json': ['toon'],
     },
     planned: [
       'rtk',
@@ -92,6 +110,7 @@ export const suites: Suite[] = [
       'graphify',
       'comby',
       'codemod',
+      'ai-memory',
     ],
     tools: {
       rtk: {
@@ -194,6 +213,29 @@ export const suites: Suite[] = [
         },
         url: 'https://github.com/Graphify-Labs/graphify',
       },
+      serena: {
+        what: {
+          en: 'Asks the language server where code is and who uses it.',
+          'pt-br': 'Pergunta ao servidor da linguagem onde o código está e quem o usa.',
+        },
+        name: 'Serena',
+        purpose: {
+          en: 'Lets the agent ask a language server about the code',
+          'pt-br': 'Deixa o agente perguntar a um servidor de linguagem sobre o código',
+        },
+        url: 'https://github.com/oraios/serena',
+      },
+      tokensave: {
+        what: {
+          en: 'Keeps an index of what calls what in a project.',
+          'pt-br': 'Guarda um índice do que chama o quê num projeto.',
+        },
+        purpose: {
+          en: 'Keeps an index of the calls for the agent to ask',
+          'pt-br': 'Guarda um índice das chamadas para o agente consultar',
+        },
+        url: 'https://github.com/tokensave-dev/tokensave-cli',
+      },
       comby: {
         what: {
           en: 'Changes many places in code at once, by one pattern.',
@@ -215,6 +257,45 @@ export const suites: Suite[] = [
           'pt-br': 'Reescreve muitos pontos do código por um script',
         },
         url: 'https://github.com/codemod/codemod',
+      },
+      'ai-memory': {
+        what: {
+          en: 'Remembers earlier sessions.',
+          'pt-br': 'Lembra das sessões anteriores.',
+        },
+        purpose: {
+          en: 'Keeps notes of a session for the next one',
+          'pt-br': 'Guarda notas de uma sessão para a próxima',
+        },
+        url: 'https://github.com/akitaonrails/ai-memory',
+      },
+      flavors: {
+        what: {
+          en: 'Writes data in a shorter form, by our own program.',
+          'pt-br': 'Escreve dados de forma mais curta, com um programa nosso.',
+        },
+        name: 'flavors',
+        purpose: {
+          en: 'Writes lists in JSON as tables',
+          'pt-br': 'Escreve as listas de um JSON como tabelas',
+        },
+        url: 'https://github.com/versatile-sh/setsuzoku',
+        release: {
+          en: 'The program says 1.0.0. The public release with this very file, checked by its hash, is 0.1.0.',
+          'pt-br':
+            'O programa diz 1.0.0. O lançamento público com este mesmo arquivo, conferido pelo hash, é o 0.1.0.',
+        },
+      },
+      'small-start': {
+        what: {
+          en: 'Starts Claude Code with fewer of its own tools.',
+          'pt-br': 'Inicia o Claude Code com menos ferramentas dele mesmo.',
+        },
+        name: 'Small start',
+        purpose: {
+          en: 'Tells Claude Code about fewer tools at the beginning',
+          'pt-br': 'Apresenta menos ferramentas ao Claude Code no começo',
+        },
       },
       vxc: {
         purpose: { en: 'Checks Go code for problems', 'pt-br': 'Procura problemas em código Go' },
@@ -244,7 +325,7 @@ export const suites: Suite[] = [
           en: 'They change the form of a file, a page or data before the agent reads it.',
           'pt-br': 'Mudam a forma de um arquivo, de uma página ou de dados antes de o agente ler.',
         },
-        tools: ['toon', 'html-to-markdown', 'yek', 'difftastic', 'ast-grep', 'esbuild'],
+        tools: ['toon', 'flavors', 'html-to-markdown', 'yek', 'difftastic', 'ast-grep', 'esbuild'],
       },
       {
         id: 'search',
@@ -254,7 +335,7 @@ export const suites: Suite[] = [
           'pt-br':
             'Respondem perguntas sobre um código, para o agente não ler arquivo por arquivo até achar a resposta.',
         },
-        tools: ['graphify'],
+        tools: ['graphify', 'serena', 'tokensave'],
       },
       {
         id: 'changes',
@@ -264,6 +345,25 @@ export const suites: Suite[] = [
           'pt-br': 'Mudam muitos pontos do código de uma vez, para o agente não editar arquivo por arquivo.',
         },
         tools: ['comby', 'codemod'],
+      },
+      {
+        id: 'memory',
+        name: { en: 'Memory between sessions', 'pt-br': 'Memória entre sessões' },
+        sentence: {
+          en: 'They keep what was said and found in one session, so that the next one need not start from zero.',
+          'pt-br':
+            'Guardam o que foi dito e descoberto numa sessão, para a próxima não precisar começar do zero.',
+        },
+        tools: ['ai-memory'],
+      },
+      {
+        id: 'start',
+        name: { en: 'The start of a session', 'pt-br': 'O começo de uma sessão' },
+        sentence: {
+          en: 'They leave out what Claude Code tells the model before a person asks anything.',
+          'pt-br': 'Tiram uma parte do que o Claude Code conta ao modelo antes de alguém pedir algo.',
+        },
+        tools: ['small-start'],
       },
       {
         id: 'vxc',
@@ -280,10 +380,12 @@ export const suites: Suite[] = [
       'agent-sessions': { en: 'Whole jobs with Claude', 'pt-br': 'Tarefas inteiras com o Claude' },
       'agent-rewrite-codemod': { en: 'One change in many places', 'pt-br': 'Uma mudança em muitos lugares' },
       'agent-rewrite-comby': { en: 'One change in many places', 'pt-br': 'Uma mudança em muitos lugares' },
+      'graphify-2': { en: 'What a change breaks', 'pt-br': 'Efeito de uma mudança' },
+      'graphify-2-callers': { en: 'Who calls a function', 'pt-br': 'Quem chama uma função' },
       'graphify-sessions': { en: 'Questions about large code', 'pt-br': 'Perguntas sobre um código grande' },
       'small-start': {
-        en: 'Whole jobs with fewer tools',
-        'pt-br': 'Tarefas inteiras com menos ferramentas',
+        en: 'Jobs with fewer tools',
+        'pt-br': 'Tarefas com menos ferramentas',
       },
       'work-ast-grep-repo': {
         en: 'Questions in a repository, with Claude',
@@ -295,10 +397,19 @@ export const suites: Suite[] = [
       },
       'work-html-to-markdown': { en: 'A page pasted to Claude', 'pt-br': 'Uma página colada no Claude' },
       'work-toon': { en: 'Data pasted to Claude', 'pt-br': 'Dados colados no Claude' },
+      'work-flavors-confirm': {
+        en: 'Pasted data, new files',
+        'pt-br': 'Dados colados, arquivos novos',
+      },
+      'work-flavors-json': { en: 'Pasted data, first files', 'pt-br': 'Dados colados, primeiros arquivos' },
       'work-yek-repo': {
         en: 'A folder as one text, with Claude',
         'pt-br': 'Uma pasta num texto só, com o Claude',
       },
+      'memory-said': { en: 'Said by the person', 'pt-br': 'Dito pela pessoa' },
+      'memory-found': { en: 'Found by Claude', 'pt-br': 'Descoberto pelo Claude' },
+      'memory-changed': { en: 'No longer true', 'pt-br': 'Já não é verdade' },
+      'memory-not-needed': { en: 'Nothing to remember', 'pt-br': 'Nada para lembrar' },
       'caveman-replies-facts': {
         en: 'Short answers that keep the facts',
         'pt-br': 'Respostas curtas que mantêm os fatos',
@@ -317,6 +428,7 @@ export const suites: Suite[] = [
       'rtk-diff': { en: 'diff, in many projects', 'pt-br': 'diff, em muitos projetos' },
       'rtk-scale': { en: 'Commands as the repository grows', 'pt-br': 'Comandos em repositórios maiores' },
       'rtk-test-output': { en: 'Failing test reports', 'pt-br': 'Relatórios de testes que falham' },
+      'flavors-json': { en: 'Our form as text', 'pt-br': 'Nosso formato em texto' },
       'toon-json': { en: 'Size of data as text', 'pt-br': 'Tamanho dos dados em texto' },
       'html-to-markdown': { en: 'Web pages as text', 'pt-br': 'Páginas web como texto' },
       'yek-packer': { en: 'A whole folder at once', 'pt-br': 'Uma pasta inteira de uma vez' },
@@ -341,11 +453,18 @@ export const suites: Suite[] = [
       'one-sentence': { en: 'One plain sentence', 'pt-br': 'Uma frase simples' },
       'answer-concisely': { en: 'Only: "Answer concisely."', 'pt-br': 'Só: "Answer concisely."' },
       'no-tool': { en: 'No tool', 'pt-br': 'Sem ferramenta' },
-      nothing: { en: 'Claude Code as it comes', 'pt-br': 'O Claude Code como vem' },
+      nothing: { en: 'Claude Code alone', 'pt-br': 'O Claude Code sozinho' },
+      'own-memory': { en: 'The memory of Claude Code', 'pt-br': 'A memória do Claude Code' },
+      'ai-memory': { en: 'ai-memory', 'pt-br': 'ai-memory' },
+      'old-session': { en: 'Going on with the old session', 'pt-br': 'Continuar a sessão antiga' },
       gentle: { en: 'Without four tools', 'pt-br': 'Sem quatro ferramentas' },
       'four-tools': { en: 'Only four tools', 'pt-br': 'Só quatro ferramentas' },
       'does-nothing': { en: 'A tool that does nothing', 'pt-br': 'Uma ferramenta que não faz nada' },
       toon: { en: 'TOON', 'pt-br': 'TOON' },
+      setsuzoku: { en: 'Setsuzoku (ours)', 'pt-br': 'Setsuzoku (nosso)' },
+      serena: { en: 'Serena', 'pt-br': 'Serena' },
+      tokensave: { en: 'tokensave', 'pt-br': 'tokensave' },
+      flavors: { en: 'flavors (ours)', 'pt-br': 'flavors (nosso)' },
       'answer-concisely-plus-caveman': {
         en: '"Answer concisely." plus caveman',
         'pt-br': '"Answer concisely." mais caveman',
@@ -418,20 +537,26 @@ export const suites: Suite[] = [
       'vxc',
       'golangci-lint',
       'esbuild',
+      'ai-memory',
     ],
     headline: {
       'difftastic-diff': ['difft-default'],
       'esbuild-minify': ['minify'],
+      'graphify-2': [PROGRAM_ID],
+      'graphify-2-callers': [PROGRAM_ID],
+      'small-start': ['gentle', 'four-tools'],
     },
     reference: {},
     units: {
       'agent-sessions': { en: 'per job', 'pt-br': 'por tarefa' },
+      'small-start': { en: 'per job', 'pt-br': 'por tarefa' },
       'caveman-replies-facts': { en: 'per reply', 'pt-br': 'por resposta' },
       'command-output': { en: 'per command', 'pt-br': 'por comando' },
       'reply-style': { en: 'per reply', 'pt-br': 'por resposta' },
       'waiting-time': { en: 'per command', 'pt-br': 'por comando' },
       calibration: { en: 'per file', 'pt-br': 'por arquivo' },
       'rtk-test-output': { en: 'per report', 'pt-br': 'por relatório' },
+      'flavors-json': { en: 'per file', 'pt-br': 'por arquivo' },
       'toon-json': { en: 'per file', 'pt-br': 'por arquivo' },
       'html-to-markdown': { en: 'per page', 'pt-br': 'por página' },
       'yek-packer': { en: 'per folder', 'pt-br': 'por pasta' },
@@ -459,11 +584,12 @@ export const skillSuite: Suite = {
   toolOfCase: {
     'skill-unslop': 'unslop',
     'skill-blast-radius': 'blast-radius',
-    'skill-code-review-and-quality': 'code-review-and-quality',
+    'skill-code-review-and-quality-haiku': 'code-review-and-quality',
     'skill-security-and-hardening': 'security-and-hardening',
   },
   own: [],
   awaited: {},
+  guests: {},
   planned: [],
   categories: [],
   tools: {
@@ -498,9 +624,17 @@ export const skillSuite: Suite = {
   },
   evals: {
     'skill-unslop': { en: 'Rewriting a text written by an AI', 'pt-br': 'Reescrever um texto feito por IA' },
+    'skill-code-review-and-quality-haiku': {
+      en: 'Reviewing a change before it goes in',
+      'pt-br': 'Revisar uma mudança antes de ela entrar',
+    },
     'skill-blast-radius': {
       en: 'Finding what a change breaks somewhere else',
       'pt-br': 'Achar o que uma mudança quebra em outro lugar',
+    },
+    'skill-security-and-hardening': {
+      en: 'Finishing a small service before it goes online',
+      'pt-br': 'Terminar um serviço pequeno antes de ele ir ao ar',
     },
   },
   instrument: [],
@@ -514,6 +648,8 @@ export const skillSuite: Suite = {
   units: {
     'skill-unslop': { en: 'per text', 'pt-br': 'por texto' },
     'skill-blast-radius': { en: 'per job', 'pt-br': 'por tarefa' },
+    'skill-code-review-and-quality-haiku': { en: 'per review', 'pt-br': 'por revisão' },
+    'skill-security-and-hardening': { en: 'per service', 'pt-br': 'por serviço' },
   },
 }
 

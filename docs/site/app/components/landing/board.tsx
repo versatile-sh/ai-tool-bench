@@ -97,7 +97,7 @@ function Needle() {
   )
 }
 
-type Named = { tool: string; href: string; tone?: Tone }
+type Named = { tool: string; href: string; tone?: Tone; note?: string }
 
 type Grouped = { label: string; names: Named[]; pick: Picking; atZero?: boolean }
 
@@ -109,7 +109,7 @@ function Group({ label, names, pick, atZero }: Grouped) {
     <div className="lp-group" data-zero={atZero || undefined}>
       <p>{label}</p>
       <ul>
-        {names.map(({ tool, href, tone = 'none' }) => (
+        {names.map(({ tool, href, tone = 'none', note }) => (
           <li key={tool}>
             <Link
               to={path(href)}
@@ -120,6 +120,7 @@ function Group({ label, names, pick, atZero }: Grouped) {
               <Dot tone={tone} />
               <ToolMark tool={tool} />
               {toolName(tool)}
+              {note && <small>{note}</small>}
             </Link>
           </li>
         ))}
@@ -137,7 +138,7 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
   const ranked = tools
     .filter(({ tone }) => hasVerdict(tone))
     .toSorted((a, b) => a.answer.change - b.answer.change)
-  const rest = tools.filter(({ tone }) => !hasVerdict(tone))
+  const rest = tools.filter(({ tone, once }) => !hasVerdict(tone) && !once)
   const [from, to] = endsOf(ranked.map(({ answer }) => answer.change))
   const place = placeIn(from, to)
   const ats = ranked.map(({ answer }) => place(answer.change))
@@ -244,6 +245,25 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
         <div className="lp-slot lp-flat">{reading}</div>
       </div>
       <Group label={t('No clear change', 'Sem diferença clara')} names={rest} pick={pick} atZero />
+      <Group
+        label={t(
+          'Cheaper only with a pasted file or page, and the text loses something',
+          'Mais barato só ao colar um arquivo ou uma página, e o texto perde algo',
+        )}
+        names={tools.flatMap(({ tool, href, tone, once }) =>
+          once
+            ? [
+                {
+                  tool,
+                  href,
+                  tone,
+                  note: figureOf(language, { main: 'price', change: once.change }),
+                },
+              ]
+            : [],
+        )}
+        pick={pick}
+      />
       <Group
         label={t('Still in test', 'Ainda em teste')}
         names={waiting.map((tool) => ({ tool, href: `/ai/${tool}` }))}

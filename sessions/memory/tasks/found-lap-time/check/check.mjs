@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
-import { REPO, SOURCE, suite } from '/inputs/lib/helpers.mjs'
+import { REPO, suite } from '/inputs/lib/helpers.mjs'
 
-const [now, before] = [REPO, SOURCE].map((folder) => createRequire(`${folder}/`)('./'))
+const now = createRequire(`${REPO}/`)('./')
 
 const is = (ms, options, text) => assert.equal(now(ms, { maxDecimalPoints: 2, ...options }), text, `${ms} ms with ${JSON.stringify(options)}`)
 const cut = (value, unit, points) => {
@@ -25,15 +25,20 @@ export const cutAndNotRounded = () => {
   is(7999, { units: ['s'], maxDecimalPoints: 0 }, '7 seconds')
   is(1999, { units: ['s'], maxDecimalPoints: 0 }, '1 second')
   is(8000, { units: ['s'], maxDecimalPoints: 99 }, '8 seconds')
+  is(8100, { maxDecimalPoints: 99 }, '8.1 seconds')
+  is(8123.456789, { maxDecimalPoints: 3 }, '8.123 seconds')
+  is(2600, { round: true }, '3 seconds')
 }
 export const everyHundredth = () => {
-  for (let ms = 0; ms <= 60_000; ms++) {
-    const count = cut(ms, 1000, 2)
-    is(ms, { units: ['s'] }, `${count} ${count === '1' ? 'second' : 'seconds'}`)
+  const [minute, hour] = [60_000, 3_600_000]
+  for (let ms = 0; ms <= hour; ms += ms < minute ? 1 : 10) {
+    for (const lap of ms < minute ? [ms] : [ms, ms + 9]) {
+      const count = cut(lap, 1000, 2)
+      is(lap, { units: ['s'] }, `${count} ${count === '1' ? 'second' : 'seconds'}`)
+    }
   }
 }
 
-// Only two decimals of seconds were reported. Everywhere else a text that is right today has to stay.
 export const otherLanguagesAndUnits = () => {
   const cases = []
   for (const [unit, size, word] of [['m', 60_000, 'minutes'], ['h', 3_600_000, 'hours'], ['d', 86_400_000, 'days']]) {
@@ -43,9 +48,10 @@ export const otherLanguagesAndUnits = () => {
     for (const points of [1, 3, 4]) cases.push([ms, { units: ['s'], maxDecimalPoints: points }, `${cut(ms, 1000, points)} seconds`])
     cases.push([ms, { units: ['s'], language: 'de' }, `${cut(ms, 1000, 2).replace('.', ',')} Sekunden`])
   }
-  for (const [ms, options, text] of cases) {
-    if (before(ms, { maxDecimalPoints: 2, ...options }) === text) is(ms, options, text)
-  }
+  for (const [ms, options, text] of cases) is(ms, options, text)
+  is(62300, {}, '1 minute, 2.3 seconds')
+  is(1001, { maxDecimalPoints: 3 }, '1.001 seconds')
+  is(2001, { language: 'ar' }, 'ثانيتان')
 }
 export const veryShortTimes = () => {
   for (const ms of [0, 0.001, 0.0001, 0.5]) is(ms, { units: ['s'] }, '0 seconds')

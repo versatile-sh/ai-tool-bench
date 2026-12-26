@@ -6,7 +6,10 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-var pairs = [][2]string{{"10", "4"}, {"-7.5", "2"}, {"1", "3"}, {"0", "5"}, {"123.456", "-0.07"}}
+var pairs = [][2]string{
+	{"10", "4"}, {"-7.5", "2"}, {"1", "3"}, {"0", "5"}, {"123.456", "-0.07"},
+	{"1", "20.0000000000000000001"}, {"0.99999999999999999999", "1"},
+}
 
 func TestTryDivStillWorks(t *testing.T) {
 	for _, pair := range pairs {

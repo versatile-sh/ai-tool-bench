@@ -1,23 +1,60 @@
-diff --git i/lib/argparse.js w/lib/argparse.js
-index c13f9b7de2..42574b62ca 100644
---- i/lib/argparse.js
-+++ w/lib/argparse.js
-@@ -2866,6 +2866,18 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..5be5ba3 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -2866,6 +2866,35 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
          return args
      }
  
-+    parse_line (line) {
++    parse_line (line, namespace = undefined) {
 +        const args = []
-+        while (line.trim()) {
-+            line = line.trimStart()
-+            const m = /^(?:\\[^]|"(?:\\[^]|[^"\\])*"|'[^']*'|[^\s"'\\])+/.exec(line)
-+            if (!m) throw new Error('bad line')
-+            args.push(m[0].replace(/\\([^])|"((?:\\[^]|[^"\\])*)"|'([^']*)'/g, (_, a, b, c) => a ?? c ?? b.replace(/\\(["\\])/g, '$1').replace(/\$(\w+)/g, (_, n) => process.env[n] ?? '')).replace(/^\$(\w+)$/, (_, n) => process.env[n] ?? ''))
-+            line = line.slice(m[0].length)
++        let word
++        let quote = ''
++        for (let i = 0; i < line.length; i++) {
++            const c = line[i]
++            const next = line[i + 1]
++            if (quote) {
++                if (c === quote) quote = ''
++                else if (c === '\\' && quote === '"' && (next === '"' || next === '\\')) word += line[++i]
++                else word += c
++            } else if (c === '"' || c === "'") {
++                quote = c
++                word ??= ''
++            } else if (/\s/.test(c)) {
++                if (word !== undefined) args.push(word)
++                word = undefined
++            } else if (c === '\\') {
++                if (next === undefined) throw new ArgumentError(undefined, 'nothing follows the last backslash')
++                word = (word ?? '') + line[++i]
++            } else {
++                word = (word ?? '') + c
++            }
 +        }
-+        return this.parse_args(args)
++        if (quote) throw new ArgumentError(undefined, 'a quote is not closed')
++        if (word !== undefined) args.push(word)
++        return this.parse_args(args.map(one => one.replace(/\$(\w+)/g, (_, name) => process.env[name] ?? '')), namespace)
 +    }
 +
      parse_known_args (args = undefined, namespace = undefined) {
          return this._parse_known_args2(args, namespace, false)
      }
+diff --git b/test/parse-line.test.js b/test/parse-line.test.js
+new file mode 100644
+index 0000000..c5c31d5
+--- /dev/null
++++ b/test/parse-line.test.js
+@@ -0,0 +1,14 @@
++'use strict'
++
++const assert = require('node:assert/strict')
++const { test } = require('node:test')
++const { ArgumentParser } = require('../')
++
++test('parse_line splits a line like a shell', () => {
++    const parser = new ArgumentParser({ prog: 'bot' })
++    parser.add_argument('--name')
++    parser.add_argument('-v', { action: 'store_true' })
++    const found = parser.parse_line('--name "Ada L" -v')
++    assert.equal(found.name, 'Ada L')
++    assert.equal(found.v, true)
++})

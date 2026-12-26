@@ -1,0 +1,65 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..c0df7b6 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -338,25 +338,35 @@ function addressparser(str, options) {
+     let addresses = [];
+     let address = [];
+     let parsedAddresses = [];
++    let afterComma = false;
+ 
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+-                addresses.push(address);
++                addresses.push({ tokens: address, afterComma });
+             }
+             address = [];
++            afterComma = token.value === ',';
+         } else {
+             address.push(token);
+         }
+     });
+ 
+     if (address.length) {
+-        addresses.push(address);
++        addresses.push({ tokens: address, afterComma });
+     }
+ 
+-    addresses.forEach(address => {
+-        address = _handleAddress(address, depth);
++    addresses.forEach(item => {
++        let address = _handleAddress(item.tokens, depth);
+         if (address.length) {
++            // "Miller, Anna <anna@example.com>" was split at the comma. Everything without an
++            // address right before this one belongs to its name
++            if (item.afterComma && item.tokens.some(token => token.type === 'operator' && token.value === '<')) {
++                while (parsedAddresses.length && !parsedAddresses[parsedAddresses.length - 1].address) {
++                    let start = parsedAddresses.pop();
++                    address[0].name = [start.name, address[0].name].filter(name => name).join(', ');
++                }
++            }
+             parsedAddresses = parsedAddresses.concat(address);
+         }
+     });
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..38a992b 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -64,6 +64,16 @@ describe('#addressparser', () => {
+         assert.deepStrictEqual(addressparser(input), expected);
+     });
+ 
++    it('should keep unquoted names with commas in one piece', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>'), [{ address: 'anna@example.com', name: 'Miller, Anna' }]);
++
++        assert.deepStrictEqual(addressparser('ann@example.com, Smith, John, Jr. <john@example.com>, Bob <bob@example.com>'), [
++            { address: 'ann@example.com', name: '' },
++            { address: 'john@example.com', name: 'Smith, John, Jr.' },
++            { address: 'bob@example.com', name: 'Bob' }
++        ]);
++    });
++
+     it('should handle unquoted name, unquoted address correctly', () => {
+         let input = 'andris andris@tr.ee';
+         let expected = [

@@ -589,6 +589,23 @@ func TestAListIsReadWithItsGapsAndCounts(t *testing.T) {
 	}
 }
 
+func TestASideCountsEveryAnswerOfItsOwnThatWasJudged(t *testing.T) {
+	t.Parallel()
+	c := sessions(t, 3, "a", pair("a", "x", "10", "5", "1", "1"), pair("b", "y", "10", "5", "1", ""), pair("c", "x", "20", "10", "0", "1"))
+	r, _, err := Run(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []result.Count{{Passed: 2, Total: 3}, {Passed: 2, Total: 2}} {
+		if own, _ := r.Standings[i].Quality.Get("checks ok"); own.Count != want {
+			t.Errorf("%s alone: got %+v, want %+v", r.Standings[i].Arm, own, want)
+		}
+	}
+	if q := r.Comparisons[0].Outcomes[0].Value; q.Reference.Total != 2 || q.Candidate.Total != 2 {
+		t.Errorf("a comparison counts only what both sides have: got %+v", q)
+	}
+}
+
 func TestAStrangeCountIsRefused(t *testing.T) {
 	t.Parallel()
 	for _, cell := range []string{"6/5", "-1/5", "0.5", "yes", "1/2/3"} {

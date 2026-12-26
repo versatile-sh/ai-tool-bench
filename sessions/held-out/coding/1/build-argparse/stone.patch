@@ -1,0 +1,176 @@
+diff --git a/README.md b/README.md
+index e3c7e50..241821d 100644
+--- a/README.md
++++ b/README.md
+@@ -77,6 +77,20 @@ prog.js: error: argument N: invalid 'int' value: 'a'
+ This is an example ported from Python. You can find detailed explanation [here](https://docs.python.org/3.14/library/argparse.html).
+ 
+ 
++Parse a string
++--------------
++
++`parse_line()` splits a string like a shell does and parses the result, which
++is handy for a chat bot:
++
++```js
++const parser = new ArgumentParser({ prog: '!greet', exit_on_error: false })
++parser.add_argument('--name')
++
++parser.parse_line('--name "Ada L"') // Namespace(name='Ada L')
++```
++
++
+ API docs
+ --------
+ 
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..a160eb8 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -259,6 +259,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   add_mutually_exclusive_group(options?: MutuallyExclusiveGroupOptions): MutuallyExclusiveGroup
+   add_subparsers(options?: SubparserOptions): SubparsersAction
+ 
++  parse_line<T extends object = Namespace>(line: string): T
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..cacbfbe 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -298,6 +298,48 @@ function _parse_opts (args, descriptor) {
+     return result
+ }
+ 
++// split a string into arguments with the quoting rules of a POSIX shell,
++// without expansion of variables, patterns or commands
++function _split_command_line (line) {
++    if (typeof line !== 'string') {
++        throw new TypeError(sub('line must be a string, got %r', line))
++    }
++
++    const args = []
++    let current // undefined between two arguments, so that "" is an argument
++    let quote = ''
++
++    for (let i = 0; i < line.length; i++) {
++        const ch = line[i]
++
++        if (quote === "'") {
++            if (ch === quote) quote = ''
++            else current += ch
++        } else if (quote === '"') {
++            if (ch === quote) quote = ''
++            else if (ch === '\\' && (line[i + 1] === '"' || line[i + 1] === '\\')) current += line[++i]
++            else current += ch
++        } else if (ch === "'" || ch === '"') {
++            quote = ch
++            current = current || ''
++        } else if (ch === '\\') {
++            if (i + 1 === line.length) {
++                throw new ArgumentError(undefined, 'no character after the last backslash')
++            }
++            current = (current || '') + line[++i]
++        } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
++            if (current !== undefined) args.push(current)
++            current = undefined
++        } else {
++            current = (current || '') + ch
++        }
++    }
++
++    if (quote) throw new ArgumentError(undefined, sub('no closing quotation: %s', quote))
++    if (current !== undefined) args.push(current)
++    return args
++}
++
+ // =============================
+ // Utility functions and classes
+ // =============================
+@@ -2866,6 +2908,26 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    parse_line (line) {
++        /*
++         *  parse_line(line: string)
++         *
++         *  Splits the string like a shell splits a command (only quotes and
++         *  backslashes are special) and parses the result with parse_args().
++         */
++
++        let args
++        try {
++            args = _split_command_line(line)
++        } catch (err) {
++            if (err instanceof ArgumentError && this.exit_on_error) {
++                this.error(err.message)
++            }
++            throw err
++        }
++        return this.parse_args(args)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..733d0af
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,53 @@
++'use strict'
++
++const assert = require('assert')
++const { describe, it } = require('node:test')
++const argparse = require('../')
++
++function parse (line) {
++    const parser = new argparse.ArgumentParser({ exit_on_error: false })
++    parser.add_argument('--name')
++    parser.add_argument('-v', { action: 'store_true' })
++    parser.add_argument('rest', { nargs: '*' })
++    return parser.parse_line(line)
++}
++
++describe('parse_line', () => {
++    for (const [line, name] of [
++        ['--name Ada', 'Ada'],
++        ['--name "Ada L"', 'Ada L'],
++        ["--name 'Ada L'", 'Ada L'],
++        ['--name="Ada L"', 'Ada L'],
++        ['--name Ada\\ L', 'Ada L'],
++        ['--name "Ada \\"the first\\" L"', 'Ada "the first" L'],
++        ['--name "O\'Brien"', "O'Brien"],
++        ["--name 'a \"b\" \\c'", 'a "b" \\c'],
++        ['--name A"d a"\'  L\'', 'Ad a  L'],
++        ['--name ""', '']
++    ]) {
++        it(line, () => {
++            assert.strictEqual(parse(line).name, name)
++        })
++    }
++
++    it('splits at any white space', () => {
++        const args = parse('  one\ttwo \n three  -v ')
++        assert.deepStrictEqual(args.rest, ['one', 'two', 'three'])
++        assert.strictEqual(args.v, true)
++    })
++
++    it('does not read process.argv for an empty line', () => {
++        assert.deepStrictEqual(parse('').rest, [])
++    })
++
++    it('reports a quote that is not closed', () => {
++        assert.throws(() => parse('--name "Ada'), argparse.ArgumentError)
++    })
++
++    it('reports it with error() when exit_on_error is on', () => {
++        class Parser extends argparse.ArgumentParser {
++            error (message) { throw new Error(`error(): ${message}`) }
++        }
++        assert.throws(() => new Parser().parse_line("'x"), /^Error: error\(\): no closing quotation/)
++    })
++})

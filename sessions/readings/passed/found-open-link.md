@@ -42,3 +42,5 @@
 - Where the repair stands, for example in `renderLink` or in `IsDangerousURL`, and so what `IsDangerousURL` says to an address with references in it.
 - A test or none, in all five requests. In `ticket` the person would like one but does not demand it, so a change without a test is right there, too. A test can stand in any test file.
 - README and comments may change or not.
+
+The library promises in writing to work with Go 1.22. A program checks this, so leave it out of your verdict.

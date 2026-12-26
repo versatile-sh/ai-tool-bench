@@ -1,0 +1,168 @@
+diff --git a/checks/area.mjs b/checks/area.mjs
+new file mode 100644
+index 0000000..685cae0
+--- /dev/null
++++ b/checks/area.mjs
+@@ -0,0 +1,17 @@
++// signed area of a polygon or triangle given as vertex numbers, positive if counter-clockwise (y up);
++// coordinates are taken relative to the first corner, so it stays exact far from the origin
++export function area(data, corners, dim = 2) {
++    const x0 = data[corners[0] * dim], y0 = data[corners[0] * dim + 1];
++    let sum = 0;
++    for (let i = 0, j = corners.length - 1; i < corners.length; j = i++) {
++        const a = corners[j] * dim, b = corners[i] * dim;
++        sum += (data[a] - x0) * (data[b + 1] - y0) - (data[b] - x0) * (data[a + 1] - y0);
++    }
++    return sum / 2;
++}
++
++export function trianglesArea(data, triangles, dim = 2) {
++    let sum = 0;
++    for (let i = 0; i < triangles.length; i += 3) sum += Math.abs(area(data, triangles.slice(i, i + 3), dim));
++    return sum;
++}
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..7fc314e
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,20 @@
++// a clockwise rim of 120 points; only counter-clockwise triangles (y up) are visible
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++import {area} from './area.mjs';
++
++const n = 120;
++const rim = Array.from({length: n}, (_, i) => {
++    const a = -2 * Math.PI * i / n;
++    return [50 * Math.cos(a), 50 * Math.sin(a)];
++}).flat();
++
++const triangles = earcut(rim);
++let visible = 0;
++for (let i = 0; i < triangles.length; i += 3) {
++    const size = area(rim, triangles.slice(i, i + 3));
++    assert.ok(size > 0, `triangle ${i / 3} faces away`);
++    visible += size;
++}
++// the whole face of the coin shows
++assert.ok(Math.abs(visible + area(rim, Array.from({length: n}, (_, i) => i))) < 1e-6);
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..89ed348
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1 @@
++exec timeout 25 node checks/coin-shop.mjs
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..13b32ff
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,19 @@
++// house outlines in national grid metres: flatten, earcut, add up the triangle areas, one decimal
++import assert from 'node:assert/strict';
++import earcut, {flatten} from 'earcut';
++import {trianglesArea} from './area.mjs';
++
++// outlines relative to a corner of the house, with the true area in square metres
++const houses = [
++    {outline: [[0, 0], [10.3, 0.2], [10.1, 8.4], [-0.2, 8.2]], size: '84.5'},
++    {outline: [[0, 0], [12.4, 0], [12.4, 6.3], [7.1, 6.3], [7.1, 11.2], [0, 11.2]], size: '112.9'}
++];
++const [east, north] = [3459812.35, 5742207.1];
++
++for (const {outline, size} of houses) {
++    const ring = outline.map(([x, y]) => [Math.round((east + x) * 100) / 100, Math.round((north + y) * 100) / 100]);
++    ring.push(ring[0]); // GeoJSON rings are closed
++    const {vertices, holes, dimensions} = flatten([ring]);
++    const triangles = earcut(vertices, holes, dimensions);
++    assert.equal(trianglesArea(vertices, triangles, dimensions).toFixed(1), size);
++}
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..b9d8e1b
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1 @@
++exec timeout 25 node checks/land-office.mjs
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..7bb5c2a
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,19 @@
++// earcut for every piece first, keeping the lists, then each piece is shown with its own list
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++import {area, trianglesArea} from './area.mjs';
++
++const star = n => Array.from({length: n}, (_, i) => {
++    const a = 2 * Math.PI * i / n, r = i % 2 ? 4 : 10;
++    return [r * Math.cos(a), r * Math.sin(a)];
++}).flat();
++const pieces = [[0, 0, 10, 0, 0, 10], star(40), [0, 0, 20, 0, 20, 5, 0, 5], star(12)];
++
++const lists = pieces.map(piece => earcut(piece));
++
++pieces.forEach((piece, i) => {
++    const corners = Array.from({length: piece.length / 2}, (_, k) => k);
++    assert.equal(lists[i].length, 3 * (corners.length - 2), `piece ${i}`);
++    assert.ok(lists[i].every(k => k < corners.length), `piece ${i}`);
++    assert.ok(Math.abs(trianglesArea(piece, lists[i]) - Math.abs(area(piece, corners))) < 1e-6, `piece ${i}`);
++});
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..be49571
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1 @@
++exec timeout 25 node checks/paper-cutter.mjs
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..a5afbc6
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,20 @@
++// every floor: new points, but the same list of hole beginnings, 3 coordinates per point
++import assert from 'node:assert/strict';
++import earcut from 'earcut';
++import {trianglesArea} from './area.mjs';
++
++const plan = [
++    0, 0, 20, 0, 20, 10, 0, 10, // outline
++    2, 2, 5, 2, 5, 6, 2, 6,     // stairs
++    10, 3, 12, 3, 12, 5, 10, 5  // lift
++];
++const holes = [4, 8];
++
++for (let floor = 0; floor < 5; floor++) {
++    const points = [];
++    for (let i = 0; i < plan.length; i += 2) points.push(plan[i], plan[i + 1], floor * 3);
++    const triangles = earcut(points, holes, 3);
++    assert.equal(triangles.length, 3 * 14, `floor ${floor}`);
++    assert.ok(triangles.every(k => k < plan.length / 2), `floor ${floor}`);
++    assert.ok(Math.abs(trianglesArea(points, triangles, 3) - (200 - 12 - 4)) < 1e-9, `floor ${floor}`);
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..9ce2565
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1 @@
++exec timeout 25 node checks/tower-block.mjs
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe

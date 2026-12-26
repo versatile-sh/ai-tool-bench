@@ -1,0 +1,108 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..0c6cbec 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,48 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Rejoins display names that were split at an unquoted comma, eg.
++ * 'Miller, Anna <anna@example.com>'. A part is treated as the beginning of a name
++ * only if it is plain text without "@" and is followed by a comma and a
++ * 'name <address>' part. Semicolons always separate addresses.
++ *
++ * @param {Array} parts List of {tokens, separator} objects
++ * @return {Array} List of token lists, one for each address
++ */
++function _joinSplitNames(parts) {
++    let isText = token => token.type === 'text' && !token.value.includes('@');
++    let result = [];
++    let pending = [];
++
++    parts.forEach(({ tokens, separator }, i) => {
++        if (separator === ',' && tokens.every(isText)) {
++            let next = parts[i + 1];
++            // keep the part only if a 'name <address>' part completes the chain
++            if (next) {
++                pending.push({ tokens, separator });
++                return;
++            }
++        }
++
++        let isNamedAddress = isText(tokens[0]) && tokens[1] && tokens[1].value === '<';
++
++        if (isNamedAddress && pending.length) {
++            let names = pending.map(part => part.tokens.map(token => token.value).join(' '));
++            tokens[0].value = names.concat(tokens[0].value).join(', ');
++        } else {
++            pending.forEach(part => result.push(part.tokens));
++        }
++
++        pending = [];
++        result.push(tokens);
++    });
++
++    pending.forEach(part => result.push(part.tokens));
++
++    return result;
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -342,7 +384,7 @@ function addressparser(str, options) {
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+-                addresses.push(address);
++                addresses.push({ tokens: address, separator: token.value });
+             }
+             address = [];
+         } else {
+@@ -351,10 +393,10 @@ function addressparser(str, options) {
+     });
+ 
+     if (address.length) {
+-        addresses.push(address);
++        addresses.push({ tokens: address, separator: '' });
+     }
+ 
+-    addresses.forEach(address => {
++    _joinSplitNames(addresses).forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+             parsedAddresses = parsedAddresses.concat(address);
+diff --git a/test/addressparser/unquoted-comma-test.js b/test/addressparser/unquoted-comma-test.js
+new file mode 100644
+index 0000000..98ecaa4
+--- /dev/null
++++ b/test/addressparser/unquoted-comma-test.js
+@@ -0,0 +1,27 @@
++'use strict';
++
++const { describe, it } = require('node:test');
++const assert = require('node:assert');
++const addressparser = require('../../lib/addressparser');
++
++describe('addressparser unquoted comma in name', () => {
++    it('should keep the whole name', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <anna@example.com>'), [{ name: 'Miller, Anna', address: 'anna@example.com' }]);
++    });
++
++    it('should handle several recipients', () => {
++        assert.deepStrictEqual(addressparser('Miller, Anna <a@example.com>, b@example.com, Doe, John <j@example.com>'), [
++            { name: 'Miller, Anna', address: 'a@example.com' },
++            { name: '', address: 'b@example.com' },
++            { name: 'Doe, John', address: 'j@example.com' }
++        ]);
++    });
++
++    it('should not join parts separated by a semicolon', () => {
++        assert.strictEqual(addressparser('Miller; Anna <a@example.com>').length, 2);
++    });
++
++    it('should not join parts without an angle address', () => {
++        assert.strictEqual(addressparser('Miller, Anna, b@example.com').length, 3);
++    });
++});

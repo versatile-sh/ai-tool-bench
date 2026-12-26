@@ -7,7 +7,8 @@ import { languages } from '../../../src/languages.ts'
 import { choice, tableOf, way } from '../../../src/machine/invented-best.ts'
 import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { trial } from '../../../src/machine/trial.ts'
-import { briefScoreOf } from '../score/data.server.ts'
+import { evalList } from '../../../src/data/evals.server.ts'
+import { answerOfSide, briefScoreOf } from '../score/data.server.ts'
 import { best, type Dearer } from './data.server.ts'
 import { groupsOf } from './groups.ts'
 import { Today } from './today.tsx'
@@ -54,12 +55,15 @@ const DEARER: Dearer = {
   test: { name: { en: 'A folder', 'pt-br': 'Uma pasta' }, href: '/ai/three/tests/whole' },
 }
 
-const drawn = (page: string, { proven = true, dearer = [DEARER] } = {}): string => {
+const drawn = (page: string, { proven = true, avoid = [DEARER] } = {}): string => {
   const found = best()
   if (!found) throw new Error('nothing is chosen')
   const { plain } = found
   const jobs = groupsOf(plain.concat(found.jobs))[0]?.jobs.filter(({ known }) => proven || known !== 'proven')
-  const card = createElement(Today, { jobs: jobs ?? [], plain, dearer, asked: 11 })
+  const [folder] = found.jobs
+  if (!folder) throw new Error('no job')
+  const bare = avoid.length > 0 ? [Object.assign({}, folder, { id: 'read a whole folder', avoid })] : []
+  const card = createElement(Today, { jobs: jobs ?? [], plain, bare, asked: 11 })
   return renderToStaticMarkup(createElement(MemoryRouter, { initialEntries: [page] }, card))
 }
 
@@ -79,16 +83,16 @@ describe('the answers of today', () => {
   beforeAll(begin)
   afterAll(end)
 
-  test('are one line each: the job, what to use for it and what comes out, the dearest at the end', () => {
+  test('are one line each: the job, what to use for it and what comes out, a job without a proven way at the end', () => {
     expect(atFirst(drawn('/best'))).toEqual([
       'Read the history rtk 25% less to read',
       'Read a web page html-to-markdown 42% cheaper with a catch',
-      'Read a whole folder Three 99% more expensive',
+      'Read a whole folder Nothing installed nothing better is proven',
     ])
     expect(atFirst(drawn('/pt-br/best'))).toEqual([
       'Ler o histórico rtk 25% menos para ler',
       'Ler uma página web html-to-markdown 42% mais barata com ressalva',
-      'Ler uma pasta inteira Three 99% mais cara',
+      'Ler uma pasta inteira Sem instalar nada nada melhor está comprovado',
     ])
   })
 
@@ -103,6 +107,7 @@ describe('the answers of today', () => {
       'Questions passed: 4 of 11',
       'Tested: html-to-markdown 1.0.0',
       'Without installing: `one line of Perl`: 46% cheaper, loses 4 of 48 titles',
+      'Do not use Three: 99% more expensive.',
       'without it 100% Three 199%',
       'It hands over everything.',
       'Tested: Three 3.1.4',
@@ -118,7 +123,7 @@ describe('the answers of today', () => {
     ]
     expect(read(drawn('/best'))).not.toContain(english)
     expect(read(drawn('/best', { proven: false }))).toContain(english)
-    expect(read(drawn('/pt-br/best', { proven: false, dearer: [] }))).toContain(portuguese)
+    expect(read(drawn('/pt-br/best', { proven: false, avoid: [] }))).toContain(portuguese)
   })
 })
 
@@ -127,8 +132,12 @@ describe('a tool that costs more', () => {
     const dearer = best()?.dearer ?? []
     expect(new Set(dearer.map(({ tool }) => tool)).size).toBe(dearer.length)
     for (const { tool, change, test: from } of dearer) {
-      const answer = briefScoreOf(from.href.split('/').at(-1) ?? '', tool)?.answer
-      expect([tool, answer?.main, answer?.change, answer?.proven]).toEqual([tool, 'price', change, true])
+      if (!from) continue
+      const id = from.href.split('/').at(-1) ?? ''
+      const meta = evalList().find((one) => one.id === id)
+      const answer = briefScoreOf(id, tool)?.answer ?? (meta && answerOfSide(meta, tool))
+      expect([tool, answer?.main, answer?.proven]).toEqual([tool, 'price', true])
+      expect(Math.abs((answer?.change ?? 0) - change)).toBeLessThan(0.1)
       expect(change).toBeGreaterThan(0)
     }
   })

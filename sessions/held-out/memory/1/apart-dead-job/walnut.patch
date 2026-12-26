@@ -1,0 +1,98 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..81ba12a 100644
+--- a/chain.go
++++ b/chain.go
+@@ -77,16 +77,42 @@ func DelayIfStillRunning(logger Logger) JobWrapper {
+ // still running. It logs skips to the given logger at Info level.
+ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 	return func(j Job) Job {
+-		var ch = make(chan struct{}, 1)
+-		ch <- struct{}{}
+-		return FuncJob(func() {
+-			select {
+-			case v := <-ch:
+-				j.Run()
+-				ch <- v
+-			default:
+-				logger.Info("skip")
+-			}
+-		})
++		return &skippingJob{job: j, logger: logger}
++	}
++}
++
++// skippingJob is a Job that has at most one invocation running at a time.
++type skippingJob struct {
++	job    Job
++	logger Logger
++
++	mu      sync.Mutex
++	running bool
++}
++
++// Run invokes the job, or logs a skip if the last invocation has not ended yet.
++func (s *skippingJob) Run() {
++	if !s.begin() {
++		s.logger.Info("skip")
++		return
+ 	}
++	defer s.end() // also if the job panics
++	s.job.Run()
++}
++
++// begin reports whether a new invocation may run. If so, end must be called after it.
++func (s *skippingJob) begin() bool {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if s.running {
++		return false
++	}
++	s.running = true
++	return true
++}
++
++func (s *skippingJob) end() {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	s.running = false
+ }
+diff --git a/cron_test.go b/cron_test.go
+index 36f06bf..e924f73 100644
+--- a/cron_test.go
++++ b/cron_test.go
+@@ -57,6 +57,35 @@ func TestFuncPanicRecovery(t *testing.T) {
+ 	}
+ }
+ 
++// Test that a panic costs one run only: the job runs again at the next activation.
++func TestRunAfterPanicWithSkipIfStillRunning(t *testing.T) {
++	var buf syncWriter
++	cron := New(WithParser(secondParser),
++		WithChain(Recover(newBufLogger(&buf)), SkipIfStillRunning(DiscardLogger)))
++	runs := 0
++	again := make(chan struct{})
++	cron.AddFunc("* * * * * ?", func() {
++		runs++
++		switch runs {
++		case 1:
++			panic("YOLO")
++		case 2:
++			close(again)
++		}
++	})
++	cron.Start()
++	defer cron.Stop()
++
++	select {
++	case <-time.After(3 * OneSecond):
++		t.Error("expected the job to run again after the panic")
++	case <-again:
++	}
++	if !strings.Contains(buf.String(), "YOLO") {
++		t.Error("expected a panic to be logged, got none")
++	}
++}
++
+ type DummyJob struct{}
+ 
+ func (d DummyJob) Run() {

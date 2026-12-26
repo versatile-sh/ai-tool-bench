@@ -1,4 +1,4 @@
-import { losesNamed } from '../../../src/data/choices.server.ts'
+import { behindIn, losesNamed, luckOf } from '../../../src/data/choices.server.ts'
 import { evalOf, type Eval } from '../../../src/data/evals.server.ts'
 import { excerptOf } from '../../../src/data/excerpt.ts'
 import type { Segment } from '../../../src/data/facts.ts'
@@ -35,15 +35,17 @@ import {
   isFilled,
   type Measured,
   type MeasureId,
-  METRICS,
   type Row,
+  METRICS,
   scorecard,
+  type Answered,
   type Scorecard,
   withDoubt,
 } from '../../../src/data/scorecard.ts'
 import { mostOnlyOf } from '../../../src/data/ledger.server.ts'
 import { caseOf, dataVersion } from '../../../src/data/store.server.ts'
 import { DEARER_BECAUSE, LEFT_OUT, TASKS, WHY, type Task } from '../../../src/i18n/asked.ts'
+import { labelOf } from '../../../src/data/labels.ts'
 import { suiteById } from '../../../src/suites.ts'
 import { languageFor, paint } from '../../kit/paint.server.ts'
 import type { Painted } from '../../kit/painted.ts'
@@ -442,6 +444,29 @@ function leftOutOf(test: string, { limits }: Case, { rows }: Scorecard): boolean
   return right.sides.every(({ value, of }) => value === of)
 }
 
+/** The test that asked the question of another one again, on examples that nothing had used. */
+const ASKED_AGAIN: Record<string, string> = { 'work-flavors-json': 'work-flavors-confirm' }
+
+/** How many examples answered whether the saving of a test was luck; nothing where they did not prove it. */
+function answeredOf({ id, suite, tool }: Eval): { answered: Answered } | undefined {
+  const again = ASKED_AGAIN[id]
+  const meta = again && evalOf(again, tool)
+  const entry = meta && meta.suite === suite ? caseFor(meta) : undefined
+  if (!meta || !entry) return undefined
+  const { base, main } = report(meta)
+  const found = entry.comparisons.find(({ arm, against }) => arm === main.arm && against === base.arm)
+  return found?.metrics[METRICS.price]?.verdict === 'improves'
+    ? { answered: { examples: entry.items.length } }
+    : undefined
+}
+
+/** The simpler way that the table of choices holds against a tool, where the test itself did not compare the two. */
+function unbeatenIn({ id, suite: name, tool }: Eval, entry: Case): Answer['simpler'] {
+  const suite = suiteById(name)
+  const arm = behindIn(id, tool)
+  return suite && arm ? { name: labelOf(suite, entry, arm), more: false } : undefined
+}
+
 function briefOf(meta: Eval, entry: Case): Brief {
   const sides = report(meta)
   const model = Boolean(meta.model) && meta.model !== 'none'
@@ -452,12 +477,14 @@ function briefOf(meta: Eval, entry: Case): Brief {
   const simpler =
     versus && (state === 'saving-not-proven' || state === 'costs-more')
       ? { name: versus.control, more: state === 'costs-more' }
-      : undefined
+      : unbeatenIn(meta, entry)
   const unused = sides.use?.unused ? sides.use.words : undefined
   if (unused) card.rows = card.rows.map((row) => ('mark' in row ? { ...row, proven: false } : row))
   const findings = findingsAnswer(entry.id)
   const answer = findings ? undefined : answerOf(card, simpler, first)
   if (answer && losesNamed(meta.id, meta.tool)) answer.lost = true
+  const luck = answer && luckOf(meta.id, meta.tool)
+  if (answer && luck) answer.luck = Object.assign({}, luck, answeredOf(meta))
   const dearer = answer?.proven && answer.change > 0 ? DEARER_BECAUSE[meta.id] : undefined
   const because = dearer ?? sides.use?.hardly
   if (answer && because) answer.because = because

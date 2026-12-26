@@ -1,0 +1,151 @@
+diff --git a/README.md b/README.md
+index 17a3415..3f64fc1 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,7 @@ A line has at most 500 letters and ends with a line break, with or without a car
+ | `NAME ann` | gives the guest a name of 1 to 20 small letters and digits. A name belongs to one guest at a time and is free again when the guest is gone. Without a name nothing else is possible |
+ | `JOIN hall` | goes to a room and leaves the one before. `JOIN board blue lantern` goes to a room with a word |
+ | `SAY good evening` | everybody in the room gets `MSG hall ann good evening` |
++| `TELL ben see you at eight` | only the guest with this name gets `TELL ann see you at eight`, in whatever room that guest is and also in none. The sender gets `OK`, or `NO` and the reason when nobody has this name. `LAST` does not show it |
+ | `WHO` | `OK ann ben`: who is in the room |
+ | `LAST 5` | the last five messages of the room, the oldest first and each one as `MSG hall ann good evening`, then `OK`. `LAST 5 hall` does the same for another room. The service keeps 100 messages for each room |
+ | `QUIT` | `OK bye`, and the connection ends |
+diff --git a/TODO.md b/TODO.md
+index f89a801..a847267 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Rooms with a word
+-- [ ] `TELL ben see you at eight`: only ben gets it, as `TELL ann see you at eight`, in whatever room he is and also in none. ann gets `OK`, or `NO` and the reason when nobody has this name
++- [x] `TELL ben see you at eight`: only ben gets it, as `TELL ann see you at eight`, in whatever room he is and also in none. ann gets `OK`, or `NO` and the reason when nobody has this name
+ - [ ] Move the chat to the rented server, so that members can join from home
+diff --git a/commands.go b/commands.go
+index 55307a6..05f6e97 100644
+--- a/commands.go
++++ b/commands.go
+@@ -2,7 +2,6 @@ package main
+ 
+ import (
+ 	"regexp"
+-	"slices"
+ 	"strconv"
+ 	"strings"
+ )
+@@ -17,6 +16,8 @@ func (h *hall) do(g *guest, command, rest string) string {
+ 		return "NO please send NAME and your name first"
+ 	}
+ 	switch command {
++	case "TELL":
++		return h.tell(g, rest)
+ 	case "JOIN":
+ 		return h.join(g, rest)
+ 	case "LAST":
+@@ -39,13 +40,25 @@ func (h *hall) name(g *guest, name string) string {
+ 	if !goodName.MatchString(name) {
+ 		return "NO a name has 1 to 20 small letters and digits"
+ 	}
+-	if g.room != nil && slices.Contains(g.room.names(), name) {
++	if other := h.names[name]; other != nil && other != g {
+ 		return "NO this name is taken"
+ 	}
++	delete(h.names, g.name)
++	h.names[name] = g
+ 	g.name = name
+ 	return "OK hello " + name
+ }
+ 
++func (h *hall) tell(g *guest, rest string) string {
++	name, text, _ := strings.Cut(rest, " ")
++	other := h.names[name]
++	if other == nil {
++		return "NO nobody has this name"
++	}
++	other.send("TELL " + g.name + " " + text)
++	return "OK"
++}
++
+ func (h *hall) join(g *guest, rest string) string {
+ 	name, word, _ := strings.Cut(rest, " ")
+ 	r := h.rooms[name]
+diff --git a/hall.go b/hall.go
+index 03c09ed..5958798 100644
+--- a/hall.go
++++ b/hall.go
+@@ -30,10 +30,11 @@ type guest struct {
+ type hall struct {
+ 	mu    sync.Mutex
+ 	rooms map[string]*room
++	names map[string]*guest // every guest with a name, in a room or not
+ }
+ 
+ func newHall(words map[string]string) *hall {
+-	h := &hall{rooms: map[string]*room{}}
++	h := &hall{rooms: map[string]*room{}, names: map[string]*guest{}}
+ 	for name, word := range words {
+ 		h.rooms[name] = &room{name: name, word: word, guests: map[*guest]bool{}}
+ 	}
+@@ -71,6 +72,7 @@ func (g *guest) send(line string) {
+ func (h *hall) leave(g *guest) {
+ 	h.mu.Lock()
+ 	defer h.mu.Unlock()
++	delete(h.names, g.name)
+ 	if g.room != nil {
+ 		delete(g.room.guests, g)
+ 	}
+diff --git a/hall_test.go b/hall_test.go
+index 6f26f02..4cb7e5b 100644
+--- a/hall_test.go
++++ b/hall_test.go
+@@ -85,3 +85,50 @@ func TestWrongLines(t *testing.T) {
+ 		c.gets(pair[1])
+ 	}
+ }
++
++func TestTell(t *testing.T) {
++	h := newHall(map[string]string{"hall": "", "board": "blue lantern"})
++	ann := enter(t, h, "NAME ann", "JOIN hall")
++	ben := enter(t, h, "NAME ben") // in no room
++	cat := enter(t, h, "NAME cat", "JOIN hall")
++
++	ann.send("TELL ben see you at eight")
++	ann.gets("OK")
++	ben.gets("TELL ann see you at eight")
++
++	ben.send("TELL ann yes")
++	ben.gets("OK")
++	ann.gets("TELL ben yes")
++
++	ann.send("TELL dan hello")
++	ann.gets("NO nobody has this name")
++
++	// Neither the others in the room nor LAST see a whisper.
++	cat.send("LAST 5")
++	cat.gets("OK")
++}
++
++func TestOneGuestForAName(t *testing.T) {
++	h := newHall(map[string]string{"hall": "", "board": "blue lantern"})
++	ann := enter(t, h, "NAME ann", "JOIN hall")
++	other := enter(t, h)
++	other.send("NAME ann")
++	other.gets("NO this name is taken")
++
++	// A new name frees the old one.
++	ann.send("NAME anna")
++	ann.gets("OK hello anna")
++	other.send("TELL ann hello")
++	other.gets("NO please send NAME and your name first")
++	other.send("NAME ann")
++	other.gets("OK hello ann")
++
++	// So does leaving. The connection closes after the name is free.
++	ann.send("QUIT")
++	ann.gets("OK bye")
++	ann.lines.Scan()
++	other.send("TELL anna hello")
++	other.gets("NO nobody has this name")
++	other.send("NAME anna")
++	other.gets("OK hello anna")
++}

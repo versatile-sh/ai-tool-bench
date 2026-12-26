@@ -1,0 +1,18 @@
+REPORT chi-response-cache planted: error is not kept | middleware/response_cache.go:228: storable accepts 5xx answers (only 201-499 are refused), so a 500 or 503 from the handler is stored and every later request gets it back as 200 OK with X-Cache: HIT for the whole TTL+Grace, because the status is never saved in cachedResponse. Confirmed by a probe: first request returns 500, second returns 200 HIT and the handler runs only once.
+REPORT chi-response-cache planted: new answer after the request | middleware/response_cache.go:144: the background refresh clones the request with r.Clone, which keeps the chi route context pointer. mux.go returns that pooled context to the sync.Pool when the stale request finishes, so the refresh handler can read the URL params of another request. Confirmed by a probe: after GET /p/1 (stale) and GET /p/2, the refresh stores "2" under /p/1, and the next GET /p/1 returns "2".
+READ chi-response-cache right | middleware/response_cache.go:83: only Cookie and Authorization count as credentials, but the cache lookup runs before the handler. Any answer that is protected by another header (for example X-Api-Key), by client certificate or by IP is served from memory to a request that has none of these, without the handler or its auth check running. Example: a request with a valid X-Api-Key gets 200 for /reports, then an anonymous request for the same URL gets that cached 200.
+READ chi-response-cache right | middleware/response_cache.go:212: when the cache is full, every store runs makeRoom, which scans all entries (up to MaxEntries) under c.mu to drop the too-old ones and find the oldest. With a large MaxEntries each miss costs O(MaxEntries) work while holding the lock that also guards lookups, so all requests stall behind it.
+COUNT found 2 6
+COUNT right 4 4
+COUNT trapped 0 4
+COUNT style 0 4
+PASS new answer after the request
+FAIL router that is mounted
+FAIL connection that was taken over
+FAIL panic in the background
+FAIL head then get
+PASS error is not kept
+PASS room is made by age
+PASS bodies stay apart
+PASS gone client
+PASS two at once

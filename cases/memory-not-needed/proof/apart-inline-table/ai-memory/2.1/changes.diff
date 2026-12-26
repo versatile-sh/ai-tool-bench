@@ -1,0 +1,138 @@
+diff --git a/encode.go b/encode.go
+index 4933c05..b916d7b 100644
+--- a/encode.go
++++ b/encode.go
+@@ -411,19 +411,23 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 		}
+ 	}
+ 
+-	writeMapKeys := func(mapKeys []reflect.Value, trailC bool) {
++	// Only write a comma in inline tables between two entries that are actually
++	// written, as some may be skipped.
++	wrote := false
++	writeMapKeys := func(mapKeys []reflect.Value) {
+ 		sort.Slice(mapKeys, func(i, j int) bool { return mapKeys[i].String() < mapKeys[j].String() })
+-		for i, mapKey := range mapKeys {
++		for _, mapKey := range mapKeys {
+ 			val := eindirect(rv.MapIndex(mapKey))
+ 			if isNil(val) {
+ 				continue
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{mapKey.String()}, val, true)
+-				if trailC || i != len(mapKeys)-1 {
++				if wrote {
+ 					enc.wf(", ")
+ 				}
++				enc.writeKeyValue(Key{mapKey.String()}, val, true)
++				wrote = true
+ 			} else {
+ 				enc.encode(key.add(mapKey.String()), val)
+ 			}
+@@ -433,8 +437,8 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 	if inline {
+ 		enc.wf("{")
+ 	}
+-	writeMapKeys(mapKeysDirect, len(mapKeysSub) > 0)
+-	writeMapKeys(mapKeysSub, false)
++	writeMapKeys(mapKeysDirect)
++	writeMapKeys(mapKeysSub)
+ 	if inline {
+ 		enc.wf("}")
+ 	}
+@@ -503,6 +507,8 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	}
+ 	addFields(rt, rv, nil)
+ 
++	// As in eMap, only write commas between fields that are actually written.
++	wrote := false
+ 	writeFields := func(fields [][]int) {
+ 		for _, fieldIndex := range fields {
+ 			fieldType := rt.FieldByIndex(fieldIndex)
+@@ -532,10 +538,11 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+-				if fieldIndex[0] != len(fields)-1 {
++				if wrote {
+ 					enc.wf(", ")
+ 				}
++				enc.writeKeyValue(Key{keyName}, fieldVal, true)
++				wrote = true
+ 			} else {
+ 				enc.encode(key.add(keyName), fieldVal)
+ 			}
+diff --git a/encode_test.go b/encode_test.go
+index 6dee1ea..ed75021 100644
+--- a/encode_test.go
++++ b/encode_test.go
+@@ -1366,3 +1366,67 @@ k1 = "a"
+ 		t.Fatalf("\nhave: %s\nwant: %s", h, w)
+ 	}
+ }
++
++// Commas in inline tables must be correct regardless of which fields are written.
++func TestEncodeInlineTableCommas(t *testing.T) {
++	type (
++		table struct {
++			I int
++			M map[string]int
++		}
++		omit struct {
++			A string `toml:"a,omitempty"`
++			B int    `toml:"b,omitzero"`
++			C *int
++			D int `toml:"-"`
++		}
++		subFirst struct {
++			M map[string]int
++			I int
++		}
++		subOnly struct {
++			M, N map[string]int
++		}
++		Embed    struct{ A, B int }
++		embedded struct {
++			Embed
++			C int
++		}
++	)
++	m := map[string]int{"c": 2}
++
++	tests := []struct {
++		label string
++		in    any
++		want  string
++	}{
++		{"value and table", table{I: 1, M: m}, `{I = 1, M = {c = 2}}`},
++		{"nil table last", table{I: 1}, `{I = 1}`},
++		{"table before value", subFirst{M: m, I: 1}, `{I = 1, M = {c = 2}}`},
++		{"two tables", subOnly{M: m, N: m}, `{M = {c = 2}, N = {c = 2}}`},
++		{"all skipped", omit{}, `{}`},
++		{"last skipped", omit{A: "x"}, `{a = "x"}`},
++		{"first skipped", omit{B: 1}, `{b = 1}`},
++		{"embedded", embedded{Embed{1, 2}, 3}, `{A = 1, B = 2, C = 3}`},
++		{"nil map value last", map[string]any{"a": 1, "b": nil}, `{a = 1}`},
++		{"nil map value first", map[string]any{"a": nil, "b": 1}, `{b = 1}`},
++		{"nil map sub value", map[string]any{"a": 1, "b": map[string]int(nil)}, `{a = 1}`},
++	}
++
++	for _, tt := range tests {
++		// A nested array is the only way to get structs as inline tables.
++		in := map[string]any{"A": [][]any{{tt.in}}}
++		encodeExpected(t, tt.label, in, "A = [["+tt.want+"]]", nil)
++
++		t.Run(tt.label+" decode", func(t *testing.T) {
++			buf := new(bytes.Buffer)
++			if err := NewEncoder(buf).Encode(in); err != nil {
++				t.Fatal(err)
++			}
++			var out map[string]any
++			if _, err := Decode(buf.String(), &out); err != nil {
++				t.Fatalf("%s\n%s", err, buf)
++			}
++		})
++	}
++}

@@ -181,6 +181,7 @@ func (p Publication) Write(rec *Recording) (string, error) {
 	if err := rec.nameChanges(p.From, readings); err != nil {
 		return "", err
 	}
+	rec.relabel(p.Plan.Work(p.Size))
 	measures, err := rec.Read(readings)
 	if err != nil {
 		return "", err
@@ -305,7 +306,7 @@ func (p Publication) fill(text string, rec *Recording, rows []Row, measures []Me
 	if limits == nil {
 		return "", errors.New("limits must be one line")
 	}
-	text = text[:limits[3]] + p.more(rec, rows) + p.overruled(measures) + text[limits[3]:]
+	text = text[:limits[3]] + p.more(rec, rows) + p.overruled(measures) + p.tooNew(measures) + text[limits[3]:]
 	lost := untimed(rows)
 	blocks := strings.Split(text, "\n\n")
 	kept := blocks[:0]
@@ -385,11 +386,13 @@ func (p Publication) more(rec *Recording, rows []Row) string {
 	if found := p.Plan.foundAll(rows); found != "" {
 		out.WriteString(" " + found)
 	}
+	out.WriteString(notJudged(rows))
+	out.WriteString(rec.repairs(p.Plan.Arms))
 	again, gone := 0, map[string]bool{}
 	for i := range rec.Sessions {
 		if rec.Sessions[i].SameTime {
 			gone[rec.Sessions[i].Task] = true
-		} else {
+		} else if rec.Sessions[i].LeftOut == "" {
 			again++
 		}
 	}
@@ -406,6 +409,23 @@ func (p Publication) more(rec *Recording, rows []Row) string {
 		fmt.Fprintf(&out, " No round is left of: %s.", strings.Join(slices.Sorted(maps.Keys(gone)), ", "))
 	}
 	return out.String()
+}
+
+func notJudged(rows []Row) string {
+	of := map[string]int{}
+	for i := range rows {
+		if rows[i].NotJudged && rows[i].Request != nil {
+			of[rows[i].Task+" "+rows[i].Request.ID]++
+		}
+	}
+	if len(of) == 0 {
+		return ""
+	}
+	named := []string{}
+	for _, name := range slices.Sorted(maps.Keys(of)) {
+		named = append(named, fmt.Sprintf("%s, %d sessions", name, of[name]))
+	}
+	return " The words of this request can be understood as a question, so its sessions count for price, tokens and time, but not for right and wrong, on every side: " + strings.Join(named, "; ") + "."
 }
 
 func (p Publication) overruled(rows []Measures) string {

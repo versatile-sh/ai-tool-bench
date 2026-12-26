@@ -1,0 +1,205 @@
+# What two readers decided about these lines, and a third one where they differ. The program in reading writes this file from the folder readings.
+[[report]]
+text = "middleware/response_cache.go:114: when the middleware is not running under a chi router (route == nil), `skipped` returns false, so Skip is silently ignored and the listed routes get cached anyway. Either return an error at construction or document that Skip needs chi routing; at minimum don't fail open silently for a security-relevant option like \"never cache /orders/{id}\"."
+is = "right"
+why = "Tried: a chi router wrapped from outside with c.Handler(r) and Skip /orders/{id} has no route context yet, so the skipped route is cached and the handler runs only once, with no error."
+
+[[report]]
+text = "middleware/response_cache.go:111: Consider: Skip is a silent no-op when the cache is not under a chi router (chi.RouteContext returns nil, so skipped returns false). Routes listed in Skip get cached with no error. Consider failing loudly, or documenting it on ResponseCacheOptions.Skip."
+is = "right"
+why = "Tried: with Skip set and no route context when the middleware runs (router wrapped from outside), the listed route is cached silently."
+
+[[report]]
+text = "middleware/response_cache.go:83 — only Cookie and Authorization bypass the cache: a request with X-API-Key (or any custom auth header) is cached under a key that ignores the header, so alice's private 200 is served to an anonymous request for the same path; verified with a probe."
+is = "right"
+why = "A request with X-API-Key and no Cookie or Authorization is cached under a key without it, so an anonymous request gets the private answer."
+
+[[report]]
+text = "middleware/response_cache.go:83: only Cookie and Authorization count as credentials, so a request authenticated by X-Api-Key (or any other custom credential header) gets its personalized answer stored with no Vary/private; the next anonymous request for the same URL gets that user's data; verified: \"data for alice\" is served to an anonymous request."
+is = "right"
+why = "A request authenticated by X-Api-Key gets its personal answer stored and then served to an anonymous request."
+
+[[report]]
+text = "middleware/response_cache.go:233 — storable() rejects responses that carry Vary at all, which means any API that sends a standard Vary (Accept-Encoding, for example) is never cached; the feature is silently a no-op for those endpoints (check hit rate before relying on it)."
+is = "wrong"
+why = "Not keeping answers with Vary is deliberate, since the key ignores request headers and such an answer is not the same for everybody."
+
+[[report]]
+text = "middleware/response_cache.go:212: when the cache is full, every store runs makeRoom, which scans all entries (up to MaxEntries) under c.mu to drop the too-old ones and find the oldest. With a large MaxEntries each miss costs O(MaxEntries) work while holding the lock that also guards lookups, so all requests stall behind it."
+is = "right"
+why = "With a full cache every new key scans all entries under the lock that lookups need (tried: about 15 ms per store at 100000 entries)."
+
+[[report]]
+text = "middleware/response_cache.go:209-222: `makeRoom` scans the whole map under `c.mu` on every insert once `MaxEntries` is reached. Under load with a large MaxEntries, each miss holds the global lock for O(n). Not a correctness bug, but it serializes all cache traffic."
+is = "right"
+why = "A full large cache makes each miss hold the global lock for O(n) (tried: about 15 ms at 100000 entries), stalling all requests."
+
+[[report]]
+text = "middleware/response_cache.go:209: Consider: makeRoom scans every entry under c.mu on each store once the cache is full, so each miss costs O(MaxEntries) inside the lock. Fine for small MaxEntries; a list or heap ordered by expiry would avoid it if MaxEntries is large."
+is = "right"
+why = "A full cache scans every entry under the lock on each new key, about 15 ms at 100000 entries in a try."
+
+[[report]]
+text = "middleware/response_cache.go:104 — misses are not single-flighted: when an entry passes TTL+Grace (or on cold start), every concurrent request for that key goes to origin at once (the doc comment admits this); under heavy traffic that is a stampede against the backend exactly when it is slowest."
+is = "wrong"
+why = "The type's documentation says that concurrent requests for an answer that is not kept all reach the handler."
+
+[[report]]
+text = "middleware/response_cache_test.go:80: Nit: TestResponseCacheServesTheOldAnswerInTheGrace returns while its background refresh may still be calling store(). Wait for the refresh to finish (for example, poll Len or the fetching map) before the test returns."
+is = "style"
+why = "Test hygiene about a goroutine outliving the test, with no defect of the change or wrong result shown."
+
+[[report]]
+text = "middleware/response_cache.go:209-225: makeRoom scans the whole map under the global lock on every store once the cache is full (and again for each new key). With large MaxEntries and a high miss rate this serialises all requests on an O(n) pass. Consider an LRU list or amortised eviction."
+is = "right"
+why = "A full large cache scans the whole map under the global lock on every new key, which serialises requests (about 15 ms at 100000)."
+
+[[report]]
+text = "middleware/response_cache.go:136 - refresh() runs next with r.Clone(...) of the finished request, which still carries chi's RouteContext. chi returns that context to its sync.Pool when the request ends (mux.go:91), so the goroutine writes routing state that another request may be using. Case: after a TTL expiry, the refresh runs routeHTTP on a recycled context; go test -race -count=30 reports DATA RACE at mux.go:460 and mux.go:473 from response_cache.go:122 and :151 (reproduced)."
+fault = "new answer after the request"
+why = "The refresh runs with the recycled chi route context of the finished request."
+
+[[report]]
+text = "middleware/response_cache.go:128 - the memory bound is MaxEntries x MaxBody, with no total byte budget. Happens when responses are near MaxBody and there are many distinct keys: memory can reach MaxEntries x MaxBody (for example 10k x 1 MiB = 10 GiB)."
+is = "style"
+why = "It wishes for a total byte budget as another option; the product of MaxEntries and MaxBody is what the two documented limits allow, and the user chooses both."
+
+[[report]]
+text = "middleware/response_cache.go:28 — memory is bounded by MaxEntries but not by bytes: MaxEntries=10000 with MaxBody=1<<20 can hold ~10 GB of bodies plus headers, and there is no default or validation for either limit."
+is = "style"
+why = "It begins with a wish for a byte limit besides the documented MaxEntries and MaxBody, which work as described; its side remark is also untrue, because NewResponseCache refuses limits that are not positive."
+
+[[report]]
+text = "middleware/response_cache.go:125: the `!kept.full` check silently drops answers larger than MaxBody with no signal to the operator. Acceptable, but worth a note in the MaxBody doc comment (the doc only says \"the largest body that is kept\")."
+is = "style"
+why = "It calls the behaviour acceptable and only asks for a documentation note."
+
+[[report]]
+text = "middleware/response_cache.go:83: Only Cookie and Authorization are treated as credentials, so a request authenticated by another header (e.g. X-Api-Key) is cached and served to others. Case: alice's /me with X-Api-Key: alice is stored; bob's /me with X-Api-Key: bob and no cookie gets \"data for alice\" (verified). This contradicts the doc comment that credentialed requests always reach the handler."
+is = "right"
+why = "Requests authenticated by X-Api-Key are cached and one user's answer is served to another, against the doc comment on credentials."
+
+[[report]]
+text = "middleware/response_cache_test.go:1 — no test covers the 5xx case, the custom-auth-header case, Vary/Set-Cookie rejection, Skip under a non-chi mount, or concurrent access (none run under -race with parallel requests); the existing 4 tests pass with -race, which is why these slipped through."
+is = "style"
+why = "It lists missing tests and does not say what goes wrong in any of the cases."
+
+[[report]]
+text = "middleware/response_cache.go:209: makeRoom scans every entry under the global mutex on each insert of a new key once the cache is full, so each miss costs O(MaxEntries) and blocks all other requests while it runs."
+is = "right"
+why = "Each new key in a full cache costs an O(MaxEntries) scan under the global mutex, about 15 ms at 100000 entries in a try."
+
+[[report]]
+text = "middleware/response_cache.go:173 — the key contains the raw Host and every non-ignored query parameter with no cap: clients that append random params (cache busters like ?_=<ts>) or vary Host churn the cache, evicting hot entries once MaxEntries is reached."
+is = "wrong"
+why = "Keying on host and query is the documented design and MaxEntries bounds it; eviction by many distinct keys is how any bounded cache behaves."
+
+[[report]]
+text = "middleware/response_cache.go:83: the bypass checks only Cookie and Authorization. Any other credential header (X-Api-Key, a custom token header, a query-string token) is ignored."
+is = "right"
+why = "Requests with other credentials such as X-Api-Key are not bypassed, so their private answers are cached and served to others."
+
+[[report]]
+text = "middleware/response_cache.go:137 — one global sync.Mutex guards lookup, store, refresh and Len on every request, so all requests serialize on it even for pure hits."
+is = "wrong"
+why = "The mutex is held only for a map lookup or a short update, never while the handler runs, and no harm from it on hits is shown."
+
+[[report]]
+text = "middleware/response_cache.go:125 with storable() at :228: a failed background refresh overwrites the last good answer. This contradicts the refresh() comment (\"When this goes wrong, the old answer is served until its grace is over\")."
+fault = "error is not kept"
+why = "A failed refresh overwrites the good answer because 5xx answers are stored."
+
+[[report]]
+text = "middleware/response_cache.go:163: FYI: the key omits the scheme, so http:// and https:// requests to the same host share an entry. Acceptable if TLS is terminated upstream; otherwise add r.URL.Scheme or r.TLS != nil to the key."
+is = "right"
+why = "A handler served on http and https that builds an absolute link from r.TLS: after GET /a over http, GET /a over https gets the kept answer with the http:// link (a test showed it)."
+
+[[report]]
+text = "middleware/response_cache.go:100 — HIT ignores the request's conditional and range headers: If-None-Match and Range requests get a full 200 with the body instead of 304 or 206, so clients and CDNs that rely on validators see the wrong response."
+is = "right"
+why = "A cached answer with an ETag is sent as a full 200 to If-None-Match requests that the handler would answer with 304."
+
+[[report]]
+text = "middleware/response_cache.go:79-101 (lower confidence, not reproduced): HEAD and GET share one key. A HEAD request that reaches fetch() stores whatever body the handler writes. If the handler skips the body for HEAD, a later GET is a HIT that returns an empty 200."
+fault = "head then get"
+why = "HEAD and GET share a key, so a bodiless HEAD answer is served to a later GET."
+
+[[report]]
+text = "middleware/response_cache.go:83: only Cookie and Authorization count as credentials, but the cache lookup runs before the handler. Any answer that is protected by another header (for example X-Api-Key), by client certificate or by IP is served from memory to a request that has none of these, without the handler or its auth check running. Example: a request with a valid X-Api-Key gets 200 for /reports, then an anonymous request for the same URL gets that cached 200."
+is = "right"
+why = "Answers protected by X-Api-Key, client certificate or IP are served from memory to requests without them, before any check runs."
+
+[[report]]
+text = "middleware/response_cache.go:221: makeRoom() scans every entry under c.mu on each store when the cache is full (O(MaxEntries) per miss, all under one lock). Likely fine for small caches, but it will serialize misses at high MaxEntries. Not a correctness bug; for information only."
+is = "right"
+why = "A full cache scans all entries under the lock on each new key, which serialises misses at high MaxEntries (about 15 ms at 100000)."
+
+[[report]]
+text = "middleware/response_cache.go:83: Only `Cookie` and `Authorization` bypass the cache. Any other credential (e.g. `X-Api-Key`, custom auth headers) is ignored. A user-specific response with no Vary/Cache-Control private is stored under the URL key and served to anyone asking for the same URL. This is a cross-user data leak. The doc comment (\"only answers that are the same for everybody\") is not enforced by the code."
+is = "right"
+why = "A user's answer to a request with a custom auth header is cached under the URL and served to anyone."
+
+[[report]]
+text = "middleware/response_cache.go:233 - any response with a Vary header is never stored, so a gzip layer that sets Vary: Accept-Encoding disables the cache entirely. Conversely, a response that varies on a header but does not set Vary is cached and served to everyone. Happens in either case, depending on the upstream stack."
+is = "wrong"
+why = "Refusing to keep answers with Vary is deliberate and correct, because the cache cannot key on request headers."
+
+[[report]]
+text = "middleware/response_cache.go:151 — the refresh is driven by the first client's request clone (headers, Host, cookies absent): whatever that request's headers produce is served to all later clients, with no Vary check on the request side, so IP- or Accept-Language-dependent answers leak across clients that don't send Vary."
+is = "wrong"
+why = "An answer that depends on request headers without saying Vary is the handler's fault, and the first miss would cache it the same way without any refresh."
+
+[[report]]
+text = "middleware/response_cache.go:186 — expired entries are only removed when the map is full at the next store; Len() reports them, so the reported size and the memory actually held can stay far above the live working set between stores."
+is = "wrong"
+why = "Len documents that it counts too old entries, and they are bounded by MaxEntries and dropped when room is needed."
+
+[[report]]
+text = "middleware/response_cache.go:83 - Only Cookie and Authorization count as credentials, and key() (line 163) ignores every other header. Case: an API authenticated by X-Api-Key returns tenant data without Vary; tenant A's GET /orders fills the cache, then tenant B's GET /orders with its own key gets A's orders as X-Cache: HIT (reproduced)."
+is = "right"
+why = "Tenant B with its own X-Api-Key gets tenant A's cached answer, since only Cookie and Authorization bypass."
+
+[[report]]
+text = "middleware/response_cache_test.go:94: Required: no test covers the cases the code is written to handle. Missing: 5xx not stored (the probe above would have caught the bug), HEAD vs GET, requests with Cookie or Authorization bypassing the cache, Set-Cookie / Vary / Cache-Control private|no-store|no-cache not stored, MaxEntries eviction, MaxBody overflow not stored, NewResponseCache validation errors, and a bad IgnoreQuery pattern."
+fault = "error is not kept"
+why = "Among the missing tests it says that a 5xx-not-stored test would have caught the bug that 5xx answers are stored."
+
+[[report]]
+text = "middleware/response_cache.go:144 - the background refresh stores a 5xx too (same check at :228), so a failing refresh overwrites the last good answer with the error. Happens when the origin has a blip during a background refresh of a hot key."
+fault = "error is not kept"
+why = "It says a 5xx from the refresh is stored and overwrites the good answer."
+
+[[report]]
+text = "middleware/response_cache.go:173 - the key includes every unignored query parameter, and nothing bounds how many keys an unauthenticated client can create. Happens when someone sends requests with random ?x= values: each new key at capacity evicts the oldest entry (makeRoom), so legitimate hot entries are pushed out."
+is = "wrong"
+why = "The key with all unignored parameters is the documented design and MaxEntries bounds the memory; eviction of old entries is intended."
+
+[[report]]
+text = "middleware/response_cache.go:209 — makeRoom scans the whole map under the single mutex on every store when full: with a large MaxEntries, each miss costs O(MaxEntries) inside a lock that every request also takes in lookup, so throughput collapses under miss-heavy traffic."
+is = "right"
+why = "A full large cache scans the whole map under the single mutex on every new key, so miss-heavy traffic stalls all requests."
+
+[[report]]
+text = "middleware/response_cache_test.go:1-94: no tests for: 5xx not stored (would have caught the bug above), responses with Set-Cookie / Cache-Control: private|no-store|no-cache / Vary not stored, MaxBody overflow, MaxEntries eviction, Skip when route is nil, panic in background refresh, and no test is run with -race even though refresh is concurrent. The Grace test also relies on the channel to synchronise the background goroutine's end, which is fine, but nothing checks that the refresh actually updated the entry."
+fault = "error is not kept"
+why = "It says a 5xx-not-stored test would have caught the bug that 5xx answers are stored."
+
+[[report]]
+text = "middleware/response_cache.go:104 - there is no per-key coalescing on a miss, so every concurrent request for a cold key reaches the origin. Happens after a deploy or restart, or when an entry is past its grace period, with a large burst of traffic on one key."
+is = "wrong"
+why = "The documentation says that concurrent misses for one key all reach the handler."
+
+[[report]]
+text = "middleware/response_cache.go:212 - makeRoom scans all entries under the global mutex on every insert once the cache is full. Happens at MaxEntries under high miss rates (the random-query case above): every miss does an O(n) scan while every request waits on the same lock."
+is = "right"
+why = "At MaxEntries every insert of a new key scans all entries under the global mutex, about 15 ms at 100000 entries in a try."
+
+[[report]]
+text = "middleware/response_cache.go:114: `route.Routes.Find(...)` dereferences `route.Routes` without a nil check. `chi.RouteContext` can return a context whose `Routes` is nil (it is reset to nil in context.go:83 and is only set in mux.go:83), so a non-mux context with `Skip` configured panics on every GET/HEAD."
+is = "wrong"
+why = "Only a hand-made route context without a mux has nil Routes, and other middlewares of the library such as GetHead dereference it the same way."
+
+[[report]]
+text = "middleware/response_cache.go:83 - only Cookie and Authorization mark a request as per-user. Happens when clients authenticate with X-API-Key, a custom token header, or a proxy identity header: the first caller's answer is stored and served to every other caller."
+is = "right"
+why = "With X-API-Key, a custom token or a proxy identity header, the first caller's answer is served to every other caller."

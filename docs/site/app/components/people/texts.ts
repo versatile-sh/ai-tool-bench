@@ -28,10 +28,12 @@ const placeOf = ({ runs }: Line): string =>
     .join('')
     .split(':', 1)[0] ?? ''
 
-/** The answers of two sides, one line for each place; the second ones follow the order of the first. */
+/** The answers of two sides. Where each has one line for each place, the second ones follow the order of the first. */
 export function answersOf(file: string, first: string, second: string): Page {
   const [before, own] = [linesOf(first, file), linesOf(second, file)]
   const order = before.map(placeOf)
+  if (new Set(order).size < order.length)
+    return { file, stretches: [{ kind: 'changed', before, after: own }] }
   const rank = (line: Line): number => {
     const at = order.indexOf(placeOf(line))
     return at < 0 ? order.length : at

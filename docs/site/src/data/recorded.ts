@@ -16,10 +16,11 @@ export type Recorded = {
   missing: number
 }
 
-/** The sessions behind some jobs: for each job and side, as many as its most judged check counts. */
-export const sessionsOf = (items: Pick<Item, 'outcomes'>[]): number =>
+/** The sessions behind some jobs: for each job and side, the ones with a price, else as many as its most judged check counts. */
+export const sessionsOf = (items: Pick<Item, 'outcomes' | 'ran'>[]): number =>
   items
-    .flatMap(({ outcomes }) => {
+    .flatMap(({ outcomes, ran }) => {
+      if (ran) return Object.values(ran)
       const sides = new Map<string, number>()
       for (const check of Object.values(outcomes))
         for (const [arm, pass] of Object.entries(check))
@@ -29,17 +30,17 @@ export const sessionsOf = (items: Pick<Item, 'outcomes'>[]): number =>
     .reduce((sum, total) => sum + total, 0)
 
 /** The jobs of the tests, with the sides of a test that is split by tool put back together. */
-function jobsOf(parts: Case[]): Pick<Item, 'outcomes'>[] {
-  const jobs = new Map<string, Item['outcomes']>()
+function jobsOf(parts: Case[]): Pick<Item, 'outcomes' | 'ran'>[] {
+  const jobs = new Map<string, Pick<Item, 'outcomes' | 'ran'>>()
   for (const entry of parts)
     for (const item of entry.items) {
       const key = `${entry.id}/${item.id}`
-      const checks = jobs.get(key) ?? {}
+      const { outcomes: checks, ran } = jobs.get(key) ?? { outcomes: {} }
       for (const [check, sides] of Object.entries(item.outcomes))
         checks[check] = Object.assign({}, checks[check], sides)
-      jobs.set(key, checks)
+      jobs.set(key, { outcomes: checks, ran: item.ran || ran ? Object.assign({}, ran, item.ran) : undefined })
     }
-  return [...jobs.values()].map((outcomes) => ({ outcomes }))
+  return [...jobs.values()]
 }
 
 /** Every published test that Claude did, each once however many tools it compares. */

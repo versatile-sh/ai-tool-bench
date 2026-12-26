@@ -53,7 +53,7 @@ We use methods of others, and no result of another test of AI tools. The project
 - **Against us:** it corrects only the questions that we give it. We chose to correct inside one test, and not over all tests together.
 
 **[Benjamini and Hochberg, 1995: Controlling the False Discovery Rate](https://www.math.tau.ac.il/~ybenja/MyPapers/benjamini_hochberg1995.pdf "read 2026-12-24")**
-- **We take:** the question how many of our findings may be false: "the expected proportion of falsely rejected hypotheses". It gives the number of savings that we expect to be false: at most about <!-- count: false -->2.1<!-- /count --> of <!-- count: savings -->44<!-- /count -->.
+- **We take:** the question how many of our findings may be false: "the expected proportion of falsely rejected hypotheses". It gives the number of savings that we expect to be false: at most about <!-- count: false -->2.6<!-- /count --> of <!-- count: savings -->60<!-- /count -->.
 - **Against us:** the proof is "for independent test statistics". Several of our comparisons share the same texts.
 
 **Two offices for medicines about conditions that must all hold: [Europe, 2002](https://www.ema.europa.eu/en/documents/scientific-guideline/points-consider-multiplicity-issues-clinical-trials_en.pdf "read 2026-12-24") and [United States, 2022](https://www.fda.gov/media/162416/download "read 2026-12-24")**

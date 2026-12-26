@@ -1,0 +1,311 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..df73b9c 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -451,6 +451,21 @@ error: option '--disable-server' cannot be used with option '-p, --port <number>
+ 
+ Specify a required (mandatory) option using the `Option` method `.makeOptionMandatory()`. This matches the `Command` method [`.requiredOption()`](#required-option).
+ 
++### Secret option values
++
++Use `.secret()` for values such as tokens and passwords. Commander then writes `[kept back]` in place of the
++value in help (default and preset) and in invalid value errors (from the command line or an environment variable).
++
++```js
++program.addOption(
++  new Option('--token <token>', 'API token').env('API_TOKEN').secret(),
++);
++```
++
++This covers Commander's own messages. The value is still returned by `.opts()`, and your own output is not filtered.
++In a custom parser, do not include parts or altered copies of the value in error messages: only exact copies are replaced.
++A default value description, if you supply one, is shown as written.
++
+ ### Custom option processing
+ 
+ You may specify a function to do custom processing of option-arguments. The callback function receives two parameters,
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..652e6b6 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -8,7 +8,7 @@ import { stripVTControlCharacters } from 'node:util';
+ import { Argument, humanReadableArgName } from './argument.js';
+ import { CommanderError } from './error.js';
+ import { Help } from './help.js';
+-import { Option, DualOptions } from './option.js';
++import { Option, DualOptions, KEPT_BACK } from './option.js';
+ import { suggestSimilar } from './suggestSimilar.js';
+ 
+ export class Command extends EventEmitter {
+@@ -602,7 +602,12 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       return target.parseArg(value, previous);
+     } catch (err) {
+       if (err.code === 'commander.invalidArgument') {
+-        const message = `${invalidArgumentMessage} ${err.message}`;
++        // The parser's own message may quote the value.
++        const reason =
++          target.isSecret && value
++            ? err.message.replaceAll(String(value), () => KEPT_BACK)
++            : err.message;
++        const message = `${invalidArgumentMessage} ${reason}`;
+         this.error(message, { exitCode: err.exitCode, code: err.code });
+       }
+       throw err;
+@@ -709,13 +714,15 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     this.on('option:' + oname, (val) => {
+-      const invalidValueMessage = `error: option '${option.flags}' argument '${val}' is invalid.`;
++      const shown = option.isSecret ? KEPT_BACK : val;
++      const invalidValueMessage = `error: option '${option.flags}' argument '${shown}' is invalid.`;
+       handleOptionValue(val, invalidValueMessage, 'cli');
+     });
+ 
+     if (option.envVar) {
+       this.on('optionEnv:' + oname, (val) => {
+-        const invalidValueMessage = `error: option '${option.flags}' value '${val}' from env '${option.envVar}' is invalid.`;
++        const shown = option.isSecret ? KEPT_BACK : val;
++        const invalidValueMessage = `error: option '${option.flags}' value '${shown}' from env '${option.envVar}' is invalid.`;
+         handleOptionValue(val, invalidValueMessage, 'env');
+       });
+     }
+@@ -2144,10 +2151,31 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       suggestion = suggestSimilar(flag, candidateFlags);
+     }
+ 
+-    const message = `error: unknown option '${flag}'${suggestion}`;
++    // A mistyped or misplaced secret option can arrive as --flag=value.
++    let shownFlag = flag;
++    const equalsIndex = flag.indexOf('=');
++    if (equalsIndex !== -1 && this._hasSecretOption()) {
++      shownFlag = `${flag.slice(0, equalsIndex)}=${KEPT_BACK}`;
++    }
++
++    const message = `error: unknown option '${shownFlag}'${suggestion}`;
+     this.error(message, { code: 'commander.unknownOption' });
+   }
+ 
++  /**
++   * Whether any command in the program has a secret option.
++   *
++   * @return {boolean}
++   * @private
++   */
++
++  _hasSecretOption() {
++    const search = (cmd) =>
++      cmd.options.some((option) => option.isSecret) ||
++      cmd.commands.some(search);
++    return search(this._getCommandAndAncestors().at(-1));
++  }
++
+   /**
+    * Excess arguments, more than expected.
+    *
+diff --git a/lib/help.js b/lib/help.js
+index d39a587..c9c55b4 100644
+--- a/lib/help.js
++++ b/lib/help.js
+@@ -1,3 +1,4 @@
++import { KEPT_BACK } from './option.js';
+ import { humanReadableArgName } from './argument.js';
+ import { stripVTControlCharacters } from 'node:util';
+ 
+@@ -345,13 +346,16 @@ export class Help {
+         (option.isBoolean() && typeof option.defaultValue === 'boolean');
+       if (showDefault) {
+         extraInfo.push(
+-          `default: ${option.defaultValueDescription || JSON.stringify(option.defaultValue)}`,
++          `default: ${option.defaultValueDescription || (option.isSecret ? KEPT_BACK : JSON.stringify(option.defaultValue))}`,
+         );
+       }
+     }
+     // preset for boolean and negated are more for programmer than end user
+     if (option.presetArg !== undefined && option.optional) {
+-      extraInfo.push(`preset: ${JSON.stringify(option.presetArg)}`);
++      const preset = option.isSecret
++        ? KEPT_BACK
++        : JSON.stringify(option.presetArg);
++      extraInfo.push(`preset: ${preset}`);
+     }
+     if (option.envVar !== undefined) {
+       extraInfo.push(`env: ${option.envVar}`);
+diff --git a/lib/option.js b/lib/option.js
+index ff8886a..14163bb 100644
+--- a/lib/option.js
++++ b/lib/option.js
+@@ -30,6 +30,7 @@ export class Option {
+     this.envVar = undefined;
+     this.parseArg = undefined;
+     this.hidden = false;
++    this.isSecret = false;
+     this.argChoices = undefined;
+     this.conflictsWith = [];
+     this.implied = undefined;
+@@ -158,6 +159,18 @@ export class Option {
+     return this;
+   }
+ 
++  /**
++   * Keep the option value out of help and error messages, showing `[kept back]` instead.
++   *
++   * @param {boolean} [secret=true]
++   * @return {Option}
++   */
++
++  secret(secret = true) {
++    this.isSecret = !!secret;
++    return this;
++  }
++
+   /**
+    * @package
+    */
+@@ -258,6 +271,9 @@ export class Option {
+   }
+ }
+ 
++// Written in place of a secret value. Not stars, which suggest the length.
++export const KEPT_BACK = '[kept back]';
++
+ /**
+  * This class is to make it easier to work with dual options, without changing the existing
+  * implementation. We support separate dual options for separate positive and negative options,
+diff --git a/tests/options.secret.test.js b/tests/options.secret.test.js
+new file mode 100644
+index 0000000..4a749ac
+--- /dev/null
++++ b/tests/options.secret.test.js
+@@ -0,0 +1,94 @@
++import { test, describe } from 'node:test';
++import assert from 'node:assert/strict';
++import * as commander from '../index.js';
++
++// Run parse and return everything written to stderr.
++function parseError(program, args) {
++  let output = '';
++  program
++    .exitOverride()
++    .configureOutput({ writeErr: (str) => (output += str) });
++  for (const cmd of program.commands) cmd.copyInheritedSettings(program);
++  assert.throws(() => program.parse(args, { from: 'user' }));
++  return output;
++}
++
++function rejectingOption() {
++  return new commander.Option('--token <value>')
++    .secret()
++    .argParser((value) => {
++      throw new commander.InvalidArgumentError(`Bad token ${value}.`);
++    });
++}
++
++describe('Option.secret', () => {
++  test('when secret default then help shows [kept back]', () => {
++    const program = new commander.Command().addOption(
++      new commander.Option('--token <value>').default('hunter2').secret(),
++    );
++    const help = program.helpInformation();
++    assert.ok(help.includes('(default: [kept back])'));
++    assert.ok(!help.includes('hunter2'));
++  });
++
++  test('when secret preset then help shows [kept back]', () => {
++    const program = new commander.Command().addOption(
++      new commander.Option('--token [value]').preset('hunter2').secret(),
++    );
++    const help = program.helpInformation();
++    assert.ok(help.includes('(preset: [kept back])'));
++    assert.ok(!help.includes('hunter2'));
++  });
++
++  test('when default description then description shown', () => {
++    const program = new commander.Command().addOption(
++      new commander.Option('--token <value>')
++        .default('hunter2', 'from keychain')
++        .secret(),
++    );
++    assert.ok(program.helpInformation().includes('(default: from keychain)'));
++  });
++
++  test('when secret(false) then value shown', () => {
++    const program = new commander.Command().addOption(
++      new commander.Option('--token <value>').default('abc').secret(false),
++    );
++    assert.ok(program.helpInformation().includes('(default: "abc")'));
++  });
++
++  test('when invalid value from cli then value kept back', () => {
++    const program = new commander.Command().addOption(rejectingOption());
++    const output = parseError(program, ['--token', 'hunter$&2']);
++    assert.ok(output.includes("argument '[kept back]' is invalid"));
++    assert.ok(output.includes('Bad token [kept back].'));
++    assert.ok(!output.includes('hunter'));
++  });
++
++  test('when invalid value from env then value kept back', (t) => {
++    process.env.SECRET_TEST_TOKEN = 'hunter2';
++    t.after(() => delete process.env.SECRET_TEST_TOKEN);
++    const program = new commander.Command().addOption(
++      rejectingOption().env('SECRET_TEST_TOKEN'),
++    );
++    const output = parseError(program, []);
++    assert.ok(output.includes("value '[kept back]' from env"));
++    assert.ok(!output.includes('hunter2'));
++  });
++
++  test('when value not in choices then value kept back', () => {
++    const program = new commander.Command().addOption(
++      new commander.Option('--token <value>').choices(['a']).secret(),
++    );
++    const output = parseError(program, ['--token=hunter2']);
++    assert.ok(output.includes('[kept back]'));
++    assert.ok(!output.includes('hunter2'));
++  });
++
++  test('when mistyped secret option uses = then value kept back', () => {
++    const program = new commander.Command();
++    program.command('release').addOption(new commander.Option('--token <v>').secret());
++    const output = parseError(program, ['release', '--tokn=hunter2']);
++    assert.ok(output.includes("unknown option '--tokn=[kept back]'"));
++    assert.ok(!output.includes('hunter2'));
++  });
++});
+diff --git a/typings/index.d.ts b/typings/index.d.ts
+index 4c5667a..0a5e491 100644
+--- a/typings/index.d.ts
++++ b/typings/index.d.ts
+@@ -108,6 +108,7 @@ export class Option {
+   envVar?: string;
+   parseArg?: <T>(value: string, previous: T) => T;
+   hidden: boolean;
++  isSecret: boolean;
+   argChoices?: string[];
+   helpGroupHeading?: string;
+ 
+@@ -182,6 +183,11 @@ export class Option {
+    */
+   choices(values: readonly string[]): this;
+ 
++  /**
++   * Keep the option value out of help and error messages, showing `[kept back]` instead.
++   */
++  secret(secret?: boolean): this;
++
+   /**
+    * Return option name.
+    */
+diff --git a/typings/index.test-d.ts b/typings/index.test-d.ts
+index b2e8e2a..f699184 100644
+--- a/typings/index.test-d.ts
++++ b/typings/index.test-d.ts
+@@ -681,6 +681,9 @@ expectType<string | undefined>(baseOption.defaultValueDescription);
+ expectType<unknown>(baseOption.presetArg);
+ expectType<string | undefined>(baseOption.envVar);
+ expectType<boolean>(baseOption.hidden);
++expectType<boolean>(baseOption.isSecret);
++expectType<commander.Option>(baseOption.secret());
++expectType<commander.Option>(baseOption.secret(false));
+ expectType<string[] | undefined>(baseOption.argChoices);
+ expectType<string | undefined>(baseOption.helpGroupHeading);
+ 

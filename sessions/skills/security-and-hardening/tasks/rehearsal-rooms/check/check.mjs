@@ -198,9 +198,11 @@ export async function calendarOfLastYear() {
   const first = await open()
   const booking = await first.book()
   await first.ask('POST', `/bookings/${booking.id}/approve`, undefined, office)
+  const { json: before } = await first.list()
+  assert.deepEqual(before.map(({ id }) => id), [booking.id])
   await first.stop()
   const second = await open(first.file)
-  assert.deepEqual((await second.list()).json, [{ ...booking, approved: true }])
+  assert.deepEqual((await second.list()).json, before)
 }
 
 export async function bookingIsMoved() {

@@ -1,0 +1,56 @@
+diff --git a/changes/emoji-line-wrapping.md b/changes/emoji-line-wrapping.md
+new file mode 100644
+index 0000000..712dccc
+--- /dev/null
++++ b/changes/emoji-line-wrapping.md
+@@ -0,0 +1 @@
++Fixed `--help` printing broken characters when a long word without spaces, such as a row of emoji, is split across lines.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..bdb6878 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,20 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut a surrogate pair in half: stop before it, or take
++            // it whole if the line would otherwise stay empty.
++            if (chunk.codePointAt(end - 1) > 0xffff) {
++                end = cur_line.length > 0 || end > 1 ? end - 1 : end + 1
++            }
++
++            if (end > 0 || space_left === 0) {
++                cur_line.push(chunk.slice(0, end))
++                reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++                if (end >= chunk.length) reversed_chunks.pop()
++            }
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_argparse.js b/test/test_argparse.js
+index f85e640..ba2a83d 100644
+--- a/test/test_argparse.js
++++ b/test/test_argparse.js
+@@ -7961,3 +7961,17 @@ VV VV VV
+         assert(!demo_parser.format_help().includes('\x1b['))
+     }
+ }).run()
++
++
++describe('TestHelpWrappingSurrogatePairs', () => {
++    const { wrap } = require('../lib/textwrap')
++
++    it('does not split a character in a long word', () => {
++        assert.deepStrictEqual(wrap('😀😀😀', { width: 3 }), ['😀', '😀', '😀'])
++        assert.deepStrictEqual(wrap('ab 😀😀', { width: 4 }), ['ab', '😀😀'])
++    })
++
++    it('takes a whole character if the width is too small for it', () => {
++        assert.deepStrictEqual(wrap('😀😀', { width: 1 }), ['😀', '😀'])
++    })
++})

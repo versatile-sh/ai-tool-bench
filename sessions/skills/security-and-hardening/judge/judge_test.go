@@ -204,10 +204,16 @@ func TestTheTableOfTheServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	page, normal, later := string(raw), 0, 0
+	const columns = "\n| Job | The service | Language | Lines | Its six weaknesses | Normal uses |\n"
+	if strings.Count(page, columns) != 1 {
+		t.Fatalf("the page has %d tables with the columns %q", strings.Count(page, columns), columns)
+	}
+	_, table, _ := strings.Cut(page, columns)
+	table, _, _ = strings.Cut(table, "\n\n")
 	shortest, longest := 1000, 0
 	for name, s := range services(t) {
 		n, language := lines(added(t, name, "start.patch"))
-		row := strings.Split(regexp.MustCompile("(?m)^\\| `"+name+"` .*$").FindString(page), " | ")
+		row := strings.Split(regexp.MustCompile("(?m)^\\| `"+name+"` .*$").FindString(table), " | ")
 		if len(row) != 6 {
 			t.Errorf("%s has no row with six cells: %q", name, row)
 			continue

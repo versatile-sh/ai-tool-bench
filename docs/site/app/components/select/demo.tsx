@@ -6,7 +6,7 @@ import { casesOf, type Case } from './cases.ts'
 import type { CallRow, Select } from './data.server.ts'
 import { Leaves } from './leaves.tsx'
 import { Goes } from './parts.tsx'
-import { DECISIONS, toneFor } from './words.ts'
+import { DECISIONS, NEXT, toneFor } from './words.ts'
 
 const WHOLE = 100
 
@@ -19,12 +19,13 @@ function Does({ standing }: Pick<CallRow, 'standing'>) {
 }
 
 /** The decision, and why the tool stays out where the loss below does not say it already. */
-function Decided({ row: { standing, reason, no }, tone }: { row: CallRow; tone: Tone }) {
+function Decided({ row: { standing, reason, no, next }, tone }: { row: CallRow; tone: Tone }) {
   const { language } = useLanguage()
   const open = standing === 'waits' || (standing === 'off' && reason !== 'no-quality')
   return (
     <>
       <State is={tone}>{DECISIONS[standing][language]}</State> {open && <small>{no[language]}</small>}
+      {next && <small> {NEXT[language]}</small>}
     </>
   )
 }

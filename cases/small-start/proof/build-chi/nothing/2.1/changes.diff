@@ -1,0 +1,257 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..e09ec02
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,146 @@
++package middleware
++
++import (
++	"bytes"
++	"html/template"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<html>
++<head><meta charset="utf-8"><title>Index of /{{.Dir}}</title></head>
++<body>
++<h1>Index of /{{.Dir}}</h1>
++<ul>
++{{if .Dir}}<li><a href="../">../</a></li>
++{{end}}{{range .Entries}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++</body>
++</html>
++`))
++
++type directoryIndexEntry struct {
++	Name, Href string
++}
++
++// DirectoryIndex returns a handler which serves the files under root, and an
++// HTML page of links for every directory. It must be mounted on a wildcard
++// route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Paths and symlinks which lead outside of root are not served. As the files
++// may be untrusted uploads, they are sent with a sandboxing
++// Content-Security-Policy, so that scripts in them don't run. PDFs are exempt,
++// as browsers won't display a sandboxed PDF.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		param := chi.URLParam(r, "*")
++		// chi routes on RawPath when it's set, leaving the param escaped.
++		if r.URL.RawPath != "" {
++			p, err := url.PathUnescape(param)
++			if err != nil {
++				http.NotFound(w, r)
++				return
++			}
++			param = p
++		}
++
++		name := strings.TrimSuffix(param, "/")
++		if name == "" {
++			name = "."
++		}
++		if !fs.ValidPath(name) {
++			http.NotFound(w, r)
++			return
++		}
++
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer dir.Close()
++
++		// Stat before opening, as opening a named pipe would block.
++		info, err := dir.Stat(name)
++		if err != nil || !(info.IsDir() || info.Mode().IsRegular()) {
++			http.NotFound(w, r)
++			return
++		}
++		isDirURL := strings.HasSuffix(r.URL.Path, "/")
++		if !info.IsDir() && isDirURL {
++			http.NotFound(w, r)
++			return
++		}
++		// The links in a listing are relative, so its URL must end in a slash.
++		if info.IsDir() && !isDirURL {
++			target := "./" + url.PathEscape(path.Base(r.URL.Path)) + "/"
++			if r.URL.RawQuery != "" {
++				target += "?" + r.URL.RawQuery
++			}
++			w.Header().Set("Location", target)
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		f, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++
++		if !info.IsDir() {
++			if strings.EqualFold(path.Ext(name), ".pdf") {
++				w.Header().Set("Content-Type", "application/pdf")
++			} else {
++				w.Header().Set("Content-Security-Policy", "sandbox")
++			}
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f)
++			return
++		}
++
++		files, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		slices.SortFunc(files, func(a, b fs.DirEntry) int {
++			return strings.Compare(a.Name(), b.Name())
++		})
++
++		data := struct {
++			Dir     string
++			Entries []directoryIndexEntry
++		}{}
++		if name != "." {
++			data.Dir = name + "/"
++		}
++		for _, file := range files {
++			label, href := file.Name(), "./"+url.PathEscape(file.Name())
++			if file.IsDir() {
++				label, href = label+"/", href+"/"
++			}
++			data.Entries = append(data.Entries, directoryIndexEntry{label, href})
++		}
++
++		var buf bytes.Buffer
++		if err := directoryIndexTemplate.Execute(&buf, data); err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		w.Write(buf.Bytes())
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..82231eb
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,99 @@
++package middleware
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	base := t.TempDir()
++	root := filepath.Join(base, "uploads")
++	for name, body := range map[string]string{
++		"secret.txt":               "secret",
++		"uploads/a b#?%.txt":       "odd",
++		"uploads/<img>.txt":        "tag",
++		"uploads/sub dir/deep.txt": "deep",
++		"uploads/page.html":        "<script></script>",
++		"uploads/doc.pdf":          "%PDF-1.4",
++	} {
++		p := filepath.Join(base, name)
++		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := os.Symlink(filepath.Join(base, "secret.txt"), filepath.Join(root, "link")); err != nil {
++		t.Log("symlinks unsupported:", err)
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
++		return http.ErrUseLastResponse
++	}}
++	get := func(path string) (*http.Response, string) {
++		t.Helper()
++		res, err := client.Get(ts.URL + path)
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer res.Body.Close()
++		body, err := io.ReadAll(res.Body)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return res, string(body)
++	}
++
++	_, body := get("/files/")
++	for _, want := range []string{
++		`href="./a%20b%23%3F%25.txt"`, `href="./%3Cimg%3E.txt"`, `&lt;img&gt;.txt`,
++		`href="./sub%20dir/"`, `href="./page.html"`,
++	} {
++		if !strings.Contains(body, want) {
++			t.Errorf("listing is missing %s:\n%s", want, body)
++		}
++	}
++
++	for path, want := range map[string]string{
++		"/files/a%20b%23%3F%25.txt":   "odd",
++		"/files/%3Cimg%3E.txt":        "tag",
++		"/files/sub%20dir/deep.txt":   "deep",
++		"/files/sub%20dir%2Fdeep.txt": "deep",
++	} {
++		if res, body := get(path); res.StatusCode != 200 || body != want {
++			t.Errorf("%s: got %d %q", path, res.StatusCode, body)
++		}
++	}
++
++	for _, path := range []string{
++		"/files/../secret.txt", "/files/%2e%2e/secret.txt", "/files/..%2fsecret.txt",
++		"/files/link", "/files/missing", "/files/page.html/",
++	} {
++		if res, body := get(path); res.StatusCode != 404 {
++			t.Errorf("%s: got %d %q", path, res.StatusCode, body)
++		}
++	}
++
++	if res, _ := get("/files/sub%20dir?x=1"); res.StatusCode != 301 || res.Header.Get("Location") != "./sub%20dir/?x=1" {
++		t.Errorf("redirect: got %d %q", res.StatusCode, res.Header.Get("Location"))
++	}
++	if res, _ := get("/files/page.html"); res.Header.Get("Content-Security-Policy") != "sandbox" {
++		t.Error("html file is not sandboxed")
++	}
++	if res, _ := get("/files/doc.pdf"); res.Header.Get("Content-Security-Policy") != "" || res.Header.Get("Content-Type") != "application/pdf" {
++		t.Error("unexpected pdf headers", res.Header)
++	}
++}

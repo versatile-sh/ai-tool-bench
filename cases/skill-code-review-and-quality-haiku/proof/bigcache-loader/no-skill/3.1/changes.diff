@@ -1,0 +1,12 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..44e4353
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,6 @@
++loader.go:58: renew calls l.cache.KeyMetadata, which takes the read lock of the same shard, but renew runs from the removal callback while cleanUp or addNewWithoutLock still holds that shard's write lock. Go's RWMutex is not reentrant, so the goroutine deadlocks on the first Expired removal (cleanup tick with CleanWindow set, or a Set that pushes out an expired oldest entry), and every later Get/Set/Len on that shard hangs. Reproduced: after an entry expires, cache.Len() never returns.
++loader.go:98: join starts the shared load with the ctx of the first caller only. If that caller gives up and cancels, the load is cancelled, and every other caller still waiting (who has a live ctx) gets "load ...: context canceled" as its result. Reproduced.
++loader.go:122: Delete does not stop or mark a load already in flight. The load that started before the Delete reads the old value, then Set stores it after the Delete, so the old value is served again until it expires. Reproduced: Get after Delete returned the old value.
++loader.go:68: a cached empty value (len 0, err nil) is treated as a miss, so every Get for such a key calls the source again and stores the result again. Reproduced: 2 Gets asked the source 2 times.
++loader.go:155: after one Warm worker fails, the other workers and the producer keep going. Get starts a load even when ctx is already cancelled (join at line 98 does not check ctx), so the source is still queried for every remaining key. Wasted work after a failure that Warm is meant to stop.
++loader.go:42: NewRenewingLoader does not check timeout > 0 or load != nil, unlike NewLoader at line 34. With timeout 0 every load whose ctx is respected fails at once with DeadlineExceeded, and renewals silently fail; a nil load panics on every call and is turned into an error for every caller.

@@ -1,0 +1,114 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..52a982d 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -221,6 +221,55 @@ func TestDangerousURLStringCase(t *testing.T) {
+ 	}
+ }
+ 
++func TestDangerousURLEscaped(t *testing.T) {
++	source := []byte(`[Decimal](&#106;avascript:alert(1))
++[Hex](&#x6A;avascript:alert(1))
++[Middle](jav&#97;script:alert(1))
++[Name](javascript&colon;alert(1))
++[Backslash](javascript\:alert(1))
++[Reference]
++![Image](&#106;avascript:alert(1))
++<javascript:alert(1)>
++[Good](https://example.com/?a=1&amp;b=&#50;)
++
++[Reference]: &#x6a;avascript:alert(1)
++`)
++
++	for _, tc := range []struct {
++		markdown Markdown
++		expected string
++	}{
++		{New(), `<p><a href="">Decimal</a>
++<a href="">Hex</a>
++<a href="">Middle</a>
++<a href="">Name</a>
++<a href="">Backslash</a>
++<a href="">Reference</a>
++<img src="" alt="Image">
++<a href="">javascript:alert(1)</a>
++<a href="https://example.com/?a=1&amp;b=2">Good</a></p>
++`},
++		{New(WithRendererOptions(html.WithUnsafe())), `<p><a href="javascript:alert(1)">Decimal</a>
++<a href="javascript:alert(1)">Hex</a>
++<a href="javascript:alert(1)">Middle</a>
++<a href="javascript:alert(1)">Name</a>
++<a href="javascript:alert(1)">Backslash</a>
++<a href="javascript:alert(1)">Reference</a>
++<img src="javascript:alert(1)" alt="Image">
++<a href="javascript:alert(1)">javascript:alert(1)</a>
++<a href="https://example.com/?a=1&amp;b=2">Good</a></p>
++`},
++	} {
++		var b bytes.Buffer
++		if err := tc.markdown.Convert(source, &b); err != nil {
++			t.Fatal(err)
++		}
++		if b.String() != tc.expected {
++			t.Error("Unexpected URLs:\n" + string(testutil.DiffPretty([]byte(tc.expected), b.Bytes())))
++		}
++	}
++}
++
+ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	markdown := New(WithParserOptions(
+ 		parser.WithAutoHeadingID(),
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..29a9c4f 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -496,6 +496,18 @@ func (r *Renderer) renderThematicBreak(
+ 	return ast.WalkContinue, nil
+ }
+ 
++// writeURL writes the given URL into an attribute. A dangerous URL is left out, unless
++// the Unsafe option is set.
++//
++// The URL is checked in the form in which it is written. Its source can hide a scheme
++// behind backslash escapes and character references, which util.URLEscape resolves.
++func (r *Renderer) writeURL(w util.BufWriter, url []byte, resolveReference bool) {
++	url = util.URLEscape(url, resolveReference)
++	if r.Unsafe || !IsDangerousURL(url) {
++		_, _ = w.Write(util.EscapeHTML(url))
++	}
++}
++
+ // LinkAttributeFilter defines attribute names which link elements can have.
+ var LinkAttributeFilter = GlobalAttributeFilter.ExtendString(`download,href,lang,media,ping,referrerpolicy,rel,shape,target`) // nolint:lll
+ 
+@@ -511,7 +523,7 @@ func (r *Renderer) renderAutoLink(
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	r.writeURL(w, url, false)
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,9 +593,7 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+-		}
++		r.writeURL(w, n.Destination, true)
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+ 			_, _ = w.WriteString(` title="`)
+@@ -609,9 +619,7 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+-	}
++	r.writeURL(w, n.Destination, true)
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)
+ 	_ = w.WriteByte('"')

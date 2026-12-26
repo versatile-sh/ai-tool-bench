@@ -1,0 +1,240 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..252ad72 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -451,6 +451,18 @@ error: option '--disable-server' cannot be used with option '-p, --port <number>
+ 
+ Specify a required (mandatory) option using the `Option` method `.makeOptionMandatory()`. This matches the `Command` method [`.requiredOption()`](#required-option).
+ 
++Declare that the value is a secret using the `Option` method `.secret()`. Commander then does not print the value, the help and the error messages have `[kept back]` in its place.
++
++```js
++program
++  .addOption(new Option('--token <value>', 'access token').env('TOKEN').default(savedToken).secret());
++```
++
++```console
++$ TOKEN=abc release
++error: option '--token <value>' value '[kept back]' from env 'TOKEN' is invalid. Not a token.
++```
++
+ ### Custom option processing
+ 
+ You may specify a function to do custom processing of option-arguments. The callback function receives two parameters,
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..2ee004e 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -602,7 +602,14 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       return target.parseArg(value, previous);
+     } catch (err) {
+       if (err.code === 'commander.invalidArgument') {
+-        const message = `${invalidArgumentMessage} ${err.message}`;
++        let explanation = err.message;
++        if (target instanceof Option && value) {
++          // Custom processing may include the value in the explanation.
++          explanation = explanation
++            .split(value)
++            .join(target._printableValue(value));
++        }
++        const message = `${invalidArgumentMessage} ${explanation}`;
+         this.error(message, { exitCode: err.exitCode, code: err.code });
+       }
+       throw err;
+@@ -709,13 +716,13 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     this.on('option:' + oname, (val) => {
+-      const invalidValueMessage = `error: option '${option.flags}' argument '${val}' is invalid.`;
++      const invalidValueMessage = `error: option '${option.flags}' argument '${option._printableValue(val)}' is invalid.`;
+       handleOptionValue(val, invalidValueMessage, 'cli');
+     });
+ 
+     if (option.envVar) {
+       this.on('optionEnv:' + oname, (val) => {
+-        const invalidValueMessage = `error: option '${option.flags}' value '${val}' from env '${option.envVar}' is invalid.`;
++        const invalidValueMessage = `error: option '${option.flags}' value '${option._printableValue(val)}' from env '${option.envVar}' is invalid.`;
+         handleOptionValue(val, invalidValueMessage, 'env');
+       });
+     }
+diff --git a/lib/help.js b/lib/help.js
+index d39a587..93f65b7 100644
+--- a/lib/help.js
++++ b/lib/help.js
+@@ -344,9 +344,10 @@ export class Help {
+         option.optional ||
+         (option.isBoolean() && typeof option.defaultValue === 'boolean');
+       if (showDefault) {
+-        extraInfo.push(
+-          `default: ${option.defaultValueDescription || JSON.stringify(option.defaultValue)}`,
+-        );
++        const defaultText =
++          option.defaultValueDescription ||
++          option._printableValue(JSON.stringify(option.defaultValue));
++        extraInfo.push(`default: ${defaultText}`);
+       }
+     }
+     // preset for boolean and negated are more for programmer than end user
+diff --git a/lib/option.js b/lib/option.js
+index ff8886a..3319ab7 100644
+--- a/lib/option.js
++++ b/lib/option.js
+@@ -30,6 +30,7 @@ export class Option {
+     this.envVar = undefined;
+     this.parseArg = undefined;
+     this.hidden = false;
++    this.secretValue = false;
+     this.argChoices = undefined;
+     this.conflictsWith = [];
+     this.implied = undefined;
+@@ -158,6 +159,31 @@ export class Option {
+     return this;
+   }
+ 
++  /**
++   * The option value is a secret. Commander does not print it: the help and the error messages
++   * have `[kept back]` in its place.
++   *
++   * @param {boolean} [secret=true]
++   * @return {Option}
++   */
++
++  secret(secret = true) {
++    this.secretValue = !!secret;
++    return this;
++  }
++
++  /**
++   * Return the value as text for the help and for error messages.
++   *
++   * @param {string} text
++   * @return {string}
++   * @package
++   */
++
++  _printableValue(text) {
++    return this.secretValue ? '[kept back]' : text;
++  }
++
+   /**
+    * @package
+    */
+diff --git a/tests/options.secret.test.js b/tests/options.secret.test.js
+new file mode 100644
+index 0000000..b44fc39
+--- /dev/null
++++ b/tests/options.secret.test.js
+@@ -0,0 +1,64 @@
++import { Command, InvalidArgumentError, Option } from '../index.js';
++import { createTestCommand } from './testHelpers.js';
++import { describe, test } from 'node:test';
++import assert from 'node:assert/strict';
++
++function checkToken(value) {
++  if (!value.startsWith('tk_')) {
++    throw new InvalidArgumentError(`${value} is not a token.`);
++  }
++  return value;
++}
++
++describe('Option.secret()', () => {
++  for (const makeOption of [
++    (flags) => new Option(flags).default('tk_123').secret(),
++    (flags) => new Option(flags).secret().default('tk_123'),
++  ]) {
++    test(`when default value then not in help: ${makeOption}`, () => {
++      const program = new Command();
++      program.addOption(makeOption('--token <value>'));
++      const help = program.helpInformation();
++      assert.ok(help.includes('(default: [kept back])'));
++      assert.ok(!help.includes('tk_123'));
++      assert.equal(program.opts().token, 'tk_123');
++    });
++  }
++
++  test('when invalid value from cli then not in error', () => {
++    const program = createTestCommand();
++    program.addOption(
++      new Option('--token <value>').argParser(checkToken).secret(),
++    );
++    assert.throws(
++      () => {
++        program.parse(['--token', 'abc'], { from: 'user' });
++      },
++      {
++        message:
++          "error: option '--token <value>' argument '[kept back]' is invalid. [kept back] is not a token.",
++      },
++    );
++  });
++
++  test('when invalid value from env then not in error', () => {
++    const program = createTestCommand();
++    program.addOption(
++      new Option('--token <value>')
++        .env('TEST_TOKEN')
++        .argParser(checkToken)
++        .secret(),
++    );
++    process.env.TEST_TOKEN = 'abc';
++    assert.throws(
++      () => {
++        program.parse([], { from: 'user' });
++      },
++      {
++        message:
++          "error: option '--token <value>' value '[kept back]' from env 'TEST_TOKEN' is invalid. [kept back] is not a token.",
++      },
++    );
++    delete process.env.TEST_TOKEN;
++  });
++});
+diff --git a/typings/index.d.ts b/typings/index.d.ts
+index 4c5667a..76abdb1 100644
+--- a/typings/index.d.ts
++++ b/typings/index.d.ts
+@@ -108,6 +108,7 @@ export class Option {
+   envVar?: string;
+   parseArg?: <T>(value: string, previous: T) => T;
+   hidden: boolean;
++  secretValue: boolean;
+   argChoices?: string[];
+   helpGroupHeading?: string;
+ 
+@@ -177,6 +178,12 @@ export class Option {
+    */
+   hideHelp(hide?: boolean): this;
+ 
++  /**
++   * The option value is a secret. Commander does not print it: the help and the error messages
++   * have `[kept back]` in its place.
++   */
++  secret(secret?: boolean): this;
++
+   /**
+    * Only allow option value to be one of choices.
+    */
+diff --git a/typings/index.test-d.ts b/typings/index.test-d.ts
+index b2e8e2a..5c58281 100644
+--- a/typings/index.test-d.ts
++++ b/typings/index.test-d.ts
+@@ -681,6 +681,7 @@ expectType<string | undefined>(baseOption.defaultValueDescription);
+ expectType<unknown>(baseOption.presetArg);
+ expectType<string | undefined>(baseOption.envVar);
+ expectType<boolean>(baseOption.hidden);
++expectType<boolean>(baseOption.secretValue);
+ expectType<string[] | undefined>(baseOption.argChoices);
+ expectType<string | undefined>(baseOption.helpGroupHeading);
+ 
+@@ -716,6 +717,11 @@ expectType<commander.Option>(baseOption.hideHelp());
+ expectType<commander.Option>(baseOption.hideHelp(true));
+ expectType<commander.Option>(baseOption.hideHelp(false));
+ 
++// secret
++expectType<commander.Option>(baseOption.secret());
++expectType<commander.Option>(baseOption.secret(true));
++expectType<commander.Option>(baseOption.secret(false));
++
+ // choices
+ expectType<commander.Option>(baseOption.choices(['a', 'b']));
+ expectType<commander.Option>(baseOption.choices(['a', 'b'] as const));

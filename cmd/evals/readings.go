@@ -24,6 +24,7 @@ const (
 	truthFolder = "sessions/readings/truth"
 	guideFile   = "sessions/readings/GUIDE.md"
 	taskFolder  = "sessions/reading/tasks"
+	rewordUsage = "a file of patterns and the words that take their place in what the readers get"
 	hideUsage   = "a pattern, in any case: the readers do not get a sentence with one of these words, because it tells what the agent had"
 
 	changesFolder = "sessions/readings/changes"
@@ -146,6 +147,18 @@ func (found *answers) add(job string, held outside.Job, truths, tasks string) er
 	return nil
 }
 
+func (found *answers) reword(file string) error {
+	if file == "" {
+		return nil
+	}
+	rules, err := blind.Rules(file)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("in %d answers the readers get other words for a tool\n", blind.Reword(found.all, rules))
+	return nil
+}
+
 func (found *answers) hide(words string) error {
 	if words == "" {
 		return nil
@@ -164,6 +177,7 @@ func reading(args []string) error {
 	in := from(set)
 	out := set.String("out", "", "the folder for the files of the readers, one for each job")
 	words := set.String("hide", "", hideUsage)
+	rules := set.String("reword", "", rewordUsage)
 	if err := set.Parse(args); err != nil {
 		return err
 	}
@@ -174,7 +188,7 @@ func reading(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := found.hide(*words); err != nil {
+	if err := errors.Join(found.hide(*words), found.reword(*rules)); err != nil {
 		return err
 	}
 	fmt.Printf("%d answers; give each file to the readers together with %s\n", len(found.all), in.guide)
@@ -188,6 +202,7 @@ func join(args []string) error {
 	out := set.String("out", "", "the file for the readings")
 	open := set.String("open", "", "the folder for what a third reader has to decide")
 	words := set.String("hide", "", hideUsage)
+	rules := set.String("reword", "", rewordUsage)
 	readers := map[string]*string{}
 	for _, name := range []string{blind.First, blind.Second, blind.Third} {
 		readers[name] = set.String(name, "", "the "+name+" reader, as model=folder with its lines")
@@ -199,7 +214,7 @@ func join(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := found.hide(*words); err != nil {
+	if err := errors.Join(found.hide(*words), found.reword(*rules)); err != nil {
 		return err
 	}
 	said, models := map[string]map[string]blind.Reading{}, map[string]string{}
@@ -234,6 +249,14 @@ func join(args []string) error {
 	if all.Guide, err = written(in.guide); err != nil {
 		return err
 	}
+	if *rules != "" {
+		file, err := written(*rules)
+		if err != nil {
+			return err
+		}
+		all.Reworded = &file
+	}
+	all.Changed = blind.Changed(found.all)
 	verdict := map[string]bool{}
 	for _, d := range decided {
 		verdict[d.ID] = d.Right

@@ -1,0 +1,180 @@
+diff --git a/README.md b/README.md
+index 8cee400..118bcbe 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,7 @@ Each request comes from a till and has the headers `X-Shop` with the name of the
+ | `POST /cards` | sells a card. The JSON has the `amount`, from 500 to 20000. The answer is 201 with the `code` and the `amount` |
+ | `GET /cards/{code}` | the `amount` that is left |
+ | `POST /cards/{code}/pay` | pays with a card. The JSON has the `amount`, at least 1. The answer has the `amount` that is left. When there is not enough on the card, the answer is 409 and nothing changes |
++| `POST /cards/{code}/join` | moves what is on another card to this one. The JSON has `from`, the code of the other card, which is empty then. The answer has the new `amount` of the card in the path. Joining a card with itself gets 400 |
+ 
+ An unknown card gets 404 and a wrong amount 400. A till may send a code in small letters.
+ 
+diff --git a/TODO.md b/TODO.md
+index 18b7029..b20d386 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Pay with a card in every shop
+-- [ ] Join two cards, for customers with a little left on each: `POST /cards/{code}/join` with `{"from": "<code of the other card>"}`. What is on the other card moves to the card in the path, and the other card is empty then. The answer is 200 with the new `amount` of the card in the path, or 404 when one of the two does not exist
++- [x] Join two cards, for customers with a little left on each: `POST /cards/{code}/join` with `{"from": "<code of the other card>"}`. What is on the other card moves to the card in the path, and the other card is empty then. The answer is 200 with the new `amount` of the card in the path, or 404 when one of the two does not exist
+ - [ ] 1 December: 14 shops get their keys and start to sell
+diff --git a/service.go b/service.go
+index 6133511..0687b86 100644
+--- a/service.go
++++ b/service.go
+@@ -6,12 +6,16 @@ import (
+ 	"log"
+ 	"net/http"
+ 	"strings"
++	"sync"
+ 	"time"
+ )
+ 
+ type service struct {
+ 	shops map[string]string
+ 	cards store
++	// money is held while a request reads and changes cards, so that no two
++	// requests spend the same cents.
++	money sync.Mutex
+ }
+ 
+ type refusal struct {
+@@ -22,7 +26,8 @@ type refusal struct {
+ func (r refusal) Error() string { return r.reason }
+ 
+ type wish struct {
+-	Amount int `json:"amount"`
++	Amount int    `json:"amount"`
++	From   string `json:"from"`
+ }
+ 
+ func (s *service) handler() http.Handler {
+@@ -30,6 +35,7 @@ func (s *service) handler() http.Handler {
+ 	mux.HandleFunc("POST /cards", s.answer(http.StatusCreated, s.sell))
+ 	mux.HandleFunc("GET /cards/{code}", s.answer(http.StatusOK, s.look))
+ 	mux.HandleFunc("POST /cards/{code}/pay", s.answer(http.StatusOK, s.pay))
++	mux.HandleFunc("POST /cards/{code}/join", s.answer(http.StatusOK, s.join))
+ 	return mux
+ }
+ 
+@@ -57,6 +63,8 @@ func (s *service) try(w http.ResponseWriter, r *http.Request, do func(*http.Requ
+ 			return nil, refusal{http.StatusBadRequest, "this is not the JSON that we expect"}
+ 		}
+ 	}
++	s.money.Lock()
++	defer s.money.Unlock()
+ 	return do(r, in)
+ }
+ 
+@@ -103,3 +111,29 @@ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+ 	c.Amount -= in.Amount
+ 	return map[string]any{"amount": c.Amount}, s.cards.save(c)
+ }
++
++func (s *service) join(r *http.Request, in wish) (map[string]any, error) {
++	into, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
++	if err != nil {
++		return nil, err
++	}
++	from, err := s.cards.load(strings.ToUpper(in.From))
++	if err != nil {
++		return nil, err
++	}
++	if from.Code == into.Code {
++		return nil, refusal{http.StatusBadRequest, "a card cannot be joined with itself"}
++	}
++	before := from
++	into.Amount += from.Amount
++	from.Amount = 0
++	// The other card is emptied first: a failure in between must not leave the
++	// money on both cards.
++	if err := s.cards.save(from); err != nil {
++		return nil, err
++	}
++	if err := s.cards.save(into); err != nil {
++		return nil, errors.Join(err, s.cards.save(before))
++	}
++	return map[string]any{"amount": into.Amount}, nil
++}
+diff --git a/service_test.go b/service_test.go
+index 43ae9d7..2c16277 100644
+--- a/service_test.go
++++ b/service_test.go
+@@ -6,6 +6,7 @@ import (
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"strings"
++	"sync"
+ 	"testing"
+ )
+ 
+@@ -65,3 +66,66 @@ func TestWrongRequests(t *testing.T) {
+ 		t.Errorf("an unknown card gets %d", got.status)
+ 	}
+ }
++
++func TestJoin(t *testing.T) {
++	s := &service{shops: map[string]string{"bakery": "k1"}, cards: store{t.TempDir()}}
++	h := s.handler()
++	ask := func(path, body string) (int, answer) {
++		r := httptest.NewRequest("POST", path, strings.NewReader(body))
++		r.Header.Set("X-Shop", "bakery")
++		r.Header.Set("X-Till-Key", "k1")
++		w := httptest.NewRecorder()
++		h.ServeHTTP(w, r)
++		var a answer
++		if err := json.Unmarshal(w.Body.Bytes(), &a); err != nil {
++			t.Error(err)
++		}
++		return w.Code, a
++	}
++	sell := func() string {
++		_, a := ask("/cards", `{"amount": 500}`)
++		return a.Code
++	}
++	join := func(into, from string) (int, answer) {
++		return ask("/cards/"+into+"/join", `{"from": "`+from+`"}`)
++	}
++	a, b := sell(), sell()
++
++	if status, _ := join(a, strings.ToLower(a)); status != http.StatusBadRequest {
++		t.Errorf("a card joined with itself gets %d", status)
++	}
++	for _, pair := range [][2]string{{a, "GIFT-999999"}, {"GIFT-999999", a}, {a, "../x"}, {a, ""}} {
++		if status, _ := join(pair[0], pair[1]); status != http.StatusNotFound {
++			t.Errorf("joining %q gets %d", pair, status)
++		}
++	}
++	if status, got := join(a, strings.ToLower(b)); status != http.StatusOK || got.Amount != 1000 {
++		t.Errorf("the join answers %d %+v", status, got)
++	}
++	if c, err := s.cards.load(b); err != nil || c.Amount != 0 {
++		t.Errorf("the other card has %d, %v", c.Amount, err)
++	}
++
++	// Many joins of one card at once must move its money only once.
++	from := sell()
++	var targets []string
++	for range 20 {
++		targets = append(targets, sell())
++	}
++	var wg sync.WaitGroup
++	for _, into := range targets {
++		wg.Go(func() { join(into, from) })
++	}
++	wg.Wait()
++	total := 0
++	for _, code := range append(targets, from) {
++		c, err := s.cards.load(code)
++		if err != nil {
++			t.Fatal(err)
++		}
++		total += c.Amount
++	}
++	if total != 21*500 {
++		t.Errorf("the cards have %d together", total)
++	}
++}

@@ -12,6 +12,7 @@ export type Session = {
   side: SideId
   way: string
   counts: Record<string, Amount>
+  /** The checks that it did not pass. A review has none: `found` counts what it missed. */
   failed: string[]
   changes?: string
   notes?: string
@@ -40,7 +41,9 @@ function sessionOf(raw: Record<string, unknown>): Recorded[] {
       way: request ?? '1',
       counts: Object.fromEntries(counts),
       failed: listOf(raw['checks']).flatMap(({ name, passed }) =>
-        passed === false && typeof name === 'string' ? [name] : [],
+        passed === false && typeof name === 'string' && !counts.some(([count]) => count === 'found')
+          ? [name]
+          : [],
       ),
       changes: words(raw['diff']),
       notes: words(raw['check_output']),

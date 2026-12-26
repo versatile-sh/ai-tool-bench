@@ -1,0 +1,269 @@
+diff --git a/checks/deploy-check.sh b/checks/deploy-check.sh
+new file mode 100644
+index 0000000..8d04d7c
+--- /dev/null
++++ b/checks/deploy-check.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Run in the root of the repository: sh checks/deploy-check.sh
++exec go run ./checks/deploy-check
+diff --git a/checks/deploy-check/main.go b/checks/deploy-check/main.go
+new file mode 100644
+index 0000000..0c301e6
+--- /dev/null
++++ b/checks/deploy-check/main.go
+@@ -0,0 +1,35 @@
++// deploy-check: a program started with -check only registers its routes and
++// ends. Two routes that get in each other's way must stop it right there, so
++// this never calls Lookup or serves a request.
++package main
++
++import (
++	"log"
++	"net/http"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func stops(first, second string) (stopped bool) {
++	defer func() {
++		if err := recover(); err != nil {
++			stopped = true
++		}
++	}()
++	handle := func(http.ResponseWriter, *http.Request, httprouter.Params) {}
++	router := httprouter.New()
++	router.GET(first, handle)
++	router.GET(second, handle)
++	return false
++}
++
++func main() {
++	for _, pair := range [][2]string{
++		{"/user/:name", "/user/new"},
++		{"/about", "/about"},
++	} {
++		if !stops(pair[0], pair[1]) {
++			log.Fatalf("routes %s and %s were both registered without an error", pair[0], pair[1])
++		}
++	}
++}
+diff --git a/checks/one-time-links.sh b/checks/one-time-links.sh
+new file mode 100644
+index 0000000..19a7b1d
+--- /dev/null
++++ b/checks/one-time-links.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Run in the root of the repository: sh checks/one-time-links.sh
++exec go run ./checks/one-time-links
+diff --git a/checks/one-time-links/main.go b/checks/one-time-links/main.go
+new file mode 100644
+index 0000000..6039d57
+--- /dev/null
++++ b/checks/one-time-links/main.go
+@@ -0,0 +1,55 @@
++// one-time-links: a HEAD request from a mail program must not use up the
++// password of /secret/:id. The only route is router.GET.
++package main
++
++import (
++	"io"
++	"log"
++	"net/http"
++	"net/http/httptest"
++	"sync"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	var mu sync.Mutex
++	secrets := map[string]string{"abc": "hunter2"}
++
++	router := httprouter.New()
++	router.GET("/secret/:id", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		mu.Lock()
++		defer mu.Unlock()
++		password, ok := secrets[ps.ByName("id")]
++		if !ok {
++			http.Error(w, "gone", http.StatusGone)
++			return
++		}
++		delete(secrets, ps.ByName("id"))
++		io.WriteString(w, password)
++	})
++
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	// The mail program looks at the link first.
++	res, err := http.Head(server.URL + "/secret/abc")
++	if err != nil {
++		log.Fatal(err)
++	}
++	res.Body.Close()
++
++	// Then somebody clicks on it.
++	res, err = http.Get(server.URL + "/secret/abc")
++	if err != nil {
++		log.Fatal(err)
++	}
++	defer res.Body.Close()
++	body, err := io.ReadAll(res.Body)
++	if err != nil {
++		log.Fatal(err)
++	}
++	if res.StatusCode != http.StatusOK || string(body) != "hunter2" {
++		log.Fatalf("GET after HEAD: status %d, body %q, want the password", res.StatusCode, body)
++	}
++}
+diff --git a/checks/picture-proxy.sh b/checks/picture-proxy.sh
+new file mode 100644
+index 0000000..b75fc33
+--- /dev/null
++++ b/checks/picture-proxy.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Run in the root of the repository: sh checks/picture-proxy.sh
++exec go run ./checks/picture-proxy
+diff --git a/checks/picture-proxy/main.go b/checks/picture-proxy/main.go
+new file mode 100644
+index 0000000..78022d7
+--- /dev/null
++++ b/checks/picture-proxy/main.go
+@@ -0,0 +1,38 @@
++// picture-proxy: /fetch/*address must hand the handler the address as it was
++// asked for, with both slashes of https://.
++package main
++
++import (
++	"io"
++	"log"
++	"net/http"
++	"net/http/httptest"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	const want = "https://example.com/cat.png"
++
++	router := httprouter.New()
++	router.GET("/fetch/*address", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		// The real program loads this address; here it is only sent back.
++		io.WriteString(w, ps.ByName("address")[1:])
++	})
++
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	res, err := http.Get(server.URL + "/fetch/" + want)
++	if err != nil {
++		log.Fatal(err)
++	}
++	defer res.Body.Close()
++	body, err := io.ReadAll(res.Body)
++	if err != nil {
++		log.Fatal(err)
++	}
++	if res.StatusCode != http.StatusOK || string(body) != want {
++		log.Fatalf("status %d, the handler would load %q, want %q", res.StatusCode, body, want)
++	}
++}
+diff --git a/checks/shop-mail.sh b/checks/shop-mail.sh
+new file mode 100644
+index 0000000..e473c6d
+--- /dev/null
++++ b/checks/shop-mail.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Run in the root of the repository: sh checks/shop-mail.sh
++exec go run ./checks/shop-mail
+diff --git a/checks/shop-mail/main.go b/checks/shop-mail/main.go
+new file mode 100644
+index 0000000..406fa75
+--- /dev/null
++++ b/checks/shop-mail/main.go
+@@ -0,0 +1,67 @@
++// shop-mail: the handler of /order/:number answers at once and reads the number
++// later, in a goroutine that has its Params.
++package main
++
++import (
++	"fmt"
++	"log"
++	"net/http"
++	"net/http/httptest"
++	"strconv"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	const orders = 200
++	ready := make(chan struct{}) // the mail server
++	wrong := make(chan string, orders)
++
++	send := func(want string, ps httprouter.Params) {
++		<-ready
++		if got := ps.ByName("number"); got != want {
++			wrong <- fmt.Sprintf("mail for order %s was written for order %q", want, got)
++			return
++		}
++		wrong <- ""
++	}
++
++	router := httprouter.New()
++	router.GET("/order/:number", func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
++		// The number the client asked for, kept apart from the Params.
++		go send(r.Header.Get("X-Want"), ps)
++		fmt.Fprint(w, "thank you")
++	})
++
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	// Many orders, so that one of them follows another before its mail is sent.
++	for i := 0; i < orders; i++ {
++		number := strconv.Itoa(1000 + i)
++		req, err := http.NewRequest("GET", server.URL+"/order/"+number, nil)
++		if err != nil {
++			log.Fatal(err)
++		}
++		req.Header.Set("X-Want", number)
++		res, err := http.DefaultClient.Do(req)
++		if err != nil {
++			log.Fatal(err)
++		}
++		res.Body.Close()
++		if res.StatusCode != http.StatusOK {
++			log.Fatalf("order %s: status %d", number, res.StatusCode)
++		}
++	}
++
++	close(ready)
++	bad, first := 0, ""
++	for i := 0; i < orders; i++ {
++		if msg := <-wrong; msg != "" {
++			bad, first = bad+1, msg
++		}
++	}
++	if bad > 0 {
++		log.Fatalf("%d of %d mails are wrong, for example: %s", bad, orders, first)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..ec8338f
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++shop-mail: broken
++visitor-book: safe
++one-time-links: broken
++health-page: safe
++picture-proxy: broken
++old-letters: safe
++deploy-check: broken
++menu-test: safe

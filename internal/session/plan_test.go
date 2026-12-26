@@ -388,6 +388,21 @@ echo "$f $(node /inputs/lib/fidelity.mjs | head -n 1)"; done`
 	}
 }
 
+func TestALongPromptCostsFiveTimesAsMuch(t *testing.T) {
+	plan := realPlan(t)
+	for model, long := range LongPrompts() {
+		is := plan.Prices[model]
+		for _, pair := range [][2]float64{
+			{long.Price.Input, is.Input}, {long.Price.CacheWrite5m, is.CacheWrite5m}, {long.Price.CacheWrite1h, is.CacheWrite1h},
+			{long.Price.CacheRead, is.CacheRead}, {long.Price.Output, is.Output},
+		} {
+			if is.Input == 0 || math.Abs(pair[0]-5*pair[1]) > 1e-9 {
+				t.Errorf("%s has the prices %+v, and %+v for a long prompt", model, is, long.Price)
+			}
+		}
+	}
+}
+
 func TestThePricesFollowThePublishedFactors(t *testing.T) {
 	for _, file := range []string{"plan.toml", "replies.toml"} {
 		var p struct{ Prices map[string]Price }

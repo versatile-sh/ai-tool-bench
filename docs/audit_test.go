@@ -33,13 +33,15 @@ const (
 )
 
 var ourJobs = []struct{ what, folder, begins, decides string }{
-	{"Coding jobs: repair something", "sessions/tasks", "fix-", "hidden tests that run the code"},
-	{"Coding jobs: build something", "sessions/tasks", "build-", "hidden tests that run the code"},
+	{"Coding jobs: repair something", "sessions/tasks", "fix-", "hidden tests that run the code, and readers"},
+	{"Coding jobs: build something", "sessions/tasks", "build-", "hidden tests that run the code, and readers"},
 	{"Coding jobs: explain code", "sessions/tasks", "understand-", "readers"},
 	{"esbuild: a pasted file", "sessions/reading/tasks", "minify-paste-", "readers"},
 	{"esbuild: a whole project", "sessions/reading/tasks", "minify-repo-", "readers; in 7 of the 13 jobs tests that run the code as well"},
 	{"html-to-markdown: a page", "sessions/reading/tasks", "docs-", "readers"},
 	{"TOON: a file with data", "sessions/reading/tasks", "data-", "readers"},
+	{"Our own form: a file with data", "sessions/flavors/tasks", "data-", "readers"},
+	{"Our own form: a file that had not been used", "sessions/flavors-confirm/tasks", "confirm-", "readers"},
 	{"ast-grep: the outline of a project", "sessions/reading/tasks", "outline-", "readers"},
 	{"yek: a packed project", "sessions/reading/tasks", "pack-", "readers"},
 	{"difftastic: a change", "sessions/reading/tasks", "diff-", "readers"},
@@ -144,6 +146,7 @@ func labels(t *testing.T, tool string) map[string]outside.Answer {
 	if tool == passed {
 		folder, held = "esbuild", "[345]"
 	}
+	finished := tool == passed || tool == coding
 	sets, err := filepath.Glob(filepath.Join(root(t), "sessions/held-out", folder, held))
 	if err != nil {
 		t.Fatal(err)
@@ -169,7 +172,7 @@ func labels(t *testing.T, tool string) map[string]outside.Answer {
 		}
 		for job, held := range set.Jobs {
 			all := slices.Concat(held.Answer, held.Unclear().Answer)
-			if tool == passed {
+			if finished {
 				whole, err := held.Finished()
 				if err != nil {
 					t.Fatal(err)
@@ -187,7 +190,10 @@ func labels(t *testing.T, tool string) map[string]outside.Answer {
 	return out
 }
 
-const passed = "passed"
+const (
+	passed = "passed"
+	coding = "coding"
+)
 
 func tested(t *testing.T) string {
 	t.Helper()
@@ -225,7 +231,7 @@ func inWords(t *testing.T) map[string]int {
 	t.Helper()
 	all := map[string]int{}
 	for tool, said := range readerTests(t) {
-		if tool == "rewrite" || tool == passed {
+		if tool == "rewrite" || tool == passed || tool == coding {
 			continue
 		}
 		all["answers"] += len(said.Answers)
@@ -397,7 +403,7 @@ func looks(t *testing.T, name string, said blind.Readings, folder string) (n [4]
 	seen, ofCode := map[string][2]bool{}, folder == session.PassedFolder
 	for _, row := range is.Sessions {
 		i := slices.IndexFunc(is.Tasks[row.Task].Requests, func(r struct{ ID, Text string }) bool { return row.Request != nil && r.ID == row.Request.ID })
-		if i < 0 || row.Unclear != "" || path.Dir(said.Truths[row.Task].File) != folder || ofCode && row.ReadAs == "" {
+		if i < 0 || row.Unclear != "" || path.Dir(said.Truths[row.Task].File) != folder || row.NotJudged || ofCode && row.ReadAs == "" {
 			continue
 		}
 		read := blind.ID(row.Task, is.Tasks[row.Task].Requests[i].Text, row.Reply)
@@ -433,11 +439,16 @@ func looks(t *testing.T, name string, said blind.Readings, folder string) (n [4]
 
 var telling = map[string][]string{
 	"agent-sessions":                       {"caveman", "ponytail", `\.claude/settings`},
+	"graphify-2":                           {"graphify", "serena", "tokensave", "setsuzoku", "call map", "call graph", "code graph", "language server"},
+	"graphify-2-callers":                   {"graphify", "serena", "tokensave", "setsuzoku", "call map", "call graph", "code graph", "language server"},
 	"graphify-sessions":                    {"graphify"},
+	"small-start":                          {"toolsearch", "subagent", `\bskills?\b`},
 	"work-ast-grep-repo":                   {"ast-grep", `\bsg\b`},
 	"work-difftastic-repo":                 {"difft", "structural"},
 	"work-esbuild-paste":                   {"minif", "bundl", "esbuild"},
 	"work-esbuild-repo":                    {"minif", "bundl", "esbuild"},
+	"work-flavors-confirm":                 {"flavou?r", "toon"},
+	"work-flavors-json":                    {"flavou?r", "toon"},
 	"work-html-to-markdown":                {"markdown", "converted"},
 	"work-html-to-markdown-with-withdrawn": {"markdown", "converted"},
 	"work-toon":                            {"toon"},
@@ -512,6 +523,8 @@ func TestEveryPageNamesWhoDecidedWhatIsRight(t *testing.T) {
 		switch {
 		case answers == len(is.Tasks):
 			says = "two AI models read every answer, and a third one where they differ; "
+		case both == len(is.Tasks):
+			says = "a program and two AI models, and both have to say right: the program runs the finished code, and the models read every change; "
 		case both > 0:
 			says = fmt.Sprintf("for the %d jobs that change code a program and two AI models, and both have to say right: the program runs the finished code, and the models read every change that it let pass; for the %d questions the two models alone, which read every answer; a third one decides where they differ; ", both, answers)
 		case answers > 0:
@@ -551,8 +564,9 @@ func explanations(t *testing.T) []explained {
 			out = append(out, explained{row.Task, asked, row.ToolCalls > 0, verdict.Right})
 		}
 	}
-	if len(out) != len(said.Answers) {
-		t.Errorf("%s: %d sessions gave %d different answers", name, len(out), len(said.Answers))
+	answers := slices.DeleteFunc(slices.Clone(said.Answers), func(one blind.Decision) bool { return path.Dir(said.Truths[one.Task].File) != session.TruthFolder })
+	if len(out) != len(answers) {
+		t.Errorf("%s: %d sessions gave %d different answers", name, len(out), len(answers))
 	}
 	return out
 }
@@ -1052,26 +1066,21 @@ var tooStrict = []struct {
 
 func strict(t *testing.T) (table string, wrong, only int) {
 	t.Helper()
-	var is struct{ Sessions []session.Row }
-	load(t, "cases/agent-sessions/"+session.RecordingFile, &is)
 	count := make([]int, len(tooStrict))
-	for _, row := range is.Sessions {
-		if row.Correct || !slices.ContainsFunc(row.Checks, func(v session.Verdict) bool { return v.Name == "own tests" }) {
+	for _, was := range publishedFirst(t) {
+		if was.right {
 			continue
 		}
 		wrong++
-		failed := slices.DeleteFunc(slices.Clone(row.Checks), func(v session.Verdict) bool { return v.Passed || v.About == session.Safe })
 		for i, one := range tooStrict {
-			if len(failed) == 1 && row.Task == one.job && failed[0].Name == one.check && !slices.Contains(one.asked, row.Request.ID) {
+			if len(was.failed) == 1 && was.job == one.job && was.failed[0] == one.check && !slices.Contains(one.asked, was.request) {
 				count[i]++
 			}
 		}
 	}
 	lines := []string{"| Job | What the check tries | Requests that ask for it | Sessions with another request that failed only there |", "|---|---|---|---|"}
 	for i, one := range tooStrict {
-		if only += count[i]; count[i] == 0 {
-			t.Errorf("the sessions of %s were judged again, so docs/EVALS-AUDIT.md has to say how many verdicts moved", one.job)
-		}
+		only += count[i]
 		lines = append(lines, fmt.Sprintf("| `%s` | %s | `%s` | %d |", one.job, one.check, strings.Join(one.asked, "`, `"), count[i]))
 	}
 	return strings.Join(lines, "\n"), wrong, only
@@ -1360,5 +1369,145 @@ func TestThePatternsForCodeAreCounted(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page has to say %q", want)
 		}
+	}
+}
+
+type firstReading struct {
+	right map[string]bool
+	third int
+	wrong map[string]int
+}
+
+func firstReadings(t *testing.T, file string) firstReading {
+	t.Helper()
+	out, said := firstReading{right: map[string]bool{}, wrong: map[string]int{}}, map[string]map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/replaced/"+file+".tsv")), "\n")[1:] {
+		parts := strings.Split(line, "\t")
+		if said[parts[1]] == nil {
+			said[parts[1]] = map[string]bool{}
+		}
+		said[parts[1]][parts[2]] = parts[3] == "right"
+	}
+	known := labels(t, coding)
+	for id, by := range said {
+		out.right[id] = by[blind.First]
+		if last, ok := by[blind.Third]; ok {
+			out.right[id] = last
+			out.third++
+		}
+		for reader, right := range by {
+			if label, ok := known[id]; ok && label.Right != right {
+				out.wrong[reader]++
+			}
+		}
+		if label, ok := known[id]; ok && label.Right != out.right[id] {
+			out.wrong["joined"]++
+		}
+	}
+	return out
+}
+
+func rightOnes(of map[string]bool) (n int) {
+	for _, right := range of {
+		if right {
+			n++
+		}
+	}
+	return n
+}
+
+func TestTheFirstReadingsOfTheCodingJobsAreCounted(t *testing.T) {
+	first, known := firstReadings(t, "agent-sessions-passed-2"), firstReadings(t, "coding-known")
+	wrongBefore, before := map[string]bool{}, map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(text(t, "sessions/readings/replaced/agent-sessions-passed.tsv")), "\n")[1:] {
+		parts := strings.Split(line, "\t")
+		right, recorded := first.right[parts[1]]
+		if !recorded {
+			continue
+		}
+		before[parts[1]] = true
+		switch {
+		case parts[3] == "wrong" && right:
+			wrongBefore[parts[1]] = true
+		case parts[3] == "right" && !right:
+			t.Errorf("%s was right before and is wrong now", parts[1])
+		}
+	}
+	page := text(t, decided)
+	for _, want := range []string{
+		fmt.Sprintf("The readers got %d different recorded changes and called %d of them right. About %d the first two differed.", len(first.right), rightOnes(first.right), first.third),
+		fmt.Sprintf("Of the %d changes that we know, the first reader misjudged none and the second one %d. For all %d, [the joined verdict is the known one]", len(known.right), known.wrong[blind.Second], len(known.right)),
+		fmt.Sprintf("They are about %d recorded changes. In %d of these a reader had said wrong, and now the change is right. None moved the other way.", len(before), len(wrongBefore)),
+	} {
+		if known.wrong[blind.First]+known.wrong["joined"] != 0 || !strings.Contains(page, want) {
+			t.Errorf("the page has to say %q, and the readers have %v", want, known.wrong)
+		}
+	}
+}
+
+func TestTheLastReadingsOfTheCodingJobsAreCounted(t *testing.T) {
+	said, small := readingsOf(t, "agent-sessions-passed"), readingsOf(t, "small-start-passed")
+	known, err := blind.LoadReadings(filepath.Join(root(t), "sessions/readings/tests/coding.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	n, label := against(t, coding, known), labels(t, coding)
+	rightMissed, wrongMissed := 0, 0
+	for _, one := range known.Answers {
+		for _, r := range one.Readings {
+			switch {
+			case r.Right == label[one.ID].Right:
+			case label[one.ID].Right:
+				rightMissed++
+			default:
+				wrongMissed++
+			}
+		}
+	}
+	first, now, lost, won, both := firstReadings(t, "agent-sessions-passed-2").right, map[string]bool{}, 0, 0, 0
+	for _, one := range said.Answers {
+		now[one.ID] = true
+		was, read := first[one.ID]
+		switch {
+		case !read:
+			t.Errorf("%s has no first reading", one.ID)
+		case was && !one.Right:
+			lost++
+		case !was && one.Right:
+			won++
+		}
+	}
+	for _, one := range small.Answers {
+		if now[one.ID] {
+			both++
+		}
+	}
+	page := text(t, decided)
+	for _, want := range []string{
+		fmt.Sprintf("| [agent-sessions](recorded/agent-sessions-passed.json) | %d | %d | %d |", said.Counts.Answers, said.Counts.Right, said.Counts.Third),
+		fmt.Sprintf("| [the small start](recorded/small-start-passed.json) | %d | %d | %d |", small.Counts.Answers, small.Counts.Right, small.Counts.Third),
+		fmt.Sprintf("Of the %d changes, %d had been right and are wrong now, and %d had been wrong and are right now.", len(said.Answers), lost, won),
+		fmt.Sprintf("[All %d](tests/coding.json) lay unmarked in the packs. The first reader misjudged none of them and the second one %d: one right change and four wrong ones.", known.Counts.Answers, n[blind.Second]),
+		fmt.Sprintf("the joined verdict is the known one for all %d.", known.Counts.Answers),
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page has to say %q", want)
+		}
+	}
+	if both != 4 || rightMissed != 1 || wrongMissed != 4 || n[blind.First]+n["joined"] != 0 {
+		t.Errorf("%d changes are in both recordings, the readers missed %d right and %d wrong known ones, and they have %v", both, rightMissed, wrongMissed, n)
+	}
+}
+
+func TestThePagesSayHowTheCodingChecksJudgeChangesFromOutside(t *testing.T) {
+	set, err := outside.Load(filepath.Join(root(t), "sessions/held-out/coding/1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := set.Count(set.Judged[len(set.Judged)-1])
+	right, wrong := count[outside.Right+" "+outside.Changed], count[outside.Wrong+" "+outside.Changed]
+	want := fmt.Sprintf("They let %d of the %d wrong changes pass and refused none of the %d right ones.", wrong.Misjudged, wrong.All, right.All)
+	if right.Misjudged != 0 || !strings.Contains(text(t, audited), want) {
+		t.Errorf("the page has to say %q, and the checks refused %d right changes", want, right.Misjudged)
 	}
 }

@@ -219,6 +219,8 @@ type arm struct {
 	Sentence string           `toml:"sentence"`
 	Asks     string           `toml:"asks"`
 	Pasted   string           `toml:"pasted"`
+	Ours     bool             `toml:"ours"`
+	Waits    string           `toml:"waits"`
 	ToolRuns *result.ToolRuns `toml:"tool_runs"`
 }
 

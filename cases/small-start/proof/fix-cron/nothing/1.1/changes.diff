@@ -1,0 +1,87 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..64fd690 100644
+--- a/chain.go
++++ b/chain.go
+@@ -82,8 +82,9 @@ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 		return FuncJob(func() {
+ 			select {
+ 			case v := <-ch:
++				// Deferred so that the token is returned even if the job panics.
++				defer func() { ch <- v }()
+ 				j.Run()
+-				ch <- v
+ 			default:
+ 				logger.Info("skip")
+ 			}
+diff --git a/chain_test.go b/chain_test.go
+index ec91097..c5a056c 100644
+--- a/chain_test.go
++++ b/chain_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"io/ioutil"
+ 	"log"
+ 	"reflect"
++	"strings"
+ 	"sync"
+ 	"testing"
+ 	"time"
+@@ -218,6 +219,59 @@ func TestChainSkipIfStillRunning(t *testing.T) {
+ 		}
+ 	})
+ 
++	t.Run("run after a panic is not skipped", func(t *testing.T) {
++		var (
++			buf     syncWriter
++			calls   int
++			started = make(chan struct{})
++			release = make(chan struct{})
++		)
++		logger := VerbosePrintfLogger(log.New(&buf, "", 0))
++		wrappedJob := NewChain(Recover(logger), SkipIfStillRunning(logger)).
++			Then(FuncJob(func() {
++				calls++
++				switch calls {
++				case 1:
++					panic("first run panics")
++				case 2:
++					close(started)
++					<-release
++				}
++			}))
++
++		wrappedJob.Run()
++		if out := buf.String(); !strings.Contains(out, "first run panics") {
++			t.Error("expected the panic to be logged, got", out)
++		}
++
++		// The next run must start, and stay running until released.
++		done := make(chan struct{})
++		go func() {
++			defer close(done)
++			wrappedJob.Run()
++		}()
++		select {
++		case <-started:
++		case <-done:
++			t.Fatal("expected the run after the panic to start, but it was skipped")
++		case <-time.After(time.Second):
++			t.Fatal("timed out waiting for the run after the panic")
++		}
++
++		// A run that overlaps it is still skipped.
++		wrappedJob.Run()
++		close(release)
++		<-done
++		if calls != 2 {
++			t.Error("expected the overlapping run to be skipped, got calls:", calls)
++		}
++
++		wrappedJob.Run()
++		if calls != 3 {
++			t.Error("expected a run after completion, got calls:", calls)
++		}
++	})
++
+ 	t.Run("different jobs independent", func(t *testing.T) {
+ 		var j1, j2 countJob
+ 		j1.delay = 10 * time.Millisecond

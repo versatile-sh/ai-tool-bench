@@ -1,0 +1,135 @@
+diff --git a/encoding.go b/encoding.go
+index 8d231ae..4ff9a42 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -2,6 +2,7 @@ package bigcache
+ 
+ import (
+ 	"encoding/binary"
++	"math"
+ )
+ 
+ const (
+@@ -9,11 +10,19 @@ const (
+ 	hashSizeInBytes      = 8                                                       // Number of bytes used for hash
+ 	keySizeInBytes       = 2                                                       // Number of bytes used for size of entry key
+ 	headersSizeInBytes   = timestampSizeInBytes + hashSizeInBytes + keySizeInBytes // Number of bytes used for all headers
++
++	// A key of longKeySize bytes or more has longKeySize in the header, its real size follows the header.
++	longKeySize            = math.MaxUint16
++	longKeySizeSizeInBytes = 8
+ )
+ 
+ func wrapEntry(timestamp uint64, hash uint64, key string, entry []byte, buffer *[]byte) []byte {
+ 	keyLength := len(key)
+-	blobLength := len(entry) + headersSizeInBytes + keyLength
++	keyStart := headersSizeInBytes
++	if keyLength >= longKeySize {
++		keyStart += longKeySizeSizeInBytes
++	}
++	blobLength := len(entry) + keyStart + keyLength
+ 
+ 	if blobLength > len(*buffer) {
+ 		*buffer = make([]byte, blobLength)
+@@ -22,9 +31,14 @@ func wrapEntry(timestamp uint64, hash uint64, key string, entry []byte, buffer *
+ 
+ 	binary.LittleEndian.PutUint64(blob, timestamp)
+ 	binary.LittleEndian.PutUint64(blob[timestampSizeInBytes:], hash)
+-	binary.LittleEndian.PutUint16(blob[timestampSizeInBytes+hashSizeInBytes:], uint16(keyLength))
+-	copy(blob[headersSizeInBytes:], key)
+-	copy(blob[headersSizeInBytes+keyLength:], entry)
++	if keyLength >= longKeySize {
++		binary.LittleEndian.PutUint16(blob[timestampSizeInBytes+hashSizeInBytes:], longKeySize)
++		binary.LittleEndian.PutUint64(blob[headersSizeInBytes:], uint64(keyLength))
++	} else {
++		binary.LittleEndian.PutUint16(blob[timestampSizeInBytes+hashSizeInBytes:], uint16(keyLength))
++	}
++	copy(blob[keyStart:], key)
++	copy(blob[keyStart+keyLength:], entry)
+ 
+ 	return blob[:blobLength]
+ }
+@@ -44,12 +58,23 @@ func appendToWrappedEntry(timestamp uint64, wrappedEntry []byte, entry []byte, b
+ 	return blob[:blobLength]
+ }
+ 
++// keyBounds returns where the key of a wrapped entry starts and ends, the value follows it.
++func keyBounds(data []byte) (start, end int) {
++	size := int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
++	if size < longKeySize {
++		return headersSizeInBytes, headersSizeInBytes + size
++	}
++
++	start = headersSizeInBytes + longKeySizeSizeInBytes
++	return start, start + int(binary.LittleEndian.Uint64(data[headersSizeInBytes:]))
++}
++
+ func readEntry(data []byte) []byte {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	_, keyEnd := keyBounds(data)
+ 
+ 	// copy on read
+-	dst := make([]byte, len(data)-int(headersSizeInBytes+length))
+-	copy(dst, data[headersSizeInBytes+length:])
++	dst := make([]byte, len(data)-keyEnd)
++	copy(dst, data[keyEnd:])
+ 
+ 	return dst
+ }
+@@ -59,19 +84,19 @@ func readTimestampFromEntry(data []byte) uint64 {
+ }
+ 
+ func readKeyFromEntry(data []byte) string {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	start, end := keyBounds(data)
+ 
+ 	// copy on read
+-	dst := make([]byte, length)
+-	copy(dst, data[headersSizeInBytes:headersSizeInBytes+length])
++	dst := make([]byte, end-start)
++	copy(dst, data[start:end])
+ 
+ 	return bytesToString(dst)
+ }
+ 
+ func compareKeyFromEntry(data []byte, key string) bool {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	start, end := keyBounds(data)
+ 
+-	return bytesToString(data[headersSizeInBytes:headersSizeInBytes+length]) == key
++	return bytesToString(data[start:end]) == key
+ }
+ 
+ func readHashFromEntry(data []byte) uint64 {
+diff --git a/encoding_test.go b/encoding_test.go
+index 626386b..90a4678 100644
+--- a/encoding_test.go
++++ b/encoding_test.go
+@@ -1,6 +1,7 @@
+ package bigcache
+ 
+ import (
++	"strings"
+ 	"testing"
+ 	"time"
+ )
+@@ -42,3 +43,19 @@ func TestAllocateBiggerBuffer(t *testing.T) {
+ 	assertEqual(t, data, readEntry(wrapped))
+ 	assertEqual(t, 2+headersSizeInBytes, len(buffer))
+ }
++
++func TestEncodeDecodeLongKeys(t *testing.T) {
++	for _, length := range []int{0, 65517, 65518, 65534, 65535, 65536, 200000} {
++		key := strings.Repeat("k", length)
++		data := []byte("data")
++		buffer := make([]byte, 1)
++
++		wrapped := wrapEntry(1, 42, key, data, &buffer)
++		wrapped = appendToWrappedEntry(2, wrapped, data, &buffer)
++
++		assertEqual(t, key, readKeyFromEntry(wrapped))
++		assertEqual(t, true, compareKeyFromEntry(wrapped, key))
++		assertEqual(t, false, compareKeyFromEntry(wrapped, key+"k"))
++		assertEqual(t, []byte("datadata"), readEntry(wrapped))
++	}
++}

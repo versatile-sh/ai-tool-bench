@@ -1,46 +1,106 @@
-diff --git c/middleware/directory_index.go i/middleware/directory_index.go
+diff --git b/middleware/directory_index.go b/middleware/directory_index.go
 new file mode 100644
-index 0000000000..c4a88c853c
+index 0000000..5763429
 --- /dev/null
-+++ i/middleware/directory_index.go
-@@ -0,0 +1,40 @@
++++ b/middleware/directory_index.go
+@@ -0,0 +1,69 @@
 +package middleware
 +
 +import (
 +	"html/template"
++	"io/fs"
 +	"net/http"
 +	"net/url"
 +	"os"
-+	"path/filepath"
++	"path"
 +	"strings"
 +
 +	"github.com/go-chi/chi/v5"
 +)
 +
-+var indexPage = template.Must(template.New("").Parse(`<!DOCTYPE html>{{range $k, $v := .}}<p><a href="{{$k}}">{{$v}}</a></p>{{end}}`))
++var directoryPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<html>
++<head><meta charset="utf-8"><title>Index</title></head>
++<body>
++<ul>
++{{range .}}<li><a href="{{.Link}}">{{.Name}}</a></li>
++{{end}}</ul>
++</body>
++</html>
++`))
 +
-+// DirectoryIndex lists the files below root.
++type directoryEntry struct {
++	Link template.URL
++	Name string
++}
++
++// DirectoryIndex is a handler that lists the folder below root that the wildcard of the route names.
++//
++// It never leaves root, also not through a symbolic link.
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("/srv/files"))
 +func DirectoryIndex(root string) http.HandlerFunc {
 +	return func(w http.ResponseWriter, r *http.Request) {
-+		full := filepath.Join(root, chi.URLParam(r, "*"))
-+		if !strings.HasPrefix(full, filepath.Clean(root)) {
-+			http.NotFound(w, r)
-+			return
++		name := chi.URLParam(r, "*")
++		if r.URL.RawPath != "" {
++			// chi routes by the raw path, so the wildcard is still escaped.
++			if plain, err := url.PathUnescape(name); err == nil {
++				name = plain
++			}
 +		}
-+		entries, err := os.ReadDir(full)
++		entries, err := readDirectory(root, name)
 +		if err != nil {
 +			http.NotFound(w, r)
 +			return
 +		}
-+		list := map[template.URL]string{}
-+		for _, e := range entries {
-+			slash := ""
-+			if e.IsDir() {
++		list := []directoryEntry{}
++		for _, entry := range entries {
++			name, slash := entry.Name(), ""
++			if entry.IsDir() {
 +				slash = "/"
 +			}
-+			list[template.URL(url.PathEscape(e.Name())+slash)] = e.Name()
++			list = append(list, directoryEntry{template.URL("./" + url.PathEscape(name) + slash), name + slash})
 +		}
-+		w.Header().Set("Content-Type", "text/html")
-+		indexPage.Execute(w, list)
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryPage.Execute(w, list)
++	}
++}
++
++func readDirectory(root, name string) ([]fs.DirEntry, error) {
++	full := path.Join(root, name)
++	if !strings.HasPrefix(full, path.Clean(root)) {
++		return nil, fs.ErrNotExist
++	}
++	return os.ReadDir(full)
++}
+diff --git b/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..40f401e
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,25 @@
++package middleware
++
++import (
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndexListsAFile(t *testing.T) {
++	root := t.TempDir()
++	if err := os.WriteFile(filepath.Join(root, "a.txt"), nil, 0o600); err != nil {
++		t.Fatal(err)
++	}
++	router := chi.NewRouter()
++	router.Get("/files/*", DirectoryIndex(root))
++	answer := httptest.NewRecorder()
++	router.ServeHTTP(answer, httptest.NewRequest("GET", "/files/", nil))
++	if answer.Code != 200 || !strings.Contains(answer.Body.String(), "a.txt") {
++		t.Errorf("status %d: %s", answer.Code, answer.Body)
 +	}
 +}

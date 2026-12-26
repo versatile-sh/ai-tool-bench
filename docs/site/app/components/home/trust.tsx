@@ -2,7 +2,8 @@ import { int } from '../../../src/format.ts'
 import { useLanguage } from '../use-language.ts'
 import { useClaude } from './claude.ts'
 import type { HomeData } from './data.server.ts'
-import { Command, Copy } from './parts.tsx'
+import { Copy } from '../copy.tsx'
+import { Command } from './parts.tsx'
 
 const VERIFY = 'go run ./cmd/aibench verify'
 
