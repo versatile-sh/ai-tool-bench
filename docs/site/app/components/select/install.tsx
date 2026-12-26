@@ -92,8 +92,8 @@ export function Install({ repository, released }: Source) {
           title={t('To stop it', 'Para parar')}
           orders={[
             {
-              label: t('For one call, here rtk for wc -l', 'Para uma chamada, aqui rtk para wc -l'),
-              text: `${PROGRAM_ID} switch rtk.wc off`,
+              label: t('For one call, here jq on pasted JSON', 'Para uma chamada, aqui jq em JSON colado'),
+              text: `${PROGRAM_ID} switch jq.pasted-json off`,
             },
             { label: t('For everything, at once', 'Para tudo, na hora'), text: `${PROGRAM_ID} off` },
             {

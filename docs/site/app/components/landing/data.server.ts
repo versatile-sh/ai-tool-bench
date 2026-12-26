@@ -1,13 +1,22 @@
 import { answers } from '../../../src/data/answers.server.ts'
 import { isFilled, type Answer, type Filled } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
-import { dataVersion } from '../../../src/data/store.server.ts'
+import { dataVersion, suiteData } from '../../../src/data/store.server.ts'
 import { toneOf, type Toned } from '../../../src/data/tone.ts'
+import { suites } from '../../../src/suites.ts'
 import { verdictOf } from '../../../src/machine/verdict.server.ts'
+import { fiveOfTest } from '../five/data.server.ts'
+import type { Five } from '../five/numbers.ts'
 import { homeData } from '../home/data.server.ts'
 import { briefScoreOf } from '../score/data.server.ts'
+import { smallStart } from '../start/data.server.ts'
 import { select, type CallRow, type PastedRow } from '../select/data.server.ts'
+import { verdicts } from '../select/verdicts.server.ts'
 import { PASTED, type Said } from '../select/words.ts'
+import { howOf } from '../summary/data.server.ts'
+
+/** The one use in which a tool without a green answer makes a job cheaper although the text loses something. */
+export type Once = { change: number }
 
 /** One tool as the first page shows it: its answer and every measure of the test behind it. */
 export type Tool = Toned & {
@@ -17,24 +26,27 @@ export type Tool = Toned & {
   what: Words
   href: string
   rows: Filled[]
+  /** Its numbers against nothing installed, with the side that they speak for. */
+  five?: Five
+  once?: Once
 }
 
 /** A command that our own tool answers today, would ask about, or holds back until a last proof. */
 export type Made = { id: string; typed: Words; standing: Said }
 
 /** A kind of text that a person pastes, with what our tool does with it and what a whole job then costs less. */
-export type Pasted = { id: string; name: Words; standing: 'on' | 'asks'; change: number }
+export type Pasted = { id: string; name: Words; standing: 'on' | 'asks'; change: number; next?: boolean }
 
 /** A way that is on before one that asks, then the larger saving. */
 const furtherPasted = (a: Pasted, b: Pasted): number =>
   Number(a.standing === 'asks') - Number(b.standing === 'asks') || a.change - b.change
 
 /** One line for each kind of pasted text: a way that is on before one that asks, then the largest saving first. */
-export function pastedOf(rows: Pick<PastedRow, 'job' | 'standing' | 'change'>[]): Pasted[] {
-  const found = rows.flatMap(({ job: id = '', standing, change }): Pasted[] => {
+export function pastedOf(rows: Pick<PastedRow, 'job' | 'standing' | 'change' | 'next'>[]): Pasted[] {
+  const found = rows.flatMap(({ job: id = '', standing, change, next }): Pasted[] => {
     const name = PASTED[id]?.one
     const taken = standing === 'on' || standing === 'asks'
-    return name && taken && change < 0 ? [{ id, name, standing, change }] : []
+    return name && taken && change < 0 ? [{ id, name, standing, change, next }] : []
   })
   const best = new Map<string, Pasted>()
   for (const way of found.toSorted(furtherPasted)) if (!best.has(way.id)) best.set(way.id, way)
@@ -69,6 +81,19 @@ export function commandsOf(rows: CallRow[]): Made[] {
   return [...commands.values()]
 }
 
+/** The largest proven saving of a tool that holds for one way of use only and costs a part of the text. */
+function onceOf(tool: string): Once | undefined {
+  return suites
+    .flatMap((suite) => suiteData(suite).cases)
+    .flatMap((entry): Once[] => {
+      if (entry.tool !== tool) return []
+      const answer = briefScoreOf(entry.id, tool)?.answer
+      const { lossy } = toneOf(answer)
+      return howOf(entry.id) && answer?.main === 'price' && lossy ? [{ change: answer.change }] : []
+    })
+    .toSorted((a, b) => a.change - b.change)[0]
+}
+
 function collect() {
   const home = homeData()
   const found = select()
@@ -77,7 +102,18 @@ function collect() {
     tools: priced.map(({ tool, answer, kept, what, href, test }): Tool => {
       const rows = briefScoreOf(test, tool)?.card.rows.filter(isFilled) ?? []
       const { tone, catch: caught } = toneOf(answer)
-      return { tool, tone, catch: caught, answer, kept, what, href, rows }
+      return {
+        tool,
+        tone,
+        catch: caught,
+        answer,
+        kept,
+        what,
+        href,
+        rows,
+        five: fiveOfTest(test, tool),
+        once: tone === 'even' ? onceOf(tool) : undefined,
+      }
     }),
     waiting: [...stillInTest(home.waiting, completeTools()), ...unpriced],
     claude: home.claude,
@@ -85,6 +121,8 @@ function collect() {
     repository: home.repository,
     ours: found && { counts: found.counts, made: commandsOf(found.rows) },
     pasted: pastedOf(found?.pasted ?? []),
+    verdicts: verdicts(),
+    start: smallStart(),
   }
 }
 

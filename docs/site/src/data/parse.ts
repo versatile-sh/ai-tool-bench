@@ -385,6 +385,12 @@ function factsOf(all: unknown, byKind: unknown): Item['facts'] {
   return total && Object.keys(kinds).length > 0 ? { ...total, kinds } : total
 }
 
+function ranOf(runs: unknown): Item['ran'] {
+  const priced = obj(obj(obj(runs)['values'])['cost in dollars'])
+  const counts = entries(priced, (values) => list(values).filter((value) => num(value) !== undefined).length)
+  return Object.keys(counts).length > 0 ? counts : undefined
+}
+
 function item(value: unknown): Item | undefined {
   const raw = obj(value)
   const id = text(raw['id'])
@@ -397,6 +403,7 @@ function item(value: unknown): Item | undefined {
     group: text(raw['group']),
     family: text(raw['family']),
     paired: 'runs' in raw,
+    ran: ranOf(raw['runs']),
     exitCodes: entries(raw['exit_codes'], num),
     commands: entries(raw['commands'], text),
     metrics: entries(raw['metrics'], (entry) => entries(entry, num)),
@@ -523,11 +530,28 @@ function armsOf(declared: Arm[], items: Item[], comparisons: Comparison[]): Arm[
   }))
 }
 
+/** Where no tool stands in a test, the sides of ours are what it tests, and no control: Claude Code itself, in its version. */
+function withTested(raw: Record<string, unknown>): Record<string, unknown> {
+  const arms = list(raw['arms']).map(obj)
+  if (arms.some((arm) => roleOf(arm['role']) === 'candidate')) return raw
+  const own = new Set(arms.filter((arm) => arm['ours'] === true).map((arm) => arm['name']))
+  if (own.size === 0) return raw
+  const version = text(obj(raw['harness'])['agent'])?.match(/^Claude Code (\d+(?:\.\d+)+)/)?.[1]
+  const tested = (field: string, name: string, more: Record<string, unknown>) =>
+    list(raw[field])
+      .map(obj)
+      .map((one) => (own.has(one[name]) ? Object.assign({}, one, more, { role: 'candidate' }) : one))
+  return Object.assign({}, raw, {
+    arms: tested('arms', 'name', { tool: { version } }),
+    standings: tested('standings', 'arm', {}),
+  })
+}
+
 export function parseCase(
   value: unknown,
   toolOf: (id: string, declared?: string) => string,
 ): Case | undefined {
-  const raw = obj(value)
+  const raw = withTested(obj(value))
   const id = text(raw['id'])
   if (!id) return undefined
   const items = keep(raw['items'], item)

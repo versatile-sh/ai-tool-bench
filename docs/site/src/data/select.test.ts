@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'bun:test'
-import { CALLS, callsIn, keyOf, STATES, TABLE, TABLE_AT, type Table } from './select-calls.server.ts'
+import {
+  CALLS,
+  callsIn,
+  INSTALLED,
+  keyOf,
+  STATES,
+  TABLE,
+  TABLE_AT,
+  type Table,
+} from './select-calls.server.ts'
 import { CATEGORIES, NAMES, WHYS } from './select-names.ts'
 import { SOURCE } from './select.ts'
 import type { Words } from './status.ts'
@@ -8,9 +17,21 @@ const entries = TABLE.today.states.flatMap((group) => group.entries)
 const both = ({ en, 'pt-br': pt }: Words): boolean => en.trim() !== '' && pt.trim() !== ''
 
 describe('the copy of the table that our own program writes', () => {
-  test('names the commit that it comes from, and leads to it', () => {
-    expect(TABLE.commit).toMatch(/^[0-9a-f]{40}$/)
-    expect(TABLE_AT).toBe(SOURCE.repository && `${SOURCE.repository}/blob/${TABLE.commit}/tables/today.json`)
+  test('leads to its own commit, or to the released table while it is in no commit yet', () => {
+    expect(TABLE.commit ?? TABLE.released).toMatch(/^([0-9a-f]{40}|v\d+\.\d+\.\d+)$/)
+    const at = TABLE.commit ?? TABLE.released
+    expect(TABLE_AT).toBe(SOURCE.repository && `${SOURCE.repository}/blob/${at}/tables/today.json`)
+    expect(INSTALLED).toBe(TABLE.commit ? undefined : TABLE.released.slice(1))
+  })
+
+  test('marks for the next version only calls that it has', () => {
+    const ids = new Set(entries.map(({ id }) => id))
+    expect(TABLE.next.filter((id) => !ids.has(id))).toEqual([])
+    expect(
+      CALLS.filter(({ next }) => next)
+        .map(({ id }) => id)
+        .toSorted(),
+    ).toEqual(TABLE.next.toSorted())
   })
 
   test('has states that this site knows, and every call once', () => {
@@ -34,7 +55,10 @@ describe('our own words for that table', () => {
   })
 
   test('give each call the English name that the program gives it, without a version', () => {
-    const named = entries.map(({ id, name }) => [keyOf(id), name.replace(id, keyOf(id))])
+    const named = entries.map(({ id, name }) => [
+      keyOf(id),
+      name.replace(id, keyOf(id)).replace(/^(\S+) \d\S*/, '$1'),
+    ])
     expect(named.filter(([key = '', name]) => NAMES[key]?.en !== name)).toEqual([])
   })
 
@@ -68,6 +92,8 @@ describe('what a person is doing where a call helps', () => {
 describe('the calls that our own program knows', () => {
   const table: Table = {
     commit: '',
+    released: 'v0.1.0',
+    next: ['new.one'],
     today: {
       from: 'results',
       states: [
@@ -98,6 +124,7 @@ describe('the calls that our own program knows', () => {
       {
         id: 'new.one',
         standing: 'off',
+        next: true,
         reason: 'a new reason',
         counted: false,
         name: { en: 'a new one', 'pt-br': 'a new one' },

@@ -97,7 +97,7 @@ export function Measured({ skill, result }: { skill: Skill; result: Result }) {
   const { t, language } = useLanguage()
   const { measures, right, findings, loaded, sessions } = result
   const words = TESTED[skill.name]
-  const { many } = words?.jobs ?? JOBS
+  const { many, made = many } = words?.jobs ?? JOBS
   const toneFor = (measure: Measure, side: SideId): Tone => {
     if (measure.decides && side !== 'alone') return TONES[findings[side]]
     return measure.tones[side] ?? 'even'
@@ -161,8 +161,8 @@ export function Measured({ skill, result }: { skill: Skill; result: Result }) {
       </div>
       <p className="sk-note">
         {t(
-          `Average of ${int(language, sessions / SIDES.length)} ${many.en}. Green and red are proven, yellow may be chance.`,
-          `Média de ${int(language, sessions / SIDES.length)} ${many['pt-br']}. Verde e vermelho têm prova, amarelo pode ser acaso.`,
+          `Average of ${int(language, sessions / SIDES.length)} ${made.en}. A change in percent is the one of a typical case. Green and red are proven, yellow may be chance.`,
+          `Média de ${int(language, sessions / SIDES.length)} ${made['pt-br']}. A mudança em % é a de um caso típico. Verde e vermelho têm prova, amarelo pode ser acaso.`,
         )}
         {loaded &&
           t(

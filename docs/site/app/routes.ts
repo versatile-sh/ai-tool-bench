@@ -15,7 +15,7 @@ const pagesIn = ({ id }: Language) => [
   ...['people', 'go', 'vxc'].map((old) =>
     route(`ai/${old}`, 'routes/moved.ts', { id: `moved-${old}-${id}` }),
   ),
-  ...['files', 'search', 'changes'].map((kind) =>
+  ...['files', 'search', 'changes', 'memory'].map((kind) =>
     route(`:suite/${kind}`, 'routes/suite.tsx', { id: `suite-${kind}-${id}` }),
   ),
   route(':suite/:tool', 'routes/tool.tsx', { id: `tool-${id}` }, [

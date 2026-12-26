@@ -4,6 +4,7 @@ import { useHash } from '../use-hash.ts'
 import { useLanguage } from '../use-language.ts'
 import { Calls } from './calls.tsx'
 import type { Select } from './data.server.ts'
+import { Demo } from './demo.tsx'
 import { Steps } from './how.tsx'
 import { Install } from './install.tsx'
 import { Questions } from './questions.tsx'
@@ -18,11 +19,16 @@ export function PartsCard({ part, repository, released, ...select }: { part?: Pa
       drawing: 'swap',
       name: t('How it works', 'Como funciona'),
       short: t('How', 'Como'),
-      shows: <Steps />,
+      shows: (
+        <>
+          <Demo examples={select.examples} pasted={select.pasted} />
+          <Steps />
+        </>
+      ),
     },
     calls: {
       drawing: 'list-checks',
-      name: t('What it calls today', 'O que ele chama hoje'),
+      name: t('What it calls', 'O que ele chama'),
       short: t('Calls', 'Chamadas'),
       count: select.counts.on,
       shows: <Calls {...select} />,

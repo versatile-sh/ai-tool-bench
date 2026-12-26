@@ -116,6 +116,14 @@ describe('a text of which one sentence is new', () => {
   })
 })
 
+test('says in Portuguese what a recording leaves unjudged, and which sessions one rule alone makes wrong', () => {
+  const added =
+    'The words of this request can be understood as a question, so its sessions count for price, tokens and time, but not for right and wrong, on every side: fix-one import, 3 sessions. A change is right only when it still works with the version of Go or Node.js that the library promises in writing. Sessions that are wrong for this reason alone: rtk 1, caveman 2. One line of the table has the numbers without this rule.'
+  const said = portugueseOf(`${declared} ${added}`)
+  expect(said).toContain('em todos os lados: fix-one import, 3 sessões.')
+  expect(said).toContain('Sessões que estão erradas só por isso: rtk 1, caveman 2.')
+})
+
 const ENGINE = join(dataRoot(), 'internal/session')
 
 const formats = (file: string, pattern: RegExp): string[] =>

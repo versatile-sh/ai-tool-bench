@@ -3,7 +3,7 @@ import type { Recorded } from '../../../src/data/recorded.ts'
 import { Fold } from '../../kit/motion.tsx'
 import { useLanguage } from '../use-language.ts'
 import { useClaude } from './claude.ts'
-import { Copy } from './parts.tsx'
+import { Copy } from '../copy.tsx'
 
 /** Five short questions, closed until asked. */
 export function Faq({ repository, claude }: { repository: string; claude: Recorded }) {

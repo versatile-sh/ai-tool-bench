@@ -59,27 +59,43 @@ export const standsApart = (value: unknown): boolean => textOf(rawOf(value)['apa
 
 /**
  * One recorded run can hold several tools. A reader gets one result for each of them, with that tool, the side
- * without it and the controls, and never one tool beside another. Any other result comes back as it is.
+ * without it and the controls, and never one tool beside another. Any other result comes back as it is. Where the main
+ * tool was compared with guests on purpose, its own result stays whole and each guest gets one beside it, in which
+ * the guest leads, also where it was only a simpler way for the main tool.
  */
-export function partsOfTools(value: unknown, tools: string[]): unknown[] {
+export function partsOfTools(value: unknown, tools: string[], guests: string[] = []): unknown[] {
   const result = rawOf(value)
   const arms = listOf(result['arms']).map(rawOf)
   const isTool = (arm: Raw) => arm['role'] === 'candidate' && tools.includes(textOf(arm['name']))
   const own = arms.filter(isTool)
-  if (own.length < 2) return [value]
   const partOf = (chosen: Raw): Raw => {
-    const sides = arms.filter((arm) => arm['role'] !== 'candidate' || arm === chosen)
+    const lead = (entry: Raw, name: string): Raw =>
+      name === nameOf(chosen) && entry['role'] === 'control' ? { ...entry, role: 'candidate' } : entry
+    const sides = arms
+      .filter((arm) => arm['role'] !== 'candidate' || arm === chosen)
+      .map((arm) => lead(arm, nameOf(arm)))
     const kept = new Set(sides.map(nameOf))
     return Object.assign({}, result, {
       tool: chosen['name'],
-      limits: limitsOf(textOf(result['limits']), kept, own.map(nameOf)),
+      limits:
+        chosen['role'] === 'control'
+          ? result['limits']
+          : limitsOf(
+              textOf(result['limits']),
+              kept,
+              (guests.length > 0 ? arms.filter((arm) => arm['role'] === 'candidate') : own).map(nameOf),
+            ),
       arms: sides,
-      standings: listOf(result['standings']).filter((entry) => kept.has(textOf(rawOf(entry)['arm']))),
+      standings: listOf(result['standings'])
+        .map(rawOf)
+        .filter((entry) => kept.has(textOf(entry['arm'])))
+        .map((entry) => lead(entry, textOf(entry['arm']))),
       comparisons: listOf(result['comparisons']).filter(
         (entry) => kept.has(textOf(rawOf(entry)['arm'])) && kept.has(textOf(rawOf(entry)['against'])),
       ),
       items: listOf(result['items']).map((entry) => itemOf(entry, kept)),
     })
   }
-  return own.map(partOf)
+  if (guests.length > 0) return [value, ...arms.filter((arm) => guests.includes(nameOf(arm))).map(partOf)]
+  return own.length < 2 ? [value] : own.map(partOf)
 }

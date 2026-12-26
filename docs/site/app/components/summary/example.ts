@@ -13,7 +13,7 @@ export type Recorded = {
   change: number
   tone: Tone
   /** How many of how many are kept, or lost, and what they are called. */
-  facts?: { count: number; of: number; lost: boolean; noun: Words; said?: Words }
+  facts?: { count: number; of: number; lost: boolean; noun: Words }
   href?: string
 }
 

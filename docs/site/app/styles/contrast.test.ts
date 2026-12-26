@@ -123,6 +123,13 @@ describe('text on the tokens in use', () => {
 })
 
 describe('bars, dots and the edges of controls', () => {
+  test('are readable on the soft ground of each group', () => {
+    const tints = ['money', 'time', 'text', 'work'].map((name) => `tint-${name}`)
+    expect(failures(['fg', 'fg-soft'], tints, 4.5)).toEqual([])
+    expect(failures(['good'], tints, 4.5)).toEqual([])
+    expect(failures(['bar-was', 'bar-now'], [...tints, 'card'], 3)).toEqual([])
+  })
+
   test('are at least 3 to 1 against what is behind them', () => {
     const marks = ['bar-was', 'bar-now', 'control-line', 'brand', ...states]
     expect(failures(marks, ['canvas', 'panel'], 3)).toEqual([])

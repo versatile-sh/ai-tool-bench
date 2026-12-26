@@ -5,6 +5,8 @@ import { toolName } from '../../kit/tools.tsx'
 import { Versatile } from '../../kit/versatile.tsx'
 import { useLanguage } from '../use-language.ts'
 import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
+import { bestOf } from '../five/numbers.ts'
+import { Five } from '../five/five.tsx'
 import { Board } from './board.tsx'
 import type { Tool } from './data.server.ts'
 import { USE } from './program-words.ts'
@@ -34,6 +36,7 @@ export function Hero({
   ).split('|')
   const known = tools.some(({ tool }) => tool === pick.picked) || waiting.includes(pick.picked ?? '')
   const picked = known ? pick.picked : undefined
+  const shown = tools.find(({ tool }) => tool === picked) ?? bestOf(tools)
   return (
     <section className="lp-hero">
       <p className="lp-by">
@@ -80,7 +83,7 @@ export function Hero({
         {tools.map(({ tool, answer, kept, href }) => (
           <p key={tool} data-on={picked === tool || undefined}>
             <span className="lp-sr">{toolName(tool)}: </span>
-            <Bold>{noteOf(language, answer, kept[language])}</Bold>{' '}
+            <Bold>{noteOf(language, answer, kept[language], toolName(tool))}</Bold>{' '}
             <Link to={path(href)}>{t(`Open ${toolName(tool)}`, `Abrir ${toolName(tool)}`)}</Link>
           </p>
         ))}
@@ -109,6 +112,27 @@ export function Hero({
         </small>
       </div>
       <Board tools={tools} waiting={waiting} pick={pick} />
+      {shown?.five && (
+        <div className="lp-five">
+          <Five
+            of={shown.five}
+            name={toolName(shown.tool)}
+            lead={
+              shown.tool === picked
+                ? shown.what[language]
+                : t(
+                    'The best one so far. Point at another tool to see it.',
+                    'A melhor até agora. Aponte outra ferramenta para ver.',
+                  )
+            }
+            after={
+              <Link to={path(shown.href)}>
+                {t(`Open ${toolName(shown.tool)}`, `Abrir ${toolName(shown.tool)}`)}
+              </Link>
+            }
+          />
+        </div>
+      )}
     </section>
   )
 }

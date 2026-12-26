@@ -144,7 +144,7 @@ const rightAnswers = (): string[] =>
 /** What our own tool does, whether one can have it, and how many of its calls are on today. */
 function ownTool(): string[] {
   const { on = 0 } = select()?.counts ?? {}
-  return [DOES.en, whereSaid('en', SOURCE), ` calls today: ${countSaid('en', 'on', on)}`]
+  return [DOES.en, whereSaid('en', SOURCE), ` calls: ${countSaid('en', 'on', on)}`]
 }
 
 const nameOf = (tool: string): string => suites.map(({ tools }) => tools[tool]?.name).find(Boolean) ?? tool

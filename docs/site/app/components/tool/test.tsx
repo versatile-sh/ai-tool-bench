@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import { Badge, CommandLine, State } from '../../kit/index.tsx'
 import { displayTool } from '../bench.tsx'
 import { chipsOf, type Chip } from '../score/chips.ts'
+import { Five } from '../five/five.tsx'
 import type { Score } from '../score/data.server.ts'
 import { headlineFor, type Headline } from '../score/headline.ts'
 import { PromiseList } from '../score/promises.tsx'
@@ -102,6 +103,7 @@ export function TestPanel({ test, row }: { test: OpenedTest; row?: TestRow }) {
           kept={score.task?.kept[language] ?? ''}
         />
       )}
+      {test.five && <Five of={test.five} name={displayTool(main.label[language])} />}
       {score && score.proofs.length > 0 && (
         <ProofList score={score} name={displayTool(main.label[language])} />
       )}

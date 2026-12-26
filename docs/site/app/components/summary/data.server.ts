@@ -18,13 +18,16 @@ import { JOBS } from '../../../src/i18n/asked.ts'
 import { suiteById, type Suite } from '../../../src/suites.ts'
 import type { Painted } from '../../kit/painted.ts'
 import { HOW_WORDS, lostParts } from '../best/words.ts'
+import { fiveOfTest } from '../five/data.server.ts'
+import type { Five } from '../five/numbers.ts'
 import { entries } from '../results/list.server.ts'
 import { answerOfSide, briefScoreOf, scoreOf } from '../score/data.server.ts'
 import { jobOf } from '../score/job-cells.tsx'
 import { toolHead, type TestRow, type ToolHead } from '../tool/data.server.ts'
 import { adviceOf, type Advice, type Fact } from './advice.ts'
 import { extremes, stripOf, type Point, type Strip } from './strip.ts'
-import { NOTHING, WAY_NAMES, waysOf, type Way } from './ways.ts'
+import { byQuestion, rightWays, type RightWay } from './right.ts'
+import { NOTHING, WAY_NAMES, waysOf, type Role, type Way } from './ways.ts'
 
 /** A test as the summary names it, with the place where all of it stands. */
 type Place = { id: string; name: Words; href: string }
@@ -36,7 +39,14 @@ export type Said = Place & {
   first?: FirstPart
   /** Said in place of an answer when the tool was installed and never used. */
   unused?: Words
+  /** What the answers said that is false, where a look afterwards found more of it with the tool. */
+  weak?: { without: Wrongs; own: Wrongs }
+  /** The simpler ways that the tool is proven to beat, with how much less a job costs than with each. */
+  over?: { name: Words; change: number }[]
 }
+
+/** The answers with something false beside the right value. */
+export type Wrongs = { wrong: number; all: number }
 
 export type NamedWay = Way & {
   name: Words
@@ -69,11 +79,23 @@ export type Jobs = Said & {
 /** A test that compares what there is to read. */
 export type Text = Said & { command?: Painted; change: number; tone?: Tone; lost: number }
 
+type Plain = { title: Words; more: Words[] }
+
+/** One test about remembering: how many jobs came out right on every side. */
+export type Remembered = Place & {
+  says: Words
+  ways: (RightWay & { role: Role; name: Words })[]
+}
+
 export type Digest = {
   suite: string
   tool: string
   name: string
+  /** What a tool that is there to remember answers, in place of the price of each of its tests. */
+  plain?: Plain & { tests: Remembered[] }
   answers: Said[]
+  /** The numbers of each leading test against nothing installed. */
+  fives: { id: string; name: Words; five: Five }[]
   sides: Side[]
   jobs: Jobs[]
   texts: Text[]
@@ -91,7 +113,33 @@ const wayOf = ({ proven, change }: Answer): Fact['tone'] =>
 
 type Test = { row: TestRow; entry: Case; place: Place }
 
-function saidOf({ row, place }: Test, tool: string): Said {
+/** The recordings in which a check that nobody had asked for speaks against the tool. */
+const WEAK: Record<string, string> = { 'work-flavors-confirm': 'nothing false beside the answer' }
+
+function weakOf({ row, entry }: Test, tool: string): Said['weak'] {
+  const check = WEAK[row.id]
+  const meta = check && evalOf(row.id, tool)
+  if (!meta) return undefined
+  const { base, main } = report(meta)
+  const [without, own] = [base.arm, main.arm].map((arm) => {
+    const found = entry.standings.find((one) => one.arm === arm)?.quality[check]
+    return found && { wrong: found.total - found.passed, all: found.total }
+  })
+  return without && own && own.wrong > without.wrong ? { without, own } : undefined
+}
+
+/** Only where the tool is proven to beat every other way of the recording. */
+function overOf(side?: Side): Said['over'] {
+  const own = side?.list.find(({ role }) => role === 'tool')
+  if (!side?.whole || !own || side.winner !== own.arm) return undefined
+  const over = side.list.flatMap(({ role, name, each }) =>
+    role === 'simpler' ? [{ name, change: 100 * (own.each / each - 1) }] : [],
+  )
+  return over.length > 0 ? over : undefined
+}
+
+function saidOf(test: Test, tool: string, side?: Side): Said {
+  const { row, place } = test
   const score = briefScoreOf(row.id, tool)
   return {
     ...place,
@@ -99,6 +147,8 @@ function saidOf({ row, place }: Test, tool: string): Said {
     kept: score?.task?.kept ?? FACTS,
     first: score?.first,
     unused: score?.unused,
+    weak: weakOf(test, tool),
+    over: overOf(side),
   }
 }
 
@@ -225,12 +275,78 @@ function missingIn(test: string, { role }: Way): Words | undefined {
 /** How the text came to the AI, for recordings of which the table of the best choices does not say it. */
 const HOW: Record<string, Words> = {
   'work-esbuild-paste': { en: 'with the code pasted in', 'pt-br': 'com o código colado' },
-  'work-toon': { en: 'with the file pasted in', 'pt-br': 'com o arquivo colado' },
+  'work-flavors-confirm': { en: 'when the JSON is pasted in', 'pt-br': 'quando o JSON é colado' },
+  'work-flavors-json': { en: 'when the JSON is pasted in', 'pt-br': 'quando o JSON é colado' },
+  'work-toon': { en: 'when the JSON is pasted in', 'pt-br': 'quando o JSON é colado' },
 }
+
+/** How the text came to the AI in a recording whose saving holds for that way only. */
+export const howOf = (test: string): Words | undefined => HOW[test] ?? HOW_WORDS[test]
 
 /** The kind of work of a test, for a tool whose other test of whole jobs may say something else. */
 const WHEN: Record<string, Words> = {
   'work-esbuild-repo': { en: 'the AI works inside the project', 'pt-br': 'a IA trabalha dentro do projeto' },
+}
+
+/** The answer to the main question of a tool that is there to remember, and its counts and its price under that. */
+const PLAIN: Record<string, Plain> = {
+  'ai-memory': {
+    title: {
+      en: 'Not proven that it remembers better than the memory Claude Code already has.',
+      'pt-br': 'Não está comprovado que lembra melhor do que a memória que o Claude Code já tem.',
+    },
+    more: [
+      {
+        en: 'When only the person had said what is needed, 20 of 20 jobs pass our hidden check, against 15 of 20 with the memory of Claude Code. When readers had to agree, too, it is 16 against 7. These are only 4 projects.',
+        'pt-br':
+          'Quando só a pessoa tinha dito o que era preciso, 20 de 20 tarefas passam na nossa conferência escondida, contra 15 de 20 com a memória do Claude Code. Quando os leitores também precisavam concordar, são 16 contra 7. São só 4 projetos.',
+      },
+      {
+        en: 'It is not proven that it makes a job cheaper or more expensive.',
+        'pt-br': 'Não está comprovado que deixa uma tarefa mais barata ou mais cara.',
+      },
+    ],
+  },
+}
+
+/** What a session knew in each test about remembering. */
+const SAYS: Record<string, Words> = {
+  'memory-said': {
+    en: 'Only the person had said what is needed. This is the main question.',
+    'pt-br': 'Só a pessoa tinha dito o que era preciso. É a pergunta principal.',
+  },
+  'memory-found': {
+    en: 'Claude had already found the cause of a fault.',
+    'pt-br': 'O Claude já tinha achado a causa de um defeito.',
+  },
+  'memory-changed': {
+    en: 'Somebody had changed the project since then.',
+    'pt-br': 'Alguém mudou o projeto depois disso.',
+  },
+  'memory-not-needed': {
+    en: 'Nothing from before is needed: this only shows the price of having it.',
+    'pt-br': 'Nada de antes é preciso: isto só mostra o preço de ter a memória instalada.',
+  },
+}
+
+/** The counts of one test, on every side that was recorded. */
+function rememberedOf({ row, entry, place }: Test, { tool, name }: ToolHead, suite: Suite): Remembered {
+  return {
+    ...place,
+    says: SAYS[row.id] ?? place.name,
+    ways: rightWays(entry.standings).map((way) => {
+      const role: Role = way.arm === tool ? 'tool' : way.arm === 'nothing' ? 'nothing' : 'simpler'
+      return Object.assign({}, way, {
+        role,
+        name:
+          role === 'tool'
+            ? { en: name, 'pt-br': name }
+            : role === 'nothing'
+              ? NOTHING
+              : labelOf(suite, entry, way.arm),
+      })
+    }),
+  }
 }
 
 const ALLOWED = new Set(['proven', NAMED_LOSS, 'candidate'])
@@ -256,7 +372,7 @@ function factsOf(tests: Test[], sides: Side[], tool: string): Fact[] {
         pairs: whole ? list?.list[0]?.right?.total : undefined,
         allowed: choice !== undefined && ALLOWED.has(choice.reason),
         missing: list?.list.find(({ role }) => role === 'tool')?.missing,
-        how: HOW[row.id] ?? HOW_WORDS[row.id],
+        how: howOf(row.id),
         when: WHEN[row.id],
         ...(answer.simpler && simpler && { simpler: { name: simpler.name, better: answer.simpler.more } }),
       },
@@ -275,7 +391,9 @@ export function digestOf(suiteId: string, tool: string): Digest | undefined {
       ? [{ row, entry, place: { id: row.id, name: row.name, href: `/${suiteId}/${tool}/tests/${row.id}` } }]
       : []
   })
-  const whole = tests.filter(({ row }) => row.section === 'jobs')
+  const plain = PLAIN[tool]
+  const jobs = tests.filter(({ row }) => row.section === 'jobs')
+  const whole = plain ? byQuestion(jobs.map((test) => ({ ...test, id: test.row.id }))) : jobs
   const texts = tests.filter(({ row }) => row.section !== 'jobs')
   const leading = whole.length > 0 ? whole : texts.slice(0, 1)
   const sides = leading.flatMap((test) => sideOf(test, head, suite))
@@ -284,7 +402,20 @@ export function digestOf(suiteId: string, tool: string): Digest | undefined {
     suite: suiteId,
     tool,
     name: head.name,
-    answers: leading.map((test) => saidOf(test, tool)),
+    ...(plain && {
+      plain: { ...plain, tests: whole.map((test) => rememberedOf(test, head, suite)) },
+    }),
+    answers: leading.map((test) =>
+      saidOf(
+        test,
+        tool,
+        sides.find(({ id }) => id === test.place.id),
+      ),
+    ),
+    fives: leading.flatMap(({ place: { id, name } }) => {
+      const five = fiveOfTest(id, tool)
+      return five ? [{ id, name, five }] : []
+    }),
     sides,
     jobs: whole.flatMap((test) => jobsOf(test, tool, sides)),
     texts: bestFirst(lines.filter(({ command }) => !command)),

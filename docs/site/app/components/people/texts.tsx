@@ -14,6 +14,7 @@ import {
   lostOf,
   shortOf,
   JOBS,
+  NAMES,
   SIDE_NAMES,
   TESTED,
   valueOf,
@@ -51,12 +52,41 @@ function Turn({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-/** What the judge found in the text that is open: the facts that stayed or went, and the words that are left. */
-function Judged({ text }: { text: Text }) {
+/** What a review found, how many of its reports are right, and whether it blamed code that is right. */
+function Reviewed({ found, right, trapped }: { found: Amount; right?: Amount; trapped?: Amount }) {
   const { t, language } = useLanguage()
-  const { counts, notes, facts, failed, beside } = text
-  const { proofs } = counts
-  const [kept, removed, counted] = [counts['kept'], counts['removed'], counts['left']]
+  return (
+    <>
+      <State is={found.right < found.of ? 'even' : 'good'}>
+        {t(
+          `${countWords(language, found)} planted defects found`,
+          `${countWords(language, found)} defeitos plantados achados`,
+        )}
+      </State>
+      {right && right.of > 0 && (
+        <State is={right.right < right.of ? 'bad' : 'good'}>
+          {t(`${countWords(language, right)} reports right`, `${countWords(language, right)} avisos certos`)}
+        </State>
+      )}
+      {trapped && trapped.right > 0 && (
+        <State is="bad">
+          {t(
+            `${countWords(language, trapped)} right places called wrong`,
+            `${countWords(language, trapped)} lugares certos chamados de errados`,
+          )}
+        </State>
+      )}
+    </>
+  )
+}
+
+/** What the judge found in the text that is open: the facts that stayed or went, and the words that are left. */
+function Judged({ skill, text }: { skill: string; text: Text }) {
+  const { t, language } = useLanguage()
+  const { counts, notes, facts, failed, beside, alone } = text
+  const counted = text.program && !('found' in text) ? Object.entries(TESTED[skill]?.counted ?? {}) : []
+  const { proofs, found, right, trapped } = counts
+  const [kept, removed, earned] = [counts['kept'], counts['removed'], counts['left']]
   const wanted = kept && kept.of - notes.added.length
   const left = removed && removed.of - removed.right
   return (
@@ -77,7 +107,24 @@ function Judged({ text }: { text: Text }) {
           )}
         </State>
       )}
-      {!kept && (
+      {found && <Reviewed found={found} right={right} trapped={trapped} />}
+      {counted.flatMap(([name, words]) => {
+        const [own, without] = [counts[name], alone?.[name]]
+        return own
+          ? [
+              <State key={name} is={own.right === own.of ? 'good' : 'bad'}>
+                {countWords(language, own)} {words[language]}
+                {without &&
+                  without.right !== own.right &&
+                  t(
+                    ` (Claude alone: ${int(language, without.right)})`,
+                    ` (só o Claude: ${int(language, without.right)})`,
+                  )}
+              </State>,
+            ]
+          : []
+      })}
+      {!kept && !found && counted.length === 0 && (
         <State is={failed.length > 0 ? 'bad' : 'good'}>
           {failed.length > 0
             ? failed.map((check) => `${lostOf(check).short[language]}.`).join(' ')
@@ -107,11 +154,11 @@ function Judged({ text }: { text: Text }) {
           </p>
         ) : null,
       )}
-      {counted && left !== undefined && counted.right !== left && notes.lost.length > 0 && (
+      {earned && left !== undefined && earned.right !== left && notes.lost.length > 0 && (
         <p>
           {t(
-            `It counts as ${countWords(language, counted)}: words taken out of a file that lost a fact earn nothing.`,
-            `Conta como ${countWords(language, counted)}: num arquivo que perdeu um fato, tirar palavras não vale nada.`,
+            `It counts as ${countWords(language, earned)}: words taken out of a file that lost a fact earn nothing.`,
+            `Conta como ${countWords(language, earned)}: num arquivo que perdeu um fato, tirar palavras não vale nada.`,
           )}
         </p>
       )}
@@ -132,14 +179,18 @@ function Judged({ text }: { text: Text }) {
 }
 
 /** One text in full: who wrote it, what was asked, what the judge found, and both versions side by side. */
-function Whole({ text, opened, page }: { text: Text; opened: Opened; page: string }) {
+function Whole({ skill, text, opened, page }: { skill: string; text: Text; opened: Opened; page: string }) {
   const { t, language } = useLanguage()
   const { job, side, way, ways, asked, pages, notes, counts, beside } = text
   const chosen = opened.job === job ? (opened.way ?? way) : way
   const from = beside && opened.side === 'alone' ? side : opened.side
   const scored = (one: SideId, count?: Amount): string =>
     SIDE_NAMES[one][language] +
-    (count ? t(`: ${countWords(language, count)} right`, `: ${countWords(language, count)} certos`) : '')
+    (count
+      ? counts['found']
+        ? t(`: ${countWords(language, count)} found`, `: ${countWords(language, count)} achados`)
+        : t(`: ${countWords(language, count)} right`, `: ${countWords(language, count)} certos`)
+      : '')
   return (
     <div className="sk-text">
       <div className="sk-turns">
@@ -178,12 +229,12 @@ function Whole({ text, opened, page }: { text: Text; opened: Opened; page: strin
             {asked}
           </blockquote>
         )}
-        <Judged text={text} />
+        <Judged skill={skill} text={text} />
         <BeforeAfter
           pages={pages}
-          before={beside && scored('alone', beside.counts['verdicts'])}
-          after={beside ? scored(side, counts['verdicts']) : WRITTEN[side][language]}
-          counted={t('overused words', 'palavras batidas')}
+          before={beside && scored('alone', beside.counts['found'] ?? beside.counts['verdicts'])}
+          after={beside ? scored(side, counts['found'] ?? counts['verdicts']) : WRITTEN[side][language]}
+          counted={text.program ? undefined : t('overused words', 'palavras batidas')}
           lost={new Set(notes.lost.map(({ file }) => file))}
         />
       </div>
@@ -267,7 +318,7 @@ export function Texts({
         </ul>
       </nav>
       <div className="sk-shown" ref={easeHeight}>
-        <Whole text={text} opened={opened} page={page} />
+        <Whole skill={skill} text={text} opened={opened} page={page} />
       </div>
     </section>
   )
@@ -283,7 +334,18 @@ function Cell({ name, tone, children }: { name: string; tone?: string; children:
 }
 
 /** The numbers of every text: what each side left in it, and what the skill cost and took. */
-export function TextNumbers({ skill, jobs, main }: { skill: string; jobs: Job[]; main: Measure }) {
+export function TextNumbers({
+  skill,
+  jobs,
+  main,
+  clock,
+}: {
+  skill: string
+  jobs: Job[]
+  main: Measure
+  /** The measure of the time, whose name stands over the last column. */
+  clock?: string
+}) {
   const { t, language } = useLanguage()
   const shownOf = (job: Job, side: SideId): string => {
     const count = job.counts[side]
@@ -302,7 +364,13 @@ export function TextNumbers({ skill, jobs, main }: { skill: string; jobs: Job[];
             <span key={side}>{SIDE_NAMES[side][language]}</span>
           ))}
           <span>{t('Price', 'Preço')}</span>
-          <span>{t('Time', 'Tempo')}</span>
+          <span>
+            {
+              (NAMES[clock ?? ''] ?? MEASURES[clock ?? '']?.name ?? { en: 'Time', 'pt-br': 'Tempo' })[
+                language
+              ]
+            }
+          </span>
         </span>
       </p>
       <ul>

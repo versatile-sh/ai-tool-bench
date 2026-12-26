@@ -1,7 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 import { select } from '../select/data.server.ts'
+import { share } from '../score/words.ts'
+import { callOfTool } from '../select/tool-call.server.ts'
 import { PASTED } from '../select/words.ts'
 import { homeData } from '../home/data.server.ts'
+import { caseOf } from '../../../src/data/store.server.ts'
+import { suites } from '../../../src/suites.ts'
 import type { Answer, Filled } from '../../../src/data/scorecard.ts'
 import type { Toned } from '../../../src/data/tone.ts'
 import type { CallRow } from '../select/data.server.ts'
@@ -35,6 +39,22 @@ describe('the small line under a headline', () => {
     const early = { pairs: 40, of: 130 }
     expect(noteOf('en', unproven(0.4), 'facts')).not.toContain('%')
     expect(noteOf('en', unproven(-12, { early }), 'facts')).not.toContain('%')
+  })
+})
+
+describe('a tool that is there to remember', () => {
+  test('says first whether it remembers better, with the numbers of its result, and the price after it', () => {
+    const passed = caseOf(suites[0]!, 'memory-said', 'ai-memory')?.standings.map(
+      ({ arm, quality }) => [arm, quality['change passes the check']] as const,
+    )
+    const of = (arm: string) => passed?.find(([own]) => own === arm)?.[1]
+    expect([of('ai-memory'), of('own-memory')]).toMatchObject([
+      { passed: 20, total: 20 },
+      { passed: 15, total: 20 },
+    ])
+    expect(noteOf('en', unproven(1.9), 'jobs', 'ai-memory')).toBe(
+      'Not proven that it remembers better: 20 of 20, the memory of Claude Code 15 of 20, only 4 projects. Price: 1.9% more expensive, may be chance.',
+    )
   })
 })
 
@@ -86,6 +106,22 @@ describe('the sentence about the whole benchmark', () => {
     expect(of(1, 3)).toBe('So far, 4 of 12 save money, one of them without a catch.')
     expect(of(5, 0)).toBe('So far, 5 of 12 save money.')
     expect(of(12, 0)).toBe('So far, all 12 save money.')
+  })
+
+  test('counts apart the tools that save only with a pasted text that loses something', () => {
+    const even = { tone: 'even' as const, catch: false }
+    const all = [
+      { tone: 'good' as const, catch: false },
+      { ...even, once: true },
+      { ...even, once: true },
+      even,
+    ]
+    expect(summaryOf('en', all)).toBe(
+      'So far, one of 4 saves money. 2 more do so only with pasted text, which loses something.',
+    )
+    expect(summaryOf('pt-br', all)).toBe(
+      'Por enquanto, uma de 4 economiza. Mais 2 só economizam com texto colado, que perde algo.',
+    )
   })
 })
 
@@ -183,7 +219,12 @@ describe('the tools that wait for a result', () => {
     expect(stillInTest(['a', 'b'], new Set(['b']))).toEqual(['a'])
     const complete = completeTools()
     const { tools, waiting } = landingData()
-    const shown = new Set([...tools.map(({ tool }) => tool), ...onRuler(homeData().tools).unpriced, 'vxc'])
+    const shown = new Set([
+      ...tools.map(({ tool }) => tool),
+      ...onRuler(homeData().tools).unpriced,
+      'vxc',
+      'small-start',
+    ])
     expect([...complete].filter((tool) => !shown.has(tool))).toEqual([])
     expect(waiting.filter((tool) => complete.has(tool) && tools.some((one) => one.tool === tool))).toEqual([])
     for (const { answer } of tools) expect(answer.main).toBe('price')
@@ -207,5 +248,23 @@ describe('the texts that a person pastes', () => {
 
   test('have a name for every kind that the table holds', () => {
     expect((select()?.pasted ?? []).filter(({ job = '' }) => !PASTED[job])).toEqual([])
+  })
+})
+
+describe('a tool that stood beside the main one in a test', () => {
+  const known = new Set(landingData().tools.map(({ tool }) => tool))
+
+  test('is on the first page as soon as the test has its result', () => {
+    for (const suite of suites)
+      for (const [id, guests] of Object.entries(suite.guests))
+        for (const guest of guests)
+          if (caseOf(suite, id, guest)?.items.length) expect([guest, known.has(guest)]).toEqual([guest, true])
+  })
+
+  test.each(['serena', 'tokensave'])('is said to cost more only while that is proven: %s', (guest) => {
+    const answer = landingData().tools.find(({ tool }) => tool === guest)?.answer
+    if (!answer) return
+    expect(callOfTool(guest)?.why?.en).toBe(`Whole jobs cost ${share('en', answer.change)} more with it.`)
+    expect([answer.proven, answer.change > 0]).toEqual([true, true])
   })
 })

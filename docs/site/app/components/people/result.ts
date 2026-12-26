@@ -52,19 +52,39 @@ export type Measure = {
   decides?: true
   values: OfSides<number>
   tones: Partial<OfSides<Tone>>
+  /** The change of a typical job against Claude alone, in percent; without it the averages are compared. */
+  typical?: Partial<OfSides<number>>
 }
 
 /** A difference as a reader compares it: in points for a share, in percent for everything else. */
 export function changeOf(
-  { kind, values }: Pick<Measure, 'kind' | 'values'>,
+  { kind, values, typical }: Pick<Measure, 'kind' | 'values' | 'typical'>,
   side: SideId,
 ): number | undefined {
   const [before, after] = [values.alone, values[side]]
   if (kind === 'share') return after - before
+  if (typical?.[side] !== undefined) return typical[side]
   return percentOf(before, after)
 }
 
 export type Amount = { right: number; of: number }
+
+/** What was counted in all sessions of each side, under the name that the recording gives it. */
+export type Total = { count: string; sides: OfSides<Amount>; tones: Partial<OfSides<Tone>> }
+
+/** True when the plain sentence did at least as well as the skill, so that a reader can take it instead. */
+export function offered({ sentence, versus }: Result['findings'], main: Measure): boolean {
+  if (sentence === 'worse' || sentence === 'caught') return false
+  if (versus !== 'open') return versus === 'worse' || versus === 'same'
+  const gap = main.values.sentence - main.values.skill
+  return main.better === 'higher' ? gap >= 0 : gap <= 0
+}
+
+/** True when every side got every job right, so that the jobs were too easy to tell the sides apart. */
+export const allRight = ({ findings, right }: Pick<Result, 'findings' | 'right'>): boolean =>
+  findings.skill === 'same' &&
+  right !== undefined &&
+  SIDES.every((side) => right.sides[side].total > 0 && right.sides[side].passed === right.sides[side].total)
 
 /** One job of the test: what it asked, and what each side made of it. */
 export type Job = {
@@ -160,6 +180,8 @@ export type Result = {
   findings: Record<'sentence' | 'skill' | 'versus', Finding>
   failures: Failure[]
   measures: Measure[]
+  /** The measure that decides, and what has to stay as it was. */
+  totals?: { main: Total; kept?: Total }
   right?: { sides: OfSides<Pick<Pass, 'passed' | 'total'>>; tones: Partial<OfSides<Tone>> }
   loaded?: { used: number; of: number }
   sessions: number

@@ -8,13 +8,13 @@ import { valueOf } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Tool } from './data.server.ts'
 
-/** Price, right answers and time of one job without and with a tool, as far as its test recorded them. */
+/** Price, right answers and waiting time of one job without and with a tool, as far as its test recorded them. */
 export function factsOf(language: LanguageId, rows: Filled[]) {
   const read = (id: MeasureId): [without: string, own: string] | undefined => {
     const row = rows.find((one) => one.id === id)
     return row && [valueOf(language, id, row.sides[0]), valueOf(language, id, row.sides[1])]
   }
-  return { price: read('price'), right: read('right'), time: read('total') }
+  return { price: read('price'), right: read('right'), time: read('wait') }
 }
 
 /** The same three facts of the tool's own job in one line, for a row of the narrow ruler. */
@@ -50,8 +50,15 @@ export function Reading({ picked, tool, at }: { picked?: string; tool?: Tool; at
         <p>{t('No price of a whole job yet.', 'Ainda sem o preço de uma tarefa inteira.')}</p>
       )}
       <p>
-        {right && time && (
-          <Bold>{t(`${right[1]} right, ${time[1]} a job`, `${right[1]} certas, ${time[1]} por tarefa`)}</Bold>
+        {right && (
+          <Bold>
+            {[
+              t(`${right[1]} right`, `${right[1]} certas`),
+              time && t(`${time[1]} of waiting`, `${time[1]} de espera`),
+            ]
+              .filter(Boolean)
+              .join(', ')}
+          </Bold>
         )}
         <Link to={path(`/ai/${picked}`)}>{t(`See ${name}`, `Ver ${name}`)} →</Link>
       </p>

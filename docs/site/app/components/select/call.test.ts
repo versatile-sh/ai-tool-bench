@@ -103,33 +103,33 @@ describe('the call to our own program on the page of a tool', () => {
       'esbuild',
       [
         'Setsuzoku calls esbuild only for `cat a.js`, where it wins.',
-        'It asks you first for pasted code: whole jobs were cheaper and as good, but the text loses something.',
+        'It asks you first for pasted code: whole jobs were cheaper and as good, but something gets lost.',
       ],
       [
         'O Setsuzoku só chama o esbuild em `cat a.js`, onde ganha.',
-        'Com code colado, pergunta antes: as tarefas inteiras saíram mais baratas e tão certas quanto antes, mas o texto perde algo.',
+        'Com code colado, pergunta antes: as tarefas inteiras saíram mais baratas e tão certas quanto antes, mas algo se perde.',
       ],
     ],
     [
       'html-to-markdown',
       [
         'Setsuzoku asks you before it calls html-to-markdown.',
-        'Whole jobs were cheaper and as good, but the text loses something.',
+        'Whole jobs were cheaper and as good, but something gets lost.',
       ],
       [
         'O Setsuzoku pergunta antes de chamar o html-to-markdown.',
-        'As tarefas inteiras saíram mais baratas e tão certas quanto antes, mas o texto perde algo.',
+        'As tarefas inteiras saíram mais baratas e tão certas quanto antes, mas algo se perde.',
       ],
     ],
     [
       'comby',
       [
         'Setsuzoku asks you before it calls comby for pasted page.',
-        'Whole jobs were cheaper and as good, but the text loses something. It stays off for `sed`, because there is no test yet.',
+        'Whole jobs were cheaper and as good, but something gets lost. It stays off for `sed`, because there is no test yet.',
       ],
       [
         'O Setsuzoku pergunta antes de chamar o comby com page colado.',
-        'As tarefas inteiras saíram mais baratas e tão certas quanto antes, mas o texto perde algo. O comby fica de fora em `sed`, porque ainda não há teste.',
+        'As tarefas inteiras saíram mais baratas e tão certas quanto antes, mas algo se perde. O comby fica de fora em `sed`, porque ainda não há teste.',
       ],
     ],
     [

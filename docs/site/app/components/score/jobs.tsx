@@ -183,7 +183,8 @@ function Pair({ proof, column, most, tone }: { proof: Proof; column: JobColumn; 
 /** Every measure of one job, without and with, for the row that is open. */
 function Measured({ proof, told, name }: { proof: Proof; told: Told; name: string }) {
   const { t, language } = useLanguage()
-  const rest = proof.measures?.filter(({ id }) => !told.columns.some((column) => column === id)) ?? []
+  const rest =
+    proof.measures?.filter(({ id }) => id !== 'total' && !told.columns.some((column) => column === id)) ?? []
   return (
     <table className="s-job">
       <thead>

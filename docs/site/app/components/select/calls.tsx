@@ -60,13 +60,13 @@ function Why({ row }: { row: CallRow }) {
 /** One call at first sight: its name, the reason and the decision; a click opens the rest. */
 function Row({ row }: { row: CallRow }) {
   const { language } = useLanguage()
-  const { name, tool, ours, standing, toned } = row
+  const { name, tool, ours, next, standing, toned } = row
   return (
     <li>
       <Fold
         title={
           <span className="ren-call">
-            <Named name={name} tool={tool} ours={ours} />{' '}
+            <Named name={name} tool={tool} ours={ours} next={next} />{' '}
             <span className="ren-reason">
               <Reason row={row} />
             </span>{' '}
@@ -83,13 +83,13 @@ function Row({ row }: { row: CallRow }) {
 /** One call that is on, in large letters: its name, what its text loses and what it saves. */
 function On({ row }: { row: CallRow }) {
   const { language } = useLanguage()
-  const { name, tool, ours, brief, loses } = row
+  const { name, tool, ours, next, brief, loses } = row
   return (
     <li>
       <Fold
         title={
           <span className="ren-call">
-            <Named name={name} tool={tool} ours={ours} />{' '}
+            <Named name={name} tool={tool} ours={ours} next={next} />{' '}
             <span className="ren-reason">{loses && capital(loses[language])}</span>{' '}
             <State is="good">
               {brief ? `${brief.number[language]} ${brief.of[language]}` : DECISIONS.on[language]}
@@ -184,11 +184,21 @@ function About({
   most,
   tableAt,
   recorded,
-}: Pick<Select, 'questions' | 'most' | 'tableAt' | 'recorded'>) {
+  installed,
+}: Pick<Select, 'questions' | 'most' | 'tableAt' | 'recorded' | 'installed'>) {
   const { t, language, path } = useLanguage()
   return (
     <div className="ren-why">
-      {tableAt && (
+      {tableAt && installed && (
+        <p>
+          {t('This is the table of the next version', 'Esta é a tabela da próxima versão')}
+          {recorded &&
+            t(`, with recordings up to ${recorded.en}`, `, com gravações até ${recorded['pt-br']}`)}
+          {t('. Today you install version ', '. Hoje você instala a versão ')}
+          <a href={tableAt}>{t(`${installed}, with its own table`, `${installed}, com a tabela dela`)}</a>.
+        </p>
+      )}
+      {tableAt && !installed && (
         <p>
           {t('This is ', 'Esta é ')}
           <a href={tableAt}>{t("the program's own table", 'a tabela do próprio programa')}</a>

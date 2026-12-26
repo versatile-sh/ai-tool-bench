@@ -68,7 +68,7 @@ export function BeforeAfter({
   /** The name over the right side: who wrote it. */
   after: string
   /** What the marked words are called, beside the name of each file when there are several. */
-  counted?: string
+  counted?: string | undefined
   /** The files in which something got lost: the first of them is open. */
   lost?: Set<string>
 }) {

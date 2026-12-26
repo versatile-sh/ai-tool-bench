@@ -22,7 +22,7 @@ export const NAMES: Record<MeasureId, Words> = {
   right: { en: 'Right answers', 'pt-br': 'Respostas certas' },
   factsRead: { en: 'Facts kept in the text', 'pt-br': 'Fatos mantidos no texto' },
   factsAnswer: { en: 'Facts kept in the answer', 'pt-br': 'Fatos mantidos na resposta' },
-  wait: { en: 'Waiting for Claude', 'pt-br': 'Espera pelo Claude' },
+  wait: { en: 'Wait', 'pt-br': 'Espera' },
   total: { en: 'Total time', 'pt-br': 'Tempo total' },
   reasoned: { en: 'Reasoning tokens', 'pt-br': 'Tokens de raciocínio' },
   thinkingCalls: { en: 'Requests with reasoning', 'pt-br': 'Pedidos com raciocínio' },
@@ -216,6 +216,12 @@ export function lossWords(language: LanguageId, fraction: number, kept: string):
   )
 }
 
+/** What a whole job lost: also where every counted fact is still there and something that has no count is not. */
+function goneWords(language: LanguageId, fraction: number): string {
+  if (lossOf(fraction).size !== 'none') return lossWords(language, fraction, FACTS[language]).said
+  return language === 'en' ? 'something in the text is lost' : 'algo do texto se perde'
+}
+
 /** A change too small for a colour is also called almost none, whatever the verdict says. */
 export const isSmall = ({ change }: Answer): boolean => isSlight(change)
 
@@ -287,7 +293,7 @@ function workOf(language: LanguageId, answer: Answer): { rest: string; bad?: str
   const { change, failed, fewer, lost, loss = 0, doubt, simpler, onTheseJobs } = answer
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const down = change < 0
-  const gone = lost ? lossWords(language, loss, FACTS[language]).said : undefined
+  const gone = lost ? goneWords(language, loss) : undefined
   const bad = failed ? FAILING[language] : fewer && down ? FEWER_RIGHT[language] : gone
   if (bad) return { rest: t(`, but ${bad}.`, `, mas ${bad}.`), bad }
   if (!down) return { rest: '.' }

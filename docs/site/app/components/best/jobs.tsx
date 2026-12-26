@@ -1,25 +1,33 @@
 import type { ReactNode } from 'react'
 import { Fold } from '../../kit/index.tsx'
+import type { Beyond } from '../select/beyond.server.ts'
 import { Badges } from '../badges.tsx'
 import { Panes } from '../panes.tsx'
 import { useLanguage } from '../use-language.ts'
 import { badgesOf, decidedBy } from './badges.ts'
 import { Bars, Behind, WHOLE } from './behind.tsx'
-import type { Dearer, JobRow, Row } from './data.server.ts'
-import { groupPath, GROUPS, groupsOf, openedBy, shownOf } from './groups.ts'
+import type { JobRow, Row } from './data.server.ts'
+import { bareOf, groupPath, GROUPS, groupsOf, openedBy, shownOf } from './groups.ts'
 import { Today } from './today.tsx'
-import { listedJob } from './words.ts'
+import { listedJob, NO_TOOL } from './words.ts'
+
+const best = (t: (en: string, pt: string) => string, name: string): string =>
+  `${t('Best', 'Melhor')}: ${name.toLowerCase()}`
 
 /** One job at first sight: what it is, before and after as two bars, and one badge; a click opens the rest. */
 function Job({ job, row, asked, most }: { job: JobRow; row: Row; asked: number; most: number }) {
-  const { language } = useLanguage()
+  const { t, language } = useLanguage()
+  const none =
+    row.on || row.named ? undefined : row.way ? t('not proven', 'sem prova') : best(t, NO_TOOL[language])
   return (
     <li>
       <Fold
         title={
           <span className="job">
-            <b>{listedJob(job.id)[language]}</b> <Bars job={job} row={row} most={most} />{' '}
-            <Badges of={badgesOf(language, row)} />
+            <b>
+              {listedJob(job.id)[language]} {none && <small>{none}</small>}
+            </b>{' '}
+            <Bars job={job} row={row} most={most} /> <Badges of={badgesOf(language, row)} />
           </span>
         }
       >
@@ -51,13 +59,18 @@ function Group({ jobs, asked }: { jobs: JobRow[]; asked: number }) {
 /** Every tested job with its proven tools, or with the closest one: one group at a time, the answers of today first. */
 export function Jobs({
   jobs,
-  dearer,
+  handed,
+  beyond,
+  next,
   asked,
   place,
   children,
 }: {
   jobs: JobRow[]
-  dearer: Dearer[]
+  /** The texts to paste that have a proven way; they stand under today only. */
+  handed?: JobRow[]
+  beyond?: Beyond[]
+  next?: string[]
   asked: number
   place?: string
   children?: ReactNode
@@ -65,6 +78,7 @@ export function Jobs({
   const { t, language, path } = useLanguage()
   const groups = groupsOf(jobs)
   const plain = jobs.filter(({ kind }) => kind === 'plain')
+  const bare = bareOf(jobs)
   return (
     <Panes
       id="best-jobs"
@@ -75,10 +89,18 @@ export function Jobs({
         to: path(groupPath(groups, id)),
         name: GROUPS[id].name[language],
         short: GROUPS[id].short[language],
-        count: own.length + (id === 'today' ? dearer.length : 0),
+        count:
+          own.length + (id === 'today' ? (handed?.length ?? 0) + bare.length + (beyond?.length ?? 0) : 0),
         shows:
           id === 'today' ? (
-            <Today jobs={own} plain={plain} dearer={dearer} asked={asked} />
+            <Today
+              jobs={(handed ?? []).concat(own)}
+              plain={plain}
+              bare={bare}
+              beyond={beyond}
+              next={next}
+              asked={asked}
+            />
           ) : (
             <Group jobs={own} asked={asked} />
           ),
