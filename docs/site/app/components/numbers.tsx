@@ -6,6 +6,7 @@ import { int, percent } from '../../src/format.ts'
 import { Icon } from './bench.tsx'
 import { measureName } from './comparison.tsx'
 import { placesAcross } from './scales.ts'
+import { NO_SIDE } from './score/words.ts'
 import { SideTable, type Column } from './side-table.tsx'
 import { useLanguage } from './use-language.ts'
 import { Gap, Value } from './value.tsx'
@@ -90,7 +91,7 @@ const pairOf = (title: string, pair: Duel | undefined, gap: boolean): Column[] =
           cells: ([0, 1] as const).map((index) => (
             <span className="figure" key={index}>
               <Value duel={pair} index={index} />
-              {gap && <Gap duel={pair} index={index} />}
+              {gap && <Gap duel={pair} index={index} noted />}
             </span>
           )),
         },
@@ -138,14 +139,16 @@ function Shift({ side }: { side: Side }) {
   )
 }
 
+const isProven = ({ change }: Side): boolean =>
+  change?.verdict === 'improves' || change?.verdict === 'worsens'
+
 function Distribution({ series, arm, names }: { series: Series; arm: string; names: string[] }) {
   const words = useLanguage()
   const { language } = words
   const side = series.sides.find((candidate) => candidate.arm === arm)
   if (!side?.spread || !series.sides[0]?.spread) return null
-  const proven = side.change?.verdict === 'improves' || side.change?.verdict === 'worsens'
   return (
-    <section className="distribution" data-chance={proven ? undefined : true}>
+    <section className="distribution" data-chance={isProven(side) ? undefined : true}>
       <h4>{measureName(series.metric, language)}</h4>
       <p>
         {series.words.about[language]} {series.direction[language]}
@@ -162,6 +165,10 @@ export function Numbers(props: { series: Series[]; arm: string; names: string[];
   const { series, arm, names, about } = props
   const { t, language } = useLanguage()
   if (series.length === 0) return null
+  const open = series.some(({ sides }) => {
+    const side = sides.find((one) => one.arm === arm)
+    return side?.spread && !isProven(side)
+  })
   return (
     <details className="numbers">
       <summary>
@@ -171,6 +178,7 @@ export function Numbers(props: { series: Series[]; arm: string; names: string[];
           {[about, ...series.map((entry) => measureName(entry.metric, language))].filter(Boolean).join(' · ')}
         </span>
       </summary>
+      {open && <p className="part-note">{NO_SIDE[language]}</p>}
       {series.map((entry) => (
         <Distribution key={entry.metric} series={entry} arm={arm} names={names} />
       ))}

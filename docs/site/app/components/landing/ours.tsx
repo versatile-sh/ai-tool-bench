@@ -37,7 +37,7 @@ export function Ours({ ours, pasted, verdicts }: Pick<LandingData, 'ours' | 'pas
   const words: Record<Made['standing'], string> = {
     on: t('on', 'ligada'),
     asks: t('asks first', 'pergunta antes'),
-    waits: t('waits', 'aguarda'),
+    waits: t('not on yet', 'ainda não'),
   }
   const onNext = t('on, next version', 'ligada na próxima versão')
   const questions = verdicts?.on.filter(({ question }) => question) ?? []

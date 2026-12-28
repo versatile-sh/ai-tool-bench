@@ -87,11 +87,11 @@ describe('the call to our own program on the page of a tool', () => {
       'jq',
       [
         'Setsuzoku calls jq only for pasted data, where it wins.',
-        'Not yet for `cat a.json`: the saving on the command is proven, and a test with whole jobs is missing.',
+        'Not yet for `cat a.json`: its output is shorter, and a whole job with it is not tested yet.',
       ],
       [
         'O Setsuzoku só chama o jq com data colado, onde ganha.',
-        'Em `cat a.json`, ainda não: a economia no comando está comprovada, e falta um teste com tarefas inteiras.',
+        'Em `cat a.json`, ainda não: a saída fica mais curta, e uma tarefa inteira com ela ainda não foi testada.',
       ],
     ],
     [
@@ -125,7 +125,7 @@ describe('the call to our own program on the page of a tool', () => {
       'comby',
       [
         'Setsuzoku asks you before it calls comby for pasted page.',
-        'Whole jobs were cheaper and as good, but something gets lost. It stays off for `sed`, because there is no test yet.',
+        'Whole jobs were cheaper and as good, but something gets lost. It stays off for `sed`, because it is not tested yet.',
       ],
       [
         'O Setsuzoku pergunta antes de chamar o comby com page colado.',
@@ -136,17 +136,17 @@ describe('the call to our own program on the page of a tool', () => {
       'graphify',
       [
         'Setsuzoku does not call Graphify by itself yet.',
-        'It won in our test, but it is not proven yet that Claude asks it at the right time; that test comes now.',
+        'It won in our test, but whether Claude asks it at the right time is not tested yet; that test comes now.',
       ],
       [
         'O Setsuzoku ainda não chama o Graphify sozinho.',
-        'Ganhou no nosso teste, mas falta provar que o Claude pergunta na hora certa; esse teste vem agora.',
+        'Ganhou no nosso teste, mas falta testar se o Claude pergunta na hora certa; esse teste vem agora.',
       ],
     ],
     [
       'caveman',
-      ['Setsuzoku does not call caveman.', 'No saving is proven.'],
-      ['O Setsuzoku não chama o caveman.', 'Nenhuma economia está comprovada.'],
+      ['Setsuzoku does not call caveman.', 'There is no clear saving.'],
+      ['O Setsuzoku não chama o caveman.', 'Não há economia clara.'],
     ],
     [
       'codemod',
@@ -155,7 +155,7 @@ describe('the call to our own program on the page of a tool', () => {
     ],
     [
       'ponytail',
-      ['Setsuzoku does not call ponytail yet.', 'There is no test yet.'],
+      ['Setsuzoku does not call ponytail yet.', 'It is not tested yet.'],
       ['O Setsuzoku ainda não chama o ponytail.', 'Ainda não há teste.'],
     ],
     [
@@ -183,8 +183,8 @@ describe('the call to our own program on the page of a tool', () => {
         'pt-br': 'O Setsuzoku só chama o Graphify para "who reaches this?", onde ganha.',
       },
       why: {
-        en: 'It stays off for "who calls this?", because no saving is proven.',
-        'pt-br': 'O Graphify fica de fora para "who calls this?", porque nenhuma economia está comprovada.',
+        en: 'It stays off for "who calls this?", because there is no clear saving.',
+        'pt-br': 'O Graphify fica de fora para "who calls this?", porque não há economia clara.',
       },
     })
   })

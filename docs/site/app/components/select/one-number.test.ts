@@ -1,6 +1,8 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
+import { leanOf } from '../../../src/data/situation.ts'
 import { homeData } from '../home/data.server.ts'
-import { share } from '../score/words.ts'
+import { briefScoreOf } from '../score/data.server.ts'
+import { headlineOf, share } from '../score/words.ts'
 import { shortName } from '../tool/short-names.ts'
 import { select } from './data.server.ts'
 import { verdicts } from './verdicts.server.ts'
@@ -52,4 +54,14 @@ test('proven ways for the same pasted text show one test, the better one first',
     expect(own[0]?.second).toBeFalsy()
   }
   expect(rows.some(({ second }) => second)).toBe(true)
+})
+
+test('a question that leans one way has the label of its own test on our own page', () => {
+  const open = never.filter(({ tone, test: from, tool }) => tone === 'even' && from && tool)
+  const leaning = open.flatMap(({ tool = '', badge, test: from }) => {
+    const answer = briefScoreOf(from?.href.split('/').at(-1) ?? '', tool)?.answer
+    return answer && leanOf(answer) ? [[badge.en, headlineOf(answer).en.toLowerCase()]] : []
+  })
+  expect(leaning.length).toBeGreaterThan(0)
+  expect(leaning.map(([badge]) => badge)).toEqual(leaning.map(([, label]) => label))
 })

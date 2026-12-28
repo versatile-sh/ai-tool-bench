@@ -3,6 +3,9 @@ import { useLanguage } from './use-language.ts'
 
 type Props = { duel: Duel; index: 0 | 1 }
 
+/** With `noted` a change that the test leaves open has the mark of the note below its table. */
+type GapProps = Props & { noted?: boolean }
+
 /** One of two values read together. The better one has more weight and a check mark, not only a colour. */
 export function Value({ duel, index }: Props) {
   const { t } = useLanguage()
@@ -19,17 +22,16 @@ export function Value({ duel, index }: Props) {
   )
 }
 
-/** How far the worse value is from the better one, and whether that may be chance; once when both are equal. */
-export function Gap({ duel, index }: Props) {
-  const { t } = useLanguage()
+/** How far the worse value is from the better one; once when both are equal. */
+export function Gap({ duel, index, noted }: GapProps) {
   const mark = duel.marks[index]
   if (mark === 'better' || (mark === 'equal' && index === 0)) return null
   return (
     <span className="gap" data-chance={duel.chance || duel.small || undefined}>
-      <b data-mark={mark}>{duel.note}</b>
-      {duel.chance && (
-        <i>{duel.unasked ? t('no verdict', 'sem veredito') : t('may be chance', 'pode ser acaso')}</i>
-      )}
+      <b data-mark={mark}>
+        {duel.note}
+        {noted && duel.chance && ' *'}
+      </b>
     </span>
   )
 }

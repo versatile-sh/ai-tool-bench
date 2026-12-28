@@ -8,8 +8,9 @@ import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { resultOf, testedSkills } from '../people/result.server.ts'
 import { fiveOfSkill, fiveOfTest } from './data.server.ts'
 import { Five } from './five.tsx'
+import { rangeOf } from '../score/words.ts'
 import { bestOf, fiveOf, type Asked } from './numbers.ts'
-import { sentencesOf } from './words.ts'
+import { sentencesOf, verdictWords } from './words.ts'
 
 /** Every published test is read here, also while other work keeps the computer busy. */
 setDefaultTimeout(300_000)
@@ -81,7 +82,7 @@ describe('the side that the numbers speak for', () => {
     const rival = { en: 'the old way', 'pt-br': 'o jeito antigo' }
     const rows = [right([10, 40], { proven: true })]
     expect(fiveOf(rows, true, { rival }).verdict).toBe('open')
-    expect(said(rows, { rival })).toContain('It is not proven to beat the old way.')
+    expect(said(rows, { rival })).toContain('So far it does not clearly beat the old way.')
   })
 
   test('is nothing installed where the tool only made things worse', () => {
@@ -105,15 +106,80 @@ describe('a skill that is not proven to help', () => {
 
 describe('the computed sentence', () => {
   test('gives a number only for what is proven and names the rest', () => {
-    const rows = [cheap, row('wait', [10, 5]), right([90, 90])]
+    const rows = [cheap, row('wait', [10, 5], { compared: { interval: [-60, 20] } }), right([90, 90])]
     expect(said(rows, { answer: answer() })).toBe(
-      'With invented, a job costs 20% less. The right answers stay as good. Not proven: wait. Not measured: reasoning, text read and text written.',
+      'With invented, a job costs 20% less. The right answers stay as good. No clear difference: wait. Not measured: reasoning, text read and text written.',
+    )
+  })
+
+  test('says no word about "no clear difference" beside a range that lies on one side', () => {
+    const rows = [cheap, row('wait', [12.1, 9.8], { compared: { interval: [-31, -13] } }), right([90, 90])]
+    expect(said(rows, { answer: answer() })).toContain('Leans one way, more tests needed: wait.')
+    expect(said(rows, { answer: answer() })).not.toContain('No clear difference')
+  })
+
+  test('says why a number proves nothing: no clear side, too few tests, or a number that was only counted', () => {
+    const rows = [
+      row('price', [10, 9], { compared: { interval: [-12, 3] } }),
+      row('wait', [10, 9], { unasked: true }),
+      row('reasoned', [10, 9]),
+      row('read', [10, 9]),
+      right([90, 90]),
+    ]
+    expect(said(rows)).toContain(
+      'No clear difference: price. Too few tests to say: reasoning and text read. Only counted: wait.',
+    )
+    expect(sentencesOf('pt-br', fiveOf(rows, true), 'x').join(' ')).toContain(
+      'Sem diferença clara: preço. Poucos testes para dizer: raciocínio e texto lido. Só contado: espera.',
     )
   })
 
   test('does not count a gain while the right answers may be getting worse', () => {
     const rows = [row('wait', [10, 5], { proven: true, doubt: true }), right([90, 80], { held: false })]
     expect(said(rows)).toContain('That you wait 50% less counts only once the right answers are proven')
+  })
+})
+
+const open = (interval: [number, number], change: number) =>
+  answer({ proven: false, change, typical: change, interval })
+
+describe('a test without a proven change', () => {
+  test('is called what the result is called everywhere', () => {
+    const rows = [row('price', [100, 98], { compared: { interval: [-4, 2] } }), right([90, 90])]
+    const none = fiveOf(rows, true, { answer: open([-4, 2], -2) })
+    expect(verdictWords('en', none, 'x')).toBe('No clear difference')
+    expect(sentencesOf('en', none, 'x').join(' ')).toContain('No clear difference: price.')
+  })
+
+  test('says which way it leans where the range lies almost wholly on one side', () => {
+    const rows = [row('price', [100, 118]), right([90, 90])]
+    const asked = { answer: open([6, 26], 18) }
+    expect(verdictWords('pt-br', fiveOf(rows, true, asked), 'x')).toBe('Provavelmente custa mais')
+    expect(said(rows, asked)).toContain(
+      'With invented, a job costs 18% more in this test, but more tests are needed to be sure.',
+    )
+    expect(said(rows, asked)).not.toContain('No clear difference')
+  })
+
+  test('names a leaning price in a few words where something else is proven', () => {
+    const rows = [
+      row('price', [100, 118], { compared: { interval: [6, 26] } }),
+      row('wait', [10, 14], { proven: true }),
+      right([90, 90]),
+    ]
+    expect(said(rows, { answer: open([6, 26], 18) })).toBe(
+      'With invented, you wait 40% more. Leans one way, more tests needed: price. Not measured: reasoning, text read and text written.',
+    )
+  })
+
+  test('has the range under a number in place of a label', () => {
+    const page = text([cheap, row('wait', [100, 98], { compared: { interval: [-4.6, 2.3] } })])
+    expect(page).toContain('\u22124.6% to +2.3%')
+  })
+
+  test('has the range of the right answers in points', () => {
+    expect(rangeOf('en', { points: [-11.5, 1] })).toBe('\u221212 to +1 points')
+    expect(rangeOf('pt-br', { points: [-6.6, 3.5] })).toBe('\u22126,6 a +3,5 pontos')
   })
 })
 

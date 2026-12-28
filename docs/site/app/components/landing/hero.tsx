@@ -68,7 +68,8 @@ export function Hero({
         })}
         {waiting.map((tool) => (
           <span key={tool} aria-hidden="true" data-on={picked === tool || undefined}>
-            <Named>{toolName(tool)}</Named> {t('is still in test', 'ainda está em teste')}.
+            <Named>{toolName(tool)}</Named>
+            {t(': whole job not tested yet', ': tarefa inteira ainda sem teste')}.
           </span>
         ))}
       </h1>
@@ -80,16 +81,20 @@ export function Hero({
           )}{' '}
           <strong className="lp-sum">{summaryOf(language, tools)}</strong>
         </p>
-        {tools.map(({ tool, answer, kept, href }) => (
+        {tools.map(({ tool, answer, kept, href, tested }) => (
           <p key={tool} data-on={picked === tool || undefined}>
             <span className="lp-sr">{toolName(tool)}: </span>
-            <Bold>{noteOf(language, answer, kept[language], toolName(tool))}</Bold>{' '}
+            <Bold>
+              {[noteOf(language, answer, kept[language], toolName(tool)), tested?.[language]]
+                .filter(Boolean)
+                .join(' ')}
+            </Bold>{' '}
             <Link to={path(href)}>{t(`Open ${toolName(tool)}`, `Abrir ${toolName(tool)}`)}</Link>
           </p>
         ))}
         {waiting.map((tool) => (
           <p key={tool} data-on={picked === tool || undefined}>
-            {t('No price of a whole job yet.', 'Ainda sem o preço de uma tarefa inteira.')}{' '}
+            {t('It has no price of a whole job.', 'Ainda sem o preço de uma tarefa inteira.')}{' '}
             <Link to={path(`/ai/${tool}`)}>{t(`Open ${toolName(tool)}`, `Abrir ${toolName(tool)}`)}</Link>
           </p>
         ))}

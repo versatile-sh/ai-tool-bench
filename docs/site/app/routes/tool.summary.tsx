@@ -1,8 +1,11 @@
 import { Navigate, redirect, useOutletContext } from 'react-router'
 import { testPath } from '../../src/data/paths.ts'
+import { switchOnOf } from '../../src/data/short-outputs.server.ts'
 import { languageOf } from '../../src/languages.ts'
 import { ToolCall } from '../components/select/call.tsx'
 import { callOfTool } from '../components/select/tool-call.server.ts'
+import { flavorRows } from '../components/flavors/rows.ts'
+import { FlavorsToday } from '../components/flavors/today.tsx'
 import { digestOf } from '../components/summary/data.server.ts'
 import { examplesOf } from '../components/summary/example.server.ts'
 import { Example } from '../components/summary/example.tsx'
@@ -19,13 +22,16 @@ export function loader(args: Route.LoaderArgs) {
   const { params, request } = args
   const { suite, tool } = params
   const digest = digestOf(suite, tool)
-  if (digest)
+  if (digest) {
+    const switchOn = switchOnOf(tool)
     return {
       digest,
       ours: callOfTool(tool),
       examples: examplesOf(suite, tool),
       sessions: sessionsOf(suite, tool),
+      flavors: switchOn && { rows: flavorRows(digest, switchOn), asked: switchOn.tests },
     }
+  }
   const test = leadTest(suite, tool)
   if (!test) return toolHead(suite, tool)?.awaited ? undefined : notHere(args)
   throw redirect(languageOf(new URL(request.url).pathname).prefix + testPath(suite, tool, test))
@@ -41,6 +47,7 @@ export default function SummaryPage({ loaderData }: Route.ComponentProps) {
     return (
       <Summary
         digest={loaderData.digest}
+        today={loaderData.flavors && <FlavorsToday {...loaderData.flavors} />}
         example={
           <>
             <Session pairs={loaderData.sessions} tool={head.tool} name={loaderData.digest.name} />

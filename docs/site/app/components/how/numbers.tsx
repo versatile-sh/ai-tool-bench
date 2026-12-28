@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { TONE_MEANINGS, TONES } from '../../../src/data/tone.ts'
+import { SITUATION_MEANINGS, type Situation } from '../../../src/data/situation.ts'
+import { TONE_MEANINGS, TONES, type Tone } from '../../../src/data/tone.ts'
 import { int, percent } from '../../../src/format.ts'
 import { Cells, Panel, State } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
 import { displayTool } from '../bench.tsx'
+import { LABELS } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Change, Numbers as NumbersData } from './how.server.ts'
 import { More } from './more.tsx'
@@ -140,6 +142,32 @@ function Colours() {
   )
 }
 
+/** The labels that need more than a colour, each with the colour that it stands on. */
+const TOLD: [situation: Situation, tone: Tone][] = [
+  ['no clear difference', 'even'],
+  ['probably saves', 'even'],
+  ['too few', 'even'],
+  ['saves, work open', 'good'],
+  ['shorter, whole job open', 'good'],
+]
+
+/** What each label of a result says, and the fixed rule behind it. */
+function Labels() {
+  const { t, language } = useLanguage()
+  return (
+    <Panel as="h2" title={t('What the labels say', 'O que os rótulos dizem')}>
+      <ul className="how-colours how-labels">
+        {TOLD.map(([situation, tone]) => (
+          <li key={situation}>
+            <State is={tone}>{LABELS[situation][language]}</State>{' '}
+            <span>{SITUATION_MEANINGS[situation][language]}</span>
+          </li>
+        ))}
+      </ul>
+    </Panel>
+  )
+}
+
 /** How a difference becomes a verdict: three real ranges on one ruler, and the four steps as drawings. */
 export function Numbers({ data }: { data: NumbersData }) {
   const { t, language, path } = useLanguage()
@@ -185,6 +213,7 @@ export function Numbers({ data }: { data: NumbersData }) {
         </Panel>
       )}
       <Colours />
+      <Labels />
       <Panel
         foot={
           <>

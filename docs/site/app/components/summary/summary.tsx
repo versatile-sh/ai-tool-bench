@@ -23,6 +23,7 @@ import { Gauge } from '../gauge.tsx'
 import { Finding, lower } from '../score/answer.tsx'
 import { isOpen, lossWords, sentenceOf } from '../score/words.ts'
 import { Stated } from '../score/stated.tsx'
+import { Tested } from '../score/tested.tsx'
 import { useLanguage } from '../use-language.ts'
 import { toneOfLeave, type Advice } from './advice.ts'
 import type { Digest, Jobs, NamedWay, Said, Side, Text, Wrongs } from './data.server.ts'
@@ -85,6 +86,9 @@ function Answer({ said, name }: { said: Said; name?: string }) {
       <span className="y-read">:</span>{' '}
       <Finding answer={answer} said={{ ...words, before: lower(words.before) }} />
       {first && <Badge>{(isOpen(answer) ? decisionWords : firstPartWords)(language, first)}</Badge>}
+      <small>
+        <Tested score={said} />
+      </small>
       {answer.because && <small>{answer.because[language]}</small>}
       {answer.luck && toneOf(answer).tone === 'good' && <small>{luckWords(language, answer.luck)}</small>}
       {said.over && !answer.luck && (
@@ -530,23 +534,26 @@ function When({ advice, name, luck }: { advice: Advice; name: string; luck: bool
 
 /** The numbers of the first test side by side; those of its other leading tests are one click away. */
 function Fives({ fives, name, answers }: Pick<Digest, 'fives' | 'name' | 'answers'>) {
-  const { language } = useLanguage()
+  const { t, language } = useLanguage()
   const [first, ...others] = fives
   if (!first) return null
-  const answered = toneOf(answers.find(({ id }) => id === first.id)?.answer).tone
+  const above = answers.find(({ id }) => id === first.id)?.answer
+  const said = toneOf(above).tone === VERDICT_TONES[first.five.verdict]
+  const named = others.length > 0 ? first.name[language] : undefined
+  const together =
+    above && !said
+      ? named
+        ? t(`${named}, all numbers together`, `${named}, todos os números juntos`)
+        : t('All numbers together', 'Todos os números juntos')
+      : named
   return (
     <div className="y-fives">
-      <Five
-        of={first.five}
-        name={name}
-        lead={others.length > 0 && first.name[language]}
-        said={answered === VERDICT_TONES[first.five.verdict]}
-      />
+      <Five of={first.five} name={name} lead={together} said={said} />
       {others.map(({ id, name: test, five }) => (
         <Fold
           key={id}
           title={test[language]}
-          side={<State is={VERDICT_TONES[five.verdict]}>{verdictWords(language, five.verdict, name)}</State>}
+          side={<State is={VERDICT_TONES[five.verdict]}>{verdictWords(language, five, name)}</State>}
         >
           <Five of={five} name={name} />
         </Fold>
@@ -559,9 +566,12 @@ function Fives({ fives, name, answers }: Pick<Digest, 'fives' | 'name' | 'answer
 export function Summary({
   digest,
   children,
+  today,
   example,
 }: {
   digest: Digest
+  /** What the tool is today, directly under the head of the page, before the answers. */
+  today?: ReactNode
   children?: ReactNode
   /** One recorded text without and with the tool, after what pays most. */
   example?: ReactNode
@@ -571,6 +581,7 @@ export function Summary({
   const [lead, ...others] = answers
   return (
     <div className="y-page">
+      {today}
       <div className="y-answer">
         {plain ? (
           <>
@@ -583,7 +594,7 @@ export function Summary({
           </>
         ) : (
           <>
-            {lead && <Answer said={lead} />}
+            {lead && <Answer said={lead} name={today ? lead.name[language] : undefined} />}
             {others.map((one) => (
               <Answer key={one.id} said={one} name={one.name[language]} />
             ))}

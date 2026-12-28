@@ -235,10 +235,10 @@ describe('the index and the map', () => {
       expect(text).toContain(
         '/skills/poteto/unslop.md): Takes the machine tone out of a text. Worse. 60.0% of',
       )
-      expect(text).toContain('/skills/poteto.md): no result yet for how')
-      expect(text).not.toContain('## Skills: no result yet')
+      expect(text).toContain('/skills/poteto.md): not tested yet: how')
+      expect(text).not.toContain('## Skills: not tested yet')
     }
-    expect(llms('pt-br')).toContain('/pt-br/skills/poteto.md): ainda sem resultado para how')
+    expect(llms('pt-br')).toContain('/pt-br/skills/poteto.md): ainda sem teste: how')
   })
 })
 

@@ -35,6 +35,8 @@ export type Filled = {
   mark: Mark
   proven: boolean
   held?: boolean
+  /** Where the difference of two shares probably lies, in points. */
+  points?: [number, number]
   /** It held on fewer than 35 projects, so the answer speaks of these jobs only. */
   onTheseJobs?: boolean
   compared?: Compared
@@ -101,6 +103,7 @@ export type Checked = {
   verdict?: QualityVerdict
   general?: boolean
   alone?: QualityVerdict
+  interval?: [number, number]
 }
 
 /** The names that each check has in the result files. */
@@ -228,12 +231,13 @@ function checkedOf(check: Checked | undefined): Omit<Filled, 'id'> | undefined {
   if (!check) return undefined
   const [without, own] = check.sides
   const mark = markOf([without.pct, own.pct], true)
-  const { verdict, alone = verdict } = check
+  const { verdict, alone = verdict, interval } = check
   return {
     sides: [passed(without), passed(own)],
     mark,
     proven: provenBy(verdict, mark),
     held: holds(verdict),
+    ...(interval && { points: interval }),
     ...(mark === 'worse' && !holds(alone) && { fewer: true }),
     ...(check.general === false && { onTheseJobs: true }),
   }
@@ -349,6 +353,10 @@ export type Answer = {
   leftOut?: Words
   change: number
   proven: boolean
+  /** Too few independent examples for any word about the difference. */
+  few?: boolean
+  /** Only texts were compared, and the tool never did a whole job with an AI in any test. */
+  textOnly?: boolean
   /** How far the recording is, where the answer rests on a first part. */
   early?: FirstPart
   /** A first part of a recording proves the saving and not yet that the work stays as good. */
@@ -453,6 +461,7 @@ export function answerOf(card: Scorecard, simpler?: Simpler, first?: FirstPart):
   const onTheseJobs = model && of('right')?.onTheseJobs === true
   return Object.assign(
     { main, change, proven, failed, lost } satisfies Answer,
+    row.compared?.verdict === 'too few to tell' && { few: true },
     first && { early: first },
     waiting && { waiting },
     loss > 0 && { loss },

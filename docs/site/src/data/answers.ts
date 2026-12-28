@@ -41,15 +41,15 @@ const LEAD: Record<State, Words> = {
   },
   'saves-quality-lost': { en: 'Saves, but the work gets worse', 'pt-br': 'Economiza, mas o trabalho piora' },
   'saves-quality-not-proven': {
-    en: 'Saves, but equal quality is not proven',
-    'pt-br': 'Economiza, mas não está comprovado que a qualidade é a mesma',
+    en: 'Saves, but may make more mistakes',
+    'pt-br': 'Economiza, mas pode errar mais',
   },
   'saves-quality-not-measured': {
     en: 'Saves, but the work was not checked',
     'pt-br': 'Economiza, mas o trabalho não foi conferido',
   },
-  'saving-not-proven': { en: 'No saving is proven', 'pt-br': 'Nenhuma economia comprovada' },
-  'too-few-to-tell': { en: 'Too few items to tell', 'pt-br': 'Poucos casos para dizer' },
+  'saving-not-proven': { en: 'No clear saving', 'pt-br': 'Sem economia clara' },
+  'too-few-to-tell': { en: 'Too few tests to say', 'pt-br': 'Poucos testes para dizer' },
   'no-change': { en: 'Changes nothing', 'pt-br': 'Não muda nada' },
   'costs-more': { en: 'Costs more', 'pt-br': 'Custa mais' },
   'no-data': { en: 'The data does not answer this', 'pt-br': 'Os dados não respondem isso' },
@@ -190,9 +190,9 @@ const amount = (rate: PassRate, language: keyof Words): string => {
   return `${written(rate.passed, tag)} ${of} ${written(rate.total, tag)}`
 }
 
-function qualityClause(facts: Facts, language: keyof Words): string {
+function qualityClause(facts: Facts, language: keyof Words): string | undefined {
   const quality = facts.quality
-  if (!quality) return language === 'en' ? 'the work was not checked' : 'o trabalho não foi conferido'
+  if (!quality) return undefined
   const counted = COUNTED[quality.check]?.[language] ?? quality.check
   const gap = quality.with.pct !== quality.without.pct
   const note =
@@ -248,8 +248,8 @@ const AFTER: Partial<Record<State, Words>> = {
   'saves-quality-held': { en: ', and quality held', 'pt-br': ', e a qualidade se manteve' },
   'saves-quality-lost': { en: ', but quality got worse', 'pt-br': ', mas a qualidade piorou' },
   'saves-quality-not-proven': {
-    en: ', but quality is not proven',
-    'pt-br': ', mas não está comprovado que a qualidade é a mesma',
+    en: ', but it may make more mistakes',
+    'pt-br': ', mas pode errar mais',
   },
   'saves-quality-not-measured': {
     en: ', but quality was not measured',
@@ -303,11 +303,7 @@ export function sentenceOf(facts: Facts): Words {
     const state = versus ? versus.state : facts.state
     const lead = verdictWords(state, facts.change, facts.quality, language)
     const and = language === 'en' ? ', and ' : ', e '
-    const repeats = !facts.quality && state === 'saves-quality-not-measured'
-    const clauses = [
-      repeats ? undefined : qualityClause(facts, language),
-      changeClause(facts, language),
-    ].filter(Boolean)
+    const clauses = [qualityClause(facts, language), changeClause(facts, language)].filter(Boolean)
     const first = `${lead}: ${clauses.join(and)}.`
     if (!versus) return first
     const worst = verdictWords(facts.state, undefined, facts.quality, language, versus.unchanged)

@@ -87,12 +87,12 @@ describe('the answers of today', () => {
     expect(atFirst(drawn('/best'))).toEqual([
       'Read the history rtk 25% less to read',
       'Read a web page html-to-markdown 42% cheaper with a catch',
-      'Read a whole folder Nothing installed nothing better is proven',
+      'Read a whole folder Nothing installed no tested tool clearly saves',
     ])
     expect(atFirst(drawn('/pt-br/best'))).toEqual([
       'Ler o histórico rtk 25% menos para ler',
       'Ler uma página web html-to-markdown 42% mais barata com ressalva',
-      'Ler uma pasta inteira Sem instalar nada nada melhor está comprovado',
+      'Ler uma pasta inteira Sem instalar nada nenhuma testada economiza com clareza',
     ])
   })
 
@@ -118,8 +118,8 @@ describe('the answers of today', () => {
 
   test('say that nothing is proven while nothing is', () => {
     const [english, portuguese] = [
-      'No tool is proven for a job yet.',
-      'Nenhuma ferramenta está comprovada para uma tarefa ainda.',
+      'No tool clearly saves on a job yet.',
+      'Nenhuma ferramenta economiza com clareza numa tarefa ainda.',
     ]
     expect(read(drawn('/best'))).not.toContain(english)
     expect(read(drawn('/best', { proven: false }))).toContain(english)

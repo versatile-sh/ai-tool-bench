@@ -186,15 +186,15 @@ const judged = (row: Row) => {
 const choiceOf = (row: Row) =>
   Object.assign({ tool: row.choice.tool, name: row.name, tool_version: row.choice.version }, judged(row))
 
-const plainOf = ({ id, name, kind, typed, known, rows }: JobRow) =>
+const plainOf = ({ id, name, typed, known, closest, rows }: JobRow) =>
   Object.assign({ function: id, name }, typed && { command: typed }, {
-    answer: { id: known, word: knownWords(known, kind) },
+    answer: { id: known, word: knownWords(known, closest) },
     ways: rows.map((row) => Object.assign({ way: row.way }, judged(row))),
   })
 
 const jobOf = ({ id, name, kind, typed, known, closest, rows }: JobRow) =>
   Object.assign({ function: id, name, category: JOB_KINDS[kind] }, typed && { command: typed }, {
-    answer: { id: known, word: KNOWN[known] },
+    answer: { id: known, word: knownWords(known, closest) },
     proven: rows.filter(({ on }) => on).map(choiceOf),
     closest: closest ? choiceOf(closest) : known === 'saves-with-loss' ? ONLY_WITH_LOSS : NONE_SAVES,
     choices: rows.map(choiceOf),

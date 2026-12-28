@@ -88,10 +88,15 @@ function measuredOf(entry: Case, alone: string, skill: string): Measured {
   const [without, own] = [passed(alone), passed(skill)]
   return {
     model: true,
-    ...(check && without && own && { right: { sides: [without, own], verdict: check.verdict } }),
+    ...(check &&
+      without &&
+      own && { right: { sides: [without, own], verdict: check.verdict, interval: check.interval } }),
     mean: (metric, side) =>
       entry.standings.find(({ arm }) => arm === [alone, skill][side])?.scores[metric]?.mean,
-    compared: (metric) => ({ verdict: pair?.metrics[metric]?.verdict }),
+    compared: (metric) => {
+      const { verdict, interval } = pair?.metrics[metric] ?? {}
+      return { verdict, interval }
+    },
   }
 }
 

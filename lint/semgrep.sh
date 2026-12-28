@@ -26,7 +26,7 @@ random=(internal/stats/{significance,visible}.go internal/wording/spread.go inte
 # These public web pages carry the search key that their website gives to every visitor. They are measured as they are.
 pages=(results/evidence/html-to-markdown/{jekyll,jest}_?.raw.txt)
 # These programs start the command that the person in front of them, or a constant in this repository, names.
-commands=(cmd/fakemodel/main.go internal/doctor/host.go sessions/lib/hidden/hidden.go sessions/promised/go/main.go sessions/skills/*/judge/scripts.go)
+commands=(cmd/fakemodel/main.go internal/doctor/host.go sessions/lib/hidden/hidden.go sessions/promised/go/main.go sessions/skills/*/judge/scripts.go sessions/short-outputs-maker/inside.go)
 # This one plays the service of a model in our tests. It answers our own program with JSON, never a browser with a page.
 service=(internal/fakemodel/fakemodel.go)
 # html/template fills this page in, and escapes each value for the place where it stands, also inside a script.

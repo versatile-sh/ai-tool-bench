@@ -217,11 +217,11 @@ describe('what our own tool does with a call today', () => {
 
   test('has the reason of that table, and says so where nothing was tested', () => {
     expect(rowOf('rtk.git-branch')).toMatchObject({
-      no: { en: 'No test yet' },
-      why: { en: 'There is no test yet.' },
+      no: { en: 'Not tested yet' },
+      why: { en: 'It is not tested yet.' },
       test: undefined,
     })
-    expect(rowOf('rtk.grep')?.no.en).toBe('No proven saving')
+    expect(rowOf('rtk.grep')?.no.en).toBe('No clear saving')
     expect(rowOf('wc-short.lines')?.no.en).toBe('Another way is on for this command')
     expect(rowOf('wc-short.lines')?.why.en).toMatch(
       /^Another way is on for the same command\. 28% less to read/,
@@ -239,9 +239,9 @@ describe('what our own tool does with a call today', () => {
   test('names no number of a call that was measured in another way, only what the whole test found', () => {
     const { brief, why, no } = rowOf('ast-grep.question') ?? {}
     expect(brief).toBeUndefined()
-    expect(no?.en).toBe('Won in our test, not proven that Claude asks at the right time')
+    expect(no?.en).toBe('Won in our test, not tested yet whether Claude asks at the right time')
     expect(why?.en).toMatch(
-      /^It won in our test, but it is not proven yet that Claude asks it at the right time; that test comes now\. The whole test: /,
+      /^It won in our test, but whether Claude asks it at the right time is not tested yet; that test comes now\. The whole test: /,
     )
   })
 })
@@ -304,7 +304,7 @@ const untested = (side: string): Call => call(`claude-short.${side}`, off('no-te
 describe('a start of Claude Code that the program calls untested', () => {
   test('waits for a second recording, or is left to the person, and is neither proven nor refused', () => {
     const later = renewed(untested('gentle'), [start('gentle', { waits: 'second recording' })])
-    expect(later).toMatchObject({ standing: 'waits', no: { en: 'Waits for a second recording' } })
+    expect(later).toMatchObject({ standing: 'waits', no: { en: 'Not on yet, one more recording first' } })
     const yours = renewed(untested('four-tools'), [start('four-tools', { waits: 'person' })])
     expect(yours).toMatchObject({ standing: 'off', no: { en: 'Your choice', 'pt-br': 'Você decide' } })
   })
@@ -495,15 +495,13 @@ describe('the counts of today', () => {
   })
 
   test('are right for one and for many, in both languages', () => {
-    expect(countsSaid('en', today)).toBe('0 on, 2 ask you first, 9 wait for a last proof, 21 off')
+    expect(countsSaid('en', today)).toBe('0 on, 2 ask you first, 9 not on yet, 21 off')
     expect(countsSaid('pt-br', today)).toBe(
-      '0 ligadas, 2 perguntam antes, 9 esperam a última prova, 21 desligadas',
+      '0 ligadas, 2 perguntam antes, 9 ainda não ligadas, 21 desligadas',
     )
     const single = { all: 4, on: 1, asks: 1, waits: 1, off: 1 }
-    expect(countsSaid('en', single)).toBe('1 on, 1 asks you first, 1 waits for a last proof, 1 off')
-    expect(countsSaid('pt-br', single)).toBe(
-      '1 ligada, 1 pergunta antes, 1 espera a última prova, 1 desligada',
-    )
+    expect(countsSaid('en', single)).toBe('1 on, 1 asks you first, 1 not on yet, 1 off')
+    expect(countsSaid('pt-br', single)).toBe('1 ligada, 1 pergunta antes, 1 ainda não ligada, 1 desligada')
   })
 })
 
@@ -536,7 +534,7 @@ describe('the list', () => {
       }
     }
     const text = read(PROGRAM_PAGE, createElement(Calls, found)).replaceAll('**', '')
-    expect(text).toMatch(/The call rtk wc [^]*?36% less to read[^]*?Waits for a proof/)
+    expect(text).toMatch(/The call rtk wc [^]*?36% less to read[^]*?Not on yet/)
     expect(text).toMatch(/The call html-to-markdown pasted [^]*?something gets lost[^]*?Asks you first/)
     expect(text.indexOf('The call esbuild js')).toBeLessThan(text.indexOf('The call rtk wc'))
     expect(text).toContain('](/ai/esbuild/tests/esbuild-minify.md)')
@@ -550,7 +548,7 @@ describe('the list', () => {
     expect(first.match(/class="ren-call"/g)).toHaveLength(found.counts.on)
     expect(first).toMatch(/The call esbuild js<[^]*Nothing is lost<[^]*40% less to read/)
     expect(others.match(/class="ren-call"/g)).toHaveLength(CALLS.length - found.counts.on)
-    expect(others).toMatch(/All <small>14<\/small>[^]*Waits <small>4<\/small>/)
+    expect(others).toMatch(/All <small>14<\/small>[^]*Not yet <small>4<\/small>/)
   })
 
   test('says so while nothing is on', () => {
@@ -646,7 +644,9 @@ describe('a text that a person pastes', () => {
     )
     expect(callOf('jq', found)).toMatchObject({
       title: { 'pt-br': 'O Setsuzoku só chama o jq com JSON colado, onde ganha.' },
-      why: { 'pt-br': expect.stringMatching(/^Em `cat arquivo\.json`, ainda não: a economia no comando /) },
+      why: {
+        'pt-br': expect.stringMatching(/^Em `cat arquivo\.json`, ainda não: a saída fica mais curta, /),
+      },
     })
   })
 })

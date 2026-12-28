@@ -46,7 +46,7 @@ export function Pair({
             <b>{timesOf(language, values)}</b> {won ? said.win : said.lose}
           </>
         ) : (
-          t('No proven difference', 'Sem diferença comprovada')
+          t('No clear difference', 'Sem diferença clara')
         )}
       </p>
       <p className="s-typical">{typicalWords(language, TYPICAL_REPOSITORY, reading)}</p>

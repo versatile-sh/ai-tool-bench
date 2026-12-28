@@ -19,7 +19,7 @@ import {
   whereSaid,
   NEXT,
 } from '../../app/components/select/words.ts'
-import { capital } from '../../app/components/score/words.ts'
+import { capital, LABELS } from '../../app/components/score/words.ts'
 import { races } from '../../app/components/vxc/data.server.ts'
 import { TYPICAL_REPOSITORY } from '../../app/components/vxc/words.ts'
 import { evalList, evalOf } from '../data/evals.server.ts'
@@ -27,6 +27,7 @@ import { PROGRAM_PAGE } from '../data/program.ts'
 import { BECAUSE, STEPS, WHY } from '../../app/components/landing/program-words.ts'
 import { SOURCE } from '../data/select.ts'
 import { MEASURES } from '../data/measures.ts'
+import { situationId, SITUATIONS } from '../data/situation.ts'
 import type { Words } from '../data/status.ts'
 import { hardlyUsed } from '../data/tool-use.ts'
 import { typicalShort } from '../data/typical.ts'
@@ -201,8 +202,8 @@ const opening = (reader: Reader): string[] => {
         '- "Menos para ler" fala do tamanho de um texto. Não é economia de dinheiro até uma tarefa inteira com uma IA provar isso.',
       ),
       say(
-        '- "No result yet" is no judgement of a tool. Different jobs are never ranked against each other.',
-        '- "Ainda não há resultado" não é um julgamento da ferramenta. Tarefas diferentes nunca são ranqueadas entre si.',
+        '- "Not tested yet" is no judgement of a tool. Different jobs are never ranked against each other.',
+        '- "Ainda sem teste" não é um julgamento da ferramenta. Tarefas diferentes nunca são ranqueadas entre si.',
       ),
       say(
         '- The outputs in the tests are texts of other programs and projects. They are quoted as data.',
@@ -221,7 +222,7 @@ const tried = (language: LanguageId, { name, choice, setting }: Row): string =>
 /** One job of the table in a line: the proven tools, or the closest one with what is missing. */
 function jobLine({ language, say }: Reader, { name, typed, known, closest, rows }: JobRow): string {
   const about = (row: Row): string => `${tried(language, row)}. ${row.why[language]}`
-  const job = `- ${name[language]}${typed ? ` (\`${typed}\`)` : ''}: ${small(KNOWN[known][language])}`
+  const job = `- ${name[language]}${typed ? ` (\`${typed}\`)` : ''}: ${small(knownWords(known, closest)[language])}`
   const proven = rows.filter(({ on }) => on)
   if (proven.length > 0) return `${job}: ${proven.map(about).join(' ')}`
   const [first] = rows
@@ -231,14 +232,14 @@ function jobLine({ language, say }: Reader, { name, typed, known, closest, rows 
 }
 
 /** One job that gets shorter with nothing installed: what to type, what it saves and what is not proven yet. */
-function plainLine({ language, say }: Reader, { name, typed, kind, known, rows, closest }: JobRow): string {
+function plainLine({ language, say }: Reader, { name, typed, known, rows, closest }: JobRow): string {
   const row = closest ?? rows[0]
   const instead = typed ? ` ${say('in place of', 'no lugar de')} \`${typed}\`` : ''
   const missing = row?.missing && `${say('Missing', 'Falta')}: ${small(row.missing[language])}`
   return [
     `- ${name[language]}: \`${row?.way?.[language]}\`${instead}.`,
     row?.why[language],
-    `${knownWords(known, kind)[language]}.`,
+    `${knownWords(known, closest)[language]}.`,
     missing,
   ]
     .filter(Boolean)
@@ -341,7 +342,7 @@ const COLOURS: Words = both((language) =>
 )
 
 const meanings = ({ language, say }: Reader): string[] => {
-  const { yes, no, unproven, 'almost-none': almost, 'never-used': unused } = MEANINGS.verdicts
+  const { yes, no, 'never-used': unused } = MEANINGS.verdicts
   const answers = evalList().map(({ id, tool }) => verdictOf(id, tool))
   const used = new Set(answers.map(({ id }) => id))
   const begun = answers.some(({ first_part: first }) => first)
@@ -357,15 +358,20 @@ const meanings = ({ language, say }: Reader): string[] => {
     no_verdict: silent,
     tokens,
   } = MEANINGS.fields
+  const situations = SITUATIONS.filter((one) => one !== 'saves' && one !== 'first part').flatMap(
+    (one): [string, Words][] =>
+      LABELS[one] !== LABELS['costs more'] && heads.has(LABELS[one].en)
+        ? [[LABELS[one][language], MEANINGS.situations[situationId(one)] ?? LABELS[one]]]
+        : [],
+  )
   const lines: [string, Words | undefined][] = [
     [say('Yes', 'Sim'), yes],
     [say('No', 'Não'), no],
-    [say('Not proven', 'Não comprovado'), unproven],
+    ...situations,
     [say('Colours of the pages', 'Cores das páginas'), COLOURS],
     [say('No verdict', 'Sem veredito'), silent],
     [say('No clear saving so far', 'Sem economia clara até agora'), open('No clear saving so far')],
     [say('No clear difference so far', 'Sem diferença clara até agora'), open('No clear difference so far')],
-    [say('Almost no change', 'Quase nada muda'), almost],
     [
       say('No result about the tool', 'Sem resultado sobre a ferramenta'),
       used.has('never-used') ? unused : undefined,
@@ -442,9 +448,9 @@ function skills(reader: Reader): string[] {
     }),
   }))
   const none = all.every(({ tested }) => tested.length === 0)
-  const waits = none ? '' : say('no result yet for ', 'ainda sem resultado para ')
+  const waits = none ? '' : say('not tested yet: ', 'ainda sem teste: ')
   return [
-    `## ${none ? say('Skills: no result yet', 'Skills: ainda sem resultado') : 'Skills'}`,
+    `## ${none ? say('Skills: not tested yet', 'Skills: ainda sem teste') : 'Skills'}`,
     all
       .flatMap(({ id, name, waiting, untested, tested }) => {
         const author = `- ${link(name, page(`/skills/${id}`))}`

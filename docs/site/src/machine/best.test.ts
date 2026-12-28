@@ -266,8 +266,8 @@ describe('which tool is best for which job', () => {
       proven: [
         {
           why: {
-            en: expect.stringMatching(/stay as good\. Not proven for: a large repository \(Kubernetes\)\.$/),
-            'pt-br': expect.stringMatching(/ Não comprovado para: um repositório grande \(Kubernetes\)\.$/),
+            en: expect.stringMatching(/stay as good\. Not clear for: a large repository \(Kubernetes\)\.$/),
+            'pt-br': expect.stringMatching(/ Não é claro para: um repositório grande \(Kubernetes\)\.$/),
           },
           kinds: [
             { id: 'small: flask', state: 'on', examples: 10, examples_less: 8, independent_examples: 9 },
@@ -318,10 +318,10 @@ describe('which tool is best for which job', () => {
     })
   })
 
-  test('leaves a job open while there are too few examples to tell', () => {
+  test('leaves a job open while there are too few examples to say', () => {
     expect(job('a job without words')).toMatchObject({
       answer: { id: 'none-proven' },
-      closest: { tool: 'x', why: { en: 'Only 9 independent examples, too few to tell.' } },
+      closest: { tool: 'x', why: { en: 'Only 9 independent examples, too few to say.' } },
     })
   })
 
@@ -352,7 +352,7 @@ describe('which tool is best for which job', () => {
         {
           function: 'search in files',
           command: 'grep',
-          answer: { id: 'none-proven', word: { en: 'Not proven yet' } },
+          answer: { id: 'none-proven', word: { en: 'Shorter output, whole job not tested yet' } },
           ways: [{ way: { en: 'git grep -n --heading' }, state: 'off', pages: { not_measured: {} } }],
         },
         {
@@ -372,7 +372,7 @@ describe('which tool is best for which job', () => {
     })
     const map = fileAt('/pt-br/llms.txt')?.body ?? ''
     expect(map).toContain(
-      'Sem instalar nada:\n\n- Procurar em arquivos: `git grep -n --heading` no lugar de `grep`. 60% menos para ler, e nada se perde. Ainda sem prova. Falta: um teste',
+      'Sem instalar nada:\n\n- Procurar em arquivos: `git grep -n --heading` no lugar de `grep`. 60% menos para ler, e nada se perde. Saída mais curta, tarefa inteira ainda sem teste. Falta: um teste',
     )
     expect(map.indexOf('`wc -l < arquivo`')).toBeLessThan(map.indexOf('Com uma ferramenta:'))
   })
@@ -383,7 +383,7 @@ describe('which tool is best for which job', () => {
       {
         tool: 'toon',
         behind: 'jq-compact',
-        why: { en: expect.stringMatching(/ not proven better than jq -c\.$/) },
+        why: { en: expect.stringMatching(/, but jq -c may do as well\.$/) },
       },
     ])
   })
@@ -429,9 +429,11 @@ describe('which tool is best for which job', () => {
 
   test('stands in the map for AIs with the same sentence, in both languages', () => {
     const line =
-      '- Read a JSON file: none proven yet. Closest: jq 1.0.0 (removes JSON spacing). 16% less to read'
+      '- Read a JSON file: shorter output, whole job not tested yet. Closest: jq 1.0.0 (removes JSON spacing). 16% less to read'
     expect(fileAt('/llms.txt')?.body).toContain(line)
-    expect(fileAt('/pt-br/llms.txt')?.body).toContain('- Ler um arquivo JSON: nenhuma comprovada ainda.')
+    expect(fileAt('/pt-br/llms.txt')?.body).toContain(
+      '- Ler um arquivo JSON: saída mais curta, tarefa inteira ainda sem teste.',
+    )
   })
 })
 
@@ -460,7 +462,10 @@ describe('a way of our own that waits', () => {
               state: 'off',
               reason: 'ours-waits',
               waits: 'second recording',
-              word: { en: 'Waits for a second recording', 'pt-br': 'Espera uma segunda gravação' },
+              word: {
+                en: 'Not on yet, one more recording first',
+                'pt-br': 'Ainda desligado, falta uma gravação',
+              },
             },
             {
               state: 'off',
@@ -552,7 +557,7 @@ describe('the words of the table', () => {
     ],
     ['first-part', { change: undefined }, 'No clear saving so far: only a first part is recorded.'],
     ['no-quality', { loss: 'proven' }, '12% cheaper, but the work gets worse.'],
-    ['no-quality', { loss: 'open' }, '12% cheaper, but it is not proven that the work stays as good.'],
+    ['no-quality', { loss: 'open' }, '12% cheaper, but it may make more mistakes.'],
     [
       'loses-in-whole-jobs',
       { check: 'cost per right result' },

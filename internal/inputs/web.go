@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
@@ -55,7 +56,11 @@ func get(ctx context.Context, name string, spec result.Input, into string) error
 	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	raw := filepath.Join(into, name)
-	if err := patiently(ctx, func() error { return either(ctx, spec, raw) }); err != nil {
+	here, err := nearby(spec, raw)
+	if err == nil && !here {
+		err = patiently(ctx, func() error { return either(ctx, spec, raw) })
+	}
+	if err != nil {
 		return err
 	}
 	if spec.Kind == "file" {
@@ -66,6 +71,21 @@ func get(ctx context.Context, name string, spec result.Input, into string) error
 		return err
 	}
 	return errors.Join(Unpack(packed, into), os.Remove(packed))
+}
+
+func nearby(spec result.Input, into string) (bool, error) {
+	cache, err := Folder()
+	if err != nil {
+		return false, err
+	}
+	file, err := os.Open(filepath.Join(cache, ready, spec.SHA256))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, errors.Join(save(file, into, spec.SHA256), file.Close())
 }
 
 func ask(ctx context.Context, spec result.Input, into string) error {

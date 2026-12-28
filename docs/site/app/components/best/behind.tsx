@@ -117,7 +117,7 @@ export function Behind({
       : missing?.[language]
   const facts: Fact[] = [
     [t('Job', 'Tarefa'), listedJob(job.id)[language] === job.name[language] ? undefined : job.name[language]],
-    [t('Today', 'Hoje'), knownWords(job.known, job.kind)[language]],
+    [t('Today', 'Hoje'), knownWords(job.known, job.closest)[language]],
     [t('Missing first', 'Falta primeiro'), lacks && <Found text={lacks} tinted={row.typed} />],
     [
       t('Questions passed', 'Perguntas passadas'),

@@ -45,8 +45,8 @@ export function SmallerStart({ of }: { of: SmallStart | undefined }) {
           </p>
           <p>
             {t(
-              `Right jobs: ${count(own.passed)} of ${count(own.total)}, against ${count(without.passed)} without it. That it does more right is not proven.`,
-              `Tarefas certas: ${count(own.passed)} de ${count(own.total)}, contra ${count(without.passed)} sem isso. Não está comprovado que acerta mais.`,
+              `Right jobs: ${count(own.passed)} of ${count(own.total)}, against ${count(without.passed)} without it. No clear difference.`,
+              `Tarefas certas: ${count(own.passed)} de ${count(own.total)}, contra ${count(without.passed)} sem isso. Sem diferença clara.`,
             )}
           </p>
         </div>

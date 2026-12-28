@@ -3,7 +3,17 @@ import { isFilled, stretches, type Filled, type MeasureId } from '../../../src/d
 import { toneOfRow } from '../../../src/data/tone.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Score } from './data.server.ts'
-import { differenceOf, judgementOf, NAMES, partOf, reasonOf, UNITS, valueOf } from './words.ts'
+import {
+  differenceOf,
+  isBare,
+  judgementOf,
+  NAMES,
+  NO_RANGE,
+  partOf,
+  reasonOf,
+  UNITS,
+  valueOf,
+} from './words.ts'
 
 type Language = ReturnType<typeof useLanguage>
 
@@ -48,8 +58,11 @@ function Line({ row, score, names, label }: LineProps) {
         )
       })}
       <td data-tone={toneOfRow(row)}>
-        <b>{differenceOf(language, row)}</b>
-        <small>{judgementOf(language, row)}</small>
+        <b>
+          {differenceOf(language, row)}
+          {isBare(row) && ' *'}
+        </b>
+        {!isBare(row) && <small>{judgementOf(language, row)}</small>}
       </td>
     </tr>
   )
@@ -60,8 +73,14 @@ export function Table({ score, name }: { score: Score; name: string }) {
   const words = useLanguage()
   const { t, language } = words
   const names: [string, string] = [t('Without', 'Sem'), name]
+  const beside = score.card.beside.map(({ name: check, ...taken }) => ({
+    check,
+    row: { ...taken, id: 'factsRead' } satisfies Filled,
+  }))
+  const bare = [...score.card.rows.filter(isFilled), ...beside.map(({ row }) => row)].some(isBare)
   return (
     <table className="s-table">
+      {bare && <caption>{`* ${NO_RANGE[language]}`}</caption>}
       <thead>
         <tr>
           <th scope="col">{t('Measure', 'Medida')}</th>
@@ -84,10 +103,10 @@ export function Table({ score, name }: { score: Score; name: string }) {
             isFilled(row) && <Line key={row.id} row={row} score={score} names={names} />
           ),
         )}
-        {score.card.beside.map(({ name: check, ...taken }) => (
+        {beside.map(({ check, row }) => (
           <Line
             key={check}
-            row={{ ...taken, id: 'factsRead' }}
+            row={row}
             label={capital(COUNTED[check]?.[language] ?? check)}
             score={score}
             names={names}

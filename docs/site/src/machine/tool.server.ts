@@ -11,7 +11,7 @@ import { absent } from './say.ts'
 import { simplerWays } from './simpler.server.ts'
 import { modelOf, summaryOf } from './summary.server.ts'
 import { knownTest, mainNumbers, notMeasured, usageOf, versionsOf } from './test.server.ts'
-import { VERDICTS, verdictOf, type Verdict } from './verdict.server.ts'
+import { verdictOf, type Verdict } from './verdict.server.ts'
 
 type Gap = { measure: string; name: Words; why: Words }
 
@@ -35,8 +35,8 @@ const WHOLE_JOBS: Words = { en: 'Whole jobs with Claude', 'pt-br': 'Tarefas inte
 const suiteOf = (tool: string): Suite | undefined => suites.find((suite) => suite.tools[tool])
 
 const planOf = ({ name }: ToolHead): Words => ({
-  en: `No result yet. We will give Claude the same jobs with and without ${name}.`,
-  'pt-br': `Ainda não há resultado. Vamos dar ao Claude as mesmas tarefas com e sem ${name}.`,
+  en: `Not tested yet. We will give Claude the same jobs with and without ${name}.`,
+  'pt-br': `Ainda sem teste. Vamos dar ao Claude as mesmas tarefas com e sem ${name}.`,
 })
 
 /** One test of a tool, with its answer and its main numbers; its own file has every example. */
@@ -88,10 +88,10 @@ const answerOf = (head: ToolHead): Verdict & { test?: string } => {
     ? Object.assign(verdictOf(lead.id, head.tool), { test: lead.id })
     : {
         id: 'no-result',
-        word: { en: 'No result yet', 'pt-br': 'Ainda não há resultado' },
+        word: { en: 'Not tested yet', 'pt-br': 'Ainda sem teste' },
         sentence: {
-          en: `${planOf(head).en} ${VERDICTS['no-result'].en}`,
-          'pt-br': `${planOf(head)['pt-br']} ${VERDICTS['no-result']['pt-br']}`,
+          en: `${planOf(head).en} That is no judgement of the tool.`,
+          'pt-br': `${planOf(head)['pt-br']} Isso não é um julgamento da ferramenta.`,
         },
       }
 }

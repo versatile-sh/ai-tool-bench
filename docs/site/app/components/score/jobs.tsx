@@ -12,7 +12,7 @@ import type { Example } from './data.server.ts'
 import { useAsked, type Sorting } from './heads.tsx'
 import { averageOf, jobOf, type JobColumn, type Said, type Told } from './job-cells.tsx'
 import { Outputs, usePair } from './opened.tsx'
-import { NAMES, valueOf } from './words.ts'
+import { NAMES, openingLines, valueOf } from './words.ts'
 import './jobs.css'
 
 /** So many jobs are on screen at once; the others open on demand. */
@@ -323,15 +323,15 @@ function numbersOf(
   return [without!, own!.replace(/^(US)?\$ ?/, '')]
 }
 
-/** What a reader of the tiles has to know beside their numbers: which may be chance, and which lack jobs. */
+/** What a reader of the tiles has to know beside their numbers: which prove nothing, and which lack jobs. */
 export function tileNotes(language: LanguageId, rows: Row[], proofs: Proof[], told: Told): string[] {
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const found = told.columns.flatMap((column) => {
     const said = averageOf(language, column, rows, told.facts)
     return said ? [{ column, said, name: measureOf(column, told.facts).name[language] }] : []
   })
-  const open = found.filter(
-    ({ said }) => !told.quiet && !said.tone && !said.sure && said.without !== said.own,
+  const open = found.flatMap(({ name, said: { opening, without, own } }) =>
+    opening && !told.quiet && without !== own ? [{ name: lowerFirst(name), opening }] : [],
   )
   const partly = found.flatMap(({ column, name }) => {
     const timed = proofs.filter((proof) => valuesOf(proof, column)).length
@@ -344,8 +344,7 @@ export function tileNotes(language: LanguageId, rows: Row[], proofs: Proof[], to
         ]
       : []
   })
-  const names = open.map(({ name }) => lowerFirst(name)).join(', ')
-  return [...(open.length > 0 ? [t(`May be chance: ${names}.`, `Pode ser acaso: ${names}.`)] : []), ...partly]
+  return [...openingLines(language, open), ...partly]
 }
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)

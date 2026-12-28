@@ -449,3 +449,26 @@ func TestTheFilesOfACopyAreCreatedFromTheLastToTheFirst(t *testing.T) {
 		t.Errorf("before the file in the middle the copy had %v", entries)
 	}
 }
+
+func TestAFileNamedByItsSumIsTakenBeforeTheAddress(t *testing.T) {
+	dir := t.TempDir()
+	UseCache(dir)
+	t.Cleanup(func() { UseCache("") })
+	cache, err := Folder()
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := []byte("a release candidate")
+	sum := sha256.Sum256(content)
+	spec := result.Input{Kind: "file", URL: "http://127.0.0.1:1/nothing", SHA256: hex.EncodeToString(sum[:])}
+	if err := errors.Join(os.Mkdir(filepath.Join(cache, ready), 0o755), os.WriteFile(filepath.Join(cache, ready, spec.SHA256), content, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Fetch(t.Context(), "candidate", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read, err := os.ReadFile(filepath.Join(got, "candidate")); err != nil || string(read) != string(content) {
+		t.Errorf("%q, %v", read, err)
+	}
+}

@@ -38,7 +38,7 @@ describe('the row over all examples of a text test', () => {
 
   test('has no such word, but a note, while the difference may be chance', () => {
     const row = rowOf('/ai', read(60, false))
-    expect(row).toContain('No colour: may be chance')
+    expect(row).toContain('No colour: not clear yet')
     expect(row).not.toContain('better')
   })
 })

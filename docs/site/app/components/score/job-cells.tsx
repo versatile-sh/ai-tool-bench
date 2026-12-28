@@ -5,7 +5,7 @@ import { toneOfRow } from '../../../src/data/tone.ts'
 import { decimal, int, percent } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import type { Tone } from '../../kit/index.tsx'
-import { differenceOf, valueOf } from './words.ts'
+import { differenceOf, openingOf, valueOf, type Opening } from './words.ts'
 
 /** What a whole job is compared by, without, with and the difference. */
 export type JobColumn = 'price' | 'right' | 'wait' | 'total' | 'reasoned' | 'requests'
@@ -25,6 +25,8 @@ export type Said = {
   tone?: Tone
   /** The number stands without a colour for another reason than chance. */
   sure?: boolean
+  /** Why the average proves nothing, where it does not. */
+  opening?: Opening
 }
 
 const signed = (language: LanguageId, gap: number): string =>
@@ -104,5 +106,6 @@ export function averageOf(
     difference: gapOf(language, column, row),
     tone,
   }
-  return Object.assign(said, !said.tone && (row.proven || row.unasked) && { sure: true })
+  const sure = row.proven || row.unasked
+  return Object.assign(said, !tone && (sure ? { sure: true } : { opening: openingOf(row) }))
 }

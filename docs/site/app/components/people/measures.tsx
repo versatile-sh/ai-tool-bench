@@ -161,8 +161,8 @@ export function Measured({ skill, result }: { skill: Skill; result: Result }) {
       </div>
       <p className="sk-note">
         {t(
-          `Average of ${int(language, sessions / SIDES.length)} ${made.en}. A change in percent is the one of a typical case. Green and red are proven, yellow may be chance.`,
-          `Média de ${int(language, sessions / SIDES.length)} ${made['pt-br']}. A mudança em % é a de um caso típico. Verde e vermelho têm prova, amarelo pode ser acaso.`,
+          `Average of ${int(language, sessions / SIDES.length)} ${made.en}. A change in percent is the one of a typical case. Green and red are proven, yellow is no clear difference.`,
+          `Média de ${int(language, sessions / SIDES.length)} ${made['pt-br']}. A mudança em % é a de um caso típico. Verde e vermelho têm prova, amarelo é sem diferença clara.`,
         )}
         {loaded &&
           t(

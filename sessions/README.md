@@ -12,9 +12,11 @@
 
 The sides, the sizes and the main questions of this plan were written before its first session. Some requests, checks and rules changed after that. [The list of changes](../docs/CHANGES.md) says when, and what we knew then.
 
-The other plans have pages of their own: [tools that shorten what is read](reading/README.md), [Graphify](graphify.md), [Graphify as Setsuzoku calls it](graphify-2.md) and [Claude Code with a smaller start](small-start/README.md).
+The other plans have pages of their own: [tools that shorten what is read](reading/README.md), [Graphify](graphify.md), [Graphify as Setsuzoku calls it](graphify-2.md), [Claude Code with a smaller start](small-start/README.md) and [the short outputs of Setsuzoku](short-outputs/README.md), with [its result](short-outputs-result/README.md) and [a second test for its new forms](short-outputs-again/README.md), with [its result](short-outputs-again-result/README.md).
 
 comby and codemod, two programs that change code by one rule, have [jobs, checks and plans of their own](rewrite/README.md).
+
+Four sentences that ask for less code were tried in [a practice](less-code-result/README.md): none saved enough, so none is offered.
 
 ## What is compared
 

@@ -3,6 +3,7 @@ import { modelName } from '../../../src/data/model-name.ts'
 import { ledger } from '../../../src/data/ledger.server.ts'
 import type { Group, LedgerSide, Line } from '../../../src/data/ledger.ts'
 import type { Case, State, Verdict } from '../../../src/data/model.ts'
+import { switchOnOf, type SwitchOn } from '../../../src/data/short-outputs.server.ts'
 import { seriesOf } from '../../../src/data/numbers.server.ts'
 import { testPath } from '../../../src/data/paths.ts'
 import type { Words } from '../../../src/data/status.ts'
@@ -46,6 +47,10 @@ export type Entry = {
   /** The author, for a skill that belongs to a person. */
   person?: string
   purpose: Words
+  /** Set for a tool that we made. */
+  own?: boolean
+  /** The commands that a person may switch on; they have a test of their own. */
+  switchOn?: SwitchOn
   /** What the tool does, in one plain sentence. */
   what: Words
   /** The main test. */
@@ -206,6 +211,8 @@ function entryOf(answer: Answer, groups: Group[]): Entry[] {
       kind: id,
       person,
       purpose: answer.purpose,
+      own: suite.own.includes(answer.tool),
+      switchOn: switchOnOf(answer.tool),
       what: suite.tools[answer.tool]?.what ?? answer.purpose,
       test: main.group.id,
       href: `/${main.group.suite}/${answer.tool}`,

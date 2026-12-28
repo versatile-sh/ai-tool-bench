@@ -11,6 +11,7 @@ import { report } from '../../../src/data/report.server.ts'
 import { METRICS, type Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { caseOf } from '../../../src/data/store.server.ts'
+import type { Tested } from '../../../src/data/tested.ts'
 import { toneOf, type Tone } from '../../../src/data/tone.ts'
 import { timeOf } from '../../../src/data/time.ts'
 import { mainMetric } from '../../../src/data/tools.ts'
@@ -35,6 +36,9 @@ type Place = { id: string; name: Words; href: string }
 /** What one test answers, in the words that its own page uses. */
 export type Said = Place & {
   answer?: Answer
+  /** What was asked of it and how much was tested, for the line under the answer. */
+  task?: { items: Words }
+  tested?: Tested
   kept: Words
   first?: FirstPart
   /** Said in place of an answer when the tool was installed and never used. */
@@ -84,6 +88,8 @@ type Plain = { title: Words; more: Words[] }
 /** One test about remembering: how many jobs came out right on every side. */
 export type Remembered = Place & {
   says: Words
+  task?: { items: Words }
+  tested?: Tested
   ways: (RightWay & { role: Role; name: Words })[]
 }
 
@@ -144,6 +150,8 @@ function saidOf(test: Test, tool: string, side?: Side): Said {
   return {
     ...place,
     answer: score?.answer,
+    task: score?.task && { items: score.task.items },
+    tested: score?.tested,
     kept: score?.task?.kept ?? FACTS,
     first: score?.first,
     unused: score?.unused,
@@ -292,18 +300,19 @@ const WHEN: Record<string, Words> = {
 const PLAIN: Record<string, Plain> = {
   'ai-memory': {
     title: {
-      en: 'Not proven that it remembers better than the memory Claude Code already has.',
-      'pt-br': 'Não está comprovado que lembra melhor do que a memória que o Claude Code já tem.',
+      en: 'It got more jobs right than the memory Claude Code already has, but on only 4 projects: too few to be sure.',
+      'pt-br':
+        'Acertou mais tarefas do que a memória que o Claude Code já tem, mas em só 4 projetos: poucos para ter certeza.',
     },
     more: [
       {
-        en: 'When only the person had said what is needed, 20 of 20 jobs pass our hidden check, against 15 of 20 with the memory of Claude Code. When readers had to agree, too, it is 16 against 7. These are only 4 projects.',
+        en: 'When only the person had said what is needed, 20 of 20 jobs pass our hidden check, against 15 of 20 with the memory of Claude Code. When readers had to agree, too, it is 16 against 7.',
         'pt-br':
-          'Quando só a pessoa tinha dito o que era preciso, 20 de 20 tarefas passam na nossa conferência escondida, contra 15 de 20 com a memória do Claude Code. Quando os leitores também precisavam concordar, são 16 contra 7. São só 4 projetos.',
+          'Quando só a pessoa tinha dito o que era preciso, 20 de 20 tarefas passam na nossa conferência escondida, contra 15 de 20 com a memória do Claude Code. Quando os leitores também precisavam concordar, são 16 contra 7.',
       },
       {
-        en: 'It is not proven that it makes a job cheaper or more expensive.',
-        'pt-br': 'Não está comprovado que deixa uma tarefa mais barata ou mais cara.',
+        en: 'Too few tests to say whether a job gets cheaper or more expensive.',
+        'pt-br': 'Poucos testes para dizer se uma tarefa fica mais barata ou mais cara.',
       },
     ],
   },
@@ -331,9 +340,12 @@ const SAYS: Record<string, Words> = {
 
 /** The counts of one test, on every side that was recorded. */
 function rememberedOf({ row, entry, place }: Test, { tool, name }: ToolHead, suite: Suite): Remembered {
+  const score = briefScoreOf(row.id, tool)
   return {
     ...place,
     says: SAYS[row.id] ?? place.name,
+    task: score?.task && { items: score.task.items },
+    tested: score?.tested,
     ways: rightWays(entry.standings).map((way) => {
       const role: Role = way.arm === tool ? 'tool' : way.arm === 'nothing' ? 'nothing' : 'simpler'
       return Object.assign({}, way, {

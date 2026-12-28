@@ -1,0 +1,448 @@
+# Does Claude answer as well from the new short output of find, ls, git diff and git show as from the plain one? 34 projects, 3 sides.
+# short-outputs-again/README.md holds the question and the limit, short-outputs-again/rule.md how everything was picked.
+# Both were written before any session. A pass never means that work gets cheaper.
+
+adapter = "claude-code"
+models = ["claude-sonnet-5-6"]
+agent_inputs = ["claude"]
+agent_version = "claude --version"
+agent_release = "2.1.357"
+agent = '''
+claude -p "$PROMPT" --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch"
+'''
+# A session gets four messages, one for each command, each after the answer to the one before.
+talk = '''
+claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages \
+  --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch"
+'''
+# The real commits of the project come into the branch `upstream`. Git shows an invented name for every author.
+prepare = '''
+for from in /inputs/*/; do
+  [ -d "$from.git" ] && [ "$(git --git-dir="$from.git" rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^{tree}')" ] || continue
+  cp -R "$from.git/objects/." .git/objects/
+  [ ! -e "$from.git/shallow" ] || cp "$from.git/shallow" .git/shallow
+  git update-ref refs/heads/upstream "$(git --git-dir="$from.git" rev-parse HEAD)"
+done
+git rev-parse -q --verify upstream
+git log --format='%an%x09%ae%n%cn%x09%ce' upstream | LC_ALL=C sort -u | awk -F'\t' '
+BEGIN {
+  split("Ada Ben Cleo Dan Eve Finn Gail Hugo Iris Jack Kate Liam Mona Nick Olga Paul Rosa Sam Tara Yuri", first, " ")
+  split("Abbot Baker Carver Dyer Ellis Fowler Glover Harper Irving Joiner Keeler Lister Mason Naylor Osler Potter Reeve Sawyer Tanner Weaver", last, " ")
+}
+!($2 in at) { at[$2] = n++ }
+{ i = at[$2]; a = first[i % 20 + 1]; b = last[(i % 20 + int(i / 20)) % 20 + 1]
+  print a " " b " <" tolower(a "." b) "@example.com> " $1 " <" $2 ">" }' >.git/people
+git config mailmap.file /work/repo/.git/people
+'''
+tasks = "short-outputs-again"
+lib = "short-outputs-again-side"
+judge = "short-outputs-judge"
+check = "/inputs/judge/judge"
+check_inputs = [
+  "whisper_cpp",
+  "herdr",
+  "prettier",
+  "container",
+  "jadx",
+  "huginn",
+  "bevy",
+  "slidev",
+  "cowagent",
+  "moment",
+  "project_nomad",
+  "fabric",
+  "babel",
+  "parcel",
+  "retrofit",
+  "fuels_rs",
+  "fuels_ts",
+  "fastlane",
+  "black",
+  "tailscale",
+  "croc",
+  "umami",
+  "lapce",
+  "harness",
+  "restic",
+  "next_ai_draw_io",
+  "drizzle_orm",
+  "podman",
+  "yew",
+  "univer",
+  "openai_python",
+  "rxjs",
+  "folly",
+  "redash",
+  "fyne",
+]
+reach = ["api.anthropic.com:443"]
+# The two sides of one job start together, in a random order that this text fixes and that sessions.json records.
+order_seed = "ai-tool-bench short outputs again 1"
+max_session_usd = 1.0
+session_timeout = "15m"
+
+# The licence is the default. Claude Code itself prefers a key over a licence when it finds both, so the recorder
+# hands over one variable only, by name: https://code.claude.com/docs/en/authentication#authentication-precedence
+[sign_in]
+licence = "CLAUDE_CODE_OAUTH_TOKEN"
+key = "ANTHROPIC_API_KEY"
+never = ["ANTHROPIC_AUTH_TOKEN"]
+
+[env]
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+DISABLE_AUTOUPDATER = "1"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
+# Claude Code can go on with another model by itself; here it must stop instead.
+CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1"
+CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = "1"
+
+# Dollars per million tokens, read on 2026-12-23 at https://platform.claude.com/docs/en/about-claude/pricing
+[prices."claude-sonnet-5-6"]
+input = 2.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.10
+output = 10.0
+
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+
+[estimate]
+input = 40
+cache_write_1h = 34_000
+cache_read = 200_000
+output = 2_000
+group_time = "3m"
+source = "the test short-outputs: 80 sessions with three or four outputs cost $8.99, so $0.112 each"
+
+[[arms]]
+name = "no-tool"
+role = "baseline"
+folder = "short-outputs-again-side"
+install = "sh /inputs/short-outputs-again-side/times.sh"
+
+[[arms]]
+name = "new-form"
+role = "tool"
+source = "https://github.com/versatile-sh/setsuzoku"
+folder = "short-outputs-again-side"
+inputs = ["setsuzoku", "lists_new", "changes_new"]
+path = ["/work/setsuzoku/bin"]
+install = "sh /inputs/short-outputs-again-side/install.sh new"
+version = "setsuzoku --version"
+release = "0.3.0"
+
+[arms.env]
+SETSUZOKU_HOME = "/work/setsuzoku/home"
+
+[[arms]]
+name = "old-form"
+role = "tool"
+source = "https://github.com/versatile-sh/setsuzoku"
+folder = "short-outputs-again-side"
+inputs = ["setsuzoku", "lists_old", "changes_old"]
+path = ["/work/setsuzoku/bin"]
+install = "sh /inputs/short-outputs-again-side/install.sh old"
+version = "setsuzoku --version"
+release = "0.3.0"
+
+[arms.env]
+SETSUZOKU_HOME = "/work/setsuzoku/home"
+
+[sizes.pilot]
+runs = 1
+tasks = [
+  "fyne",
+]
+max_total_usd = 3
+answers = "Does everything run, and what does a session cost? One other project, 3 sessions. They count nowhere."
+
+[sizes.final]
+runs = 1
+tasks = [
+  "whisper-cpp",
+  "herdr",
+  "prettier",
+  "container",
+  "jadx",
+  "huginn",
+  "bevy",
+  "slidev",
+  "cowagent",
+  "moment",
+  "project-nomad",
+  "fabric",
+  "babel",
+  "parcel",
+  "retrofit",
+  "fuels-rs",
+  "fuels-ts",
+  "fastlane",
+  "black",
+  "tailscale",
+  "croc",
+  "umami",
+  "lapce",
+  "harness",
+  "restic",
+  "next-ai-draw-io",
+  "drizzle-orm",
+  "podman",
+  "yew",
+  "univer",
+  "openai-python",
+  "rxjs",
+  "folly",
+  "redash",
+]
+max_total_usd = 28
+answers = "Whether Claude reads the new short output of each command as well as the plain one: 102 answers for each command and side. The limit is in short-outputs-again/README.md."
+
+[inputs.claude]
+kind = "file"
+url = "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude"
+sha256 = "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
+
+# The next five addresses have no file yet. short-outputs-again/README.md says how the files are built and get into the cache.
+[inputs.setsuzoku]
+kind = "archive"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-linux-x86_64.tar.gz"
+sha256 = "851072d531710b5c8532456e281e16490692a78cc36b888e75bdd75723b6c287"
+
+[inputs.lists_old]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.2.0/setsuzoku-lists-linux-x86_64"
+sha256 = "bef72dff6db3631945adfd7cca6cd8772f9702fcfe232a003e2af52a887a387d"
+
+[inputs.changes_old]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.2.0/setsuzoku-changes-linux-x86_64"
+sha256 = "d0844c8b992fe872b7d75071e50ee2de66d0dcbfbec546c296d99b2cf5911ae6"
+
+[inputs.lists_new]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-lists-linux-x86_64"
+sha256 = "1c39c5bddad5d2014c7b17af783c33879b097694c0932a8f35d18f2e0bb0289b"
+
+[inputs.changes_new]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-changes-linux-x86_64"
+sha256 = "149adbbef36cd495856884568aa10531b29417e343079edf18bb126fc1ee26ec"
+
+# The 34 projects of the test and the one of the pilot, in the order of the choice.
+[inputs.whisper_cpp]
+kind = "git"
+url = "https://github.com/ggml-org/whisper.cpp"
+commit = "c331e9ca30b539cb5104150cabd654b6d6cd011c"
+depth = 201
+
+[inputs.herdr]
+kind = "git"
+url = "https://github.com/herdrdev/herdr"
+commit = "fc0f99a5c54e40e60270c4f91c20ebaef03bb924"
+depth = 201
+
+[inputs.prettier]
+kind = "git"
+url = "https://github.com/prettier/prettier"
+commit = "63e44b6547cd17eef21bf5c5e6c907e018cb3396"
+depth = 201
+
+[inputs.container]
+kind = "git"
+url = "https://github.com/apple/container"
+commit = "bdd226e5a20c2557eb091a48ae4551088a0925c8"
+depth = 201
+
+[inputs.jadx]
+kind = "git"
+url = "https://github.com/skylot/jadx"
+commit = "dafa51001e8bfb5412e39ba0e1bd5b18b7661177"
+depth = 201
+
+[inputs.huginn]
+kind = "git"
+url = "https://github.com/huginn/huginn"
+commit = "9f081676314b1c3d89d536b6901e31a1f711c347"
+depth = 201
+
+[inputs.bevy]
+kind = "git"
+url = "https://github.com/bevyengine/bevy"
+commit = "98116fb16d0e3eb490927576501979d5d9ea749d"
+depth = 201
+
+[inputs.slidev]
+kind = "git"
+url = "https://github.com/slidevjs/slidev"
+commit = "d6246eaf5087668cffa4756c9efa723a64fe4e96"
+depth = 201
+
+[inputs.cowagent]
+kind = "git"
+url = "https://github.com/zhayujie/CowAgent"
+commit = "3cd3beb15d1016c7e24a75eae7c2cdd717e4710c"
+depth = 201
+
+[inputs.moment]
+kind = "git"
+url = "https://github.com/moment/moment"
+commit = "c2a703a4d84aa57ee2722ff8fb4a8016279fb3c4"
+depth = 201
+
+[inputs.project_nomad]
+kind = "git"
+url = "https://github.com/Crosstalk-Solutions/project-nomad"
+commit = "893c8034cf9760e0cc477cff8019969359108315"
+depth = 201
+
+[inputs.fabric]
+kind = "git"
+url = "https://github.com/danielmiessler/Fabric"
+commit = "88c1adc79fa7589ccbdd901dee548b70700db508"
+depth = 201
+
+[inputs.babel]
+kind = "git"
+url = "https://github.com/babel/babel"
+commit = "47844bcdf682e78c2723cd3afa199577c97c4471"
+depth = 201
+
+[inputs.parcel]
+kind = "git"
+url = "https://github.com/parcel-bundler/parcel"
+commit = "ac5e7a4d0e1424734fed502d72188f9839f1a149"
+depth = 201
+
+[inputs.retrofit]
+kind = "git"
+url = "https://github.com/lysine-dev/retrofit"
+commit = "15c73375c1bd118fcb8ddab24b77c95585b13269"
+depth = 201
+
+[inputs.fuels_rs]
+kind = "git"
+url = "https://github.com/FuelLabs/fuels-rs"
+commit = "9b0c34e7d97a30bf1bdf94b9261d8f8701c018af"
+depth = 201
+
+[inputs.fuels_ts]
+kind = "git"
+url = "https://github.com/FuelLabs/fuels-ts"
+commit = "b0bbe476821cf9a0a5eb75a485a79d1f24ebd9da"
+depth = 201
+
+[inputs.fastlane]
+kind = "git"
+url = "https://github.com/fastlane/fastlane"
+commit = "9da0c9fff1c8a05edf1c75d8ba3d88bbc69c8525"
+depth = 201
+
+[inputs.black]
+kind = "git"
+url = "https://github.com/psf/black"
+commit = "f958484d6643629abad0bed06a971d19e323ad3e"
+depth = 201
+
+[inputs.tailscale]
+kind = "git"
+url = "https://github.com/tailscale/tailscale"
+commit = "b3c6c81757947c70eb17104a2c5403dfbf3580a5"
+depth = 201
+
+[inputs.croc]
+kind = "git"
+url = "https://github.com/schollz/croc"
+commit = "455a4bdd157fbfb9cb14fa127e17faa677bdfcb1"
+depth = 201
+
+[inputs.umami]
+kind = "git"
+url = "https://github.com/umami-software/umami"
+commit = "71b7be542490e6b7b342e4cf6873af592fbc1833"
+depth = 201
+
+[inputs.lapce]
+kind = "git"
+url = "https://github.com/lapce/lapce"
+commit = "a0b4bbc2fbc33041ce2acdfb66657d084c2d1a07"
+depth = 201
+
+[inputs.harness]
+kind = "git"
+url = "https://github.com/harness/harness"
+commit = "db94b1b08452f5ff6c5f9b60692d693519aec050"
+depth = 201
+
+[inputs.restic]
+kind = "git"
+url = "https://github.com/restic/restic"
+commit = "eba42dac704a9731a134ac915a2b21b7bfb8faae"
+depth = 201
+
+[inputs.next_ai_draw_io]
+kind = "git"
+url = "https://github.com/DayuanJiang/next-ai-draw-io"
+commit = "274d7d9e19cfe04c9c9ecbba9fc4feed1c2a8e4f"
+depth = 201
+
+[inputs.drizzle_orm]
+kind = "git"
+url = "https://github.com/drizzle-team/drizzle-orm"
+commit = "3bcb6a27ec1f4f1602aeeb0af2f5aec61010d72d"
+depth = 201
+
+[inputs.podman]
+kind = "git"
+url = "https://github.com/podman-container-tools/podman"
+commit = "61d45a5d1145f3342c53de242be8ea554aa0a2a8"
+depth = 201
+
+[inputs.yew]
+kind = "git"
+url = "https://github.com/yewstack/yew"
+commit = "ea86ce881f8ed54f9e1a3b33abd301f65875b953"
+depth = 201
+
+[inputs.univer]
+kind = "git"
+url = "https://github.com/dream-num/univer"
+commit = "895875c18b1e870e944ed3e4f52ba313bdd7f60d"
+depth = 201
+
+[inputs.openai_python]
+kind = "git"
+url = "https://github.com/openai/openai-python"
+commit = "0804861b046b819b56c0ad619a0db4ca06c7a235"
+depth = 201
+
+[inputs.rxjs]
+kind = "git"
+url = "https://github.com/ReactiveX/rxjs"
+commit = "aa809af2ec0a51475253c9be17aeb42e1206215e"
+depth = 201
+
+[inputs.folly]
+kind = "git"
+url = "https://github.com/meta/folly"
+commit = "7846d3d26502ddbc2d9222b028ca563079383221"
+depth = 201
+
+[inputs.redash]
+kind = "git"
+url = "https://github.com/getredash/redash"
+commit = "9c5f14bc6e26cef3501cda26c6b21095d16ab72d"
+depth = 201
+
+[inputs.fyne]
+kind = "git"
+url = "https://github.com/fyne-io/fyne"
+commit = "8de9316df44e714f74c2b7c5bbe74dfceb96c5d6"
+depth = 201

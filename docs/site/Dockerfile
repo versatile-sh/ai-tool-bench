@@ -23,6 +23,8 @@ COPY recount/README.md /app/recount/
 COPY .github/workflows/verify.yml /app/.github/workflows/
 COPY skills /app/skills
 COPY sessions/skills /app/sessions/skills
+COPY sessions/short-outputs-again-result/result.json /app/sessions/short-outputs-again-result/
+COPY sessions/short-outputs-result/result.json /app/sessions/short-outputs-result/
 COPY docs/*.md docs/whole-*.json /app/docs/
 ARG BENCH_REVISION=main
 ENV NODE_ENV=production PORT=3000 BENCH_DATA=/app BENCH_REVISION=$BENCH_REVISION

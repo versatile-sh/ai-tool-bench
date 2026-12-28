@@ -30,7 +30,7 @@ describe('reasonOf', () => {
       'Uses more',
       'Saves',
       'With a catch',
-      'Not proven',
+      'No clear difference',
     ])
   })
 })

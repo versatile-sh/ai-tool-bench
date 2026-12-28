@@ -6,6 +6,7 @@ import { nameFinder } from '../src/machine/names.ts'
 import { full } from '../src/machine/origin.ts'
 import { createHandler } from '../src/main.ts'
 import { dataRoot } from '../src/root.ts'
+import { explains, oldLabelIn } from '../src/old-labels.ts'
 import { suites } from '../src/suites.ts'
 
 /** Follows every link of every page. Without a base address it asks the built server in this process. */
@@ -100,6 +101,10 @@ function followText(text: string, type: string, page: string): void {
     if (href && !/^(mailto|data):/.test(href)) follow(href, page)
 }
 
+/** What a page says in its own words: a quoted request or answer, code and the data of a script are not ours. */
+const readable = (html: string): string =>
+  html.replaceAll(/<(script|style|pre|code|q|blockquote)\b[^]*?<\/\1>/g, ' ').replaceAll(/<[^>]*>/g, ' ')
+
 /** A busy computer can need more time for a page than the server gives it, so a page that fails is asked again. */
 async function answerOf(page: string): Promise<Response> {
   const first = await ask(new URL(page, origin))
@@ -122,6 +127,8 @@ async function visit(page: string): Promise<void> {
     followText(html, type, page)
     return
   }
+  const label = explains(page) ? undefined : oldLabelIn(readable(html))
+  if (label) failures.push(`${page} says “${label}” and not what the test found`)
   ids.set(page, new Set([...html.matchAll(/\sid="([^"]+)"/g)].flatMap((match) => match[1] ?? [])))
   for (const [, href] of html.matchAll(/<(?:a|link|script|img|source)\b[^>]*?\s(?:href|src)="([^"]+)"/g))
     if (href && !/^(mailto|data):/.test(href)) follow(href, page)

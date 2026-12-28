@@ -16,7 +16,7 @@ const VERDICTS: Record<QualityVerdict, [string, string]> = {
   held: ['Kept', 'Mantida'],
   better: ['Better', 'Melhor'],
   worse: ['Worse', 'Pior'],
-  'not proven': ['Not proven', 'Não comprovado'],
+  'not proven': ['No clear difference', 'Sem diferença clara'],
 }
 
 const TONES: Record<QualityVerdict, Tone> = {

@@ -58,7 +58,7 @@ export type Numbers = {
   measures: MeasureNumbers[]
 }
 
-const TOO_FEW: Words = { en: 'too few items', 'pt-br': 'poucos casos' }
+const TOO_FEW: Words = { en: 'too few tests to say', 'pt-br': 'poucos testes para dizer' }
 
 /** The items the engine scores: all that every side measured. Outside of a recording only those above zero on every side, if there are any. */
 export function shared(entry: Case, metric: string): Item[] {

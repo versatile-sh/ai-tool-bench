@@ -10,7 +10,7 @@ export type ToolEntry = {
   what?: Record<LanguageId, string>
   url?: string
   name?: string
-  /** Said beside the tested version, where the public release carries another number. */
+  /** Said instead of the tested version, where the number that the program says would mislead. */
   release?: Record<LanguageId, string>
   /** The pinned input that is the tool, when it is not named after it; its address holds the version. */
   pin?: string
@@ -271,8 +271,8 @@ export const suites: Suite[] = [
       },
       flavors: {
         what: {
-          en: 'Writes data in a shorter form, by our own program.',
-          'pt-br': 'Escreve dados de forma mais curta, com um programa nosso.',
+          en: 'Writes data and command output shorter, by our own program.',
+          'pt-br': 'Escreve dados e saídas de comandos de forma mais curta, com um programa nosso.',
         },
         name: 'flavors',
         purpose: {
@@ -281,9 +281,9 @@ export const suites: Suite[] = [
         },
         url: 'https://github.com/versatile-sh/setsuzoku',
         release: {
-          en: 'The program says 1.0.0. The public release with this very file, checked by its hash, is 0.1.0.',
+          en: 'Tested: the program of the next version, 0.3.0. For JSON it is the same file as the public 0.1.0.',
           'pt-br':
-            'O programa diz 1.0.0. O lançamento público com este mesmo arquivo, conferido pelo hash, é o 0.1.0.',
+            'Testado: o programa da próxima versão, 0.3.0. Para JSON é o mesmo arquivo da versão pública 0.1.0.',
         },
       },
       'small-start': {

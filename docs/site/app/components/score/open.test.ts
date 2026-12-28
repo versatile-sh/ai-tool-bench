@@ -43,8 +43,8 @@ describe('headlineOf', () => {
   })
 
   describe('when the whole recording proves nothing', () => {
-    test('says not proven', () => {
-      expect(headlineOf(answer({})).en).toBe('Not proven')
+    test('says that no difference is clear', () => {
+      expect(headlineOf(answer({}))).toEqual({ en: 'No clear difference', 'pt-br': 'Sem diferença clara' })
     })
   })
 })
@@ -53,10 +53,19 @@ describe('answerWords', () => {
   const saving = { change: -25, proven: true }
 
   test('says the catch behind a yes, where no badge can stand beside it', () => {
+    const simpler = { name: { en: 'grep', 'pt-br': 'grep' }, more: false }
+
     expect(answerWords(answer(saving)).en).toBe('Yes')
-    expect(answerWords(answer({ ...saving, doubt: true }))).toEqual({
+    expect(answerWords(answer({ ...saving, simpler }))).toEqual({
       en: 'Yes, with a catch',
       'pt-br': 'Sim, com ressalva',
+    })
+  })
+
+  test('says what the catch is where the work may have got worse', () => {
+    expect(answerWords(answer({ ...saving, doubt: true }))).toEqual({
+      en: 'Saves, but may make more mistakes',
+      'pt-br': 'Economiza, mas pode errar mais',
     })
   })
 

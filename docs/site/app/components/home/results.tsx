@@ -89,12 +89,7 @@ export function Results({ tools, waiting }: Pick<HomeData, 'tools' | 'waiting'>)
       </ol>
       {waiting.length > 0 && (
         <div className="hf-waiting">
-          <p>
-            {t(
-              'No result yet, waiting for jobs with Claude:',
-              'Sem resultado, esperando tarefas com o Claude:',
-            )}
-          </p>
+          <p>{t('Not tested yet with whole jobs:', 'Ainda sem teste com tarefas inteiras:')}</p>
           <ul>
             {waiting.map((tool) => (
               <li key={tool}>

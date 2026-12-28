@@ -54,6 +54,8 @@ export type Measure = {
   tones: Partial<OfSides<Tone>>
   /** The change of a typical job against Claude alone, in percent; without it the averages are compared. */
   typical?: Partial<OfSides<number>>
+  /** Where that change probably lies; none where there are too few jobs for a range. */
+  ranges?: Partial<OfSides<[number, number]>>
 }
 
 /** A difference as a reader compares it: in points for a share, in percent for everything else. */

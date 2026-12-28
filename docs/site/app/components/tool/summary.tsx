@@ -6,6 +6,7 @@ import { asideOf } from '../results/words.ts'
 import { Finding, lower } from '../score/answer.tsx'
 import { sentenceOf } from '../score/words.ts'
 import { Stated } from '../score/stated.tsx'
+import { Tested } from '../score/tested.tsx'
 import { TestAnswer } from '../score/test-answer.tsx'
 import { useLanguage } from '../use-language.ts'
 import { Commands } from './commands.tsx'
@@ -63,7 +64,10 @@ function Also({ tests }: { tests: Lead[] }) {
     return (
       <p className="t-also" key={id}>
         <a href={`#${id}`}>{brief.name[language]}</a>: <Stated answer={answer} />,{' '}
-        <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />
+        <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />{' '}
+        <small>
+          <Tested score={score ?? {}} />
+        </small>
       </p>
     )
   })

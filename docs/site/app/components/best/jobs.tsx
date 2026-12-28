@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react'
+import { COST } from '../../../src/data/choices.ts'
+import { int } from '../../../src/format.ts'
 import { Fold } from '../../kit/index.tsx'
 import type { Beyond } from '../select/beyond.server.ts'
 import { Badges } from '../badges.tsx'
@@ -17,8 +19,7 @@ const best = (t: (en: string, pt: string) => string, name: string): string =>
 /** One job at first sight: what it is, before and after as two bars, and one badge; a click opens the rest. */
 function Job({ job, row, asked, most }: { job: JobRow; row: Row; asked: number; most: number }) {
   const { t, language } = useLanguage()
-  const none =
-    row.on || row.named ? undefined : row.way ? t('not proven', 'sem prova') : best(t, NO_TOOL[language])
+  const none = row.on || row.named || row.way ? undefined : best(t, NO_TOOL[language])
   return (
     <li>
       <Fold
@@ -37,22 +38,40 @@ function Job({ job, row, asked, most }: { job: JobRow; row: Row; asked: number; 
   )
 }
 
-/** The jobs of one group with their bars on one scale. */
+/** True for a way without a tool that was only compared by the length of its output. */
+const isTextOnly = ({ way, on, named, choice }: Row): boolean =>
+  way !== undefined && !on && !named && choice.metric !== COST && choice.wholeJobs === undefined
+
+/** The jobs of one group with their bars on one scale, and once above them which ones no whole job has used. */
 function Group({ jobs, asked }: { jobs: JobRow[]; asked: number }) {
+  const { t, language } = useLanguage()
   const shown = jobs.flatMap((job) => shownOf(job).map((row) => ({ job, row })))
   const most = Math.max(WHOLE, ...shown.map(({ row }) => WHOLE + (decidedBy(row).change ?? 0)))
+  const [texts, all] = [shown.filter(({ row }) => isTextOnly(row)).length, shown.length].map((count) =>
+    int(language, count),
+  )
   return (
-    <ul className="jobs">
-      {shown.map(({ job, row }) => (
-        <Job
-          key={`${job.id} ${row.choice.test} ${row.choice.side}`}
-          job={job}
-          row={row}
-          asked={asked}
-          most={most}
-        />
-      ))}
-    </ul>
+    <>
+      {shown.some(({ row }) => isTextOnly(row)) && (
+        <p className="jobs-note">
+          {t(
+            `For ${texts} of these ${all} we compared only the length of the output. Whole jobs with Claude: not tested yet.`,
+            `Em ${texts} destes ${all} comparamos só o tamanho da saída. Tarefas inteiras com o Claude: ainda sem teste.`,
+          )}
+        </p>
+      )}
+      <ul className="jobs">
+        {shown.map(({ job, row }) => (
+          <Job
+            key={`${job.id} ${row.choice.test} ${row.choice.side}`}
+            job={job}
+            row={row}
+            asked={asked}
+            most={most}
+          />
+        ))}
+      </ul>
+    </>
   )
 }
 

@@ -2,7 +2,7 @@ import type { Tone } from '../../../src/data/tone.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { decimal, int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { share } from '../score/words.ts'
+import { openingLines, openingOf, rangeOf, share } from '../score/words.ts'
 import type { Cell, Five, FiveId, State, Verdict } from './numbers.ts'
 
 type Say = (en: string, pt: string) => string
@@ -60,7 +60,7 @@ export const STATES: Record<State, Words> = {
   held: { en: 'stays as good', 'pt-br': 'continua tão bom' },
   slight: { en: 'almost no change', 'pt-br': 'quase nada muda' },
   doubt: { en: 'counts for nothing yet', 'pt-br': 'ainda não conta' },
-  open: { en: 'not proven', 'pt-br': 'não comprovado' },
+  open: { en: 'not clear', 'pt-br': 'não é claro' },
   missing: { en: 'not measured', 'pt-br': 'não medido' },
 }
 
@@ -71,13 +71,21 @@ export const VERDICT_TONES: Record<Verdict, Tone> = {
   open: 'even',
 }
 
-export function verdictWords(language: LanguageId, verdict: Verdict, name: string): string {
+export function verdictWords(
+  language: LanguageId,
+  { verdict, label }: Pick<Five, 'verdict' | 'label'>,
+  name: string,
+): string {
   const t = sayIn(language)
   if (verdict === 'with') return t(`Better with ${name}`, `Melhor com ${name}`)
   if (verdict === 'without') return t(`Better without ${name}`, `Melhor sem ${name}`)
   if (verdict === 'lossy') return t('Saves, but loses something', 'Economiza, mas perde algo')
-  return t('No proven winner', 'Sem vencedor comprovado')
+  return label?.[language] ?? t('No clear winner', 'Sem vencedor claro')
 }
+
+/** What stands under a number: its state in a word, or its range where nothing is clear and there is one. */
+export const besideWords = (language: LanguageId, cell: Cell): string | undefined =>
+  cell.state === 'open' ? rangeOf(language, cell) : STATES[cell.state][language]
 
 const COUNTED = new Set<FiveId>(['right', 'factsRead'])
 
@@ -173,11 +181,11 @@ function doubtOf(language: LanguageId, five: Five, doubts: Cell[]): string[] {
   ]
 }
 
-/** The answer that the numbers give together: only what is proven, then the names of the rest. */
+/** The answer that the numbers give together: only what is proven, then what leans one way, then the rest by name. */
 export function sentencesOf(language: LanguageId, five: Five, name: string): string[] {
   const t = sayIn(language)
   const { cells, verdict, rival } = five
-  const of = (state: State): Cell[] => cells.filter((cell) => cell.state === state)
+  const of = (state: State): Cell[] => cells.filter((cell) => cell.state === state && !cell.leans)
   const phrases = (state: State): string =>
     joined(
       language,
@@ -194,16 +202,39 @@ export function sentencesOf(language: LanguageId, five: Five, name: string): str
   const link = verdict === 'without' ? t('In return,', 'Em troca,') : t('The cost:', 'O custo:')
   const list = (state: State, words: string): string[] =>
     of(state).length > 0 ? [`${words}: ${named(state)}.`] : []
+  const leans = start ? undefined : cells.find((cell) => cell.leans)
   return [
     ...(start ? [lead(start)] : []),
     ...(then ? [start ? `${link} ${then}.` : lead(then)] : []),
     ...keptOf(language, five),
     ...doubtOf(language, five, of('doubt')),
     ...(rival
-      ? [t(`It is not proven to beat ${rival.en}.`, `Não está comprovado que ganha d${rival['pt-br']}.`)]
+      ? [
+          t(
+            `So far it does not clearly beat ${rival.en}.`,
+            `Até agora não ganha com clareza d${rival['pt-br']}.`,
+          ),
+        ]
       : []),
     ...(verdict === 'open' ? list('slight', t('Almost no change', 'Quase nada muda')) : []),
-    ...list('open', t('Not proven', 'Não comprovado')),
+    ...(leans
+      ? [
+          `${lead(phraseOf(language, leans, five)).slice(0, -1)}${t(
+            ' in this test, but more tests are needed to be sure.',
+            ' neste teste, mas faltam testes para ter certeza.',
+          )}`,
+        ]
+      : []),
+    ...openingLines(
+      language,
+      cells
+        .filter((cell) => cell.state === 'open' && cell !== leans)
+        .map((cell) => ({
+          opening: cell.leans ? 'leans' : openingOf(cell),
+          name: small(nameOf(five, cell)[language]),
+        })),
+      (names) => joined(language, names),
+    ),
     ...list('missing', t('Not measured', 'Não medido')),
   ]
 }

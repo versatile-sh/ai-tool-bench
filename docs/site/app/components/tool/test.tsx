@@ -7,6 +7,7 @@ import type { Score } from '../score/data.server.ts'
 import { headlineFor, type Headline } from '../score/headline.ts'
 import { PromiseList } from '../score/promises.tsx'
 import { ProofList } from '../score/proofs.tsx'
+import { Tested } from '../score/tested.tsx'
 import { useLanguage } from '../use-language.ts'
 import { changeOf } from './beside.tsx'
 import type { OpenedTest, TestRow } from './data.server.ts'
@@ -95,6 +96,11 @@ export function TestPanel({ test, row }: { test: OpenedTest; row?: TestRow }) {
         </span>
         <Big said={said} />
       </h2>
+      {score && (
+        <p className="s-amount">
+          <Tested score={score} />
+        </p>
+      )}
       <Chips chips={chips} />
       {score?.promises && (
         <PromiseList

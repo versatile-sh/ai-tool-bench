@@ -25,7 +25,7 @@ function workOf({ quality, qualityName }: Line, t: Translate): string {
     return facts
       ? t('and nothing was lost', 'sem perder nada')
       : t('and the work held up', 'e o trabalho se manteve')
-  return t('but the work may be worse', 'mas o trabalho pode ter piorado')
+  return t('but it may make more mistakes', 'mas pode errar mais')
 }
 
 function unproven(line: Line, column: MetricColumn, less: string, t: Translate): string {
@@ -33,11 +33,11 @@ function unproven(line: Line, column: MetricColumn, less: string, t: Translate):
     return `${less}, ${workOf(line, t)}. ${t('A simple way does as much', 'Um jeito simples faz o mesmo')}`
   if (column === 'tokens' && line.quality?.verdict === 'worse' && FACTS.has(line.qualityName ?? ''))
     return t('Loses facts, and may not be shorter', 'Perde fatos, e talvez nem encurte')
-  if (column === 'tokens') return t('No proven difference in size', 'Sem diferença comprovada no tamanho')
-  if (column !== 'cost') return t('No proven difference', 'Sem diferença comprovada')
+  if (column === 'tokens') return t('No clear difference in size', 'Sem diferença clara no tamanho')
+  if (column !== 'cost') return t('No clear difference', 'Sem diferença clara')
   return line.measures.time?.verdict === 'improves'
-    ? t('Faster, but no proven saving', 'Mais rápido, mas sem economia comprovada')
-    : t('No proven saving', 'Nenhuma economia comprovada')
+    ? t('Faster, but no clear saving', 'Mais rápido, mas sem economia clara')
+    : t('No clear saving', 'Sem economia clara')
 }
 
 function dearer(line: Line, column: MetricColumn, less: string, t: Translate): string {
@@ -68,7 +68,7 @@ export function outcomeOf(side: Pick<LedgerSide, 'lines'>, column: MetricColumn,
     case 'costs-more':
       return dearer(line, column, less, t)
     case 'too-few-to-tell':
-      return t('Too few cases to tell', 'Poucos casos para saber')
+      return t('Too few tests to say', 'Poucos testes para dizer')
     case 'no-change':
       return t('No difference', 'Nenhuma diferença')
     case 'no-saving-claimed': {
@@ -76,7 +76,7 @@ export function outcomeOf(side: Pick<LedgerSide, 'lines'>, column: MetricColumn,
       return line.quality?.verdict === 'worse' ? `${claim}, ${workOf(line, t)}` : claim
     }
     default:
-      return t('No data yet', 'Ainda sem dados')
+      return t('Not tested yet', 'Ainda sem teste')
   }
 }
 

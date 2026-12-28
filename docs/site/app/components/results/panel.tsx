@@ -9,6 +9,9 @@ import { Finding } from '../score/answer.tsx'
 import { Picture } from '../score/picture.tsx'
 import { isOpen, NAMES, shortOf } from '../score/words.ts'
 import { Stated } from '../score/stated.tsx'
+import { Tested } from '../score/tested.tsx'
+import { OursMark } from '../ours-mark.tsx'
+import { SwitchOnCard } from '../switch-on/switch-on.tsx'
 import { useLanguage } from '../use-language.ts'
 import { LABELS, WAITED, type MeasureId } from './kinds.ts'
 import type { Entry, Waiting } from './list.server.ts'
@@ -120,7 +123,7 @@ export function Verdict({ entry }: EntryOf) {
 }
 
 /** The name of a tool and what it does. */
-function Head({ tool, what }: { tool: string; what: string }) {
+function Head({ tool, what, own }: { tool: string; what: string; own?: boolean }) {
   const { path } = useLanguage()
   return (
     <header>
@@ -129,6 +132,7 @@ function Head({ tool, what }: { tool: string; what: string }) {
           <ToolIcon tool={tool} />
           {displayTool(tool)}
         </Link>
+        {own && <OursMark />}
       </h2>
       <p>{what}</p>
     </header>
@@ -185,6 +189,9 @@ function Answer({ entry: { main }, score }: { entry: Entry; score: Brief }) {
             <Finding answer={answer} said={said} />
           </p>
           {answer.because && <p>{answer.because[language]}</p>}
+          <small>
+            <Tested score={score} />
+          </small>
           {first && <small>{(isOpen(answer) ? recordedWords : firstPartWords)(language, first)}</small>}
         </>
       ) : (
@@ -230,10 +237,10 @@ function Scores({ score, name }: { score: Brief; name: string }) {
 /** One tool in the list: what it does, whether it pays and the two measures that say so. */
 export function ToolPanel({ entry, score }: EntryOf & { score?: Brief }) {
   const { language } = useLanguage()
-  const { tool, tests, what } = entry
+  const { tool, tests, what, own, switchOn } = entry
   return (
     <article className="list-tool" id={tool}>
-      <Head tool={tool} what={what[language]} />
+      <Head tool={tool} what={what[language]} own={own} />
       {score ? (
         <Answer entry={entry} score={score} />
       ) : (
@@ -242,6 +249,7 @@ export function ToolPanel({ entry, score }: EntryOf & { score?: Brief }) {
         </div>
       )}
       {score ? <Scores score={score} name={displayTool(tool)} /> : <Measures entry={entry} />}
+      {switchOn && <SwitchOnCard of={switchOn} />}
       <SeeTests tool={tool} tests={tests} />
     </article>
   )

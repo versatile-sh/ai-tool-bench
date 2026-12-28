@@ -16,8 +16,8 @@ export type Speech = { language: LanguageId; tag: string; t: (en: string, pt: st
 /** What a lead needs of the language. */
 export type Voice = Pick<Speech, 'language' | 't'>
 
-/** The three words for every test of ours without a result. */
-export const noResult = ({ t }: Pick<Speech, 't'>): string => t('No result yet', 'Ainda não há resultado')
+/** The three words for everything that no test of ours has a result of. */
+export const noResult = ({ t }: Pick<Speech, 't'>): string => t('Not tested yet', 'Ainda sem teste')
 
 /** A reading ready to show: which number is better, how far apart they are and how long the bars are. */
 export type Pair = Duel & { share: [number, number] }
@@ -51,7 +51,7 @@ function fileLead({ readings, test }: Entry, { language, t }: Voice): string {
       : t(`Shorter, but ${gone.said}.`, `Texto menor, mas ${gone.said}.`)
   if (text.verdict === 'worsens') return t(`Longer, and ${gone.said}.`, `Texto maior, e ${gone.said}.`)
   return gone.mild
-    ? t('No proven difference in size.', 'Sem diferença comprovada no tamanho.')
+    ? t('No clear difference in size.', 'Sem diferença clara no tamanho.')
     : t(`May not be shorter, and ${gone.said}.`, `Talvez nem encurte, e ${gone.said}.`)
 }
 
@@ -66,18 +66,18 @@ export const LEADS: Record<State, Words> = {
     'pt-br': 'Mais barato, mas o trabalho piorou.',
   },
   'saves-quality-not-proven': {
-    en: 'Cheaper, but the work may be worse.',
-    'pt-br': 'Mais barato, mas o trabalho pode ter piorado.',
+    en: 'Cheaper, but it may make more mistakes.',
+    'pt-br': 'Mais barato, mas pode errar mais.',
   },
   'saves-quality-not-measured': {
     en: 'Cheaper, but nobody checked the work.',
     'pt-br': 'Mais barato, mas ninguém conferiu o trabalho.',
   },
-  'saving-not-proven': { en: 'No proven saving.', 'pt-br': 'Nenhuma economia comprovada.' },
-  'too-few-to-tell': { en: 'Too few jobs to tell.', 'pt-br': 'Poucas tarefas para saber.' },
+  'saving-not-proven': { en: 'No clear difference.', 'pt-br': 'Sem diferença clara.' },
+  'too-few-to-tell': { en: 'Too few tests to say.', 'pt-br': 'Poucos testes para dizer.' },
   'no-change': { en: 'No difference.', 'pt-br': 'Nenhuma diferença.' },
   'costs-more': { en: 'The same work costs more.', 'pt-br': 'O mesmo trabalho sai mais caro.' },
-  'no-data': { en: 'No data yet.', 'pt-br': 'Ainda sem dados.' },
+  'no-data': { en: 'Not tested yet.', 'pt-br': 'Ainda sem teste.' },
   'no-saving-claimed': { en: 'No saving is claimed.', 'pt-br': 'Nenhuma economia é afirmada.' },
 }
 
@@ -100,7 +100,7 @@ function simplerOf(entry: Entry, { copy, t, language }: Speech): string | undefi
   if (!control || !state) return undefined
   const other = SIMPLER[control.en]?.[language] ?? `“${control[language]}”`
   if (state === 'saving-not-proven')
-    return t(`Not proven better than ${other}.`, `Não está provado que ganha de ${other}.`)
+    return t(`${capital(other)} may do as well.`, `${capital(other)} pode bastar.`)
   const most = inMost(entry.unchanged)[language]
   if (state !== 'costs-more') {
     const words =

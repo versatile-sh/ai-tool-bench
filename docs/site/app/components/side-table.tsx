@@ -1,7 +1,13 @@
 import type { ReactNode } from 'react'
 import { useLanguage } from './use-language.ts'
 
-export type Column = { title: string; note?: string; cells: ReactNode[] }
+export type Column = {
+  title: string
+  note?: string
+  /** The test does not say which side is better here, which the note below the table explains. */
+  open?: boolean
+  cells: ReactNode[]
+}
 
 /** The sides of a test as rows and what was measured as columns; on a phone each side becomes a column. */
 export function SideTable({ sides, columns }: { sides: string[]; columns: Column[] }) {

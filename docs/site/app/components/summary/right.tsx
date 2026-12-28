@@ -3,6 +3,7 @@ import { int } from '../../../src/format.ts'
 import { whenSeen } from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
 import { useLanguage } from '../use-language.ts'
+import { Tested } from '../score/tested.tsx'
 import type { Remembered } from './data.server.ts'
 import { Tile } from './tile.tsx'
 import { eachWords, movedWords, signed } from './words.ts'
@@ -32,6 +33,7 @@ function Test({ test, tool }: { test: Remembered; tool: string }) {
           <a href={path(test.href)}>{test.name[language]}</a>
         </h3>
         <span>{test.says[language]}</span>
+        <Tested score={test} />
       </div>
       <ul className="y-list">
         {test.ways.map(({ arm, role, name, checked, right: passed, each, change }) => (

@@ -138,8 +138,8 @@ export const COUNTED: Record<Standing, { tone: Tone; one: Words; many: Words }> 
   },
   waits: {
     tone: 'even',
-    one: { en: 'waits for a last proof', 'pt-br': 'espera a última prova' },
-    many: { en: 'wait for a last proof', 'pt-br': 'esperam a última prova' },
+    one: { en: 'not on yet', 'pt-br': 'ainda não ligada' },
+    many: { en: 'not on yet', 'pt-br': 'ainda não ligadas' },
   },
   off: { tone: 'none', one: { en: 'off', 'pt-br': 'desligada' }, many: { en: 'off', 'pt-br': 'desligadas' } },
 }
@@ -196,7 +196,7 @@ export const MAYBE_LUCK: Words = {
 export const DECISIONS: Record<Standing, Words> = {
   on: { en: 'On', 'pt-br': 'Ligada' },
   asks: { en: 'Asks you first', 'pt-br': 'Pergunta antes' },
-  waits: { en: 'Waits for a proof', 'pt-br': 'Espera a prova' },
+  waits: { en: 'Not on yet', 'pt-br': 'Ainda não ligada' },
   off: { en: 'Off', 'pt-br': 'Desligada' },
 }
 

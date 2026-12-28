@@ -24,12 +24,12 @@ describe('sentenceOf', () => {
 
     test('says so first and marks both numbers as possibly chance', () => {
       expect(sentence.en).toBe(
-        'No saving is proven: 83 of 92 facts kept with caveman, against 86 of 92 without it (a gap that may be chance), and the cost per job was typically 12.5% lower, which may be chance.',
+        'No clear saving: 83 of 92 facts kept with caveman, against 86 of 92 without it (a gap that may be chance), and the cost per job was typically 12.5% lower, which may be chance.',
       )
     })
 
     test('writes Portuguese with its own numbers', () => {
-      expect(sentence['pt-br']).toStartWith('Nenhuma economia comprovada: 83 de 92')
+      expect(sentence['pt-br']).toStartWith('Sem economia clara: 83 de 92')
       expect(sentence['pt-br']).toContain('12,5%')
     })
   })
@@ -67,15 +67,13 @@ describe('sentenceOf', () => {
 
     test('says what the option did on its own', () => {
       expect(sentence.en).toContain(
-        '“One plain sentence” alone: the cost per job was typically 20% lower, but quality is not proven.',
+        '“One plain sentence” alone: the cost per job was typically 20% lower, but it may make more mistakes.',
       )
     })
 
     test('ends with the verdict against the option', () => {
-      expect(sentence.en).toEndWith('Against “One plain sentence”, the verdict is: no saving is proven.')
-      expect(sentence['pt-br']).toEndWith(
-        'Contra “Uma frase simples”, o veredito é: nenhuma economia comprovada.',
-      )
+      expect(sentence.en).toEndWith('Against “One plain sentence”, the verdict is: no clear saving.')
+      expect(sentence['pt-br']).toEndWith('Contra “Uma frase simples”, o veredito é: sem economia clara.')
     })
   })
 

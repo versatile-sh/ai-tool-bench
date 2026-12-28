@@ -151,7 +151,7 @@ const nameOf = (tool: string): string => suites.map(({ tools }) => tools[tool]?.
 
 /** What the map says about a skill: its answer, or its name among the skills of its author that wait for a test. */
 function ofSkill(name: string, language: LanguageId): string[] {
-  const none = language === 'en' ? 'no result yet' : 'ainda sem resultado'
+  const none = language === 'en' ? 'not tested yet' : 'ainda sem teste'
   const own = people().find(({ skills }) => skills.some((skill) => skill.name === name))?.skills ?? []
   const found = own.length > 0 ? skillTest({ name }) : undefined
   if (found) return [`  - [${name}](`, found.answer.word[language], found.answer.sentence[language]]

@@ -1,10 +1,20 @@
 import { isSlight } from '../../../src/data/duel.ts'
 import { recordedWords } from '../../../src/data/first-part.ts'
 import type { Answer, Filled } from '../../../src/data/scorecard.ts'
+import { situationOf, type Situation } from '../../../src/data/situation.ts'
 import type { Words } from '../../../src/data/status.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { toneOf, toneOfRow, type Tone, type Toned } from '../../../src/data/tone.ts'
-import { differenceOf, headlineOf, isOpen, isSmall, notesOf, share, valueOf } from '../score/words.ts'
+import {
+  differenceOf,
+  headlineOf,
+  isOpen,
+  isSmall,
+  judgementOf,
+  notesOf,
+  share,
+  valueOf,
+} from '../score/words.ts'
 
 /** The tones that give a tool a place of its own on the ruler: it has a verdict. */
 export const hasVerdict = (tone: Tone): boolean => tone === 'good' || tone === 'bad'
@@ -25,34 +35,44 @@ export function figureOf(language: LanguageId, { main, change }: Pick<Answer, 'm
 }
 
 /** A tool that is there for something else than a lower price: what the first page says about that, before the price. */
-const FIRST: Record<string, { figure: Words; note: Words }> = {
+const FIRST: Record<string, Words> = {
   'ai-memory': {
-    figure: { en: 'better remembering is not proven', 'pt-br': 'lembrar melhor não está comprovado' },
-    note: {
-      en: 'Not proven that it remembers better: 20 of 20, the memory of Claude Code 15 of 20, only 4 projects',
-      'pt-br':
-        'Não está comprovado que lembra melhor: 20 de 20, a memória do Claude Code 15 de 20, só 4 projetos',
-    },
+    en: 'It got 20 of 20 right, the memory of Claude Code 15 of 20',
+    'pt-br': 'Acertou 20 de 20, a memória do Claude Code 15 de 20',
   },
 }
 
 /** A headline in three parts, the middle one under the highlighter. */
 export type Headline = { before: string; figure: string; after: string }
 
+const NO_DIFFERENCE: Words = { en: 'no clear difference', 'pt-br': 'sem diferença clara' }
+
+/** What becomes of a job, as the end of the headline about a tool whose result proves nothing. */
+const OPEN: Record<Situation, Words> = {
+  saves: NO_DIFFERENCE,
+  'saves, work open': NO_DIFFERENCE,
+  'saves, loses': NO_DIFFERENCE,
+  'shorter, whole job open': NO_DIFFERENCE,
+  'no clear difference': NO_DIFFERENCE,
+  'costs more': NO_DIFFERENCE,
+  'work got worse': NO_DIFFERENCE,
+  'first part': { en: 'no clear difference so far', 'pt-br': 'ainda sem diferença clara' },
+  'almost no change': { en: 'almost nothing changes', 'pt-br': 'quase nada muda' },
+  'probably saves': { en: 'a job probably gets cheaper', 'pt-br': 'a tarefa provavelmente fica mais barata' },
+  'probably costs more': {
+    en: 'a job probably gets more expensive',
+    'pt-br': 'a tarefa provavelmente fica mais cara',
+  },
+  'too few': { en: 'there are too few tests to say', 'pt-br': 'há poucos testes para dizer' },
+}
+
 /** What the page says in large letters about one tool. */
 export function headline(language: LanguageId, tool: string, answer: Answer): Headline {
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const lead = t(`With ${tool}, `, `Com ${tool}, `)
   const { tone, lossy } = toneOf(answer)
-  const first = FIRST[tool]
-  if (first) return { before: lead, figure: first.figure[language], after: '.' }
-  if (!hasVerdict(tone) && !lossy) {
-    const figure =
-      isSmall(answer) && !isOpen(answer)
-        ? t('almost nothing changes', 'quase nada muda')
-        : t('no clear change yet', 'ainda sem diferença clara')
-    return { before: lead, figure, after: '.' }
-  }
+  if (!hasVerdict(tone) && !lossy)
+    return { before: lead, figure: OPEN[situationOf(answer)][language], after: '.' }
   const { main, change } = answer
   const after = lossy
     ? t(', and the text loses something.', ', e o texto perde algo.')
@@ -82,8 +102,14 @@ export function verdictWord(language: LanguageId, answer: Answer): string {
   if (tone === 'bad') return t('Not worth it', 'Não vale a pena')
   if (tone === 'good')
     return caught ? t('Worth it, with a catch', 'Vale a pena, com ressalva') : t('Worth it', 'Vale a pena')
-  if (isOpen(answer)) return headlineOf(answer)[language]
-  return isSmall(answer) ? t('Almost no change', 'Quase nada muda') : t('Not proven', 'Não comprovado')
+  return headlineOf(answer)[language]
+}
+
+/** The word beside a tool that stands with the ones without a clear difference, where its own label says more. */
+export function leanWords(language: LanguageId, answer: Answer): string | undefined {
+  const said = headlineOf(answer)[language]
+  const plain = situationOf(answer) === 'no clear difference' || isSmall(answer)
+  return plain ? undefined : said.charAt(0).toLowerCase() + said.slice(1)
 }
 
 /** The small line under a headline: the verdict, the number that is no proof yet and what is in the way. */
@@ -94,7 +120,7 @@ export function noteOf(language: LanguageId, answer: Answer, kept: string, tool?
   const figure = unproven && figureOf(language, answer)
   const all = [figure, ...notes, answer.early && recordedWords(language, answer.early)].filter(Boolean)
   const first = tool && FIRST[tool]
-  if (first) return `${first.note[language]}. ${language === 'en' ? 'Price' : 'Preço'}: ${all.join(', ')}.`
+  if (first) return `${first[language]}. ${language === 'en' ? 'Price' : 'Preço'}: ${all.join(', ')}.`
   const word = verdictWord(language, answer)
   return all.length > 0 ? `${word}: ${all.join(', ')}.` : `${word}.`
 }
@@ -185,7 +211,7 @@ export function judged(language: LanguageId, row: Filled): Judged {
   if (row.mark === 'same' || isTiny(language, row)) return { difference: t('same', 'igual'), tone: 'even' }
   const difference = gapOf(language, row)
   if (row.unasked) return { difference }
-  if (!row.proven) return { difference, tone: 'even', verdict: t('may be chance', 'pode ser acaso') }
+  if (!row.proven) return { difference, tone: 'even', verdict: judgementOf(language, row) }
   const tone = toneOfRow(row)
   return { difference, tone, verdict: row.mark === 'worse' ? t('worse', 'pior') : t('better', 'melhor') }
 }

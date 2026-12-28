@@ -4,6 +4,7 @@ import type { LanguageId } from '../../../src/languages.ts'
 import type { Tone } from '../../../src/data/tone.ts'
 import type { Amount, Failure, Finding, Job, Measure, MeasureKind, Result, SideId } from './result.ts'
 import { allRight, changeOf, outcomeOf } from './result.ts'
+import { betweenOf, UNCLEAR } from '../score/words.ts'
 
 export const SIDE_NAMES: Record<SideId, Words> = {
   alone: { en: 'Claude alone', 'pt-br': 'Só o Claude' },
@@ -17,7 +18,7 @@ const VERDICTS: Record<Finding, Words> = {
   worse: { en: 'Worse', 'pt-br': 'Piora' },
   same: { en: 'Changes nothing', 'pt-br': 'Não muda nada' },
   caught: { en: 'More mistakes', 'pt-br': 'Mais erros' },
-  open: { en: 'Not proven', 'pt-br': 'Não comprovado' },
+  open: { en: 'No clear difference', 'pt-br': 'Sem diferença clara' },
 }
 
 const LATER: Words = { en: 'Not decided yet', 'pt-br': 'Ainda sem decisão' }
@@ -82,12 +83,12 @@ export function allRightWords(measures: Measure[]): Words {
       ? { en: '', 'pt-br': '' }
       : only === 'skill'
         ? {
-            en: ', but that is proven only for the skill',
-            'pt-br': ', mas isso só está comprovado para a skill',
+            en: ', but that is clear only for the skill',
+            'pt-br': ', mas isso só é claro para a skill',
           }
         : {
-            en: ', but that is proven only for the plain sentence',
-            'pt-br': ', mas isso só está comprovado para a frase simples',
+            en: ', but that is clear only for the plain sentence',
+            'pt-br': ', mas isso só é claro para a frase simples',
           }
   return {
     en: `${said.en} The skill and the plain sentence both cost more${which.en}.`,
@@ -120,13 +121,13 @@ export function standingOf(result: Pick<Result, 'findings' | 'right' | 'first'>)
     versus === 'same'
       ? { en: 'Proven as good as the skill.', 'pt-br': 'Tão boa quanto a skill, com prova.' }
       : {
-          en: 'A difference to the skill is not proven.',
-          'pt-br': 'Uma diferença para a skill não está comprovada.',
+          en: 'No clear difference to the skill.',
+          'pt-br': 'Sem diferença clara para a skill.',
         }
   if (sentence !== 'open') return own
   return {
-    en: `${own.en} That it helps is not proven either.`,
-    'pt-br': `${own['pt-br']} Que ela ajuda também não.`,
+    en: `${own.en} Whether it helps is not clear either.`,
+    'pt-br': `${own['pt-br']} Também não é claro se ela ajuda.`,
   }
 }
 
@@ -478,6 +479,13 @@ export function changeWords(language: LanguageId, kind: MeasureKind, change: num
     kind === 'share' ? `${decimal(language, size, 1)} ${points}` : percent(language, size).replace('+', '')
   if (change > 0) return `${much} ${english ? 'more' : 'a mais'}`
   return `${much} ${english ? 'less' : 'a menos'}`
+}
+
+/** What follows the change of one side that is not proven: where it probably lies, in plain numbers. */
+export function openWords(language: LanguageId, { tones, ranges }: Measure, side: SideId): string {
+  if (tones[side]) return ''
+  const range = betweenOf(language, ranges?.[side])
+  return range ? ` (${range})` : `, ${UNCLEAR[language]}`
 }
 
 /** So many of so many; an average of several texts keeps one digit. */

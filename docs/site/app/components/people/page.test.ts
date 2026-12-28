@@ -122,7 +122,7 @@ describe('the page of a skill with a complete test', () => {
     expect(read(complete('open', 28))).toContain(
       'Better in 10 of 12 texts, worse in 2. Before the first session we promised to call it proven only from 11 of 12.',
     )
-    expect(read(complete('open', 28), '/pt-br/skills')).toContain('Não comprovado')
+    expect(read(complete('open', 28), '/pt-br/skills')).toContain('Sem diferença clara')
   })
 
   test('calls a first part open and says when it is decided', () => {
@@ -137,10 +137,10 @@ describe('the page of a skill with a complete test', () => {
     const open = read(complete('same', 30, { first, measures: [main(30), price({})] }))
     expect(open).toContain('Changes nothing')
     expect(open).toContain('first part, 12 of 60 pairs')
-    expect(open).toContain('Price in a typical case: 20.0% more, not proven')
+    expect(open).toContain('Price in a typical case: 20.0% more, not clear')
     const proven = read(complete('same', 30, { measures: [main(30), price({ skill: 'bad' })] }))
     expect(proven).toContain('Price in a typical case: 20.0% more')
-    expect(proven).not.toContain('not proven')
+    expect(proven).not.toContain('not clear')
   })
 
   describe('when a plain sentence is proven to help', () => {
@@ -209,9 +209,9 @@ describe('the page of a skill with a complete test', () => {
       })
       expect(said).not.toContain('It helps')
       expect(said).toContain('Against Claude alone')
-      expect(said).toContain('20.0% more, not proven')
-      expect(said).toContain('623 of 635, not proven')
-      expect(said).toContain('A difference to the skill is not proven. That it helps is not proven either.')
+      expect(said).toContain('20.0% more, not clear')
+      expect(said).toContain('623 of 635, not clear')
+      expect(said).toContain('No clear difference to the skill. Whether it helps is not clear either.')
     })
 
     test('claims no proof for a first part', () => {
@@ -244,7 +244,7 @@ describe('the page of a skill with a complete test', () => {
       const said = read(easy({ sentence: 'bad' }))
       expect(said).toContain('Too easy to tell')
       expect(said).toContain(
-        'Every side got everything right, so this test cannot tell whether the skill helps. The skill and the plain sentence both cost more, but that is proven only for the plain sentence.',
+        'Every side got everything right, so this test cannot tell whether the skill helps. The skill and the plain sentence both cost more, but that is clear only for the plain sentence.',
       )
       expect(said).not.toContain('Changes nothing')
       expect(read(easy({ sentence: 'bad', skill: 'bad' }))).toContain('both cost more.')

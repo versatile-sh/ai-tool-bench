@@ -532,6 +532,9 @@ func (r *Recorder) session(ctx context.Context, c *cell) (Row, error) {
 	if err := writeBelow(c.work, replyFile, []byte(row.Reply)); err != nil {
 		return row, err
 	}
+	if err := c.writeReplies(); err != nil {
+		return row, err
+	}
 	later, err := r.handOver(ctx, c)
 	if err != nil {
 		return row, err
@@ -547,7 +550,7 @@ func (r *Recorder) session(ctx context.Context, c *cell) (Row, error) {
 	return row, r.continueWith(ctx, later, &row)
 }
 
-func (r *Recorder) agent(ctx context.Context, c *cell, row *Row) error {
+func (r *Recorder) agent(ctx context.Context, c *cell, row *Row) (opened error) {
 	box, err := r.box(ctx, c)
 	if err != nil {
 		return err
@@ -558,8 +561,8 @@ func (r *Recorder) agent(ctx context.Context, c *cell, row *Row) error {
 	if c.task.part == 0 {
 		prompt = c.arm.PromptPrefix + prompt + c.arm.PromptSuffix
 	}
-	if c.task.Person != nil {
-		if c.talk, err = newTalk(*c.task.Person, speakers[r.Plan.Adapter], prompt); err != nil {
+	if c.task.Person != nil || len(c.task.Then) > 0 {
+		if c.talk, err = newTalk(c.task.person(), c.task.Then, speakers[r.Plan.Adapter], prompt); err != nil {
 			return err
 		}
 		defer c.talk.close()
@@ -578,8 +581,18 @@ func (r *Recorder) agent(ctx context.Context, c *cell, row *Row) error {
 	command += fmt.Sprintf("timeout -k 2 %.3f env -u PROMPT -u MODEL -u MAX_USD -u AGENT ", limit.Seconds())
 	command += `sh -c "$AGENT" agent "$PROMPT" "$MODEL" "$MAX_USD" ` + input + "2>/work/stderr\n"
 	command += sayExit + "waits || :\n" + r.Plan.sayLoaded(c.arm)
+	if c.arm.Reached != "" {
+		command += "( " + c.arm.Reached + "\n) >/dev/null 2>&1 && echo '" + reachedLine + "'\n"
+	}
 	if c.arm.Beside != "" {
 		command += sayGone
+	}
+	if c.arm.Door != "" {
+		closed, err := r.door(ctx, c, &box)
+		if err != nil {
+			return err
+		}
+		defer func() { opened = errors.Join(opened, closed()) }()
 	}
 	return r.watch(ctx, row, c, box, command)
 }
@@ -614,6 +627,10 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 			return
 		}
 		if wall >= 0 {
+			if string(raw) == reachedLine {
+				row.Reached = new(true)
+				return
+			}
 			name, ok := loadedSkill(raw)
 			if !ok {
 				after.hear(raw)
@@ -648,6 +665,9 @@ func (r *Recorder) watch(ctx context.Context, row *Row, c *cell, box sandbox.Box
 		return fmt.Errorf("the agent of %s never started or never stopped", c.arm.Name)
 	}
 	row.Wait = before.until(after)
+	if c.arm.Reached != "" && row.Reached == nil {
+		row.Reached = new(false)
+	}
 	summary := Summarise(events, wall.Milliseconds())
 	summary.Lost = summary.Lost || cut
 	r.fill(row, c, summary, exit)
