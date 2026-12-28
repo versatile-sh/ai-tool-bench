@@ -1,0 +1,49 @@
+diff --git a/changes/emoji-help-wrapping.md b/changes/emoji-help-wrapping.md
+new file mode 100644
+index 0000000..6e976d9
+--- /dev/null
++++ b/changes/emoji-help-wrapping.md
+@@ -0,0 +1 @@
++Help text no longer breaks an emoji in half when wrapping a long word at the end of a line.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..6e230bc 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,17 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++            // don't cut a surrogate pair (e.g. emoji) in half; move it to
++            // the next line, or keep it whole if nothing else would fit
++            if (chunk.codePointAt(end - 1) > 0xffff) {
++                end += cur_len || end > 1 ? -1 : 1
++            }
++            cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++            // a pair taken whole may use up the chunk
++            if (end >= chunk.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..c7947d1 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,13 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++describe('help wrapping', () => {
++    const { wrap } = require('../lib/textwrap')
++
++    it('does not split surrogate pairs', () => {
++        assert.deepStrictEqual(wrap('abc😀def', { width: 4 }), ['abc', '😀de', 'f'])
++        assert.deepStrictEqual(wrap('ab c😀def', { width: 5 }), ['ab c', '😀def'])
++        assert.deepStrictEqual(wrap('😀😀', { width: 1 }), ['😀', '😀'])
++    })
++})

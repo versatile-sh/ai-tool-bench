@@ -1,0 +1,111 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index d1a6648..78c4516 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,9 @@
+ # Changelog
+ 
++## Unreleased
++
++- Added `link(text, url)`
++
+ ## [v1.1.0](https://github.com/alexeyraspopov/picocolors/releases/tag/v1.1.0)
+ 
+ - Added bright color variants ([#55](https://github.com/alexeyraspopov/picocolors/pull/55))
+diff --git a/README.md b/README.md
+index 54e3aa3..2dedc1f 100644
+--- a/README.md
++++ b/README.md
+@@ -142,6 +142,14 @@ The library provides additional utilities to ensure the best results for the tas
+   let { red, bgWhite } = pc.createColors(options.enableColors)
+   ```
+ 
++- `link(text, url)` — a function that makes the text a link in the terminal, or gives `text (url)` without color support. Escape sequences in both are removed; to give the link a color, put the color around it
++
++  ```javascript
++  import pc from "picocolors"
++
++  console.log(pc.blue(pc.link("docs", "https://example.com/docs")))
++  ```
++
+ ## Replacing `chalk`
+ 
+ 1. Replace package name in import:
+diff --git a/picocolors.browser.js b/picocolors.browser.js
+index 9dcf637..1903446 100644
+--- a/picocolors.browser.js
++++ b/picocolors.browser.js
+@@ -1,4 +1,6 @@
+ var x=String;
+-var create=function() {return {isColorSupported:false,reset:x,bold:x,dim:x,italic:x,underline:x,inverse:x,hidden:x,strikethrough:x,black:x,red:x,green:x,yellow:x,blue:x,magenta:x,cyan:x,white:x,gray:x,bgBlack:x,bgRed:x,bgGreen:x,bgYellow:x,bgBlue:x,bgMagenta:x,bgCyan:x,bgWhite:x,blackBright:x,redBright:x,greenBright:x,yellowBright:x,blueBright:x,magentaBright:x,cyanBright:x,whiteBright:x,bgBlackBright:x,bgRedBright:x,bgGreenBright:x,bgYellowBright:x,bgBlueBright:x,bgMagentaBright:x,bgCyanBright:x,bgWhiteBright:x}};
++var p=function(s) {return (""+s).replace(/\x1b\[[\d;]*m|[\x00-\x1f\x7f-\x9f]/g,"")};
++var link=function(t,u) {return p(t)+" ("+p(u)+")"};
++var create=function() {return {isColorSupported:false,reset:x,bold:x,dim:x,italic:x,underline:x,inverse:x,hidden:x,strikethrough:x,black:x,red:x,green:x,yellow:x,blue:x,magenta:x,cyan:x,white:x,gray:x,bgBlack:x,bgRed:x,bgGreen:x,bgYellow:x,bgBlue:x,bgMagenta:x,bgCyan:x,bgWhite:x,blackBright:x,redBright:x,greenBright:x,yellowBright:x,blueBright:x,magentaBright:x,cyanBright:x,whiteBright:x,bgBlackBright:x,bgRedBright:x,bgGreenBright:x,bgYellowBright:x,bgBlueBright:x,bgMagentaBright:x,bgCyanBright:x,bgWhiteBright:x,link:link}};
+ module.exports=create();
+ module.exports.createColors = create;
+diff --git a/picocolors.js b/picocolors.js
+index d9ede1e..e0ee851 100644
+--- a/picocolors.js
++++ b/picocolors.js
+@@ -29,6 +29,9 @@ let replaceClose = (string, close, replace, index) => {
+ 	return result + string.substring(cursor)
+ }
+ 
++// Text and url of a link are often not ours, so they must not bring escape sequences of their own.
++let plain = value => ("" + value).replace(/\x1b\[[\d;]*m|[\x00-\x1f\x7f-\x9f]/g, "")
++
+ let createColors = (enabled = isColorSupported) => {
+ 	let init = enabled ? formatter : () => String
+ 	return {
+@@ -78,6 +81,10 @@ let createColors = (enabled = isColorSupported) => {
+ 		bgMagentaBright: init("\x1b[105m", "\x1b[49m"),
+ 		bgCyanBright: init("\x1b[106m", "\x1b[49m"),
+ 		bgWhiteBright: init("\x1b[107m", "\x1b[49m"),
++
++		link: enabled
++			? (text, url) => `\x1b]8;;${plain(url)}\x1b\\${plain(text)}\x1b]8;;\x1b\\`
++			: (text, url) => `${plain(text)} (${plain(url)})`,
+ 	}
+ }
+ 
+diff --git a/tests/test.js b/tests/test.js
+index 7addfa7..ff65a37 100644
+--- a/tests/test.js
++++ b/tests/test.js
+@@ -156,6 +156,26 @@ test("non-string input", () => {
+ 	assert.equal(pc.red(Infinity), FMT.red[0] + "Infinity" + FMT.red[1])
+ })
+ 
++test("link", () => {
++	let url = "https://example.com/docs?a=1&b=(2);c=3#x"
++	let on = pc.createColors(true)
++	let off = pc.createColors(false)
++	let browser = require("../picocolors.browser.js")
++	let seq = (text, address) => `\x1b]8;;${address}\x1b\\${text}\x1b]8;;\x1b\\`
++
++	assert.equal(on.link("docs", url), seq("docs", url))
++	assert.equal(on.red(on.link("docs", url)), FMT.red[0] + seq("docs", url) + FMT.red[1])
++	for (let { link } of [off, browser, browser.createColors(true)]) {
++		assert.equal(link("docs", url), `docs (${url})`)
++	}
++
++	let evil = `http://a\x07\x1b]0;evil\x07\x9b2J\r\n`
++	assert.equal(on.link(on.red("docs"), evil), seq("docs", "http://a]0;evil2J"))
++	assert.equal(on.link(evil, url), seq("http://a]0;evil2J", url))
++	assert.equal(off.link(evil, evil), "http://a]0;evil2J (http://a]0;evil2J)")
++	assert.equal(browser.link(evil, evil), "http://a]0;evil2J (http://a]0;evil2J)")
++})
++
+ test("shouldn't overflow when coloring already colored large text", () => {
+   try {
+     pc.blue(pc.red("x").repeat(10000))
+diff --git a/types.d.ts b/types.d.ts
+index cd1aec4..fc9c5fd 100644
+--- a/types.d.ts
++++ b/types.d.ts
+@@ -48,4 +48,5 @@ export interface Colors {
+ 	bgMagentaBright: Formatter
+ 	bgCyanBright: Formatter
+ 	bgWhiteBright: Formatter
++	link: (text: string, url: string) => string
+ }

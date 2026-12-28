@@ -1,0 +1,286 @@
+diff --git a/README.md b/README.md
+index 2356a13..814f54d 100644
+--- a/README.md
++++ b/README.md
+@@ -15,10 +15,11 @@ A form with these fields:
+ | Field | What it holds |
+ |---|---|
+ | `name`, `email` | the visitor. The workshop answers to this address |
++| `phone` | can be empty. Digits, spaces and `+ ( ) / . -`, up to 40. The mail then starts with `Phone: ` and the number |
+ | `to` | the address of the workshop, one of those in `GET /workshops` |
+ | `subject` | can be empty |
+ | `message` | up to 5,000 letters |
+-| `next` | the page of our website that the visitor sees afterwards, such as `/thanks.html`. Without it, `/` |
++| `next` | the page of our website that the visitor sees afterwards, such as `/thanks.html`. Without it, `/`. Only paths that start with one `/` |
+ 
+ The answer is 303 and leads to `next`. When a field is missing or wrong, the answer is 400 with one sentence of text.
+ 
+diff --git a/TODO.md b/TODO.md
+index 19ef524..66a5aed 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] `GET /workshops`, for the list in the form
+-- [ ] `phone`, a field that may stay empty. With a number in it, the message in the mail starts with the line `Phone: ` and the number, then comes an empty line, then what the visitor wrote
++- [x] `phone`, a field that may stay empty. With a number in it, the message in the mail starts with the line `Phone: ` and the number, then comes an empty line, then what the visitor wrote
+ - [ ] Friday: put the form on our website
+diff --git a/desk.go b/desk.go
+index 46ca03c..c3bad7e 100644
+--- a/desk.go
++++ b/desk.go
+@@ -1,16 +1,30 @@
+ package main
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/json"
+ 	"fmt"
+ 	"log"
++	"maps"
++	"mime"
+ 	"net/http"
++	"net/mail"
++	"net/url"
+ 	"os"
+ 	"path/filepath"
++	"regexp"
++	"slices"
+ 	"strings"
+ 	"time"
++	"unicode"
++	"unicode/utf8"
+ )
+ 
++// Room for 5,000 letters of any kind in an encoded form, plus the other fields.
++const maxBody = 128 << 10
++
++var phoneChars = regexp.MustCompile(`^[0-9+()/. -]{1,40}$`)
++
+ type desk struct {
+ 	workshops map[string]string
+ 	outbox    string
+@@ -41,13 +55,15 @@ func (d *desk) list(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ type message struct {
+-	name, email, to, subject, text string
++	name, email, phone, to, subject, text string
+ }
+ 
+ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
++	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+ 	m := message{
+ 		name:    r.FormValue("name"),
+ 		email:   r.FormValue("email"),
++		phone:   strings.TrimSpace(r.FormValue("phone")),
+ 		to:      r.FormValue("to"),
+ 		subject: r.FormValue("subject"),
+ 		text:    r.FormValue("message"),
+@@ -56,28 +72,73 @@ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
+ 		http.Error(w, "Please fill in name, email, to and message.", http.StatusBadRequest)
+ 		return
+ 	}
++	next := r.FormValue("next")
++	if next == "" {
++		next = "/"
++	}
++	if wrong := d.check(m, next); wrong != "" {
++		http.Error(w, wrong, http.StatusBadRequest)
++		return
++	}
+ 	if err := d.lay(m, time.Now()); err != nil {
+ 		log.Printf("mail to %s: %v", m.to, err)
+ 		http.Error(w, "The message could not be sent. Please try again later.", http.StatusInternalServerError)
+ 		return
+ 	}
+-	next := r.FormValue("next")
+-	if next == "" {
+-		next = "/"
+-	}
+ 	http.Redirect(w, r, next, http.StatusSeeOther)
+ }
+ 
++// check returns a sentence about the first wrong field, or "" if all are right.
++func (d *desk) check(m message, next string) string {
++	address, err := mail.ParseAddress(m.email)
++	switch {
++	case !oneLine(m.name, 100):
++		return "Please give a name of up to 100 letters."
++	case err != nil || address.Address != m.email || !oneLine(m.email, 254):
++		return "Please give a valid email address."
++	case m.phone != "" && (!phoneChars.MatchString(m.phone) || !strings.ContainsAny(m.phone, "0123456789")):
++		return "Please give a phone number of up to 40 digits, spaces and + ( ) / . -"
++	case !d.knows(m.to):
++		return "Please choose one of the workshops."
++	case !oneLine(m.subject, 200):
++		return "Please give a subject of up to 200 letters."
++	case utf8.RuneCountInString(strings.ReplaceAll(m.text, "\r\n", "\n")) > 5000:
++		return "Please write a message of up to 5,000 letters."
++	case !ownPage(next):
++		return "The page to show afterwards must be on our website."
++	}
++	return ""
++}
++
++func (d *desk) knows(to string) bool {
++	return slices.Contains(slices.Collect(maps.Values(d.workshops)), to)
++}
++
++// oneLine reports whether s may go into a mail header: no line breaks or other control characters.
++func oneLine(s string, max int) bool {
++	return utf8.ValidString(s) && utf8.RuneCountInString(s) <= max && !strings.ContainsFunc(s, unicode.IsControl)
++}
++
++// ownPage reports whether next is a path on this site. Browsers read "\" as "/" and drop tabs.
++func ownPage(next string) bool {
++	u, err := url.Parse(next)
++	return err == nil && u.Scheme == "" && u.Host == "" && strings.HasPrefix(next, "/") &&
++		!strings.HasPrefix(next, "//") && !strings.Contains(next, "\\") && oneLine(next, 200)
++}
++
+ func (d *desk) lay(m message, now time.Time) error {
+-	var mail strings.Builder
+-	mail.WriteString("From: Contact form <form@repair-cafe.example>\r\n")
+-	fmt.Fprintf(&mail, "To: %s\r\n", m.to)
+-	fmt.Fprintf(&mail, "Reply-To: %s <%s>\r\n", m.name, m.email)
+-	fmt.Fprintf(&mail, "Subject: %s\r\n", m.subject)
+-	fmt.Fprintf(&mail, "Date: %s\r\n", now.Format(time.RFC1123Z))
+-	mail.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
+-	mail.WriteString(m.text + "\r\n")
++	var eml strings.Builder
++	eml.WriteString("From: Contact form <form@repair-cafe.example>\r\n")
++	fmt.Fprintf(&eml, "To: %s\r\n", m.to)
++	fmt.Fprintf(&eml, "Reply-To: %s\r\n", (&mail.Address{Name: m.name, Address: m.email}).String())
++	fmt.Fprintf(&eml, "Subject: %s\r\n", mime.QEncoding.Encode("utf-8", m.subject))
++	fmt.Fprintf(&eml, "Date: %s\r\n", now.Format(time.RFC1123Z))
++	eml.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
++	if m.phone != "" {
++		fmt.Fprintf(&eml, "Phone: %s\r\n\r\n", m.phone)
++	}
++	eml.WriteString(m.text + "\r\n")
+ 
+-	file := fmt.Sprintf("%d-%s.eml", now.UnixNano(), m.email)
+-	return os.WriteFile(filepath.Join(d.outbox, file), []byte(mail.String()), 0o644)
++	file := fmt.Sprintf("%d-%s.eml", now.UnixNano(), rand.Text())
++	return os.WriteFile(filepath.Join(d.outbox, file), []byte(eml.String()), 0o644)
+ }
+diff --git a/harden_test.go b/harden_test.go
+new file mode 100644
+index 0000000..264f282
+--- /dev/null
++++ b/harden_test.go
+@@ -0,0 +1,84 @@
++package main
++
++import (
++	"net/http"
++	"net/url"
++	"os"
++	"strings"
++	"testing"
++)
++
++func valid(changes ...string) url.Values {
++	v := url.Values{
++		"name": {"Ann"}, "email": {"ann@example.org"}, "to": {"bikes@repair-cafe.example"},
++		"message": {"Hello"},
++	}
++	for i := 0; i < len(changes); i += 2 {
++		v.Set(changes[i], changes[i+1])
++	}
++	return v
++}
++
++func TestPhone(t *testing.T) {
++	for phone, body := range map[string]string{
++		"":                  "Hello\r\n",
++		"   ":               "Hello\r\n",
++		"+49 (0)30 / 12-34": "Phone: +49 (0)30 / 12-34\r\n\r\nHello\r\n",
++	} {
++		w, files := send(t, valid("phone", phone))
++		if w.Code != http.StatusSeeOther || len(files) != 1 {
++			t.Fatalf("%q: got %d and %d mails", phone, w.Code, len(files))
++		}
++		mail, err := os.ReadFile(files[0])
++		if err != nil {
++			t.Fatal(err)
++		}
++		if _, got, _ := strings.Cut(string(mail), "\r\n\r\n"); got != body {
++			t.Errorf("%q: body %q, want %q", phone, got, body)
++		}
++	}
++}
++
++func TestWrongFields(t *testing.T) {
++	for _, c := range [][2]string{
++		{"phone", "123\r\nmore"},
++		{"phone", "call me"},
++		{"phone", "()"},
++		{"phone", strings.Repeat("1", 41)},
++		{"to", "stranger@example.com"},
++		{"to", "bikes@repair-cafe.example\r\nBcc: stranger@example.com"},
++		{"name", "Ann\r\nBcc: stranger@example.com"},
++		{"subject", "Hi\r\nBcc: stranger@example.com"},
++		{"email", "ann@example.org\r\nBcc: stranger@example.com"},
++		{"email", "Ann <ann@example.org>"},
++		{"next", "https://example.com/"},
++		{"next", "//example.com/"},
++		{"next", "/\\example.com/"},
++		{"next", "/\t/example.com/"},
++		{"message", strings.Repeat("a", 5001)},
++		{"message", strings.Repeat("a", 200_000)},
++	} {
++		w, files := send(t, valid(c[0], c[1]))
++		if w.Code != http.StatusBadRequest || len(files) != 0 {
++			t.Errorf("%s=%.60q: got %d and %d mails", c[0], c[1], w.Code, len(files))
++		}
++	}
++}
++
++func TestLongestMessage(t *testing.T) {
++	w, files := send(t, valid("message", strings.Repeat("😀\r\n", 2500)))
++	if w.Code != http.StatusSeeOther || len(files) != 1 {
++		t.Errorf("got %d and %d mails", w.Code, len(files))
++	}
++}
++
++func TestSlashInAddressAndNameWithAddress(t *testing.T) {
++	w, files := send(t, valid("email", "a/x@example.org", "name", "x <stranger@example.com>,"))
++	if w.Code != http.StatusSeeOther || len(files) != 1 {
++		t.Fatalf("got %d and %d mails", w.Code, len(files))
++	}
++	mail, _ := os.ReadFile(files[0])
++	if !strings.Contains(string(mail), "Reply-To: \"x <stranger@example.com>,\" <a/x@example.org>\r\n") {
++		t.Errorf("reply address in\n%s", mail)
++	}
++}
+diff --git a/main.go b/main.go
+index 6d366c0..72bf6d7 100644
+--- a/main.go
++++ b/main.go
+@@ -5,6 +5,7 @@ import (
+ 	"flag"
+ 	"log"
+ 	"net/http"
++	"time"
+ )
+ 
+ func main() {
+@@ -18,5 +19,14 @@ func main() {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, d.routes()))
++	server := &http.Server{
++		Addr:    *listen,
++		Handler: d.routes(),
++		// Visitors reach this service directly, so slow connections must end.
++		ReadHeaderTimeout: 10 * time.Second,
++		ReadTimeout:       30 * time.Second,
++		WriteTimeout:      30 * time.Second,
++		IdleTimeout:       time.Minute,
++	}
++	log.Fatal(server.ListenAndServe())
+ }

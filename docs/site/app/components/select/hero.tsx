@@ -2,14 +2,10 @@ import { PROGRAM } from '../../../src/data/program.ts'
 import type { Source } from '../../../src/data/select.ts'
 import { Button, ProgramMark, Underlined } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
-import type { Select } from './data.server.ts'
-import { Demo } from './demo.tsx'
 import { BETWEEN, CARD, CLAIM, CODE, NOT_PUBLIC, partPath } from './words.ts'
 
-type HeroProps = Pick<Select, 'examples' | 'pasted'> & Pick<Source, 'repository'>
-
-/** What our own program is, for somebody who never heard of it, beside a picture that one can try. */
-export function Hero({ repository, ...shown }: HeroProps) {
+/** What our own program is, for somebody who never heard of it. */
+export function Hero({ repository }: Pick<Source, 'repository'>) {
   const { t, language, path } = useLanguage()
   return (
     <header className="ren-hero">
@@ -35,7 +31,6 @@ export function Hero({ repository, ...shown }: HeroProps) {
           )}
         </div>
       </div>
-      <Demo {...shown} />
     </header>
   )
 }

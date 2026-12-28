@@ -1,0 +1,176 @@
+diff --git a/bigcache.go b/bigcache.go
+index c820be3..02c44c2 100644
+--- a/bigcache.go
++++ b/bigcache.go
+@@ -155,8 +155,12 @@ func (c *BigCache) GetWithInfo(key string) ([]byte, Response, error) {
+ 	return shard.getWithInfo(key, hashedKey)
+ }
+ 
+-// Set saves entry under the key
++// Set saves entry under the key.
++// It returns an ErrKeyTooLong when the key is longer than 65535 bytes.
+ func (c *BigCache) Set(key string, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.set(key, hashedKey, entry)
+@@ -165,7 +169,11 @@ func (c *BigCache) Set(key string, entry []byte) error {
+ // Append appends entry under the key if key exists, otherwise
+ // it will set the key (same behaviour as Set()). With Append() you can
+ // concatenate multiple entries under the same key in a lock-optimized way.
++// It returns an ErrKeyTooLong when the key is longer than 65535 bytes.
+ func (c *BigCache) Append(key string, entry []byte) error {
++	if len(key) > maxKeyLength {
++		return ErrKeyTooLong
++	}
+ 	hashedKey := c.hash.Sum64(key)
+ 	shard := c.getShard(hashedKey)
+ 	return shard.append(key, hashedKey, entry)
+diff --git a/encoding.go b/encoding.go
+index 8d231ae..489d258 100644
+--- a/encoding.go
++++ b/encoding.go
+@@ -2,6 +2,7 @@ package bigcache
+ 
+ import (
+ 	"encoding/binary"
++	"math"
+ )
+ 
+ const (
+@@ -9,6 +10,7 @@ const (
+ 	hashSizeInBytes      = 8                                                       // Number of bytes used for hash
+ 	keySizeInBytes       = 2                                                       // Number of bytes used for size of entry key
+ 	headersSizeInBytes   = timestampSizeInBytes + hashSizeInBytes + keySizeInBytes // Number of bytes used for all headers
++	maxKeyLength         = math.MaxUint16                                          // Longest key whose size fits in keySizeInBytes
+ )
+ 
+ func wrapEntry(timestamp uint64, hash uint64, key string, entry []byte, buffer *[]byte) []byte {
+@@ -44,11 +46,17 @@ func appendToWrappedEntry(timestamp uint64, wrappedEntry []byte, entry []byte, b
+ 	return blob[:blobLength]
+ }
+ 
++// readKeyLengthFromEntry returns an int, so that adding the size of the headers
++// to it cannot overflow.
++func readKeyLengthFromEntry(data []byte) int {
++	return int(binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:]))
++}
++
+ func readEntry(data []byte) []byte {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	// copy on read
+-	dst := make([]byte, len(data)-int(headersSizeInBytes+length))
++	dst := make([]byte, len(data)-(headersSizeInBytes+length))
+ 	copy(dst, data[headersSizeInBytes+length:])
+ 
+ 	return dst
+@@ -59,7 +67,7 @@ func readTimestampFromEntry(data []byte) uint64 {
+ }
+ 
+ func readKeyFromEntry(data []byte) string {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	// copy on read
+ 	dst := make([]byte, length)
+@@ -69,7 +77,7 @@ func readKeyFromEntry(data []byte) string {
+ }
+ 
+ func compareKeyFromEntry(data []byte, key string) bool {
+-	length := binary.LittleEndian.Uint16(data[timestampSizeInBytes+hashSizeInBytes:])
++	length := readKeyLengthFromEntry(data)
+ 
+ 	return bytesToString(data[headersSizeInBytes:headersSizeInBytes+length]) == key
+ }
+diff --git a/entry_not_found_error.go b/entry_not_found_error.go
+index c219dd8..b18a719 100644
+--- a/entry_not_found_error.go
++++ b/entry_not_found_error.go
+@@ -5,4 +5,6 @@ import "errors"
+ var (
+ 	// ErrEntryNotFound is an error type struct which is returned when entry was not found for provided key
+ 	ErrEntryNotFound = errors.New("Entry not found") //nolint:staticcheck // keep for backward compatibility
++	// ErrKeyTooLong is returned by Set and Append when the key is longer than 65535 bytes
++	ErrKeyTooLong = errors.New("key is longer than 65535 bytes")
+ )
+diff --git a/key_length_test.go b/key_length_test.go
+new file mode 100644
+index 0000000..0ca1fdb
+--- /dev/null
++++ b/key_length_test.go
+@@ -0,0 +1,71 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestLongKeys(t *testing.T) {
++	t.Parallel()
++
++	for _, length := range []int{65517, 65518, 65530, 65535} {
++		t.Run(fmt.Sprint(length), func(t *testing.T) {
++			var removedKey, removedValue string
++			config := DefaultConfig(time.Minute)
++			config.OnRemove = func(key string, entry []byte) {
++				removedKey, removedValue = key, string(entry)
++			}
++			cache, _ := New(context.Background(), config)
++			key := strings.Repeat("k", length)
++
++			noError(t, cache.Set(key, []byte("value")))
++			noError(t, cache.Append(key, []byte("-more")))
++			value, err := cache.Get(key)
++			noError(t, err)
++			assertEqual(t, "value-more", string(value))
++
++			value, _, err = cache.GetWithInfo(key)
++			noError(t, err)
++			assertEqual(t, "value-more", string(value))
++
++			it := cache.Iterator()
++			assertEqual(t, true, it.SetNext())
++			info, err := it.Value()
++			noError(t, err)
++			assertEqual(t, key, info.Key())
++			assertEqual(t, "value-more", string(info.Value()))
++
++			noError(t, cache.Delete(key))
++			assertEqual(t, key, removedKey)
++			assertEqual(t, "value-more", removedValue)
++		})
++	}
++}
++
++func TestTooLongKeyIsRefused(t *testing.T) {
++	t.Parallel()
++
++	// 131054 truncates to 65518 in 16 bits
++	for _, length := range []int{65536, 70000, 131054} {
++		t.Run(fmt.Sprint(length), func(t *testing.T) {
++			cache, _ := New(context.Background(), DefaultConfig(time.Minute))
++			noError(t, cache.Set("short", []byte("value")))
++			key := strings.Repeat("k", length)
++
++			assertEqual(t, true, errors.Is(cache.Set(key, []byte("value")), ErrKeyTooLong))
++			assertEqual(t, true, errors.Is(cache.Append(key, []byte("value")), ErrKeyTooLong))
++
++			_, err := cache.Get(key)
++			assertEqual(t, ErrEntryNotFound, err)
++			assertEqual(t, ErrEntryNotFound, cache.Delete(key))
++			assertEqual(t, 1, cache.Len())
++			value, err := cache.Get("short")
++			noError(t, err)
++			assertEqual(t, "value", string(value))
++		})
++	}
++}

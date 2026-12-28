@@ -14,6 +14,8 @@ const TOOLS: Record<string, [name: string, drawing: Drawing]> = {
   'html-to-markdown': ['html-to-markdown', 'markdown-logo'],
   toon: ['TOON', 'brackets-curly'],
   graphify: ['Graphify', 'graph'],
+  serena: ['Serena', 'magnifying-glass'],
+  tokensave: ['tokensave', 'list-checks'],
 }
 
 /** The name of a tool as its own project writes it; a tool without an entry keeps its id. */

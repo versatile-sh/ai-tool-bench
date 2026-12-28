@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
-import { Button } from '../../kit/index.tsx'
+import { Link } from 'react-router'
+import { Button, State } from '../../kit/index.tsx'
 import { Dot, styleOf } from '../../kit/figures.tsx'
 import { Phosphor } from '../../kit/phosphor.tsx'
 import type { Tone } from '../../../src/data/tone.ts'
-import { COUNTED, countWords, DOES, saidOf } from '../select/words.ts'
+import { Named } from '../select/parts.tsx'
+import { COUNTED, countWords, DOES, nextSaid, saidOf } from '../select/words.ts'
 import { share } from '../score/words.ts'
 import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
 import { useLanguage } from '../use-language.ts'
@@ -11,6 +13,8 @@ import type { LandingData, Made } from './data.server.ts'
 import { BECAUSE, STEPS, USE, WHY } from './program-words.ts'
 
 const MOST = 10
+/** How many of the things that it never calls stand here; its own page has all of them. */
+const NEVER = 4
 
 const TONES: Record<Made['standing'], Tone> = { on: 'good', asks: 'even', waits: 'even' }
 
@@ -21,10 +25,10 @@ const [PASTE, CAPTION, ROW] = [66, 36, 36]
 type Line = { id: string; size: number; standing?: Made['standing']; pasted?: true; body: ReactNode }
 
 /**
- * What our own tool takes today, each a thread into one point: the texts that a person pastes, then the commands.
- * The commands that are off are a number.
+ * What our own tool takes today, each a thread into one point: questions about code, the texts that a person pastes,
+ * then the commands. Below it stands what it never calls; the commands that are off are a number.
  */
-export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: LandingData['pasted'] }) {
+export function Ours({ ours, pasted, verdicts }: Pick<LandingData, 'ours' | 'pasted' | 'verdicts'>) {
   const { language, t, path } = useLanguage()
   if (!ours) return null
   const { counts, made } = ours
@@ -35,8 +39,24 @@ export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: Land
     asks: t('asks first', 'pergunta antes'),
     waits: t('waits', 'aguarda'),
   }
+  const onNext = t('on, next version', 'ligada na próxima versão')
+  const questions = verdicts?.on.filter(({ question }) => question) ?? []
+  const never = verdicts?.never ?? []
   const lines: Line[] = [
-    ...pasted.map(({ id, name, standing, change }): Line => ({
+    ...questions.map(({ id, badge, next }): Line => ({
+      id,
+      size: PASTE,
+      standing: 'on',
+      pasted: true,
+      body: (
+        <>
+          <b>{t('what breaks if I change this?', 'o que quebra se eu mudar isto?')}</b>
+          <span data-tone="good">{badge[language]}</span>
+          <small data-tone="good">{next ? onNext : words.on}</small>
+        </>
+      ),
+    })),
+    ...pasted.map(({ id, name, standing, change, next }): Line => ({
       id,
       size: PASTE,
       standing,
@@ -48,7 +68,11 @@ export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: Land
             {t(`${share(language, change)} cheaper job`, `tarefa ${share(language, change)} mais barata`)}
           </span>
           <small data-tone={TONES[standing]}>
-            {standing === 'on' ? words.on : t('asks first: loses some', 'pergunta antes: perde algo')}
+            {standing === 'on'
+              ? next
+                ? onNext
+                : words.on
+              : t('asks first: loses some', 'pergunta antes: perde algo')}
           </small>
         </>
       ),
@@ -127,12 +151,28 @@ export function Ours({ ours, pasted }: { ours: LandingData['ours']; pasted: Land
           </p>
         </div>
       )}
-      <p className="lp-small">{t(`Of ${counts.all} calls today:`, `Das ${counts.all} chamadas hoje:`)}</p>
+      {never.length > 0 && (
+        <div className="lp-never">
+          <h3>{t('What it never calls', 'O que ele nunca chama')}</h3>
+          <ul>
+            {never.slice(0, NEVER).map(({ id, name, tool, tone, badge, test }) => {
+              const line = (
+                <>
+                  <Named name={name} tool={tool} /> <State is={tone}>{badge[language]}</State>
+                </>
+              )
+              return <li key={id}>{test ? <Link to={path(test.href)}>{line}</Link> : <span>{line}</span>}</li>
+            })}
+          </ul>
+        </div>
+      )}
+      <p className="lp-small">{t(`Of ${counts.all} calls:`, `Das ${counts.all} chamadas:`)}</p>
       <ul className="lp-counts">
         {saidOf(counts).map((standing) => (
           <li key={standing}>
             <Dot tone={COUNTED[standing].tone} />
             <b>{counts[standing]}</b> {countWords(standing, counts[standing])[language]}
+            {standing === 'on' && counts.next ? <small> ({nextSaid(language, counts.next)})</small> : null}
           </li>
         ))}
       </ul>

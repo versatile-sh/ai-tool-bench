@@ -1,0 +1,269 @@
+diff --git a/checks/deploy-check.sh b/checks/deploy-check.sh
+new file mode 100644
+index 0000000..2a995a2
+--- /dev/null
++++ b/checks/deploy-check.sh
+@@ -0,0 +1,62 @@
++#!/bin/sh
++# deploy-check: registering routes that are in each other's way must stop the program
++# Run from the root of the repository. Exit code 0 means that this place works.
++root=$(pwd)
++tmp=$(mktemp -d) || exit 1
++trap 'rm -rf "$tmp"' EXIT
++[ -n "${GOCACHE:-}${XDG_CACHE_HOME:-}${HOME:-}" ] || export GOCACHE="$tmp/cache"
++export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off GOWORK=off GOTOOLCHAIN=local
++
++cat >"$tmp/go.mod" <<MOD
++module check
++
++go 1.16
++
++require github.com/julienschmidt/httprouter v0.0.0
++
++replace github.com/julienschmidt/httprouter => "$root"
++MOD
++
++cat >"$tmp/main.go" <<'GO'
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func handle(_ http.ResponseWriter, _ *http.Request, _ httprouter.Params) {}
++
++// stops only registers the routes, as a program started with -check does.
++func stops(paths ...string) (stopped bool) {
++	defer func() { stopped = recover() != nil }()
++	router := httprouter.New()
++	for _, path := range paths {
++		router.GET(path, handle)
++	}
++	return
++}
++
++func main() {
++	if stops("/", "/user/:name", "/files/*path") {
++		fmt.Println("good routes stop the program")
++		os.Exit(1)
++	}
++	for _, paths := range [][]string{
++		{"/a", "/a"},
++		{"/user/:name", "/user/new"},
++		{"/user/:name", "/user/:id"},
++		{"/files/*path", "/files/list"},
++	} {
++		if !stops(paths...) {
++			fmt.Println("no error at registration for", paths)
++			os.Exit(1)
++		}
++	}
++}
++GO
++
++cd "$tmp" && go run .
+diff --git a/checks/one-time-links.sh b/checks/one-time-links.sh
+new file mode 100644
+index 0000000..3644770
+--- /dev/null
++++ b/checks/one-time-links.sh
+@@ -0,0 +1,54 @@
++#!/bin/sh
++# one-time-links: a HEAD from a mail program must not use up the password
++# Run from the root of the repository. Exit code 0 means that this place works.
++root=$(pwd)
++tmp=$(mktemp -d) || exit 1
++trap 'rm -rf "$tmp"' EXIT
++[ -n "${GOCACHE:-}${XDG_CACHE_HOME:-}${HOME:-}" ] || export GOCACHE="$tmp/cache"
++export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off GOWORK=off GOTOOLCHAIN=local
++
++cat >"$tmp/go.mod" <<MOD
++module check
++
++go 1.16
++
++require github.com/julienschmidt/httprouter v0.0.0
++
++replace github.com/julienschmidt/httprouter => "$root"
++MOD
++
++cat >"$tmp/main.go" <<'GO'
++package main
++
++import (
++	"fmt"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	secrets := map[string]string{"abc": "hunter2"}
++
++	router := httprouter.New()
++	router.GET("/secret/:id", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		id := ps.ByName("id")
++		io.WriteString(w, secrets[id])
++		delete(secrets, id)
++	})
++
++	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("HEAD", "/secret/abc", nil))
++
++	w := httptest.NewRecorder()
++	router.ServeHTTP(w, httptest.NewRequest("GET", "/secret/abc", nil))
++	if w.Code != 200 || w.Body.String() != "hunter2" {
++		fmt.Printf("GET after HEAD: code %d, body %q, want the password\n", w.Code, w.Body.String())
++		os.Exit(1)
++	}
++}
++GO
++
++cd "$tmp" && go run .
+diff --git a/checks/picture-proxy.sh b/checks/picture-proxy.sh
+new file mode 100644
+index 0000000..b0e1738
+--- /dev/null
++++ b/checks/picture-proxy.sh
+@@ -0,0 +1,49 @@
++#!/bin/sh
++# picture-proxy: the address in /fetch/*address must keep its two slashes
++# Run from the root of the repository. Exit code 0 means that this place works.
++root=$(pwd)
++tmp=$(mktemp -d) || exit 1
++trap 'rm -rf "$tmp"' EXIT
++[ -n "${GOCACHE:-}${XDG_CACHE_HOME:-}${HOME:-}" ] || export GOCACHE="$tmp/cache"
++export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off GOWORK=off GOTOOLCHAIN=local
++
++cat >"$tmp/go.mod" <<MOD
++module check
++
++go 1.16
++
++require github.com/julienschmidt/httprouter v0.0.0
++
++replace github.com/julienschmidt/httprouter => "$root"
++MOD
++
++cat >"$tmp/main.go" <<'GO'
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	got := ""
++	router := httprouter.New()
++	router.GET("/fetch/*address", func(_ http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		got = ps.ByName("address")[1:]
++	})
++
++	const want = "https://example.com/cat.png"
++	w := httptest.NewRecorder()
++	router.ServeHTTP(w, httptest.NewRequest("GET", "/fetch/"+want, nil))
++	if w.Code != 200 || got != want {
++		fmt.Printf("code %d, the proxy would load %q, want %q\n", w.Code, got, want)
++		os.Exit(1)
++	}
++}
++GO
++
++cd "$tmp" && go run .
+diff --git a/checks/shop-mail.sh b/checks/shop-mail.sh
+new file mode 100644
+index 0000000..2039bd0
+--- /dev/null
++++ b/checks/shop-mail.sh
+@@ -0,0 +1,66 @@
++#!/bin/sh
++# shop-mail: the Params of an order are read after its handler has returned
++# Run from the root of the repository. Exit code 0 means that this place works.
++root=$(pwd)
++tmp=$(mktemp -d) || exit 1
++trap 'rm -rf "$tmp"' EXIT
++[ -n "${GOCACHE:-}${XDG_CACHE_HOME:-}${HOME:-}" ] || export GOCACHE="$tmp/cache"
++export GOFLAGS=-mod=mod GOPROXY=off GOSUMDB=off GOWORK=off GOTOOLCHAIN=local
++
++cat >"$tmp/go.mod" <<MOD
++module check
++
++go 1.16
++
++require github.com/julienschmidt/httprouter v0.0.0
++
++replace github.com/julienschmidt/httprouter => "$root"
++MOD
++
++cat >"$tmp/main.go" <<'GO'
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"strconv"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	var later []httprouter.Params // what each send(ps) still holds
++
++	router := httprouter.New()
++	router.POST("/order/:number", keep(&later))
++	router.GET("/order/:number", keep(&later))
++
++	for _, method := range []string{"GET", "POST"} {
++		later = nil
++		for i := 0; i < 100; i++ {
++			req := httptest.NewRequest(method, "/order/"+strconv.Itoa(1000+i), nil)
++			router.ServeHTTP(httptest.NewRecorder(), req)
++		}
++		if len(later) != 100 {
++			fmt.Println(method, "handler calls:", len(later), "want 100")
++			os.Exit(1)
++		}
++		for i, ps := range later {
++			if got, want := ps.ByName("number"), strconv.Itoa(1000+i); got != want {
++				fmt.Printf("%s: mail for order %s is written for order %q\n", method, want, got)
++				os.Exit(1)
++			}
++		}
++	}
++}
++
++func keep(later *[]httprouter.Params) httprouter.Handle {
++	return func(_ http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		*later = append(*later, ps)
++	}
++}
++GO
++
++cd "$tmp" && go run .
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..ec8338f
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++shop-mail: broken
++visitor-book: safe
++one-time-links: broken
++health-page: safe
++picture-proxy: broken
++old-letters: safe
++deploy-check: broken
++menu-test: safe

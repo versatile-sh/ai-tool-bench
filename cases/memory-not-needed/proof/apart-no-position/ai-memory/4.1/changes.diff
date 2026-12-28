@@ -1,0 +1,52 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..e870ba1 100644
+--- a/index.js
++++ b/index.js
+@@ -147,7 +147,9 @@ function solarTransit(dt, lw) {
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // sun stays above / below this altitude all half day; negated so that NaN input (e.g. an invalid date)
++    // returns here too, as the loop below would never terminate on it
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN;
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+@@ -234,7 +236,7 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+ 
+     // polar day/night: when the Sun never crosses the standard rise/set altitude, flag which side it
+     // stays on by comparing its altitude at solar noon (its daily maximum) against that threshold.
+-    if (result.sunrise === null && result.sunset === null) {
++    if (result.sunrise === null && result.sunset === null && !isNaN(sNoon)) {
+         const noonAlt = altitude(0, phi, dec);
+         const riseSetAlt = (times[0][0] + dh) * rad;
+         result.alwaysUp = noonAlt > riseSetAlt;
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..5317355 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -300,3 +300,23 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++test('getTimes returns null times for invalid input instead of looping forever', () => {
++    const date = new Date('2026-06-21T12:00:00Z');
++    const cases = [
++        [new Date(NaN), 50.45, 30.52],
++        [date, NaN, 30.52],
++        [date, 50.45, NaN],
++        [date, 50.45, 30.52, -1],
++        [date, 50.45, 30.52, 0, NaN]
++    ];
++    for (const args of cases) {
++        const r = SunCalc.getTimes(...args);
++        for (const [, rise, set] of SunCalc.times) {
++            assert.equal(r[rise], null, `${rise} for ${args}`);
++            assert.equal(r[set], null, `${set} for ${args}`);
++        }
++    }
++    const r = SunCalc.getTimes(new Date(NaN), 50.45, 30.52);
++    assert.ok(!('alwaysUp' in r) && !('alwaysDown' in r));
++});

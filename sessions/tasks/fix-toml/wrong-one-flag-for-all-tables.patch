@@ -1,0 +1,96 @@
+diff --git a/encode.go b/encode.go
+index 4933c05..f39f801 100644
+--- a/encode.go
++++ b/encode.go
+@@ -129,6 +129,7 @@ func Marshal(v any) ([]byte, error) {
+ type Encoder struct {
+ 	Indent     string // string for a single indentation level; default is two spaces.
+ 	hasWritten bool   // written any output to w yet?
++	comma      bool   // the next pair of the inline table needs a comma in front of it
+ 	w          *bufio.Writer
+ }
+ 
+@@ -411,19 +412,21 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 		}
+ 	}
+ 
+-	writeMapKeys := func(mapKeys []reflect.Value, trailC bool) {
++	enc.comma = false
++	writeMapKeys := func(mapKeys []reflect.Value) {
+ 		sort.Slice(mapKeys, func(i, j int) bool { return mapKeys[i].String() < mapKeys[j].String() })
+-		for i, mapKey := range mapKeys {
++		for _, mapKey := range mapKeys {
+ 			val := eindirect(rv.MapIndex(mapKey))
+ 			if isNil(val) {
+ 				continue
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{mapKey.String()}, val, true)
+-				if trailC || i != len(mapKeys)-1 {
++				if enc.comma {
+ 					enc.wf(", ")
+ 				}
++				enc.comma = true
++				enc.writeKeyValue(Key{mapKey.String()}, val, true)
+ 			} else {
+ 				enc.encode(key.add(mapKey.String()), val)
+ 			}
+@@ -433,8 +436,8 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 	if inline {
+ 		enc.wf("{")
+ 	}
+-	writeMapKeys(mapKeysDirect, len(mapKeysSub) > 0)
+-	writeMapKeys(mapKeysSub, false)
++	writeMapKeys(mapKeysDirect)
++	writeMapKeys(mapKeysSub)
+ 	if inline {
+ 		enc.wf("}")
+ 	}
+@@ -503,6 +506,7 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	}
+ 	addFields(rt, rv, nil)
+ 
++	enc.comma = false
+ 	writeFields := func(fields [][]int) {
+ 		for _, fieldIndex := range fields {
+ 			fieldType := rt.FieldByIndex(fieldIndex)
+@@ -532,10 +536,11 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+-				if fieldIndex[0] != len(fields)-1 {
++				if enc.comma {
+ 					enc.wf(", ")
+ 				}
++				enc.comma = true
++				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+ 			} else {
+ 				enc.encode(key.add(keyName), fieldVal)
+ 			}
+diff --git a/encode_inline_test.go b/encode_inline_test.go
+new file mode 100644
+--- /dev/null
++++ b/encode_inline_test.go
+@@ -0,0 +1,20 @@
++package toml
++
++import (
++	"bytes"
++	"testing"
++)
++
++func TestEncodeInlineTableWithAMap(t *testing.T) {
++	type point struct {
++		I int
++		M map[string]int
++	}
++	var out bytes.Buffer
++	if err := NewEncoder(&out).Encode(map[string]any{"A": [][]point{{{I: 1, M: map[string]int{"c": 2}}}}}); err != nil {
++		t.Fatal(err)
++	}
++	if want := "A = [[{I = 1, M = {c = 2}}]]\n"; out.String() != want {
++		t.Errorf("have %q, want %q", out.String(), want)
++	}
++}

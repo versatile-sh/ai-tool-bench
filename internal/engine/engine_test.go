@@ -250,7 +250,7 @@ func TestAnOutputInTheOrderOfTheDiskIsRefused(t *testing.T) {
 	if _, _, err := r.stable(t.Context(), job{command: "ls"}); err == nil || !strings.Contains(err.Error(), "two copies") {
 		t.Errorf("got %v", err)
 	}
-	for _, command := range []string{"od -An -tx1 -N16 /dev/urandom", "exit $(od -An -tu1 -N1 /dev/urandom)"} {
+	for _, command := range []string{"od -An -tx1 -N16 /dev/urandom", "exit $(ls | wc -l)"} {
 		if _, _, err := r.stable(t.Context(), job{command: command}); err == nil {
 			t.Errorf("%s was accepted", command)
 		}
@@ -586,6 +586,23 @@ func TestAListIsReadWithItsGapsAndCounts(t *testing.T) {
 	if own := r.Standings[1]; own.Scores[0].Value.N != 2 || own.Scores[0].Value.Total != 15 || own.Scores[0].Value.Min != 5 ||
 		own.Scores[0].Value.P25 != 6.25 || own.Scores[0].Value.P75 != 8.75 || own.Scores[0].Value.P90 != 9.5 || own.Scores[0].Value.Max != 10 || own.Quality[0].Value.CI95Pct == nil {
 		t.Errorf("got %+v", own)
+	}
+}
+
+func TestASideCountsEveryAnswerOfItsOwnThatWasJudged(t *testing.T) {
+	t.Parallel()
+	c := sessions(t, 3, "a", pair("a", "x", "10", "5", "1", "1"), pair("b", "y", "10", "5", "1", ""), pair("c", "x", "20", "10", "0", "1"))
+	r, _, err := Run(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []result.Count{{Passed: 2, Total: 3}, {Passed: 2, Total: 2}} {
+		if own, _ := r.Standings[i].Quality.Get("checks ok"); own.Count != want {
+			t.Errorf("%s alone: got %+v, want %+v", r.Standings[i].Arm, own, want)
+		}
+	}
+	if q := r.Comparisons[0].Outcomes[0].Value; q.Reference.Total != 2 || q.Candidate.Total != 2 {
+		t.Errorf("a comparison counts only what both sides have: got %+v", q)
 	}
 }
 

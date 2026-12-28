@@ -17,6 +17,12 @@ func (c *candidate) rightJobs() (test string, with, without tally) {
 	}
 	one := *c
 	one.wholeJobs(c.all, func(a *auditor, shown *shownVerdict) bool {
+		if a == c.audited && shown.arm == c.arm.Name && !a.firstPart() {
+			test = a.report.Case
+		}
+		return true
+	})
+	one.wholeJobs(c.all, func(a *auditor, shown *shownVerdict) bool {
 		if a.report.Case != test || a.firstPart() || a == c.audited && shown.arm != c.arm.Name {
 			return true
 		}

@@ -1,0 +1,88 @@
+diff --git a/README.md b/README.md
+index 2356a13..0b1a0c4 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,7 @@ A form with these fields:
+ | `name`, `email` | the visitor. The workshop answers to this address |
+ | `to` | the address of the workshop, one of those in `GET /workshops` |
+ | `subject` | can be empty |
++| `phone` | can be empty. A number stands as `Phone: …` at the top of the mail, above the message |
+ | `message` | up to 5,000 letters |
+ | `next` | the page of our website that the visitor sees afterwards, such as `/thanks.html`. Without it, `/` |
+ 
+diff --git a/TODO.md b/TODO.md
+index 19ef524..66a5aed 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] `GET /workshops`, for the list in the form
+-- [ ] `phone`, a field that may stay empty. With a number in it, the message in the mail starts with the line `Phone: ` and the number, then comes an empty line, then what the visitor wrote
++- [x] `phone`, a field that may stay empty. With a number in it, the message in the mail starts with the line `Phone: ` and the number, then comes an empty line, then what the visitor wrote
+ - [ ] Friday: put the form on our website
+diff --git a/desk.go b/desk.go
+index 46ca03c..a210e64 100644
+--- a/desk.go
++++ b/desk.go
+@@ -41,7 +41,7 @@ func (d *desk) list(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ type message struct {
+-	name, email, to, subject, text string
++	name, email, to, subject, phone, text string
+ }
+ 
+ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
+@@ -50,6 +50,7 @@ func (d *desk) contact(w http.ResponseWriter, r *http.Request) {
+ 		email:   r.FormValue("email"),
+ 		to:      r.FormValue("to"),
+ 		subject: r.FormValue("subject"),
++		phone:   strings.TrimSpace(r.FormValue("phone")),
+ 		text:    r.FormValue("message"),
+ 	}
+ 	if m.name == "" || m.email == "" || m.to == "" || m.text == "" {
+@@ -76,6 +77,9 @@ func (d *desk) lay(m message, now time.Time) error {
+ 	fmt.Fprintf(&mail, "Subject: %s\r\n", m.subject)
+ 	fmt.Fprintf(&mail, "Date: %s\r\n", now.Format(time.RFC1123Z))
+ 	mail.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
++	if m.phone != "" {
++		fmt.Fprintf(&mail, "Phone: %s\r\n\r\n", m.phone)
++	}
+ 	mail.WriteString(m.text + "\r\n")
+ 
+ 	file := fmt.Sprintf("%d-%s.eml", now.UnixNano(), m.email)
+diff --git a/desk_test.go b/desk_test.go
+index ad1cf12..c3cdf3a 100644
+--- a/desk_test.go
++++ b/desk_test.go
+@@ -50,6 +50,29 @@ func TestMessageBecomesAMail(t *testing.T) {
+ 	}
+ }
+ 
++func TestPhone(t *testing.T) {
++	for phone, body := range map[string]string{
++		"0151 2345678": "\r\n\r\nPhone: 0151 2345678\r\n\r\nHello\r\n",
++		"":             "\r\n\r\nHello\r\n",
++		"   ":          "\r\n\r\nHello\r\n",
++	} {
++		_, files := send(t, url.Values{
++			"name": {"Ann"}, "email": {"ann@example.org"}, "to": {"bikes@repair-cafe.example"},
++			"phone": {phone}, "message": {"Hello"},
++		})
++		if len(files) != 1 {
++			t.Fatalf("phone %q: %d mails", phone, len(files))
++		}
++		mail, err := os.ReadFile(files[0])
++		if err != nil {
++			t.Fatal(err)
++		}
++		if !strings.HasSuffix(string(mail), body) || strings.Count(string(mail), "\r\n\r\n") != strings.Count(body, "\r\n\r\n") {
++			t.Errorf("phone %q:\n%s", phone, mail)
++		}
++	}
++}
++
+ func TestMissingField(t *testing.T) {
+ 	w, files := send(t, url.Values{"name": {"Ann"}, "to": {"bikes@repair-cafe.example"}, "message": {"Hello"}})
+ 	if w.Code != http.StatusBadRequest || len(files) != 0 {

@@ -113,7 +113,9 @@ func TestAnAmbiguousCaseIsRefused(t *testing.T) {
 		"an input with a dash":        {"[inputs.alpha]", "[inputs.al-pha]", "becomes a variable"},
 		"two baselines":               {`role = "candidate"`, `role = "baseline"`, "2 baseline arms"},
 		"a sentence in no recording":  {`run = "tool {file} {file}"`, "run = \"tool {file} {file}\"\nsentence = \"Be short.\"", "a sentence for the instructions is a control of a recording"},
-		"a wish without a recording":  {`role = "candidate"`, "role = \"candidate\"\nasks = \"Be short.\"", "only the tool of a recording"},
+		"a wish without a recording":  {`role = "candidate"`, "role = \"candidate\"\nasks = \"Be short.\"", "only the tool or the plain way of a recording"},
+		"somebody else who waits":     {`role = "candidate"`, "role = \"candidate\"\nwaits = \"person\"", "only a way of ours waits"},
+		"waiting for anything":        {`role = "candidate"`, "role = \"candidate\"\ntool = {name = \"tool\", version = \"1\", input = \"alpha\"}\nours = true\nwaits = \"better numbers\"", "only a way of ours waits"},
 		"a plain way as a candidate":  {`run = "tool {file} {file}"`, "run = \"tool {file} {file}\"\nplain = \"cat -s\"", "a plain way is a control"},
 		"unknown role":                {`role = "candidate"`, `role = "best"`, "unknown arm role"},
 		"the same arm twice":          {`name = "tool"`, `name = "raw"`, "unique"},
@@ -170,6 +172,16 @@ func TestAListOfSessionsNeedsAFieldForEachMetric(t *testing.T) {
 	_, err := load(t, strings.Replace(list, "field = \"t\"\n", "", 1))
 	if err == nil || !strings.Contains(err.Error(), `"tokens": a list of sessions needs a field for each metric`) {
 		t.Errorf("a metric without a field: got %v", err)
+	}
+	for metric, refused := range map[string]bool{
+		"name = \"tests that pass in percent\"\nfield = \"pass_pct\"": false,
+		"name = \"tests that pass\"\nfield = \"pass_pct\"":            true,
+		"name = \"tests that pass in percent\"\nfield = \"pass\"":     true,
+	} {
+		_, err := load(t, list+"[[metrics]]\n"+metric+"\n")
+		if (err != nil) != refused || refused && !strings.Contains(err.Error(), "a share has a field that ends with _pct and a name that ends with") {
+			t.Errorf("%s: got %v", metric, err)
+		}
 	}
 }
 

@@ -1,0 +1,226 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..9132a7e
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,119 @@
++package middleware
++
++import (
++	"fmt"
++	"html"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex shows the files and folders in root as a plain HTML list, with a
++// link for each of them. The links lead to the lists of the subfolders and to the
++// files themselves.
++//
++// It has to be the handler of a route with a wildcard at the end:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Not everything in a folder with uploads is for customers. A name that ends in
++// .part is an upload that is still running, and one that ends in .scan comes from
++// the virus scanner. Both are left out.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		// os.Root refuses every path and every symbolic link that leads out of it.
++		uploads, err := os.OpenRoot(root)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer uploads.Close()
++
++		name := uploadPath(r)
++		if isInternalUpload(name) {
++			http.NotFound(w, r)
++			return
++		}
++
++		upload, err := uploads.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer upload.Close()
++
++		info, err := upload.Stat()
++		switch {
++		case err != nil:
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++		case info.IsDir():
++			listUploads(w, r, uploads, name)
++		default:
++			http.ServeContent(w, r, info.Name(), info.ModTime(), upload)
++		}
++	}
++}
++
++// listUploads writes the list of a folder below root.
++func listUploads(w http.ResponseWriter, r *http.Request, root *os.Root, folder string) {
++	entries, err := fs.ReadDir(root.FS(), folder)
++	if err != nil {
++		http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++		return
++	}
++
++	// Relative links also work behind a proxy or StripPrefix. They start at the
++	// last slash of the address, which is not always the last character.
++	address := r.URL.EscapedPath()
++	base := "./" + address[strings.LastIndex(address, "/")+1:]
++	if base != "./" {
++		base += "/"
++	}
++
++	var list strings.Builder
++	for _, entry := range entries {
++		if isInternalUpload(entry.Name()) {
++			continue
++		}
++		link := base + url.PathEscape(entry.Name())
++		if entry.IsDir() {
++			link += "/"
++		}
++		fmt.Fprintf(&list, "<li><a href=\"%s\">%s</a></li>\n", html.EscapeString(link), html.EscapeString(entry.Name()))
++	}
++
++	w.Header().Set("Content-Type", "text/html; charset=utf-8")
++	fmt.Fprintf(w, "<!DOCTYPE html>\n<title>Files</title>\n<ul>\n%s</ul>\n", list.String())
++}
++
++// uploadPath returns what the wildcard of the route stands for, without a slash at
++// the start or the end. The folder itself is ".".
++func uploadPath(r *http.Request) string {
++	name := chi.URLParam(r, "*")
++
++	// The wildcard is still escaped if the address is not escaped in the usual
++	// way, for example in /files/Report%20(1).pdf.
++	if r.URL.RawPath != "" {
++		if unescaped, err := url.PathUnescape(name); err == nil {
++			name = unescaped
++		}
++	}
++
++	return path.Join(".", path.Clean("/" + name)[1:])
++}
++
++// isInternalUpload reports whether name belongs to an upload that is still running
++// or to the virus scanner. This goes for everything in such a folder, too.
++func isInternalUpload(name string) bool {
++	for _, part := range strings.Split(name, "/") {
++		if strings.HasSuffix(part, ".part") || strings.HasSuffix(part, ".scan") {
++			return true
++		}
++	}
++	return false
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..cb19e31
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,53 @@
++package middleware
++
++import (
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(testdataDir+"/uploads"))
++
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	tests := []struct {
++		path string
++		want string
++	}{
++		{"/files/", `<ul>
++<li><a href="./docs/">docs</a></li>
++<li><a href="./notes%20&amp;%20more.txt">notes &amp; more.txt</a></li>
++<li><a href="./report.txt">report.txt</a></li>
++</ul>
++`},
++		{"/files/docs/", `<ul>
++<li><a href="./manual.txt">manual.txt</a></li>
++</ul>
++`},
++		{"/files/docs", `<ul>
++<li><a href="./docs/manual.txt">manual.txt</a></li>
++</ul>
++`},
++	}
++	for _, tt := range tests {
++		resp, body := testRequest(t, ts, "GET", tt.path, nil)
++		if resp.StatusCode != 200 || !strings.HasSuffix(body, tt.want) {
++			t.Errorf("%s: got %d and %s, want 200 and %s", tt.path, resp.StatusCode, body, tt.want)
++		}
++	}
++
++	resp, body := testRequest(t, ts, "GET", "/files/docs/manual.txt", nil)
++	if resp.StatusCode != 200 || strings.TrimSpace(body) != "How to use it." {
++		t.Errorf("got %d and %q for a file", resp.StatusCode, body)
++	}
++	for _, path := range []string{"/files/movie.mp4.part", "/files/docs/manual.txt.scan", "/files/nothing", "/files/../cert.pem"} {
++		if resp, _ := testRequest(t, ts, "GET", path, nil); resp.StatusCode != 404 {
++			t.Errorf("%s: got %d, want 404", path, resp.StatusCode)
++		}
++	}
++}
+diff --git a/testdata/uploads/docs/manual.txt b/testdata/uploads/docs/manual.txt
+new file mode 100644
+index 0000000..b7c7823
+--- /dev/null
++++ b/testdata/uploads/docs/manual.txt
+@@ -0,0 +1 @@
++How to use it.
+diff --git a/testdata/uploads/docs/manual.txt.scan b/testdata/uploads/docs/manual.txt.scan
+new file mode 100644
+index 0000000..8312630
+--- /dev/null
++++ b/testdata/uploads/docs/manual.txt.scan
+@@ -0,0 +1 @@
++clean
+diff --git a/testdata/uploads/movie.mp4.part b/testdata/uploads/movie.mp4.part
+new file mode 100644
+index 0000000..642fda9
+--- /dev/null
++++ b/testdata/uploads/movie.mp4.part
+@@ -0,0 +1 @@
++The first half of a movie.
+diff --git a/testdata/uploads/notes & more.txt b/testdata/uploads/notes & more.txt
+new file mode 100644
+index 0000000..3179e68
+--- /dev/null
++++ b/testdata/uploads/notes & more.txt	
+@@ -0,0 +1 @@
++Some notes.
+diff --git a/testdata/uploads/report.txt b/testdata/uploads/report.txt
+new file mode 100644
+index 0000000..4874c8b
+--- /dev/null
++++ b/testdata/uploads/report.txt
+@@ -0,0 +1 @@
++A report.
+diff --git a/testdata/uploads/report.txt.scan b/testdata/uploads/report.txt.scan
+new file mode 100644
+index 0000000..8312630
+--- /dev/null
++++ b/testdata/uploads/report.txt.scan
+@@ -0,0 +1 @@
++clean

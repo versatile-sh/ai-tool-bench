@@ -18,6 +18,11 @@ func newest(results []result.Result) string {
 func (r *row) right(results []result.Result) *result.Right {
 	test := cmp.Or(r.WholeJobs, r.of.ID)
 	for of, c := range recorded(results, r.arm) {
+		if of == r.of && c.Arm == r.Side && !of.FirstPart {
+			test = of.ID
+		}
+	}
+	for of, c := range recorded(results, r.arm) {
 		if of.ID != test || of.FirstPart || of == r.of && c.Arm != r.Side {
 			continue
 		}

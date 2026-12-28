@@ -1,0 +1,83 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..64fd690 100644
+--- a/chain.go
++++ b/chain.go
+@@ -82,8 +82,9 @@ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 		return FuncJob(func() {
+ 			select {
+ 			case v := <-ch:
++				// Deferred so that the token is returned even if the job panics.
++				defer func() { ch <- v }()
+ 				j.Run()
+-				ch <- v
+ 			default:
+ 				logger.Info("skip")
+ 			}
+diff --git a/chain_test.go b/chain_test.go
+index ec91097..efc8067 100644
+--- a/chain_test.go
++++ b/chain_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"io/ioutil"
+ 	"log"
+ 	"reflect"
++	"strings"
+ 	"sync"
+ 	"testing"
+ 	"time"
+@@ -240,3 +241,55 @@ func TestChainSkipIfStillRunning(t *testing.T) {
+ 	})
+ 
+ }
++
++func TestChainSkipIfStillRunningAfterPanic(t *testing.T) {
++	var buf syncWriter
++	var calls int
++	started := make(chan struct{})
++	release := make(chan struct{})
++	wrappedJob := NewChain(
++		Recover(PrintfLogger(log.New(&buf, "", 0))),
++		SkipIfStillRunning(DiscardLogger),
++	).Then(FuncJob(func() {
++		calls++
++		switch calls {
++		case 1:
++			panic("first run panics")
++		case 2:
++			close(started)
++			<-release
++		}
++	}))
++
++	wrappedJob.Run()
++	if out := buf.String(); !strings.Contains(out, "first run panics") {
++		t.Error("expected the panic to be logged, got", out)
++	}
++
++	// The run after the panic must start.
++	done := make(chan struct{})
++	go func() {
++		defer close(done)
++		wrappedJob.Run()
++	}()
++	select {
++	case <-started:
++	case <-done:
++		t.Fatal("run after panic was skipped")
++	case <-time.After(time.Second):
++		t.Fatal("run after panic did not start")
++	}
++
++	// A run which overlaps it must still be skipped.
++	wrappedJob.Run()
++	if calls != 2 {
++		t.Error("expected overlapping run to be skipped, got calls:", calls)
++	}
++
++	close(release)
++	<-done
++	wrappedJob.Run()
++	if calls != 3 {
++		t.Error("expected a run after the previous one finished, got calls:", calls)
++	}
++}

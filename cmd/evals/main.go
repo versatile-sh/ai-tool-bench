@@ -24,7 +24,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return errors.New("use: evals check <plan.toml or folder of jobs>..., evals sheet, evals agree, evals outside <folder of a set>..., evals read, evals join, evals naming, evals thirds, evals draws, evals places <plan.toml>, evals commands, or evals people|sizes|marks|words|openings -sample <file.jsonl>")
+		return errors.New("use: evals check <plan.toml or folder of jobs>..., evals sheet, evals agree, evals outside <folder of a set>..., evals read, evals join, evals naming, evals thirds, evals draws, evals places <plan.toml>, evals commands, evals ways <main result> <result of another way>..., or evals people|sizes|marks|words|openings -sample <file.jsonl>")
 	}
 	switch args[0] {
 	case "check":
@@ -49,6 +49,8 @@ func run(args []string) error {
 		return places(args[1:])
 	case "commands":
 		return commands(args[1:])
+	case "ways":
+		return ways(args[1:], os.Stdout)
 	}
 	set := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	sample := set.String("sample", "", "a file with one request on each line, as {\"text\": ...}; without it the pinned files of AgentLogs are read")

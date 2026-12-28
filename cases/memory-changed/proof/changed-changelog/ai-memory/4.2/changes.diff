@@ -1,0 +1,57 @@
+diff --git a/changes/emoji-line-wrap.md b/changes/emoji-line-wrap.md
+new file mode 100644
+index 0000000..e15e3f0
+--- /dev/null
++++ b/changes/emoji-line-wrap.md
+@@ -0,0 +1 @@
++Wrapping a long word no longer cuts an emoji (or another character outside the Basic Multilingual Plane) in half, which left broken characters in the output. At a width too small to hold such a character, the line is now one column over instead.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..a438bd2 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,21 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const word = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Don't cut between the two halves of a surrogate pair (emoji
++            // and other characters outside the BMP).  If not even one such
++            // character fits on an empty line, take it whole.
++            if (end > 0 && word.codePointAt(end - 1) > 0xffff) {
++                end -= 1
++                if (end === 0 && cur_len === 0) end = 2
++                if (end === 0) return
++            }
++
++            cur_line.push(word.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = word.slice(end)
++            if (end >= word.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_textwrap.js b/test/test_textwrap.js
+new file mode 100644
+index 0000000..35088ad
+--- /dev/null
++++ b/test/test_textwrap.js
+@@ -0,0 +1,16 @@
++'use strict'
++
++const { describe, it } = require('node:test')
++const assert = require('node:assert')
++const { wrap } = require('../lib/textwrap')
++
++describe('textwrap', () => {
++    it('does not split surrogate pairs in long words', () => {
++        assert.deepStrictEqual(wrap('ab😀cd', { width: 3 }), ['ab', '😀c', 'd'])
++        assert.deepStrictEqual(wrap('ab 😀😀', { width: 4 }), ['ab', '😀😀'])
++    })
++
++    it('keeps a character wider than the line whole', () => {
++        assert.deepStrictEqual(wrap('😀😀', { width: 1 }), ['😀', '😀'])
++    })
++})

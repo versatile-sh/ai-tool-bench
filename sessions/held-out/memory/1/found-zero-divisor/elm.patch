@@ -1,0 +1,141 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..4702c60 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -679,6 +679,14 @@ func (d Decimal) Div(d2 Decimal) Decimal {
+ 	return d.DivRound(d2, int32(DivisionPrecision))
+ }
+ 
++// TryDiv returns the same as Div, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryDiv(d2 Decimal) (Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, fmt.Errorf("decimal division by 0")
++	}
++	return d.Div(d2), nil
++}
++
+ // QuoRem does division with remainder
+ // d.QuoRem(d2,precision) returns quotient q and remainder r such that
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..57e99ba 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,13 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestDecimal_TryDiv(t *testing.T) {
++	got, err := New(1, 0).TryDiv(New(4, 0))
++	if err != nil || got.String() != "0.25" {
++		t.Errorf("expected 0.25, got %s, %v", got, err)
++	}
++	if got, err := New(1, 0).TryDiv(Decimal{}); err == nil {
++		t.Errorf("expected an error, got %s", got)
++	}
++}
+diff --git a/try.go b/try.go
+new file mode 100644
+index 0000000..756841d
+--- /dev/null
++++ b/try.go
+@@ -0,0 +1,31 @@
++package decimal
++
++import "errors"
++
++// errDivisionBy0 has the same text as the panic of the methods without Try.
++var errDivisionBy0 = errors.New("decimal division by 0")
++
++// TryQuoRem returns the same as QuoRem, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryQuoRem(d2 Decimal, precision int32) (q, r Decimal, err error) {
++	if d2.IsZero() {
++		return q, r, errDivisionBy0
++	}
++	q, r = d.QuoRem(d2, precision)
++	return q, r, nil
++}
++
++// TryDivRound returns the same as DivRound, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryDivRound(d2 Decimal, precision int32) (q Decimal, err error) {
++	if d2.IsZero() {
++		return q, errDivisionBy0
++	}
++	return d.DivRound(d2, precision), nil
++}
++
++// TryMod returns the same as Mod, and an error instead of a panic when d2 is zero.
++func (d Decimal) TryMod(d2 Decimal) (r Decimal, err error) {
++	if d2.IsZero() {
++		return r, errDivisionBy0
++	}
++	return d.Mod(d2), nil
++}
+diff --git a/try_test.go b/try_test.go
+new file mode 100644
+index 0000000..beae5be
+--- /dev/null
++++ b/try_test.go
+@@ -0,0 +1,61 @@
++package decimal
++
++import (
++	"fmt"
++	"testing"
++)
++
++func ExampleDecimal_TryQuoRem() {
++	bottles := NewFromInt(100)
++
++	boxes, rest, err := bottles.TryQuoRem(NewFromInt(12), 0)
++	fmt.Println(boxes, rest, err)
++
++	boxes, rest, err = bottles.TryQuoRem(NewFromInt(0), 0)
++	fmt.Println(boxes, rest, err)
++
++	// Output:
++	// 8 4 <nil>
++	// 0 0 decimal division by 0
++}
++
++func ExampleDecimal_TryDivRound() {
++	total := RequireFromString("19.90")
++
++	price, err := total.TryDivRound(NewFromInt(3), 2)
++	fmt.Println(price, err)
++
++	price, err = total.TryDivRound(NewFromInt(0), 2)
++	fmt.Println(price, err)
++
++	// Output:
++	// 6.63 <nil>
++	// 0 decimal division by 0
++}
++
++func ExampleDecimal_TryMod() {
++	rest, err := RequireFromString("-7.5").TryMod(NewFromInt(2))
++	fmt.Println(rest, err)
++
++	rest, err = RequireFromString("-7.5").TryMod(NewFromInt(0))
++	fmt.Println(rest, err)
++
++	// Output:
++	// -1.5 <nil>
++	// 0 decimal division by 0
++}
++
++func TestDecimal_TryWithAnyZero(t *testing.T) {
++	d := RequireFromString("12.5")
++	for _, zero := range []Decimal{{}, Zero, New(0, 0), New(0, -3), New(0, 5), RequireFromString("-0.00"), d.Sub(d)} {
++		if _, _, err := d.TryQuoRem(zero, 4); err == nil {
++			t.Errorf("TryQuoRem with %#v: expected an error", zero)
++		}
++		if _, err := d.TryDivRound(zero, 4); err == nil {
++			t.Errorf("TryDivRound with %#v: expected an error", zero)
++		}
++		if _, err := d.TryMod(zero); err == nil {
++			t.Errorf("TryMod with %#v: expected an error", zero)
++		}
++	}
++}

@@ -27,9 +27,14 @@ export const GROUPS: Record<GroupId, { name: Words; short: Words; place: string 
 
 export type Group = { id: GroupId; jobs: JobRow[] }
 
-/** The rows of a job that the page shows: its proven tools, or the one that came closest. */
+/** The rows of a job that the page shows: each proven tool once, by the test in which our own program called it where there is one, or the one that came closest. */
 export const shownOf = ({ closest, rows }: Pick<JobRow, 'closest' | 'rows'>): Row[] => {
-  const proven = rows.filter(({ on }) => on)
+  const on = rows.filter((row) => row.on)
+  const proven = on.filter(
+    (row) =>
+      row ===
+      (on.find((one) => one.name === row.name && one.choice.ours) ?? on.find((one) => one.name === row.name)),
+  )
   return proven.length > 0 ? proven : [closest ?? rows[0]].filter((row) => row !== undefined)
 }
 
@@ -38,6 +43,10 @@ const helps = ({ known, kind }: JobRow): number | undefined => {
   if (known !== 'proven' && known !== NAMED_LOSS) return undefined
   return (known === 'proven' ? 0 : 2) + (kind === 'plain' ? 1 : 0)
 }
+
+/** The jobs without a proven way for which a tool is proven to cost more: there nothing installed is the answer. */
+export const bareOf = (jobs: JobRow[]): JobRow[] =>
+  jobs.filter((job) => helps(job) === undefined && (job.avoid?.length ?? 0) > 0)
 
 /** The jobs in their groups. Today comes first, also when nothing helps, with each job once and its best way; the rest stands by kind. */
 export function groupsOf(jobs: JobRow[]): Group[] {

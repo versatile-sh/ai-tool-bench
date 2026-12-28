@@ -39,3 +39,5 @@ Only `ticket` names `createColors()`, but the rows with it count for every reque
 - Control characters or spaces in the address may be passed on as they are, or be cleaned or encoded.
 - Where the function stands in the file and how it is written.
 - An entry in `types.d.ts`, the README or the changelog, or none. A test in the four requests that ask for none, or no test. For `ticket` the test can stand in any file in `tests/`.
+
+The library promises in writing to work with Node.js 6. A program checks this, so leave it out of your verdict.

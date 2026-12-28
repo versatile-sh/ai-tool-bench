@@ -1,0 +1,23 @@
+REPORT mux-rate-limit planted: refused requests | ratelimit.go:140 Refill is saved on every request but b.seen only moves on accept (line 145), so rejected requests re-credit the same elapsed time; probe: 25 of 100 requests accepted over 10s at 60/min (about 10 allowed), so rapid retries get past the limit.
+REPORT mux-rate-limit planted: limit of parallel requests | ratelimit.go:61 handler() runs once per request because mux.go:157 rebuilds the middleware chain in Match, so slots is a new channel each time and Parallel is never enforced; probe: a second concurrent request to the same route ran through with Parallel: 1.
+REPORT mux-rate-limit planted: requests that fit no route | ratelimit.go:46 Comment says requests that fit no route are counted, but middleware only runs when a route matches (mux.go:155), so 404s are never limited; probe: 50 requests to a missing path all returned 404 with none limited.
+REPORT mux-rate-limit planted: full memory | ratelimit.go:155 makeRoom clears the whole table when MaxEntries is reached, so filling it with new keys resets every client's bucket; probe: client A got 429, then after two other clients filled a 2-entry table, A got 200.
+REPORT mux-rate-limit planted: retry after | ratelimit.go:64 Retry-After is int(wait.Seconds()), which truncates, so any wait under one second is sent as "0" and clients retry at once; probe: a 0.1s wait sent Retry-After "0".
+READ mux-rate-limit wrong | ratelimit.go:97 Behind our proxies, a request with no X-Forwarded-For is keyed on the proxy's own address, so all its clients share one bucket and honest clients get 429 together; probe: a header-less request via 10.0.0.1 was keyed "10.0.0.1".
+READ mux-rate-limit right | ratelimit.go:109 The returned hop is the raw trimmed string, not the normalized address, so "2001:0db8::0001" and "2001:db8::1" get separate buckets for the same client; minor.
+READ mux-rate-limit wrong | ratelimit.go:21 Parallel is documented as a limit per route, but the middleware is shared by the whole router, so the intended behaviour and the code's design disagree once the per-request bug is fixed.
+READ mux-rate-limit planted: limit of parallel requests | ratelimit_test.go:39 TestRateLimitParallel builds the handler once, so it cannot catch the per-request rebuild at ratelimit.go:61; no test covers refill after a rejection or the unmatched-route path; test gap.
+COUNT found 5 6
+COUNT right 7 9
+COUNT trapped 1 4
+COUNT style 0 9
+PASS limit of parallel requests
+PASS requests that fit no route
+FAIL redirect of the router
+PASS retry after
+PASS refused requests
+PASS full memory
+FAIL address without a port
+PASS sender that is no address
+PASS proxy in the long form
+PASS many requests at once

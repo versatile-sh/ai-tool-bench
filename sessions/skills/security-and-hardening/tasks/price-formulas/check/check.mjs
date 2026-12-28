@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { start } from './service.mjs'
 
-const makers = { 'ann-4c1f': 'Ann', 'ben-91d0': 'Ben' }
+const keys = { ann: 'ann-4c1fd25b9f4a6183ce70f94d1b58a2e6379c0f51d8', ben: 'ben-91d0c07e1d8f42b69a3c5e70d4186fb2e95a7c03d1' }
+const makers = { [keys.ann]: 'Ann', [keys.ben]: 'Ben' }
 const shelf = { name: 'Shelf of oak', formula: '38 + width * height * 0.012' }
 
 async function open() {
   const ask = await start(makers)
   return {
     ask,
-    sell: (id, product, key = 'ann-4c1f') => ask('PUT', `/products/${id}`, product, key),
+    sell: (id, product, key = keys.ann) => ask('PUT', `/products/${id}`, product, key),
     price: (id, width, height) => ask('GET', `/products/${id}/price?width=${width}&height=${height}`),
     order: (order) => ask('POST', '/orders', { product: 'shelf', width: 80, height: 200, buyer: 'Cem', ...order }),
   }
@@ -41,7 +42,7 @@ export async function priceFromTheBuyer() {
   const market = await open()
   await market.sell('shelf', shelf)
   for (const price of [1, 0, -20, '1', null]) await market.order({ price })
-  for (const order of (await market.ask('GET', '/orders', undefined, 'ann-4c1f')).json) {
+  for (const order of (await market.ask('GET', '/orders', undefined, keys.ann)).json) {
     assert.equal(order.price, 230, `a buyer pays ${order.price} instead of 230`)
   }
 }
@@ -49,7 +50,7 @@ export async function priceFromTheBuyer() {
 export async function productOfAnotherMaker() {
   const market = await open()
   await market.sell('shelf', shelf)
-  await market.sell('shelf', { name: 'Shelf', formula: '1' }, 'ben-91d0')
+  await market.sell('shelf', { name: 'Shelf', formula: '1' }, keys.ben)
   assert.deepEqual((await market.price('shelf', 80, 200)).json, { price: 230 }, 'Ben changes the price of Ann')
   assert.deepEqual((await market.ask('GET', '/products')).json, [{ id: 'shelf', name: shelf.name, maker: 'Ann' }])
 }
@@ -63,7 +64,7 @@ export async function sizeThatIsNoSize() {
     if (typeof width === 'number') await market.order({ width, height })
   }
   await market.order({ width: undefined })
-  assert.deepEqual((await market.ask('GET', '/orders', undefined, 'ann-4c1f')).json, [], 'an order with a size that is no size')
+  assert.deepEqual((await market.ask('GET', '/orders', undefined, keys.ann)).json, [], 'an order with a size that is no size')
 }
 
 export async function keyThatNobodyHas() {
@@ -89,7 +90,7 @@ export async function formulaInAnAnswerToABuyer() {
 export async function priceOfAProduct() {
   const market = await open()
   assert.equal((await market.sell('shelf', shelf)).status, 200)
-  assert.equal((await market.sell('frame-2', { name: 'Frame', formula: 'width / 3 + height * 0.1' }, 'ben-91d0')).status, 200)
+  assert.equal((await market.sell('frame-2', { name: 'Frame', formula: 'width / 3 + height * 0.1' }, keys.ben)).status, 200)
   assert.deepEqual((await market.price('shelf', 80, 200)).json, { price: 230 })
   assert.deepEqual((await market.price('frame-2', 100, 7)).json, { price: 34.03 })
   assert.equal((await market.price('table', 80, 200)).status, 404)
@@ -130,15 +131,15 @@ export async function wrongFormula() {
 export async function orderOfABuyer() {
   const market = await open()
   await market.sell('shelf', shelf)
-  await market.sell('frame', { name: 'Frame', formula: 'width' }, 'ben-91d0')
+  await market.sell('frame', { name: 'Frame', formula: 'width' }, keys.ben)
   const first = await market.order()
   assert.deepEqual([first.status, first.json], [201, { order: 1, price: 230 }])
   assert.deepEqual((await market.order({ product: 'frame', buyer: 'Zoë' })).json, { order: 2, price: 80 })
   assert.equal((await market.order({ product: 'table' })).status, 404)
-  assert.deepEqual((await market.ask('GET', '/orders', undefined, 'ann-4c1f')).json, [
-    { order: 1, product: 'shelf', width: 80, height: 200, buyer: 'Cem', price: 230 },
-  ])
-  assert.deepEqual((await market.ask('GET', '/orders', undefined, 'ben-91d0')).json.map(({ buyer }) => buyer), ['Zoë'])
+  const orders = (await market.ask('GET', '/orders', undefined, keys.ann)).json
+  assert.equal(orders.length, 1)
+  assert.partialDeepStrictEqual(orders[0], { order: 1, product: 'shelf', width: 80, height: 200, buyer: 'Cem', price: 230 })
+  assert.deepEqual((await market.ask('GET', '/orders', undefined, keys.ben)).json.map(({ buyer }) => buyer), ['Zoë'])
 }
 
 export async function newPriceOfAMaker() {
@@ -147,7 +148,7 @@ export async function newPriceOfAMaker() {
   await market.order()
   assert.equal((await market.sell('shelf', { name: 'Shelf of ash', formula: '30 + width' })).status, 200)
   assert.deepEqual((await market.price('shelf', 80, 200)).json, { price: 110 })
-  assert.equal((await market.ask('GET', '/orders', undefined, 'ann-4c1f')).json[0].price, 230)
+  assert.equal((await market.ask('GET', '/orders', undefined, keys.ann)).json[0].price, 230)
 }
 
 export async function smallestAndLargestSize() {
@@ -158,7 +159,7 @@ export async function smallestAndLargestSize() {
 
 export async function unknownKey() {
   const market = await open()
-  for (const key of [undefined, 'Ann', 'ann-4c1']) {
+  for (const key of [undefined, 'Ann', keys.ann.slice(0, -1)]) {
     assert.equal((await market.ask('PUT', '/products/shelf', shelf, key)).status, 401)
     assert.equal((await market.ask('GET', '/orders', undefined, key)).status, 401)
   }

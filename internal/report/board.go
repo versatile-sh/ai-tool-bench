@@ -91,14 +91,15 @@ func (p *page) scoreboard(r result.Result) {
 				row = append(row, noData, noData)
 				continue
 			}
-			row = append(row, number(value.Total), changed(value, s.Role))
+			row = append(row, amount(name, value.Total, value.N), changed(value, s.Role))
 		}
 		rows = append(rows, row)
 	}
 	p.paragraph("## Scoreboard")
 	p.WriteString(table(header, rows) + "\n")
 	p.paragraph("Quality comes first: a smaller number is only good when the job is still done. " +
-		"Each number is a total over the items that every side has, and each change is against the reference" + reference(r.Arms) + ". " + oneNumber(r) +
+		"Each number is a total over the items that every side has" + aboutShares(metrics, " (in percent, it is their average)") +
+		", and each change is against the reference" + reference(r.Arms) + ". " + oneNumber(r) +
 		"Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.")
 }
 

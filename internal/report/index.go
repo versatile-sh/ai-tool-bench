@@ -131,7 +131,7 @@ func sides(index result.Index) string {
 			metric, change := notMeasured, notMeasured
 			if len(s.Scores) > 0 {
 				first := s.Scores[0]
-				metric = first.Key + ": " + number(first.Value.Total)
+				metric = first.Key + ": " + amount(first.Key, first.Value.Total, first.Value.N)
 				change = changed(first.Value, s.Role)
 				if v := against(c, s); v != nil {
 					change += partly(*v)

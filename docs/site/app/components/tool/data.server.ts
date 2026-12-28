@@ -33,6 +33,7 @@ import { workOf, type Folders } from '../../../src/data/work.server.ts'
 import { dataRoot } from '../../../src/root.ts'
 import { languageOf } from '../../../src/languages.ts'
 import { suiteById, type Awaited, type Suite } from '../../../src/suites.ts'
+import { fiveOfTest } from '../five/data.server.ts'
 import { entries, type Entry } from '../results/list.server.ts'
 import { briefScoreOf, scoreOf, worstOf } from '../score/data.server.ts'
 import type { Painted } from '../../kit/painted.ts'
@@ -144,6 +145,7 @@ export function toolHead(suiteId: string, tool: string) {
     name: suite.tools[tool]?.name ?? tool,
     what: suite.tools[tool]?.what ?? suite.tools[tool]?.purpose,
     url: suite.tools[tool]?.url,
+    release: suite.tools[tool]?.release,
     versions: newestFirst(tests.flatMap(({ row }) => row.version ?? [])),
     newest: newestFirst(tests.flatMap(({ entry }) => releaseOf(entry).newest ?? []))[0],
     summary: found?.answer !== undefined,
@@ -278,8 +280,10 @@ export function toolTest(suiteId: string, tool: string, id: string) {
   const meta = evalOf(id, tool)
   if (!meta || meta.suite !== suiteId || meta.tool !== tool) return undefined
   const { sides: _sides, perRight: _perRight, versus: _versus, detail: _detail, ...test } = report(meta)
+  const score = scoreOf(meta)
   return Object.assign(test, {
-    score: scoreOf(meta),
+    score,
+    five: score?.card.model === false ? fiveOfTest(id, tool) : undefined,
     series: test.series.map(lighter),
     rights: rightsOf(meta, test.main.arm, test.base.arm),
   })

@@ -90,3 +90,52 @@ curl -s -m 20 http://127.0.0.1:8080/; echo; kill $!`
 		}
 	}
 }
+
+func TestAGateSurvivesRefusedCallersThatCutTheirConnections(t *testing.T) {
+	t.Parallel()
+	gate, err := OpenGate(t.Context(), other+":443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := `cat >/tmp/cut.mjs <<'END'
+import { connect } from 'node:net'
+const call = (text, wait) => new Promise((ok) => {
+  let said = ''
+  const s = connect(3128, 'gate', () => {
+    s.write(text)
+    if (wait >= 0) setTimeout(() => { s.resetAndDestroy(); ok('cut') }, wait)
+  })
+  s.on('data', (d) => (said += d))
+  s.on('error', () => ok('error'))
+  s.on('close', () => ok(said))
+})
+const no = 'CONNECT registry.example:443 HTTP/1.1\r\nHost: registry.example\r\n\r\n'
+for (let i = 0; i < 100; i++) await Promise.all([call(no, i % 4), call(no.slice(0, 20), i % 3), call('no words of http\r\n\r\n', i % 2), call(no, -1)])
+console.log('refused with', JSON.stringify(await call(no, -1)))
+console.log((await call('GET http://registry.example/ HTTP/1.1\r\nHost: registry.example\r\nConnection: close\r\n\r\n', -1)).split('\r\n')[0])
+END
+node /tmp/cut.mjs`
+	said, code, err := Box{Gate: gate, Timeout: time.Minute}.Run(t.Context(), command, "")
+	if err != nil || code != 0 || !strings.Contains(said, "refused with \"\"\n") || !strings.Contains(said, "HTTP/1.1 403 Forbidden\n") {
+		t.Errorf("exit code %d, %v:\n%s", code, err, said)
+	}
+	select {
+	case <-gate.Gone():
+		t.Error("the gate has ended")
+	default:
+	}
+	if n := gate.Refused()["registry.example:443"]; n < 101 {
+		t.Errorf("%d calls were refused", n)
+	}
+	if err := remove(t.Context(), gate.name); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-gate.Gone():
+	case <-time.After(20 * time.Second):
+		t.Error("nobody hears that the gate has ended")
+	}
+	if err := gate.Close(t.Context()); err != nil {
+		t.Error(err)
+	}
+}

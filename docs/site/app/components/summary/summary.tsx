@@ -2,19 +2,32 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
 import { isSmallLoss } from '../../../src/data/loss.ts'
-import type { Tone } from '../../../src/data/tone.ts'
+import type { Answer as Verdict } from '../../../src/data/scorecard.ts'
+import { toneOf, type Tone } from '../../../src/data/tone.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { Badge, Button, CommandLine, Mark, State, Words as Coloured, whenSeen } from '../../kit/index.tsx'
+import {
+  Badge,
+  Button,
+  CommandLine,
+  Fold,
+  Mark,
+  State,
+  Words as Coloured,
+  whenSeen,
+} from '../../kit/index.tsx'
 import { vars } from '../../kit/vars.ts'
+import { Five } from '../five/five.tsx'
+import { VERDICT_TONES, verdictWords } from '../five/words.ts'
 import { Gauge } from '../gauge.tsx'
 import { Finding, lower } from '../score/answer.tsx'
 import { isOpen, lossWords, sentenceOf } from '../score/words.ts'
 import { Stated } from '../score/stated.tsx'
 import { useLanguage } from '../use-language.ts'
 import { toneOfLeave, type Advice } from './advice.ts'
-import type { Digest, Jobs, NamedWay, Said, Side, Text } from './data.server.ts'
+import type { Digest, Jobs, NamedWay, Said, Side, Text, Wrongs } from './data.server.ts'
 import { endsOf, FEW } from './ends.ts'
+import { RightJobs } from './right.tsx'
 import type { Point } from './strip.ts'
 import { shadeOf } from './ways.ts'
 import { Tile } from './tile.tsx'
@@ -34,9 +47,22 @@ import {
 import './summary.css'
 
 /** What one test answers: the verdict, its one number and how far the recording is. */
+function luckWords(language: LanguageId, { p, questions, answered }: NonNullable<Verdict['luck']>): string {
+  const figure = p.toLocaleString(language, { maximumFractionDigits: 4 })
+  const limit = (0.05).toLocaleString(language)
+  if (answered)
+    return language === 'en'
+      ? `Counted together with all ${questions} questions of our table of choices, this test alone could be luck: ${figure}, and our limit is ${limit}. So we asked again with ${int(language, answered.examples)} new files, and there the saving is proven.`
+      : `Contando junto com todas as ${questions} perguntas da nossa tabela de escolhas, este teste sozinho podia ser sorte: ${figure}, e o nosso limite é ${limit}. Por isso perguntamos de novo com ${int(language, answered.examples)} arquivos novos, e neles a economia está comprovada.`
+  return language === 'en'
+    ? `This test by itself shows the saving. Counted together with all ${questions} questions of our table of choices, it could still be luck: ${figure}, and our limit is ${limit}. So the table leaves this way off, and Setsuzoku does not call it yet.`
+    : `Este teste sozinho mostra a economia. Contando junto com todas as ${questions} perguntas da nossa tabela de escolhas, ela ainda pode ser sorte: ${figure}, e o nosso limite é ${limit}. Por isso a tabela deixa este jeito desligado, e o Setsuzoku ainda não o usa.`
+}
+
 function Answer({ said, name }: { said: Said; name?: string }) {
   const { t, language, path } = useLanguage()
   const { answer, first, unused } = said
+  const of = ({ wrong, all }: Wrongs) => `${int(language, wrong)} ${t('of', 'de')} ${int(language, all)}`
   const label = name && (
     <>
       <Link to={path(said.href)}>{name}</Link>:{' '}
@@ -60,6 +86,33 @@ function Answer({ said, name }: { said: Said; name?: string }) {
       <Finding answer={answer} said={{ ...words, before: lower(words.before) }} />
       {first && <Badge>{(isOpen(answer) ? decisionWords : firstPartWords)(language, first)}</Badge>}
       {answer.because && <small>{answer.because[language]}</small>}
+      {answer.luck && toneOf(answer).tone === 'good' && <small>{luckWords(language, answer.luck)}</small>}
+      {said.over && !answer.luck && (
+        <small>
+          {t(
+            'Proven cheaper than the simpler ways, too: ',
+            'Também sai mais barato que os jeitos mais simples, com prova: ',
+          )}
+          {said.over
+            .map(({ name: way, change }) =>
+              t(
+                `${signed(language, change).slice(1)} less than ${way.en}`,
+                `${signed(language, change).slice(1)} menos que ${way['pt-br']}`,
+              ),
+            )
+            .join(', ')}
+          .
+        </small>
+      )}
+      {said.weak && (
+        <small className="y-weak">
+          <State is="even">{t('A weakness', 'Um ponto fraco')}</State>{' '}
+          {t(
+            `Beside the right value, ${of(said.weak.own)} answers also said something false, by the AI models that read them blind. Without the tool it was ${of(said.weak.without)}. We saw this afterwards and had not asked for it, so it proves nothing yet.`,
+            `Ao lado do valor certo, ${of(said.weak.own)} respostas também disseram algo falso, segundo os modelos de IA que leram sem saber o lado. Sem a ferramenta foi ${of(said.weak.without)}. Vimos isso depois e não tínhamos perguntado antes, então ainda não comprova nada.`,
+          )}
+        </small>
+      )}
     </p>
   )
 }
@@ -373,7 +426,11 @@ function Tests({ digest }: { digest: Digest }) {
   if (jobs.length + texts.length + commands.length === 0) return null
   return (
     <section className="y-block k-card" aria-labelledby="y-tests">
-      <h2 id="y-tests">{t('The tests in short', 'Os testes em resumo')}</h2>
+      <h2 id="y-tests">
+        {digest.plain
+          ? t('What changes in the price', 'O que muda no preço')
+          : t('The tests in short', 'Os testes em resumo')}
+      </h2>
       {jobs.length > 0 && (
         <ul className="y-list">
           {jobs.map((one) => (
@@ -419,7 +476,7 @@ const Sentence = ({ parts }: { parts: Part[] }) =>
   )
 
 /** At most two lines, both worked out from the results: when to use the tool and when to leave it. */
-function When({ advice, name }: { advice: Advice; name: string }) {
+function When({ advice, name, luck }: { advice: Advice; name: string; luck: boolean }) {
   const { t, language } = useLanguage()
   const { use, open, leave, early } = advice
   if (!use && !open && !leave && !early) return null
@@ -436,6 +493,11 @@ function When({ advice, name }: { advice: Advice; name: string }) {
             )}
             <p>
               <Sentence parts={payParts(language, use)} />
+              {luck &&
+                t(
+                  ' With a catch: with all questions counted together it could still be luck.',
+                  ' Com ressalva: contando todas as perguntas juntas, ainda pode ser sorte.',
+                )}
             </p>
           </li>
         )}
@@ -466,6 +528,33 @@ function When({ advice, name }: { advice: Advice; name: string }) {
   )
 }
 
+/** The numbers of the first test side by side; those of its other leading tests are one click away. */
+function Fives({ fives, name, answers }: Pick<Digest, 'fives' | 'name' | 'answers'>) {
+  const { language } = useLanguage()
+  const [first, ...others] = fives
+  if (!first) return null
+  const answered = toneOf(answers.find(({ id }) => id === first.id)?.answer).tone
+  return (
+    <div className="y-fives">
+      <Five
+        of={first.five}
+        name={name}
+        lead={others.length > 0 && first.name[language]}
+        said={answered === VERDICT_TONES[first.five.verdict]}
+      />
+      {others.map(({ id, name: test, five }) => (
+        <Fold
+          key={id}
+          title={test[language]}
+          side={<State is={VERDICT_TONES[five.verdict]}>{verdictWords(language, five.verdict, name)}</State>}
+        >
+          <Five of={five} name={name} />
+        </Fold>
+      ))}
+    </div>
+  )
+}
+
 /** A tool in one look: what it answers, what pays most, its tests in short and when to use it. The tests prove it. */
 export function Summary({
   digest,
@@ -478,18 +567,33 @@ export function Summary({
   example?: ReactNode
 }) {
   const { t, language, path } = useLanguage()
-  const { answers, sides } = digest
+  const { answers, sides, plain } = digest
   const [lead, ...others] = answers
   return (
     <div className="y-page">
       <div className="y-answer">
-        {lead && <Answer said={lead} />}
-        {others.map((one) => (
-          <Answer key={one.id} said={one} name={one.name[language]} />
-        ))}
+        {plain ? (
+          <>
+            <p>{plain.title[language]}</p>
+            {plain.more.map((more) => (
+              <p key={more.en} className="yr-more">
+                {more[language]}
+              </p>
+            ))}
+          </>
+        ) : (
+          <>
+            {lead && <Answer said={lead} />}
+            {others.map((one) => (
+              <Answer key={one.id} said={one} name={one.name[language]} />
+            ))}
+          </>
+        )}
       </div>
+      <Fives fives={digest.fives} name={digest.name} answers={answers} />
       {children}
-      {sides.length > 0 && (
+      {plain && <RightJobs tests={plain.tests} tool={digest.tool} />}
+      {!plain && sides.length > 0 && (
         <section className="y-block k-card" aria-labelledby="y-ways">
           <h2 id="y-ways">{t('What pays most', 'O que compensa mais')}</h2>
           {sides.map((side, index) => (
@@ -506,7 +610,11 @@ export function Summary({
       {example}
       <Tests digest={digest} />
       <div className="y-last">
-        <When advice={digest.advice} name={digest.name} />
+        <When
+          advice={digest.advice}
+          name={digest.name}
+          luck={answers.some(({ answer }) => answer?.luck && !answer.luck.answered)}
+        />
         <Button icon="list-checks" to={path(`/${digest.suite}/${digest.tool}/tests`)}>
           {t('See all tests', 'Ver todos os testes')}
         </Button>

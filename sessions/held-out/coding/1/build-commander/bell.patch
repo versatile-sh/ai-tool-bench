@@ -1,0 +1,313 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..3cfc1ba 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -449,6 +449,13 @@ $ extra --disable-server --port 8000
+ error: option '--disable-server' cannot be used with option '-p, --port <number>'
+ ```
+ 
++Use the `Option` method `.secret()` for a password or a token. The option is still in the help, but Commander shows `***` in place
++of its value in the help and in error messages.
++
++```js
++program.addOption(new Option('--token <value>', 'access token').env('TOKEN').default(savedToken).secret());
++```
++
+ Specify a required (mandatory) option using the `Option` method `.makeOptionMandatory()`. This matches the `Command` method [`.requiredOption()`](#required-option).
+ 
+ ### Custom option processing
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..d12820a 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -602,7 +602,12 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       return target.parseArg(value, previous);
+     } catch (err) {
+       if (err.code === 'commander.invalidArgument') {
+-        const message = `${invalidArgumentMessage} ${err.message}`;
++        // The message is from the custom processing, which does not know that the value is secret.
++        const reason =
++          target instanceof Option && target.secretValue && value
++            ? err.message.replaceAll(value, '***')
++            : err.message;
++        const message = `${invalidArgumentMessage} ${reason}`;
+         this.error(message, { exitCode: err.exitCode, code: err.code });
+       }
+       throw err;
+@@ -709,7 +714,7 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     this.on('option:' + oname, (val) => {
+-      const invalidValueMessage = `error: option '${option.flags}' argument '${val}' is invalid.`;
++      const invalidValueMessage = `error: option '${option.flags}' argument '${option._display(val)}' is invalid.`;
+       handleOptionValue(val, invalidValueMessage, 'cli');
+     });
+ 
+@@ -2144,10 +2149,28 @@ Expecting one of '${allowedValues.join("', '")}'`);
+       suggestion = suggestSimilar(flag, candidateFlags);
+     }
+ 
+-    const message = `error: unknown option '${flag}'${suggestion}`;
++    const message = `error: unknown option '${this._withoutSecret(flag)}'${suggestion}`;
+     this.error(message, { code: 'commander.unknownOption' });
+   }
+ 
++  /**
++   * Remove the value from a flag like --token=value if it belongs to a secret option of this command or an ancestor.
++   *
++   * @param {string} flag
++   * @return {string}
++   * @private
++   */
++
++  _withoutSecret(flag) {
++    const name = flag.startsWith('--')
++      ? flag.split('=', 1)[0]
++      : flag.slice(0, 2);
++    const isSecret = this._getCommandAndAncestors().some(
++      (cmd) => cmd._findOption(name)?.secretValue,
++    );
++    return isSecret ? name : flag;
++  }
++
+   /**
+    * Excess arguments, more than expected.
+    *
+diff --git a/lib/help.js b/lib/help.js
+index d39a587..5670975 100644
+--- a/lib/help.js
++++ b/lib/help.js
+@@ -333,7 +333,7 @@ export class Help {
+     if (option.argChoices) {
+       extraInfo.push(
+         // use stringify to match the display of the default value
+-        `choices: ${option.argChoices.map((choice) => JSON.stringify(choice)).join(', ')}`,
++        `choices: ${option.argChoices.map((choice) => option._display(choice, JSON.stringify)).join(', ')}`,
+       );
+     }
+     if (option.defaultValue !== undefined) {
+@@ -345,13 +345,13 @@ export class Help {
+         (option.isBoolean() && typeof option.defaultValue === 'boolean');
+       if (showDefault) {
+         extraInfo.push(
+-          `default: ${option.defaultValueDescription || JSON.stringify(option.defaultValue)}`,
++          `default: ${option.defaultValueDescription || option._display(option.defaultValue, JSON.stringify)}`,
+         );
+       }
+     }
+     // preset for boolean and negated are more for programmer than end user
+     if (option.presetArg !== undefined && option.optional) {
+-      extraInfo.push(`preset: ${JSON.stringify(option.presetArg)}`);
++      extraInfo.push(`preset: ${option._display(option.presetArg, JSON.stringify)}`);
+     }
+     if (option.envVar !== undefined) {
+       extraInfo.push(`env: ${option.envVar}`);
+diff --git a/lib/option.js b/lib/option.js
+index ff8886a..a15fe38 100644
+--- a/lib/option.js
++++ b/lib/option.js
+@@ -30,6 +30,7 @@ export class Option {
+     this.envVar = undefined;
+     this.parseArg = undefined;
+     this.hidden = false;
++    this.secretValue = false;
+     this.argChoices = undefined;
+     this.conflictsWith = [];
+     this.implied = undefined;
+@@ -158,6 +159,22 @@ export class Option {
+     return this;
+   }
+ 
++  /**
++   * Never display the value of this option: not in the help, and not in error messages.
++   * The option itself is still shown, and parsing is not affected.
++   *
++   * @example
++   * new Option('--token <value>', 'access token').env('TOKEN').default(savedToken).secret();
++   *
++   * @param {boolean} [secret=true]
++   * @return {Option}
++   */
++
++  secret(secret = true) {
++    this.secretValue = !!secret;
++    return this;
++  }
++
+   /**
+    * @package
+    */
+@@ -183,7 +200,7 @@ export class Option {
+     this.parseArg = (arg, previous) => {
+       if (!this.argChoices.includes(arg)) {
+         throw new InvalidArgumentError(
+-          `Allowed choices are ${this.argChoices.join(', ')}.`,
++          `Allowed choices are ${this.argChoices.map((choice) => this._display(choice)).join(', ')}.`,
+         );
+       }
+       if (this.variadic) {
+@@ -194,6 +211,19 @@ export class Option {
+     return this;
+   }
+ 
++  /**
++   * The text to show for a value of this option.
++   *
++   * @param {*} value
++   * @param {Function} [format]
++   * @return {string}
++   * @package
++   */
++
++  _display(value, format = String) {
++    return this.secretValue ? '***' : format(value);
++  }
++
+   /**
+    * Return option name.
+    *
+diff --git a/tests/options.secret.test.js b/tests/options.secret.test.js
+new file mode 100644
+index 0000000..1980a08
+--- /dev/null
++++ b/tests/options.secret.test.js
+@@ -0,0 +1,108 @@
++import { Command, InvalidArgumentError, Option } from '../index.js';
++import { describe, test } from 'node:test';
++import assert from 'node:assert/strict';
++
++const VALUE = 'tok-4711';
++
++// Everything that commander writes when parsing args, and in its errors.
++function run(program, args) {
++  let output = '';
++  const write = (str) => {
++    output += str;
++  };
++  [program, ...program.commands].forEach((command) => {
++    command
++      .exitOverride()
++      .configureOutput({ writeOut: write, writeErr: write })
++      .showHelpAfterError();
++  });
++  try {
++    program.parse(args, { from: 'user' });
++  } catch (err) {
++    output += err.message;
++  }
++  return output;
++}
++
++const refuse = () => {
++  throw new InvalidArgumentError(`${VALUE} has a wrong format.`);
++};
++
++describe('Option.secret()', () => {
++  test('when default is secret then help shows option without value', () => {
++    for (const option of [
++      new Option('--token <t>', 'access').default(VALUE).secret(),
++      new Option('--token <t>', 'access').secret().default(VALUE),
++    ]) {
++      const output = run(new Command().addOption(option.env('MY_TOKEN')), [
++        '--help',
++      ]);
++      assert.match(output, /--token <t> +access .*env: MY_TOKEN/);
++      assert.ok(!output.includes(VALUE));
++    }
++  });
++
++  test('when preset or choices are secret then not in help', () => {
++    const output = run(
++      new Command()
++        .addOption(new Option('-a, --aa [t]').preset(VALUE).secret())
++        .addOption(new Option('-b, --bb <t>').choices([VALUE]).secret()),
++      ['--help'],
++    );
++    assert.ok(!output.includes(VALUE));
++  });
++
++  test('when cli value is invalid then error names option without value', () => {
++    const option = new Option('--token <t>').argParser(refuse).secret();
++    const output = run(new Command().addOption(option), ['--token', VALUE]);
++    assert.match(output, /error: option '--token <t>'.* is invalid/);
++    assert.ok(!output.includes(VALUE));
++  });
++
++  test('when value is not in choices then no value in error', () => {
++    const option = new Option('--token <t>').choices([VALUE]).secret();
++    const output = run(new Command().addOption(option), ['--token', 'x-9']);
++    assert.ok(!output.includes(VALUE));
++    assert.ok(!output.includes('x-9'));
++  });
++
++  test('when secret option is unknown to subcommand then no value in error', () => {
++    for (const arg of [`--token=${VALUE}`, `-t${VALUE}`]) {
++      const program = new Command()
++        .enablePositionalOptions()
++        .addOption(new Option('-t, --token <t>').secret());
++      program.command('sub').action(() => {});
++      const output = run(program, ['sub', arg]);
++      assert.match(output, /unknown option '(--token|-t)'/);
++      assert.ok(!output.includes(VALUE));
++    }
++  });
++
++  test('when parsed then opts have the value', () => {
++    const program = new Command().addOption(
++      new Option('--token <t>').default(VALUE).secret(),
++    );
++    run(program, []);
++    assert.equal(program.opts().token, VALUE);
++    run(program, ['--token', 'other']);
++    assert.equal(program.opts().token, 'other');
++  });
++
++  test('when value is a part of the flags then error still names option', () => {
++    const option = new Option('--token <t>').argParser(() => {
++      throw new InvalidArgumentError('Too short.');
++    });
++    const output = run(new Command().addOption(option.secret()), [
++      '--token',
++      't',
++    ]);
++    assert.match(output, /option '--token <t>'/);
++  });
++
++  test('when not secret then value is shown', () => {
++    const option = new Option('--level <n>').argParser(refuse).default(3);
++    const program = new Command().addOption(option.secret(false));
++    assert.match(run(program, ['--help']), /default: 3/);
++    assert.match(run(program, ['--level', '9']), /argument '9' is invalid/);
++  });
++});
+diff --git a/typings/index.d.ts b/typings/index.d.ts
+index 4c5667a..700c482 100644
+--- a/typings/index.d.ts
++++ b/typings/index.d.ts
+@@ -177,6 +177,11 @@ export class Option {
+    */
+   hideHelp(hide?: boolean): this;
+ 
++  /**
++   * Never display the value of this option, neither in the help nor in error messages.
++   */
++  secret(secret?: boolean): this;
++
+   /**
+    * Only allow option value to be one of choices.
+    */
+diff --git a/typings/index.test-d.ts b/typings/index.test-d.ts
+index b2e8e2a..71fe7a7 100644
+--- a/typings/index.test-d.ts
++++ b/typings/index.test-d.ts
+@@ -716,6 +716,10 @@ expectType<commander.Option>(baseOption.hideHelp());
+ expectType<commander.Option>(baseOption.hideHelp(true));
+ expectType<commander.Option>(baseOption.hideHelp(false));
+ 
++// secret
++expectType<commander.Option>(baseOption.secret());
++expectType<commander.Option>(baseOption.secret(false));
++
+ // choices
+ expectType<commander.Option>(baseOption.choices(['a', 'b']));
+ expectType<commander.Option>(baseOption.choices(['a', 'b'] as const));

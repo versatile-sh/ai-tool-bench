@@ -1,0 +1,78 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..bbe0b12 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -245,3 +245,24 @@ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	}
+ 
+ }
++
++func TestDangerousURLIsCheckedAfterResolving(t *testing.T) {
++	markdown := New()
++	for _, source := range []string{
++		`[x](&#106;avascript:alert(1))`,
++		`[x](&#x6A;avascript:alert(1))`,
++		`[x](javascript&colon;alert(1))`,
++		`[x](javascript\:alert(1))`,
++		"[x]: &#106;avascript:alert(1)\n\n[x]",
++		`![x](&#106;avascript:alert(1))`,
++		`<javascript:alert(1)>`,
++	} {
++		var b bytes.Buffer
++		if err := markdown.Convert([]byte(source), &b); err != nil {
++			t.Fatal(err)
++		}
++		if !strings.Contains(b.String(), `href=""`) && !strings.Contains(b.String(), `src=""`) {
++			t.Errorf("%q: dangerous URL was not removed: %q", source, b.String())
++		}
++	}
++}
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..b11236c 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -508,10 +508,13 @@ func (r *Renderer) renderAutoLink(
+ 	_, _ = w.WriteString(`<a href="`)
+ 	url := n.URL(source)
+ 	label := n.Label(source)
+-	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+-		_, _ = w.WriteString("mailto:")
++	dest := util.URLEscape(url, false)
++	if r.Unsafe || !IsDangerousURL(dest) {
++		if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
++			_, _ = w.WriteString("mailto:")
++		}
++		_, _ = w.Write(util.EscapeHTML(dest))
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,8 +584,11 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		// Check the resolved URL: entity references and backslash escapes
++		// can hide a dangerous scheme in the raw destination.
++		dest := util.URLEscape(n.Destination, true)
++		if r.Unsafe || !IsDangerousURL(dest) {
++			_, _ = w.Write(util.EscapeHTML(dest))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +615,11 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	// Check the resolved URL: entity references and backslash escapes
++	// can hide a dangerous scheme in the raw destination.
++	dest := util.URLEscape(n.Destination, true)
++	if r.Unsafe || !IsDangerousURL(dest) {
++		_, _ = w.Write(util.EscapeHTML(dest))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)

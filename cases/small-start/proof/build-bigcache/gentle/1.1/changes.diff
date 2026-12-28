@@ -1,0 +1,392 @@
+diff --git a/README.md b/README.md
+index 4026f25..40d4057 100644
+--- a/README.md
++++ b/README.md
+@@ -97,6 +97,31 @@ if entry, err := cache.Get("my-unique-key"); err == nil {
+ 
+ 2. `CleanWindow` is a time. After that time, all the dead entries will be deleted, but not the entries that still have life.
+ 
++### Persisting across restarts
++
++`SaveFile` writes the unexpired entries to a file and `LoadFile` restores them
++with their original timestamps, so a restart does not extend their lifetime.
++
++```go
++cache, err := bigcache.New(ctx, bigcache.DefaultConfig(30*time.Minute))
++if err != nil {
++	log.Fatal(err)
++}
++if err := cache.LoadFile("sessions.cache"); err != nil && !errors.Is(err, os.ErrNotExist) {
++	log.Print(err) // start with an empty cache
++}
++
++// serve requests, then on shutdown, once no more writes are arriving:
++if err := cache.SaveFile("sessions.cache"); err != nil {
++	log.Print(err)
++}
++```
++
++The file is not encrypted or signed, so keep it where only your service can read
++and write it. Nothing is saved unless you call `SaveFile`. If you save
++periodically and the process crashes, entries deleted since the last save come
++back on the next load.
++
+ ## [Benchmarks](https://github.com/allegro/bigcache-bench)
+ 
+ Three caches were compared: bigcache, [freecache](https://github.com/coocood/freecache) and map.
+diff --git a/persist.go b/persist.go
+new file mode 100644
+index 0000000..701e137
+--- /dev/null
++++ b/persist.go
+@@ -0,0 +1,203 @@
++package bigcache
++
++import (
++	"bytes"
++	"cmp"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"hash/crc32"
++	"os"
++	"path/filepath"
++	"slices"
++)
++
++// File layout: magic, then for each entry a uint32 length followed by the
++// wrapped entry (see encoding.go), then a CRC32 of everything before it.
++// All integers are little endian.
++const (
++	fileMagic          = "BIGCACHE\x01" // the last byte is the format version
++	recordSizeInBytes  = 4
++	checksumSizeInByte = 4
++)
++
++var (
++	errInvalidFile   = errors.New("bigcache: file is corrupted or not a bigcache file")
++	errCacheNotEmpty = errors.New("bigcache: LoadFile requires an empty cache")
++)
++
++// SaveFile writes all unexpired entries, with their original timestamps, to the
++// file at path. The file is replaced atomically and is readable only by its
++// owner. It is not encrypted.
++//
++// SaveFile is safe to call while the cache is in use, but it is not a single
++// point-in-time snapshot: shards are copied one after another. Changes made
++// after a shard is copied, including Delete, are not in the file.
++func (c *BigCache) SaveFile(path string) (err error) {
++	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
++	if err != nil {
++		return err
++	}
++	defer func() {
++		if err != nil {
++			file.Close()
++			os.Remove(file.Name())
++		}
++	}()
++
++	checksum := crc32.NewIEEE()
++	write := func(data []byte) error {
++		checksum.Write(data)
++		_, err := file.Write(data)
++		return err
++	}
++
++	if err = write([]byte(fileMagic)); err != nil {
++		return err
++	}
++	now := uint64(c.clock.Epoch())
++	for _, shard := range c.shards {
++		records, err := shard.encodeEntries(now)
++		if err != nil {
++			return err
++		}
++		if err := write(records); err != nil {
++			return err
++		}
++	}
++	if _, err = file.Write(binary.LittleEndian.AppendUint32(nil, checksum.Sum32())); err != nil {
++		return err
++	}
++
++	if err = file.Sync(); err != nil {
++		return err
++	}
++	if err = file.Close(); err != nil {
++		return err
++	}
++	return os.Rename(file.Name(), path)
++}
++
++// LoadFile restores entries written by SaveFile. Entries keep their original
++// timestamps, so they expire when they would have without the restart, judged
++// by the current LifeWindow. Entries that have already expired are skipped. A
++// timestamp ahead of the clock is lowered to the current time.
++//
++// The cache must be empty, so call LoadFile after New and before using the
++// cache. A missing file returns an error matching os.ErrNotExist. A damaged
++// file is rejected before anything is loaded. If HardMaxCacheSize is too small
++// for the file, entries are dropped as they would be by Set.
++func (c *BigCache) LoadFile(path string) error {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return err
++	}
++	entries, err := decodeEntries(data)
++	if err != nil {
++		return err
++	}
++	if c.Len() != 0 {
++		return errCacheNotEmpty
++	}
++
++	// Eviction stops at the first unexpired entry, so push oldest first.
++	slices.SortStableFunc(entries, func(a, b []byte) int {
++		return cmp.Compare(readTimestampFromEntry(a), readTimestampFromEntry(b))
++	})
++
++	// Shard count and Hasher may differ from those used when saving.
++	perShard := make(map[*cacheShard][][]byte, len(c.shards))
++	for _, entry := range entries {
++		hashedKey := c.hash.Sum64(readKeyFromEntry(entry))
++		binary.LittleEndian.PutUint64(entry[timestampSizeInBytes:], hashedKey)
++		shard := c.getShard(hashedKey)
++		perShard[shard] = append(perShard[shard], entry)
++	}
++
++	for _, shard := range c.shards {
++		if err := shard.load(perShard[shard], uint64(c.clock.Epoch()), c.config.maximumShardSizeInBytes()); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++// encodeEntries returns the file records for all unexpired entries of the shard.
++func (s *cacheShard) encodeEntries(now uint64) ([]byte, error) {
++	s.lock.RLock()
++	defer s.lock.RUnlock()
++
++	var records []byte
++	for _, index := range s.hashmap {
++		entry, err := s.entries.Get(int(index))
++		if err != nil {
++			return nil, err
++		}
++		if s.isExpired(entry, now) {
++			continue
++		}
++		records = binary.LittleEndian.AppendUint32(records, uint32(len(entry)))
++		records = append(records, entry...)
++	}
++	return records, nil
++}
++
++// decodeEntries verifies the file and returns its wrapped entries, which share memory with data.
++func decodeEntries(data []byte) ([][]byte, error) {
++	if len(data) < len(fileMagic)+checksumSizeInByte || !bytes.HasPrefix(data, []byte(fileMagic)) {
++		return nil, errInvalidFile
++	}
++	body := data[:len(data)-checksumSizeInByte]
++	if crc32.ChecksumIEEE(body) != binary.LittleEndian.Uint32(data[len(body):]) {
++		return nil, errInvalidFile
++	}
++
++	var entries [][]byte
++	for rest := body[len(fileMagic):]; len(rest) > 0; {
++		if len(rest) < recordSizeInBytes {
++			return nil, errInvalidFile
++		}
++		size := uint64(binary.LittleEndian.Uint32(rest))
++		rest = rest[recordSizeInBytes:]
++		if size < headersSizeInBytes || size > uint64(len(rest)) {
++			return nil, errInvalidFile
++		}
++		entry := rest[:size]
++		keyLength := binary.LittleEndian.Uint16(entry[timestampSizeInBytes+hashSizeInBytes:])
++		if headersSizeInBytes+uint64(keyLength) > size {
++			return nil, errInvalidFile
++		}
++		entries = append(entries, entry)
++		rest = rest[size:]
++	}
++	return entries, nil
++}
++
++// load fills an empty shard with wrapped entries ordered oldest first.
++func (s *cacheShard) load(entries [][]byte, now uint64, maxShardSize int) error {
++	s.lock.Lock()
++	defer s.lock.Unlock()
++
++	if len(s.hashmap) != 0 {
++		return errCacheNotEmpty
++	}
++	// Drop leftovers of deleted entries, which would block eviction of older ones.
++	s.entries.Reset()
++
++	for _, entry := range entries {
++		if s.isExpired(entry, now) {
++			continue
++		}
++		if readTimestampFromEntry(entry) > now {
++			binary.LittleEndian.PutUint64(entry, now)
++		}
++		// An entry that can never fit would evict the whole shard before failing.
++		if maxShardSize > 0 && len(entry)+binary.MaxVarintLen32+1 >= maxShardSize {
++			continue
++		}
++		if err := s.setWrappedEntryWithoutLock(now, entry, readHashFromEntry(entry)); err != nil {
++			return fmt.Errorf("bigcache: loading %q: %w", readKeyFromEntry(entry), err)
++		}
++	}
++	return nil
++}
+diff --git a/persist_test.go b/persist_test.go
+new file mode 100644
+index 0000000..ec6bbed
+--- /dev/null
++++ b/persist_test.go
+@@ -0,0 +1,141 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"fmt"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func persistCache(t *testing.T, config Config, clock *mockedClock) *BigCache {
++	t.Helper()
++	if config.Shards == 0 {
++		config.Shards = 4
++	}
++	config.LifeWindow = 10 * time.Second
++	cache, err := newBigCache(context.Background(), config, clock)
++	noError(t, err)
++	return cache
++}
++
++func TestSaveAndLoadFileKeepsExpiry(t *testing.T) {
++	t.Parallel()
++
++	clock := &mockedClock{value: 100}
++	path := filepath.Join(t.TempDir(), "cache")
++	cache := persistCache(t, Config{}, clock)
++	noError(t, cache.Set("expired", []byte("a")))
++	clock.set(105)
++	noError(t, cache.Set("old", []byte("b")))
++	noError(t, cache.Set("deleted", []byte("c")))
++	noError(t, cache.Delete("deleted"))
++	clock.set(108)
++	noError(t, cache.Set("new", []byte("d")))
++	clock.set(111)
++	noError(t, cache.SaveFile(path))
++
++	// a different shard count must not matter
++	restored := persistCache(t, Config{Shards: 1}, clock)
++	noError(t, restored.LoadFile(path))
++
++	assertEqual(t, 2, restored.Len())
++	value, err := restored.Get("old")
++	noError(t, err)
++	assertEqual(t, []byte("b"), value)
++
++	restored.cleanUp(115)
++	_, err = restored.Get("old")
++	assertEqual(t, ErrEntryNotFound, err)
++	_, err = restored.Get("new")
++	noError(t, err)
++	restored.cleanUp(118)
++	assertEqual(t, 0, restored.Len())
++}
++
++func TestLoadFileSkipsEntriesExpiredWhileDown(t *testing.T) {
++	t.Parallel()
++
++	clock := &mockedClock{value: 100}
++	path := filepath.Join(t.TempDir(), "cache")
++	cache := persistCache(t, Config{}, clock)
++	noError(t, cache.Set("key", []byte("value")))
++	noError(t, cache.SaveFile(path))
++
++	clock.set(110)
++	restored := persistCache(t, Config{}, clock)
++	noError(t, restored.LoadFile(path))
++	assertEqual(t, 0, restored.Len())
++}
++
++func TestLoadFileLowersFutureTimestamp(t *testing.T) {
++	t.Parallel()
++
++	clock := &mockedClock{value: 1000}
++	path := filepath.Join(t.TempDir(), "cache")
++	cache := persistCache(t, Config{}, clock)
++	noError(t, cache.Set("key", []byte("value")))
++	noError(t, cache.SaveFile(path))
++
++	clock.set(100)
++	restored := persistCache(t, Config{}, clock)
++	noError(t, restored.LoadFile(path))
++	restored.cleanUp(110)
++	assertEqual(t, 0, restored.Len())
++}
++
++func TestLoadFileWithSmallerCache(t *testing.T) {
++	t.Parallel()
++
++	clock := &mockedClock{value: 100}
++	path := filepath.Join(t.TempDir(), "cache")
++	cache := persistCache(t, Config{Shards: 1}, clock)
++	noError(t, cache.Set("huge", blob('a', 2*1024*1024)))
++	for i := 0; i < 20; i++ {
++		clock.set(int64(101 + i/5))
++		noError(t, cache.Set(fmt.Sprint(i), blob('b', 100*1024)))
++	}
++	noError(t, cache.SaveFile(path))
++
++	restored := persistCache(t, Config{Shards: 1, HardMaxCacheSize: 1}, clock)
++	noError(t, restored.LoadFile(path))
++	_, err := restored.Get("19")
++	noError(t, err)
++	_, err = restored.Get("huge")
++	assertEqual(t, ErrEntryNotFound, err)
++}
++
++func TestLoadFileErrors(t *testing.T) {
++	t.Parallel()
++
++	clock := &mockedClock{value: 100}
++	dir := t.TempDir()
++	path := filepath.Join(dir, "cache")
++	cache := persistCache(t, Config{}, clock)
++
++	assertEqual(t, true, errors.Is(cache.LoadFile(path), os.ErrNotExist))
++
++	noError(t, cache.Set("key", []byte("value")))
++	noError(t, cache.SaveFile(path))
++	assertEqual(t, errCacheNotEmpty, cache.LoadFile(path))
++
++	info, err := os.Stat(path)
++	noError(t, err)
++	assertEqual(t, os.FileMode(0o600), info.Mode().Perm())
++	files, err := os.ReadDir(dir)
++	noError(t, err)
++	assertEqual(t, 1, len(files))
++
++	data, err := os.ReadFile(path)
++	noError(t, err)
++	flipped := append([]byte(nil), data...)
++	flipped[len(flipped)-6] ^= 1
++	for _, damaged := range [][]byte{nil, []byte("junk"), data[:len(data)-1], flipped} {
++		noError(t, os.WriteFile(path, damaged, 0o600))
++		restored := persistCache(t, Config{}, clock)
++		assertEqual(t, errInvalidFile, restored.LoadFile(path))
++		assertEqual(t, 0, restored.Len())
++	}
++}

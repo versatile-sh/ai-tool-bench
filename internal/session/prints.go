@@ -52,6 +52,9 @@ func (p *Plan) prints() (out prints, err error) {
 				judges = append(judges, hidden)
 			}
 		}
+		if task.Checks.Promised != "" {
+			judges = append(judges, p.promised())
+		}
 		if out.checks[task.ID], err = hashOf([]any{p.CheckCommand, p.CheckSeconds, checks}, judges); err != nil {
 			return out, err
 		}

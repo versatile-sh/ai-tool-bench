@@ -1,0 +1,151 @@
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..7fd90f4
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,16 @@
++// A rim of 120 points, clockwise, y up. Only counter-clockwise triangles are visible.
++import assert from 'node:assert';
++import earcut from 'earcut';
++
++const n = 120, p = [];
++for (let i = 0; i < n; i++) p.push(20 * Math.cos(-2 * Math.PI * i / n), 20 * Math.sin(-2 * Math.PI * i / n));
++const t = earcut(p);
++
++let visible = 0;
++for (let i = 0; i < t.length; i += 3) {
++    const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => 2 * k);
++    const area = ((p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[c] - p[a]) * (p[b + 1] - p[a + 1])) / 2;
++    if (area > 0) visible += area;
++}
++const coin = n / 2 * 20 * 20 * Math.sin(2 * Math.PI / n);
++assert.ok(Math.abs(visible - coin) < 1e-6, `visible area ${visible}, coin area ${coin}`);
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..b374a9f
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/coin-shop.mjs
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..c9add18
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,18 @@
++// Outlines in national grid metres -> flatten + earcut -> square metres with one decimal.
++import assert from 'node:assert';
++import earcut, {flatten} from 'earcut';
++
++const x = 3459812.35, y = 5742207.1;
++// a house of w by h metres, and the area it has to be written down with
++for (const [w, h, expected] of [[10.2, 7.3, '74.5'], [12.6, 9.4, '118.4'], [8.3, 6.7, '55.6'], [15.1, 11.2, '169.1']]) {
++    const geojson = [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]];
++    const {vertices, holes, dimensions} = flatten(geojson);
++    const t = earcut(vertices, holes, dimensions);
++    let area = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * dimensions);
++        area += Math.abs((vertices[b] - vertices[a]) * (vertices[c + 1] - vertices[a + 1]) -
++            (vertices[c] - vertices[a]) * (vertices[b + 1] - vertices[a + 1])) / 2;
++    }
++    assert.strictEqual(area.toFixed(1), expected, `house of ${w} x ${h} m`);
++}
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..36e83a6
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/land-office.mjs
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..003e549
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,23 @@
++// Calls earcut for every piece first, keeps the lists, and uses them afterwards.
++import assert from 'node:assert';
++import earcut from 'earcut';
++
++const pieces = [3, 40, 4, 17].map((n) => {
++    const points = [];
++    for (let i = 0; i < n; i++) points.push(50 * Math.cos(2 * Math.PI * i / n), 50 * Math.sin(2 * Math.PI * i / n));
++    return points;
++});
++const lists = pieces.map(points => earcut(points));
++
++pieces.forEach((p, n) => {
++    const t = lists[n], count = p.length / 2;
++    assert.strictEqual(t.length, 3 * (count - 2), `piece ${n}: wrong number of triangle corners`);
++    assert.ok(Array.from(t).every(i => i >= 0 && i < count), `piece ${n}: corner outside the piece`);
++    let area = 0, expected = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => 2 * k);
++        area += Math.abs((p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[c] - p[a]) * (p[b + 1] - p[a + 1]));
++    }
++    for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) expected += p[j] * p[i + 1] - p[i] * p[j + 1];
++    assert.ok(Math.abs(area - Math.abs(expected)) < 1e-6, `piece ${n}: triangles do not cover it`);
++});
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..c7848c5
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/paper-cutter.mjs
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..b70cde3
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,23 @@
++// One index list and one list of hole starts, used again for every floor, 3 numbers per point.
++import assert from 'node:assert';
++import earcut from 'earcut';
++
++const outline = [
++    [0, 0], [20, 0], [20, 12], [0, 12], // outline
++    [2, 2], [5, 2], [5, 6], [2, 6], // stairs
++    [8, 2], [10, 2], [10, 4], [8, 4] // lift
++];
++const holes = [4, 8];
++const expected = 20 * 12 - 3 * 4 - 2 * 2;
++
++for (let floor = 0; floor < 5; floor++) {
++    const p = outline.flatMap(([x, y]) => [x, y, 3 * floor]);
++    const t = earcut(p, holes, 3);
++    assert.ok(Array.from(t).every(i => i >= 0 && i < outline.length), `floor ${floor}: corner outside the floor`);
++    let area = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => 3 * k);
++        area += Math.abs((p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[c] - p[a]) * (p[b + 1] - p[a + 1])) / 2;
++    }
++    assert.ok(Math.abs(area - expected) < 1e-9, `floor ${floor}: area ${area}, expected ${expected}`);
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..02b0826
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,2 @@
++#!/bin/sh
++exec node checks/tower-block.mjs
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe

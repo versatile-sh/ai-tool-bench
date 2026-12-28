@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+// Stands in for docker inside the container of a session, where no container can start. It runs the same program
+// with the same files under their own paths, without a network. A word that it does not know ends it.
+const { mkdtempSync, rmSync } = require('node:fs')
+const { spawnSync } = require('node:child_process')
+const words = process.argv.slice(2)
+if (words[0] === '--version') {
+  console.log('Docker version 0, a stand-in that starts no container')
+  process.exit()
+}
+const image = 'python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f'
+const folders = [['/usr/local/bin', '/inputs/python/python/bin']]
+const env = { LANG: 'C.UTF-8' }
+let here = '/'
+const wrong = (why) => {
+  console.error(`docker, a stand-in: ${why}`)
+  process.exit(125)
+}
+const values = {
+  '--volume': (value) => folders.push([value.split(':')[1], value.split(':')[0]]),
+  '--tmpfs': (value) => folders.push([value, mkdtempSync('/tmp/stand-in-')]),
+  '--workdir': (value) => (here = value),
+  '--env': (value) => (env[value.slice(0, value.indexOf('='))] = value.slice(value.indexOf('=') + 1)),
+}
+const ignored = ['--network', '--user', '--cap-drop', '--security-opt', '--cpu-shares']
+if (words.shift() !== 'run') wrong('it knows only run')
+while (words[0]?.startsWith('--')) {
+  const word = words.shift()
+  if (['--rm', '--interactive', '--init', '--read-only'].includes(word)) continue
+  const value = words.shift()
+  if (values[word]) values[word](value)
+  else if (!ignored.includes(word)) wrong(`it does not know ${word}`)
+}
+if (words.shift() !== image) wrong('it has one image only')
+folders.sort((a, b) => b[0].length - a[0].length)
+const place = (path) => {
+  const [inside, outside] = folders.find(([inside]) => path === inside || path.startsWith(`${inside}/`)) ?? ['', '']
+  return outside + path.slice(inside.length)
+}
+for (const [name, value] of Object.entries(env)) env[name] = value.split(':').map(place).join(':')
+env.PATH ??= '/inputs/python/python/bin:/usr/bin:/bin'
+env.PYTHONPATH = ['/inputs/graphify-setsuzoku/closed', env.PYTHONPATH].filter(Boolean).join(':')
+const done = spawnSync(words[0], words.slice(1), { cwd: place(here), env, stdio: 'inherit' })
+for (const [inside, outside] of folders) if (inside === '/tmp') rmSync(outside, { recursive: true })
+if (done.error) wrong(done.error.message)
+process.exit(done.status ?? 137)

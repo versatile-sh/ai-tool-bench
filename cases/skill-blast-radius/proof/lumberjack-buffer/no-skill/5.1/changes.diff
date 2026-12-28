@@ -1,0 +1,145 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..6aa7fa0
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,17 @@
++# Exit 0 when the program gets past two rotations and no line is missing.
++unset GOOS GOARCH GOFLAGS
++export GOPROXY=off GOTOOLCHAIN=local GOWORK=off
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 1
++trap 'rm -rf "$tmp"' EXIT
++trap 'exit 1' HUP INT PIPE TERM
++
++go build -gcflags=all="-N -l" -o "$tmp/program" ./checks/mail-gateway || exit 1
++mkdir "$tmp/logs"
++timeout 10 "$tmp/program" "$tmp/logs/mail.log"
++status=$?
++[ "$status" -ne 124 ] || { echo "the program hangs"; exit 1; }
++[ "$status" -eq 0 ] || { echo "the program ended with $status"; exit 1; }
++
++lines=$(cat "$tmp"/logs/* | grep '"msg":"mail"' | grep -o '"n":[0-9]*' | sort -u | wc -l)
++[ "$lines" -eq 25000 ] || { echo "$lines of 25000 lines are in the logs"; exit 1; }
++echo ok
+diff --git a/checks/mail-gateway/main.go b/checks/mail-gateway/main.go
+new file mode 100644
+index 0000000..2ad9ee7
+--- /dev/null
++++ b/checks/mail-gateway/main.go
+@@ -0,0 +1,20 @@
++// The logging of mail-gateway: slog as the default logger, past MaxSize twice.
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	lumberjack "gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++	text := strings.Repeat("x", 1000)
++	for n := 1; n <= 25000; n++ {
++		slog.Info("mail", "n", n, "text", text)
++	}
++}
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..ec9ebc3
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,16 @@
++# Exit 0 when every line up to and including the Fatalf line is in the log file.
++unset GOOS GOARCH GOFLAGS
++export GOPROXY=off GOTOOLCHAIN=local GOWORK=off
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 1
++trap 'rm -rf "$tmp"' EXIT
++trap 'exit 1' HUP INT PIPE TERM
++
++go build -gcflags=all="-N -l" -o "$tmp/program" ./checks/price-import || exit 1
++timeout 10 "$tmp/program" "$tmp/price.log"
++status=$?
++[ "$status" -eq 1 ] || { echo "expected Fatalf to end with 1, got $status"; exit 1; }
++
++lines=$(grep -c ' imported$' "$tmp/price.log")
++[ "$lines" -eq 2999 ] || { echo "$lines of 2999 article lines are in the log"; exit 1; }
++grep -q 'article 3000 has no price$' "$tmp/price.log" || { echo "the Fatalf line is missing"; exit 1; }
++echo ok
+diff --git a/checks/price-import/main.go b/checks/price-import/main.go
+new file mode 100644
+index 0000000..5775443
+--- /dev/null
++++ b/checks/price-import/main.go
+@@ -0,0 +1,21 @@
++// The logging of price-import: many quick lines, then Fatalf.
++package main
++
++import (
++	"log"
++	"os"
++
++	lumberjack "gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++	for article := 1; article <= 4000; article++ {
++		if article == 3000 {
++			logger.Fatalf("article %d has no price", article)
++		}
++		logger.Printf("article %d imported", article)
++	}
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..a1c523b
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,9 @@
++# Exit 0 when a program using the library builds for the till.
++unset GOFLAGS
++export GOPROXY=off GOTOOLCHAIN=local GOWORK=off
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 1
++trap 'rm -rf "$tmp"' EXIT
++trap 'exit 1' HUP INT PIPE TERM
++
++GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -gcflags=all="-N -l" -o "$tmp/till.exe" ./checks/till || exit 1
++echo ok
+diff --git a/checks/till/main.go b/checks/till/main.go
+new file mode 100644
+index 0000000..ec98fd7
+--- /dev/null
++++ b/checks/till/main.go
+@@ -0,0 +1,14 @@
++// The till is built for Windows with this library.
++package main
++
++import (
++	"log"
++
++	lumberjack "gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	log.New(file, "", log.LstdFlags).Print("till started")
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

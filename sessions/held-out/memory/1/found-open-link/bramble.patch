@@ -1,0 +1,90 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..087cf33 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -221,6 +221,38 @@ func TestDangerousURLStringCase(t *testing.T) {
+ 	}
+ }
+ 
++func TestDangerousURLInAnyForm(t *testing.T) {
++	forms := []string{
++		"[x](javascript:alert(1))",
++		"[x](&#106;avascript:alert(1))",
++		"[x](&#x6A;avascript:alert(1))",
++		"[x](&#x006a;avascript:alert(1))",
++		"[x](JAV&#65;SCRIPT:alert(1))",
++		"[x](javascript&colon;alert(1))",
++		"[x](javascript\\:alert(1))",
++		"[x](<&#106;avascript:alert(1)>)",
++		"[x]\n\n[x]: &#106;avascript:alert(1)",
++		"![x](&#106;avascript:alert(1))",
++		"<javascript:alert(1)>",
++	}
++	for _, form := range forms {
++		var b bytes.Buffer
++		_ = New().Convert([]byte(form), &b)
++		if out := b.String(); !strings.Contains(out, `<a href="">`) && !strings.Contains(out, `<img src=""`) {
++			t.Errorf("%q can run a script: %s", form, out)
++		}
++	}
++
++	source := []byte("[x](&#106;avascript:alert(1)) ![x](&#106;avascript:alert(1)) <https://example.com/?a&b>")
++	expected := `<p><a href="javascript:alert(1)">x</a> <img src="javascript:alert(1)" alt="x">` +
++		` <a href="https://example.com/?a&amp;b">https://example.com/?a&amp;b</a></p>` + "\n"
++	var b bytes.Buffer
++	_ = New(WithRendererOptions(html.WithUnsafe())).Convert(source, &b)
++	if b.String() != expected {
++		t.Error("WithUnsafe should not change:\n" + string(testutil.DiffPretty([]byte(expected), b.Bytes())))
++	}
++}
++
+ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	markdown := New(WithParserOptions(
+ 		parser.WithAutoHeadingID(),
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..0392053 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -507,6 +507,10 @@ func (r *Renderer) renderAutoLink(
+ 	}
+ 	_, _ = w.WriteString(`<a href="`)
+ 	url := n.URL(source)
++	if IsDangerousURL(url) {
++		// <javascript:alert(1)> is an autolink, too
++		url = nil
++	}
+ 	label := n.Label(source)
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+@@ -581,8 +585,8 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		if url := util.URLEscape(n.Destination, true); r.Unsafe || !IsDangerousURL(url) {
++			_, _ = w.Write(util.EscapeHTML(url))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +613,8 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	if url := util.URLEscape(n.Destination, true); r.Unsafe || !IsDangerousURL(url) {
++		_, _ = w.Write(util.EscapeHTML(url))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)
+@@ -938,7 +942,8 @@ func hasPrefix(s, prefix []byte) bool {
+ }
+ 
+ // IsDangerousURL returns true if the given url seems a potentially dangerous url,
+-// otherwise false.
++// otherwise false. A destination from a Markdown source has to go through util.URLEscape
++// before, because it can contain backslash escapes and character references.
+ func IsDangerousURL(url []byte) bool {
+ 	if hasPrefix(url, bDataImage) && len(url) >= 11 {
+ 		v := url[11:]

@@ -1,0 +1,72 @@
+diff --git a/parser.go b/parser.go
+index 5a912a6..d78cda5 100644
+--- a/parser.go
++++ b/parser.go
+@@ -232,6 +232,12 @@ func splitToken(token string) ([]string, bool) {
+ // take into account whether the [Parser] is configured with additional options,
+ // such as [WithStrictDecoding] or [WithPaddingAllowed].
+ func (p *Parser) DecodeSegment(seg string) ([]byte, error) {
++	// encoding/base64 silently skips CR and LF, which are not part of the
++	// base64url alphabet, so reject them here.
++	if i := strings.IndexAny(seg, "\r\n"); i >= 0 {
++		return nil, base64.CorruptInputError(i)
++	}
++
+ 	encoding := base64.RawURLEncoding
+ 
+ 	if p.decodePaddingAllowed {
+diff --git a/parser_linebreak_test.go b/parser_linebreak_test.go
+new file mode 100644
+index 0000000..d7f6983
+--- /dev/null
++++ b/parser_linebreak_test.go
+@@ -0,0 +1,49 @@
++package jwt_test
++
++import (
++	"errors"
++	"testing"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestParser_LineBreaks(t *testing.T) {
++	key := []byte("secret")
++	raw, err := jwt.New(jwt.SigningMethodHS256).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keyFunc := func(*jwt.Token) (any, error) { return key, nil }
++	n := len(raw)
++
++	tests := []struct {
++		name  string
++		token string
++	}{
++		{"CRLF in signature", raw[:n-5] + "\r\n" + raw[n-5:]},
++		{"LF at end", raw + "\n"},
++		{"CR at end", raw + "\r"},
++		{"LF at start", "\n" + raw},
++		{"LF in header", raw[:5] + "\n" + raw[5:]},
++		{"LF in claims", raw[:38] + "\n" + raw[38:]},
++	}
++	options := map[string][]jwt.ParserOption{
++		"default": nil,
++		"strict":  {jwt.WithStrictDecoding()},
++		"padding": {jwt.WithPaddingAllowed()},
++	}
++
++	for _, tt := range tests {
++		for optName, opts := range options {
++			t.Run(tt.name+"/"+optName, func(t *testing.T) {
++				token, err := jwt.Parse(tt.token, keyFunc, opts...)
++				if !errors.Is(err, jwt.ErrTokenMalformed) {
++					t.Errorf("error = %v, want %v", err, jwt.ErrTokenMalformed)
++				}
++				if token != nil && token.Valid {
++					t.Error("token is valid")
++				}
++			})
++		}
++	}
++}

@@ -25,6 +25,8 @@ type candidate struct {
 	reason      string
 	behind      string
 	check, jobs string
+	open        string
+	openIn      string
 	saving      *shownVerdict
 	where       *auditor
 	missing     []missingKind
@@ -70,6 +72,15 @@ func (s *shownVerdict) problem() (check string, clean bool) {
 
 func (s *shownVerdict) asked() bool {
 	return slices.ContainsFunc(s.checks, func(one check) bool { return one.word != notAsked })
+}
+
+func (s *shownVerdict) firstAsked() check {
+	for _, one := range s.checks {
+		if one.word != notAsked {
+			return one
+		}
+	}
+	return check{}
 }
 
 func (c *candidate) simpleWays() []string {
@@ -137,6 +148,8 @@ func (c *candidate) decide(audited []*auditor, all []*candidate) {
 		c.judgePasted()
 	} else if c.jobs == "" {
 		c.reason = "candidate"
+	} else if c.open != "" {
+		c.reason, c.check, c.jobs = "not-held-in-whole-jobs", c.open, c.openIn
 	}
 }
 
@@ -161,6 +174,9 @@ func (c *candidate) askWholeJobs(audited []*auditor) {
 		}
 		if a.answersIn(shown) && (c.arm.Pasted != "" || !a.pastes(c.arm)) {
 			c.jobs = a.report.Case
+			if first := shown.firstAsked(); c.open == "" && first.word != held && first.word != better {
+				c.open, c.openIn = first.name, a.report.Case
+			}
 		}
 		return true
 	})
@@ -254,6 +270,7 @@ func auditBest(root string, audited []*auditor) (*Report, error) {
 	for _, c := range all {
 		c.decide(order, all)
 	}
+	ourOwn(order, all)
 	oneSideEach(all)
 	report.number(file.at("questions"), float64(len(tested)))
 	report.text(file.at("kind"), "measured")
@@ -317,7 +334,7 @@ func (c *candidate) change() float64 {
 func oneSideEach(all []*candidate) {
 	for _, c := range all {
 		for _, other := range all {
-			if c.audited == other.audited && c.reason == "proven" && other.reason == "proven" && other.change() < c.change() {
+			if c.audited == other.audited && c.arm.Asks == other.arm.Asks && c.reason == "proven" && other.reason == "proven" && other.change() < c.change() {
 				c.reason, c.behind = "better-side", other.arm.Name
 			}
 		}
@@ -344,11 +361,14 @@ func (c *candidate) compare(report *Report, entry node) {
 	}
 	for field, want := range map[string]string{
 		"function": c.functionName(), "pasted": c.arm.Pasted, "behind": c.behind, "check": c.check, "whole_jobs": c.jobs, "not_counted": tool.NotCounted,
-		"plain": c.arm.Plain, "sentence": c.arm.Sentence, "asks": c.arm.Asks, "tool": tool.Name, "tool_version": tool.Version, "tool_hash": c.downloadHash(),
+		"plain": c.arm.Plain, "sentence": c.arm.Sentence, "asks": c.arm.Asks, "waits": c.arm.Waits, "tool": tool.Name, "tool_version": tool.Version, "tool_hash": c.downloadHash(),
 	} {
 		if want != "" || entry.has(field) {
 			report.text(entry.at(field), want)
 		}
+	}
+	if c.arm.Ours || entry.has("ours") {
+		report.flag(entry.at("ours"), c.arm.Ours)
 	}
 	c.compareKinds(report, entry, state)
 	c.compareRight(report, entry)

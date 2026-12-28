@@ -1,0 +1,104 @@
+diff --git a/README.md b/README.md
+index 57eb837..4169772 100644
+--- a/README.md
++++ b/README.md
+@@ -15,11 +15,13 @@ PORT=8080 DATA=club.db OUTBOX=outbox node src/main.ts
+ | `POST /accounts` | a new account. The JSON has `mail`, `name` and a `password` with at least 10 letters. The answer is 201 |
+ | `POST /login` | the JSON has `mail` and `password`. The answer is 200 with a token: `{"token": "6f1c..."}`. It works for 90 days or until the member logs out |
+ | `GET /me` | who is this? The answer is `{"id": 7, "mail": "ann@example.org", "name": "Ann Berg"}` |
++| `GET /me/logins` | where am I logged in? The answer is a list, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]` |
++| `DELETE /me/logins/{id}` | ends one of these logins. The answer is 204, and 404 when the member has no login with this number |
+ | `POST /logout` | the token does not work any more. The answer is 204 |
+ | `POST /forgotten` | for members who have forgotten their password, or who think that somebody else knows it. The JSON has their `mail`. They get a mail with a line such as `Code: mg3k2x9a`, and the code works for 30 minutes. The answer is always 204, also when nobody has this address |
+ | `POST /reset` | the JSON has the `code` and the new `password`. The answer is 204 |
+ 
+-`GET /me` and `POST /logout` need the token in the header `Authorization: Bearer 6f1c...`.
++`GET /me`, `POST /logout` and both requests for `/me/logins` need the token in the header `Authorization: Bearer 6f1c...`.
+ 
+ A wrong request gets 400. A wrong password, token or code gets 401, and an address that has an account already 409.
+ 
+diff --git a/TODO.md b/TODO.md
+index 08ff80c..441a850 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Twelve rowers try it since October
+-- [ ] A member wants to see where she is logged in, and to end the login on a phone that she has lost. `GET /me/logins` answers with the list, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]`. `browser` is what the program sent as `User-Agent` when she logged in. `DELETE /me/logins/{id}` ends one of them, and the answer is 204
++- [x] A member wants to see where she is logged in, and to end the login on a phone that she has lost. `GET /me/logins` answers with the list, the newest first: `[{"id": 12, "browser": "Firefox", "since": "2026-12-23T18:04:11.000Z"}]`. `browser` is what the program sent as `User-Agent` when she logged in. `DELETE /me/logins/{id}` ends one of them, and the answer is 204
+ - [ ] New Year: the other 150 members get their accounts too, and the service gets an address on the internet
+diff --git a/src/accounts.test.ts b/src/accounts.test.ts
+index f37a93c..00871d7 100644
+--- a/src/accounts.test.ts
++++ b/src/accounts.test.ts
+@@ -43,3 +43,20 @@ test('an account needs an address, a name and a password', () => {
+   }
+   assert.throws(() => accounts.add(ann), { status: 409 })
+ })
++
++test('a member sees her logins and ends one of them', () => {
++  const accounts = open()
++  accounts.add({ ...ann, mail: 'ben@example.org' })
++  const phone = accounts.login(ann, 'phone')
++  const laptop = accounts.login(ann, 'laptop')
++  const ben = accounts.login({ ...ann, mail: 'ben@example.org' }, 'tablet')
++  const list = accounts.logins(laptop)
++  assert.deepEqual(list.map((login) => login.browser), ['laptop', 'phone'])
++  assert.deepEqual(Object.keys(list[0]), ['id', 'browser', 'since'])
++  assert.throws(() => accounts.end(ben, list[1].id), { status: 404 })
++  accounts.end(laptop, list[1].id)
++  assert.throws(() => accounts.who(phone), { status: 401 })
++  assert.throws(() => accounts.end(laptop, list[1].id), { status: 404 })
++  assert.deepEqual(accounts.logins(laptop).map((login) => login.browser), ['laptop'])
++  assert.throws(() => accounts.logins(phone), { status: 401 })
++})
+diff --git a/src/accounts.ts b/src/accounts.ts
+index ddecd47..16694bc 100644
+--- a/src/accounts.ts
++++ b/src/accounts.ts
+@@ -60,6 +60,18 @@ export class Accounts {
+     this.#db.prepare('DELETE FROM logins WHERE token = ?').run(token)
+   }
+ 
++  logins(token: string) {
++    const rows = this.#db.prepare(`
++      SELECT id, browser, since FROM logins
++      WHERE account = ? AND since > ? ORDER BY since DESC, id DESC`).all(this.who(token).id, now(-90 * day))
++    return rows.map((row) => ({ ...row }) as { id: number; browser: string; since: string })
++  }
++
++  end(token: string, id: number) {
++    const { changes } = this.#db.prepare('DELETE FROM logins WHERE id = ? AND account = ?').run(id, this.who(token).id)
++    if (!changes) throw new Refusal(404, 'There is no such login.')
++  }
++
+   forget({ mail }: Wish) {
+     const account = this.#find(mail)
+     if (!account) return undefined
+diff --git a/src/main.ts b/src/main.ts
+index 2a86ee9..57a9c26 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -22,6 +22,12 @@ async function readJson(request: IncomingMessage) {
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const token = (request.headers.authorization ?? '').replace(/^Bearer /, '')
+ 
++  const one = request.method === 'DELETE' && request.url?.match(/^\/me\/logins\/(\d{1,15})$/)
++  if (one) {
++    accounts.end(token, Number(one[1]))
++    return [204]
++  }
++
+   switch (`${request.method} ${request.url}`) {
+     case 'POST /accounts':
+       accounts.add(await readJson(request))
+@@ -30,6 +36,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       return [200, { token: accounts.login(await readJson(request), request.headers['user-agent'] ?? 'unknown') }]
+     case 'GET /me':
+       return [200, accounts.who(token)]
++    case 'GET /me/logins':
++      return [200, accounts.logins(token)]
+     case 'POST /logout':
+       accounts.logout(token)
+       return [204]

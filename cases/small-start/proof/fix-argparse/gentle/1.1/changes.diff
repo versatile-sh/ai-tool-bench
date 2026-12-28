@@ -1,0 +1,52 @@
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..df2983a 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,21 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Unlike Python, JS strings are indexed by UTF-16 code units,
++            // so don't cut a surrogate pair (e.g. emoji) in half.  Take the
++            // whole pair if nothing else would fit on an empty line.
++            if (/^[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(chunk.slice(end - 1, end + 1))) {
++                end -= 1
++                if (end === 0 && cur_line.length === 0) end = 2
++            }
++
++            if (end > 0) {
++                cur_line.push(chunk.slice(0, end))
++                reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
++            }
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_argparse.js b/test/test_argparse.js
+index f85e640..cb63f11 100644
+--- a/test/test_argparse.js
++++ b/test/test_argparse.js
+@@ -3003,6 +3003,19 @@ class WFile {
+         `))
+     }
+ 
++    test_wrap_does_not_split_surrogate_pairs () {
++        const smile = '\u{1F600}'
++        const text = 'ab ' + smile.repeat(6)
++
++        for (let width = 1; width <= 10; width++) {
++            const lines = textwrap.wrap(text, { width })
++            for (const line of lines) {
++                assert(!/\p{Surrogate}/u.test(line), `width ${width}: ${line}`)
++            }
++            assert.strictEqual(lines.join('').replace(/ /g, ''), 'ab' + smile.repeat(6))
++        }
++    }
++
+     test_help_blank () {
+         // Issue 24444
+         let parser = new ErrorRaisingArgumentParser({

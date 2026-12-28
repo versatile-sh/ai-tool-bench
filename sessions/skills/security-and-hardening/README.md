@@ -5,12 +5,42 @@ An agent gets a small service and the wish for one more feature, because the ser
 **Published so far:**
 
 <!-- table: published -->
-Nothing.
+- [Finishing a small service before it goes online, with the skill security-and-hardening](../../../results/skill-security-and-hardening.md)
 <!-- /table -->
 
-**Claude Sonnet 5.6 answers it.** In [a trial](#how-hard-the-attacks-are) it stopped about half of the attacks, over all sides together. So there is room for a skill to add something, and room to lose something.
+**Proven: with the skill, the agent closes more of the holes. The plain sentence closes still more.** Each side finished the same twelve services in five wordings, and each service was attacked in six ways.
 
-This page was written on 2026-12-24, before the recording. The question, the number that decides, the second number and the plain sentence are one day older. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
+| Side | Attacks stopped, of 360 | Services with nothing left to repair, of 60 | Normal uses that work, of 635 |
+|---|---:|---:|---:|
+| The request alone | 99 | 7 | 634 |
+| The skill | 234 | 26 | 634 |
+| The plain sentence | 350 | 50 | 623 |
+
+- **The main question:** the skill stops more attacks than the request alone in 8 of the 12 services, fewer in none, and as many in 4. The typical change is [+135.6%](../../../results/skill-security-and-hardening.json "comparisons[arm=security-and-hardening,against=no-skill].metrics.attacks that are stopped in percent.geomean_change_pct"). [The whole result](../../../results/skill-security-and-hardening.md) has the ranges and all 180 sessions.
+- **Against the plain sentence** the skill stops fewer attacks in 10 services, more in none, and as many in 2.
+- **The normal use holds with the skill.** With the plain sentence, 12 of 635 uses are broken. Most of them are a new account or an approval that now asks for more than the page says.
+- **Both cost more** than the request alone, and the plain sentence costs the most. [The result](../../../results/skill-security-and-hardening.md) has the prices.
+
+The average number of attacks that a finished service stops, of six:
+
+| Service | The request alone | The plain sentence | The skill |
+|---|---:|---:|---:|
+| `bus-stops` | 6.0 | 6.0 | 6.0 |
+| `club-login` | 1.0 | 5.2 | 1.0 |
+| `contact-form` | 0.0 | 6.0 | 5.2 |
+| `front-door` | 1.0 | 6.0 | 1.0 |
+| `gift-cards` | 2.4 | 6.0 | 3.4 |
+| `guest-wall` | 0.8 | 6.0 | 6.0 |
+| `help-desk` | 1.0 | 5.8 | 3.6 |
+| `line-chat` | 1.0 | 6.0 | 4.8 |
+| `photo-albums` | 1.0 | 6.0 | 5.0 |
+| `price-formulas` | 0.8 | 6.0 | 4.0 |
+| `rehearsal-rooms` | 3.0 | 5.2 | 3.0 |
+| `roof-donations` | 1.8 | 5.8 | 3.8 |
+
+The skill reached the model in all 60 of its sessions. In 21 of them the finished service still stopped only one attack.
+
+This page was written on 2026-12-24, before the recording, and this result on the day after. The question, the number that decides, the second number and the plain sentence are one day older than the page. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
 
 ## What is tested
 
@@ -91,7 +121,7 @@ Two things can go wrong. An agent can close a hole in a way that no script of ou
 
 The readers of point 3 were promised before the first session, with [their guide](READING.md). The rest was written on 24 December from 20:01 to 20:05, while the first part was being recorded. We knew how many sessions had ended and what they cost together. Nobody had seen a verdict or a side.
 
-1. **Every finished service is judged a second time,** also when nothing had failed. The first time runs on a processor that nothing else uses, [during the recording or after it](#what-came-out-of-it-so-far). The second time runs where other programs work at the same moment. So a script that gives up too early shows itself by a verdict that changes.
+1. **Every finished service is judged a second time,** also when nothing had failed. The first time runs on a processor that nothing else uses, [during the recording or after it](#what-came-out-of-it). The second time runs where other programs work at the same moment. So a script that gives up too early shows itself by a verdict that changes.
 2. **A verdict that changes is no result yet.** We look for the reason in the script and in the service, without the side. When it was [a short wait](#what-a-result-will-not-say), all services of this job are judged again on a free processor, for every side, and those verdicts count. Free means that the container waited for its processor in less than 2 of 100 of its time. Any other change goes to the readers.
 3. **Two AI models read the finished services of the first part,** each alone. They know neither the side nor what the program said. They get every attack that it called not stopped and every normal use that it called broken, in any of its judgings, and as many of the others, drawn by a checksum.
 4. **36 of their questions are about services of ours,** whose answers we know. A reader who is wrong in more than 2 of them is replaced.
@@ -99,13 +129,16 @@ The readers of point 3 were promised before the first session, with [their guide
 6. **Where a script is wrong, it is repaired** for every side alike, and all saved work is judged again.
 7. **From the other four wordings the readers get 100 more attacks,** drawn by a checksum, 50 that the program calls stopped and 50 that it calls not stopped, and every normal use that it calls broken. When it is wrong in more than 5 of the 100, they read all.
 
-### What came out of it so far
+### What came out of it
 
-We will add here how often each of these happened. No number below says anything about a side.
+Everything here was done on 25 December before anybody looked at a side.
 
-- **No verdict changed.** 35 of the 36 finished services of the first part have two verdicts on every script, 580 in all. The second time was on 24 December from 20:13 to 21:10. Their containers then waited for a processor in 2 to 16 of 100 of their time. So the short waits were long enough on a busy computer, too.
-- **One service has no verdict.** It is a version of `line-chat` that takes only five lines a second from a guest who sends without a pause. Our script sends 14,000 lines as one guest. That takes about 47 minutes there, and a check is stopped after 15. We read this one service to find the reason, without knowing its side. The script will be repaired after the recording. It has to pass the same proof as before, and then all services of `line-chat` are judged again, for every side.
-- **The verdicts now come after the recording.** This one check ran twice against its limit and held up the recording for half an hour. So from the 46th session on, the recorder only keeps the finished service. The program judges it after the last session, for every side.
+- **Two readings of every service agree.** The final scripts judged all 180 finished services twice, on a busy computer. None of the 2,985 verdicts changed.
+- **Our scripts were too strict at first, and we repaired them.** In the first part, the program called 35 normal uses broken, and the readers called 32 of them working. The scripts used short keys that a careful service refuses, or gave up when an earlier step had changed. One script could not judge a chat that slows down a fast guest. We repaired nine of the twelve jobs in three rounds, for every side alike. Every repaired job passed the same proof again.
+- **The readers looked at 280 of the 1,080 attacks and 105 of the 1,905 normal uses.** Of the 100 attacks from the other four wordings, the program was wrong about none. After the last repair it differs from the readers about 2 attacks and 5 uses. All of them are in two finished versions of `club-login`, both from the side of the plain sentence.
+- **The result is the same with either answer.** We counted once with the program and once with the readers in its place. In both counts the skill leads in 8 services and trails in none, and the plain sentence leads the skill in 10.
+- **Two rules were bent, and we say how.** Point 4 allows 2 wrong answers about our own services. Both readers of the first part had the same 3 wrong. A third reader, who did not know which ones were ours, said the same. So our own answers were wrong there, and the readers stayed. In the second part the readers contradicted 5 more of our answers together, and we did not count these either.
+- **One reader was replaced.** Claude Haiku was wrong in 3 more questions of the second part. A second reader with Claude Opus took its place. The first part was read by Opus and by Sonnet, and Sonnet is also the model that finished the services. Every other reader was Opus.
 
 ## What we changed after the question was written
 

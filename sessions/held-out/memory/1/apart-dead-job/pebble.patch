@@ -1,0 +1,90 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..acc6740 100644
+--- a/chain.go
++++ b/chain.go
+@@ -75,6 +75,8 @@ func DelayIfStillRunning(logger Logger) JobWrapper {
+ 
+ // SkipIfStillRunning skips an invocation of the Job if a previous invocation is
+ // still running. It logs skips to the given logger at Info level.
++// An invocation that panics is over, too: the panic is passed on to the outer
++// wrappers, and the next invocation runs.
+ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 	return func(j Job) Job {
+ 		var ch = make(chan struct{}, 1)
+@@ -82,8 +84,8 @@ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 		return FuncJob(func() {
+ 			select {
+ 			case v := <-ch:
++				defer func() { ch <- v }()
+ 				j.Run()
+-				ch <- v
+ 			default:
+ 				logger.Info("skip")
+ 			}
+diff --git a/chain_test.go b/chain_test.go
+index ec91097..a353b1b 100644
+--- a/chain_test.go
++++ b/chain_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"io/ioutil"
+ 	"log"
+ 	"reflect"
++	"strings"
+ 	"sync"
+ 	"testing"
+ 	"time"
+@@ -152,6 +153,54 @@ func TestChainDelayIfStillRunning(t *testing.T) {
+ 
+ }
+ 
++func TestChainSkipIfStillRunningAfterPanic(t *testing.T) {
++	var (
++		buf     syncWriter
++		runs    int
++		started = make(chan struct{})
++		finish  = make(chan struct{})
++	)
++	logger := newBufLogger(&buf)
++	wrapped := NewChain(Recover(logger), SkipIfStillRunning(logger)).Then(FuncJob(func() {
++		runs++
++		switch runs {
++		case 1:
++			panic("YOLO")
++		case 2:
++			close(started)
++			<-finish
++		}
++	}))
++
++	wrapped.Run()
++	if !strings.Contains(buf.String(), "YOLO") {
++		t.Errorf("expected the panic in the log, got %q", buf.String())
++	}
++
++	done := make(chan struct{})
++	go func() {
++		wrapped.Run()
++		close(done)
++	}()
++	select {
++	case <-started:
++	case <-time.After(OneSecond):
++		t.Fatal("expected the job to run again after a panic")
++	}
++
++	wrapped.Run() // the second run is still going
++	close(finish)
++	<-done
++	if runs != 2 {
++		t.Errorf("expected the job to be skipped while it is running, got %d runs", runs)
++	}
++
++	wrapped.Run()
++	if runs != 3 {
++		t.Errorf("expected another run after the second one is done, got %d runs", runs)
++	}
++}
++
+ func TestChainSkipIfStillRunning(t *testing.T) {
+ 
+ 	t.Run("runs immediately", func(t *testing.T) {

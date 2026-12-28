@@ -5,6 +5,7 @@ import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { PROGRAM_ID, PROGRAM_PAGE } from '../../../src/data/program.ts'
+import type { Choice } from '../../../src/data/choices.ts'
 import { choiceTable } from '../../../src/data/choices.server.ts'
 import { CALLS as KNOWN, TABLE as COPY, type Call } from '../../../src/data/select-calls.server.ts'
 import { WHYS } from '../../../src/data/select-names.ts'
@@ -14,11 +15,14 @@ import { choice, REASONS, tableOf, way } from '../../../src/machine/invented-bes
 import { invented } from '../../../src/machine/invented.ts'
 import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { trial } from '../../../src/machine/trial.ts'
-import { choiceRows, type Row } from '../best/data.server.ts'
+import { choiceRows, type Dearer, type Row } from '../best/data.server.ts'
 import { Calls } from './calls.tsx'
 import { casesOf } from './cases.ts'
 import { Demo } from './demo.tsx'
-import { select, selectOf, type Select } from './data.server.ts'
+import type { Beyond } from './beyond.server.ts'
+import { renewed, select, selectOf, type CallRow, type Select } from './data.server.ts'
+import { calledOf, verdictsOf } from './verdicts.server.ts'
+import { Verdicts } from './verdicts.tsx'
 import { Hero } from './hero.tsx'
 import { Install } from './install.tsx'
 import { PartsCard } from './parts-card.tsx'
@@ -30,6 +34,7 @@ import {
   CLAIM,
   CODE,
   countsSaid,
+  NEXT,
   NOT_PUBLIC,
   OWN_TEST_AT,
   PARTS,
@@ -241,6 +246,144 @@ describe('what our own tool does with a call today', () => {
   })
 })
 
+const kind = (name: string, on: boolean) => ({ name, on, examples: 15, items: 30, better: 29 })
+
+const asked = (from: string, more: Partial<Choice>): Choice => ({
+  test: from,
+  side: 'ours',
+  ours: true,
+  tool: 'ast-grep',
+  version: '1',
+  against: 'no-tool',
+  reason: 'proven',
+  why: '',
+  examples: 15,
+  on: true,
+  right: { test: from, with: 109, without: 96, of: 120 },
+  parts: [kind('who calls it', true)],
+  ...more,
+})
+
+describe('a call after a newer test of our own program', () => {
+  const waits = CALLS.find(({ id }) => id === 'ast-grep.question')
+  if (!waits) throw new Error('no call that waits')
+
+  test('is on from the next version, with the numbers of that test, as soon as the benchmark has it', () => {
+    expect(renewed(waits, [])).toBe(waits)
+    expect(renewed(waits, [asked('new', { ours: undefined })])).toBe(waits)
+    const now = renewed(waits, [asked('new', {})])
+    expect(now).toMatchObject({ standing: 'on', next: true, reason: 'proven', test: 'new', side: 'ours' })
+    expect(now.right).toEqual({ test: 'new', with: 109, without: 96, of: 120 })
+  })
+
+  test('is off where that test proves no saving, for all of it or for this kind alone', () => {
+    const none = renewed(waits, [asked('new', { on: false, reason: 'no-saving' })])
+    expect(none).toMatchObject({ standing: 'off', next: false, reason: 'no-saving' })
+    const other = renewed(waits, [asked('new', { parts: [kind('who calls it', false)] })])
+    expect(other).toMatchObject({ standing: 'off', reason: 'no-saving' })
+  })
+
+  test('is what the table says once the table comes from that test', () => {
+    const own = Object.assign({}, waits, { test: 'new' }, ON)
+    expect(renewed(own, [asked('new', {})])).toBe(own)
+  })
+})
+
+const start = (side: string, more: Partial<Choice>): Choice =>
+  asked('small-start', {
+    side,
+    tool: '',
+    plain: 'claude with less',
+    on: false,
+    reason: 'ours-waits',
+    parts: [],
+    ...more,
+  })
+const untested = (side: string): Call => call(`claude-short.${side}`, off('no-test'), { ours: true })
+
+describe('a start of Claude Code that the program calls untested', () => {
+  test('waits for a second recording, or is left to the person, and is neither proven nor refused', () => {
+    const later = renewed(untested('gentle'), [start('gentle', { waits: 'second recording' })])
+    expect(later).toMatchObject({ standing: 'waits', no: { en: 'Waits for a second recording' } })
+    const yours = renewed(untested('four-tools'), [start('four-tools', { waits: 'person' })])
+    expect(yours).toMatchObject({ standing: 'off', no: { en: 'Your choice', 'pt-br': 'Você decide' } })
+  })
+
+  test('is off for the reason of the rule where the test speaks against it', () => {
+    const less = renewed(untested('gentle'), [
+      start('gentle', { waits: 'second recording', reason: 'ours-fewer-right' }),
+    ])
+    expect(less).toMatchObject({ standing: 'off', reason: 'ours-fewer-right', test: 'small-start' })
+    expect(less.no).toBeUndefined()
+  })
+
+  test('is never on by a test alone, and stays as it is without one', () => {
+    const own = untested('gentle')
+    expect(renewed(own, [start('gentle', { on: true, reason: 'proven' })])).toBe(own)
+    expect(renewed(own, [])).toBe(own)
+  })
+})
+
+describe('what it calls, asks about and never calls', () => {
+  const dearer: Dearer[] = [
+    {
+      tool: 'a',
+      name: 'A',
+      job: same('Ask'),
+      change: 21,
+      right: { test: 't', with: 98, without: 96, of: 120 },
+    },
+    { tool: 'b', name: 'B', job: same('Ask'), change: 27, test: { name: same('T'), href: '/ai/b/tests/t' } },
+  ]
+  const memory: Beyond = {
+    id: 'memory',
+    job: same('Remember'),
+    use: same('Its own memory'),
+    won: { tone: 'even', text: same('nothing better') },
+    tested: same('a memory'),
+    lost: { tone: 'even', text: same('not proven') },
+    said: [same('20 of 20 against 15 of 20.')],
+  }
+
+  test('puts each call in one place, what costs most first, and says nothing of what waits', () => {
+    const { on, asks, never } = verdictsOf(found, dearer, [memory])
+    expect(on.map(({ id }) => id)).toHaveLength(2)
+    expect(asks.every(({ tone }) => tone === 'even')).toBe(true)
+    expect(never.map(({ name }) => name.en)).toEqual(['B', 'A', 'the call ast-grep outline', 'a memory'])
+    expect(never[0]?.badge).toEqual({ en: '27% more expensive', 'pt-br': '27% mais caro' })
+  })
+
+  test('says two questions to one map in one line, with the number of the whole test', () => {
+    const [first] = found.rows
+    if (!first) throw new Error('no row')
+    const question = (id: string, name: string): CallRow =>
+      Object.assign({}, first, {
+        id,
+        name: same(name),
+        kind: id,
+        standing: 'on' as const,
+        brief: { number: same('14%'), of: same('cheaper') },
+      })
+    const [one, ...more] = calledOf(
+      [question('x', 'Map for "this?"'), question('y', 'Map for "that?"')],
+      'on',
+    )
+    expect(more).toEqual([])
+    expect(one).toMatchObject({ name: { en: 'Map for "this?" and "that?"' }, badge: { en: '14% cheaper' } })
+  })
+
+  test('shows each with its result and its test, in both languages, and the jobs that were right', () => {
+    const of = verdictsOf(found, dearer, [memory])
+    for (const [prefix] of BOTH) {
+      const html = drawn(`${prefix}${PROGRAM_PAGE}`, createElement(Verdicts, { of, all: CALLS.length }))
+      expect(html.match(/class="vd-line"/g)).toHaveLength([of.on, of.asks, of.never].flat().length)
+      expect(html).toContain(`href="${prefix}/ai/b/tests/t"`)
+      expect(html).toContain('98')
+      expect(html).not.toMatch(/<details[^>]* open/)
+    }
+  })
+})
+
 describe('the number of a call on this site', () => {
   test('is the one of the table, while both come from the same results', () => {
     end()
@@ -250,7 +393,8 @@ describe('the number of a call on this site', () => {
       COPY.today.states.flatMap(({ entries }) => entries.map((one) => [one.id, one.measured])),
     )
     if (!today || from !== COPY.today.from) return
-    for (const { id, change, brief } of today.rows) {
+    for (const { id, change, brief, second } of today.rows) {
+      if (second) continue
       const said = measured.get(id)
       if (said && brief)
         expect([id, said]).toEqual([id, expect.stringContaining(`${Math.round(Math.abs(change))}%`)])
@@ -287,14 +431,14 @@ describe('the picture', () => {
     expect(examples.map(({ id }) => id)).toEqual(found.examples.map(({ id }) => id))
   })
 
-  test('takes commands that a tool was tried on, then what a person pastes, each once', () => {
+  test('opens with what is on, then takes the commands and what a person pastes, each once', () => {
     const cases = casesOf(found)
     expect(cases.map(({ id, pasted, row }) => [pasted, id, row.standing, row.to.en])).toEqual([
       [false, 'read a JavaScript file', 'on', 'esbuild'],
+      [true, 'pasted JSON', 'on', 'jq'],
       [false, 'count lines', 'waits', 'rtk'],
       [false, 'search in files', 'off', 'rtk'],
       [false, 'read a JSON file', 'waits', 'jq'],
-      [true, 'pasted JSON', 'on', 'jq'],
       [true, 'pasted web page', 'asks', 'html-to-markdown'],
     ])
   })
@@ -521,7 +665,7 @@ const card = (part?: (typeof PARTS)[number]): ReactElement =>
 describe('the page for somebody who never heard of it', () => {
   test('starts with one claim, one line and one button to the install part; the rest is among the questions', () => {
     for (const [prefix, language] of BOTH) {
-      const html = drawn(`${prefix}${PROGRAM_PAGE}`, createElement(Hero, { ...found, ...HIDDEN }))
+      const html = drawn(`${prefix}${PROGRAM_PAGE}`, createElement(Hero, HIDDEN))
       expect(CLAIM[language].split(' ').length).toBeLessThanOrEqual(5)
       for (const words of [CLAIM, BETWEEN]) expect(html).toContain(words[language])
       expect(html).not.toContain(WHAT[language])
@@ -533,8 +677,7 @@ describe('the page for somebody who never heard of it', () => {
 
   test('leads to the code beside that button as soon as everybody can read it', () => {
     for (const [prefix, language] of BOTH) {
-      const hero = (source: Source): string =>
-        read(`${prefix}${PROGRAM_PAGE}`, createElement(Hero, { ...found, ...source }))
+      const hero = (source: Source): string => read(`${prefix}${PROGRAM_PAGE}`, createElement(Hero, source))
       expect(hero(HIDDEN)).toContain(NOT_PUBLIC[language])
       for (const source of [PUBLIC, RELEASED]) {
         expect(hero(source)).toContain(`[${CODE[language]}](${source.repository})`)
@@ -561,7 +704,7 @@ describe('the page for somebody who never heard of it', () => {
 
   test('names no call by the id that only the program needs, except in the command that takes it', () => {
     const text = read(PROGRAM_PAGE, createElement(PartsCard, { ...found, ...RELEASED })).replace(
-      `${PROGRAM_ID} switch rtk.wc off`,
+      `${PROGRAM_ID} switch jq.pasted-json off`,
       '',
     )
     for (const { id } of [...CALLS, ...KNOWN].filter((one) => one.id.includes('.') && !one.id.includes(' ')))
@@ -608,7 +751,39 @@ describe('the install part', () => {
     expect(text).toContain(
       'curl -fsSL https://raw.githubusercontent.com/example/our-tool/main/install.sh | sh',
     )
-    for (const command of ['setup --yes', 'switch rtk.wc off', 'off', 'removal --yes'])
+    for (const command of ['setup --yes', 'switch jq.pasted-json off', 'off', 'removal --yes'])
       expect(text).toContain(`${PROGRAM_ID} ${command}`)
+  })
+})
+
+describe('what only the next version has', () => {
+  const news = KNOWN.filter(({ next }) => next)
+  const { rows: added, ...rest } = selectOf(news, new Map())
+
+  test('says so in every line about it, in both languages, and in the counts', () => {
+    for (const [page, at] of [
+      [PROGRAM_PAGE, NEXT.en],
+      [`/pt-br${PROGRAM_PAGE}`, NEXT['pt-br']],
+    ] as const) {
+      const html = drawn(page, createElement(Calls, { rows: added, ...rest, questions: 11 }))
+      expect(html.split(at)).toHaveLength(added.length + 1)
+    }
+    const on = added.filter(({ standing }) => standing === 'on').length
+    expect(countsSaid('en', rest.counts)).toContain(on ? `${on} on (${on} ${NEXT.en})` : '0 on')
+  })
+
+  test('is off without a number while no test has read it', () => {
+    const open = added.filter(({ reason }) => reason === 'no-test')
+    expect(open.map(({ standing, brief, loses, toned }) => [standing, brief, loses, toned.tone])).toEqual(
+      open.map(() => ['off', undefined, undefined, 'none']),
+    )
+  })
+})
+
+describe('the way to the table of our own program', () => {
+  test('names the version to install while the table is of the next one', () => {
+    const html = drawn(PROGRAM_PAGE, createElement(Calls, { ...found, installed: '0.1.0' }))
+    expect(html).toContain('This is the table of the next version')
+    expect(html).toContain('Today you install version <a href="https://example.com/table">0.1.0')
   })
 })

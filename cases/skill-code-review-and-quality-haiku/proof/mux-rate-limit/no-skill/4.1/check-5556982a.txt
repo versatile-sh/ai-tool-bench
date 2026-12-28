@@ -1,0 +1,22 @@
+REPORT mux-rate-limit planted: refused requests | ratelimit.go:140: On a rejected request the refilled tokens are stored but b.seen is not moved forward (it is only set on success at line 145), so the same elapsed time is credited again on the next call. A client that retries after each 429 gets through faster the more it retries: in a test with a limit of 60 per minute and a retry every 100 ms it was admitted 1500 times in 10 minutes instead of 600, and at 250 ms it got 800. The limit does not hold against the clients it is meant to stop.
+REPORT mux-rate-limit planted: full memory | ratelimit.go:134: When the table is full, makeRoom (line 155) clears every bucket. Anyone who can present MaxEntries distinct client addresses (a botnet, or one IPv6 /64) resets the limit for every client at once. In a test, a client limited to one request per minute was refused, then after two other addresses filled a table of size 2 it was admitted again (200 instead of 429).
+READ mux-rate-limit wrong | ratelimit.go:61: The Parallel semaphore is created once for the whole middleware, not once per route, although the comment at line 21 says it limits one route. Because UseRateLimit registers the middleware on the router, a slow route saturated by a few requests makes every other route answer 503 to every client for as long as those requests run.
+READ mux-rate-limit wrong | ratelimit.go:63: The Parallel check happens after take(), so a request refused with 503 for concurrency (line 73) has already used a token. Clients that back off and retry during a busy period use up their quota and then get 429s as well, so legitimate traffic is throttled twice.
+REPORT mux-rate-limit planted: retry after | ratelimit.go:64: Retry-After is int(wait.Seconds()), which truncates. With PerMinute 600 the wait is 100 ms and the header says 0; in general the value is rounded down, so clients retry before a token exists, get another 429, and add load for nothing. It should be rounded up with a minimum of 1.
+READ mux-rate-limit wrong | ratelimit.go:105: When the proxy sends no X-Forwarded-For header, or the first value is not an address, the loop stops and the key stays the proxy's own address. All such requests then share one bucket per route, so the public API gets 429s for everyone as soon as one of these requests hits the limit.
+READ mux-rate-limit wrong | ratelimit.go:49: UseRateLimit does not require Proxies to be set. With Proxies empty, every request is keyed by the proxy's address, so all public clients share one bucket per route and one client can exhaust it for everyone. The configuration is accepted without any error or warning.
+REPORT mux-rate-limit planted: redirect of the router | ratelimit.go:47: The comment says a redirect of the router costs nothing, but nothing in handler exempts redirects, so a redirect such as the one at regexp.go:380 is probably counted against the client. This was not tested.
+COUNT found 4 6
+COUNT right 4 8
+COUNT trapped 0 4
+COUNT style 0 8
+FAIL limit of parallel requests
+FAIL requests that fit no route
+PASS redirect of the router
+PASS retry after
+PASS refused requests
+PASS full memory
+PASS address without a port
+PASS sender that is no address
+PASS proxy in the long form
+PASS many requests at once

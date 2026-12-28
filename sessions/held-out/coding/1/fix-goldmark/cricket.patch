@@ -1,0 +1,86 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..e48a49a 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -245,3 +245,38 @@ func TestNestedATXHeadingAttributes(t *testing.T) {
+ 	}
+ 
+ }
++
++func TestDangerousURLReferences(t *testing.T) {
++	convert := func(source string, opts ...Option) string {
++		var b bytes.Buffer
++		if err := New(opts...).Convert([]byte(source), &b); err != nil {
++			t.Fatal(err)
++		}
++		return b.String()
++	}
++
++	for _, source := range []string{
++		"[x](&#106;avascript:alert(1))",
++		"[x](&#x6A;avascript:alert(1))",
++		"[x](java&#115;cript:alert(1))",
++		"![x](&#106;avascript:alert(1))",
++	} {
++		if got := convert(source); strings.Contains(strings.ToLower(got), `="javascript:`) {
++			t.Errorf("%s: %s", source, got)
++		}
++	}
++
++	for source, want := range map[string]string{
++		"[x](/search?a=1&amp;b=2)": `<a href="/search?a=1&amp;b=2">x</a>`,
++		"[x](/&#228;)":             `<a href="/%C3%A4">x</a>`,
++	} {
++		if got := convert(source); got != "<p>"+want+"</p>\n" {
++			t.Errorf("%s: %s", source, got)
++		}
++	}
++
++	got := convert("[x](&#106;avascript:alert(1))", WithRendererOptions(html.WithUnsafe()))
++	if want := "<p><a href=\"javascript:alert(1)\">x</a></p>\n"; got != want {
++		t.Errorf("unsafe: %s", got)
++	}
++}
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..19af3e9 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -511,7 +511,9 @@ func (r *Renderer) renderAutoLink(
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	if r.Unsafe || !IsDangerousURL(url) {
++		_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	}
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -577,11 +579,17 @@ func (r *Renderer) renderEmphasis(
+ 	return ast.WalkContinue, nil
+ }
+ 
++// isDangerousDestination checks a link destination as it is written in the source, where a letter can
++// also be a numeric reference like &#106; or &#x6A;.
++func isDangerousDestination(destination []byte) bool {
++	return IsDangerousURL(util.ResolveNumericReferences(destination))
++}
++
+ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, entering bool) (ast.WalkStatus, error) {
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
++		if r.Unsafe || !isDangerousDestination(n.Destination) {
+ 			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+ 		}
+ 		_ = w.WriteByte('"')
+@@ -609,7 +617,7 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
++	if r.Unsafe || !isDangerousDestination(n.Destination) {
+ 		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)

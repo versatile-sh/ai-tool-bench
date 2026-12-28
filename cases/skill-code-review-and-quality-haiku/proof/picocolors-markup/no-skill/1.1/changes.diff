@@ -1,0 +1,56 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..33d4c55
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,50 @@
++Review of commit d18fcfe ("change"): color templates (markup.js)
++
++Verified: `node tests/markup.js` passes (exit 0). The bugs below are not covered by tests/markup.js.
++
++markup.js:58: link() output breaks truncate() and strip()
++  When: any call where colors are on and the result is passed through truncate() (exactly the README example,
++  README.md:31), or strip() is used for a log file.
++  Why: link() wraps text in OSC 8 sequences (\x1b]8;;URL\x07 ... \x1b]8;;\x07). strip() (line 62) only removes
++  CSI sequences (the `escapes` regex, line 5), so the URL is counted as visible text.
++  Repro: truncate(link(render("<#ff8800>{file}</#ff8800> is <bold>missing</bold>", {file: "src/index.js"}, c),
++         "file:///home/developer/projects/some/deep/directory/structure/src/index.js"), 80)
++  -> "\u001b]8;;file:///home/developer/projects/some/deep/directory/structure/src/index.js…\u001b[0m"
++  The visible message is gone, and the output ends inside an unterminated OSC 8 link.
++  strip(link("a.js", url)) -> "\u001b]8;;<url>\u0007a.js\u001b]8;;\u0007" (escape garbage in logs).
++
++markup.js:5: escapes regex misses OSC 8 sequences
++  Same root cause as above. Fix: also match /\x1b\][^\x07]*\x07/g (or strip OSC in strip() and make truncate()
++  skip them), and add a test for truncate(link(...)) and strip(link(...)).
++
++markup.js:73-80: truncate() ignores OSC sequences as zero-width
++  When: text containing a hyperlink longer than the width. The cut can land inside the opening OSC sequence,
++  so the ESC and the URL characters are counted as letters and the link is left open. Same repro as line 58.
++
++markup.js:1: require("fs") at module top level breaks the browser use claimed in README.md:23
++  When: a browser bundle (webpack 5, Vite, esbuild) includes markup.js. The README says "In a browser it works
++  too". Bundlers fail to resolve "fs", so the module will not load. Also markup.js requires ./picocolors.js, not
++  the picocolors.browser.js variant.
++  Fix: either drop the browser claim from the README, or lazy-require fs inside load() and make the module
++  browser-safe.
++
++markup.js:85: columns() throws in browsers when called without an argument
++  When: a browser (no global `process`) calls columns() with no argument. The default parameter
++  `stream = process.stdout` is evaluated and throws ReferenceError.
++  Fix: `typeof process !== "undefined" && process.stdout && process.stdout.columns || 80`.
++
++markup.js:75: truncate() is O(n^2)
++  When: each letter calls Array.from(strip(result)) again, so truncating a long text (e.g. a 100k-char log line)
++  is quadratic. Nit: track the visible count in a counter instead.
++
++tests/markup.js:22: test depends on the working directory
++  When: `node tests/markup.js` is run from any directory other than the repo root (and the test uses the
++  relative path "./no-such-file.json"). Nit: use path.join(__dirname, "no-such-file.json").
++
++tests/markup.js (missing coverage)
++  No test covers link() combined with truncate() or strip(), no test covers a multi-byte/wide character
++  (CJK, emoji) width, and load() is tested only for a missing file and a non-JSON file, not for a valid file.
++
++package.json / types.d.ts: markup.js is not typed
++  When: TypeScript users import "picocolors/markup.js". types.d.ts and picocolors.d.ts were not updated, so
++  the new exports have no declarations, although the README says TypeScript declarations are included.

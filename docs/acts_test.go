@@ -200,7 +200,7 @@ func TestEveryWayOfTheWrapperSaysWhatItsTestSays(t *testing.T) {
 		if is.GeomeanChangePct >= 0 {
 			t.Errorf("%s is not shorter in %s", way.Name, way.Test)
 		}
-		if reason := reasonOf(t, way.Test, way.Arm); (way.Waits == "") != (reason == "candidate" || reason == "proven") {
+		if reason := reasonOf(t, way.Test, way.Arm); (way.Waits == "") != slices.Contains([]string{result.Candidate, result.JobsNotHeld, result.Proven}, reason) {
 			t.Errorf("%s waits with %q, and best.json says %q", way.Name, way.Waits, reason)
 		}
 	}

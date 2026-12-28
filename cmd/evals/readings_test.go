@@ -17,6 +17,7 @@ var elsewhere = map[string]struct {
 }{
 	"understand": {folder: "understand", sets: "2", tasks: "sessions/tasks"},
 	"passed":     {folder: "esbuild", sets: "[34]", tasks: taskFolder, joined: true},
+	"coding":     {folder: "coding", sets: "1", tasks: "sessions/tasks", joined: true},
 }
 
 func TestEveryReaderFindsTheKnownVerdicts(t *testing.T) {

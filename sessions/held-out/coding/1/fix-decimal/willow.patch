@@ -1,0 +1,145 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index 0ba2325..067a18b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -9,6 +9,7 @@
+ - `NewFromString` rejects a sign right after a leading decimal point, such as `".-5"` [#447](https://github.com/shopspring/decimal/pull/447)
+ 
+ #### FEATURES
++- `NewFromString`, and so JSON, text and SQL decoding, accept the minus sign U+2212 in front of a number
+ - Add `TrimTrailingZeros` and `UseScientificNotation` settings for string output [#389](https://github.com/shopspring/decimal/pull/389) [#416](https://github.com/shopspring/decimal/pull/416)
+ - Add Spanner support with `EncodeSpanner` and `DecodeSpanner` for `Decimal` and `NullDecimal` [#395](https://github.com/shopspring/decimal/pull/395)
+ 
+diff --git a/decimal.go b/decimal.go
+index b1aa884..21db958 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -24,6 +24,7 @@ import (
+ 	"regexp"
+ 	"strconv"
+ 	"strings"
++	"unicode/utf8"
+ )
+ 
+ // DivisionPrecision is the number of decimal places in the result when it
+@@ -202,6 +203,7 @@ func NewFromBigRat(value *big.Rat, precision int32) Decimal {
+ //	d3, err := NewFromString("1.47000")
+ func NewFromString(value string) (Decimal, error) {
+ 	originalInput := value
++	value = normalizeSign(value)
+ 	var exp int64
+ 
+ 	// Check if number is using scientific notation and find dots
+@@ -210,7 +212,7 @@ func NewFromString(value string) (Decimal, error) {
+ 	for i, r := range value {
+ 		if r == 'E' || r == 'e' {
+ 			if eIndex > -1 {
+-				return Decimal{}, fmt.Errorf("can't convert %s to decimal: multiple 'E' characters found", value)
++				return Decimal{}, fmt.Errorf("can't convert %s to decimal: multiple 'E' characters found", originalInput)
+ 			}
+ 			eIndex = i
+ 			continue
+@@ -218,7 +220,7 @@ func NewFromString(value string) (Decimal, error) {
+ 
+ 		if r == '.' {
+ 			if pIndex > -1 {
+-				return Decimal{}, fmt.Errorf("can't convert %s to decimal: too many .s", value)
++				return Decimal{}, fmt.Errorf("can't convert %s to decimal: too many .s", originalInput)
+ 			}
+ 			pIndex = i
+ 		}
+@@ -228,9 +230,9 @@ func NewFromString(value string) (Decimal, error) {
+ 		expInt, err := strconv.ParseInt(value[eIndex+1:], 10, 32)
+ 		if err != nil {
+ 			if e, ok := err.(*strconv.NumError); ok && e.Err == strconv.ErrRange {
+-				return Decimal{}, fmt.Errorf("can't convert %s to decimal: fractional part too long", value)
++				return Decimal{}, fmt.Errorf("can't convert %s to decimal: fractional part too long", originalInput)
+ 			}
+-			return Decimal{}, fmt.Errorf("can't convert %s to decimal: exponent is not numeric", value)
++			return Decimal{}, fmt.Errorf("can't convert %s to decimal: exponent is not numeric", originalInput)
+ 		}
+ 		value = value[:eIndex]
+ 		exp = expInt
+@@ -240,7 +242,7 @@ func NewFromString(value string) (Decimal, error) {
+ 	if pIndex != -1 {
+ 		if pIndex+1 < len(value) && (value[pIndex+1] == '-' || value[pIndex+1] == '+') {
+ 			// ParseInt and SetString would accept the sign once the point is removed, as in ".-5"
+-			return Decimal{}, fmt.Errorf("can't convert %s to decimal", value)
++			return Decimal{}, fmt.Errorf("can't convert %s to decimal", originalInput)
+ 		}
+ 		numLen--
+ 		expInt := -len(value[pIndex+1:])
+@@ -252,7 +254,7 @@ func NewFromString(value string) (Decimal, error) {
+ 	if numLen <= 18 {
+ 		parsed64, ok := parseInt64SkipIndex(value, pIndex)
+ 		if !ok {
+-			return Decimal{}, fmt.Errorf("can't convert %s to decimal", value)
++			return Decimal{}, fmt.Errorf("can't convert %s to decimal", originalInput)
+ 		}
+ 		dValue = big.NewInt(parsed64)
+ 	} else {
+@@ -263,7 +265,7 @@ func NewFromString(value string) (Decimal, error) {
+ 		dValue = new(big.Int)
+ 		_, ok := dValue.SetString(intString, 10)
+ 		if !ok {
+-			return Decimal{}, fmt.Errorf("can't convert %s to decimal", value)
++			return Decimal{}, fmt.Errorf("can't convert %s to decimal", originalInput)
+ 		}
+ 	}
+ 
+@@ -281,6 +283,14 @@ func NewFromString(value string) (Decimal, error) {
+ 	}, nil
+ }
+ 
++// normalizeSign replaces a minus sign (U+2212) at the start of s with the hyphen-minus of the keyboard.
++func normalizeSign(s string) string {
++	if r, size := utf8.DecodeRuneInString(s); r == '−' {
++		return "-" + s[size:]
++	}
++	return s
++}
++
+ // parseInt64SkipIndex parses s without the byte at index skip as strconv.ParseInt(s, 10, 64) would,
+ // s must have at most 18 other bytes so that the result can't overflow.
+ func parseInt64SkipIndex(s string, skip int) (int64, bool) {
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..3b6817f 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,36 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestNewFromStringMinusSign(t *testing.T) {
++	for in, want := range map[string]string{
++		"−12.50":                     "-12.50",
++		"−.5":                        "-.5",
++		"−0":                         "-0",
++		"−1.5e3":                     "-1.5e3",
++		"−1234567890123456789012.34": "-1234567890123456789012.34",
++	} {
++		got, err := NewFromString(in)
++		if err != nil {
++			t.Errorf("%s: %s", in, err)
++			continue
++		}
++		if expected := RequireFromString(want); !got.Equal(expected) || got.Exponent() != expected.Exponent() {
++			t.Errorf("%s: expected %s, got %s", in, expected, got)
++		}
++
++		var unmarshaled Decimal
++		if err := unmarshaled.UnmarshalJSON([]byte(`"` + in + `"`)); err != nil || !unmarshaled.Equal(got) {
++			t.Errorf("%s: unmarshaled to %s, %v", in, unmarshaled, err)
++		}
++	}
++
++	for _, in := range []string{"−", "1−2", "12−", "−−5", "−-5", "-−5", "−+5", "+−5", ".−5", "−abc"} {
++		_, err := NewFromString(in)
++		if err == nil {
++			t.Errorf("%s: expected an error", in)
++		} else if !strings.Contains(err.Error(), in) {
++			t.Errorf("%s: not in the error message: %s", in, err)
++		}
++	}
++}

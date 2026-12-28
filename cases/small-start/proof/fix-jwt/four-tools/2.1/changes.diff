@@ -1,0 +1,67 @@
+diff --git a/parser.go b/parser.go
+index 5a912a6..207633e 100644
+--- a/parser.go
++++ b/parser.go
+@@ -192,7 +192,11 @@ func (p *Parser) ParseUnverified(tokenString string, claims Claims) (token *Toke
+ 		return token, parts, newError("signing method (alg) is unspecified", ErrTokenUnverifiable)
+ 	}
+ 
+-	// Parse token signature
++	// Parse token signature. The base64 decoder silently skips CR and LF, so
++	// reject them here to avoid accepting altered forms of a signed token.
++	if strings.ContainsAny(parts[2], "\r\n") {
++		return token, parts, newError("signature contains a newline character", ErrTokenMalformed)
++	}
+ 	token.Signature, err = p.DecodeSegment(parts[2])
+ 	if err != nil {
+ 		return token, parts, newError("could not base64 decode signature", ErrTokenMalformed, err)
+diff --git a/parser_test.go b/parser_test.go
+index 7435606..a0dcbd5 100644
+--- a/parser_test.go
++++ b/parser_test.go
+@@ -7,6 +7,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"reflect"
++	"strings"
+ 	"testing"
+ 	"time"
+ 
+@@ -889,3 +890,37 @@ func benchmarkSigning(b *testing.B, method jwt.SigningMethod, key any) {
+ 		}
+ 	})
+ }
++
++func TestParser_ParseWithNewlineInSignature(t *testing.T) {
++	key := []byte("secret")
++	tokenString, err := jwt.New(jwt.SigningMethodHS256).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	i := strings.LastIndex(tokenString, ".") + 1
++
++	tests := []struct {
++		name        string
++		tokenString string
++		options     []jwt.ParserOption
++	}{
++		{"leading LF", tokenString[:i] + "\n" + tokenString[i:], nil},
++		{"LF in the middle", tokenString[:i+4] + "\n" + tokenString[i+4:], nil},
++		{"trailing LF", tokenString + "\n", nil},
++		{"trailing CR", tokenString + "\r", nil},
++		{"trailing CRLF with strict decoding", tokenString + "\r\n", []jwt.ParserOption{jwt.WithStrictDecoding()}},
++		{"trailing LFs with padding allowed", tokenString + "=\n\n\n\n", []jwt.ParserOption{jwt.WithPaddingAllowed()}},
++	}
++
++	for _, data := range tests {
++		t.Run(data.name, func(t *testing.T) {
++			token, err := jwt.Parse(data.tokenString, func(*jwt.Token) (any, error) { return key, nil }, data.options...)
++			if !errors.Is(err, jwt.ErrTokenMalformed) {
++				t.Errorf("expected ErrTokenMalformed, got %v", err)
++			}
++			if token.Valid {
++				t.Error("expected token to be invalid")
++			}
++		})
++	}
++}

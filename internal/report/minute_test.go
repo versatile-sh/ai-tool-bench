@@ -140,7 +140,7 @@ func TestTheColumnCostHoldsThePriceWhateverTheTestAskedAbout(t *testing.T) {
 				continue
 			}
 			cells := strings.Split(rows[at], " | ")
-			if got := strings.ReplaceAll(cells[3], "**", ""); got != want {
+			if got := strings.TrimSuffix(strings.ReplaceAll(cells[3], "**", ""), " (too few items)"); got != want {
 				t.Errorf("%s of %s: the column Cost shows %q, and the price changed by %q", v.Arm, c.ID, got, want)
 			}
 			if v.Metric != price {
@@ -152,6 +152,19 @@ func TestTheColumnCostHoldsThePriceWhateverTheTestAskedAbout(t *testing.T) {
 	}
 	if others == 0 {
 		t.Error("no test asks about something else than the price, so this test proves nothing about them")
+	}
+}
+
+func TestAToolBesideTheMainOneStandsInTheShortAnswerWhateverCameOut(t *testing.T) {
+	said := minute(published(t))
+	for group, want := range map[string][]string{cheaper: {"[jq, ", "[toon, "}, dearer: {"[serena, ", "[tokensave, "}} {
+		_, line, found := strings.Cut(said, "\n- **"+group+":** ")
+		line, _, _ = strings.Cut(line, "\n")
+		for _, name := range want {
+			if !found || strings.Count(line, name) < 2 {
+				t.Errorf("%s has to stand under %s for each of its tests:\n%s", name, group, line)
+			}
+		}
 	}
 }
 

@@ -1,0 +1,85 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..3180782 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -262,9 +263,24 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 	return nil, "", func() {}
+ }
+ 
++// hasZeroWeight reports whether the parameters of an accepted encoding contain
++// a weight of 0, which means "not acceptable" (RFC 9110, section 12.4.2).
++func hasZeroWeight(params string) bool {
++	for _, param := range strings.Split(params, ";") {
++		key, value, _ := strings.Cut(param, "=")
++		if strings.TrimSpace(key) != "q" {
++			continue
++		}
++		weight, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
++		return err == nil && weight == 0
++	}
++	return false
++}
++
+ func matchAcceptEncoding(accepted []string, encoding string) bool {
+ 	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
++		name, params, _ := strings.Cut(v, ";")
++		if strings.Contains(name, encoding) && !hasZeroWeight(params) {
+ 			return true
+ 		}
+ 	}
+diff --git a/middleware/compress_test.go b/middleware/compress_test.go
+index d3851fe..094c19b 100644
+--- a/middleware/compress_test.go
++++ b/middleware/compress_test.go
+@@ -393,3 +393,42 @@ func decodeResponseBody(t *testing.T, resp *http.Response) string {
+ 
+ 	return string(respBody)
+ }
++
++func TestCompressorZeroWeight(t *testing.T) {
++	tests := []struct {
++		accept   string
++		expected string
++	}{
++		{"gzip;q=0", ""},
++		{"gzip; q=0", ""},
++		{"GZIP;Q=0.000", ""},
++		{"gzip;q=0, deflate", "deflate"},
++		{"gzip;q=0, deflate;q=0", ""},
++		{"deflate;q=0, gzip", "gzip"},
++		{"gzip;q=0.5", "gzip"},
++		{"br;q=1.0, gzip;q=0.001", "gzip"},
++		{"gzip;q=1, deflate", "gzip"},
++	}
++
++	handler := Compress(5)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "text/plain")
++		io.WriteString(w, "textstring")
++	}))
++
++	for _, tc := range tests {
++		t.Run(tc.accept, func(t *testing.T) {
++			req := httptest.NewRequest(http.MethodGet, "/", nil)
++			req.Header.Set("Accept-Encoding", tc.accept)
++			rec := httptest.NewRecorder()
++			handler.ServeHTTP(rec, req)
++
++			resp := rec.Result()
++			if got := resp.Header.Get("Content-Encoding"); got != tc.expected {
++				t.Errorf("Content-Encoding = %q, want %q", got, tc.expected)
++			}
++			if got := decodeResponseBody(t, resp); got != "textstring" {
++				t.Errorf("body = %q, want %q", got, "textstring")
++			}
++		})
++	}
++}

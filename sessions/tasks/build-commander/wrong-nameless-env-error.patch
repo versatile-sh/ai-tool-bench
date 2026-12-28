@@ -1,0 +1,106 @@
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..f6aae7d 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -709,13 +709,13 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     this.on('option:' + oname, (val) => {
+-      const invalidValueMessage = `error: option '${option.flags}' argument '${val}' is invalid.`;
++      const invalidValueMessage = `error: option '${option.flags}' argument '${option.isSecret ? '***' : val}' is invalid.`;
+       handleOptionValue(val, invalidValueMessage, 'cli');
+     });
+ 
+     if (option.envVar) {
+       this.on('optionEnv:' + oname, (val) => {
+-        const invalidValueMessage = `error: option '${option.flags}' value '${val}' from env '${option.envVar}' is invalid.`;
++        const invalidValueMessage = option.isSecret ? 'error: a value from the environment is invalid.' : `error: option '${option.flags}' value '${val}' from env '${option.envVar}' is invalid.`;
+         handleOptionValue(val, invalidValueMessage, 'env');
+       });
+     }
+diff --git a/lib/help.js b/lib/help.js
+index d39a587..f08e14e 100644
+--- a/lib/help.js
++++ b/lib/help.js
+@@ -345,13 +345,15 @@ export class Help {
+         (option.isBoolean() && typeof option.defaultValue === 'boolean');
+       if (showDefault) {
+         extraInfo.push(
+-          `default: ${option.defaultValueDescription || JSON.stringify(option.defaultValue)}`,
++          `default: ${option.defaultValueDescription || (option.isSecret ? '***' : JSON.stringify(option.defaultValue))}`,
+         );
+       }
+     }
+     // preset for boolean and negated are more for programmer than end user
+     if (option.presetArg !== undefined && option.optional) {
+-      extraInfo.push(`preset: ${JSON.stringify(option.presetArg)}`);
++      extraInfo.push(
++        `preset: ${option.isSecret ? '***' : JSON.stringify(option.presetArg)}`,
++      );
+     }
+     if (option.envVar !== undefined) {
+       extraInfo.push(`env: ${option.envVar}`);
+diff --git a/lib/option.js b/lib/option.js
+index ff8886a..c061598 100644
+--- a/lib/option.js
++++ b/lib/option.js
+@@ -30,6 +30,7 @@ export class Option {
+     this.envVar = undefined;
+     this.parseArg = undefined;
+     this.hidden = false;
++    this.isSecret = false;
+     this.argChoices = undefined;
+     this.conflictsWith = [];
+     this.implied = undefined;
+@@ -146,6 +147,18 @@ export class Option {
+     return this;
+   }
+ 
++  /**
++   * Never show the value of the option in the help or in an error.
++   *
++   * @param {boolean} [secret=true]
++   * @return {Option}
++   */
++
++  secret(secret = true) {
++    this.isSecret = !!secret;
++    return this;
++  }
++
+   /**
+    * Hide option in help.
+    *
+diff --git a/typings/index.d.ts b/typings/index.d.ts
+index 4c5667a..fb11327 100644
+--- a/typings/index.d.ts
++++ b/typings/index.d.ts
+@@ -177,6 +177,11 @@ export class Option {
+    */
+   hideHelp(hide?: boolean): this;
+ 
++  /**
++   * Never show the value of the option in the help or in an error.
++   */
++  secret(secret?: boolean): this;
++
+   /**
+    * Only allow option value to be one of choices.
+    */
+diff --git a/tests/options.secret.test.js b/tests/options.secret.test.js
+new file mode 100644
+--- /dev/null
++++ b/tests/options.secret.test.js
+@@ -0,0 +1,12 @@
++import assert from 'node:assert/strict';
++import { test } from 'node:test';
++import { Command, Option } from '../index.js';
++
++test('when an option is secret then its default is not in the help', () => {
++  const program = new Command();
++  program.addOption(
++    new Option('--token <value>').default('hunter2').secret(),
++  );
++  assert.equal(program.helpInformation().includes('hunter2'), false);
++  assert.equal(program.helpInformation().includes('--token'), true);
++});

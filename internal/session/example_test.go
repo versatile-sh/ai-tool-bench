@@ -26,7 +26,7 @@ const (
 
 func workOf(t *testing.T, r *Recorder, task Task, name string) Checked {
 	t.Helper()
-	from, err := r.seed(t.Context(), task)
+	from, err := beforeItsTalk(t, r, task)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func workOf(t *testing.T, r *Recorder, task Task, name string) Checked {
 	if task.Repo != "" {
 		in["source"] = fetched(t, r.Plan, task.Repo)
 	}
-	task.base = from.base
+	task.base, task.wording = from.base, answers(t, task, name)
 	done, err := r.Plan.Check(t.Context(), Containers, in, task, dir)
 	if err != nil {
 		t.Fatal(err)

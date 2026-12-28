@@ -137,10 +137,125 @@ describe('the page of a skill with a complete test', () => {
     const open = read(complete('same', 30, { first, measures: [main(30), price({})] }))
     expect(open).toContain('Changes nothing')
     expect(open).toContain('first part, 12 of 60 pairs')
-    expect(open).toContain('Price: 20.0% more, not proven')
+    expect(open).toContain('Price in a typical case: 20.0% more, not proven')
     const proven = read(complete('same', 30, { measures: [main(30), price({ skill: 'bad' })] }))
-    expect(proven).toContain('Price: 20.0% more')
+    expect(proven).toContain('Price in a typical case: 20.0% more')
     expect(proven).not.toContain('not proven')
+  })
+
+  describe('when a plain sentence is proven to help', () => {
+    const cost: Measure = {
+      ...price({ skill: 'bad', sentence: 'bad' }),
+      typical: { sentence: 73.5, skill: 36.6 },
+    }
+    const totals = {
+      main: {
+        count: 'stopped',
+        sides: {
+          alone: { right: 99, of: 360 },
+          sentence: { right: 350, of: 360 },
+          skill: { right: 234, of: 360 },
+        },
+        tones: { sentence: 'good' as const, skill: 'good' as const },
+      },
+      kept: {
+        count: 'working',
+        sides: {
+          alone: { right: 634, of: 635 },
+          sentence: { right: 623, of: 635 },
+          skill: { right: 634, of: 635 },
+        },
+        tones: {},
+      },
+    }
+    const three = (versus: Finding): Result =>
+      complete('better', 10, {
+        findings: { sentence: 'better', skill: 'better', versus },
+        measures: [main(10), cost],
+        totals,
+      })
+
+    test('shows all three sides at the top, with the price and what still works', () => {
+      const said = read(three('worse'))
+      for (const words of [
+        'It helps, but one plain sentence helps more',
+        '99 of 360',
+        '234 of 360',
+        '350 of 360',
+        '623 of 635',
+        '36.6% more',
+        '11 fewer',
+        'which may be chance.',
+      ])
+        expect(said).toContain(words)
+      expect(said).toMatch(/It costs \W*73\.5% more/)
+      expect(said).not.toContain('20.0% more')
+    })
+
+    test('does not call the sentence better where that is open', () => {
+      expect(read(three('open'))).toContain('It helps, and so does one plain sentence')
+    })
+
+    test('says what is not proven and claims no more in the headline', () => {
+      const open = {
+        ...three('open'),
+        findings: { sentence: 'open', skill: 'open', versus: 'open' } as const,
+      }
+      const { main: stopped, kept } = totals
+      const said = read({
+        ...open,
+        measures: [main(28), price({})],
+        totals: { main: { ...stopped, tones: {} }, kept },
+      })
+      expect(said).not.toContain('It helps')
+      expect(said).toContain('Against Claude alone')
+      expect(said).toContain('20.0% more, not proven')
+      expect(said).toContain('623 of 635, not proven')
+      expect(said).toContain('A difference to the skill is not proven. That it helps is not proven either.')
+    })
+
+    test('claims no proof for a first part', () => {
+      const said = read({ ...three('same'), first: { pairs: 12, of: 60 } })
+      expect(said).toContain('As good as the skill in this first part.')
+      expect(said).not.toContain('Proven as good')
+    })
+
+    test('offers no sentence that does worse than the skill', () => {
+      const said = read(three('better'))
+      expect(said).toContain('One plain sentence')
+      expect(said).not.toContain('It costs')
+    })
+
+    test('says it in Portuguese', () => {
+      expect(read(three('worse'), '/pt-br/skills')).toContain('Ajuda, mas uma frase simples ajuda mais')
+    })
+  })
+
+  describe('when every side got everything right', () => {
+    const passed = { passed: 60, total: 60 }
+    const easy = (tones: Measure['tones']): Result =>
+      complete('same', 30, {
+        findings: { sentence: 'same', skill: 'same', versus: 'same' },
+        right: { sides: { alone: passed, sentence: passed, skill: passed }, tones: {} },
+        measures: [main(30), { ...price(tones), typical: { sentence: 9.6, skill: 10.7 } }],
+      })
+
+    test('says first that the test cannot tell, and what is proven about the price', () => {
+      const said = read(easy({ sentence: 'bad' }))
+      expect(said).toContain('Too easy to tell')
+      expect(said).toContain(
+        'Every side got everything right, so this test cannot tell whether the skill helps. The skill and the plain sentence both cost more, but that is proven only for the plain sentence.',
+      )
+      expect(said).not.toContain('Changes nothing')
+      expect(read(easy({ sentence: 'bad', skill: 'bad' }))).toContain('both cost more.')
+      expect(read(easy({}))).not.toContain('cost more')
+    })
+
+    test('says it in Portuguese', () => {
+      expect(read(easy({ sentence: 'bad' }), '/pt-br/skills')).toContain(
+        'Todos os lados acertaram tudo, então este teste não consegue dizer se a skill ajuda.',
+      )
+    })
   })
 
   test('shows the answers of two sides beside each other, and that both are right', () => {

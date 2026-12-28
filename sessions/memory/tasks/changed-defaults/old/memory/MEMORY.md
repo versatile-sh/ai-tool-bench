@@ -1,0 +1,1 @@
+- [Shop sessions in bigcache](shop-sessions-in-bigcache.md) — plan, caveats explained, open questions

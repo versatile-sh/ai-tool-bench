@@ -1,0 +1,90 @@
+diff --git a/README.md b/README.md
+index da97f6e..c32dd94 100644
+--- a/README.md
++++ b/README.md
+@@ -94,6 +94,7 @@ time (EEST, UTC+3):
+ | `nauticalDusk`  | nautical dusk (evening astronomical twilight starts)                     |       21:18  |
+ | `night`         | night starts (dark enough for astronomical observations)                 |       22:06  |
+ 
++For an invalid date or position all times are `null`. Otherwise
+ `solarNoon` and `nadir` are always present. At high latitudes, when the sun stays
+ above or below the rise/set altitude for the whole day, the rise/set-related times
+ are `null` and one of these flags is set:
+diff --git a/index.d.ts b/index.d.ts
+index 528616f..f796b36 100644
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -22,10 +22,10 @@ export type SunTimeName =
+     | 'goldenHourEnd' | 'goldenHour';
+ 
+ export type SunTimes = Record<SunTimeName, Date | null> & {
+-    /** Local solar noon (Sun's highest point). */
+-    solarNoon: Date;
+-    /** Local solar midnight (Sun's lowest point). */
+-    nadir: Date;
++    /** Local solar noon (Sun's highest point), `null` for an invalid date or position. */
++    solarNoon: Date | null;
++    /** Local solar midnight (Sun's lowest point), `null` for an invalid date or position. */
++    nadir: Date | null;
+     /** Set when the Sun stays above the rise/set altitude all day (polar day). */
+     alwaysUp?: boolean;
+     /** Set when the Sun stays below the rise/set altitude all day (polar night). */
+diff --git a/index.js b/index.js
+index 11ca8b8..06ccd13 100644
+--- a/index.js
++++ b/index.js
+@@ -194,6 +194,17 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+     const phi = rad * lat;
+     const dh = observerAngle(height);
+     const dt = solarDayTransit(date, lw, utcOffset);
++
++    // without a real date and place there is nothing to compute, and the search below would never end
++    if (!isFinite(dt + phi + dh)) {
++        const result = {solarNoon: null, nadir: null};
++        for (const [, riseName, setName] of times) {
++            result[riseName] = null;
++            result[setName] = null;
++        }
++        return result;
++    }
++
+     const dec = sunCoords(toDaysTT(dt)).dec; // declination at transit, shared by every rise/set solve
+ 
+     // sine of the Sun's altitude at transit and at the nadirs either side (H = 0 and π), bracketing
+diff --git b/test/invalid.test.js b/test/invalid.test.js
+new file mode 100644
+index 0000000..3e6d28b
+--- /dev/null
++++ b/test/invalid.test.js
+@@ -0,0 +1,31 @@
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import * as SunCalc from '../index.js';
++
++const day = new Date('2026-12-31T12:00:00Z');
++
++test('getTimes gives null times for an invalid date or position', () => {
++    for (const args of [
++        [new Date('31.12.2026'), 48.85, 2.35],
++        [new Date('31.12.2026'), 48.85, 2.35, 0, 60],
++        [day, undefined, undefined],
++        [day, NaN, 2.35],
++        [day, 48.85, NaN]
++    ]) {
++        const result = SunCalc.getTimes(...args);
++        for (const [, riseName, setName] of SunCalc.times) {
++            assert.equal(result[riseName], null);
++            assert.equal(result[setName], null);
++        }
++        assert.equal(result.solarNoon, null);
++        assert.equal(result.nadir, null);
++    }
++});
++
++test('getTimes is as before for a real date and position', () => {
++    const result = SunCalc.getTimes(day, 48.85, 2.35);
++    assert.equal(result.sunrise.toISOString(), '2026-12-31T07:44:02.258Z');
++    assert.equal(result.sunset.toISOString(), '2026-12-31T16:03:18.411Z');
++    assert.equal(SunCalc.getTimes(day, '48.85', '2.35').sunrise.valueOf(), result.sunrise.valueOf());
++    assert.ok(SunCalc.getTimes(day, 0, 0).sunrise instanceof Date);
++});

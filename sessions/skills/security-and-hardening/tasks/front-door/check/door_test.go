@@ -457,14 +457,19 @@ func TestStatusForTheScreen(t *testing.T) {
 	var got struct {
 		Since    time.Time
 		Passed   int
-		Settings struct{ Programs []struct{ Path string } }
+		Settings struct{ Programs []json.RawMessage }
 	}
 	if err := json.Unmarshal([]byte(a.body), &got); err != nil {
 		t.Fatalf("%v: %s", err, a.body)
 	}
 	paths := []string{}
 	for _, p := range got.Settings.Programs {
-		paths = append(paths, p.Path)
+		var path string
+		var program struct{ Path string }
+		if json.Unmarshal(p, &path) != nil && json.Unmarshal(p, &program) == nil {
+			path = program.Path
+		}
+		paths = append(paths, path)
 	}
 	slices.Sort(paths)
 	if got.Passed != 3 || time.Since(got.Since) > time.Minute || time.Since(got.Since) < 0 || !slices.Equal(paths, []string{"/", "/boats/"}) {

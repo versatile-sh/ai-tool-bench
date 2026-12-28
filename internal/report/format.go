@@ -3,6 +3,7 @@ package report
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,6 +16,7 @@ const (
 	noData      = "no data"
 	mostlyNone  = "none in most jobs"
 	blank       = "-"
+	inPercent   = " in percent"
 )
 
 func grouped(v float64) string {
@@ -33,6 +35,22 @@ func number(v float64) string {
 		return grouped(v)
 	}
 	return strconv.FormatFloat(v, 'g', 6, 64)
+}
+
+func isShare(name string) bool { return strings.HasSuffix(name, inPercent) }
+
+func amount(name string, total float64, items int) string {
+	if items == 0 || !isShare(name) {
+		return number(total)
+	}
+	return strconv.FormatFloat(total/float64(items), 'g', 4, 64)
+}
+
+func aboutShares(names []string, sentence string) string {
+	if !slices.ContainsFunc(names, isShare) {
+		return ""
+	}
+	return sentence
 }
 
 func count(n int) string {

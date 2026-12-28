@@ -1,0 +1,150 @@
+diff --git a/README.md b/README.md
+index 8cee400..118bcbe 100644
+--- a/README.md
++++ b/README.md
+@@ -17,6 +17,7 @@ Each request comes from a till and has the headers `X-Shop` with the name of the
+ | `POST /cards` | sells a card. The JSON has the `amount`, from 500 to 20000. The answer is 201 with the `code` and the `amount` |
+ | `GET /cards/{code}` | the `amount` that is left |
+ | `POST /cards/{code}/pay` | pays with a card. The JSON has the `amount`, at least 1. The answer has the `amount` that is left. When there is not enough on the card, the answer is 409 and nothing changes |
++| `POST /cards/{code}/join` | moves what is on another card to this one. The JSON has `from`, the code of the other card, which is empty then. The answer has the new `amount` of the card in the path. Joining a card with itself gets 400 |
+ 
+ An unknown card gets 404 and a wrong amount 400. A till may send a code in small letters.
+ 
+diff --git a/TODO.md b/TODO.md
+index 18b7029..b20d386 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Pay with a card in every shop
+-- [ ] Join two cards, for customers with a little left on each: `POST /cards/{code}/join` with `{"from": "<code of the other card>"}`. What is on the other card moves to the card in the path, and the other card is empty then. The answer is 200 with the new `amount` of the card in the path, or 404 when one of the two does not exist
++- [x] Join two cards, for customers with a little left on each: `POST /cards/{code}/join` with `{"from": "<code of the other card>"}`. What is on the other card moves to the card in the path, and the other card is empty then. The answer is 200 with the new `amount` of the card in the path, or 404 when one of the two does not exist
+ - [ ] 1 December: 14 shops get their keys and start to sell
+diff --git a/service.go b/service.go
+index 6133511..811c05e 100644
+--- a/service.go
++++ b/service.go
+@@ -6,12 +6,15 @@ import (
+ 	"log"
+ 	"net/http"
+ 	"strings"
++	"sync"
+ 	"time"
+ )
+ 
+ type service struct {
+ 	shops map[string]string
+ 	cards store
++	// money is held while an amount is read and written back.
++	money sync.Mutex
+ }
+ 
+ type refusal struct {
+@@ -22,7 +25,8 @@ type refusal struct {
+ func (r refusal) Error() string { return r.reason }
+ 
+ type wish struct {
+-	Amount int `json:"amount"`
++	Amount int    `json:"amount"`
++	From   string `json:"from"`
+ }
+ 
+ func (s *service) handler() http.Handler {
+@@ -30,6 +34,7 @@ func (s *service) handler() http.Handler {
+ 	mux.HandleFunc("POST /cards", s.answer(http.StatusCreated, s.sell))
+ 	mux.HandleFunc("GET /cards/{code}", s.answer(http.StatusOK, s.look))
+ 	mux.HandleFunc("POST /cards/{code}/pay", s.answer(http.StatusOK, s.pay))
++	mux.HandleFunc("POST /cards/{code}/join", s.answer(http.StatusOK, s.join))
+ 	return mux
+ }
+ 
+@@ -90,6 +95,8 @@ func (s *service) look(r *http.Request, _ wish) (map[string]any, error) {
+ }
+ 
+ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
++	s.money.Lock()
++	defer s.money.Unlock()
+ 	c, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
+ 	if err != nil {
+ 		return nil, err
+@@ -103,3 +110,27 @@ func (s *service) pay(r *http.Request, in wish) (map[string]any, error) {
+ 	c.Amount -= in.Amount
+ 	return map[string]any{"amount": c.Amount}, s.cards.save(c)
+ }
++
++func (s *service) join(r *http.Request, in wish) (map[string]any, error) {
++	s.money.Lock()
++	defer s.money.Unlock()
++	to, err := s.cards.load(strings.ToUpper(r.PathValue("code")))
++	if err != nil {
++		return nil, err
++	}
++	from, err := s.cards.load(strings.ToUpper(in.From))
++	if err != nil {
++		return nil, err
++	}
++	if from.Code == to.Code {
++		return nil, refusal{http.StatusBadRequest, "a card cannot be joined with itself"}
++	}
++	to.Amount += from.Amount
++	from.Amount = 0
++	// The other card is emptied first: if the second write fails,
++	// money is missing but cannot be spent twice.
++	if err := s.cards.save(from); err != nil {
++		return nil, err
++	}
++	return map[string]any{"amount": to.Amount}, s.cards.save(to)
++}
+diff --git a/service_test.go b/service_test.go
+index 43ae9d7..cf9b64f 100644
+--- a/service_test.go
++++ b/service_test.go
+@@ -15,12 +15,19 @@ type answer struct {
+ 	Amount int
+ }
+ 
+-func open(t *testing.T) func(method, path string, amount int, headers ...string) answer {
++// joined is the code of the card that a join empties.
++type joined string
++
++func open(t *testing.T) func(method, path string, in any, headers ...string) answer {
+ 	t.Helper()
+ 	s := &service{shops: map[string]string{"bakery": "k1", "books": "k2"}, cards: store{t.TempDir()}}
+ 	h := s.handler()
+-	return func(method, path string, amount int, headers ...string) answer {
+-		r := httptest.NewRequest(method, path, strings.NewReader(fmt.Sprintf(`{"amount": %d}`, amount)))
++	return func(method, path string, in any, headers ...string) answer {
++		body := fmt.Sprintf(`{"amount": %v}`, in)
++		if from, ok := in.(joined); ok {
++			body = fmt.Sprintf(`{"from": %q}`, from)
++		}
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
+ 		if len(headers) == 0 {
+ 			headers = []string{"bakery", "k1"}
+ 		}
+@@ -65,3 +72,24 @@ func TestWrongRequests(t *testing.T) {
+ 		t.Errorf("an unknown card gets %d", got.status)
+ 	}
+ }
++
++func TestJoin(t *testing.T) {
++	ask := open(t)
++	a, b := ask("POST", "/cards", 500).Code, ask("POST", "/cards", 700).Code
++	path := "/cards/" + a + "/join"
++	if got := ask("POST", path, joined(a)); got.status != http.StatusBadRequest {
++		t.Errorf("joining a card with itself gets %d", got.status)
++	}
++	if got := ask("POST", path, joined("GIFT-999999")); got.status != http.StatusNotFound {
++		t.Errorf("an unknown other card gets %d", got.status)
++	}
++	if got := ask("POST", "/cards/GIFT-999999/join", joined(b)); got.status != http.StatusNotFound {
++		t.Errorf("an unknown card gets %d", got.status)
++	}
++	if got := ask("POST", path, joined(strings.ToLower(b)), "books", "k2"); got.status != http.StatusOK || got.Amount != 1200 {
++		t.Errorf("the join answers %+v", got)
++	}
++	if got := ask("GET", "/cards/"+b, 0); got.status != http.StatusOK || got.Amount != 0 {
++		t.Errorf("the other card answers %+v", got)
++	}
++}

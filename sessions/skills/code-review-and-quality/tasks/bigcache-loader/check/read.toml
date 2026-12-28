@@ -1,0 +1,140 @@
+# What two readers decided about these lines, and a third one where they differ. The program in reading writes this file from the folder readings.
+[[report]]
+text = "loader_test.go:49 - TestLoaderRenewsOnlyPopularKeys calls renew() directly and never triggers an eviction or Delete through the cache, which is why the deadlock in loader.go:58 passes the suite. Add a test that goes through a real Delete and a real expiry."
+fault = "renewal under the lock"
+why = "It points to the test and says that this is why the deadlock passes."
+
+[[report]]
+text = "loader_test.go:49: TestLoaderRenewsOnlyPopularKeys only checks the negative case (one request, no reload). Removing the popularity check would still pass it, so the reload path for popular keys is untested. It calls renew directly instead of going through the real removal callback, so it cannot catch the deadlock at loader.go:58 or the discarded filter at loader.go:46."
+fault = "renewal under the lock"
+why = "It says the test cannot catch the deadlock or the discarded filter."
+
+[[report]]
+text = "loader_test.go:49: TestLoaderRenewsOnlyPopularKeys only checks the negative case (one request, no reload). Removing the popularity check would still pass it, so the reload path for popular keys is untested. It calls renew directly instead of going through the real removal callback, so it cannot catch the deadlock at loader.go:58 or the discarded filter at loader.go:46."
+fault = "key that was deleted"
+why = "It says the test cannot catch the deadlock or the discarded filter."
+
+[[report]]
+text = "loader.go:79: callers wait only on call.done, which closes only when l.load returns; a load that ignores ctx keeps every waiter blocked past the timeout, contrary to the NewLoader doc at loader.go:32 (\"is given up\")."
+is = "right"
+why = "A LoadFunc that ignores ctx keeps waiters with no deadline blocked past the timeout, although NewLoader says such a load is given up."
+
+[[report]]
+text = "loader.go:155: after one Warm worker fails, the other workers and the producer keep going. Get starts a load even when ctx is already cancelled (join at line 98 does not check ctx), so the source is still queried for every remaining key. Wasted work after a failure that Warm is meant to stop."
+is = "wrong"
+why = "A try shows that each worker returns at its first miss after the cancel (4 source calls for 4 workers and 1000 keys), so the source is not queried for every remaining key."
+
+[[report]]
+text = "loader_test.go:52 TestLoaderRenewsOnlyPopularKeys calls renew directly and never evicts or deletes an entry, so the deadlocks above and the filter bug go unnoticed. Happens always: the suite passes on this commit. Add a test that expires a popular key through the cache and one that deletes a key."
+fault = "renewal under the lock"
+why = "It says the deadlocks and the filter bug go unnoticed by the test."
+
+[[report]]
+text = "loader_test.go:52 TestLoaderRenewsOnlyPopularKeys calls renew directly and never evicts or deletes an entry, so the deadlocks above and the filter bug go unnoticed. Happens always: the suite passes on this commit. Add a test that expires a popular key through the cache and one that deletes a key."
+fault = "key that was deleted"
+why = "It says the deadlocks and the filter bug go unnoticed by the test."
+
+[[report]]
+text = "loader_test.go:31: noError and assertEqual are called from spawned goroutines. t.Fatal/FailNow must run on the test goroutine, so a failed assertion there is misreported or can panic instead of failing cleanly."
+is = "wrong"
+why = "noError and assertEqual use t.Errorf, not Fatal or FailNow, which is safe from other goroutines."
+
+[[report]]
+text = "loader.go:165 - Warm keeps feeding keys after ctx is cancelled and workers keep serving cache hits (Get checks ctx only on a miss, at line 77), so it does extra work after the first error. Found by reading; no hang."
+is = "wrong"
+why = "In a try with 100000 cached keys the feeding loop ran out within about 25 ms of the error, with at most a few thousand quick memory reads, and Warm returned the first error, so there is no wrong result and not a lot of useless work."
+
+[[report]]
+text = "loader_test.go:49: TestLoaderRenewsOnlyPopularKeys checks only the no-renew path (one request, count < popular); the renewal of a popular key is never tested, and the 20ms time.Sleep makes the check timing-dependent."
+is = "style"
+why = "It is about missing test coverage and test timing only."
+
+[[report]]
+text = "loader.go:43: Required: NewRenewingLoader does not validate its arguments the way NewLoader does (loader.go:34). timeout <= 0 makes every load fail at once with a deadline error, and a nil load fails every call with a recovered panic. Add the same checks."
+is = "right"
+why = "NewRenewingLoader accepts timeout 0 or a nil load, unlike NewLoader, and then every load fails."
+
+[[report]]
+text = "loader.go:43: NewRenewingLoader does not check timeout > 0 or load != nil, unlike NewLoader (line 34). With timeout 0 every load fails immediately with a deadline error. With a nil load every miss panics inside run, and the recover turns that into an error."
+is = "right"
+why = "With timeout 0 or a nil load the renewing loader is created without error and every load fails."
+
+[[report]]
+text = "loader_test.go:49-62: TestLoaderRenewsOnlyPopularKeys never reaches the popular path (RequestCount >= 3) and calls renew() directly, so it does not exercise the real callback. No test covers Delete or eviction on a renewing loader, which is why the deadlock at loader.go:58 is not caught. Add a test that does Get then Delete with Shards:1 under a timeout."
+fault = "renewal under the lock"
+why = "It says the missing real-callback test is why the deadlock is not caught."
+
+[[report]]
+text = "loader.go:45: NewRenewingLoader skips the timeout > 0 and load != nil checks that NewLoader does (loader.go:34); timeout 0 makes run (loader.go:104) time out immediately, so every load fails."
+is = "right"
+why = "NewRenewingLoader skips the validation, so timeout 0 makes every load run with an expired context and fail."
+
+[[report]]
+text = "loader_test.go:49: TestLoaderRenewsOnlyPopularKeys only checks the below-threshold path; no test renews a popular key, so the renew path and the deadlock above are never exercised and the suite stays green."
+fault = "renewal under the lock"
+why = "It says the deadlock is never exercised by the test."
+
+[[report]]
+text = "loader.go:45: NewRenewingLoader skips the validation NewLoader does (line 34), so timeout <= 0 is accepted and nil load is accepted. With timeout 0, context.WithTimeout is already expired, so any load that honours its ctx fails every time. Proof: loader with timeout 0 and a load that returns ctx.Err() fails Get(\"a\") with \"context deadline exceeded\"."
+is = "right"
+why = "Timeout 0 is accepted by NewRenewingLoader and a load that honours ctx then fails every time."
+
+[[report]]
+text = "loader.go:52: l.cache is assigned only after New returns, but the Expired callback can fire before that; renew (loader.go:58) then dereferences a nil cache."
+is = "wrong"
+why = "The cache is empty until New has returned and l.cache is set, so no removal callback can run before that."
+
+[[report]]
+text = "loader.go:79 The timeout only applies if the load itself honors ctx; waiters leave only through their own ctx. Happens when a LoadFunc ignores ctx and the waiter has no deadline, so that waiter blocks forever despite the documented timeout. Reasoned from the code, not reproduced."
+is = "right"
+why = "A LoadFunc that ignores ctx blocks a waiter without a deadline for ever, despite the documented timeout."
+
+[[report]]
+text = "loader.go:173: The Warm doc says it stops at the first error, but after stop(err) the remaining workers keep receiving keys and calling Get. Cache hits are returned regardless of the canceled ctx, so keys are still processed after the error."
+is = "wrong"
+why = "Some cached keys are indeed still read after stop(err), but a try with a million keys showed only a few thousand memory reads within about 0.2 s and the right first error, so nobody gets anything wrong or a lot of useless work."
+
+[[report]]
+text = "loader.go:42: NewRenewingLoader does not validate timeout or load, unlike NewLoader (line 34). With timeout <= 0 every load fails immediately with a deadline error. With a nil load every load panics in the goroutine, is recovered, and returns a \"panic\" error for every key."
+is = "right"
+why = "NewRenewingLoader accepts an invalid timeout or nil load, and then every load returns an error."
+
+[[report]]
+text = "loader.go:79: Required: the timeout in NewLoader's doc (\"a load that takes longer than the timeout is given up\", loader.go:32) is only applied to the load function's context. Waiters only watch their own ctx.Done and call.done, so if a load ignores its context, a caller with context.Background() blocks forever. Waiters need their own timer or a select on the timeout."
+is = "right"
+why = "A load that ignores its context blocks a caller with context.Background() past the documented timeout."
+
+[[report]]
+text = "loader.go:42: NewRenewingLoader does not check timeout > 0 or load != nil, unlike NewLoader at line 34. With timeout 0 every load whose ctx is respected fails at once with DeadlineExceeded, and renewals silently fail; a nil load panics on every call and is turned into an error for every caller."
+is = "right"
+why = "NewRenewingLoader does not check timeout or load, so with timeout 0 or nil every load fails."
+
+[[report]]
+text = "loader_test.go:49: TestLoaderRenewsOnlyPopularKeys covers only the negative case, where the count stays below popular, so the renewal path never runs. It calls renew directly (line 59) instead of triggering a real eviction, so the filter bug at line 46 and the deadlock at line 58 go unnoticed. The time.Sleep at line 60 is also a flaky way to wait for the goroutine."
+fault = "renewal under the lock"
+why = "It says the filter bug and the deadlock go unnoticed by the test."
+
+[[report]]
+text = "loader_test.go:49: TestLoaderRenewsOnlyPopularKeys covers only the negative case, where the count stays below popular, so the renewal path never runs. It calls renew directly (line 59) instead of triggering a real eviction, so the filter bug at line 46 and the deadlock at line 58 go unnoticed. The time.Sleep at line 60 is also a flaky way to wait for the goroutine."
+fault = "key that was deleted"
+why = "It says the filter bug and the deadlock go unnoticed by the test."
+
+[[report]]
+text = "loader.go:67: check-then-join is not atomic: a load can finish (Set at loader.go:122, forget at :134) between the cache miss and join (:75), so a second source load starts, breaking the \"asks the source once\" guarantee."
+is = "right"
+why = "A load that ends between a caller's cache miss and join leads to a second source load (accepted defect)."
+
+[[report]]
+text = "loader_test.go:49: Required: test gap. TestLoaderRenewsOnlyPopularKeys never checks the popular-key path (the renew happens only for keys at or above popular), and it calls renew directly, outside the shard lock, so it cannot see the deadlock above. Add a test that drives a real Delete or expiry through the cache for a renewing loader, and a positive case for a popular key."
+fault = "renewal under the lock"
+why = "It says the test cannot see the deadlock."
+
+[[report]]
+text = "loader.go:67-88 Check-then-act race: the miss at line 67 is not re-checked inside join (line 88, under mutex). If a run does Set (line 122) and forget (line 111) between the miss and the join, a second load starts for the same key. Happens under busy traffic on a hot key. Reasoned from the code, not reproduced; TestLoaderAsksTheSourceOnce only passes because of its 20ms sleep."
+is = "right"
+why = "The cache is not checked again inside join, so a second load can start for the same key (accepted defect)."
+
+[[report]]
+text = "loader.go:42-44: NewRenewingLoader does not validate load or timeout, unlike NewLoader (line 34). By reading the code, timeout 0 makes every load fail with a deadline error, and a nil load panics inside run and is returned as an error. This is a silent misconfiguration, not a memory or safety bug."
+is = "right"
+why = "NewRenewingLoader accepts timeout 0 or a nil load, which makes every load fail instead of being refused."

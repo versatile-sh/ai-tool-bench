@@ -1,0 +1,49 @@
+diff --git a/changes/emoji-line-wrap.md b/changes/emoji-line-wrap.md
+new file mode 100644
+index 0000000..0c73c32
+--- /dev/null
++++ b/changes/emoji-line-wrap.md
+@@ -0,0 +1 @@
++Line wrapping no longer cuts emoji apart when it has to break a long word, so lines no longer end in garbled characters. An emoji that is wider than the whole line is kept intact, and that line runs over the width.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..8228221 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -22,6 +22,10 @@
+ //   Hello/ /there/ /--/ /you/ /goof-ball,/ /use/ /the/ /-b/ /option!/
+ const wordsep_simple_re = /([\t\n\x0b\x0c\r ]+)/
+ 
++// Characters that must not be cut apart: emoji (including sequences such as
++// flags, skin tones and families) and anything stored as a surrogate pair.
++const unbreakable_re = /[\u{10000}-\u{10ffff}\u20e3]|\p{Extended_Pictographic}/u
++
+ class TextWrapper {
+     /*
+      *  Object for wrapping/filling text.  The public interface consists of
+@@ -164,8 +168,24 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const word = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // If the cut would fall inside an emoji, cut before it instead.
++            const char = new Intl.Segmenter().segment(word).containing(end)
++            if (char && char.index < end && unbreakable_re.test(char.segment)) {
++                end = char.index
++                if (end === 0) {
++                    // Leave it for the next line, unless this line is empty:
++                    // then it is wider than the line and goes here whole.
++                    if (cur_len > 0) return
++                    end = char.segment.length
++                }
++            }
++
++            cur_line.push(word.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = word.slice(end)
++            if (end === word.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --

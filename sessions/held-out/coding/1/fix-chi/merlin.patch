@@ -1,0 +1,114 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..7aa8699 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -236,12 +237,16 @@ func (c *Compressor) Handler(next http.Handler) http.Handler {
+ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, string, func()) {
+ 	header := h.Get("Accept-Encoding")
+ 
+-	// Parse the names of all accepted algorithms from the header.
+-	accepted := strings.Split(strings.ToLower(header), ",")
++	// Parse the names and weights of all accepted algorithms from the header.
++	weights := parseAcceptEncoding(header)
+ 
+-	// Find supported encoder by accepted list by precedence
++	// Find the supported encoder with the highest weight, by precedence if some are equal
++	best := 0.0
+ 	for _, name := range c.encodingPrecedence {
+-		if matchAcceptEncoding(accepted, name) {
++		best = max(best, weights.of(name))
++	}
++	for _, name := range c.encodingPrecedence {
++		if best > 0 && weights.of(name) == best {
+ 			if pool, ok := c.pooledEncoders[name]; ok {
+ 				encoder := pool.Get().(ioResetterWriter)
+ 				cleanup := func() {
+@@ -262,13 +267,34 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 	return nil, "", func() {}
+ }
+ 
+-func matchAcceptEncoding(accepted []string, encoding string) bool {
+-	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
+-			return true
++// acceptEncoding has the weight of each encoding in an Accept-Encoding header (RFC 9110, section 12.5.3).
++type acceptEncoding map[string]float64
++
++func parseAcceptEncoding(header string) acceptEncoding {
++	weights := acceptEncoding{}
++	for _, item := range strings.Split(strings.ToLower(header), ",") {
++		name, params, _ := strings.Cut(item, ";")
++		weight := 1.0
++		for _, param := range strings.Split(params, ";") {
++			key, value, _ := strings.Cut(param, "=")
++			if strings.TrimSpace(key) != "q" {
++				continue
++			}
++			if q, err := strconv.ParseFloat(strings.TrimSpace(value), 64); err == nil && q >= 0 && q <= 1 {
++				weight = q
++			}
+ 		}
++		weights[strings.TrimSpace(name)] = weight
+ 	}
+-	return false
++	return weights
++}
++
++// of returns 0 for an encoding that the client doesn't accept. "*" stands for all that aren't in the header.
++func (a acceptEncoding) of(encoding string) float64 {
++	if weight, ok := a[encoding]; ok {
++		return weight
++	}
++	return a["*"]
+ }
+ 
+ // An EncoderFunc is a function that wraps the provided io.Writer with a
+diff --git a/middleware/compress_test.go b/middleware/compress_test.go
+index d3851fe..d51f704 100644
+--- a/middleware/compress_test.go
++++ b/middleware/compress_test.go
+@@ -393,3 +393,36 @@ func decodeResponseBody(t *testing.T, resp *http.Response) string {
+ 
+ 	return string(respBody)
+ }
++
++func TestCompressorWeights(t *testing.T) {
++	handler := Compress(5)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Content-Type", "text/plain")
++		w.Write([]byte("textstring"))
++	}))
++
++	for accept, want := range map[string]string{
++		"gzip":                      "gzip",
++		"gzip, deflate":             "gzip",
++		"deflate, gzip;q=1.0":       "gzip",
++		"gzip;q=0.5":                "gzip",
++		"gzip;q=0":                  "",
++		"gzip; q=0.000":             "",
++		"GZIP;Q=0, deflate":         "deflate",
++		"gzip;q=0, deflate;q=0":     "",
++		"gzip;q=0.1, deflate;q=0.9": "deflate",
++		"gzip;q=0, *":               "deflate",
++		"*;q=0":                     "",
++		"*;q=0, gzip":               "gzip",
++		"identity":                  "",
++		"":                          "",
++	} {
++		req := httptest.NewRequest(http.MethodGet, "/", nil)
++		req.Header.Set("Accept-Encoding", accept)
++		rec := httptest.NewRecorder()
++		handler.ServeHTTP(rec, req)
++
++		if got := rec.Result().Header.Get("Content-Encoding"); got != want {
++			t.Errorf("%q: Content-Encoding is %q, want %q", accept, got, want)
++		}
++	}
++}

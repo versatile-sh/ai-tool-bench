@@ -1,0 +1,63 @@
+diff --git a/changes/emoji-in-help.md b/changes/emoji-in-help.md
+new file mode 100644
+index 0000000..99e1e3a
+--- /dev/null
++++ b/changes/emoji-in-help.md
+@@ -0,0 +1 @@
++Help text no longer shows `�` when a long run of emoji or other characters outside the Basic Multilingual Plane is wrapped onto the next line.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..3bd06ac 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,22 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const word = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // JS strings are indexed by UTF-16 code units (python's by code
++            // points), so don't cut a surrogate pair in half.  Take the whole
++            // pair if the line would otherwise stay empty.
++            if (end > 0 && word.codePointAt(end - 1) > 0xffff) {
++                end -= 1
++                if (end === 0 && cur_line.length === 0) end = 2
++            }
++
++            if (end > 0) {
++                cur_line.push(word.slice(0, end))
++                reversed_chunks[reversed_chunks.length - 1] = word.slice(end)
++                if (end >= word.length) reversed_chunks.pop()
++            }
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_argparse.js b/test/test_argparse.js
+index f85e640..0464191 100644
+--- a/test/test_argparse.js
++++ b/test/test_argparse.js
+@@ -7961,3 +7961,22 @@ VV VV VV
+         assert(!demo_parser.format_help().includes('\x1b['))
+     }
+ }).run()
++
++;(new class TestWrappingSurrogatePairs extends TestCase {
++    test_long_word_is_not_cut_inside_a_surrogate_pair () {
++        const description = 'a' + '\u{1F600}'.repeat(60)
++        for (const width of [20, 21]) {
++            const parser = argparse.ArgumentParser({
++                description,
++                formatter_class: class extends argparse.HelpFormatter {
++                    constructor (options) {
++                        super({ ...options, width })
++                    }
++                }
++            })
++            const help = parser.format_help()
++            assert(help.isWellFormed())
++            assert(help.replace(/\n/g, '').includes(description))
++        }
++    }
++}).run()

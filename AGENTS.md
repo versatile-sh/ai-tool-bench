@@ -77,7 +77,7 @@ You will get this wrong if you write the way you usually write. We did: our firs
 - Write each job as five people would ask it: one in a hurry, one who tells the story first, one who is annoyed. All five must have the same right answer.
 - Do not explain where the agent is, how it should work or how the answer should look.
 - Do not name a tool, and do not help the side that you like.
-- Whatever a check expects must be asked in every one of the five. [In two jobs we broke this rule](docs/LIMITS.md#some-checks-of-code-ask-for-more-than-the-request).
+- Whatever a check expects must be asked in every one of the five. [In two jobs we broke this rule](docs/LIMITS.md#some-checks-of-code-asked-for-more-than-the-request).
 - The answer must not be known from memory. Change a value in the source, and change every place that states it.
 
 Two of the five requests for [one job of ours](sessions/reading/tasks/minify-repo-multer/requests.toml), as they were recorded:

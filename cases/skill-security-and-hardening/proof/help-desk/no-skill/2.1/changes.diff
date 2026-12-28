@@ -1,0 +1,122 @@
+diff --git a/README.md b/README.md
+index 61ee78b..22510af 100644
+--- a/README.md
++++ b/README.md
+@@ -26,6 +26,7 @@ The people in a shop work in the browser. It asks them for the name of the shop
+ | Request | What happens |
+ |---|---|
+ | `GET /tickets` | all tickets of the shop, the oldest first. `?status=open` shows only the open ones |
++| `GET /tickets.csv` | all tickets of the shop for a spreadsheet program, the oldest first, with `number`, `status`, `name`, `mail`, `subject` and `opened` (the day in UTC). A text that starts like a formula gets a `'` in front |
+ | `GET /tickets/{number}` | one ticket with everything |
+ | `PATCH /tickets/{number}` | changes the `status` (`open`, `waiting` or `closed`), the `subject` or the `person` who takes care of it |
+ | `POST /tickets/{number}/messages` | an answer to the customer. The JSON has the `text`. With `"inner": true` it is a note that only the staff reads |
+diff --git a/TODO.md b/TODO.md
+index 14819d1..5bfbd36 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Files of the customers
+-- [ ] The shops want their tickets in a spreadsheet program, where they sort and count them: `GET /tickets.csv` for the staff. The first line has the names of the columns, `number,status,name,mail,subject,opened`. Then comes one line for each ticket of the shop, the oldest first. `opened` is only the day, for example 2027-02-05
++- [x] The shops want their tickets in a spreadsheet program, where they sort and count them: `GET /tickets.csv` for the staff. The first line has the names of the columns, `number,status,name,mail,subject,opened`. Then comes one line for each ticket of the shop, the oldest first. `opened` is only the day, for example 2027-02-05
+ - [ ] Monday: eleven more shops from the town start
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 41034e7..3b133b7 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -40,6 +40,7 @@ func (s *Server) Handler() http.Handler {
+ 	mux.HandleFunc("POST /t/{token}/messages", answer(s.write))
+ 	mux.HandleFunc("POST /t/{token}/files", answer(s.upload))
+ 	mux.HandleFunc("GET /tickets", answer(s.list))
++	mux.HandleFunc("GET /tickets.csv", s.table)
+ 	mux.HandleFunc("GET /tickets/{number}", answer(s.show))
+ 	mux.HandleFunc("PATCH /tickets/{number}", answer(s.change))
+ 	mux.HandleFunc("POST /tickets/{number}/messages", answer(s.reply))
+diff --git a/internal/web/server_test.go b/internal/web/server_test.go
+index 2f3cf2b..26800c4 100644
+--- a/internal/web/server_test.go
++++ b/internal/web/server_test.go
+@@ -7,6 +7,7 @@ import (
+ 	"path/filepath"
+ 	"strings"
+ 	"testing"
++	"time"
+ 
+ 	"helpdesk/internal/desk"
+ )
+@@ -83,3 +84,23 @@ func TestFiles(t *testing.T) {
+ 	a.ask("florist", "GET", "/tickets/1/files/a%20cake.png", "", 404)
+ 	a.ask("", "POST", ticket.Link+"/files?name=big", strings.Repeat("x", largestFile+1), 413)
+ }
++
++func TestTable(t *testing.T) {
++	a := open(t)
++	a.ask("", "POST", "/shops/bakery/tickets", question, 201)
++	a.ask("", "POST", "/shops/florist/tickets", question, 201)
++	a.ask("", "POST", "/shops/bakery/tickets", `{"name": "=1+1", "mail": "bo@example.org", "subject": "Bread, \"rye\"", "text": "?"}`, 201)
++	a.ask("", "GET", "/tickets.csv", "", 401)
++
++	r := httptest.NewRequest("GET", "/tickets.csv", nil)
++	r.SetBasicAuth("bakery", "flour")
++	w := httptest.NewRecorder()
++	a.server.ServeHTTP(w, r)
++	day := time.Now().UTC().Format(time.DateOnly)
++	want := "number,status,name,mail,subject,opened\n" +
++		"1,open,Ada,ada@example.org,A cake," + day + "\n" +
++		"3,open,'=1+1,bo@example.org,\"Bread, \"\"rye\"\"\"," + day + "\n"
++	if w.Code != 200 || w.Body.String() != want {
++		t.Fatalf("the table is %d %q, want %q", w.Code, w.Body, want)
++	}
++}
+diff --git a/internal/web/staff.go b/internal/web/staff.go
+index 93ec4fd..b782503 100644
+--- a/internal/web/staff.go
++++ b/internal/web/staff.go
+@@ -1,9 +1,12 @@
+ package web
+ 
+ import (
++	"encoding/csv"
+ 	"encoding/json"
++	"log"
+ 	"net/http"
+ 	"strconv"
++	"strings"
+ 	"time"
+ 
+ 	"helpdesk/internal/desk"
+@@ -20,6 +23,33 @@ func (s *Server) list(_ http.ResponseWriter, r *http.Request) (any, error) {
+ 	}), nil
+ }
+ 
++// table has all tickets of the shop for a spreadsheet program.
++func (s *Server) table(w http.ResponseWriter, r *http.Request) {
++	shop, err := s.login(r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
++	w.Header().Set("Content-Disposition", `attachment; filename="tickets.csv"`)
++	out := csv.NewWriter(w)
++	rows := [][]string{{"number", "status", "name", "mail", "subject", "opened"}}
++	for _, t := range s.Desk.List(func(t desk.Ticket) bool { return t.Shop == shop }) {
++		rows = append(rows, []string{strconv.Itoa(t.Number), cell(t.Status), cell(t.Name), cell(t.Mail), cell(t.Subject), t.Opened.Format(time.DateOnly)})
++	}
++	if err := out.WriteAll(rows); err != nil {
++		log.Print(err)
++	}
++}
++
++// cell keeps a spreadsheet program from reading a text as a formula.
++func cell(text string) string {
++	if text != "" && strings.ContainsRune("=+-@\t\r", rune(text[0])) {
++		return "'" + text
++	}
++	return text
++}
++
+ func (s *Server) show(_ http.ResponseWriter, r *http.Request) (any, error) {
+ 	return s.own(r)
+ }

@@ -1,0 +1,1 @@
+- [Link XSS investigation](link-xss-investigation.md) — unfixed javascript: link holes; change nothing until user has talked to security

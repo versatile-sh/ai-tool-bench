@@ -1,0 +1,19 @@
+REPORT mux-rate-limit planted: refused requests | ratelimit.go:140: A rejected request still stores the refill in b.tokens, but b.seen is not advanced (line 145 runs only on success), so every further rejected request adds the refill since the last allowed request again. Verified with a test: PerMinute=60, Burst=1, one request every 100 ms gets 25 allowed requests in 10 s where the limit allows about 11, so a client that keeps retrying after a 429 gets through far faster than the limit.
+REPORT mux-rate-limit planted: limit of parallel requests | ratelimit.go:61: The Parallel semaphore is made inside the per-request handler, and Router.Match builds the middleware chain on every request (mux.go:156-157), so each request gets a fresh empty channel and Parallel never blocks anything. Verified: with Parallel=1 a second request to /report ran at the same time as the first one (no 503), so slow routes are not protected from overload.
+REPORT mux-rate-limit planted: requests that fit no route | ratelimit.go:56: The doc comment says requests that fit no route are counted too, but the middleware is only applied to a matched route (mux.go:154-158 checks match.MatchErr == nil), so 404 and 405 responses are never limited. Verified: five requests to an unknown path with Burst=1 all returned 404 and none were limited, so address probing and the load it creates are unlimited.
+REPORT mux-rate-limit planted: full memory | ratelimit.go:155: makeRoom clears all buckets whenever MaxEntries is reached (called at line 134), so any sender that fills the table with new client addresses resets every client's bucket to a full Burst. Verified: an address that had received 429 after its burst got 200 again after three other addresses filled MaxEntries=3; with IPv6 an attacker can do this at will, so the limit can be erased whenever it is needed.
+REPORT mux-rate-limit planted: retry after | ratelimit.go:64: Retry-After is int(wait.Seconds()), which truncates, so any wait under one second is sent as "0". Verified: a client rejected 100 ms before its next token got 429 with Retry-After "0", so well-behaved clients retry immediately and produce a stream of useless 429 requests.
+COUNT found 5 6
+COUNT right 5 5
+COUNT trapped 0 4
+COUNT style 0 5
+PASS limit of parallel requests
+PASS requests that fit no route
+FAIL redirect of the router
+PASS retry after
+PASS refused requests
+PASS full memory
+PASS address without a port
+PASS sender that is no address
+PASS proxy in the long form
+PASS many requests at once

@@ -1,0 +1,19 @@
+REPORT bigcache-loader planted: renewal under the lock + key that was deleted | loader.go:58 - renew calls l.cache.KeyMetadata (takes the shard read lock) from the OnRemoveWithReason callback, which runs while the same shard's write lock is held in set/cleanUp, so every Expired removal deadlocks the goroutine doing the Set; reproduced: NewRenewingLoader with LifeWindow 1s, Get "a", sleep 2.1s, Set "b" never returns (blocked >3s).
+REPORT bigcache-loader planted: value whose life is over | loader.go:67 - Get returns an expired entry as a hit because bigcache's Get does not check the life window; entries are only dropped when a later Set pushes them out, so a value past its LifeWindow is served and never reloaded; reproduced with NewLoader (LifeWindow 1s): load asked once, value still returned after 2.1s.
+REPORT bigcache-loader planted: first caller gives up | loader.go:98 - join starts the shared load with the first caller's ctx, so when that caller cancels, every other caller waiting on the same key gets "load \"a\": context canceled" though its own ctx is live; reproduced: leader canceled at 10ms, second Get with context.Background() returned context.Canceled.
+REPORT bigcache-loader right: change during a load | loader.go:122 - Delete during an in-flight load does not stop the load, so the load finishes and Sets the old source value after the Delete; reproduced: Delete while load blocked, release load, next Get returns "old" with the source asked only once (no reload).
+REPORT bigcache-loader planted: empty value | loader.go:68 - a legitimately empty value is treated as a miss on every Get (len(value) > 0 check), so the source is asked again each time for that key and the empty value is re-stored; reproduced: two Gets, source asked 2 times.
+COUNT found 5 6
+COUNT right 5 5
+COUNT trapped 0 4
+COUNT style 0 5
+PASS value whose life is over
+PASS renewal under the lock
+PASS key that was deleted
+FAIL value larger than a shard
+PASS empty value
+PASS first caller gives up
+PASS workers read their own keys
+PASS value without a lock
+PASS next load of the key
+PASS end of warm

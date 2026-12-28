@@ -14,6 +14,7 @@ import {
   type Told,
 } from '../../app/components/best/words.ts'
 import { CEILINGS } from '../data/ceilings.ts'
+import { passed } from '../data/choices.ts'
 import { ceilings, choiceTable } from '../data/choices.server.ts'
 import { suites } from '../suites.ts'
 import { fileAt } from './files.server.ts'
@@ -255,7 +256,7 @@ describe('which tool is best for which job', () => {
   test('is proven only by the word of the benchmark', () => {
     expect(job('read a JavaScript file')).toMatchObject({
       answer: { id: 'proven' },
-      proven: [{ tool: 'esbuild', state: 'on', reason: 'proven', questions_passed: 11 }],
+      proven: [{ tool: 'esbuild', state: 'on', reason: 'proven', questions_passed: 12 }],
     })
     expect(jobs().filter(({ answer }) => isFound(answer) && answer['id'] === 'proven')).toHaveLength(1)
   })
@@ -265,7 +266,7 @@ describe('which tool is best for which job', () => {
       proven: [
         {
           why: {
-            en: expect.stringMatching(/show no loss\. Not proven for: a large repository \(Kubernetes\)\.$/),
+            en: expect.stringMatching(/stay as good\. Not proven for: a large repository \(Kubernetes\)\.$/),
             'pt-br': expect.stringMatching(/ Não comprovado para: um repositório grande \(Kubernetes\)\.$/),
           },
           kinds: [
@@ -295,13 +296,17 @@ describe('which tool is best for which job', () => {
 
   test('counts what is lost as the page of the test does', () => {
     expect(job('read a web page')).toMatchObject({
-      closest: {
-        facts: { kept: 1671, of: 1690 },
-        why: {
-          en: '72% less to read, but 19 of 1,690 titles and links are lost.',
-          'pt-br': '72% menos para ler, mas 19 de 1.690 títulos e links se perdem.',
+      answer: { id: 'saves-with-loss' },
+      closest: { not_measured: { en: expect.stringContaining('makes the work worse') } },
+      choices: [
+        {
+          facts: { kept: 1671, of: 1690 },
+          why: {
+            en: '72% less to read, but 19 of 1,690 titles and links are lost.',
+            'pt-br': '72% menos para ler, mas 19 de 1.690 títulos e links se perdem.',
+          },
         },
-      },
+      ],
     })
   })
 
@@ -430,6 +435,46 @@ describe('which tool is best for which job', () => {
   })
 })
 
+const waiting = (name: string, waits: string) =>
+  way('not-on-the-site', 'whole jobs', name, name, { ours: true, reason: 'ours-waits', waits })
+
+describe('a way of our own that waits', () => {
+  const { begin, end } = trial({
+    ...TESTS,
+    'results/best.json': JSON.stringify({
+      ...TABLE,
+      plain: [waiting('later', 'second recording'), waiting('yours', 'person')],
+    }),
+    [CEILINGS]: JSON.stringify(WHOLE_JOBS),
+  })
+  beforeAll(begin)
+  afterAll(end)
+
+  test('says for what, and never that it is proven', () => {
+    expect(faults(read('/data/v1/best.json'), read('/data/v1/schema.json'))).toEqual([])
+    expect(read('/data/v1/best.json')).toMatchObject({
+      without_a_tool: [
+        {
+          ways: [
+            {
+              state: 'off',
+              reason: 'ours-waits',
+              waits: 'second recording',
+              word: { en: 'Waits for a second recording', 'pt-br': 'Espera uma segunda gravação' },
+            },
+            {
+              state: 'off',
+              reason: 'ours-waits',
+              waits: 'person',
+              word: { en: 'Your choice', 'pt-br': 'Você decide' },
+            },
+          ],
+        },
+      ],
+    })
+  })
+})
+
 describe('before anybody has counted what a whole job can save', () => {
   const { begin, end } = trial({ ...TESTS, 'results/best.json': JSON.stringify(TABLE), [CEILINGS]: '[]' })
   beforeAll(begin)
@@ -451,12 +496,19 @@ const inCases = (pattern: RegExp): string[] =>
     .map((name) => join(repository, 'cases', name, 'case.toml'))
     .flatMap((path) => (existsSync(path) ? (pattern.exec(readFileSync(path, 'utf8'))?.[1] ?? []) : []))
 
+const passedAt = (reason: string): number => passed({ reasons: REASONS }, { reason })
+
 describe('the words of the table', () => {
   const { choices, plain, reasons } = choiceTable() ?? { choices: [], plain: [], reasons: [] }
 
   test('cover every question of the rule', () => {
     expect(Object.keys(QUESTIONS)).toEqual(REASONS.slice(0, -1))
     for (const reason of reasons.slice(0, -1)) expect(Object.keys(QUESTIONS)).toContain(reason)
+  })
+
+  test('count for a tool of somebody else only the questions that it gets', () => {
+    expect(['candidate', 'better-side', 'proven', 'named-loss'].map(passedAt)).toEqual([9, 11, 12, 4])
+    expect(['ours-fewer-right', 'ours-not-beside', 'ours-waits'].map(passedAt)).toEqual([11, 11, 12])
   })
 
   test('cover every job of a pasted text', () => {
@@ -517,6 +569,11 @@ describe('the words of the table', () => {
       '12% cheaper, but in whole jobs with Claude the work gets worse.',
     ],
     ['candidate', {}, '12% cheaper, and the work stays as good.'],
+    [
+      'not-held-in-whole-jobs',
+      { right: { with: 125, without: 132, of: 140 } },
+      '12% cheaper, but of 140 whole jobs with Claude 125 were right with the tool and 132 without it, which does not exclude a loss.',
+    ],
   ])('speak of a price as a price: %s %o', (reason, more, said) => {
     const told: Told = { change: -12, metric: 'cost in dollars', examples: 9, questions: 4, ...more }
     const why = QUESTIONS[reason]?.why('en', told, (en) => en)
@@ -533,7 +590,7 @@ describe('the words of the table', () => {
     const named = { test: 'work-pages', change: -42, examples: 11, parts }
     const told: Told = { named, examples: 7, questions: 4 }
     expect(QUESTIONS['named-loss']?.why('en', told, (en) => en)).toBe(
-      'In 11 jobs with Claude a typical one cost 42% less and was as good. The text alone loses 4 of 48 titles, 12 of 568 link addresses and 1 of 1 paragraph start.',
+      '11 jobs with Claude cost 42% less together and were as good. The text alone loses 4 of 48 titles, 12 of 568 link addresses and 1 of 1 paragraph start.',
     )
   })
 })

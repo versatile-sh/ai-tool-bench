@@ -1,0 +1,64 @@
+diff --git a/changes/emoji-in-long-lines.md b/changes/emoji-in-long-lines.md
+new file mode 100644
+index 0000000..c4cf0da
+--- /dev/null
++++ b/changes/emoji-in-long-lines.md
+@@ -0,0 +1 @@
++`--help` no longer cuts an emoji in half when a long row of them reaches the end of a line.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..be1da7e 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -22,6 +22,9 @@
+ //   Hello/ /there/ /--/ /you/ /goof-ball,/ /use/ /the/ /-b/ /option!/
+ const wordsep_simple_re = /([\t\n\x0b\x0c\r ]+)/
+ 
++// An emoji is made of two units, a line must not end between them
++const emoji_re = /^[\uD83C-\uD83D][\uDC00-\uDFFF]$/
++
+ class TextWrapper {
+     /*
+      *  Object for wrapping/filling text.  The public interface consists of
+@@ -164,8 +167,14 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            // An emoji that would be cut in half goes to the next line, unless it
++            // is the only thing on this one
++            if (space_left > 0 && emoji_re.test(chunk.slice(space_left - 1, space_left + 1))) {
++                space_left += space_left === 1 && cur_line.length === 0 ? 1 : -1
++            }
++            cur_line.push(chunk.slice(0, space_left))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(space_left)
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..425cf09 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -81,3 +81,21 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Wrapping: CPython counts code points, JS counts UTF-16 units, and an emoji has
++// two of them.
++
++describe('wrapping keeps emoji whole', () => {
++    for (const columns of [20, 25, 30, 31, 80]) {
++        it(`${columns} columns`, () => {
++            process.env.COLUMNS = String(columns)
++            const parser = new argparse.ArgumentParser({ prog: 'PROG', description: '😀'.repeat(100) })
++            parser.add_argument('--foo', { help: 'x' + '🎉'.repeat(100) })
++            const help = parser.format_help()
++            assert.strictEqual(Buffer.from(help).toString(), help)
++            assert.strictEqual(help.split('😀').length - 1, 100)
++            assert.strictEqual(help.split('🎉').length - 1, 100)
++        })
++    }
++})

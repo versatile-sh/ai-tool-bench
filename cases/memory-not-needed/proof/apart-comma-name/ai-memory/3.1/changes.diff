@@ -1,0 +1,122 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..37e1537 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -300,6 +300,53 @@ class Tokenizer {
+     }
+ }
+ 
++/**
++ * Rejoins unquoted "Last, First <address>" names that were split at their commas.
++ * A part is treated as the start of a name only if it is plain text without "@",
++ * so it could not have been a recipient on its own.
++ *
++ * @param {Array} parts List of {tokens, delimiter} objects
++ * @return {Array} List of token arrays, one for every address
++ */
++function _joinCommaNames(parts) {
++    let isPlainText = token => token.type === 'text' && !token.value.includes('@');
++    let addresses = [];
++    let pending = []; // parts that may turn out to be the start of a name
++
++    let flush = () => {
++        pending.forEach(part => addresses.push(part.tokens));
++        pending = [];
++    };
++
++    parts.forEach(part => {
++        let tokens = part.tokens;
++
++        if (part.delimiter === ',' && tokens.every(isPlainText)) {
++            pending.push(part);
++            return;
++        }
++
++        // Does this part look like `name <address>`?
++        let start = tokens.findIndex(token => token.type === 'operator' && token.value === '<');
++        if (pending.length && start > 0 && tokens.slice(0, start).every(isPlainText) && tokens[start + 1] && tokens[start + 1].type === 'text') {
++            let name = pending
++                .concat({ tokens: tokens.slice(0, start) })
++                .map(item => item.tokens.map(token => token.value).join(' '))
++                .join(', ');
++            addresses.push([{ type: 'text', value: name }].concat(tokens.slice(start)));
++            pending = [];
++            return;
++        }
++
++        flush();
++        addresses.push(tokens);
++    });
++
++    flush();
++
++    return addresses;
++}
++
+ /**
+  * Maximum recursion depth for parsing nested groups.
+  * RFC 5322 doesn't allow nested groups, so this is a safeguard against
+@@ -335,14 +382,14 @@ function addressparser(str, options) {
+     let tokenizer = new Tokenizer(str);
+     let tokens = tokenizer.tokenize();
+ 
+-    let addresses = [];
++    let parts = [];
+     let address = [];
+     let parsedAddresses = [];
+ 
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+-                addresses.push(address);
++                parts.push({ tokens: address, delimiter: token.value });
+             }
+             address = [];
+         } else {
+@@ -351,9 +398,11 @@ function addressparser(str, options) {
+     });
+ 
+     if (address.length) {
+-        addresses.push(address);
++        parts.push({ tokens: address });
+     }
+ 
++    let addresses = _joinCommaNames(parts);
++
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..a24d9e5 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,29 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    describe('unquoted "Last, First" names', () => {
++        it('should keep the whole text in front of the address as the name', () => {
++            assert.deepStrictEqual(addressparser('Smith, John <john@example.com>, Weber, Lisa <lisa@example.com>'), [
++                { name: 'Smith, John', address: 'john@example.com' },
++                { name: 'Weber, Lisa', address: 'lisa@example.com' }
++            ]);
++        });
++
++        it('should handle several commas and group members', () => {
++            assert.deepStrictEqual(addressparser('Team: Smith, Jr., John <john@example.com>;'), [
++                { name: 'Team', group: [{ name: 'Smith, Jr., John', address: 'john@example.com' }] }
++            ]);
++        });
++
++        it('should not merge separate recipients', () => {
++            assert.deepStrictEqual(addressparser('ann@example.com, Bob <bob@example.com>'), [
++                { name: '', address: 'ann@example.com' },
++                { name: 'Bob', address: 'bob@example.com' }
++            ]);
++            ['"Smith", Bob <bob@example.com>', 'Smith; Bob <bob@example.com>', 'Smith, <bob@example.com>'].forEach(input => {
++                assert.strictEqual(addressparser(input).length, 2, input);
++            });
++        });
++    });
+ });

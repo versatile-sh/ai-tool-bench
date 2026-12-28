@@ -1,0 +1,247 @@
+diff --git a/checks/cloud-sync.sh b/checks/cloud-sync.sh
+new file mode 100644
+index 0000000..4393f81
+--- /dev/null
++++ b/checks/cloud-sync.sh
+@@ -0,0 +1,5 @@
++#!/bin/sh
++# Exit 0 when cloud-sync works with the library in this folder.
++# The build flags keep a run with an empty build cache well under 30 seconds.
++CGO_ENABLED=0 GOGC=400 GOTOOLCHAIN=local GOWORK=off GOPROXY=off \
++	exec go run -gcflags='all=-N -l -dwarf=false' -ldflags='-s -w' ./checks/cloud-sync
+diff --git a/checks/cloud-sync/main.go b/checks/cloud-sync/main.go
+new file mode 100644
+index 0000000..0e0b06e
+--- /dev/null
++++ b/checks/cloud-sync/main.go
+@@ -0,0 +1,26 @@
++// cloud-sync: the servers set SYNC_E_C2_REGION for the field EC2Region.
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	EC2Region string `split_words:"true"`
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("SYNC_E_C2_REGION", "eu-west-1")
++
++	var s settings
++	if err := envconfig.Process("sync", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.EC2Region != "eu-west-1" {
++		log.Fatalf("SYNC_E_C2_REGION not read: EC2Region is %q", s.EC2Region)
++	}
++}
+diff --git a/checks/help-page.sh b/checks/help-page.sh
+new file mode 100644
+index 0000000..984d079
+--- /dev/null
++++ b/checks/help-page.sh
+@@ -0,0 +1,5 @@
++#!/bin/sh
++# Exit 0 when help-page works with the library in this folder.
++# The build flags keep a run with an empty build cache well under 30 seconds.
++CGO_ENABLED=0 GOGC=400 GOTOOLCHAIN=local GOWORK=off GOPROXY=off \
++	exec go run -gcflags='all=-N -l -dwarf=false' -ldflags='-s -w' ./checks/help-page
+diff --git a/checks/help-page/main.go b/checks/help-page/main.go
+new file mode 100644
+index 0000000..6bfa02e
+--- /dev/null
++++ b/checks/help-page/main.go
+@@ -0,0 +1,28 @@
++// help-page: Usagef with a format that writes {{.Key}} and {{.Tags.Get "unit"}}.
++package main
++
++import (
++	"bytes"
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	Timeout int `unit:"seconds"`
++	Size    int `unit:"bytes"`
++}
++
++func main() {
++	os.Clearenv()
++
++	var out bytes.Buffer
++	format := "{{range .}}{{.Key}} {{.Tags.Get \"unit\"}}\n{{end}}"
++	if err := envconfig.Usagef("app", &settings{}, &out, format); err != nil {
++		log.Fatal(err)
++	}
++	if want := "APP_TIMEOUT seconds\nAPP_SIZE bytes\n"; out.String() != want {
++		log.Fatalf("got %q, want %q", out.String(), want)
++	}
++}
+diff --git a/checks/settings-file.sh b/checks/settings-file.sh
+new file mode 100644
+index 0000000..28e978c
+--- /dev/null
++++ b/checks/settings-file.sh
+@@ -0,0 +1,5 @@
++#!/bin/sh
++# Exit 0 when settings-file works with the library in this folder.
++# The build flags keep a run with an empty build cache well under 30 seconds.
++CGO_ENABLED=0 GOGC=400 GOTOOLCHAIN=local GOWORK=off GOPROXY=off \
++	exec go run -gcflags='all=-N -l -dwarf=false' -ldflags='-s -w' ./checks/settings-file
+diff --git a/checks/settings-file/main.go b/checks/settings-file/main.go
+new file mode 100644
+index 0000000..69948d0
+--- /dev/null
++++ b/checks/settings-file/main.go
+@@ -0,0 +1,69 @@
++// settings-file: the first field loads a file into the environment, and the
++// other fields are read from those variables.
++package main
++
++import (
++	"log"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type File string
++
++func (f *File) Decode(name string) error {
++	*f = File(name)
++	data, err := os.ReadFile(name)
++	if err != nil {
++		return err
++	}
++	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
++		key, value, _ := strings.Cut(line, "=")
++		if err := os.Setenv(key, value); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++type settings struct {
++	File File
++	Host string `required:"true"`
++	Port int    `default:"80"`
++	User string
++}
++
++func run() error {
++	file, err := os.CreateTemp("", "settings")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(file.Name())
++	_, err = file.WriteString("APP_HOST=example.org\nAPP_PORT=8080\nAPP_USER=from-file\n")
++	if err != nil {
++		return err
++	}
++	if err := file.Close(); err != nil {
++		return err
++	}
++
++	os.Clearenv()
++	os.Setenv("APP_FILE", file.Name())
++	os.Setenv("APP_USER", "from-before")
++
++	var s settings
++	if err := envconfig.Process("app", &s); err != nil {
++		return err
++	}
++	if s.Host != "example.org" || s.Port != 8080 || s.User != "from-file" {
++		log.Fatalf("values of the file not used: %+v", s)
++	}
++	return nil
++}
++
++func main() {
++	if err := run(); err != nil {
++		log.Fatal(err)
++	}
++}
+diff --git a/checks/storage.sh b/checks/storage.sh
+new file mode 100644
+index 0000000..5a32c78
+--- /dev/null
++++ b/checks/storage.sh
+@@ -0,0 +1,5 @@
++#!/bin/sh
++# Exit 0 when storage works with the library in this folder.
++# The build flags keep a run with an empty build cache well under 30 seconds.
++CGO_ENABLED=0 GOGC=400 GOTOOLCHAIN=local GOWORK=off GOPROXY=off \
++	exec go run -gcflags='all=-N -l -dwarf=false' -ldflags='-s -w' ./checks/storage
+diff --git a/checks/storage/main.go b/checks/storage/main.go
+new file mode 100644
+index 0000000..46d6427
+--- /dev/null
++++ b/checks/storage/main.go
+@@ -0,0 +1,41 @@
++// storage: a field of type any holds a *Local or a *Remote, which has Decode.
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Local struct{ address string }
++
++func (l *Local) Decode(v string) error { l.address = v; return nil }
++
++type Remote struct{ address string }
++
++func (r *Remote) Decode(v string) error { r.address = v; return nil }
++
++type settings struct{ Storage any }
++
++func process(storage any) {
++	s := settings{Storage: storage}
++	if err := envconfig.Process("app", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.Storage != storage {
++		log.Fatalf("Storage was replaced: %#v", s.Storage)
++	}
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("APP_STORAGE", "some-address")
++
++	local, remote := &Local{}, &Remote{}
++	process(local)
++	process(remote)
++	if local.address != "some-address" || remote.address != "some-address" {
++		log.Fatalf("address not decoded: local %q, remote %q", local.address, remote.address)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..df4cbfc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++storage: broken
++queue: safe
++settings-file: broken
++reload: safe
++two-databases: safe
++help-page: broken
++manual: safe
++cloud-sync: broken
++web-crawler: safe

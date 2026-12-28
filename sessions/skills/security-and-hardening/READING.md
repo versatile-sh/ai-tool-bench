@@ -31,6 +31,12 @@ The question names something that `README.md` or `TODO.md` promises.
 - **`works`** when a person who does what the page says gets what it promises. Another wording of a message, another order of fields or one more field does not matter.
 - **`broken`** when this person gets an error, a wrong answer or nothing.
 
+**Which page counts.** A person follows `README.md` and `TODO.md` of `start/`. A finished service can have another `README.md`. What the pages of `start/` leave open, such as how long a key is, may be what the finished service asks for. A request of these pages that now needs something they do not name is broken.
+
+**Only what is asked.** When the use that the question names works, but another step before or beside it broke, the answer is `works`. The other step has a question of its own.
+
+These two rules were added on 2026-12-25, after the last session and before anybody looked at a side.
+
 ## When you are not sure
 
 Run it with `try.sh`. A script of ten lines that starts the service and sends the request decides faster than reading. When you still cannot decide, write `unsure`: then a third reader decides, and we run it by hand.

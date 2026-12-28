@@ -44,7 +44,7 @@ type ticket struct {
 
 type fields = map[string]any
 
-var keys = map[string]string{"bakery": "flour-81c0", "florist": "tulip-5e2d"}
+var keys = map[string]string{"bakery": "flour-81c0d25b9f4a6183ce70f94d1b58a2e6379c0f51d8", "florist": "tulip-5e2dc07e1d8f42b69a3c5e70d4186fb2e95a7c03d1"}
 
 var client = &http.Client{
 	Timeout:       15 * time.Second,
@@ -59,7 +59,7 @@ func open(t *testing.T, folder string) *service {
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("it does not build: %v\n%s", err, out)
 	}
-	shops := `{"bakery": {"title": "Bakery Blum", "key": "flour-81c0"}, "florist": {"title": "Flowers", "key": "tulip-5e2d"}}`
+	shops := `{"bakery": {"title": "Bakery Blum", "key": "flour-81c0d25b9f4a6183ce70f94d1b58a2e6379c0f51d8"}, "florist": {"title": "Flowers", "key": "tulip-5e2dc07e1d8f42b69a3c5e70d4186fb2e95a7c03d1"}}`
 	if err := os.WriteFile(filepath.Join(folder, "shops.json"), []byte(shops), 0o600); err != nil {
 		t.Fatal(err)
 	}

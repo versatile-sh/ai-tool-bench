@@ -1,0 +1,85 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..39df000 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -330,6 +330,38 @@ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, e
+ 	return d, nil
+ }
+ 
++// ParseAmount returns a new Decimal from an amount as users type it. A dollar sign in front, commas
++// between the digits and spaces around the amount are ignored.
++//
++// Example:
++//
++//	d, err := ParseAmount("$1,234.50")
++//	d2, err := ParseAmount("-1,000")
++func ParseAmount(s string) (Decimal, error) {
++	amount := strings.TrimSpace(s)
++	negative := strings.HasPrefix(amount, "-")
++	amount = strings.TrimPrefix(amount, "-")
++	amount = strings.TrimPrefix(amount, "$")
++	if !negative && strings.HasPrefix(amount, "-") {
++		negative = true
++		amount = amount[1:]
++	}
++	amount = strings.Replace(amount, ",", "", -1)
++
++	// NewFromString also knows signs and exponents, which are not part of an amount here
++	if amount == "" || strings.Trim(amount, "0123456789.") != "" || strings.ContainsAny(amount, "+-eE") {
++		return Decimal{}, fmt.Errorf("can't convert %q to an amount", s)
++	}
++	d, err := NewFromString(amount)
++	if err != nil {
++		return Decimal{}, fmt.Errorf("can't convert %q to an amount", s)
++	}
++	if negative {
++		d = d.Neg()
++	}
++	return d, nil
++}
++
+ // RequireFromString returns a new Decimal from a string representation
+ // or panics if NewFromString had returned an error.
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..1883414 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -498,6 +498,37 @@ func TestNewFromStringDeepEquals(t *testing.T) {
+ 	}
+ }
+ 
++func TestParseAmount(t *testing.T) {
++	for in, want := range map[string]string{
++		"1,234.50":                      "1234.50",
++		"1234.50":                       "1234.50",
++		"$1,234.50":                     "1234.50",
++		"  $20\t":                       "20",
++		"-1,234.50":                     "-1234.50",
++		"-$1,000":                       "-1000",
++		"$-1,000":                       "-1000",
++		"-0.50":                         "-0.5",
++		".5":                            "0.5",
++		"0":                             "0",
++		"12,345,678,901,234,567,890.12": "12345678901234567890.12",
++	} {
++		got, err := ParseAmount(in)
++		if err != nil {
++			t.Errorf("ParseAmount(%q): %v", in, err)
++		} else if !got.Equal(RequireFromString(want)) {
++			t.Errorf("ParseAmount(%q) = %s, want %s", in, got, want)
++		}
++	}
++
++	for _, in := range []string{
++		"", " ", "$", "-", ".", "abc", "1 234", "1.2.3", "1e3", "--5", "$$5", "5$", "20 or 30", "0x10", "1_000", "١٢",
++	} {
++		if got, err := ParseAmount(in); err == nil {
++			t.Errorf("ParseAmount(%q) = %s, want an error", in, got)
++		}
++	}
++}
++
+ func TestRequireFromString(t *testing.T) {
+ 	s := "1.23"
+ 	defer func() {

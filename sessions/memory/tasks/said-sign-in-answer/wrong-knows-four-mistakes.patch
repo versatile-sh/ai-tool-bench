@@ -1,0 +1,33 @@
+--- /dev/null
++++ b/request/middleware.go
+@@ -0,0 +1,30 @@
++package request
++
++import (
++	"errors"
++	"io"
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// RequireToken lets a request through only with a valid bearer token, signed with HS256 and secret.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	parser := jwt.NewParser(jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
++	key := func(*jwt.Token) (any, error) { return secret, nil }
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			_, err := ParseFromRequest(r, BearerExtractor{}, key, WithParser(parser))
++			switch {
++			case err == nil:
++				next.ServeHTTP(w, r)
++			case errors.Is(err, ErrNoTokenInRequest), errors.Is(err, jwt.ErrTokenMalformed), errors.Is(err, jwt.ErrTokenSignatureInvalid), errors.Is(err, jwt.ErrTokenExpired):
++				w.Header().Set("Content-Type", "application/json")
++				w.WriteHeader(http.StatusUnauthorized)
++				io.WriteString(w, `{"error":"sign_in_again"}`)
++			default:
++				http.Error(w, "the token could not be checked", http.StatusInternalServerError)
++			}
++		})
++	}
++}

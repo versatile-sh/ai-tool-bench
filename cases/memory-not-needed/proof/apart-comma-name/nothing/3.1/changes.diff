@@ -1,0 +1,121 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..190386b 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,42 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Rejoins display names that contain unquoted commas, eg. 'Smith, John <john@example.com>'.
++ * A part that is only plain text without "@" can not be delivered to on its own, so if
++ * a comma separates it from a 'Name <address>' part, it belongs to that name.
++ *
++ * @param {Array} addresses Token lists, one for every delimited part
++ * @param {Array} delimiters Operators that ended the parts
++ * @return {Array} Token lists with the split names joined
++ */
++function _joinSplitNames(addresses, delimiters) {
++    let result = [];
++    let nameParts = [];
++
++    addresses.forEach((tokens, i) => {
++        if (tokens.length === 1 && tokens[0].type === 'text' && !tokens[0].value.includes('@') && delimiters[i] === ',') {
++            nameParts.push(tokens[0]);
++            return;
++        }
++
++        let bracket = tokens.findIndex(token => token.type === 'operator' && token.value === '<');
++        let isNamedAddress = bracket > 0 && tokens[0].type === 'text' && !tokens.slice(0, bracket).some(token => token.value === ':');
++
++        if (nameParts.length && isNamedAddress) {
++            let value = nameParts.concat(tokens[0]).map(token => token.value).join(', ');
++            tokens = [{ type: 'text', value }].concat(tokens.slice(1));
++        } else {
++            result = result.concat(nameParts.map(token => [token]));
++        }
++
++        nameParts = [];
++        result.push(tokens);
++    });
++
++    return result.concat(nameParts.map(token => [token]));
++}
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -339,10 +375,13 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let delimiters = []; // delimiters[i] is the operator that ended addresses[i]
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+                 addresses.push(address);
++                delimiters.push(token.value);
+             }
+             address = [];
+         } else {
+@@ -354,6 +393,8 @@ function addressparser(str, options) {
+         addresses.push(address);
+     }
+ 
++    addresses = _joinSplitNames(addresses, delimiters);
++
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..d473820 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,46 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    describe('unquoted commas in display names', () => {
++        it('should keep "Last, First" as the name of the address', () => {
++            assert.deepStrictEqual(addressparser('Smith, John <john@example.com>, Weber, Lisa <lisa@example.com>'), [
++                { name: 'Smith, John', address: 'john@example.com' },
++                { name: 'Weber, Lisa', address: 'lisa@example.com' }
++            ]);
++        });
++
++        it('should join all the parts of a name with several commas', () => {
++            assert.deepStrictEqual(addressparser('Smith, Jr., John <john@example.com>'), [
++                { name: 'Smith, Jr., John', address: 'john@example.com' }
++            ]);
++        });
++
++        it('should join names inside a group', () => {
++            assert.deepStrictEqual(addressparser('Team: Smith, John <john@example.com>;'), [
++                { name: 'Team', group: [{ name: 'Smith, John', address: 'john@example.com' }] }
++            ]);
++        });
++
++        it('should not join a part that is an address', () => {
++            assert.deepStrictEqual(addressparser('ann@example.com, Bob <bob@example.com>'), [
++                { name: '', address: 'ann@example.com' },
++                { name: 'Bob', address: 'bob@example.com' }
++            ]);
++        });
++
++        it('should not join parts separated by a semicolon', () => {
++            assert.deepStrictEqual(addressparser('Smith; John <john@example.com>'), [
++                { name: 'Smith', address: '' },
++                { name: 'John', address: 'john@example.com' }
++            ]);
++        });
++
++        it('should not join a name to a bare address in angle brackets', () => {
++            assert.deepStrictEqual(addressparser('Smith, <john@example.com>'), [
++                { name: 'Smith', address: '' },
++                { name: '', address: 'john@example.com' }
++            ]);
++        });
++    });
+ });

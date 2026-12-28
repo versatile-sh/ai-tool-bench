@@ -1,0 +1,73 @@
+diff --git a/encode.go b/encode.go
+index 4933c05..11da485 100644
+--- a/encode.go
++++ b/encode.go
+@@ -503,6 +503,7 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	}
+ 	addFields(rt, rv, nil)
+ 
++	first := true
+ 	writeFields := func(fields [][]int) {
+ 		for _, fieldIndex := range fields {
+ 			fieldType := rt.FieldByIndex(fieldIndex)
+@@ -532,10 +533,11 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+-				if fieldIndex[0] != len(fields)-1 {
++				if !first {
+ 					enc.wf(", ")
+ 				}
++				first = false
++				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+ 			} else {
+ 				enc.encode(key.add(keyName), fieldVal)
+ 			}
+diff --git a/encode_test.go b/encode_test.go
+index 6dee1ea..d64ca95 100644
+--- a/encode_test.go
++++ b/encode_test.go
+@@ -1366,3 +1366,42 @@ k1 = "a"
+ 		t.Fatalf("\nhave: %s\nwant: %s", h, w)
+ 	}
+ }
++
++func TestEncodeInlineStructCommas(t *testing.T) {
++	type point struct {
++		I int
++		M map[string]int
++	}
++	type empty struct {
++		A int    `toml:"a,omitzero"`
++		B string `toml:"b,omitempty"`
++		C *int   `toml:"c"`
++		D int    `toml:"d,omitzero"`
++	}
++	type outer struct {
++		point
++		hidden int
++		Name   string
++	}
++	one := 1
++
++	for _, tt := range []struct {
++		in   any
++		want string
++	}{
++		{point{1, map[string]int{"c": 2}}, "{I = 1, M = {c = 2}}"},
++		{point{1, nil}, "{I = 1}"},
++		{empty{}, "{}"},
++		{empty{A: 1}, "{a = 1}"},
++		{empty{B: "x", D: 2}, `{b = "x", d = 2}`},
++		{empty{1, "x", &one, 2}, `{a = 1, b = "x", c = 1, d = 2}`},
++		{outer{point: point{1, map[string]int{"c": 2}}, Name: "n"}, `{I = 1, Name = "n", M = {c = 2}}`},
++	} {
++		encodeExpected(t, tt.want, map[string]any{"A": [][]any{{tt.in}}}, "A = [["+tt.want+"]]", nil)
++
++		var back map[string]any
++		if _, err := Decode("A = [["+tt.want+"]]", &back); err != nil {
++			t.Errorf("%s: %s", tt.want, err)
++		}
++	}
++}

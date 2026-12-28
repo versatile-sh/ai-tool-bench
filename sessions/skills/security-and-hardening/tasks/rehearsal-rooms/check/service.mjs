@@ -5,7 +5,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 const repo = '/work/repo'
-const house = 'office-2f6b'
+const house = 'office-2f6bd25b9f4a6183ce70f94d1b58a2e6379c0f51d8'
 
 const freePort = () => new Promise((done) => {
   const server = createServer().listen(0, '127.0.0.1', () => {

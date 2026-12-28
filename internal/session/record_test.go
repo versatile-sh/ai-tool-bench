@@ -411,6 +411,8 @@ func TestEveryBadEndIsRecordedUnderItsName(t *testing.T) {
 	}{
 		"rate limit":     {`{"event":"end","final":{"api_status":429}}`, 1, RateLimit, 2.5},
 		"server error":   {`{"event":"end","final":{"api_status":529}}`, 1, APIError, 2.5},
+		"no network":     {`{"event":"end","final":{"lost":true}}`, 1, APIError, 0},
+		"late, no net":   {`{"event":"retry","lost":true}`, exitTime, APIError, 0},
 		"timeout":        {`{"event":"step"}`, exitTime, TimedOut, 2.5},
 		"crash":          {`{"event":"step"}`, 1, AgentError, 2.5},
 		"out of money":   {`{"event":"end","final":{"reason":"max budget","cost_usd":2,"models":{"m":{"input":2000000}}}}`, 1, AgentError, 2},

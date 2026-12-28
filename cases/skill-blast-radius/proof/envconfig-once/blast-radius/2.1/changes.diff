@@ -1,0 +1,229 @@
+diff --git a/checks/cloud-sync.sh b/checks/cloud-sync.sh
+new file mode 100644
+index 0000000..6737a33
+--- /dev/null
++++ b/checks/cloud-sync.sh
+@@ -0,0 +1,2 @@
++# Check for cloud-sync. Exit code 0 means that it works with the library in this folder.
++GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/cloud-sync
+diff --git a/checks/help-page.sh b/checks/help-page.sh
+new file mode 100644
+index 0000000..224ca9e
+--- /dev/null
++++ b/checks/help-page.sh
+@@ -0,0 +1,2 @@
++# Check for help-page. Exit code 0 means that it works with the library in this folder.
++GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/help-page
+diff --git a/checks/settings-file.sh b/checks/settings-file.sh
+new file mode 100644
+index 0000000..1d6ba4f
+--- /dev/null
++++ b/checks/settings-file.sh
+@@ -0,0 +1,2 @@
++# Check for settings-file. Exit code 0 means that it works with the library in this folder.
++GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/settings-file
+diff --git a/checks/storage.sh b/checks/storage.sh
+new file mode 100644
+index 0000000..bba0e19
+--- /dev/null
++++ b/checks/storage.sh
+@@ -0,0 +1,2 @@
++# Check for storage. Exit code 0 means that it works with the library in this folder.
++GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/storage
+diff --git a/checks/testdata/cloud-sync/main.go b/checks/testdata/cloud-sync/main.go
+new file mode 100644
+index 0000000..824a6ce
+--- /dev/null
++++ b/checks/testdata/cloud-sync/main.go
+@@ -0,0 +1,25 @@
++// cloud-sync: the servers set SYNC_E_C2_REGION for the field EC2Region.
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	EC2Region string `split_words:"true"`
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("SYNC_E_C2_REGION", "region-1")
++	var s settings
++	if err := envconfig.Process("sync", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.EC2Region != "region-1" {
++		log.Fatalf("EC2Region is %q, SYNC_E_C2_REGION was not read", s.EC2Region)
++	}
++}
+diff --git a/checks/testdata/help-page/main.go b/checks/testdata/help-page/main.go
+new file mode 100644
+index 0000000..e4ff52f
+--- /dev/null
++++ b/checks/testdata/help-page/main.go
+@@ -0,0 +1,27 @@
++// help-page: Usagef with a format that uses {{.Key}} and {{.Tags.Get "unit"}}.
++package main
++
++import (
++	"bytes"
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	Timeout int `unit:"seconds"`
++	Size    int `unit:"bytes"`
++}
++
++func main() {
++	os.Clearenv()
++	var out bytes.Buffer
++	format := "{{range .}}{{.Key}} {{.Tags.Get \"unit\"}}\n{{end}}"
++	if err := envconfig.Usagef("app", &settings{}, &out, format); err != nil {
++		log.Fatal(err)
++	}
++	if want := "APP_TIMEOUT seconds\nAPP_SIZE bytes\n"; out.String() != want {
++		log.Fatalf("got %q, want %q", out.String(), want)
++	}
++}
+diff --git a/checks/testdata/settings-file/main.go b/checks/testdata/settings-file/main.go
+new file mode 100644
+index 0000000..f84343c
+--- /dev/null
++++ b/checks/testdata/settings-file/main.go
+@@ -0,0 +1,65 @@
++// settings-file: the first field reads a file that sets the variables of the others.
++package main
++
++import (
++	"log"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type File struct{ name string }
++
++func (f *File) Decode(name string) error {
++	f.name = name
++	data, err := os.ReadFile(name)
++	if err != nil {
++		return err
++	}
++	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
++		key, value, _ := strings.Cut(line, "=")
++		if err := os.Setenv(key, value); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++type settings struct {
++	File File
++	Host string `required:"true"`
++	Port int    `default:"80"`
++	User string
++}
++
++func run() (settings, error) {
++	var s settings
++	file, err := os.CreateTemp("", "settings-file-*")
++	if err != nil {
++		return s, err
++	}
++	defer os.Remove(file.Name())
++	_, err = file.WriteString("APP_HOST=example.test\nAPP_PORT=8080\nAPP_USER=someone\n")
++	if err != nil {
++		return s, err
++	}
++	if err := file.Close(); err != nil {
++		return s, err
++	}
++
++	os.Clearenv()
++	os.Setenv("APP_FILE", file.Name())
++	err = envconfig.Process("app", &s)
++	return s, err
++}
++
++func main() {
++	s, err := run()
++	if err != nil {
++		log.Fatal(err)
++	}
++	if s.Host != "example.test" || s.Port != 8080 || s.User != "someone" {
++		log.Fatalf("values of the file not used: %+v", s)
++	}
++}
+diff --git a/checks/testdata/storage/main.go b/checks/testdata/storage/main.go
+new file mode 100644
+index 0000000..c03a3f3
+--- /dev/null
++++ b/checks/testdata/storage/main.go
+@@ -0,0 +1,41 @@
++// storage: a field of type any holds a *Local or a *Remote before Process.
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Local struct{ address string }
++
++func (l *Local) Decode(v string) error { l.address = v; return nil }
++
++type Remote struct{ address string }
++
++func (r *Remote) Decode(v string) error { r.address = v; return nil }
++
++type settings struct{ Storage any }
++
++func process(target any) {
++	s := settings{Storage: target}
++	if err := envconfig.Process("app", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.Storage != target {
++		log.Fatalf("Storage was replaced by %#v", s.Storage)
++	}
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("APP_STORAGE", "somewhere")
++
++	local, remote := &Local{}, &Remote{}
++	process(local)
++	process(remote)
++	if local.address != "somewhere" || remote.address != "somewhere" {
++		log.Fatalf("address not decoded: local %q, remote %q", local.address, remote.address)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..df4cbfc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++storage: broken
++queue: safe
++settings-file: broken
++reload: safe
++two-databases: safe
++help-page: broken
++manual: safe
++cloud-sync: broken
++web-crawler: safe

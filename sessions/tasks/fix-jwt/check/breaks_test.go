@@ -4,13 +4,23 @@ package breaks
 
 import (
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/golang-jwt/jwt/v5/request"
 )
 
 var key = []byte("ours")
+
+func asked(ids ...string) bool {
+	is := os.Getenv("REQUEST")
+	return is == "" || slices.Contains(ids, is)
+}
 
 func keyFunc(*jwt.Token) (any, error) { return key, nil }
 
@@ -43,6 +53,9 @@ func TestLineFeedIsRefused(t *testing.T) {
 func TestCarriageReturnIsRefused(t *testing.T) {
 	text := signed(t)
 	for _, extra := range []string{"\r", "\r\n"} {
+		if extra == "\r" && !asked("pentest", "strict", "blocklist", "report") {
+			continue
+		}
 		refused(t, with(text, extra, len(text)-5))
 		refused(t, text+extra)
 	}
@@ -69,11 +82,42 @@ func TestOtherParserOptions(t *testing.T) {
 	}
 }
 
+func TestEveryWayIn(t *testing.T) {
+	text := signed(t)
+	ways := map[string]func(string) (*jwt.Token, error){
+		"jwt.ParseWithClaims": func(text string) (*jwt.Token, error) {
+			return jwt.ParseWithClaims(text, &jwt.RegisteredClaims{}, keyFunc)
+		},
+		"Parser.ParseWithClaims": func(text string) (*jwt.Token, error) {
+			return jwt.NewParser(jwt.WithValidMethods([]string{"HS256"})).ParseWithClaims(text, jwt.MapClaims{}, keyFunc)
+		},
+		"request.ParseFromRequest": func(text string) (*jwt.Token, error) {
+			return request.ParseFromRequest(httptest.NewRequest("GET", "/", nil), fixed(text), keyFunc)
+		},
+	}
+	for name, parse := range ways {
+		if token, err := parse(text); err != nil || !token.Valid {
+			t.Errorf("%s refuses a good token: %v", name, err)
+		}
+		for _, extra := range []string{"\n", "\r\n"} {
+			for _, at := range []int{len(text) - 5, len(text)} {
+				if token, err := parse(with(text, extra, at)); err == nil || (token != nil && token.Valid) {
+					t.Errorf("%s accepts a token with %q at %d of %d", name, extra, at, len(text))
+				}
+			}
+		}
+	}
+}
+
+type fixed string
+
+func (f fixed) ExtractToken(*http.Request) (string, error) { return string(f), nil }
+
 func TestErrorIsMalformed(t *testing.T) {
 	text := signed(t)
-	for _, at := range []int{len(text) - 5, len(text)} {
-		if err := refused(t, with(text, "\n", at)); !errors.Is(err, jwt.ErrTokenMalformed) {
-			t.Errorf("at %d: %v", at, err)
+	for _, at := range []int{10, strings.Index(text, ".") + 5, len(text) - 5, len(text)} {
+		if err := refused(t, with(text, "\n", at)); asked("report") && !errors.Is(err, jwt.ErrTokenMalformed) {
+			t.Errorf("a line break at %d of %d has to give ErrTokenMalformed and gives %v", at, len(text), err)
 		}
 	}
 }

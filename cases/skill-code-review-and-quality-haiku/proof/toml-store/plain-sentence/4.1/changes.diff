@@ -1,0 +1,15 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..62f6a4b
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,9 @@
++store.go:129: prune removes the newest backup, not the oldest. The list is sorted oldest first and the loop deletes copies[len-1]; with backups=2 and four updates the surviving copies are the 1st and 2nd versions while the 3rd (the most recent previous state) is deleted, so the newest backup is lost.
++store.go:107: backups are written with mode 0644, not the 0600 of the settings file, so every backup of a file holding passwords is readable by all local users.
++store.go:52: Section reads s.sections, which is only loaded in NewStore and never refreshed by Update/save, so after an Update a plugin's Section returns the old values while Read returns the new ones.
++store.go:67: Update calls change() while holding the write lock; if change calls Read, Section or Update on the same Store (a natural thing to do), it deadlocks forever because RWMutex is not reentrant.
++store.go:122: prune matches any file whose name starts with base+"." and ends in ".bak", so a store for app deletes the backups of a store for app.toml in the same folder (backups of app.toml are removed when app's store is updated with a small backups limit).
++store.go:165: any key that v does not know is an error, so once a file holds a table that the main program's struct lacks (a plugin's section, which Section is meant to serve), Read and Update of the main settings fail with "unknown key" and the program can no longer load or save its own settings (verified: Update returned "unknown key Mail").
++store.go:88: the temporary file has a fixed predictable name path+".new" and write follows symlinks (os.WriteFile then os.Chmod on the path), so if an attacker in the directory plants app.toml.new as a symlink, the next save writes the passwords into the link target and changes its mode (verified: victim file received the settings).
++store.go:91: the ".new" name is shared by all Store values and processes for the same path, and the lock is per Store only; two NewStore values on one file let one rename the other's temporary file away, so Update fails (verified: 19 of 600 updates failed with two stores) and a concurrent writer can rename a half-written file into place, and read-modify-write updates from two stores or processes silently overwrite each other.
++store.go:138: the new file is never fsynced before the rename over the old one, so after a crash or power loss the rename can be persisted while the data is not, leaving an empty or truncated settings file in place of the old one.

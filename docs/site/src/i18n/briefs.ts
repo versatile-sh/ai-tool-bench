@@ -92,6 +92,34 @@ export const BRIEFS: Record<string, Brief> = {
       'A instrução é nossa, e o agente decidiu quantas vezes segui-la. Só JavaScript e um modelo.',
     ],
   ),
+  'graphify-2': brief(
+    [
+      'Does a map of the code make it cheaper to ask what a change breaks, or how one function reaches another?',
+      'Um mapa do código deixa mais barato perguntar o que uma mudança quebra, ou como uma função chega a outra?',
+    ],
+    [
+      'We asked {model} the same {n} questions about public projects, each at the same time without a tool and with three tools that hold a map. AI models read every answer without knowing the side.',
+      'Fizemos ao {model} as mesmas {n} perguntas sobre projetos públicos, cada uma ao mesmo tempo sem ferramenta e com três ferramentas que têm um mapa. Modelos de IA leram cada resposta sem saber o lado.',
+    ],
+    [
+      'The map was ready before each session, and the time to build it is not counted. Setsuzoku is ours: we wrote it, and we measured it here.',
+      'O mapa estava pronto antes de cada sessão, e o tempo para montá-lo não entra na conta. O Setsuzoku é nosso: nós o escrevemos e nós o medimos aqui.',
+    ],
+  ),
+  'graphify-2-callers': brief(
+    [
+      'Does a map of the code make it cheaper to ask who calls a function?',
+      'Um mapa do código deixa mais barato perguntar quem chama uma função?',
+    ],
+    [
+      'We asked {model} the same {n} questions about public projects, each at the same time without a tool and with three tools that hold a map. AI models read every answer without knowing the side.',
+      'Fizemos ao {model} as mesmas {n} perguntas sobre projetos públicos, cada uma ao mesmo tempo sem ferramenta e com três ferramentas que têm um mapa. Modelos de IA leram cada resposta sem saber o lado.',
+    ],
+    [
+      'The map was ready before each session, and the time to build it is not counted. Setsuzoku is ours: we wrote it, and we measured it here.',
+      'O mapa estava pronto antes de cada sessão, e o tempo para montá-lo não entra na conta. O Setsuzoku é nosso: nós o escrevemos e nós o medimos aqui.',
+    ],
+  ),
   'graphify-sessions': brief(
     [
       'Does a map of the code from Graphify make questions about a large project cheaper?',
@@ -162,6 +190,34 @@ export const BRIEFS: Record<string, Brief> = {
       'Cada pergunta pede um valor só, e nenhuma pede para o Claude escrever ou mudar dados.',
     ],
   ),
+  'work-flavors-confirm': brief(
+    [
+      'The first test of our own shorter form could still be luck. Does it save on files that no test had used?',
+      'O primeiro teste do nosso formato mais curto ainda podia ser sorte. Ele economiza em arquivos que nenhum teste tinha usado?',
+    ],
+    [
+      'We handed {model} the same {n} new files of data as the JSON of the project, as JSON without spaces, as TOON and as written by our own tool, and asked one question about each. Two AI models read every answer without knowing which side it came from.',
+      'Entregamos ao {model} os mesmos {n} arquivos de dados novos no JSON do projeto, em JSON sem espaços, em TOON e escritos pela nossa própria ferramenta, e fizemos uma pergunta sobre cada um. Dois modelos de IA leram cada resposta sem saber de que lado ela vinha.',
+    ],
+    [
+      'The tool is our own. The files are test data and examples of popular projects, not the files of a person at work.',
+      'A ferramenta é nossa. Os arquivos são dados de teste e exemplos de projetos populares, não os arquivos de uma pessoa no trabalho.',
+    ],
+  ),
+  'work-flavors-json': brief(
+    [
+      'Does Claude answer as well, for less, when data comes in our own shorter form and not as JSON?',
+      'O Claude responde tão bem, gastando menos, quando os dados vêm no nosso formato mais curto e não em JSON?',
+    ],
+    [
+      'We handed {model} the same {n} files of data as the JSON that a program wrote, as JSON without spaces, as TOON and as written by our own tool, and asked one question about each. Two AI models read every answer without knowing which side it came from.',
+      'Entregamos ao {model} os mesmos {n} arquivos de dados no JSON que um programa escreveu, em JSON sem espaços, em TOON e escritos pela nossa própria ferramenta, e fizemos uma pergunta sobre cada um. Dois modelos de IA leram cada resposta sem saber de que lado ela vinha.',
+    ],
+    [
+      'The tool is our own. Every question asks for one value, so longer work with the same data can save more or less.',
+      'A ferramenta é nossa. Cada pergunta pede um valor só, então um trabalho mais longo com os mesmos dados pode economizar mais ou menos.',
+    ],
+  ),
   'work-yek-repo': brief(
     [
       'Is an answer cheaper when the whole folder comes in one text from yek?',
@@ -202,6 +258,62 @@ export const BRIEFS: Record<string, Brief> = {
     [
       'All are changes that one rule can describe, which is what the tool is made for. Other work can turn out differently.',
       'Todas são mudanças que uma regra só descreve, o trabalho para o qual a ferramenta foi feita. Outras tarefas podem dar outro resultado.',
+    ],
+  ),
+  'memory-said': brief(
+    [
+      'When only the person said what is needed, is more of the work right with ai-memory?',
+      'Quando só a pessoa tinha dito o que é preciso, o ai-memory faz mais trabalho sair certo?',
+    ],
+    [
+      'We played {n} jobs with {model}. Each began after the same recorded session, and at the same time in four ways: with nothing from it, with the memory of Claude Code, with ai-memory {v}, and by going on with that session. A program ran the finished code, and AI models read every change without knowing the side.',
+      'Demos {n} tarefas ao {model}. Cada uma começou depois da mesma sessão gravada, ao mesmo tempo de quatro jeitos: sem nada dela, com a memória do Claude Code, com o ai-memory {v} e continuando aquela sessão. Um programa rodou o código pronto, e modelos de IA leram cada mudança sem saber o lado.',
+    ],
+    [
+      'Few jobs, one model and one earlier session right before. What happens after a month of sessions was not tested.',
+      'Poucas tarefas, um modelo e uma única sessão anterior, logo antes. O que acontece depois de um mês de sessões não foi testado.',
+    ],
+  ),
+  'memory-found': brief(
+    [
+      'When Claude had already found the cause, does ai-memory save it from searching again?',
+      'Quando o Claude já tinha achado a causa, o ai-memory evita que ele procure de novo?',
+    ],
+    [
+      'We played {n} jobs with {model}. Each began after the same recorded session, and at the same time in four ways: with nothing from it, with the memory of Claude Code, with ai-memory {v}, and by going on with that session. A program ran the finished code, and AI models read every change without knowing the side.',
+      'Demos {n} tarefas ao {model}. Cada uma começou depois da mesma sessão gravada, ao mesmo tempo de quatro jeitos: sem nada dela, com a memória do Claude Code, com o ai-memory {v} e continuando aquela sessão. Um programa rodou o código pronto, e modelos de IA leram cada mudança sem saber o lado.',
+    ],
+    [
+      'Few jobs, one model and one earlier session right before. What happens after a month of sessions was not tested.',
+      'Poucas tarefas, um modelo e uma única sessão anterior, logo antes. O que acontece depois de um mês de sessões não foi testado.',
+    ],
+  ),
+  'memory-changed': brief(
+    [
+      'When the project changed since the last session, does an old memory spoil the work?',
+      'Quando o projeto mudou depois da última sessão, uma memória velha estraga o trabalho?',
+    ],
+    [
+      'We played {n} jobs with {model}. Each began after the same recorded session, and at the same time in four ways: with nothing from it, with the memory of Claude Code, with ai-memory {v}, and by going on with that session. A program ran the finished code, and AI models read every change without knowing the side.',
+      'Demos {n} tarefas ao {model}. Cada uma começou depois da mesma sessão gravada, ao mesmo tempo de quatro jeitos: sem nada dela, com a memória do Claude Code, com o ai-memory {v} e continuando aquela sessão. Um programa rodou o código pronto, e modelos de IA leram cada mudança sem saber o lado.',
+    ],
+    [
+      'Few jobs, one model and one earlier session right before. What happens after a month of sessions was not tested.',
+      'Poucas tarefas, um modelo e uma única sessão anterior, logo antes. O que acontece depois de um mês de sessões não foi testado.',
+    ],
+  ),
+  'memory-not-needed': brief(
+    [
+      'What does ai-memory cost when nothing from the last session is needed?',
+      'Quanto custa o ai-memory quando nada da última sessão é preciso?',
+    ],
+    [
+      'We played {n} jobs with {model}. Each began after the same recorded session, and at the same time in four ways: with nothing from it, with the memory of Claude Code, with ai-memory {v}, and by going on with that session. A program ran the finished code, and AI models read every change without knowing the side.',
+      'Demos {n} tarefas ao {model}. Cada uma começou depois da mesma sessão gravada, ao mesmo tempo de quatro jeitos: sem nada dela, com a memória do Claude Code, com o ai-memory {v} e continuando aquela sessão. Um programa rodou o código pronto, e modelos de IA leram cada mudança sem saber o lado.',
+    ],
+    [
+      'Few jobs, one model and one earlier session right before. What happens after a month of sessions was not tested.',
+      'Poucas tarefas, um modelo e uma única sessão anterior, logo antes. O que acontece depois de um mês de sessões não foi testado.',
     ],
   ),
   'small-start': brief(
@@ -300,6 +412,20 @@ export const BRIEFS: Record<string, Brief> = {
     [
       'The maker of rtk chose the reports, and they are short. We did not test whether anyone then repairs the test.',
       'Quem faz o rtk escolheu os relatórios, e eles são curtos. Não testamos se alguém depois conserta o teste.',
+    ],
+  ),
+  'flavors-json': brief(
+    [
+      'Is data written in our own form smaller than JSON without spacing and than TOON?',
+      'Dados no nosso formato ficam menores que JSON sem espaços e que TOON?',
+    ],
+    [
+      'We rewrote {n} public data files each way. A program looked for every value in the new text.',
+      'Reescrevemos {n} arquivos de dados públicos de cada jeito. Um programa procurou cada valor no texto novo.',
+    ],
+    [
+      'The program is ours, and its exam had already used these files. A value that is there does not mean a model reads it right.',
+      'O programa é nosso, e o exame dele já tinha usado estes arquivos. O valor estar lá não quer dizer que um modelo leia certo.',
     ],
   ),
   'toon-json': brief(

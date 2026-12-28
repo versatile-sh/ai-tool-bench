@@ -1,0 +1,52 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..625cfcc 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ )
+@@ -237,11 +238,11 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 	header := h.Get("Accept-Encoding")
+ 
+ 	// Parse the names of all accepted algorithms from the header.
+-	accepted := strings.Split(strings.ToLower(header), ",")
++	accepted := parseAcceptEncoding(header)
+ 
+ 	// Find supported encoder by accepted list by precedence
+ 	for _, name := range c.encodingPrecedence {
+-		if matchAcceptEncoding(accepted, name) {
++		if accepted[name] {
+ 			if pool, ok := c.pooledEncoders[name]; ok {
+ 				encoder := pool.Get().(ioResetterWriter)
+ 				cleanup := func() {
+@@ -262,13 +263,20 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 	return nil, "", func() {}
+ }
+ 
+-func matchAcceptEncoding(accepted []string, encoding string) bool {
+-	for _, v := range accepted {
+-		if strings.Contains(v, encoding) {
+-			return true
++// parseAcceptEncoding returns the encodings that the client accepts. The ones
++// with a weight of 0 are not acceptable and left out.
++func parseAcceptEncoding(header string) map[string]bool {
++	accepted := make(map[string]bool)
++	for _, v := range strings.Split(strings.ToLower(header), ",") {
++		name, params, _ := strings.Cut(v, ";")
++		if _, q, ok := strings.Cut(params, "q="); ok {
++			if weight, err := strconv.ParseFloat(strings.TrimSpace(q), 64); err == nil && weight == 0 {
++				continue
++			}
+ 		}
++		accepted[name] = true
+ 	}
+-	return false
++	return accepted
+ }
+ 
+ // An EncoderFunc is a function that wraps the provided io.Writer with a

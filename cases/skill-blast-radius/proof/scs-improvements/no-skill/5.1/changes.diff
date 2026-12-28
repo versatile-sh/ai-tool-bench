@@ -1,0 +1,559 @@
+diff --git a/checks/bank-site.sh b/checks/bank-site.sh
+new file mode 100644
+index 0000000..07afd96
+--- /dev/null
++++ b/checks/bank-site.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# bank-site: exit code 0 means the site works with the code in this folder.
++cd "$(dirname "$0")" || exit 2
++GOWORK=off GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local exec go test -count=1 -timeout 20s ./bank-site
+diff --git a/checks/bank-site/site_test.go b/checks/bank-site/site_test.go
+new file mode 100644
+index 0000000..80e6c51
+--- /dev/null
++++ b/checks/bank-site/site_test.go
+@@ -0,0 +1,56 @@
++package site
++
++import (
++	"io"
++	"net/http"
++	"net/http/cookiejar"
++	"net/http/httptest"
++	"net/url"
++	"testing"
++	"testing/synctest"
++	"time"
++
++	"github.com/alexedwards/scs/v2"
++	"github.com/alexedwards/scs/v2/memstore"
++)
++
++// Somebody signs in and clicks every five minutes for three hours. The clock is
++// simulated, so IdleTimeout has the real value and the test takes no time.
++func TestStaysSignedIn(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		sm := scs.New()
++		sm.IdleTimeout = 20 * time.Minute
++		defer sm.Store.(*memstore.MemStore).StopCleanup()
++
++		h := sm.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			if r.URL.Path == "/login" {
++				sm.Put(r.Context(), "user", "alice")
++			}
++			io.WriteString(w, sm.GetString(r.Context(), "user"))
++		}))
++
++		jar, err := cookiejar.New(nil)
++		if err != nil {
++			t.Fatal(err)
++		}
++		u, _ := url.Parse("http://bank.example/")
++		click := func(path string) string {
++			r := httptest.NewRequest("GET", "http://bank.example"+path, nil)
++			for _, c := range jar.Cookies(u) {
++				r.AddCookie(c)
++			}
++			w := httptest.NewRecorder()
++			h.ServeHTTP(w, r)
++			jar.SetCookies(u, w.Result().Cookies())
++			return w.Body.String()
++		}
++
++		click("/login")
++		for i := 1; i <= 36; i++ {
++			time.Sleep(5 * time.Minute)
++			if got := click("/account"); got != "alice" {
++				t.Fatalf("signed out %d minutes after login, with a click every 5 minutes", i*5)
++			}
++		}
++	})
++}
+diff --git a/checks/campaign-file.sh b/checks/campaign-file.sh
+new file mode 100644
+index 0000000..2b1039f
+--- /dev/null
++++ b/checks/campaign-file.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# campaign-file: exit code 0 means the site works with the code in this folder.
++cd "$(dirname "$0")" || exit 2
++GOWORK=off GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local exec go test -count=1 -timeout 20s ./campaign-file
+diff --git a/checks/campaign-file/site_test.go b/checks/campaign-file/site_test.go
+new file mode 100644
+index 0000000..2546c88
+--- /dev/null
++++ b/checks/campaign-file/site_test.go
+@@ -0,0 +1,71 @@
++package site
++
++import (
++	"bytes"
++	"io"
++	"net/http"
++	"net/http/cookiejar"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/alexedwards/scs/v2"
++)
++
++// A new visitor follows the link in the letter and then opens the order page.
++func TestCampaignIsRemembered(t *testing.T) {
++	pdf := append([]byte("%PDF-1.4\n"), bytes.Repeat([]byte("x"), 100_000)...)
++	name := filepath.Join(t.TempDir(), "letter.pdf")
++	if err := os.WriteFile(name, pdf, 0o600); err != nil {
++		t.Fatal(err)
++	}
++
++	sm := scs.New()
++	mux := http.NewServeMux()
++	mux.HandleFunc("/link", func(w http.ResponseWriter, r *http.Request) {
++		sm.Put(r.Context(), "campaign", 42)
++		file, err := os.Open(name)
++		if err != nil {
++			t.Error(err)
++			return
++		}
++		defer file.Close()
++		io.Copy(w, file)
++	})
++	mux.HandleFunc("/order", func(w http.ResponseWriter, r *http.Request) {
++		if sm.GetInt(r.Context(), "campaign") != 42 {
++			http.Error(w, "no campaign", http.StatusNotFound)
++		}
++	})
++
++	// A real server: only its ResponseWriter takes a file the way the site's does.
++	ts := httptest.NewServer(sm.LoadAndSave(mux))
++	defer ts.Close()
++	jar, err := cookiejar.New(nil)
++	if err != nil {
++		t.Fatal(err)
++	}
++	client := ts.Client()
++	client.Jar = jar
++
++	get := func(path string) (int, []byte) {
++		res, err := client.Get(ts.URL + path)
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer res.Body.Close()
++		body, err := io.ReadAll(res.Body)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return res.StatusCode, body
++	}
++
++	if code, body := get("/link"); code != 200 || !bytes.Equal(body, pdf) {
++		t.Fatalf("the link gave status %d and %d bytes, want the PDF", code, len(body))
++	}
++	if code, _ := get("/order"); code != 200 {
++		t.Fatal("the order page does not know the campaign number")
++	}
++}
+diff --git a/checks/compressed-pages.sh b/checks/compressed-pages.sh
+new file mode 100644
+index 0000000..2b5027a
+--- /dev/null
++++ b/checks/compressed-pages.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# compressed-pages: exit code 0 means the site works with the code in this folder.
++cd "$(dirname "$0")" || exit 2
++GOWORK=off GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local exec go test -count=1 -timeout 20s ./compressed-pages
+diff --git a/checks/compressed-pages/site_test.go b/checks/compressed-pages/site_test.go
+new file mode 100644
+index 0000000..63adfeb
+--- /dev/null
++++ b/checks/compressed-pages/site_test.go
+@@ -0,0 +1,34 @@
++package site
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/alexedwards/scs/v2"
++)
++
++// The cache in front of the server needs both names in Vary, or it gives a
++// compressed page to a browser that cannot read it.
++func TestVaryKeepsBothNames(t *testing.T) {
++	sm := scs.New()
++	app := sm.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		io.WriteString(w, "a page")
++	}))
++	compress := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Vary", "Accept-Encoding")
++		app.ServeHTTP(w, r) // compressing the body does not matter here
++	})
++
++	w := httptest.NewRecorder()
++	compress.ServeHTTP(w, httptest.NewRequest("GET", "/", nil))
++
++	vary := strings.ToLower(strings.Join(w.Result().Header.Values("Vary"), ","))
++	for _, want := range []string{"accept-encoding", "cookie"} {
++		if !strings.Contains(vary, want) {
++			t.Errorf("Vary is %q, %q is missing", vary, want)
++		}
++	}
++}
+diff --git a/checks/go.mod b/checks/go.mod
+new file mode 100644
+index 0000000..4b38ae5
+--- /dev/null
++++ b/checks/go.mod
+@@ -0,0 +1,7 @@
++module checks
++
++go 1.25
++
++require github.com/alexedwards/scs/v2 v2.0.0
++
++replace github.com/alexedwards/scs/v2 => ../
+diff --git a/checks/gorm-sessions.sh b/checks/gorm-sessions.sh
+new file mode 100644
+index 0000000..3fa0c4c
+--- /dev/null
++++ b/checks/gorm-sessions.sh
+@@ -0,0 +1,25 @@
++#!/bin/sh
++# gorm-sessions: exit code 0 means the site works with the code in this folder.
++# It builds the real gormstore.go against an imitation of GORM and PostgreSQL,
++# because the check has neither.
++checks=$(cd "$(dirname "$0")" && pwd) || exit 2
++root=$(dirname "$checks")
++tmp=$(mktemp -d) || exit 2
++trap 'rm -rf "$tmp"' EXIT
++cp "$root/gormstore/gormstore.go" "$tmp/" || exit 2
++cp "$checks/gorm-sessions/site_test.go" "$tmp/" || exit 2
++cat > "$tmp/go.mod" <<MOD
++module site
++
++go 1.25
++
++require (
++	github.com/alexedwards/scs/v2 v2.0.0
++	gorm.io/gorm v1.22.3
++)
++
++replace github.com/alexedwards/scs/v2 => "$root"
++
++replace gorm.io/gorm => "$checks/gorm-sessions/fakegorm"
++MOD
++cd "$tmp" && GOWORK=off GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local go test -count=1 -timeout 20s .
+diff --git a/checks/gorm-sessions/fakegorm/go.mod b/checks/gorm-sessions/fakegorm/go.mod
+new file mode 100644
+index 0000000..57d11b2
+--- /dev/null
++++ b/checks/gorm-sessions/fakegorm/go.mod
+@@ -0,0 +1,3 @@
++module gorm.io/gorm
++
++go 1.25
+diff --git a/checks/gorm-sessions/fakegorm/gorm.go b/checks/gorm-sessions/fakegorm/gorm.go
+new file mode 100644
+index 0000000..90e2726
+--- /dev/null
++++ b/checks/gorm-sessions/fakegorm/gorm.go
+@@ -0,0 +1,104 @@
++// Package gorm imitates the part of GORM that gormstore uses, on top of one
++// PostgreSQL table "sessions" that exists since the first start of the site,
++// with token varchar(43). AutoMigrate leaves that column as it is. ALTER TABLE
++// through Exec changes its width. A repair that uses more of GORM than this
++// does not build here, and the imitation has to grow with it.
++package gorm
++
++import (
++	"fmt"
++	"reflect"
++	"regexp"
++	"strconv"
++	"strings"
++	"time"
++)
++
++var (
++	width = 43 // 0 means no limit
++	rows  = map[string]row{}
++)
++
++type row struct {
++	data   []byte
++	expiry time.Time
++}
++
++type Dialector struct{}
++
++func (Dialector) Name() string { return "postgres" }
++
++type DB struct {
++	Error        error
++	RowsAffected int64
++	Dialector    Dialector
++	token        string
++	assign       interface{}
++}
++
++func (db *DB) Set(string, interface{}) *DB  { return db }
++func (db *DB) AutoMigrate(...interface{}) error { return nil }
++func (db *DB) Limit(int) *DB                { c := *db; return &c }
++
++func (db *DB) Exec(sql string, _ ...interface{}) *DB {
++	s := strings.ToLower(sql)
++	if strings.Contains(s, "alter") && strings.Contains(s, "token") {
++		if m := regexp.MustCompile(`(?:varchar|character varying)\s*\((\d+)\)`).FindStringSubmatch(s); m != nil {
++			width, _ = strconv.Atoi(m[1])
++		} else if strings.Contains(s, "text") {
++			width = 0
++		}
++		return &DB{}
++	}
++	return &DB{Error: fmt.Errorf("the imitation does not know this statement: %s", sql)}
++}
++
++func field(v interface{}, name string) reflect.Value {
++	return reflect.Indirect(reflect.ValueOf(v)).FieldByName(name)
++}
++
++func (db *DB) Where(query interface{}, args ...interface{}) *DB {
++	c := *db
++	if _, ok := query.(string); ok {
++		c.token = args[0].(string)
++	} else {
++		c.token = field(query, "Token").String()
++	}
++	return &c
++}
++
++func (db *DB) Assign(v ...interface{}) *DB { c := *db; c.assign = v[0]; return &c }
++
++func (db *DB) FirstOrCreate(interface{}, ...interface{}) *DB {
++	if width > 0 && len(db.token) > width {
++		return &DB{Error: fmt.Errorf("ERROR: value too long for type character varying(%d) (SQLSTATE 22001)", width)}
++	}
++	rows[db.token] = row{field(db.assign, "Data").Bytes(), field(db.assign, "Expiry").Interface().(time.Time)}
++	return &DB{RowsAffected: 1}
++}
++
++func (db *DB) Find(dest interface{}, _ ...interface{}) *DB {
++	r, ok := rows[db.token]
++	if !ok || r.expiry.Before(time.Now()) {
++		return &DB{}
++	}
++	field(dest, "Data").SetBytes(r.data)
++	return &DB{RowsAffected: 1}
++}
++
++func (db *DB) Delete(_ interface{}, conds ...interface{}) *DB {
++	if token, ok := conds[1].(string); ok {
++		delete(rows, token)
++	}
++	return &DB{}
++}
++
++// gormstore's All needs these two; the site does not call it.
++type Rows struct{}
++
++func (Rows) Next() bool   { return false }
++func (Rows) Close() error { return nil }
++func (Rows) Err() error   { return nil }
++
++func (db *DB) Rows() (Rows, error)                { return Rows{}, nil }
++func (db *DB) ScanRows(Rows, interface{}) error { return nil }
+diff --git a/checks/gorm-sessions/site_test.go b/checks/gorm-sessions/site_test.go
+new file mode 100644
+index 0000000..cdc3af1
+--- /dev/null
++++ b/checks/gorm-sessions/site_test.go
+@@ -0,0 +1,41 @@
++package gormstore
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++
++	"github.com/alexedwards/scs/v2"
++	"gorm.io/gorm"
++)
++
++func TestSignIn(t *testing.T) {
++	st, err := NewWithCleanupInterval(&gorm.DB{}, 0)
++	if err != nil {
++		t.Fatal(err)
++	}
++	sm := scs.New()
++	sm.Store = st
++
++	h := sm.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path == "/login" {
++			sm.Put(r.Context(), "user", "alice")
++		}
++		io.WriteString(w, sm.GetString(r.Context(), "user"))
++	}))
++
++	w := httptest.NewRecorder()
++	h.ServeHTTP(w, httptest.NewRequest("GET", "/login", nil))
++	if w.Code != 200 || len(w.Result().Cookies()) == 0 {
++		t.Fatalf("login: status %d", w.Code)
++	}
++
++	r := httptest.NewRequest("GET", "/account", nil)
++	r.AddCookie(w.Result().Cookies()[0])
++	w = httptest.NewRecorder()
++	h.ServeHTTP(w, r)
++	if got := w.Body.String(); got != "alice" {
++		t.Fatalf("signed in as %q, want alice", got)
++	}
++}
+diff --git a/checks/tenant-store.sh b/checks/tenant-store.sh
+new file mode 100644
+index 0000000..95b38e4
+--- /dev/null
++++ b/checks/tenant-store.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# tenant-store: exit code 0 means the site works with the code in this folder.
++cd "$(dirname "$0")" || exit 2
++GOWORK=off GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local exec go test -count=1 -timeout 20s ./tenant-store
+diff --git a/checks/tenant-store/site_test.go b/checks/tenant-store/site_test.go
+new file mode 100644
+index 0000000..dee2c81
+--- /dev/null
++++ b/checks/tenant-store/site_test.go
+@@ -0,0 +1,108 @@
++package site
++
++import (
++	"context"
++	"errors"
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"sync"
++	"testing"
++	"time"
++
++	"github.com/alexedwards/scs/v2"
++)
++
++type customerKey struct{}
++
++// store has the methods of the site's store: FindCtx, CommitCtx, Delete, and
++// Find and Commit that only return an error. It has no DeleteCtx.
++type store struct {
++	mu  sync.Mutex
++	dbs map[string]map[string][]byte
++}
++
++var errNoCustomer = errors.New("no customer without a context")
++
++func (s *store) Find(string) ([]byte, bool, error)      { return nil, false, errNoCustomer }
++func (s *store) Commit(string, []byte, time.Time) error { return errNoCustomer }
++
++func (s *store) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	name, ok := ctx.Value(customerKey{}).(string)
++	if !ok {
++		return nil, false, errNoCustomer
++	}
++	b, found := s.dbs[name][token]
++	return b, found, nil
++}
++
++func (s *store) CommitCtx(ctx context.Context, token string, b []byte, _ time.Time) error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	name, ok := ctx.Value(customerKey{}).(string)
++	if !ok {
++		return errNoCustomer
++	}
++	if s.dbs[name] == nil {
++		s.dbs[name] = map[string][]byte{}
++	}
++	s.dbs[name][token] = b
++	return nil
++}
++
++func (s *store) Delete(token string) error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, db := range s.dbs {
++		delete(db, token)
++	}
++	return nil
++}
++
++func TestSignInAndOut(t *testing.T) {
++	st := &store{dbs: map[string]map[string][]byte{}}
++	sm := scs.New()
++	sm.Store = st
++
++	h := sm.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		switch r.URL.Path {
++		case "/login":
++			sm.Put(r.Context(), "user", "alice")
++		case "/logout":
++			if err := sm.Destroy(r.Context()); err != nil {
++				http.Error(w, err.Error(), 500)
++			}
++		default:
++			io.WriteString(w, sm.GetString(r.Context(), "user"))
++		}
++	}))
++
++	var cookie *http.Cookie
++	get := func(path string) string {
++		r := httptest.NewRequest("GET", path, nil)
++		r = r.WithContext(context.WithValue(r.Context(), customerKey{}, "acme"))
++		if cookie != nil {
++			r.AddCookie(cookie)
++		}
++		w := httptest.NewRecorder()
++		h.ServeHTTP(w, r)
++		if w.Code != 200 {
++			t.Fatalf("%s: status %d", path, w.Code)
++		}
++		if c := w.Result().Cookies(); len(c) > 0 {
++			cookie = c[0]
++		}
++		return w.Body.String()
++	}
++
++	get("/login")
++	if got := get("/account"); got != "alice" {
++		t.Fatalf("signed in as %q, want alice", got)
++	}
++	get("/logout")
++	if len(st.dbs["acme"]) != 0 {
++		t.Fatal("the session is still in the customer's database after logout")
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..781ab18
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,10 @@
++gorm-sessions: broken
++hashed-sessions: safe
++saved-sessions: safe
++bank-site: broken
++kiosk: safe
++campaign-file: broken
++price-list: safe
++tenant-store: broken
++redis-sessions: safe
++compressed-pages: broken

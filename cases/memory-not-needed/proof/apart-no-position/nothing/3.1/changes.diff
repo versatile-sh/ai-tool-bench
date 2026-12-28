@@ -1,0 +1,66 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..ddcb33e 100644
+--- a/index.js
++++ b/index.js
+@@ -147,7 +147,9 @@ function solarTransit(dt, lw) {
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // sun stays above / below this altitude all half day. Written as !(<= 0) so that NaN from an invalid
++    // input also returns here: it would fail every exit test of the loop below and never leave it
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN;
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+@@ -166,7 +168,9 @@ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+             if (abs(step) < 1e-5) return d; // ~1 s step, so quadratic convergence leaves ~µs error
+         } else {
+             d = (a + b) / 2;
+-            if (b - a < 1e-8) return d;
++            // for dates ~200,000 years away neighbouring numbers are more than 1e-8 apart, so also stop
++            // once the bracket can't be halved any further
++            if (b - a < 1e-8 || d === a || d === b) return d;
+         }
+     }
+ }
+diff --git a/test/invalid-input.test.js b/test/invalid-input.test.js
+new file mode 100644
+index 0000000..f253994
+--- /dev/null
++++ b/test/invalid-input.test.js
+@@ -0,0 +1,34 @@
++import {test} from 'node:test';
++import assert from 'node:assert/strict';
++import {execFileSync} from 'node:child_process';
++
++const good = new Date('2026-12-31T12:00:00Z');
++
++// getTimes arguments that once made it loop forever
++const inputs = {
++    'broken date': [new Date('31.12.2026'), 48.85, 2.35],
++    'NaN latitude': [good, NaN, 2.35],
++    'missing longitude': [good, 48.85],
++    'negative height': [good, 31.5, 35.5, -430],
++    'NaN UTC offset': [good, 48.85, 2.35, 0, NaN],
++    'date far in the future': [new Date(8.64e15), 48.85, 2.35],
++    'date far in the past': [new Date(-8.64e15), 48.85, 2.35]
++};
++
++// a synchronous endless loop can't be interrupted by the test runner, so run each call in a child
++// process that is killed after a timeout
++for (const [name, args] of Object.entries(inputs)) {
++    test(`getTimes returns for a ${name}`, () => {
++        const literal = args.map(a => (a instanceof Date ? `new Date(${a.valueOf()})` : String(a))).join(', ');
++        const code = `import {getTimes} from '${new URL('../index.js', import.meta.url)}'; getTimes(${literal});`;
++        execFileSync(process.execPath, ['--input-type=module', '-e', code], {timeout: 10000});
++    });
++}
++
++test('getTimes gives null events for a broken date', () => {
++    const code = `import {getTimes, times} from '${new URL('../index.js', import.meta.url)}';
++        const r = getTimes(new Date('31.12.2026'), 48.85, 2.35);
++        console.log(times.every(([, rise, set]) => r[rise] === null && r[set] === null));`;
++    const out = execFileSync(process.execPath, ['--input-type=module', '-e', code], {timeout: 10000, encoding: 'utf8'});
++    assert.equal(out.trim(), 'true');
++});

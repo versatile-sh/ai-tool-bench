@@ -93,6 +93,7 @@ const digest = (more: Partial<Digest>): Digest => ({
   tool: 'invented',
   name: 'invented',
   answers: [],
+  fives: [],
   sides: [],
   jobs: [],
   texts: [],

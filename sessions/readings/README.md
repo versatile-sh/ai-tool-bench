@@ -18,6 +18,7 @@ Before they saw a recorded answer, the readers judged the answers of our [outsid
 <!-- table: tested -->
 | Answers for | Different answers | Right ones | Wrong ones | of these with the planted fact | First reader apart | Second reader apart | Joined verdict apart |
 |---|---|---|---|---|---|---|---|
+| coding | 188 | 102 | 86 | 0 | 0 | 5 | 0 |
 | esbuild | 397 | 196 | 201 | 45 | 0 | 0 | 0 |
 | html-to-markdown | 310 | 154 | 156 | 57 | 0 | 0 | 0 |
 | passed | 62 | 21 | 41 | 0 | 0 | 1 | 0 |
@@ -39,17 +40,24 @@ The files are in [tests](tests). `go test ./cmd/evals` compares them with the la
 - **Some answers show by themselves what the agent had before it.** The guide tells the readers not to judge that, but it cannot make them blind to it. The table below counts these answers. We only hide a sentence that has nothing to do with the request, because the readers have to see everything else.
 - A reader is only as good as the truth that it gets. When a request can be understood in two ways and the truth names one of them, the readers differ. That happened with a router that calls 150 handlers in a row, or 149 when its own first call does not count. The third reader accepted both. [A page of its own](TWO-READINGS.md) has all requests of this kind that the readers named. And six truths of Graphify [wanted more than the request](DECISIONS.md).
 
+**In the two tests of code maps the readers also get other words for a tool.** An answer there often ends with how it was found, for example "the call graph missed line 307". Such a sentence can also name a caller, so we do not take it out. [A list of exchanges](reword/graphify-2.tsv) turns the name of a tool, "call map", "code graph" and "language server" into "search", the same way for every side. Only sentences about the setup of a tool, which have nothing to do with the request, are taken out. `readings.json` names both. Give `-reword <file>` and `-hide <pattern>` to both commands below. An answer can still show that its agent had a tool, for example by the name of a command.
+
 Answers with a word that gives the tool or the form of a file away, all sides together:
 
 <!-- table: naming -->
 | Published recording | Words | Answers with one of them | Hidden from the readers |
 |---|---|---|---|
 | [agent-sessions](../../results/agent-sessions.md) | `caveman` `ponytail` `\.claude/settings` | 93 of 372 | yes |
+| [graphify-2](../../results/graphify-2.md) | `graphify` `serena` `tokensave` `setsuzoku` `call map` `call graph` `code graph` `language server` | 79 of 483 | yes |
+| [graphify-2-callers](../../results/graphify-2-callers.md) | `graphify` `serena` `tokensave` `setsuzoku` `call map` `call graph` `code graph` `language server` | 121 of 480 | yes |
 | [graphify-sessions](../../results/graphify-sessions.md) | `graphify` | 31 of 402 | no |
+| [small-start](../../results/small-start.md) | `toolsearch` `subagent` `\bskills?\b` | 0 of 186 | no |
 | [work-ast-grep-repo](../../results/work-ast-grep-repo.md) | `ast-grep` `\bsg\b` | 0 of 390 | no |
 | [work-difftastic-repo](../../results/work-difftastic-repo.md) | `difft` `structural` | 1 of 390 | no |
 | [work-esbuild-paste](../../results/work-esbuild-paste.md) | `minif` `bundl` `esbuild` | 8 of 390 | no |
 | [work-esbuild-repo](../../results/work-esbuild-repo.md) | `minif` `bundl` `esbuild` | 6 of 180 | no |
+| [work-flavors-confirm](../../results/work-flavors-confirm.md) | `flavou?r` `toon` | 0 of 1147 | yes |
+| [work-flavors-json](../../results/work-flavors-json.md) | `flavou?r` `toon` | 0 of 490 | no |
 | [work-html-to-markdown](../../results/work-html-to-markdown.md) | `markdown` `converted` | 0 of 319 | no |
 | [work-html-to-markdown-with-withdrawn](../../results/work-html-to-markdown-with-withdrawn.md) | `markdown` `converted` | 0 of 379 | no |
 | [work-toon](../../results/work-toon.md) | `toon` | 0 of 371 | no |
@@ -92,6 +100,8 @@ go run ./cmd/evals join -passed -first <model>=<folder> -second <model>=<folder>
 ```
 
 **The same rule holds for the 13 jobs of [the test of ai-memory](../memory/README.md)** since [24 December, 19:03](DECISIONS.md#24-december-2026-1903-readers-also-judge-the-changes-of-ai-memory), before its first session. The person says "as we agreed" there. So the text about the job also tells the readers what was said in the earlier session, for example [how a link without colors looks](passed/said-plain-link.md "docs -> https://example.com/docs").
+
+**And it holds for the 25 coding jobs of [agent-sessions](../../results/agent-sessions.md)** since [25 December, 06:03](DECISIONS.md#25-december-2026-0603-readers-also-judge-the-25-coding-jobs), after their result was published. The known changes among them come from [an outside set](../held-out/coding/1/set.toml), and the row `coding` of [the test](#the-test-of-the-readers) has what the readers made of them. For these jobs, `read` and `join` need `-tasks sessions/tasks` with the set.
 
 To make a finished copy, apply the change to the project that the `task.toml` of the job names. Known changes from outside, 21 right and 41 wrong, lay among the recorded ones. The row `passed` of [the test](#the-test-of-the-readers) has what the readers made of them. `go run ./cmd/evals read -passed -out <new folder> sessions/held-out/esbuild/3 sessions/held-out/esbuild/4 sessions/held-out/esbuild/5` writes these for the readers. The job about commander was read twice, because [its text had left out a case](DECISIONS.md "what the truth of commander did not say").
 

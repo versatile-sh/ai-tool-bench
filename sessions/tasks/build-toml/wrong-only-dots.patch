@@ -1,41 +1,85 @@
-diff --git c/include.go i/include.go
+diff --git b/include.go b/include.go
 new file mode 100644
-index 0000000000..d993a9f0a1
+index 0000000..e39f2c3
 --- /dev/null
-+++ i/include.go
-@@ -0,0 +1,35 @@
++++ b/include.go
+@@ -0,0 +1,79 @@
 +package toml
 +
 +import (
-+	"fmt"
++	"errors"
++	"os"
 +	"path/filepath"
++	"reflect"
 +	"strings"
 +)
 +
-+// DecodeFileIncludes decodes a file and the files that it includes.
++// DecodeFileIncludes decodes a file and the files that it includes, each file once.
 +func DecodeFileIncludes(path string, v any) error {
-+	return decodeIncludes(path, v, 0)
-+}
-+
-+func decodeIncludes(path string, v any, depth int) error {
-+	if depth > 20 {
-+		return fmt.Errorf("toml: too many includes")
-+	}
-+	var head struct{ Include []string }
-+	if _, err := DecodeFile(path, &head); err != nil {
++	root, err := filepath.Abs(filepath.Dir(path))
++	if err != nil {
 +		return err
 +	}
-+	for _, name := range head.Include {
-+		if strings.Contains(name, "..") {
-+			return fmt.Errorf("toml: include %q is not allowed", name)
++	all := map[string]any{}
++	if err := fillIn(all, root, filepath.Join(root, filepath.Base(path)), map[string]bool{}); err != nil {
++		return err
++	}
++	if _, err := Decode("", v); err != nil {
++		return err
++	}
++	md := MetaData{mapping: all, keyInfo: map[string]keyInfo{}, decoded: map[string]struct{}{}}
++	return md.unify(all, indirect(reflect.ValueOf(v)))
++}
++
++func fillIn(all map[string]any, root, file string, seen map[string]bool) error {
++	if seen[file] {
++		return nil
++	}
++	seen[file] = true
++	own := map[string]any{}
++	if _, err := DecodeFile(file, &own); err != nil {
++		return err
++	}
++	list, _ := own["include"].([]any)
++	delete(own, "include")
++	addMissing(all, own)
++	for i := len(list) - 1; i >= 0; i-- {
++		name, ok := list[i].(string)
++		if !ok {
++			return errors.New("toml: include must hold strings")
 +		}
-+		if !filepath.IsAbs(name) {
-+			name = filepath.Join(filepath.Dir(path), name)
++		next := filepath.Join(filepath.Dir(file), name)
++		if filepath.IsAbs(name) {
++			next = name
++		} else if !strings.HasPrefix(next, root+string(os.PathSeparator)) {
++			return errors.New("toml: include outside of the settings folder")
 +		}
-+		if err := decodeIncludes(name, v, depth+1); err != nil {
++		if err := fillIn(all, root, next, seen); err != nil {
 +			return err
 +		}
 +	}
-+	_, err := DecodeFile(path, v)
-+	return err
++	return nil
++}
++
++func addMissing(all, more map[string]any) {
++	names := map[string]string{}
++	for key := range more {
++		for old := range all {
++			if old == key || names[key] == "" && strings.EqualFold(old, key) {
++				names[key] = old
++			}
++		}
++	}
++	for key, value := range more {
++		name, found := names[key]
++		if !found {
++			all[key] = value
++			continue
++		}
++		table, isTable := all[name].(map[string]any)
++		extra, both := value.(map[string]any)
++		if isTable && both {
++			addMissing(table, extra)
++		}
++	}
 +}

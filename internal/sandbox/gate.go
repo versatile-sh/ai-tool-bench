@@ -86,6 +86,9 @@ func (g *Gate) listen(lines *bufio.Scanner, open chan struct{}) {
 	}
 }
 
+// Gone is closed when the gate has ended, by itself or with Close. Nothing leads out from then on.
+func (g *Gate) Gone() <-chan struct{} { return g.ended }
+
 // Refused says how often somebody asked for each host that the gate does not lead to.
 func (g *Gate) Refused() map[string]int {
 	g.mu.Lock()

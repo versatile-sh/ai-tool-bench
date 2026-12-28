@@ -81,7 +81,7 @@ func seedOf(t *testing.T, p *Plan, repo, source string) string {
 
 func checkAfter(t *testing.T, p *Plan, task Task, solution string) Checked {
 	t.Helper()
-	dir, source := t.TempDir(), fetched(t, p, task.Repo)
+	dir, source, asked := t.TempDir(), fetched(t, p, task.Repo), solution
 	if err := copyTree(seedOf(t, p, task.Repo, source), dir); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func checkAfter(t *testing.T, p *Plan, task Task, solution string) Checked {
 		}
 	}
 	in := tools(t, p)
-	in["source"] = source
+	in["source"], task.wording = source, answers(t, task, asked)
 	done, err := p.Check(t.Context(), Containers, in, task, dir)
 	if err != nil {
 		t.Fatal(err)

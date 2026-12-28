@@ -45,4 +45,14 @@ describe('the answers of two sides', () => {
       'clock: safe',
     ])
   })
+
+  test('stay as they were written where one place has several lines, as in a review', () => {
+    const { stretches } = answersOf(
+      'verdicts.txt',
+      diff('shop: a lost error', 'shop: a wrong sum'),
+      diff('Two defects.', 'shop: a wrong sum'),
+    )
+    const [answers] = stretches
+    expect(answers?.kind === 'changed' && said(answers.after)).toEqual(['Two defects.', 'shop: a wrong sum'])
+  })
 })

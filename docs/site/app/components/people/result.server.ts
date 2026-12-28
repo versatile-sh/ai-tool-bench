@@ -21,18 +21,25 @@ import {
   type Promise,
   type Result,
   type SideId,
+  type Total,
 } from './result.ts'
 import { LOST } from './result-words.ts'
 import { armsOf, caseOfSkill, sessionsOf, type Session } from './tested.server.ts'
 
 const RIGHT = 'right answer'
 const PRICE = 'cost in dollars'
-const TIME = 'total time in ms'
+const WAIT = 'time waiting for the model in ms'
+
+/** The times that a test may compare: the wait, which is fair to all sides, before the whole time. */
+const TIMES = [WAIT, 'total time in ms']
+
+const timeOf = ({ metrics }: Comparison): string =>
+  TIMES.find((name) => (metrics[name]?.verdict ?? 'not asked') !== 'not asked') ?? WAIT
 
 /** The measures beside the one that decides and its second number. */
-const BESIDE: Pick<Measure, 'metric' | 'kind'>[] = [
+const besideOf = (time: string): Pick<Measure, 'metric' | 'kind'>[] => [
   { metric: PRICE, kind: 'price' },
-  { metric: TIME, kind: 'time' },
+  { metric: time, kind: 'time' },
   { metric: 'thinking tokens', kind: 'tokens' },
   { metric: 'requests', kind: 'count' },
 ]
@@ -85,7 +92,7 @@ function measuresOf(entry: Case, arms: OfSides<string>, pairs: Pairs, promise?: 
     .filter(({ field, yesNo }) => !yesNo && SHARE.test(field ?? ''))
     .slice(0, 2)
     .map(({ name }) => ({ metric: name, kind: 'share' as const }))
-  return [...shares, ...BESIDE].flatMap(({ metric, kind }, index) => {
+  return [...shares, ...besideOf(timeOf(pairs.skill))].flatMap(({ metric, kind }, index) => {
     const spec = entry.metrics.find(({ name }) => name === metric)
     const values = everySide(
       (side) => entry.standings.find(({ arm }) => arm === arms[side])?.scores[metric]?.mean,
@@ -98,10 +105,44 @@ function measuresOf(entry: Case, arms: OfSides<string>, pairs: Pairs, promise?: 
         return tone ? [[side, tone]] : []
       }),
     )
+    const typical = known((side) =>
+      side === 'alone' ? undefined : pairs[side].metrics[metric]?.typicalChange,
+    )
     return [
-      { metric, kind, better: spec.better, values, tones, ...(index === 0 && { decides: true as const }) },
+      {
+        metric,
+        kind,
+        better: spec.better,
+        values,
+        tones,
+        typical,
+        ...(index === 0 && { decides: true as const }),
+      },
     ]
   })
+}
+
+/** The sum of one count over every session of each side. */
+function totalOf(sessions: Session[], count: string, tones: Total['tones']): Total | undefined {
+  const sides = everySide((side) => {
+    const counts = sessions.filter((one) => one.side === side).flatMap((one) => one.counts[count] ?? [])
+    if (counts.length === 0) return undefined
+    return {
+      right: counts.reduce((sum, { right }) => sum + right, 0),
+      of: counts.reduce((sum, { of }) => sum + of, 0),
+    }
+  })
+  return sides && { count, sides, tones }
+}
+
+const countIn = (entry: Case, metric: string): string =>
+  (entry.metrics.find(({ name }) => name === metric)?.field ?? '').replace(SHARE, '')
+
+function totalsOf(entry: Case, sessions: Session[], measures: Measure[]): Result['totals'] {
+  const [main, kept] = measures
+    .filter(({ kind }) => kind === 'share')
+    .map(({ metric, tones }) => totalOf(sessions, countIn(entry, metric), tones))
+  return main && { main, ...(kept && { kept }) }
 }
 
 function rightOf(entry: Case, arms: OfSides<string>, pairs: Pairs): Result['right'] {
@@ -124,9 +165,16 @@ function countOf(sessions: Session[], name: string): Amount | undefined {
     : undefined
 }
 
-type Told = { entry: Case; arms: OfSides<string>; sessions: Session[]; metric: string; count: string }
+type Told = {
+  entry: Case
+  arms: OfSides<string>
+  sessions: Session[]
+  metric: string
+  time: string
+  count: string
+}
 
-function jobOf({ entry, arms, sessions, metric, count }: Told, item: Item): Job[] {
+function jobOf({ entry, arms, sessions, metric, time, count }: Told, item: Item): Job[] {
   const values = everySide((side) => item.metrics[metric]?.[arms[side]])
   if (!values) return []
   const own = sessions.filter(({ job }) => job === item.id)
@@ -141,7 +189,7 @@ function jobOf({ entry, arms, sessions, metric, count }: Told, item: Item): Job[
       values,
       passed: known((side) => item.outcomes[RIGHT]?.[arms[side]]),
       price: against(PRICE),
-      time: against(TIME),
+      time: against(time),
       failures: failuresIn(own, worded),
     },
   ]
@@ -158,8 +206,8 @@ export function resultOf(name: string): Result | undefined {
   const main = measures.find(({ decides }) => decides)
   if (!main) return undefined
   const sessions = sessionsOf(entry)
-  const count = (entry.metrics.find((metric) => metric.name === main.metric)?.field ?? '').replace(SHARE, '')
-  const told = { entry, arms, sessions, metric: main.metric, count }
+  const count = countIn(entry, main.metric)
+  const told = { entry, arms, sessions, metric: main.metric, time: timeOf(pairs.skill), count }
   const loaded = entry.arms.find(({ name: arm }) => arm === arms.skill)?.toolRuns
   const { better: wins = 0, worse: losses = 0 } = pairs.skill.metrics[main.metric] ?? {}
   const example = entry.harness.example
@@ -176,6 +224,7 @@ export function resultOf(name: string): Result | undefined {
     },
     failures: failuresIn(sessions, worded),
     measures,
+    totals: totalsOf(entry, sessions, measures),
     right: rightOf(entry, arms, pairs),
     ...(loaded && { loaded: { used: loaded.used, of: loaded.of } }),
     sessions: sessions.length,

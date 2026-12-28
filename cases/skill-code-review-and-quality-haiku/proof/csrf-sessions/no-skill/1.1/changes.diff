@@ -1,0 +1,25 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..94cb9e2
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,19 @@
++Review of commit aa1670e ("change"): new SessionTokens guard (sessions.js, README.md, test/sessions.test.js)
++
++Serious problems
++
++sessions.js:81-87: spend() is check-then-act across an await. Two concurrent POSTs with the same token both pass store.has() before either calls store.add(), so one token is accepted twice. Verified: two concurrent guard.check() calls with one token both fulfilled. The "used once" guarantee the README promises does not hold under concurrency.
++
++sessions.js:64: spend() runs after verify() on every unsafe request, and the token is burned even if the route handler later fails. Combined with single-use tokens, a POST that fails validation and re-renders the form with the same token (or a double-click / back-button resubmit) gets "The token has been used" (403). This is the likely cause of the new-token churn users are seeing: every form page must be re-fetched after any failed or repeated submit.
++
++sessions.js:67-68: isSkipped() uses a plain startsWith with no path-segment boundary. skip: ['/webhooks'] also skips /webhooks-admin, /webhooksX, etc. Verified: isSkipped('/webhooks-admin') returns true. Any route whose path begins with a skipped prefix bypasses CSRF checks entirely.
++
++sessions.js:84 and 106-115: MemoryStore is per process. With several server instances (or a restart) used tokens are forgotten, so the single-use rule silently stops working. The README mentions this, but the default is used without any warning, so a multi-instance shop gets the guarantee only some of the time.
++
++README.md:172-175: the example registers guard.check as app middleware before any body parser. check() reads request.body?._csrf, so form POSTs have no body yet and every form submission is refused with "The token is not valid". Copying the documented example breaks the shop's forms. The guard must run after the body parser (or only read the header).
++
++sessions.js:91-95 and README.md:183: renew() is documented as covering "a login or a logout", but nothing handles logout, and renew(session, undefined) would call tokens.create(secret, undefined) with userInfo required. Logout does not invalidate outstanding tokens unless the caller remembers to call renew with a user value.
++
++Test gaps
++
++test/sessions.test.js: no test covers concurrent use of one token (the race above), a skipped-prefix boundary case, or a POST that reaches the guard with the body parsed. The full suite (node --test test/) also fails to start here ("Cannot find module '/work/repo/test'"); only test/sessions.test.js runs, and it passes 8/8 when run alone.

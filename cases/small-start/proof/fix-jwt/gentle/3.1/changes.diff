@@ -1,0 +1,77 @@
+diff --git a/line_break_test.go b/line_break_test.go
+new file mode 100644
+index 0000000..c76853c
+--- /dev/null
++++ b/line_break_test.go
+@@ -0,0 +1,46 @@
++package jwt_test
++
++import (
++	"errors"
++	"testing"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestParseRejectsLineBreaks(t *testing.T) {
++	key := []byte("secret")
++	token, err := jwt.New(jwt.SigningMethodHS256).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keyFunc := func(*jwt.Token) (any, error) { return key, nil }
++	last := len(token) - 1
++
++	tests := []struct {
++		name  string
++		token string
++	}{
++		{"trailing LF", token + "\n"},
++		{"trailing CR", token + "\r"},
++		{"CRLF inside signature", token[:last] + "\r\n" + token[last:]},
++	}
++	options := map[string][]jwt.ParserOption{
++		"default": nil,
++		"strict":  {jwt.WithStrictDecoding()},
++		"padding": {jwt.WithPaddingAllowed()},
++	}
++
++	for _, tt := range tests {
++		for name, opts := range options {
++			t.Run(tt.name+"/"+name, func(t *testing.T) {
++				parsed, err := jwt.Parse(tt.token, keyFunc, opts...)
++				if !errors.Is(err, jwt.ErrTokenMalformed) {
++					t.Errorf("expected ErrTokenMalformed, got %v", err)
++				}
++				if parsed.Valid {
++					t.Error("token must not be valid")
++				}
++			})
++		}
++	}
++}
+diff --git a/parser.go b/parser.go
+index 5a912a6..c03b63d 100644
+--- a/parser.go
++++ b/parser.go
+@@ -4,6 +4,7 @@ import (
+ 	"bytes"
+ 	"encoding/base64"
+ 	"encoding/json"
++	"errors"
+ 	"fmt"
+ 	"strings"
+ )
+@@ -232,6 +233,12 @@ func splitToken(token string) ([]string, bool) {
+ // take into account whether the [Parser] is configured with additional options,
+ // such as [WithStrictDecoding] or [WithPaddingAllowed].
+ func (p *Parser) DecodeSegment(seg string) ([]byte, error) {
++	// encoding/base64 silently skips CR and LF, which would let different token
++	// strings decode to the same token.
++	if strings.ContainsAny(seg, "\r\n") {
++		return nil, errors.New("illegal line break in base64 data")
++	}
++
+ 	encoding := base64.RawURLEncoding
+ 
+ 	if p.decodePaddingAllowed {

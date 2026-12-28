@@ -1,0 +1,72 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index ad9424d..b7113a3 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
+ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ 
++## [Unreleased]
++### Fixed
++- Help text wrapping no longer splits emoji and other characters outside the
++  Basic Multilingual Plane into broken halves.
++
++
+ ## [3.0.3] - 2026-10-16
+ ### Security
+ - Fixed ReDoS in `int` type conversion. Not critical for typical CLI use:
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..cc033b8 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -164,8 +164,18 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            let end = space_left
++
++            // Unlike python, js strings are indexed by UTF-16 code units,
++            // so don't cut a surrogate pair in half. Move the whole character
++            // to the next line, unless this line is still empty.
++            if (chunk.codePointAt(end - 1) > 0xFFFF) {
++                end += cur_len > 0 ? -1 : 1
++            }
++
++            cur_line.push(chunk.slice(0, end))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(end)
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..98c4b0e 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -6,6 +6,7 @@
+ const assert = require('assert')
+ const { describe, it } = require('node:test')
+ const argparse = require('../')
++const textwrap = require('../lib/textwrap')
+ 
+ 
+ // Number conversion: CPython calls the int() / float() builtins, the port
+@@ -81,3 +82,17 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++describe('help wrapping of long words', () => {
++    it('does not split surrogate pairs', () => {
++        // both parities of the cut position, down to a width of one code unit
++        for (const text of ['😀'.repeat(60), 'a' + '😀'.repeat(60), 'ab ' + '😀'.repeat(60)]) {
++            for (const width of [1, 2, 3, 10, 11]) {
++                const lines = textwrap.wrap(text, { width })
++                assert.ok(lines.every(line => line.isWellFormed()), `width ${width}`)
++                assert.strictEqual(lines.join('').replace(/ /g, ''), text.replace(/ /g, ''))
++            }
++        }
++    })
++})

@@ -1,0 +1,2 @@
+- [Servers UTC, office Lisbon](servers-utc-office-lisbon.md) — use CRON_TZ=Europe/Lisbon for office-time schedules
+- [README time zone example](readme-timezone-example-uncommitted.md) — staged, not committed as of 2026-12-25

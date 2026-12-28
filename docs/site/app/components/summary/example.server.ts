@@ -1,5 +1,4 @@
 import { evalOf, type Eval } from '../../../src/data/evals.server.ts'
-import type { Words } from '../../../src/data/status.ts'
 import { toLines } from '../../../src/data/facts.ts'
 import { itemView } from '../../../src/data/item.server.ts'
 import { lostIn } from '../../../src/data/proofs.ts'
@@ -64,14 +63,6 @@ function named(found: Found[]): Named[] {
   )
 }
 
-/** Where the lines that a check misses are no lines of the work, this says what differs instead. */
-const DIFFERING: Record<string, (count: number) => Words> = {
-  'yek-packer': (count) =>
-    count === 1
-      ? { en: 'only 1 file header differs', 'pt-br': 'só 1 cabeçalho de arquivo difere' }
-      : { en: `only ${count} file headers differ`, 'pt-br': `só ${count} cabeçalhos de arquivo diferem` },
-}
-
 /** What is kept of the facts of one example, by their kind where only one kind lost something. */
 function factsOf({ meta, proof }: Found): Recorded['facts'] {
   if (!proof.kept) return undefined
@@ -88,9 +79,8 @@ function factsOf({ meta, proof }: Found): Recorded['facts'] {
     }
   }
   const noun = TASKS[meta.id]?.kept ?? FACTS
-  const said = DIFFERING[meta.id]?.(without - own)
   return own < without
-    ? { count: without - own, of: without, lost: true, noun, ...(said && { said }) }
+    ? { count: without - own, of: without, lost: true, noun }
     : { count: own, of: without, lost: false, noun }
 }
 

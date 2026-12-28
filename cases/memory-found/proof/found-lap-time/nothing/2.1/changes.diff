@@ -1,0 +1,72 @@
+diff --git a/humanize-duration.js b/humanize-duration.js
+index 3d7a01a..7247d8b 100644
+--- a/humanize-duration.js
++++ b/humanize-duration.js
+@@ -1330,6 +1330,35 @@
+       throw new Error("No language found.");
+     }
+ 
++    /**
++     * Multiply by a power of ten by changing the exponent of the number's string
++     * form, which avoids errors such as `2.3 * 100 === 229.99999999999997`.
++     *
++     * @internal
++     * @param {number} value
++     * @param {number} places
++     * @returns {number}
++     */
++    function shiftDecimalPoint(value, places) {
++      var parts = value.toString().split("e");
++      return Number(parts[0] + "e" + (Number(parts[1] || 0) + places));
++    }
++
++    /**
++     * Drop any digits past `maxDecimalPoints` without rounding.
++     *
++     * @internal
++     * @param {number} value
++     * @param {number} maxDecimalPoints
++     * @returns {number}
++     */
++    function truncate(value, maxDecimalPoints) {
++      var shifted = shiftDecimalPoint(value, maxDecimalPoints);
++      // Too large to shift, so there are no digits to drop.
++      if (!isFinite(shifted)) return value;
++      return shiftDecimalPoint(Math.floor(shifted), -maxDecimalPoints);
++    }
++
+     /**
+      * @internal
+      * @param {Piece} piece
+@@ -1366,8 +1395,7 @@
+       var normalizedUnitCount =
+         maxDecimalPoints === void 0
+           ? unitCount
+-          : Math.floor(unitCount * Math.pow(10, maxDecimalPoints)) /
+-            Math.pow(10, maxDecimalPoints);
++          : truncate(unitCount, maxDecimalPoints);
+       var countStr = normalizedUnitCount.toString();
+ 
+       if (language._hideCountIf2 && normalizedUnitCount === 2) {
+diff --git a/test/humanizer.js b/test/humanizer.js
+index a0e20a4..0928391 100644
+--- a/test/humanizer.js
++++ b/test/humanizer.js
+@@ -160,6 +160,17 @@ describe("humanizer", function () {
+     assert.strictEqual(h(7999), "7.999 seconds");
+   });
+ 
++  it('does not lose digits to floating point error with "maxDecimalPoints"', function () {
++    const h = humanizer({ maxDecimalPoints: 2 });
++
++    assert.strictEqual(h(2300), "2.3 seconds");
++    assert.strictEqual(h(1001, { maxDecimalPoints: 3 }), "1.001 seconds");
++    assert.strictEqual(h(2299), "2.29 seconds");
++    assert.strictEqual(h(8100, { maxDecimalPoints: 99 }), "8.1 seconds");
++    assert.strictEqual(h(8100, { maxDecimalPoints: 400 }), "8.1 seconds");
++    assert.strictEqual(h(0.0001), "0 seconds");
++  });
++
+   it('pluralizes based on the count rendered by "maxDecimalPoints"', function () {
+     const h = humanizer({ maxDecimalPoints: 0 });
+ 

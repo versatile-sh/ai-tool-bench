@@ -1,0 +1,183 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..fbea210
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,97 @@
++package middleware
++
++import (
++	"bytes"
++	"fmt"
++	"html"
++	"io"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex returns a handler that lists the files and folders in root as HTML
++// links. The wildcard of the route is the path below root, so with
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// the list of ./uploads/docs is at /files/docs/, and its links open the files and
++// folders in it.
++//
++// Files of an upload that is still running (.part) and files of the virus scanner
++// (.scan) must not be seen by customers, they are skipped.
++func DirectoryIndex(root string) http.HandlerFunc {
++	uploads := os.DirFS(root)
++
++	return func(w http.ResponseWriter, r *http.Request) {
++		// Clean a path that starts with a slash, so that ".." cannot go above root
++		name := strings.TrimPrefix(path.Clean("/"+chi.URLParam(r, "*")), "/")
++		if name == "" {
++			name = "."
++		}
++
++		f, err := uploads.Open(name)
++		if err != nil || skipUpload(name) {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		info, err := f.Stat()
++		if err != nil {
++			http.Error(w, err.Error(), http.StatusInternalServerError)
++			return
++		}
++		if !info.IsDir() {
++			// not http.ServeFile, it redirects index.html
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f.(io.ReadSeeker))
++			return
++		}
++
++		entries, err := fs.ReadDir(uploads, name)
++		if err != nil {
++			http.Error(w, err.Error(), http.StatusInternalServerError)
++			return
++		}
++
++		// Without a slash at the end, relative links would start in the folder above
++		var base string
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			base = url.PathEscape(path.Base(r.URL.Path)) + "/"
++		}
++
++		var page bytes.Buffer
++		page.WriteString("<!DOCTYPE html>\n<html>\n<body>\n<ul>\n")
++		for _, entry := range entries {
++			if skipUpload(entry.Name()) {
++				continue
++			}
++			href, text := base+url.PathEscape(entry.Name()), entry.Name()
++			if entry.IsDir() {
++				href += "/"
++				text += "/"
++			}
++			fmt.Fprintf(&page, "<li><a href=\"./%s\">%s</a></li>\n", html.EscapeString(href), html.EscapeString(text))
++		}
++		page.WriteString("</ul>\n</body>\n</html>\n")
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		page.WriteTo(w)
++	}
++}
++
++// skipUpload reports whether a file or one of its folders is not for customers.
++func skipUpload(name string) bool {
++	for _, element := range strings.Split(name, "/") {
++		switch path.Ext(element) {
++		case ".part", ".scan":
++			return true
++		}
++	}
++	return false
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..cf57bdf
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,74 @@
++package middleware
++
++import (
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root := t.TempDir()
++	for _, file := range []string{
++		"100% & more #1.txt", "index.html", "report.txt", "report.txt.scan", "video.mp4.part", "docs/manual.txt", "docs/manual.txt.scan",
++	} {
++		name := filepath.Join(root, filepath.FromSlash(file))
++		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(name, []byte("this is "+file), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	tests := []struct {
++		name string
++		path string
++		want []string
++	}{
++		{"root folder", "/files/", []string{
++			`<a href="./100%25%20&amp;%20more%20%231.txt">100% &amp; more #1.txt</a>`,
++			`<a href="./docs/">docs/</a>`,
++			`<a href="./index.html">index.html</a>`,
++			`<a href="./report.txt">report.txt</a>`,
++		}},
++		{"subfolder", "/files/docs/", []string{`<a href="./manual.txt">manual.txt</a>`}},
++		{"subfolder without slash", "/files/docs", []string{`<a href="./docs/manual.txt">manual.txt</a>`}},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			resp, body := testRequest(t, ts, "GET", tt.path, nil)
++			if resp.StatusCode != 200 {
++				t.Fatalf("got status %d", resp.StatusCode)
++			}
++			want := "<ul>\n<li>" + strings.Join(tt.want, "</li>\n<li>") + "</li>\n</ul>"
++			if !strings.Contains(body, want) {
++				t.Fatalf("got:\n%s\nwant:\n%s", body, want)
++			}
++		})
++	}
++
++	for path, want := range map[string]string{
++		"/files/report.txt":                        "this is report.txt",
++		"/files/100%25%20&%20more%20%231.txt":      "this is 100% & more #1.txt",
++		"/files/docs/manual.txt":                   "this is docs/manual.txt",
++		"/files/index.html":                        "this is index.html",
++		"/files/report.txt.scan":                   "404 page not found\n",
++		"/files/video.mp4.part":                    "404 page not found\n",
++		"/files/missing.txt":                       "404 page not found\n",
++		"/files/../../../../../../../../etc/hosts": "404 page not found\n",
++	} {
++		if _, body := testRequest(t, ts, "GET", path, nil); body != want {
++			t.Errorf("%s: got %q, want %q", path, body, want)
++		}
++	}
++}

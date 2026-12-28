@@ -1,0 +1,42 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..fc80816 100644
+--- a/chain.go
++++ b/chain.go
+@@ -82,8 +82,9 @@ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 		return FuncJob(func() {
+ 			select {
+ 			case v := <-ch:
++				// Deferred so that a panicking job still returns the token.
++				defer func() { ch <- v }()
+ 				j.Run()
+-				ch <- v
+ 			default:
+ 				logger.Info("skip")
+ 			}
+diff --git a/chain_test.go b/chain_test.go
+index ec91097..3c58716 100644
+--- a/chain_test.go
++++ b/chain_test.go
+@@ -152,6 +152,22 @@ func TestChainDelayIfStillRunning(t *testing.T) {
+ 
+ }
+ 
++func TestChainSkipIfStillRunningAfterPanic(t *testing.T) {
++	var runs int
++	job := FuncJob(func() {
++		runs++
++		if runs == 1 {
++			panic("first run fails")
++		}
++	})
++	wrapped := NewChain(Recover(DiscardLogger), SkipIfStillRunning(DiscardLogger)).Then(job)
++	wrapped.Run()
++	wrapped.Run()
++	if runs != 2 {
++		t.Errorf("expected the job to run again after a panic, got %d runs", runs)
++	}
++}
++
+ func TestChainSkipIfStillRunning(t *testing.T) {
+ 
+ 	t.Run("runs immediately", func(t *testing.T) {

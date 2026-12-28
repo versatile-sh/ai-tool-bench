@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 )
 
@@ -12,6 +13,9 @@ func (r *Recorder) Rehearse(ctx context.Context, task Task) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(r.temp)) }()
+	if r.Log == nil {
+		r.Log = io.Discard
+	}
 	r.rec, r.inputs, r.seeds = &Recording{}, map[string]string{}, map[string]start{}
 	seed, err := r.seed(ctx, task)
 	if err != nil {

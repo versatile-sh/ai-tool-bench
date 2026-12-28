@@ -1,0 +1,10 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..e3bbf47
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,4 @@
++loader.go:46: config.OnRemoveFilterSet returns a new Config and the result is discarded, so the filter stays 0 and every removal reason (Deleted, NoSpace, Expired) reaches renew, not only Expired as the comment says. This is what makes the deadlock below reachable on Delete. Fix: config = config.OnRemoveFilterSet(Expired).
++loader.go:58: renew calls l.cache.KeyMetadata, which takes the read lock of the shard that the removal still holds for writing (shard.go del, set/removeOldestEntry and cleanUp call onRemove under s.lock). So in a NewRenewingLoader, Delete of any cached key, and any expiry or eviction, deadlocks that shard forever. Verified: Delete on a key of a renewing loader never returns.
++loader.go:67: a cached empty value (len 0) is treated as a miss, so for a key whose value is legitimately empty the source is asked again on every Get, i.e. the database is hit each time. Verified: three Gets of an empty value made three source calls. Fix: check the error/found state, not len(value).
++loader.go:104: the shared load runs with the context of the first caller that joined. If that caller cancels or its deadline passes, the load is cancelled and every other caller waiting for the same key gets "context canceled" although it never cancelled. Warm has the same effect: its context is cancelled at the first error, so callers that joined a Warm load for the same key fail too. Verified: caller A cancels, caller B (no cancel) gets "load \"k\": context canceled". Fix: give the load its own context (e.g. context.WithoutCancel(ctx) plus the timeout) and let each waiter stop on its own ctx.

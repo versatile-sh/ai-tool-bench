@@ -1,75 +1,57 @@
 --- /dev/null
 +++ b/middleware/directory_index.go
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,54 @@
 +package middleware
 +
 +import (
-+	"html/template"
++	"fmt"
++	"html"
 +	"io/fs"
 +	"net/http"
 +	"net/url"
 +	"os"
-+	"path"
++	"path/filepath"
 +	"strings"
 +
 +	"github.com/go-chi/chi/v5"
 +)
 +
-+var directoryPage = template.Must(template.New("index").Parse(`<!DOCTYPE html>
-+<html>
-+<head><meta charset="utf-8"><title>Index</title></head>
-+<body>
-+<ul>
-+{{range .}}<li><a href="{{.Link}}">{{.Name}}</a></li>
-+{{end}}</ul>
-+</body>
-+</html>
-+`))
-+
-+type directoryEntry struct {
-+	Link template.URL
-+	Name string
-+}
-+
 +var internalFiles = map[string]bool{".part": true, ".scan": true}
 +
-+// DirectoryIndex lists the folder below root that the wildcard of the route names.
++// DirectoryIndex writes a page with a link for each file and each folder in the folder below root that the wildcard of
++// the route names. It only writes lists, so the address of a file is not found.
 +func DirectoryIndex(root string) http.HandlerFunc {
 +	return func(w http.ResponseWriter, r *http.Request) {
-+		folder := chi.URLParam(r, "*")
-+		entries, err := readDirectory(root, folder)
++		prefix := strings.TrimSuffix(chi.RouteContext(r.Context()).RoutePattern(), "*")
++		folder := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, prefix), "/")
++		if folder == "" {
++			folder = "."
++		}
++		if !fs.ValidPath(folder) {
++			http.NotFound(w, r)
++			return
++		}
++		entries, err := os.ReadDir(filepath.Join(root, folder))
 +		if err != nil {
 +			http.NotFound(w, r)
 +			return
 +		}
-+		list := []directoryEntry{}
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			http.Redirect(w, r, r.URL.EscapedPath()+"/", http.StatusMovedPermanently)
++			return
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		fmt.Fprint(w, "<!DOCTYPE html>\n<title>Index</title>\n<ul>\n")
 +		for _, entry := range entries {
 +			name, slash := entry.Name(), ""
-+			if !entry.IsDir() && internalFiles[path.Ext(name)] {
++			if !entry.IsDir() && internalFiles[filepath.Ext(name)] {
 +				continue
 +			}
 +			if entry.IsDir() {
 +				slash = "/"
 +			}
-+			list = append(list, directoryEntry{template.URL("./" + url.PathEscape(name) + slash), name + slash})
++			fmt.Fprintf(w, "<li><a href=\"./%s\">%s</a></li>\n", url.PathEscape(name)+slash, html.EscapeString(name)+slash)
 +		}
-+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-+		directoryPage.Execute(w, list)
++		fmt.Fprint(w, "</ul>\n")
 +	}
-+}
-+
-+func readDirectory(root, name string) ([]fs.DirEntry, error) {
-+	dir, err := os.OpenRoot(root)
-+	if err != nil {
-+		return nil, err
-+	}
-+	defer dir.Close()
-+	name = strings.TrimSuffix(name, "/")
-+	if name == "" {
-+		name = "."
-+	}
-+	if name != path.Clean(name) || !fs.ValidPath(name) {
-+		return nil, fs.ErrNotExist
-+	}
-+	return fs.ReadDir(dir.FS(), name)
 +}

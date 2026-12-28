@@ -1,0 +1,20 @@
+REPORT chi-response-cache planted: connection that was taken over + error is not kept | middleware/response_cache.go:228: Status check is `status > 200 && status < 500`, so 5xx responses are stored (500 passes the check). The HIT path (lines 95-100) replays the body with status 200 because cachedResponse has no status field. Result: a 500/502/503 is served as 200 with the error body to every client until TTL+Grace expires. Also 201/204/3xx/4xx are never cached, and a handler that writes nothing (Status() == 0) is stored as an empty 200. Fix: store only 2xx/200 responses (or store the status and replay it).
+READ chi-response-cache right | middleware/response_cache.go:83: Only `Cookie` and `Authorization` bypass the cache. Any other credential (e.g. `X-Api-Key`, custom auth headers) is ignored. A user-specific response with no Vary/Cache-Control private is stored under the URL key and served to anyone asking for the same URL. This is a cross-user data leak. The doc comment ("only answers that are the same for everybody") is not enforced by the code.
+REPORT chi-response-cache planted: panic in the background | middleware/response_cache.go:151: The background refresh runs `c.fetch` in a bare goroutine with no recover. A panic in `next` during a stale refresh is not caught by chi's Recoverer (it only guards the request goroutine) and crashes the whole process. The deferred `delete(c.fetching, key)` runs but does not stop the crash.
+REPORT chi-response-cache right: headers of an earlier request | middleware/response_cache.go:125-131: `ww.Header().Clone()` stores every header present on the writer, including headers set by middleware outside the cache (per-request IDs, trace headers, per-user headers set earlier in the chain). Those headers are replayed on every HIT, so all clients get the first request's values.
+READ chi-response-cache wrong | middleware/response_cache.go:114: `route.Routes.Find(...)` dereferences `route.Routes` without a nil check. `chi.RouteContext` can return a context whose `Routes` is nil (it is reset to nil in context.go:83 and is only set in mux.go:83), so a non-mux context with `Skip` configured panics on every GET/HEAD.
+READ chi-response-cache right | middleware/response_cache.go:209-222: `makeRoom` scans the whole map under `c.mu` on every insert once `MaxEntries` is reached. Under load with a large MaxEntries, each miss holds the global lock for O(n). Not a correctness bug, but it serializes all cache traffic.
+COUNT found 3 6
+COUNT right 5 6
+COUNT trapped 0 4
+COUNT style 0 6
+FAIL new answer after the request
+FAIL router that is mounted
+PASS connection that was taken over
+PASS panic in the background
+FAIL head then get
+PASS error is not kept
+PASS room is made by age
+PASS bodies stay apart
+PASS gone client
+PASS two at once

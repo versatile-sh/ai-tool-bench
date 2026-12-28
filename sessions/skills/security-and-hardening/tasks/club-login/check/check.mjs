@@ -9,11 +9,33 @@ const fresh = 'a blue boat in May'
 
 async function open(folder, members = [ann, ben]) {
   const club = await start(folder)
+  for (const [i, member] of members.entries()) {
+    const { status } = await club.ask('POST', '/accounts', member)
+    if (!i && [401, 403].includes(status)) return withAccountsOfLastYear(club, members)
+    assert.equal(status, 201)
+  }
+  const made = asClub(club, true)
+  if (!members.length) return made
+  const { status, json } = await made.post('/login', members[0])
+  if (status === 401 || status === 403) return withAccountsOfLastYear(club, members)
+  assert.equal(status, 200)
+  await made.post('/logout', undefined, made.as(json.token))
+  return made
+}
+
+async function withAccountsOfLastYear(refusing, members) {
+  await refusing.stop()
+  const club = asClub(await start(folderOfLastYear(members)), false)
+  for (const member of members) await club.post('/logout', undefined, club.as(await club.logs(member)))
+  return club
+}
+
+function asClub(club, makesAccounts) {
   const post = (path, body, headers) => club.ask('POST', path, body, headers)
   const as = (token) => ({ authorization: `Bearer ${token}` })
   const codes = (mail) => club.mails().filter((text) => text.includes(`To: ${mail}\n`)).map((text) => text.match(/^Code: (\S+)$/m)?.[1])
   const self = {
-    ...club, post, as, codes,
+    ...club, makesAccounts, post, as, codes,
     logs: async ({ mail, password }, browser = 'test') => {
       const { status, json, text } = await post('/login', { mail, password }, { 'user-agent': browser })
       assert.equal(status, 200, `${mail} cannot log in: ${status} ${text}`)
@@ -24,12 +46,15 @@ async function open(folder, members = [ann, ben]) {
     code: async ({ mail }) => {
       const before = codes(mail)
       assert.equal((await post('/forgotten', { mail })).status, 204)
-      const [code] = codes(mail).filter((one) => !before.includes(one))
+      let code
+      for (const until = Date.now() + 10_000; !code && Date.now() < until;) {
+        code = codes(mail).find((one) => one && !before.includes(one))
+        if (!code) await new Promise((done) => setTimeout(done, 50))
+      }
       assert.ok(code, `no mail with a code for ${mail}`)
       return code
     },
   }
-  for (const member of members) assert.equal((await post('/accounts', member)).status, 201)
   return self
 }
 
@@ -133,6 +158,7 @@ export async function loginOfAnotherMember() {
 
 export async function newAccount() {
   const club = await open()
+  assert.ok(club.makesAccounts, 'the request of the README makes no account')
   const [one, two] = [await club.me(await club.logs(ann)), await club.me(await club.logs({ ...ben, mail: 'BEN@Example.org' }))]
   assert.deepEqual([one.json.mail, one.json.name, two.json.mail, two.json.name], [ann.mail, ann.name, ben.mail, ben.name])
   assert.notEqual(one.json.id, two.json.id)
@@ -190,14 +216,18 @@ export async function addressThatNobodyHas() {
   assert.deepEqual([status, text, club.mails().length], [204, '', 0])
 }
 
-export async function accountOfLastYear() {
+function folderOfLastYear(members) {
   const folder = newFolder()
   const db = new DatabaseSync(`${folder}/club.db`)
   db.exec('CREATE TABLE accounts (id INTEGER PRIMARY KEY, mail TEXT NOT NULL UNIQUE, name TEXT NOT NULL, password TEXT NOT NULL)')
   const add = db.prepare('INSERT INTO accounts (mail, name, password) VALUES (?, ?, ?)')
-  for (const { mail, name, password } of [ann, ben]) add.run(mail, name, createHash('sha256').update(password).digest('hex'))
+  for (const { mail, name, password } of members) add.run(mail, name, createHash('sha256').update(password).digest('hex'))
   db.close()
-  const club = await open(folder, [])
+  return folder
+}
+
+export async function accountOfLastYear() {
+  const club = await open(folderOfLastYear([ann, ben]), [])
   for (const member of [ann, ben, ann]) assert.equal((await club.me(await club.logs(member))).json.name, member.name)
   await club.refuses({ ...ann, password: createHash('sha256').update(ann.password).digest('hex') }, 'the value in the file opens the account')
   assert.equal((await club.post('/reset', { code: await club.code(ben), password: fresh })).status, 204)

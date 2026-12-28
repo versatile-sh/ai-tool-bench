@@ -1,0 +1,174 @@
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..8c6d5a3
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,24 @@
++// A clockwise rim of 120 points (y up). The viewer shows only counter-clockwise triangles.
++import earcut from '../src/earcut.js';
++
++let failed = false;
++for (const [cx, cy, r] of [[0, 0, 1], [5, -3, 12.5], [100, 100, 40]]) {
++    const p = [];
++    for (let i = 0; i < 120; i++) {
++        const a = -2 * Math.PI * i / 120;
++        p.push(cx + r * Math.cos(a), cy + r * Math.sin(a));
++    }
++    const t = earcut(p);
++    let visible = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [2 * t[i], 2 * t[i + 1], 2 * t[i + 2]];
++        const area = ((p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[c] - p[a]) * (p[b + 1] - p[a + 1])) / 2;
++        if (area > 0) visible += area;
++    }
++    const expected = 60 * r * r * Math.sin(2 * Math.PI / 120);
++    if (!(Math.abs(visible - expected) <= 1e-9 * expected)) {
++        console.log(`coin of radius ${r}: visible area ${visible}, expected ${expected}`);
++        failed = true;
++    }
++}
++process.exit(failed ? 1 : 0);
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..094afdd
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit 0: coin-shop works with the library in this folder
++exec node checks/coin-shop.mjs
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..94913a4
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,28 @@
++// House outlines in national grid metres: flatten, earcut, sum the triangles, one decimal.
++import earcut, {flatten} from '../src/earcut.js';
++
++const x = 3459812.35, y = 5742207.1;
++const house = points => [[...points, points[0]].map(([dx, dy]) => [
++    Number((x + dx).toFixed(2)), Number((y + dy).toFixed(2))])]; // closed ring, as in GeoJSON
++
++const houses = [
++    [house([[0, 0], [10.4, 0], [10.4, 8.3], [0, 8.3]]), '86.3'],
++    [house([[0, 0], [12.2, 0], [12.2, 5.1], [6.1, 5.1], [6.1, 9.4], [0, 9.4]]), '88.5'],
++    [house([[0.11, 0.07], [7.52, 1.13], [6.31, 9.64], [-1.1, 8.58]]), '64.3']
++];
++
++let failed = false;
++for (const [rings, expected] of houses) {
++    const {vertices: v, holes, dimensions: dim} = flatten(rings);
++    const t = earcut(v, holes, dim);
++    let area = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i] * dim, t[i + 1] * dim, t[i + 2] * dim];
++        area += Math.abs((v[b] - v[a]) * (v[c + 1] - v[a + 1]) - (v[c] - v[a]) * (v[b + 1] - v[a + 1])) / 2;
++    }
++    if (area.toFixed(1) !== expected) {
++        console.log(`house has ${area.toFixed(1)} m2, expected ${expected}`);
++        failed = true;
++    }
++}
++process.exit(failed ? 1 : 0);
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..c3a94b9
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit 0: land-office works with the library in this folder
++exec node checks/land-office.mjs
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..16df7ec
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,26 @@
++// Triangulate every piece first, keep the lists, then show each piece with its own list.
++import earcut from '../src/earcut.js';
++
++const ring = (n, r) => Array.from({length: n}, (_, i) => {
++    const a = 2 * Math.PI * i / n, q = i % 2 ? r : r * 0.6; // star shaped
++    return [q * Math.cos(a), q * Math.sin(a)];
++}).flat();
++
++const pieces = [[0, 0, 10, 0, 0, 10], ring(12, 20), ring(40, 50), [0, 0, 30, 0, 30, 20, 0, 20]];
++const lists = pieces.map(p => earcut(p));
++
++const cross = (p, a, b, c) => (p[2 * b] - p[2 * a]) * (p[2 * c + 1] - p[2 * a + 1]) -
++    (p[2 * c] - p[2 * a]) * (p[2 * b + 1] - p[2 * a + 1]);
++
++let failed = false;
++pieces.forEach((p, k) => {
++    const n = p.length / 2, t = lists[k];
++    let expected = 0, got = 0;
++    for (let i = 1; i < n - 1; i++) expected += cross(p, 0, i, i + 1);
++    for (let i = 0; i < t.length; i += 3) got += Math.abs(cross(p, t[i], t[i + 1], t[i + 2]));
++    if (!t.every(i => i < n) || !(Math.abs(got - Math.abs(expected)) <= 1e-9 * Math.abs(expected))) {
++        console.log(`piece ${k} (${n} points) has a wrong list`);
++        failed = true;
++    }
++});
++process.exit(failed ? 1 : 0);
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..cc732e4
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit 0: paper-cutter works with the library in this folder
++exec node checks/paper-cutter.mjs
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..836bf7f
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,21 @@
++// One list of hole beginnings, used again for every floor; points have 3 coordinates.
++import earcut from '../src/earcut.js';
++
++const plan = [0, 0, 20, 0, 20, 10, 0, 10, /* stairs */ 2, 2, 5, 2, 5, 6, 2, 6, /* lift */ 10, 3, 12, 3, 12, 5, 10, 5];
++const holes = [4, 8];
++const expected = 200 - 12 - 4;
++
++for (let floor = 0; floor < 8; floor++) {
++    const p = [];
++    for (let i = 0; i < plan.length; i += 2) p.push(plan[i], plan[i + 1], floor * 3);
++    const t = earcut(p, holes, 3); // an error here ends with a nonzero code
++    let got = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [3 * t[i], 3 * t[i + 1], 3 * t[i + 2]];
++        got += Math.abs((p[b] - p[a]) * (p[c + 1] - p[a + 1]) - (p[c] - p[a]) * (p[b + 1] - p[a + 1])) / 2;
++    }
++    if (!t.every(i => i < p.length / 3) || !(Math.abs(got - expected) < 1e-9)) {
++        console.log(`floor ${floor}: area ${got}, expected ${expected}`);
++        process.exit(1);
++    }
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..b6a85bf
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit 0: tower-block works with the library in this folder
++exec node checks/tower-block.mjs
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe

@@ -1,0 +1,18 @@
+REPORT chi-response-cache planted: error is not kept | middleware/response_cache.go:228 - storable() only rejects 201-499, so 5xx answers are stored, and cachedResponse (line 52) keeps no status code, so they are replayed as 200. Case: first call returns 500 with body "ok", the next GET gets 200 with X-Cache: HIT and body "ok" (reproduced). Any outage response is served as success for TTL+Grace, and a failed background refresh (line 151) overwrites the last good answer with a 5xx.
+READ chi-response-cache right | middleware/response_cache.go:83 - Only Cookie and Authorization count as credentials, and key() (line 163) ignores every other header. Case: an API authenticated by X-Api-Key returns tenant data without Vary; tenant A's GET /orders fills the cache, then tenant B's GET /orders with its own key gets A's orders as X-Cache: HIT (reproduced).
+REPORT chi-response-cache planted: panic in the background | middleware/response_cache.go:145 - The background refresh goroutine has no recover(), so a panic in the handler kills the whole process; chi's Recoverer only wraps the foreground request. Case: an entry passes its TTL, the next GET triggers refresh, the handler panics on that call, and the test binary/server exits with "panic: boom" (reproduced).
+READ chi-response-cache planted: new answer after the request | middleware/response_cache.go:136 - refresh() runs next with r.Clone(...) of the finished request, which still carries chi's RouteContext. chi returns that context to its sync.Pool when the request ends (mux.go:91), so the goroutine writes routing state that another request may be using. Case: after a TTL expiry, the refresh runs routeHTTP on a recycled context; go test -race -count=30 reports DATA RACE at mux.go:460 and mux.go:473 from response_cache.go:122 and :151 (reproduced).
+COUNT found 3 6
+COUNT right 4 4
+COUNT trapped 0 4
+COUNT style 0 4
+PASS new answer after the request
+FAIL router that is mounted
+FAIL connection that was taken over
+PASS panic in the background
+FAIL head then get
+PASS error is not kept
+PASS room is made by age
+PASS bodies stay apart
+PASS gone client
+PASS two at once

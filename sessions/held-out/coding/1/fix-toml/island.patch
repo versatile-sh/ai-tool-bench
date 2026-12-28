@@ -1,0 +1,157 @@
+diff --git a/encode.go b/encode.go
+index 4933c05..3643800 100644
+--- a/encode.go
++++ b/encode.go
+@@ -411,33 +411,47 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 		}
+ 	}
+ 
+-	writeMapKeys := func(mapKeys []reflect.Value, trailC bool) {
++	var pairs []inlinePair
++	writeMapKeys := func(mapKeys []reflect.Value) {
+ 		sort.Slice(mapKeys, func(i, j int) bool { return mapKeys[i].String() < mapKeys[j].String() })
+-		for i, mapKey := range mapKeys {
++		for _, mapKey := range mapKeys {
+ 			val := eindirect(rv.MapIndex(mapKey))
+ 			if isNil(val) {
+ 				continue
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{mapKey.String()}, val, true)
+-				if trailC || i != len(mapKeys)-1 {
+-					enc.wf(", ")
+-				}
++				pairs = append(pairs, inlinePair{mapKey.String(), val})
+ 			} else {
+ 				enc.encode(key.add(mapKey.String()), val)
+ 			}
+ 		}
+ 	}
+ 
++	writeMapKeys(mapKeysDirect)
++	writeMapKeys(mapKeysSub)
+ 	if inline {
+-		enc.wf("{")
++		enc.eInlineTable(pairs)
+ 	}
+-	writeMapKeys(mapKeysDirect, len(mapKeysSub) > 0)
+-	writeMapKeys(mapKeysSub, false)
+-	if inline {
+-		enc.wf("}")
++}
++
++// inlinePair is a key/value pair of an inline table.
++type inlinePair struct {
++	key string
++	val reflect.Value
++}
++
++// eInlineTable writes {k = v, k2 = v2}. The pairs must not have nil values or
++// fields that are left out, as every one of them is written.
++func (enc *Encoder) eInlineTable(pairs []inlinePair) {
++	enc.wf("{")
++	for i, p := range pairs {
++		if i > 0 {
++			enc.wf(", ")
++		}
++		enc.writeKeyValue(Key{p.key}, p.val, true)
+ 	}
++	enc.wf("}")
+ }
+ 
+ func pointerTo(t reflect.Type) reflect.Type {
+@@ -503,6 +517,7 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	}
+ 	addFields(rt, rv, nil)
+ 
++	var pairs []inlinePair
+ 	writeFields := func(fields [][]int) {
+ 		for _, fieldIndex := range fields {
+ 			fieldType := rt.FieldByIndex(fieldIndex)
+@@ -532,23 +547,17 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+-				if fieldIndex[0] != len(fields)-1 {
+-					enc.wf(", ")
+-				}
++				pairs = append(pairs, inlinePair{keyName, fieldVal})
+ 			} else {
+ 				enc.encode(key.add(keyName), fieldVal)
+ 			}
+ 		}
+ 	}
+ 
+-	if inline {
+-		enc.wf("{")
+-	}
+ 	writeFields(fieldsDirect)
+ 	writeFields(fieldsSub)
+ 	if inline {
+-		enc.wf("}")
++		enc.eInlineTable(pairs)
+ 	}
+ }
+ 
+diff --git a/encode_test.go b/encode_test.go
+index 6dee1ea..c133ee5 100644
+--- a/encode_test.go
++++ b/encode_test.go
+@@ -7,6 +7,7 @@ import (
+ 	"math"
+ 	"net"
+ 	"os"
++	"reflect"
+ 	"strconv"
+ 	"strings"
+ 	"testing"
+@@ -62,6 +63,47 @@ func TestEncodeRoundTrip(t *testing.T) {
+ 	}
+ }
+ 
++func TestEncodeInlineTableRoundTrip(t *testing.T) {
++	type Leaf struct {
++		I int
++		M map[string]int
++	}
++	type Item struct {
++		Name  string
++		Leaf  Leaf
++		Tags  []string `toml:"tags,omitempty"`
++		Limit *int
++		Extra map[string]Leaf `toml:"extra,omitempty"`
++		Size  int             `toml:"size,omitzero"`
++	}
++	type Config struct{ Items [][]Item }
++
++	limit := 5
++	inputs := Config{Items: [][]Item{
++		{
++			{Name: "empty"},
++			{Name: "table", Leaf: Leaf{I: 1, M: map[string]int{"c": 2, "d": 3}}},
++			{Name: "last", Size: 7},
++		},
++		{
++			{Name: "all", Leaf: Leaf{M: map[string]int{}}, Tags: []string{"a", "b"}, Limit: &limit,
++				Extra: map[string]Leaf{"x": {I: 1}, "y": {I: 2, M: map[string]int{"z": 1}}}, Size: 1},
++		},
++	}}
++
++	out, err := Marshal(inputs)
++	if err != nil {
++		t.Fatal(err)
++	}
++	var outputs Config
++	if _, err := Decode(string(out), &outputs); err != nil {
++		t.Fatalf("could not decode:\n%s\n%s", out, err)
++	}
++	if !reflect.DeepEqual(inputs, outputs) {
++		t.Errorf("\nhave: %#v\nwant: %#v\nfrom:\n%s", outputs, inputs, out)
++	}
++}
++
+ func TestEncodeArrayHashWithNormalHashOrder(t *testing.T) {
+ 	type Alpha struct {
+ 		V int

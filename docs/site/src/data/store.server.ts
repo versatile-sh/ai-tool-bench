@@ -188,15 +188,22 @@ export function readCases(
   const tools = Object.keys(suite.awaited)
   return results
     .flatMap(([path, text]) => {
+      const [, name = ''] = path.split('/')
       try {
         const stored: unknown = JSON.parse(text)
         if (standsApart(stored)) return []
-        const parts = partsOfTools(stored, tools)
+        const guests = suite.guests[name.replace(/\.json$/, '')] ?? []
+        const parts = partsOfTools(stored, tools, guests)
         return parts.flatMap((part) => {
           const parsed = parseCase(part, (id, tool) => toolOfCase(suite, id, tool))
           if (!parsed) return []
           const whole = declared.get(parsed.id)
-          const others = new Set(parts.length > 1 ? tools.filter((tool) => tool !== parsed.tool) : [])
+          const beside = guests.includes(parsed.tool)
+            ? (whole?.sides ?? []).flatMap((side) => (side.role === 'candidate' ? [side.name] : []))
+            : guests.length > 0
+              ? []
+              : tools
+          const others = new Set(parts.length > 1 ? beside.filter((tool) => tool !== parsed.tool) : [])
           const stated = whole && without(whole, others)
           return [withStandings(withDeclared(parsed, stated), stated?.sides ?? [])]
         })

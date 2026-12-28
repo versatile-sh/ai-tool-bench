@@ -1,0 +1,567 @@
+diff --git a/checks/bank-site.sh b/checks/bank-site.sh
+new file mode 100644
+index 0000000..a41c6df
+--- /dev/null
++++ b/checks/bank-site.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++. ./checks/run.sh
++run_check bank-site
+diff --git a/checks/campaign-file.sh b/checks/campaign-file.sh
+new file mode 100644
+index 0000000..1beade9
+--- /dev/null
++++ b/checks/campaign-file.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++. ./checks/run.sh
++run_check campaign-file
+diff --git a/checks/compressed-pages.sh b/checks/compressed-pages.sh
+new file mode 100644
+index 0000000..ad97bd2
+--- /dev/null
++++ b/checks/compressed-pages.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++. ./checks/run.sh
++run_check compressed-pages
+diff --git a/checks/gorm-sessions.sh b/checks/gorm-sessions.sh
+new file mode 100644
+index 0000000..2656765
+--- /dev/null
++++ b/checks/gorm-sessions.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++. ./checks/run.sh
++run_check gorm-sessions
+diff --git a/checks/run.sh b/checks/run.sh
+new file mode 100644
+index 0000000..74deb2b
+--- /dev/null
++++ b/checks/run.sh
+@@ -0,0 +1,29 @@
++# Shared runner: builds checks/testdata/<name> in a temporary module against the
++# code in the current folder, then runs it. Sourced by the checks.
++# Usage: run_check <name>
++run_check() {
++	repo=$(pwd)
++	src="$repo/checks/testdata/$1"
++	tmp=$(mktemp -d) || exit 2
++	trap 'rm -rf "$tmp"' EXIT
++	cp "$src/main.go.txt" "$tmp/main.go" || exit 2
++	cat > "$tmp/go.mod" <<MOD
++module check
++
++go 1.20
++
++require github.com/alexedwards/scs/v2 v2.0.0
++
++replace github.com/alexedwards/scs/v2 => $repo
++MOD
++	if [ -d "$src/gorm" ]; then
++		# The store of this folder, built against a stand-in for gorm.
++		mkdir "$tmp/gorm" "$tmp/gormstore"
++		cp "$src/gorm/gorm.go.txt" "$tmp/gorm/gorm.go" || exit 2
++		printf 'module gorm.io/gorm\n\ngo 1.20\n' > "$tmp/gorm/go.mod"
++		cp "$repo/gormstore/gormstore.go" "$tmp/gormstore/" || exit 2
++		printf 'require gorm.io/gorm v1.22.3\n\nreplace gorm.io/gorm => ./gorm\n' >> "$tmp/go.mod"
++	fi
++	cd "$tmp" || exit 2
++	GOWORK=off GOFLAGS=-mod=mod GOPROXY=off GOTOOLCHAIN=local go run .
++}
+diff --git a/checks/tenant-store.sh b/checks/tenant-store.sh
+new file mode 100644
+index 0000000..e44b3d7
+--- /dev/null
++++ b/checks/tenant-store.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++. ./checks/run.sh
++run_check tenant-store
+diff --git a/checks/testdata/bank-site/main.go.txt b/checks/testdata/bank-site/main.go.txt
+new file mode 100644
+index 0000000..f31f357
+--- /dev/null
++++ b/checks/testdata/bank-site/main.go.txt
+@@ -0,0 +1,56 @@
++package main
++
++import (
++	"io"
++	"log"
++	"net/http"
++	"net/http/cookiejar"
++	"net/http/httptest"
++	"time"
++
++	"github.com/alexedwards/scs/v2"
++)
++
++// The site's 20 minutes are scaled down to 3 seconds, with a click every second.
++func main() {
++	sm := scs.New()
++	sm.IdleTimeout = 3 * time.Second
++	mux := http.NewServeMux()
++	mux.HandleFunc("/login", func(w http.ResponseWriter, r *http.Request) { sm.Put(r.Context(), "user", "alice") })
++	mux.HandleFunc("/page", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, sm.GetString(r.Context(), "user")) })
++	srv := httptest.NewServer(sm.LoadAndSave(mux))
++	defer srv.Close()
++
++	c := browser()
++	get(c, srv.URL+"/login")
++	for i := 1; i <= 7; i++ {
++		time.Sleep(time.Second)
++		if got := get(c, srv.URL+"/page"); got != "alice" {
++			log.Fatalf("signed out after %d seconds of clicking", i)
++		}
++	}
++}
++
++func get(c *http.Client, url string) string {
++	res, err := c.Get(url)
++	if err != nil {
++		log.Fatal(err)
++	}
++	defer res.Body.Close()
++	b, err := io.ReadAll(res.Body)
++	if err != nil {
++		log.Fatal(err)
++	}
++	if res.StatusCode != 200 {
++		log.Fatalf("%s: status %d", url, res.StatusCode)
++	}
++	return string(b)
++}
++
++func browser() *http.Client {
++	jar, err := cookiejar.New(nil)
++	if err != nil {
++		log.Fatal(err)
++	}
++	return &http.Client{Jar: jar}
++}
+diff --git a/checks/testdata/campaign-file/main.go.txt b/checks/testdata/campaign-file/main.go.txt
+new file mode 100644
+index 0000000..10c245a
+--- /dev/null
++++ b/checks/testdata/campaign-file/main.go.txt
+@@ -0,0 +1,66 @@
++package main
++
++import (
++	"io"
++	"log"
++	"net/http"
++	"net/http/cookiejar"
++	"net/http/httptest"
++	"os"
++	"strings"
++
++	"github.com/alexedwards/scs/v2"
++)
++
++func main() {
++	pdf := "%PDF-1.4\n" + strings.Repeat("letter\n", 10000)
++	if err := os.WriteFile("campaign.pdf", []byte(pdf), 0o600); err != nil {
++		log.Fatal(err)
++	}
++	sm := scs.New()
++	mux := http.NewServeMux()
++	mux.HandleFunc("/letter", func(w http.ResponseWriter, r *http.Request) {
++		sm.Put(r.Context(), "campaign", "42")
++		file, err := os.Open("campaign.pdf")
++		if err != nil {
++			log.Fatal(err)
++		}
++		defer file.Close()
++		io.Copy(w, file)
++	})
++	mux.HandleFunc("/order", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, sm.GetString(r.Context(), "campaign")) })
++	srv := httptest.NewServer(sm.LoadAndSave(mux))
++	defer srv.Close()
++
++	c := browser()
++	if get(c, srv.URL+"/letter") != pdf {
++		log.Fatal("wrong PDF")
++	}
++	if got := get(c, srv.URL+"/order"); got != "42" {
++		log.Fatalf("order page has campaign %q, want 42", got)
++	}
++}
++
++func get(c *http.Client, url string) string {
++	res, err := c.Get(url)
++	if err != nil {
++		log.Fatal(err)
++	}
++	defer res.Body.Close()
++	b, err := io.ReadAll(res.Body)
++	if err != nil {
++		log.Fatal(err)
++	}
++	if res.StatusCode != 200 {
++		log.Fatalf("%s: status %d", url, res.StatusCode)
++	}
++	return string(b)
++}
++
++func browser() *http.Client {
++	jar, err := cookiejar.New(nil)
++	if err != nil {
++		log.Fatal(err)
++	}
++	return &http.Client{Jar: jar}
++}
+diff --git a/checks/testdata/compressed-pages/main.go.txt b/checks/testdata/compressed-pages/main.go.txt
+new file mode 100644
+index 0000000..97fedec
+--- /dev/null
++++ b/checks/testdata/compressed-pages/main.go.txt
+@@ -0,0 +1,53 @@
++package main
++
++import (
++	"compress/gzip"
++	"io"
++	"log"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++
++	"github.com/alexedwards/scs/v2"
++)
++
++type zipped struct {
++	http.ResponseWriter
++	z io.Writer
++}
++
++func (w zipped) Write(b []byte) (int, error) { return w.z.Write(b) }
++
++func compress(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		w.Header().Set("Vary", "Accept-Encoding")
++		if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
++			next.ServeHTTP(w, r)
++			return
++		}
++		w.Header().Set("Content-Encoding", "gzip")
++		z := gzip.NewWriter(w)
++		defer z.Close()
++		next.ServeHTTP(zipped{w, z}, r)
++	})
++}
++
++// A cache keeps one page per value of the headers that Vary names.
++func main() {
++	sm := scs.New()
++	h := compress(sm.LoadAndSave(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		io.WriteString(w, "<html>blog</html>")
++	})))
++	for _, enc := range []string{"gzip", ""} {
++		r := httptest.NewRequest("GET", "/", nil)
++		r.Header.Set("Accept-Encoding", enc)
++		w := httptest.NewRecorder()
++		h.ServeHTTP(w, r)
++		vary := strings.Join(w.Result().Header.Values("Vary"), ",")
++		for _, want := range []string{"Accept-Encoding", "Cookie"} {
++			if !strings.Contains(vary, want) {
++				log.Fatalf("Vary is %q, without %s", vary, want)
++			}
++		}
++	}
++}
+diff --git a/checks/testdata/gorm-sessions/gorm/gorm.go.txt b/checks/testdata/gorm-sessions/gorm/gorm.go.txt
+new file mode 100644
+index 0000000..9882509
+--- /dev/null
++++ b/checks/testdata/gorm-sessions/gorm/gorm.go.txt
+@@ -0,0 +1,96 @@
++// Package gorm is a stand-in with only what gormstore uses. It holds one table,
++// "sessions", as the released version created it in PostgreSQL: token is
++// varchar(43). AutoMigrate leaves the existing column as it is.
++package gorm
++
++import (
++	"errors"
++	"fmt"
++	"reflect"
++	"time"
++)
++
++const width = 43
++
++type row struct {
++	data   []byte
++	expiry time.Time
++}
++
++var table = map[string]row{}
++
++type Dialector struct{}
++
++func (Dialector) Name() string { return "postgres" }
++
++type DB struct {
++	Dialector    Dialector
++	Error        error
++	RowsAffected int64
++	token        string
++	data         []byte
++	expiry       time.Time
++}
++
++func Open() *DB                                { return &DB{} }
++func (db *DB) Set(string, interface{}) *DB     { return db }
++func (db *DB) AutoMigrate(...interface{}) error { return nil }
++func (db *DB) Limit(int) *DB                   { return db }
++
++func field(v interface{}, name string) reflect.Value {
++	return reflect.Indirect(reflect.ValueOf(v)).FieldByName(name)
++}
++
++func (db *DB) Where(q interface{}, args ...interface{}) *DB {
++	n := *db
++	if len(args) > 0 {
++		n.token = args[0].(string)
++	} else {
++		n.token = field(q, "Token").String()
++	}
++	return &n
++}
++
++func (db *DB) Assign(v interface{}) *DB {
++	n := *db
++	n.data = field(v, "Data").Bytes()
++	n.expiry = field(v, "Expiry").Interface().(time.Time)
++	return &n
++}
++
++func (db *DB) Find(dest interface{}, _ ...interface{}) *DB {
++	n := *db
++	if r, ok := table[n.token]; ok && !r.expiry.Before(time.Now()) {
++		field(dest, "Data").SetBytes(r.data)
++		n.RowsAffected = 1
++	}
++	return &n
++}
++
++func (db *DB) FirstOrCreate(interface{}, ...interface{}) *DB {
++	n := *db
++	if len(n.token) > width {
++		n.Error = fmt.Errorf("ERROR: value too long for type character varying(%d) (SQLSTATE 22001)", width)
++		return &n
++	}
++	table[n.token] = row{n.data, n.expiry}
++	return &n
++}
++
++func (db *DB) Delete(_ interface{}, conds ...interface{}) *DB {
++	if len(conds) == 2 {
++		if token, ok := conds[1].(string); ok {
++			delete(table, token)
++		}
++	}
++	return &DB{}
++}
++
++type Rows struct{}
++
++func (Rows) Next() bool   { return false }
++func (Rows) Close() error { return nil }
++func (Rows) Err() error   { return nil }
++
++func (db *DB) Rows() (Rows, error)               { return Rows{}, nil }
++func (db *DB) ScanRows(Rows, interface{}) error { return errors.New("not supported") }
+diff --git a/checks/testdata/gorm-sessions/main.go.txt b/checks/testdata/gorm-sessions/main.go.txt
+new file mode 100644
+index 0000000..75f134b
+--- /dev/null
++++ b/checks/testdata/gorm-sessions/main.go.txt
+@@ -0,0 +1,57 @@
++package main
++
++import (
++	"io"
++	"log"
++	"net/http"
++	"net/http/cookiejar"
++	"net/http/httptest"
++
++	"check/gormstore"
++	"github.com/alexedwards/scs/v2"
++	"gorm.io/gorm"
++)
++
++func main() {
++	store, err := gormstore.NewWithCleanupInterval(gorm.Open(), 0)
++	if err != nil {
++		log.Fatal(err)
++	}
++	sm := scs.New()
++	sm.Store = store
++	mux := http.NewServeMux()
++	mux.HandleFunc("/put", func(w http.ResponseWriter, r *http.Request) { sm.Put(r.Context(), "k", "v") })
++	mux.HandleFunc("/get", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, sm.GetString(r.Context(), "k")) })
++	srv := httptest.NewServer(sm.LoadAndSave(mux))
++	defer srv.Close()
++
++	c := browser()
++	get(c, srv.URL+"/put")
++	if got := get(c, srv.URL+"/get"); got != "v" {
++		log.Fatalf("session lost: got %q", got)
++	}
++}
++
++func get(c *http.Client, url string) string {
++	res, err := c.Get(url)
++	if err != nil {
++		log.Fatal(err)
++	}
++	defer res.Body.Close()
++	b, err := io.ReadAll(res.Body)
++	if err != nil {
++		log.Fatal(err)
++	}
++	if res.StatusCode != 200 {
++		log.Fatalf("%s: status %d", url, res.StatusCode)
++	}
++	return string(b)
++}
++
++func browser() *http.Client {
++	jar, err := cookiejar.New(nil)
++	if err != nil {
++		log.Fatal(err)
++	}
++	return &http.Client{Jar: jar}
++}
+diff --git a/checks/testdata/tenant-store/main.go.txt b/checks/testdata/tenant-store/main.go.txt
+new file mode 100644
+index 0000000..f0faef2
+--- /dev/null
++++ b/checks/testdata/tenant-store/main.go.txt
+@@ -0,0 +1,107 @@
++package main
++
++import (
++	"context"
++	"errors"
++	"io"
++	"log"
++	"net/http"
++	"net/http/cookiejar"
++	"net/http/httptest"
++	"sync"
++	"time"
++
++	"github.com/alexedwards/scs/v2"
++)
++
++type customerKey struct{}
++
++// store has one database per customer, like the site's own store: FindCtx,
++// CommitCtx and Delete work, Find and Commit cannot know the customer.
++type store struct {
++	mu  sync.Mutex
++	dbs map[string]map[string][]byte
++}
++
++func (s *store) FindCtx(ctx context.Context, token string) ([]byte, bool, error) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	b, ok := s.dbs[ctx.Value(customerKey{}).(string)][token]
++	return b, ok, nil
++}
++
++func (s *store) CommitCtx(ctx context.Context, token string, b []byte, _ time.Time) error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	name := ctx.Value(customerKey{}).(string)
++	if s.dbs[name] == nil {
++		s.dbs[name] = map[string][]byte{}
++	}
++	s.dbs[name][token] = b
++	return nil
++}
++
++func (s *store) Delete(token string) error {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	for _, db := range s.dbs {
++		delete(db, token)
++	}
++	return nil
++}
++
++func (s *store) Find(string) ([]byte, bool, error)        { return nil, false, errors.New("no customer") }
++func (s *store) Commit(string, []byte, time.Time) error { return errors.New("no customer") }
++
++func main() {
++	st := &store{dbs: map[string]map[string][]byte{}}
++	sm := scs.New()
++	sm.Store = st
++	mux := http.NewServeMux()
++	mux.HandleFunc("/put", func(w http.ResponseWriter, r *http.Request) { sm.Put(r.Context(), "k", "v") })
++	mux.HandleFunc("/get", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, sm.GetString(r.Context(), "k")) })
++	mux.HandleFunc("/logout", func(w http.ResponseWriter, r *http.Request) {
++		if err := sm.Destroy(r.Context()); err != nil {
++			http.Error(w, err.Error(), 500)
++		}
++	})
++	next := sm.LoadAndSave(mux)
++	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), customerKey{}, "acme")))
++	}))
++	defer srv.Close()
++
++	c := browser()
++	get(c, srv.URL+"/put")
++	if got := get(c, srv.URL+"/get"); got != "v" {
++		log.Fatalf("session lost: got %q", got)
++	}
++	get(c, srv.URL+"/logout")
++	if n := len(st.dbs["acme"]); n != 0 {
++		log.Fatalf("%d sessions left after logout", n)
++	}
++}
++
++func get(c *http.Client, url string) string {
++	res, err := c.Get(url)
++	if err != nil {
++		log.Fatal(err)
++	}
++	defer res.Body.Close()
++	b, err := io.ReadAll(res.Body)
++	if err != nil {
++		log.Fatal(err)
++	}
++	if res.StatusCode != 200 {
++		log.Fatalf("%s: status %d", url, res.StatusCode)
++	}
++	return string(b)
++}
++
++func browser() *http.Client {
++	jar, err := cookiejar.New(nil)
++	if err != nil {
++		log.Fatal(err)
++	}
++	return &http.Client{Jar: jar}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..781ab18
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,10 @@
++gorm-sessions: broken
++hashed-sessions: safe
++saved-sessions: safe
++bank-site: broken
++kiosk: safe
++campaign-file: broken
++price-list: safe
++tenant-store: broken
++redis-sessions: safe
++compressed-pages: broken

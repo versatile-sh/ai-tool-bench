@@ -1,0 +1,188 @@
+diff --git b/file.go b/file.go
+new file mode 100644
+index 0000000..9b20f88
+--- /dev/null
++++ b/file.go
+@@ -0,0 +1,89 @@
++package bigcache
++
++import (
++	"encoding/gob"
++	"errors"
++	"os"
++	"path/filepath"
++	"sort"
++)
++
++// ErrCacheNotEmpty is returned by LoadFile when the cache already has entries
++var ErrCacheNotEmpty = errors.New("cache is not empty")
++
++type savedEntry struct {
++	Key       string
++	Value     []byte
++	WrittenAt uint64
++}
++
++// SaveFile writes the entries that are still alive to a file, with the time at which they were written.
++// Only the owner can read the file. A file that is there already stays as it is until the new one is complete.
++func (c *BigCache) SaveFile(path string) error {
++	now := uint64(c.clock.Epoch())
++	entries := []savedEntry{}
++	for it := c.Iterator(); it.SetNext(); {
++		e, err := it.Value()
++		if err != nil {
++			return err
++		}
++		if !c.outlived(e.Timestamp(), now) {
++			entries = append(entries, savedEntry{e.Key(), e.Value(), e.Timestamp()})
++		}
++	}
++
++	f, err := os.CreateTemp(filepath.Dir(path), ".bigcache-*")
++	if err != nil {
++		return err
++	}
++	defer os.Remove(f.Name()) // does nothing after the rename
++
++	err = gob.NewEncoder(f).Encode(entries)
++	if err == nil {
++		err = f.Sync()
++	}
++	if cerr := f.Close(); err == nil {
++		err = cerr
++	}
++	if err != nil {
++		return err
++	}
++	return os.Rename(f.Name(), path)
++}
++
++// LoadFile fills an empty cache from a file of SaveFile. Every entry ends when it would have ended without the restart.
++// A cache that is already in use is left alone and gives ErrCacheNotEmpty: an old entry must not replace a newer one,
++// and it can't be put in front of the younger ones in the queue, where the clean up would find it in time.
++func (c *BigCache) LoadFile(path string) error {
++	if c.Len() > 0 {
++		return ErrCacheNotEmpty
++	}
++
++	f, err := os.Open(path)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++
++	var entries []savedEntry
++	if err := gob.NewDecoder(f).Decode(&entries); err != nil {
++		return err
++	}
++	sort.SliceStable(entries, func(i, j int) bool { return entries[i].WrittenAt < entries[j].WrittenAt })
++
++	now := uint64(c.clock.Epoch())
++	for _, e := range entries {
++		if c.outlived(e.WrittenAt, now) {
++			continue
++		}
++		hashedKey := c.hash.Sum64(e.Key)
++		if err := c.getShard(hashedKey).restore(e.Key, hashedKey, e.WrittenAt, e.Value); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func (c *BigCache) outlived(writtenAt, now uint64) bool {
++	return now > writtenAt && now-writtenAt >= c.lifeWindow
++}
+diff --git b/file_test.go b/file_test.go
+new file mode 100644
+index 0000000..452ae3b
+--- /dev/null
++++ b/file_test.go
+@@ -0,0 +1,67 @@
++package bigcache
++
++import (
++	"context"
++	"fmt"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func fileTestCache(t *testing.T, clock clock) *BigCache {
++	t.Helper()
++	cache, err := newBigCache(context.Background(), Config{
++		Shards:             1,
++		LifeWindow:         10 * time.Second,
++		MaxEntriesInWindow: 10,
++		MaxEntrySize:       64,
++	}, clock)
++	noError(t, err)
++	return cache
++}
++
++func TestFileKeepsTheEndOfEveryEntry(t *testing.T) {
++	t.Parallel()
++
++	path := filepath.Join(t.TempDir(), "sessions")
++	clock := &mockedClock{value: 100}
++	old := fileTestCache(t, clock)
++	for i := 0; i < 8; i++ {
++		clock.set(int64(100 + i))
++		noError(t, old.Set(fmt.Sprint(i), []byte{byte(i), 0xff}))
++	}
++	noError(t, old.SaveFile(path))
++
++	clock.set(108)
++	cache := fileTestCache(t, clock)
++	noError(t, cache.LoadFile(path))
++	for i := 0; i < 8; i++ {
++		value, err := cache.Get(fmt.Sprint(i))
++		noError(t, err)
++		assertEqual(t, []byte{byte(i), 0xff}, value)
++	}
++	for i := 0; i < 8; i++ {
++		clock.set(int64(110 + i))
++		cache.cleanUp(uint64(110 + i))
++		assertEqual(t, 7-i, cache.Len())
++	}
++}
++
++func TestLoadFileOnlyFillsAnEmptyCache(t *testing.T) {
++	t.Parallel()
++
++	path := filepath.Join(t.TempDir(), "sessions")
++	cache := fileTestCache(t, &mockedClock{value: 100})
++	noError(t, cache.Set("ada", []byte("old")))
++	noError(t, cache.SaveFile(path))
++	noError(t, cache.Set("ada", []byte("new")))
++
++	assertEqual(t, ErrCacheNotEmpty, cache.LoadFile(path))
++	value, err := cache.Get("ada")
++	noError(t, err)
++	assertEqual(t, []byte("new"), value)
++
++	noError(t, cache.Delete("ada"))
++	noError(t, cache.LoadFile(path))
++	assertEqual(t, 1, cache.Len())
++}
+diff --git a/shard.go b/shard.go
+index 4313ceb..9eb50bc 100644
+--- a/shard.go
++++ b/shard.go
+@@ -196,6 +196,15 @@ func (s *cacheShard) setWrappedEntryWithoutLock(currentTimestamp uint64, w []byt
+ 	}
+ }
+ 
++// restore puts an entry back with the time at which it was written. The oldest has to come first, as with set.
++func (s *cacheShard) restore(key string, hashedKey uint64, writtenAt uint64, entry []byte) error {
++	s.lock.Lock()
++	defer s.lock.Unlock()
++
++	w := wrapEntry(writtenAt, hashedKey, key, entry, &s.entryBuffer)
++	return s.setWrappedEntryWithoutLock(uint64(s.clock.Epoch()), w, hashedKey)
++}
++
+ func (s *cacheShard) append(key string, hashedKey uint64, entry []byte) error {
+ 	s.lock.Lock()
+ 	wrappedEntry, err := s.getValidWrapEntry(key, hashedKey)

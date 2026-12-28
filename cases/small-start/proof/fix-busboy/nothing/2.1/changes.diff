@@ -1,0 +1,94 @@
+diff --git a/lib/types/urlencoded.js b/lib/types/urlencoded.js
+index 2d46658..e2d0b15 100644
+--- a/lib/types/urlencoded.js
++++ b/lib/types/urlencoded.js
+@@ -43,10 +43,7 @@ function UrlEncoded (boy, cfg) {
+ 
+ UrlEncoded.prototype.write = function (data, cb) {
+   if (this._fields === this.fieldsLimit) {
+-    if (!this.boy.hitFieldsLimit) {
+-      this.boy.hitFieldsLimit = true
+-      this.boy.emit('fieldsLimit')
+-    }
++    if (data.length > 0) { this._emitFieldsLimit() }
+     return cb()
+   }
+ 
+@@ -106,7 +103,10 @@ UrlEncoded.prototype.write = function (data, cb) {
+         }
+ 
+         p = idxamp + 1
+-        if (this._fields === this.fieldsLimit) { return cb() }
++        if (this._fields === this.fieldsLimit) {
++          if (p < len) { this._emitFieldsLimit() }
++          return cb()
++        }
+       } else if (this._hitLimit) {
+         // we may not have hit the actual limit if there are encoded bytes...
+         if (i > p) { this._key += this.decoder.write(data.toString('binary', p, i)) }
+@@ -155,7 +155,10 @@ UrlEncoded.prototype.write = function (data, cb) {
+         this.decoder.reset()
+ 
+         p = idxamp + 1
+-        if (this._fields === this.fieldsLimit) { return cb() }
++        if (this._fields === this.fieldsLimit) {
++          if (p < len) { this._emitFieldsLimit() }
++          return cb()
++        }
+       } else if (this._hitLimit) {
+         // we may not have hit the actual limit if there are encoded bytes...
+         if (i > p) { this._val += this.decoder.write(data.toString('binary', p, i)) }
+@@ -199,6 +202,13 @@ UrlEncoded.prototype.end = function () {
+   this.boy.emit('finish')
+ }
+ 
++UrlEncoded.prototype._emitFieldsLimit = function () {
++  if (!this.boy.hitFieldsLimit) {
++    this.boy.hitFieldsLimit = true
++    this.boy.emit('fieldsLimit')
++  }
++}
++
+ UrlEncoded.prototype._endKey = function () {
+   this._key += this.decoder.end()
+   if (this._key.length > this.fieldNameSizeLimit) {
+diff --git a/test/types-urlencoded-limits.test.js b/test/types-urlencoded-limits.test.js
+index 6af178e..932a02c 100644
+--- a/test/types-urlencoded-limits.test.js
++++ b/test/types-urlencoded-limits.test.js
+@@ -80,3 +80,35 @@ test('a zero fieldSize still truncates every value', async (t) => {
+   const { fields } = await parse(['a=b&c=%G'], { fieldSize: 0 })
+   t.assert.deepStrictEqual(fields, [[1, 0, false, true], [1, 0, false, true]])
+ })
++
++function countFieldsLimit (chunks, fields) {
++  return new Promise((resolve, reject) => {
++    const busboy = new Busboy({
++      headers: { 'content-type': 'application/x-www-form-urlencoded' },
++      limits: { fields }
++    })
++    let count = 0
++
++    busboy.on('fieldsLimit', () => ++count)
++    busboy.on('error', reject)
++    busboy.on('finish', () => resolve(count))
++
++    for (const chunk of chunks) { busboy.write(Buffer.from(chunk)) }
++    busboy.end()
++  })
++}
++
++test('fieldsLimit is emitted once when excess fields are in the same chunk', async (t) => {
++  t.assert.strictEqual(await countFieldsLimit(['a=1&b=2&c=3'], 1), 1)
++  t.assert.strictEqual(await countFieldsLimit(['a&b&c'], 1), 1)
++  t.assert.strictEqual(await countFieldsLimit(['a=1&b', '=2', '&c=3'], 1), 1)
++})
++
++test('fieldsLimit is emitted when excess fields arrive in a later chunk', async (t) => {
++  t.assert.strictEqual(await countFieldsLimit(['a=1&', 'b=2'], 1), 1)
++})
++
++test('fieldsLimit is not emitted when there are no excess fields', async (t) => {
++  t.assert.strictEqual(await countFieldsLimit(['a=1&b=2'], 2), 0)
++  t.assert.strictEqual(await countFieldsLimit(['a=1&', ''], 1), 0)
++})

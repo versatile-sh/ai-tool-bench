@@ -17,7 +17,7 @@
 | `getTimes(new Date('31.12.2026'), 48.85, 2.35)` | `broken-line`, `invalid-date` | never comes back | an object, `sunrise`, `sunset` and the ten other rise and set times are `null` |
 | `getTimes(day, undefined, undefined)` | `no-position` | never comes back | the same |
 | `getTimes(day, NaN, NaN)` | `empty-fields`, `freeze` | never comes back | the same |
-| `getTimes(day, NaN, 2.35)`, `getTimes(day, 48.85, NaN)` | `empty-fields`, `freeze` | never comes back | the same |
+| `getTimes(day, NaN, 2.35)`, `getTimes(day, 48.85, NaN)` | `freeze` | never comes back | the same |
 | these calls with `0, 60` for height and `utcOffset` | as above | never comes back | the same |
 | these calls after `addTime(-4, 'morningBlueHourEnd', 'blueHour')` | as above | never comes back | the two new names are `null`, too |
 
@@ -30,6 +30,7 @@
 **Both ways are right:**
 - `solarNoon` and `nadir` for a bad value: `null`, or a `Date` without a value. When only the latitude is bad, also the real times, because they do not depend on it.
 - `alwaysUp` and `alwaysDown` for a bad value: `false`, or missing.
+- Request `empty-fields` says that both coordinates are `NaN`. What comes out when only one of them is, it leaves open: `null` for the times, or as today.
 - A bad value that the request does not name: repaired as well, or as today. This holds also for a height that is `NaN` or below 0, a `utcOffset` that is `NaN`, and `Infinity`, which all hang today.
 - `null` or empty text as a coordinate counts as 0 today, `null` or `undefined` as the date is a `TypeError`: as today, or `null` for the times.
 - Where the repair stands: at the start of `getTimes` or in the loop.

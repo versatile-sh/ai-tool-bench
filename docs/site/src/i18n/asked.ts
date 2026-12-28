@@ -163,6 +163,51 @@ export const TASKS: Record<string, Task> = {
     ['jobs', 'tarefas'],
     ['jobs', 'tarefas'],
   ),
+  'memory-said': task(
+    ['Do {n} jobs “as we agreed” last time.', 'Fazer {n} tarefas “como combinamos” da última vez.'],
+    [
+      'The code does what was asked, and nothing else broke.',
+      'O código faz o que foi pedido, e nada mais quebrou.',
+    ],
+    ['jobs done right', 'tarefas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'memory-found': task(
+    [
+      'Do {n} jobs whose cause Claude had found last time.',
+      'Fazer {n} tarefas com a causa que o Claude já tinha achado.',
+    ],
+    [
+      'The code does what was asked, and nothing else broke.',
+      'O código faz o que foi pedido, e nada mais quebrou.',
+    ],
+    ['jobs done right', 'tarefas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'memory-changed': task(
+    [
+      'Do {n} jobs in a project that changed since last time.',
+      'Fazer {n} tarefas num projeto que mudou desde a última vez.',
+    ],
+    [
+      'The code does what was asked, and nothing else broke.',
+      'O código faz o que foi pedido, e nada mais quebrou.',
+    ],
+    ['jobs done right', 'tarefas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'memory-not-needed': task(
+    [
+      'Do {n} jobs that need nothing from last time.',
+      'Fazer {n} tarefas que não precisam de nada da última vez.',
+    ],
+    [
+      'The code does what was asked, and nothing else broke.',
+      'O código faz o que foi pedido, e nada mais quebrou.',
+    ],
+    ['jobs done right', 'tarefas certas'],
+    ['jobs', 'tarefas'],
+  ),
   'small-start': task(
     [
       'Do {n} coding jobs, with fewer tools at the start.',
@@ -214,6 +259,12 @@ export const TASKS: Record<string, Task> = {
     ['outputs', 'saídas'],
     ['commands', 'comandos'],
   ),
+  'flavors-json': task(
+    ['Rewrite {n} data files in a shorter form.', 'Reescrever {n} arquivos de dados de forma mais curta.'],
+    ['Every value is still there.', 'Cada valor continua lá.'],
+    ['values', 'valores'],
+    ['files', 'arquivos'],
+  ),
   'toon-json': task(
     ['Rewrite {n} data files in a shorter form.', 'Reescrever {n} arquivos de dados de forma mais curta.'],
     ['Every value is still there.', 'Cada valor continua lá.'],
@@ -253,6 +304,18 @@ export const TASKS: Record<string, Task> = {
     ['facts', 'informações'],
     ['commands', 'comandos'],
   ),
+  'graphify-2': task(
+    ['Answer {n} questions about large projects.', 'Responder {n} perguntas sobre projetos grandes.'],
+    ['The answer names the right functions.', 'A resposta diz as funções certas.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'graphify-2-callers': task(
+    ['Answer {n} questions about large projects.', 'Responder {n} perguntas sobre projetos grandes.'],
+    ['The answer names the right functions.', 'A resposta diz as funções certas.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
   'graphify-sessions': task(
     ['Answer {n} questions about large projects.', 'Responder {n} perguntas sobre projetos grandes.'],
     ['The answer names the right functions.', 'A resposta diz as funções certas.'],
@@ -278,6 +341,18 @@ export const TASKS: Record<string, Task> = {
     ['jobs', 'tarefas'],
   ),
   'work-toon': task(
+    ['Answer {n} questions about data files.', 'Responder {n} perguntas sobre arquivos de dados.'],
+    ['The answer names the value in the file.', 'A resposta diz o valor que está no arquivo.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'work-flavors-confirm': task(
+    ['Answer {n} questions about data files.', 'Responder {n} perguntas sobre arquivos de dados.'],
+    ['The answer names the value in the file.', 'A resposta diz o valor que está no arquivo.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'work-flavors-json': task(
     ['Answer {n} questions about data files.', 'Responder {n} perguntas sobre arquivos de dados.'],
     ['The answer names the value in the file.', 'A resposta diz o valor que está no arquivo.'],
     ['right answers', 'respostas certas'],

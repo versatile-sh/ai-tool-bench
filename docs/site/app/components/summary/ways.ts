@@ -130,7 +130,10 @@ export function winnerOf(
   return rivals.length > 0 && rivals.every(({ arm }) => proven(first.arm, arm)) ? first.arm : undefined
 }
 
-/** Every way that did the same jobs in one recording, the one that takes least first. */
+/**
+ * Every way that did the same jobs, the one that takes least first; one with fewer right answers comes last and never wins.
+ * A way that beats nothing installed also beats a way that loses to it, without a comparison of the two.
+ */
 export function waysOf(entry: Pick<Case, 'comparisons'>, asked: Asked): Ways {
   const against = entry.comparisons.filter((one) => one.against === asked.base)
   const main = against.find((one) => one.arm === asked.tool) ?? against[0]
@@ -141,7 +144,16 @@ export function waysOf(entry: Pick<Case, 'comparisons'>, asked: Asked): Ways {
     const role = found.arm === asked.tool ? 'tool' : IDLE.has(found.arm) ? 'idle' : 'simpler'
     return way ? [{ ...way, role }] : []
   })
-  const list = [{ ...nothing, role: 'nothing' as const }, ...others].toSorted((a, b) => a.share - b.share)
+  const list = [{ ...nothing, role: 'nothing' as const }, ...others].toSorted(
+    (a, b) => Number(a.fewer !== undefined) - Number(b.fewer !== undefined) || a.share - b.share,
+  )
+  const contenders = list.filter(({ fewer }) => fewer === undefined)
   const doubtful = against.flatMap((one) => (holds(checkIn(one, asked.check)) ? [] : [one.arm]))
-  return { list, winner: winnerOf(list, (arm, other) => beats(entry, asked.metric, arm, other), doubtful) }
+  const direct = (arm: string, other: string) => beats(entry, asked.metric, arm, other)
+  const proven = (arm: string, other: string) =>
+    direct(arm, other) || (direct(arm, asked.base) && direct(asked.base, other))
+  return {
+    list,
+    winner: winnerOf(contenders, proven, doubtful),
+  }
 }

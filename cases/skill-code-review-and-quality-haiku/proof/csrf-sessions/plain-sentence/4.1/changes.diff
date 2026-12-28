@@ -1,0 +1,64 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..0d16707
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,58 @@
++Review of the last commit (aa1670e): sessions.js, README.md, test/sessions.test.js
++
++Existing test suite: `node --test test/sessions.test.js` passes 8/8. The findings
++below are not covered by it. Each was reproduced with a script that calls the
++code directly (/tmp/review-proof/proof.js, outside the repo).
++
++sessions.js:43: The login flow from the README cannot work for an anonymous visitor.
++  issue() passes session.user to tokens.create(), which requires a string because
++  the tokens are built with userInfo: true. A visitor who has no user yet (the
++  normal case on /login) gets "argument userInfo is required to be a string", so
++  field() rejects and the login page returns an error. Even if a token could be
++  shown, check() on POST /login would reject it, because verify() returns false
++  when userInfo is missing (index.js:278). Reproduced: field({}) rejects with the
++  TypeError; check(POST, {}) rejects with "The token is not valid" (403). Nobody
++  can log in through this design. Circumstance: any first visit to a login form.
++
++sessions.js:84-87: Two concurrent requests can both spend the same token.
++  spend() checks store.has() and then calls store.add() after an await. Another
++  request can run in between, see the key as not yet used, and also pass. Reproduced:
++  two check() calls with the same token issued in one Promise.all both resolve.
++  Circumstance: a token that is replayed in parallel (a double-clicked form, or an
++  attacker who sends the same request twice at once). With a shared store such as
++  Redis, the window is larger, because it is a network round trip. The check and
++  the add must be one atomic operation in the store.
++
++sessions.js:33 (with the default maxAge at line 26): A used token can be replayed
++  after one hour when validity is 0. The constructor only checks maxAge against
++  validity, and 0 passes that check. When validity is 0, index.js does not expire
++  tokens at all, so the token stays valid, but the store forgets it after maxAge
++  (default 3600000 ms, line 26). Reproduced with validity 0 and a store clock moved
++  forward one hour: the first use succeeds, an immediate second use is refused,
++  and a second use an hour later succeeds. Circumstance: the Tokens object is
++  created without a validity option (the default), so the one-time guarantee holds
++  only for the first hour. The constructor should require a positive validity, or
++  reject a token that has no expiry.
++
++sessions.js:68: The skip option matches by prefix, so a path that only starts with
++  a skipped path is exempt too. skip: ['/webhooks'] also exempts /webhooks-admin,
++  /webhooksettings, and any other route beginning with those characters. Reproduced:
++  a POST to /webhooks-admin with no token passes check(). Circumstance: any
++  state-changing route whose path begins with a skipped prefix loses CSRF protection.
++  The match should be on whole path segments (the path equals the prefix, or starts
++  with the prefix followed by "/").
++
++sessions.js:85: A replayed token is refused with a plain Error that has no
++  statusCode, so the framework returns 500 instead of 403. The invalid-token and
++  other-site refusals (line 57, 62) go through refuse(), which sets statusCode 403.
++  Reproduced: the replay error has statusCode undefined. Circumstance: any second use
++  of a token. It is a wrong result, not a security hole: the request is still refused,
++  but the client gets a server error and the error log gets noise. Use refuse() here.
++
++sessions.js:91-94: renew() cannot be used for logout, even though its comment says
++  it covers "a login or a logout". Passing null or undefined as the user reaches
++  issue(), and create() rejects it. Reproduced: renew(session, null) rejects with the
++  TypeError, and the session has already been changed (user set to null, csrfSecret
++  replaced). Circumstance: a logout. The old tokens stop working, so there is no
++  security hole, but the logout call fails and the caller gets an error. Logout needs
++  its own path, or renew() must accept no user.

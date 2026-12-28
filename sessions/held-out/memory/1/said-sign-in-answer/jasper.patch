@@ -1,0 +1,123 @@
+diff --git a/request/require_token.go b/request/require_token.go
+new file mode 100644
+index 0000000..9c879c9
+--- /dev/null
++++ b/request/require_token.go
+@@ -0,0 +1,53 @@
++package request
++
++import (
++	"errors"
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// RequireToken returns a middleware that checks the bearer token in the
++// Authorization header of each request. The token has to be signed with HS256
++// and the given secret, then the request goes on to the next handler.
++//
++// If the token is missing or invalid, the answer is the status 401 with the
++// JSON {"error":"sign_in_again"} and the next handler is not called.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	parser := jwt.NewParser(jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
++	keyfunc := func(*jwt.Token) (any, error) {
++		return secret, nil
++	}
++
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			_, err := ParseFromRequest(r, BearerExtractor{}, keyfunc, WithParser(parser))
++			switch {
++			case err == nil:
++				next.ServeHTTP(w, r)
++			case isTokenError(err):
++				w.Header().Set("Content-Type", "application/json")
++				w.WriteHeader(http.StatusUnauthorized)
++				_, _ = w.Write([]byte(`{"error":"sign_in_again"}`))
++			default:
++				// Not the fault of the client, a new login would not help
++				http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			}
++		})
++	}
++}
++
++// isTokenError reports whether err says that the token is missing or invalid.
++func isTokenError(err error) bool {
++	for _, target := range []error{
++		ErrNoTokenInRequest,
++		jwt.ErrTokenMalformed,
++		jwt.ErrTokenSignatureInvalid,
++		jwt.ErrTokenExpired,
++	} {
++		if errors.Is(err, target) {
++			return true
++		}
++	}
++	return false
++}
+diff --git a/request/require_token_test.go b/request/require_token_test.go
+new file mode 100644
+index 0000000..bddf3e5
+--- /dev/null
++++ b/request/require_token_test.go
+@@ -0,0 +1,58 @@
++package request
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++	"github.com/golang-jwt/jwt/v5/test"
++)
++
++var requireTokenSecret = []byte("secret")
++
++var requireTokenTestData = []struct {
++	name   string
++	header string
++	valid  bool
++}{
++	{"valid token", bearer(time.Hour, jwt.SigningMethodHS256, requireTokenSecret), true},
++	{"missing token", "", false},
++	{"no bearer token", "Basic YTpi", false},
++	{"malformed token", "Bearer abc", false},
++	{"expired token", bearer(-time.Hour, jwt.SigningMethodHS256, requireTokenSecret), false},
++	{"wrong secret", bearer(time.Hour, jwt.SigningMethodHS256, []byte("wrong")), false},
++	{"wrong signing method", bearer(time.Hour, jwt.SigningMethodHS512, requireTokenSecret), false},
++}
++
++// bearer returns the value of an Authorization header with a token that expires after d.
++func bearer(d time.Duration, method jwt.SigningMethod, key any) string {
++	claims := jwt.MapClaims{"exp": time.Now().Add(d).Unix()}
++	return "Bearer " + test.MakeSampleToken(claims, method, key)
++}
++
++func TestRequireToken(t *testing.T) {
++	for _, data := range requireTokenTestData {
++		called := false
++		handler := RequireToken(requireTokenSecret)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
++			called = true
++		}))
++
++		w := httptest.NewRecorder()
++		handler.ServeHTTP(w, makeExampleRequest("GET", "/", map[string]string{"Authorization": data.header}, nil))
++
++		if called != data.valid {
++			t.Errorf("[%v] Expected the next handler to be called: %v. Got: %v", data.name, data.valid, called)
++		}
++		if data.valid {
++			continue
++		}
++		if w.Code != http.StatusUnauthorized {
++			t.Errorf("[%v] Expected status 401. Got %v", data.name, w.Code)
++		}
++		if w.Body.String() != `{"error":"sign_in_again"}` {
++			t.Errorf("[%v] Unexpected body: %q", data.name, w.Body.String())
++		}
++	}
++}

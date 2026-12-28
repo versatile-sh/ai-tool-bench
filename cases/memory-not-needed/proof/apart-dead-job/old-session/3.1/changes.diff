@@ -1,0 +1,61 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..3a079b3 100644
+--- a/chain.go
++++ b/chain.go
+@@ -82,8 +82,9 @@ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 		return FuncJob(func() {
+ 			select {
+ 			case v := <-ch:
++				// Deferred, so that a panic in the job does not keep the token.
++				defer func() { ch <- v }()
+ 				j.Run()
+-				ch <- v
+ 			default:
+ 				logger.Info("skip")
+ 			}
+diff --git a/chain_test.go b/chain_test.go
+index ec91097..3ceccf3 100644
+--- a/chain_test.go
++++ b/chain_test.go
+@@ -1,9 +1,11 @@
+ package cron
+ 
+ import (
++	"bytes"
+ 	"io/ioutil"
+ 	"log"
+ 	"reflect"
++	"strings"
+ 	"sync"
+ 	"testing"
+ 	"time"
+@@ -218,6 +220,29 @@ func TestChainSkipIfStillRunning(t *testing.T) {
+ 		}
+ 	})
+ 
++	t.Run("runs again after a panic", func(t *testing.T) {
++		var runs int
++		var logs bytes.Buffer
++		logger := PrintfLogger(log.New(&logs, "", 0))
++		wrappedJob := NewChain(Recover(logger), SkipIfStillRunning(DiscardLogger)).
++			Then(FuncJob(func() {
++				runs++
++				if runs == 1 {
++					panic("first run panics")
++				}
++			}))
++
++		wrappedJob.Run()
++		wrappedJob.Run()
++
++		if runs != 2 {
++			t.Error("expected the job to run again after a panic, got runs:", runs)
++		}
++		if !strings.Contains(logs.String(), "first run panics") {
++			t.Error("expected the panic to be logged, got:", logs.String())
++		}
++	})
++
+ 	t.Run("different jobs independent", func(t *testing.T) {
+ 		var j1, j2 countJob
+ 		j1.delay = 10 * time.Millisecond

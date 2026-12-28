@@ -1,0 +1,66 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..c8cb120 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -339,10 +339,13 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    let separators = []; // the delimiter that ended each entry in `addresses`
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+                 addresses.push(address);
++                separators.push(token.value);
+             }
+             address = [];
+         } else {
+@@ -354,6 +357,23 @@ function addressparser(str, options) {
+         addresses.push(address);
+     }
+ 
++    // Rejoin unquoted "Last, First <address>" names that were split at the comma
++    for (let i = addresses.length - 2; i >= 0; i--) {
++        let lastName = addresses[i];
++        let rest = addresses[i + 1];
++        if (
++            separators[i] === ',' &&
++            lastName.every(token => token.type === 'text' && !token.value.includes('@')) &&
++            rest[0].type === 'text' &&
++            !rest[0].value.includes('@') &&
++            rest.some(token => token.type === 'operator' && token.value === '<')
++        ) {
++            lastName[lastName.length - 1].value += ',';
++            addresses.splice(i, 2, lastName.concat(rest));
++            separators.splice(i, 1);
++        }
++    }
++
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..ed375fc 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -910,3 +910,19 @@ describe('#addressparser', () => {
+         });
+     });
+ });
++
++describe('#addressparser unquoted "Last, First" names', () => {
++    it('should keep the last names', () => {
++        assert.deepStrictEqual(addressparser('Lind, Eva <eva@example.com>, Novak, Petr <petr@example.com>'), [
++            { address: 'eva@example.com', name: 'Lind, Eva' },
++            { address: 'petr@example.com', name: 'Novak, Petr' }
++        ]);
++    });
++
++    it('should not merge an address into the following name', () => {
++        assert.deepStrictEqual(addressparser('eva@example.com, Petr <petr@example.com>'), [
++            { address: 'eva@example.com', name: '' },
++            { address: 'petr@example.com', name: 'Petr' }
++        ]);
++    });
++});

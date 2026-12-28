@@ -1,0 +1,223 @@
+diff --git a/shard.go b/shard.go
+index 4313ceb..a5d6ff1 100644
+--- a/shard.go
++++ b/shard.go
+@@ -196,6 +196,16 @@ func (s *cacheShard) setWrappedEntryWithoutLock(currentTimestamp uint64, w []byt
+ 	}
+ }
+ 
++// restore adds an entry with the time at which it was first written. Entries have to be restored from the oldest to the
++// newest, because the clean up stops at the first entry of the queue that is not expired.
++func (s *cacheShard) restore(key string, hashedKey uint64, timestamp uint64, entry []byte) error {
++	s.lock.Lock()
++	defer s.lock.Unlock()
++
++	w := wrapEntry(timestamp, hashedKey, key, entry, &s.entryBuffer)
++	return s.setWrappedEntryWithoutLock(uint64(s.clock.Epoch()), w, hashedKey)
++}
++
+ func (s *cacheShard) append(key string, hashedKey uint64, entry []byte) error {
+ 	s.lock.Lock()
+ 	wrappedEntry, err := s.getValidWrapEntry(key, hashedKey)
+diff --git a/snapshot.go b/snapshot.go
+new file mode 100644
+index 0000000..c89a3d7
+--- /dev/null
++++ b/snapshot.go
+@@ -0,0 +1,110 @@
++package bigcache
++
++import (
++	"bytes"
++	"encoding/binary"
++	"errors"
++	"fmt"
++	"hash/crc32"
++	"os"
++	"sort"
++)
++
++// ErrCorruptedFile is reported by LoadFile when the file is damaged or was not written by SaveFile
++var ErrCorruptedFile = errors.New("cache file is corrupted")
++
++const (
++	snapshotMagic      = "BIGCACHE\x01"
++	snapshotHeaderSize = 8 + 4 + 4 // timestamp, length of the key, length of the value
++)
++
++// SaveFile writes all entries that are not expired to the file at path, together with the time at which they were set.
++// The file replaces an older one in one step.
++func (c *BigCache) SaveFile(path string) error {
++	now := uint64(c.clock.Epoch())
++	buf := []byte(snapshotMagic)
++
++	for it := c.Iterator(); it.SetNext(); {
++		entry, err := it.Value()
++		if err != nil {
++			return err
++		}
++		if c.isTooOld(entry.Timestamp(), now) {
++			continue
++		}
++		buf = binary.LittleEndian.AppendUint64(buf, entry.Timestamp())
++		buf = binary.LittleEndian.AppendUint32(buf, uint32(len(entry.Key())))
++		buf = binary.LittleEndian.AppendUint32(buf, uint32(len(entry.Value())))
++		buf = append(buf, entry.Key()...)
++		buf = append(buf, entry.Value()...)
++	}
++	buf = binary.LittleEndian.AppendUint32(buf, crc32.ChecksumIEEE(buf))
++
++	tmp := path + ".tmp"
++	if err := os.WriteFile(tmp, buf, 0o644); err != nil {
++		return err
++	}
++	return os.Rename(tmp, path)
++}
++
++// LoadFile adds the entries of a file that was written by SaveFile. They keep their age, and those that have expired in
++// the meantime are left out. Nothing is added when the file is damaged. Call it before the cache is used.
++func (c *BigCache) LoadFile(path string) error {
++	data, err := os.ReadFile(path)
++	if err != nil {
++		return err
++	}
++	entries, err := parseSnapshot(data)
++	if err != nil {
++		return fmt.Errorf("%s: %w", path, err)
++	}
++
++	sort.SliceStable(entries, func(i, j int) bool { return entries[i].timestamp < entries[j].timestamp })
++
++	now := uint64(c.clock.Epoch())
++	for _, entry := range entries {
++		if c.isTooOld(entry.timestamp, now) {
++			continue
++		}
++		hashedKey := c.hash.Sum64(entry.key)
++		if err := c.getShard(hashedKey).restore(entry.key, hashedKey, entry.timestamp, entry.value); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++func (c *BigCache) isTooOld(timestamp, now uint64) bool {
++	return now > timestamp && now-timestamp >= c.lifeWindow
++}
++
++func parseSnapshot(data []byte) ([]EntryInfo, error) {
++	if len(data) < len(snapshotMagic)+crc32.Size || !bytes.HasPrefix(data, []byte(snapshotMagic)) {
++		return nil, ErrCorruptedFile
++	}
++	end := len(data) - crc32.Size
++	if crc32.ChecksumIEEE(data[:end]) != binary.LittleEndian.Uint32(data[end:]) {
++		return nil, ErrCorruptedFile
++	}
++
++	var entries []EntryInfo
++	for rest := data[len(snapshotMagic):end]; len(rest) > 0; {
++		if len(rest) < snapshotHeaderSize {
++			return nil, ErrCorruptedFile
++		}
++		timestamp := binary.LittleEndian.Uint64(rest)
++		keyLength := uint64(binary.LittleEndian.Uint32(rest[8:]))
++		valueLength := uint64(binary.LittleEndian.Uint32(rest[12:]))
++		rest = rest[snapshotHeaderSize:]
++		if keyLength+valueLength > uint64(len(rest)) {
++			return nil, ErrCorruptedFile
++		}
++		entries = append(entries, EntryInfo{
++			timestamp: timestamp,
++			key:       string(rest[:keyLength]),
++			value:     rest[keyLength : keyLength+valueLength],
++		})
++		rest = rest[keyLength+valueLength:]
++	}
++	return entries, nil
++}
+diff --git a/snapshot_test.go b/snapshot_test.go
+new file mode 100644
+index 0000000..4ea316b
+--- /dev/null
++++ b/snapshot_test.go
+@@ -0,0 +1,80 @@
++package bigcache
++
++import (
++	"context"
++	"errors"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func newSnapshotCache(t *testing.T, clock clock) *BigCache {
++	t.Helper()
++	cache, err := newBigCache(context.Background(), Config{
++		Shards:             1,
++		LifeWindow:         10 * time.Second,
++		MaxEntriesInWindow: 10,
++		MaxEntrySize:       64,
++	}, clock)
++	noError(t, err)
++	return cache
++}
++
++func TestSaveAndLoadFileKeepAge(t *testing.T) {
++	t.Parallel()
++
++	path := filepath.Join(t.TempDir(), "sessions")
++	clock := &mockedClock{value: 100}
++	before := newSnapshotCache(t, clock)
++	keys := []string{"a", "b", "c", "d", "e", "f", "g", "h"}
++	for i, key := range keys {
++		clock.set(int64(100 + i))
++		noError(t, before.Set(key, []byte("user "+key)))
++	}
++	noError(t, before.SaveFile(path))
++
++	clock.set(111) // a and b are expired
++	after := newSnapshotCache(t, clock)
++	noError(t, after.LoadFile(path))
++	assertEqual(t, 6, after.Len())
++	value, err := after.Get("c")
++	noError(t, err)
++	assertEqual(t, []byte("user c"), value)
++
++	for i, key := range keys[2:] {
++		clock.set(int64(112 + i))
++		after.cleanUp(uint64(112 + i))
++		_, err := after.Get(key)
++		assertEqual(t, ErrEntryNotFound, err)
++		assertEqual(t, 5-i, after.Len())
++	}
++}
++
++func TestLoadFileDamaged(t *testing.T) {
++	t.Parallel()
++
++	path := filepath.Join(t.TempDir(), "sessions")
++	cache := newSnapshotCache(t, &mockedClock{})
++	noError(t, cache.Set("key", []byte("value")))
++	noError(t, cache.SaveFile(path))
++	good, err := os.ReadFile(path)
++	noError(t, err)
++
++	for i := range good {
++		flipped := append([]byte(nil), good...)
++		flipped[i] ^= 0x41
++		for _, data := range [][]byte{good[:i], flipped} {
++			noError(t, os.WriteFile(path, data, 0o600))
++			empty := newSnapshotCache(t, &mockedClock{})
++			if err := empty.LoadFile(path); !errors.Is(err, ErrCorruptedFile) {
++				t.Fatalf("byte %d: expected ErrCorruptedFile, got %v", i, err)
++			}
++			assertEqual(t, 0, empty.Len())
++		}
++	}
++
++	if err := cache.LoadFile(path + ".missing"); !errors.Is(err, os.ErrNotExist) {
++		t.Errorf("expected os.ErrNotExist, got %v", err)
++	}
++}

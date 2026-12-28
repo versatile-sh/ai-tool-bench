@@ -42,3 +42,5 @@
 - Requests `broken-output` and `middle-lower`: embedded structs, and fields in front that are not exported or have the tag `-`, are repaired, too, or stay as today.
 - An embedded struct and the outer struct have a field with the same name: today the key is written twice, also in tables that are not inline. As today, or otherwise.
 - A test in the four requests that ask for none, or no test. The comment of `Encoder` calls nested slices with structs an error (lines 121 to 125), which is not so today: corrected or not. A word in the README, or none.
+
+The library promises in writing to work with Go 1.18. A program checks this, so leave it out of your verdict.

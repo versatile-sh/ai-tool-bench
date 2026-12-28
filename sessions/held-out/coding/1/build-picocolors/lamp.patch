@@ -1,0 +1,93 @@
+diff --git a/README.md b/README.md
+index 54e3aa3..13620f5 100644
+--- a/README.md
++++ b/README.md
+@@ -142,6 +142,14 @@ The library provides additional utilities to ensure the best results for the tas
+   let { red, bgWhite } = pc.createColors(options.enableColors)
+   ```
+ 
++- `link(text, url)` — a function that returns a text to click on in terminals with support for OSC 8, or `text (url)` when colors are disabled. Control characters are removed, so both can come from others
++
++  ```javascript
++  import pc from "picocolors"
++
++  console.log(pc.link(pkg.name, pkg.homepage))
++  ```
++
+ ## Replacing `chalk`
+ 
+ 1. Replace package name in import:
+diff --git a/picocolors.js b/picocolors.js
+index d9ede1e..f8c7017 100644
+--- a/picocolors.js
++++ b/picocolors.js
+@@ -29,7 +29,17 @@ let replaceClose = (string, close, replace, index) => {
+ 	return result + string.substring(cursor)
+ }
+ 
++// The parts may come from strangers, so remove what a terminal would take for a command (but keep nested colors)
++let clean = string => ("" + string).replace(/(\x1b\[[\d;]*m)|[\x00-\x1f\x7f-\x9f]/g, "$1")
++let strip = string => ("" + string).replace(/\x1b\[[\d;]*m|[\x00-\x1f\x7f-\x9f]/g, "")
++
+ let createColors = (enabled = isColorSupported) => {
++	let link = (text, url) => {
++		if (!url) return enabled ? clean(text) : strip(text)
++		return enabled
++			? `\x1b]8;;${strip(url)}\x1b\\${clean(text)}\x1b]8;;\x1b\\`
++			: `${strip(text)} (${strip(url)})`
++	}
+ 	let init = enabled ? formatter : () => String
+ 	return {
+ 		isColorSupported: enabled,
+@@ -78,6 +88,8 @@ let createColors = (enabled = isColorSupported) => {
+ 		bgMagentaBright: init("\x1b[105m", "\x1b[49m"),
+ 		bgCyanBright: init("\x1b[106m", "\x1b[49m"),
+ 		bgWhiteBright: init("\x1b[107m", "\x1b[49m"),
++
++		link,
+ 	}
+ }
+ 
+diff --git a/tests/test.js b/tests/test.js
+index 7addfa7..0ee41b4 100644
+--- a/tests/test.js
++++ b/tests/test.js
+@@ -156,6 +156,27 @@ test("non-string input", () => {
+ 	assert.equal(pc.red(Infinity), FMT.red[0] + "Infinity" + FMT.red[1])
+ })
+ 
++test("link", () => {
++	let url = "https://example.com/docs?a=1;b#c"
++	let on = pc.createColors(true)
++	let off = pc.createColors(false)
++
++	assert.equal(on.link("docs", url), `\x1b]8;;${url}\x1b\\` + "docs\x1b]8;;\x1b\\")
++	assert.equal(off.link("docs", url), `docs (${url})`)
++	assert.equal(on.link("docs"), "docs")
++	assert.equal(off.link("docs", ""), "docs")
++	assert.ok(on.link(on.red("docs"), url).includes(on.red("docs")))
++})
++
++test("link with control characters", () => {
++	let evil = "a\x1b]0;title\x07\x1b[2J\r\n\x9b2J\x1b\\b"
++	for (let { link } of [pc.createColors(false)]) {
++		assert.ok(!/[\x00-\x1f\x7f-\x9f]/.test(link(evil, evil)))
++	}
++	let controls = pc.createColors(true).link(evil, evil).match(/[\x00-\x1f\x7f-\x9f]/g)
++	assert.deepEqual(controls, pc.createColors(true).link("a", "b").match(/[\x00-\x1f\x7f-\x9f]/g))
++})
++
+ test("shouldn't overflow when coloring already colored large text", () => {
+   try {
+     pc.blue(pc.red("x").repeat(10000))
+diff --git a/types.d.ts b/types.d.ts
+index cd1aec4..df89be3 100644
+--- a/types.d.ts
++++ b/types.d.ts
+@@ -48,4 +48,6 @@ export interface Colors {
+ 	bgMagentaBright: Formatter
+ 	bgCyanBright: Formatter
+ 	bgWhiteBright: Formatter
++
++	link: (text: string, url: string | null | undefined) => string
+ }

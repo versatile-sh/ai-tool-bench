@@ -1,0 +1,92 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..6d4ea60 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -338,11 +338,12 @@ function addressparser(str, options) {
+     let addresses = [];
+     let address = [];
+     let parsedAddresses = [];
++    let nameParts = []; // Entries that are only a name and had a comma after them
+ 
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+             if (address.length) {
+-                addresses.push(address);
++                addresses.push({ tokens: address, endsWithComma: token.value === ',' });
+             }
+             address = [];
+         } else {
+@@ -351,16 +352,35 @@ function addressparser(str, options) {
+     });
+ 
+     if (address.length) {
+-        addresses.push(address);
++        addresses.push({ tokens: address, endsWithComma: false });
+     }
+ 
+-    addresses.forEach(address => {
+-        address = _handleAddress(address, depth);
+-        if (address.length) {
+-            parsedAddresses = parsedAddresses.concat(address);
++    addresses.forEach(item => {
++        let entries = _handleAddress(item.tokens, depth);
++        let entry = entries[0];
++
++        if (item.endsWithComma && entry.name && !entry.address && !entry.group) {
++            nameParts.push(entry);
++            return;
+         }
++
++        if (entry.address && item.tokens.some(token => token.type === 'operator' && token.value === '<')) {
++            // An unquoted name with a comma, like "Lind, Eva <eva@example.com>", was split at that comma
++            entry.name = nameParts
++                .concat(entry)
++                .map(part => part.name)
++                .filter(name => name)
++                .join(', ');
++        } else {
++            parsedAddresses = parsedAddresses.concat(nameParts);
++        }
++
++        nameParts = [];
++        parsedAddresses = parsedAddresses.concat(entries);
+     });
+ 
++    parsedAddresses = parsedAddresses.concat(nameParts);
++
+     if (options.flatten) {
+         let addresses = [];
+         let walkAddressList = list => {
+diff --git a/test/mime-node/mime-node-test.js b/test/mime-node/mime-node-test.js
+index f2d7f53..bbbedcc 100644
+--- a/test/mime-node/mime-node-test.js
++++ b/test/mime-node/mime-node-test.js
+@@ -648,6 +648,28 @@ describe('MimeNode Tests', { timeout: 50 * 1000 }, () => {
+             });
+         });
+ 
++        it('should keep the whole name if there is a comma in it', (t, done) => {
++            let mb = new MimeNode('text/plain').setHeader({
++                from: 'Miller, Anna <anna@example.com>',
++                to: 'Lind, Eva <eva@example.com>, Novak, Petr <petr@example.com>',
++                cc: ['ann@example.com, Bob <bob@example.com>', 'Costa, Rui <rui@example.com>']
++            });
++
++            assert.deepStrictEqual(mb.getEnvelope(), {
++                from: 'anna@example.com',
++                to: ['eva@example.com', 'petr@example.com', 'ann@example.com', 'bob@example.com', 'rui@example.com']
++            });
++
++            mb.build((err, msg) => {
++                assert.ok(!err);
++                msg = msg.toString().replace(/\r\n /g, ' ');
++                assert.ok(/^From: "Miller, Anna" <anna@example.com>$/m.test(msg));
++                assert.ok(/^To: "Lind, Eva" <eva@example.com>, "Novak, Petr" <petr@example.com>$/m.test(msg));
++                assert.ok(/^Cc: ann@example.com, Bob <bob@example.com>, "Costa, Rui" <rui@example.com>$/m.test(msg));
++                done();
++            });
++        });
++
+         it('should convert address objects', (t, done) => {
+             let mb = new MimeNode(false).setHeader({
+                 from: [

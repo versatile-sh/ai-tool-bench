@@ -247,7 +247,8 @@ const decidingOf = (sides: LedgerSide[]): MetricColumn =>
 
 /** Comparison rows for one test, optionally including every level. */
 export function groupOf(suite: Suite, entry: Case, section: Section, all = false): Group {
-  const headline = section === 'jobs' ? suite.headline[entry.id] : undefined
+  const guest = suite.guests[entry.id]?.includes(entry.tool)
+  const headline = section === 'jobs' && !guest ? suite.headline[entry.id] : undefined
   const reference = referenceOf(suite, entry)
   const rank = (standing: Standing): number =>
     standing.arm === reference ? 0 : ROLE_ORDER[standing.role === 'baseline' ? 'control' : standing.role]

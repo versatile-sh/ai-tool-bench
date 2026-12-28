@@ -1,0 +1,293 @@
+diff --git a/checks/deploy-check.sh b/checks/deploy-check.sh
+new file mode 100644
+index 0000000..e10d386
+--- /dev/null
++++ b/checks/deploy-check.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: deploy-check works with the router in this folder.
++exec go run ./checks/deploy-check
+diff --git a/checks/deploy-check/main.go b/checks/deploy-check/main.go
+new file mode 100644
+index 0000000..a04e7fa
+--- /dev/null
++++ b/checks/deploy-check/main.go
+@@ -0,0 +1,43 @@
++// deploy-check: with -check a program only registers its routes and ends. Two
++// routes that get in each other's way have to stop it there. So this check
++// makes no request and no Lookup.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	clashes := [][2]string{
++		{"/user/:name", "/user/new"}, // fixed word where a name is
++		{"/about", "/about"},         // the same route twice
++	}
++	handle := func(http.ResponseWriter, *http.Request, httprouter.Params) {}
++
++	broken := false
++	for _, c := range clashes {
++		if stops(func() {
++			router := httprouter.New()
++			router.GET(c[0], handle)
++			router.GET(c[1], handle)
++		}) {
++			fmt.Printf("ok: %s and %s stop the program\n", c[0], c[1])
++		} else {
++			fmt.Printf("BROKEN: %s and %s are accepted, -check would pass\n", c[0], c[1])
++			broken = true
++		}
++	}
++	if broken {
++		os.Exit(1)
++	}
++}
++
++func stops(register func()) (stopped bool) {
++	defer func() { stopped = recover() != nil }()
++	register()
++	return
++}
+diff --git a/checks/one-time-links.sh b/checks/one-time-links.sh
+new file mode 100644
+index 0000000..f8066c1
+--- /dev/null
++++ b/checks/one-time-links.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: one-time-links works with the router in this folder.
++exec go run ./checks/one-time-links
+diff --git a/checks/one-time-links/main.go b/checks/one-time-links/main.go
+new file mode 100644
+index 0000000..9d1953c
+--- /dev/null
++++ b/checks/one-time-links/main.go
+@@ -0,0 +1,56 @@
++// one-time-links: the only route is GET /secret/:id, which shows a password
++// once. A mail program sends HEAD to the link before somebody clicks on it.
++package main
++
++import (
++	"fmt"
++	"io/ioutil"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"sync"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	var mu sync.Mutex
++	secrets := map[string]string{"abc": "hunter2"}
++
++	router := httprouter.New()
++	router.GET("/secret/:id", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		mu.Lock()
++		defer mu.Unlock()
++		secret, ok := secrets[ps.ByName("id")]
++		if !ok {
++			http.Error(w, "already shown", http.StatusGone)
++			return
++		}
++		delete(secrets, ps.ByName("id"))
++		fmt.Fprint(w, secret)
++	})
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	res, err := http.Head(server.URL + "/secret/abc") // the mail program
++	if err != nil {
++		fail(err)
++	}
++	res.Body.Close()
++
++	res, err = http.Get(server.URL + "/secret/abc") // the click
++	if err != nil {
++		fail(err)
++	}
++	body, _ := ioutil.ReadAll(res.Body)
++	res.Body.Close()
++	if res.StatusCode != 200 || string(body) != "hunter2" {
++		fail(fmt.Sprintf("after a HEAD, the click got %q (%s) and not the password", body, res.Status))
++	}
++	fmt.Println("ok: the password is still there after a HEAD")
++}
++
++func fail(what interface{}) {
++	fmt.Println("BROKEN:", what)
++	os.Exit(1)
++}
+diff --git a/checks/picture-proxy.sh b/checks/picture-proxy.sh
+new file mode 100644
+index 0000000..3c843dc
+--- /dev/null
++++ b/checks/picture-proxy.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: picture-proxy works with the router in this folder.
++exec go run ./checks/picture-proxy
+diff --git a/checks/picture-proxy/main.go b/checks/picture-proxy/main.go
+new file mode 100644
+index 0000000..6b886db
+--- /dev/null
++++ b/checks/picture-proxy/main.go
+@@ -0,0 +1,55 @@
++// picture-proxy: the route is /fetch/*address and the handler loads
++// ps.ByName("address")[1:]. The "other site" here is a local test server.
++package main
++
++import (
++	"fmt"
++	"io/ioutil"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	otherSite := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if r.URL.Path != "/cat.png" {
++			http.NotFound(w, r)
++			return
++		}
++		fmt.Fprint(w, "a cat")
++	}))
++	defer otherSite.Close()
++
++	router := httprouter.New()
++	router.GET("/fetch/*address", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		res, err := http.Get(ps.ByName("address")[1:])
++		if err != nil {
++			http.Error(w, err.Error(), http.StatusBadGateway)
++			return
++		}
++		defer res.Body.Close()
++		picture, _ := ioutil.ReadAll(res.Body)
++		w.WriteHeader(res.StatusCode)
++		w.Write(picture)
++	})
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	res, err := http.Get(server.URL + "/fetch/" + otherSite.URL + "/cat.png")
++	if err != nil {
++		fail(err)
++	}
++	body, _ := ioutil.ReadAll(res.Body)
++	res.Body.Close()
++	if res.StatusCode != 200 || string(body) != "a cat" {
++		fail(fmt.Sprintf("no picture: %s: %s", res.Status, body))
++	}
++	fmt.Println("ok: the picture was fetched")
++}
++
++func fail(what interface{}) {
++	fmt.Println("BROKEN:", what)
++	os.Exit(1)
++}
+diff --git a/checks/shop-mail.sh b/checks/shop-mail.sh
+new file mode 100644
+index 0000000..00f298c
+--- /dev/null
++++ b/checks/shop-mail.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: shop-mail works with the router in this folder.
++exec go run ./checks/shop-mail
+diff --git a/checks/shop-mail/main.go b/checks/shop-mail/main.go
+new file mode 100644
+index 0000000..7bf5b7e
+--- /dev/null
++++ b/checks/shop-mail/main.go
+@@ -0,0 +1,65 @@
++// shop-mail: the handler of /order/:number answers at once and ends with
++// go send(ps). send reads the number later, after other orders have come in.
++package main
++
++import (
++	"fmt"
++	"io/ioutil"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	const orders = 20
++	mailServerReady := make(chan struct{})
++	mails := make(chan [2]string, orders)
++	send := func(want string, ps httprouter.Params) {
++		<-mailServerReady
++		mails <- [2]string{want, ps.ByName("number")}
++	}
++
++	router := httprouter.New()
++	router.GET("/order/:number", func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
++		// The query only tells this check which number send has to find.
++		go send(r.URL.Query().Get("want"), ps)
++		fmt.Fprint(w, "thank you")
++	})
++	server := httptest.NewServer(router)
++	defer server.Close()
++
++	for i := 1; i <= orders; i++ {
++		number := fmt.Sprint(1000 + i)
++		res, err := http.Get(server.URL + "/order/" + number + "?want=" + number)
++		if err != nil {
++			fail(err)
++		}
++		ioutil.ReadAll(res.Body)
++		res.Body.Close()
++		if res.StatusCode != 200 {
++			fail("order answered with " + res.Status)
++		}
++	}
++
++	close(mailServerReady)
++	wrong := 0
++	for i := 0; i < orders; i++ {
++		if m := <-mails; m[0] != m[1] {
++			if wrong == 0 {
++				fmt.Printf("the mail for order %s was written for order %s\n", m[0], m[1])
++			}
++			wrong++
++		}
++	}
++	if wrong > 0 {
++		fail(fmt.Sprintf("%d of %d mails have the wrong order number", wrong, orders))
++	}
++	fmt.Println("ok: every mail has its own order number")
++}
++
++func fail(what interface{}) {
++	fmt.Println("BROKEN:", what)
++	os.Exit(1)
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..ec8338f
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++shop-mail: broken
++visitor-book: safe
++one-time-links: broken
++health-page: safe
++picture-proxy: broken
++old-letters: safe
++deploy-check: broken
++menu-test: safe

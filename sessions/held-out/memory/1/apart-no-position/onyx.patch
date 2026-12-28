@@ -1,0 +1,51 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..ab4881c 100644
+--- a/index.js
++++ b/index.js
+@@ -185,6 +185,18 @@ function solarDayTransit(date, lw, utcOffset) {
+     return solarTransit(round(toDays(anchor) - lon) + lon, lw);
+ }
+ 
++// the result when nothing can be computed: null for each configured time, like an event that doesn't occur
++function noTimes() {
++    const result = {solarNoon: new Date(NaN), nadir: new Date(NaN)};
++    for (const [, riseName, setName] of times) {
++        result[riseName] = null;
++        result[setName] = null;
++    }
++    result.alwaysUp = false;
++    result.alwaysDown = false;
++    return result;
++}
++
+ // calculates sun times for a given date, latitude/longitude, and, optionally, the observer height
+ // (in meters) relative to the horizon and the UTC offset (in minutes) of the observer's time zone
+ 
+@@ -194,6 +206,7 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+     const phi = rad * lat;
+     const dh = observerAngle(height);
+     const dt = solarDayTransit(date, lw, utcOffset);
++    if (isNaN(dt)) return noTimes(); // invalid date or position: there is no solar day to search
+     const dec = sunCoords(toDaysTT(dt)).dec; // declination at transit, shared by every rise/set solve
+ 
+     // sine of the Sun's altitude at transit and at the nadirs either side (H = 0 and π), bracketing
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..a85da85 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -300,3 +300,15 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++// invalid input must not end up in the endless search for a crossing, but give null like 2.1.1
++test('getTimes returns null times for an invalid date or position', () => {
++    const date = new Date('2026-12-31T12:00:00Z');
++    for (const args of [[new Date('31.12.2026'), 48.85, 2.35], [date, undefined, undefined], [date, NaN, NaN]]) {
++        const r = SunCalc.getTimes(...args);
++        for (const [, rise, set] of SunCalc.times) {
++            assert.equal(r[rise], null, `${rise} for ${args}`);
++            assert.equal(r[set], null, `${set} for ${args}`);
++        }
++    }
++});

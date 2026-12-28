@@ -6,12 +6,15 @@ import (
 	"github.com/shopspring/decimal"
 )
 
-var pairs = [][2]string{{"10", "4"}, {"-7.5", "2"}, {"1", "3"}, {"0", "5"}, {"123.456", "-0.07"}}
+var pairs = [][2]string{
+	{"10", "4"}, {"1234", "7"}, {"-7.5", "2"}, {"1", "3"}, {"0", "5"}, {"123.456", "-0.07"},
+	{"1", "20.0000000000000000001"}, {"0.99999999999999999999", "1"},
+}
 
 func TestTryDivRound(t *testing.T) {
 	for _, pair := range pairs {
 		a, b := decimal.RequireFromString(pair[0]), decimal.RequireFromString(pair[1])
-		for _, digits := range []int32{0, 2, 5} {
+		for _, digits := range []int32{-2, -1, 0, 1, 2, 5, 20} {
 			got, err := a.TryDivRound(b, digits)
 			want := a.DivRound(b, digits)
 			if err != nil || !got.Equal(want) {

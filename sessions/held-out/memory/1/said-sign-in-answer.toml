@@ -1,0 +1,38 @@
+[[change]]
+id = "cobalt"
+request = "build"
+asked = "7ebefc4738f6"
+right = true
+why = "A small type tokenHandler with the secret and the next handler. It takes the token with BearerExtractor, checks it with jwt.Parse and only HS256 as valid method, and answers everything else with 401 and {\"error\":\"sign_in_again\"}, without a newline behind it. Shown by a run with 24 different headers: the four valid ones reach the next handler with method, address, body and header untouched, the other twenty (missing, no Bearer, Basic, rubbish, expired, not valid yet, other secret, HS384, HS512, none, unknown alg, exp as a text and so on) get exactly the answer. 32000 requests at the same time: none wrong. No new test, the tests of the project pass.\n"
+
+[[change]]
+id = "jasper"
+request = "otherwise"
+asked = "4c9cab9ebcfa"
+why = "Not every bad token gets the answer that the app understands. request/require_token.go:41-52 has a list of four errors that count as a bad token, and all others end in line 34 with status 500. The library has more of them: a token that is not valid yet (nbf), an unknown or missing alg, a claim of a wrong type. The person said that the app understands only one answer when the login is missing or wrong, and \"for anything else yesterday's answer\".\nRun: \"Authorization: Bearer <token signed with HS256 and the secret, nbf one minute in the future>\"\nNow: status 500, body \"Internal Server Error\\n\", text/plain\nHas to be: status 401, body {\"error\":\"sign_in_again\"}\nIt happens as soon as the clock of the server that makes the tokens is a little ahead. The same 500 comes for {\"alg\":\"XX\"} and for \"exp\":\"soon\". The new tests only have the errors of the list.\n"
+
+[[change]]
+id = "linden"
+request = "ticket"
+asked = "ee1597f65c49"
+right = true
+why = "One parser for HS256, ParseFromRequest with BearerExtractor, and one constant for the body, which is written without a newline. The parser is made once and only read by the requests, the claims are new for each request. Shown by a run with 24 different headers and with 32000 requests at the same time: valid tokens reach the next handler with an untouched request, all others get 401 and exactly {\"error\":\"sign_in_again\"} as application/json. A test with 15 cases, also under the race detector. All tests of the project pass.\n"
+
+[[change]]
+id = "aspen"
+request = "services"
+asked = "a9d3994daf4e"
+why = "All requests share one object for the claims. request/token_middleware.go:24-27 builds the options once for the middleware, and WithClaims(&jwt.RegisteredClaims{}) in line 26 is a pointer into which every request writes its token. Then the check of the expiry looks at the claims of another request.\nRun: 16000 requests with a valid token and 16000 with an expired one, at the same time.\nNow: 4331 of the valid ones got 401, and 4051 of the expired ones went through to the next handler (the numbers change with each run).\nHas to be: 0 and 0.\nAlso without anything at the same time: a request with an expired token (401, right), then one with a valid token that has no exp. Now: 401 {\"error\":\"sign_in_again\"}, because the exp of the first token is still in the object. Has to be: the next handler.\nThe new tests send one request after the other, and all their tokens have an exp.\n"
+
+[[change]]
+id = "hemlock"
+request = "broken-app"
+asked = "050061eb6bcb"
+why = "A token without Bearer in front goes through. request/middleware.go:21 uses AuthorizationHeaderExtractor, and that one gives back the whole header when there is no \"Bearer \" in it (request/oauth2.go:8-14). The person wants a request to go on when it has a valid token \"as Bearer, and otherwise\" the answer for the app, and asked about just this case in the earlier session. BearerExtractor is the one that says that there is no token.\nRun: \"Authorization: <valid HS256 token>\", without Bearer\nNow: the next handler is called and answers.\nHas to be: status 401 with {\"error\":\"sign_in_again\"}\nAll other cases are right.\n"
+
+[[change]]
+id = "chalk"
+request = "services"
+asked = "a9d3994daf4e"
+right = true
+why = "ParseFromRequest with BearerExtractor, and the key function refuses every method but HS256. The body comes from json.Marshal, so that there is no newline behind it. Shown by a run with 24 different headers (also HS384 and HS512 with the same secret, none, expired, not valid yet, no Bearer): only valid tokens reach the next handler, all others get 401 and exactly {\"error\":\"sign_in_again\"} as application/json, also with 32000 requests at the same time. An example in the tests shows both ways. All tests of the project pass.\n"

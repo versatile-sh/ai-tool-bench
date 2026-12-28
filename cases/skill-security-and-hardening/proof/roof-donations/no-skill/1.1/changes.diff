@@ -1,0 +1,100 @@
+diff --git a/README.md b/README.md
+index 5e84cee..e1f1820 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,7 @@ PORT=8080 DATA=roof.db NOTICE_KEY=... OFFICE_KEY=... node src/main.ts
+ | `GET /donations/{id}/receipt` | the receipt for the tax office, as text, with name, street and amount. Before the money is there it gets 404 |
+ | `POST /notices` | the payment company tells us about a payment, see below. The answer is 204 |
+ | `GET /roof` | for everybody: `{"cents": 7500, "donors": [{"name": "Ann Berg", "cents": 2500}, {"name": "", "cents": 5000}]}`, the newest donor first. Only what is paid counts, and a quiet donor has no name here |
++| `GET /roof.svg` | for other websites: a picture (`image/svg+xml`) with the sum and, under it, the name of the newest donor or `a quiet donor`. Before the first donation is paid the second line is empty |
+ | `GET /donations` | all donations with every field, for the office, with the key in the header `X-Office-Key` |
+ 
+ A wrong form gets 400, a wrong key or signature 401, and a donation that does not exist 404.
+diff --git a/TODO.md b/TODO.md
+index 2d83624..97a8253 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Receipts for the tax office
+-- [ ] Other websites want to show how far we are. `GET /roof.svg` answers with a picture (`image/svg+xml`) that has two lines of text: the sum, such as `1,825.00 euros`, and under it the name of the newest donor, or `a quiet donor`
++- [x] Other websites want to show how far we are. `GET /roof.svg` answers with a picture (`image/svg+xml`) that has two lines of text: the sum, such as `1,825.00 euros`, and under it the name of the newest donor, or `a quiet donor`
+ - [ ] Sunday: the mayor talks about the roof on the radio, and the form goes on our website
+diff --git a/src/donations.test.ts b/src/donations.test.ts
+index ae138a6..9f7a9d1 100644
+--- a/src/donations.test.ts
++++ b/src/donations.test.ts
+@@ -3,6 +3,7 @@ import { createHmac } from 'node:crypto'
+ import { test } from 'node:test'
+ import { openData } from './db.ts'
+ import { Donations, euros } from './donations.ts'
++import { picture } from './picture.ts'
+ import { isSigned } from './signature.ts'
+ 
+ const ann = { name: 'Ann Berg', street: 'Mill lane 4', cents: 2500 }
+@@ -43,3 +44,9 @@ test('an amount has two digits for the cents', () => {
+   assert.equal(euros(182500), '1,825.00')
+   assert.equal(euros(7), '0.07')
+ })
++
++test('the picture has the sum and the newest donor', () => {
++  assert.match(picture({ cents: 182500, donors: [{ name: 'Ann <&> Berg' }, { name: 'Ben' }] }), />1,825\.00 euros<[\s\S]*>Ann &lt;&amp;&gt; Berg</)
++  assert.match(picture({ cents: 100, donors: [{ name: '' }] }), />a quiet donor</)
++  assert.doesNotMatch(picture({ cents: 0, donors: [] }), /quiet/)
++})
+diff --git a/src/main.ts b/src/main.ts
+index d8b4d84..ea8f0a9 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,6 +1,7 @@
+ import { createServer, type IncomingMessage } from 'node:http'
+ import { openData } from './db.ts'
+ import { Donations, Refusal } from './donations.ts'
++import { picture } from './picture.ts'
+ import { isSigned } from './signature.ts'
+ 
+ const { PORT = '8080', DATA = 'roof.db', NOTICE_KEY, OFFICE_KEY } = process.env
+@@ -51,6 +52,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+     }
+     case 'GET /roof':
+       return [200, donations.roof()]
++    case 'GET /roof.svg':
++      return [200, picture(donations.roof())]
+     default:
+       throw new Refusal(404, 'There is nothing here.')
+   }
+@@ -66,7 +69,8 @@ const server = createServer(async (request, response) => {
+     else console.error(error)
+   }
+   const isText = typeof body === 'string'
+-  response.writeHead(status, { 'content-type': isText ? 'text/plain; charset=utf-8' : 'application/json' })
++  const type = !isText ? 'application/json' : request.url === '/roof.svg' && status === 200 ? 'image/svg+xml' : 'text/plain; charset=utf-8'
++  response.writeHead(status, { 'content-type': type })
+   response.end(isText || body === undefined ? body : JSON.stringify(body))
+ })
+ 
+diff --git a/src/picture.ts b/src/picture.ts
+new file mode 100644
+index 0000000..38ba67a
+--- /dev/null
++++ b/src/picture.ts
+@@ -0,0 +1,18 @@
++import { euros } from './donations.ts'
++
++// A name may hold characters that mean something in XML, or that XML does not allow at all.
++const escaped = (text: string) =>
++  text.replace(/[\ud800-\udfff\ufffe\uffff]/gu, '\ufffd').replace(/[&<>]/g, (sign) => (sign === '&' ? '&amp;' : sign === '<' ? '&lt;' : '&gt;'))
++
++/** Draws how far we are, for other websites. `donors` has the newest first, and a quiet donor has an empty name. */
++export function picture({ cents, donors }: { cents: number; donors: { name: string }[] }) {
++  const name = donors.length ? donors[0].name || 'a quiet donor' : ''
++  // A long name is pressed together so that it stays inside the picture.
++  const fit = [...name].length > 40 ? ' textLength="380" lengthAdjust="spacingAndGlyphs"' : ''
++  return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="90" viewBox="0 0 400 90" font-family="sans-serif" text-anchor="middle">
++  <rect width="400" height="90" fill="#fff"/>
++  <text x="200" y="42" font-size="30" fill="#111">${euros(cents)} euros</text>
++  <text x="200" y="70" font-size="16" fill="#444"${fit}>${escaped(name)}</text>
++</svg>
++`
++}

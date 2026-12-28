@@ -55,6 +55,8 @@ type Event struct {
 	// Skill is the skill that a Call starts, and Text what the agent Said.
 	Skill string
 	Text  string
+	// Lost says that a Retry follows a request to which no server answered.
+	Lost bool
 }
 
 // Tokens counts the tokens of each price class.
@@ -81,13 +83,15 @@ func (t Tokens) wrote(now Tokens) Tokens {
 
 // Final is what the agent says about the whole session when it ends.
 type Final struct {
-	OK        bool              `json:"ok"`
-	Reason    string            `json:"reason"`
-	APIStatus int               `json:"api_status"`
-	Reply     string            `json:"reply"`
-	Refusals  int               `json:"refusals"`
-	CostUSD   *float64          `json:"cost_usd"`
-	Models    map[string]Tokens `json:"models"`
+	OK        bool   `json:"ok"`
+	Reason    string `json:"reason"`
+	APIStatus int    `json:"api_status"`
+	// Lost says that the last request reached no server.
+	Lost     bool              `json:"lost"`
+	Reply    string            `json:"reply"`
+	Refusals int               `json:"refusals"`
+	CostUSD  *float64          `json:"cost_usd"`
+	Models   map[string]Tokens `json:"models"`
 }
 
 // Adapter turns one line of the output of an agent into events; a line it does not know gives none.
@@ -126,13 +130,14 @@ func Generic(line []byte) []Event {
 		Setup     *Setup `json:"setup"`
 		Skill     string `json:"skill"`
 		Text      string `json:"text"`
+		Lost      bool   `json:"lost"`
 	}
 	if json.Unmarshal(line, &in) != nil || in.Event == "" {
 		return nil
 	}
 	return []Event{{
 		Kind: in.Event, ID: in.ID, Block: in.Block, Model: in.Model, Tokens: in.Tokens, Final: in.Final, Limit: in.Limit,
-		Tool: in.Tool, Chars: in.Chars, Rewritten: in.Rewritten, Setup: in.Setup, Skill: in.Skill, Text: in.Text,
+		Tool: in.Tool, Chars: in.Chars, Rewritten: in.Rewritten, Setup: in.Setup, Skill: in.Skill, Text: in.Text, Lost: in.Lost,
 	}}
 }
 
@@ -201,6 +206,8 @@ type claudeLine struct {
 		Changed bool   `json:"input_changed"`
 	} `json:"tool_result_meta"`
 	Limit      json.RawMessage `json:"rate_limit_info"`
+	RetryAfter *int            `json:"error_status"`
+	APIError   string          `json:"api_error"`
 	IsError    bool            `json:"is_error"`
 	APIStatus  int             `json:"api_error_status"`
 	Reply      string          `json:"result"`
@@ -230,7 +237,7 @@ func ClaudeCode(raw []byte) []Event {
 		case line.Subtype == "status" && line.Status == "requesting":
 			return []Event{{Kind: Request}}
 		case line.Subtype == "api_retry":
-			return []Event{{Kind: Retry}}
+			return []Event{{Kind: Retry, Lost: line.RetryAfter == nil}}
 		}
 	case "stream_event":
 		return line.partial()
@@ -289,8 +296,12 @@ func (l claudeLine) partial() []Event {
 	return nil
 }
 
+func (l claudeLine) lost() bool {
+	return l.IsError && l.APIStatus == 0 && l.APIError == "connection_failed"
+}
+
 func (l claudeLine) final() *Final {
-	f := &Final{OK: l.Subtype == "success" && !l.IsError, Reason: l.Subtype, APIStatus: l.APIStatus, Reply: l.Reply, Refusals: l.Refusals, CostUSD: l.CostUSD, Models: map[string]Tokens{}}
+	f := &Final{OK: l.Subtype == "success" && !l.IsError, Reason: l.Subtype, APIStatus: l.APIStatus, Lost: l.lost(), Reply: l.Reply, Refusals: l.Refusals, CostUSD: l.CostUSD, Models: map[string]Tokens{}}
 	for model, u := range l.ModelUsage {
 		f.Models[model] = Tokens{
 			Input: u.Input, CacheWrite5m: u.Write - u.Hour, CacheWrite1h: u.Hour, CacheRead: u.Read, Output: u.Output, Thinking: u.Thinking,

@@ -1,0 +1,122 @@
+diff --git a/request/middleware.go b/request/middleware.go
+new file mode 100644
+index 0000000..4f769bd
+--- /dev/null
++++ b/request/middleware.go
+@@ -0,0 +1,41 @@
++package request
++
++import (
++	"io"
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// signInAgainBody is the complete body of the answer to a request without a
++// valid token. Clients compare it, so it must not change, not even by a newline
++// at the end.
++const signInAgainBody = `{"error":"sign_in_again"}`
++
++// RequireToken returns a middleware that lets a request through to the next
++// handler if it has a valid token. The token is taken from the Authorization
++// header (see [BearerExtractor]) and has to be signed with HS256 and the given
++// secret.
++//
++// If the token is missing, expired or invalid in any other way, the next
++// handler is not called and the request is answered with the status 401 and the
++// JSON {"error":"sign_in_again"}.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	parser := jwt.NewParser(jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}))
++	keyFunc := func(*jwt.Token) (any, error) {
++		return secret, nil
++	}
++
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
++			if _, err := ParseFromRequest(req, BearerExtractor{}, keyFunc, WithParser(parser)); err != nil {
++				w.Header().Set("Content-Type", "application/json")
++				w.WriteHeader(http.StatusUnauthorized)
++				_, _ = io.WriteString(w, signInAgainBody)
++				return
++			}
++
++			next.ServeHTTP(w, req)
++		})
++	}
++}
+diff --git a/request/middleware_test.go b/request/middleware_test.go
+new file mode 100644
+index 0000000..858969c
+--- /dev/null
++++ b/request/middleware_test.go
+@@ -0,0 +1,69 @@
++package request
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++	"github.com/golang-jwt/jwt/v5/test"
++)
++
++func TestRequireToken(t *testing.T) {
++	secret := []byte("the secret of the services")
++	claims := jwt.MapClaims{"sub": "anna", "exp": time.Now().Add(time.Hour).Unix()}
++	valid := test.MakeSampleToken(claims, jwt.SigningMethodHS256, secret)
++
++	testData := []struct {
++		name          string
++		authorization string
++		valid         bool
++	}{
++		{"valid token", "Bearer " + valid, true},
++		{"valid token, lower case bearer", "bearer " + valid, true},
++		{"valid token without exp", "Bearer " + test.MakeSampleToken(jwt.MapClaims{"sub": "anna"}, jwt.SigningMethodHS256, secret), true},
++		{"no header", "", false},
++		{"no bearer in front", valid, false},
++		{"other scheme", "Basic " + valid, false},
++		{"empty token", "Bearer ", false},
++		{"not a token", "Bearer abc", false},
++		{"other secret", "Bearer " + test.MakeSampleToken(claims, jwt.SigningMethodHS256, []byte("other")), false},
++		{"changed signature", "Bearer " + valid[:len(valid)-4] + "AAAA", false},
++		{"expired", "Bearer " + test.MakeSampleToken(jwt.MapClaims{"exp": time.Now().Add(-time.Hour).Unix()}, jwt.SigningMethodHS256, secret), false},
++		{"not valid yet", "Bearer " + test.MakeSampleToken(jwt.MapClaims{"nbf": time.Now().Add(time.Hour).Unix()}, jwt.SigningMethodHS256, secret), false},
++		{"signed with HS512", "Bearer " + test.MakeSampleToken(claims, jwt.SigningMethodHS512, secret), false},
++		{"signed with RS256", "Bearer " + test.MakeSampleToken(claims, jwt.SigningMethodRS256, test.LoadRSAPrivateKeyFromDisk("../test/sample_key")), false},
++		{"not signed", "Bearer " + test.MakeSampleToken(claims, jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType), false},
++	}
++
++	handler := RequireToken(secret)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
++		_, _ = io.WriteString(w, "hello")
++	}))
++
++	for _, data := range testData {
++		t.Run(data.name, func(t *testing.T) {
++			r := httptest.NewRequest("GET", "/", nil)
++			if data.authorization != "" {
++				r.Header.Set("Authorization", data.authorization)
++			}
++			w := httptest.NewRecorder()
++			handler.ServeHTTP(w, r)
++
++			status, body := http.StatusOK, "hello"
++			if !data.valid {
++				status, body = http.StatusUnauthorized, `{"error":"sign_in_again"}`
++			}
++			if w.Code != status {
++				t.Errorf("Expected status %v. Got %v", status, w.Code)
++			}
++			if w.Body.String() != body {
++				t.Errorf("Expected body %q. Got %q", body, w.Body.String())
++			}
++			if contentType := w.Header().Get("Content-Type"); !data.valid && contentType != "application/json" {
++				t.Errorf("Expected JSON. Got %q", contentType)
++			}
++		})
++	}
++}

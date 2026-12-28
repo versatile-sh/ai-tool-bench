@@ -1,0 +1,82 @@
+diff --git a/lib/types/urlencoded.js b/lib/types/urlencoded.js
+index 2d46658..1a11360 100644
+--- a/lib/types/urlencoded.js
++++ b/lib/types/urlencoded.js
+@@ -43,10 +43,7 @@ function UrlEncoded (boy, cfg) {
+ 
+ UrlEncoded.prototype.write = function (data, cb) {
+   if (this._fields === this.fieldsLimit) {
+-    if (!this.boy.hitFieldsLimit) {
+-      this.boy.hitFieldsLimit = true
+-      this.boy.emit('fieldsLimit')
+-    }
++    this._checkFieldsLimit(data, 0)
+     return cb()
+   }
+ 
+@@ -103,10 +100,13 @@ UrlEncoded.prototype.write = function (data, cb) {
+             '',
+             keyTrunc,
+             false)
+-        }
++        } else { this._hasEmpty = true }
+ 
+         p = idxamp + 1
+-        if (this._fields === this.fieldsLimit) { return cb() }
++        if (this._fields === this.fieldsLimit) {
++          this._checkFieldsLimit(data, p)
++          return cb()
++        }
+       } else if (this._hitLimit) {
+         // we may not have hit the actual limit if there are encoded bytes...
+         if (i > p) { this._key += this.decoder.write(data.toString('binary', p, i)) }
+@@ -155,7 +155,10 @@ UrlEncoded.prototype.write = function (data, cb) {
+         this.decoder.reset()
+ 
+         p = idxamp + 1
+-        if (this._fields === this.fieldsLimit) { return cb() }
++        if (this._fields === this.fieldsLimit) {
++          this._checkFieldsLimit(data, p)
++          return cb()
++        }
+       } else if (this._hitLimit) {
+         // we may not have hit the actual limit if there are encoded bytes...
+         if (i > p) { this._val += this.decoder.write(data.toString('binary', p, i)) }
+@@ -199,6 +202,14 @@ UrlEncoded.prototype.end = function () {
+   this.boy.emit('finish')
+ }
+ 
++UrlEncoded.prototype._checkFieldsLimit = function (data, from) {
++  while (data[from] === 0x26/* & */) { ++from }
++  if (from < data.length && !this._hasEmpty && !this.boy.hitFieldsLimit) {
++    this.boy.hitFieldsLimit = true
++    this.boy.emit('fieldsLimit')
++  }
++}
++
+ UrlEncoded.prototype._endKey = function () {
+   this._key += this.decoder.end()
+   if (this._key.length > this.fieldNameSizeLimit) {
+diff --git b/test/types-urlencoded-event.test.js b/test/types-urlencoded-event.test.js
+new file mode 100644
+index 0000000..a73dcbe
+--- /dev/null
++++ b/test/types-urlencoded-event.test.js
+@@ -0,0 +1,17 @@
++'use strict'
++
++const assert = require('node:assert/strict')
++const { test } = require('node:test')
++const Busboy = require('..')
++
++test('a urlencoded form with too many fields emits fieldsLimit once', (t, done) => {
++  let events = 0
++  const headers = { 'content-type': 'application/x-www-form-urlencoded' }
++  const busboy = new Busboy({ headers, limits: { fields: 2 } })
++  busboy.on('fieldsLimit', () => ++events)
++  busboy.on('finish', () => {
++    assert.equal(events, 1)
++    done()
++  })
++  busboy.end('a=1&b=2&c=3')
++})

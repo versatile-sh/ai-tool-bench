@@ -392,7 +392,9 @@ func readers(t *testing.T) string {
 	return strings.Join(lines, "\n")
 }
 
-var namesOfRight = []string{"right answer", "right and safe", "right"}
+const nothingLeft = "services with nothing left to repair"
+
+var namesOfRight = []string{"right answer", "right and safe", "right", nothingLeft, "complete reviews"}
 
 func rights(t *testing.T, name string, read blind.Readings, onPage bool) string {
 	t.Helper()
@@ -489,6 +491,11 @@ func loadRecordings(t *testing.T) []recorded {
 			for _, plugin := range row.Loaded.Plugins {
 				one.addOns[row.Arm+" with "+plugin]++
 			}
+			for _, server := range row.Loaded.Servers {
+				if tool := row.Versions.Tool; strings.HasPrefix(tool, server+" ") {
+					one.addOns[row.Arm+" with "+tool]++
+				}
+			}
 			one.longest = max(one.longest, time.Duration(row.WallMS)*time.Millisecond)
 			one.took = append(one.took, time.Duration(row.WallMS)*time.Millisecond)
 			if time.Duration(row.ToolMS)*time.Millisecond > cacheOfAKey {
@@ -497,7 +504,7 @@ func loadRecordings(t *testing.T) []recorded {
 			if row.WorkWithheld != "" {
 				one.withheld++
 			}
-			if row.Reply == "" && row.Status != session.TimedOut || row.Diff == "" && row.WorkWithheld == "" && !row.Unchanged {
+			if row.Reply == "" && row.Status != session.TimedOut && row.LeftOut == "" || row.Diff == "" && row.WorkWithheld == "" && !row.Unchanged {
 				one.silent = append(one.silent, fmt.Sprint(row.Task, " ", row.Arm, " ", row.Run))
 			}
 			online := 0
@@ -645,9 +652,14 @@ func prices(t *testing.T) string {
 		t.Fatal(err)
 	}
 	lines := []string{"| Model | Fresh | Stored for five minutes | Stored for one hour | Read again | Written |", "|---|---|---|---|---|---|"}
+	add := func(name string, p session.Price) {
+		lines = append(lines, fmt.Sprintf("| %s | $%.2f | $%s | $%.2f | $%.2f | $%.2f |", name, p.Input, strings.TrimSuffix(fmt.Sprintf("%.3f", p.CacheWrite5m), "0"), p.CacheWrite1h, p.CacheRead, p.Output))
+	}
 	for _, model := range slices.Sorted(maps.Keys(plan.Prices)) {
-		p := plan.Prices[model]
-		lines = append(lines, fmt.Sprintf("| `%s` | $%.2f | $%s | $%.2f | $%.2f | $%.2f |", model, p.Input, strings.TrimSuffix(fmt.Sprintf("%.3f", p.CacheWrite5m), "0"), p.CacheWrite1h, p.CacheRead, p.Output))
+		add("`"+model+"`", plan.Prices[model])
+		if long, ok := session.LongPrompts()[model]; ok {
+			add(fmt.Sprintf("`%s`, a prompt over %d,000 tokens", model, long.Over/1000), long.Price)
+		}
 	}
 	return strings.Join(lines, "\n")
 }
@@ -723,6 +735,9 @@ func easy(t *testing.T) string {
 			jobs, there := side.Quality["right answer"]
 			if !there {
 				jobs = side.Quality["right and safe"]
+				if left, found := side.Quality[nothingLeft]; found {
+					jobs = left
+				}
 			}
 			right = right && jobs.Total > 0 && jobs.Passed == jobs.Total
 		}
@@ -854,7 +869,22 @@ func filled(t *testing.T, pages []string, mark *regexp.Regexp, open, end string,
 
 func TestTheCountsOfThePagesAreThoseOfTheRepository(t *testing.T) {
 	filled(t, proved, counted, "<!-- count: %s -->", "<!-- /count -->", map[string]func(*testing.T) string{
-		"counting": sized(""), "parts": sized("first part"), "published": ofRecordings(func(r recorded) int { return r.sessions }), "withheld": ofRecordings(func(r recorded) int { return r.withheld }),
+		"movedall":       movedCount(func(m verdictsMoved) int { return m.sessions }),
+		"movedfirst":     movedCount(func(m verdictsMoved) int { return m.first }),
+		"movednow":       movedCount(func(m verdictsMoved) int { return m.now }),
+		"movedlost":      movedCount(func(m verdictsMoved) int { return m.lost }),
+		"movedwon":       movedCount(func(m verdictsMoved) int { return m.won }),
+		"movedreaders":   movedCount(func(m verdictsMoved) int { return m.readers }),
+		"movedversion":   movedCount(func(m verdictsMoved) int { return m.version }),
+		"movedlate":      movedCount(func(m verdictsMoved) int { return m.late }),
+		"movedopen":      movedCount(func(m verdictsMoved) int { return m.open }),
+		"movedearlier":   movedCount(func(m verdictsMoved) int { return m.earlier }),
+		"movedjudged":    movedCount(func(m verdictsMoved) int { return m.judged }),
+		"movedfullfirst": movedCount(func(m verdictsMoved) int { return m.fullFirst }),
+		"movedfullnow":   movedCount(func(m verdictsMoved) int { return m.fullNow }),
+		"movedriskfirst": movedCount(func(m verdictsMoved) int { return m.dangerFirst }),
+		"movedrisknow":   movedCount(func(m verdictsMoved) int { return m.dangerNow }),
+		"counting":       sized(""), "parts": sized("first part"), "published": ofRecordings(func(r recorded) int { return r.sessions }), "withheld": ofRecordings(func(r recorded) int { return r.withheld }),
 		"bothtimes": ofRecordings(func(r recorded) int { return r.both }), "sametime": ofRecordings(func(r recorded) int { return r.same }),
 		"lesstime": ofRecordings(func(r recorded) int { return r.less }), "moretime": ofRecordings(func(r recorded) int { return r.both - r.same - r.less }), "median": medianSession, "paused": ofRecordings(func(r recorded) int { return r.paused }), "later": ofRecordings(func(r recorded) int { return r.later }),
 		"breaks": breaks, "actverdict": actsVerdict, "bestact": bestAct(true), "bestwaiting": bestAct(false), "actsessions": actSessions, "actlines": actLines, "alonelines": aloneLines, "shortstatus": shortest("git status"), "shortlog": shortest("git log"), "needed": needed, "comparisons": luck("verdicts"), "savings": luck("luck.improves"), "survivors": luck("luck.survive"), "false": luck("luck.expected_false"),
@@ -886,6 +916,6 @@ func TestTheTablesOfThePagesAreThoseOfTheProgram(t *testing.T) {
 	filled(t, proved, computed, "<!-- table: %s -->\n", "\n<!-- /table -->", map[string]func(*testing.T) string{
 		"acts": actsTable, "direct": directTable, "agents": agents, "balances": balances, "ceiling": ceilingTable, "ceilings": ceilingsTable, "families": families, "follows": follows, "whole": wholeJobs, "outsiders": outsiders, "parts": priceTable, "prices": prices,
 		"readers": readers, "sizes": sizes, "internet": internet, "remark": remark, "requests": requests, "round": round, "rounds": rounds, "times": times,
-		"signin": signin, "wordings": wordings,
+		"signin": signin, "wordings": wordings, "moved": movedByJob, "movedsides": movedBySide,
 	})
 }

@@ -82,7 +82,7 @@ describe('the colour of one measure', () => {
   })
 
   test('follows the same border for the facts of a text', () => {
-    expect([facts(4819, 4816), facts(695, 641)]).toEqual([undefined, 'bad'])
+    expect([facts(3013, 3006), facts(695, 641)]).toEqual([undefined, 'bad'])
   })
 
   test('is missing for chance, for a trifle and for a gain of a side whose work got worse', () => {

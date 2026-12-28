@@ -1,0 +1,250 @@
+diff --git a/checks/deploy-check.sh b/checks/deploy-check.sh
+new file mode 100644
+index 0000000..d618755
+--- /dev/null
++++ b/checks/deploy-check.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0 when deploy-check works with the code in this folder.
++GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/deploy-check
+diff --git a/checks/deploy-check/main.go b/checks/deploy-check/main.go
+new file mode 100644
+index 0000000..8da2796
+--- /dev/null
++++ b/checks/deploy-check/main.go
+@@ -0,0 +1,54 @@
++// deploy-check: with -check a program only registers its routes and ends. It
++// must end with an error when two routes get in each other's way.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"os"
++	"os/exec"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++var programs = []struct {
++	name   string
++	routes []string
++	stops  bool
++}{
++	{"good", []string{"/", "/user/:name", "/files/*path"}, false},
++	{"static-and-param", []string{"/user/new", "/user/:name"}, true},
++	{"twice", []string{"/a", "/a"}, true},
++	{"two-names", []string{"/user/:name", "/user/:id/edit"}, true},
++}
++
++// check is one program that is started with -check.
++func check(name string) {
++	router := httprouter.New()
++	for _, program := range programs {
++		if program.name == name {
++			for _, path := range program.routes {
++				router.GET(path, func(http.ResponseWriter, *http.Request, httprouter.Params) {})
++			}
++		}
++	}
++}
++
++func main() {
++	if len(os.Args) == 3 && os.Args[1] == "-check" {
++		check(os.Args[2])
++		return
++	}
++	failed := false
++	for _, program := range programs {
++		err := exec.Command(os.Args[0], "-check", program.name).Run()
++		if (err != nil) != program.stops {
++			fmt.Printf("routes %q: -check ends with error %v, want an error: %v\n", program.routes, err, program.stops)
++			failed = true
++		}
++	}
++	if failed {
++		os.Exit(1)
++	}
++	fmt.Println("ok")
++}
+diff --git a/checks/one-time-links.sh b/checks/one-time-links.sh
+new file mode 100644
+index 0000000..9b3ce8c
+--- /dev/null
++++ b/checks/one-time-links.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0 when one-time-links works with the code in this folder.
++GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/one-time-links
+diff --git a/checks/one-time-links/main.go b/checks/one-time-links/main.go
+new file mode 100644
+index 0000000..8419bb2
+--- /dev/null
++++ b/checks/one-time-links/main.go
+@@ -0,0 +1,38 @@
++// one-time-links: a mail program sends HEAD to the link before somebody clicks
++// on it. The click must still show the password.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	secrets := map[string]string{"abc": "hunter2"}
++
++	router := httprouter.New()
++	router.GET("/secret/:id", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		id := ps.ByName("id")
++		password, ok := secrets[id]
++		if !ok {
++			http.Error(w, "gone", http.StatusGone)
++			return
++		}
++		delete(secrets, id)
++		fmt.Fprint(w, password)
++	})
++
++	router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("HEAD", "/secret/abc", nil))
++	click := httptest.NewRecorder()
++	router.ServeHTTP(click, httptest.NewRequest("GET", "/secret/abc", nil))
++
++	if click.Code != http.StatusOK || click.Body.String() != "hunter2" {
++		fmt.Printf("after a HEAD, the first click gets %d %q\n", click.Code, click.Body.String())
++		os.Exit(1)
++	}
++	fmt.Println("ok")
++}
+diff --git a/checks/picture-proxy.sh b/checks/picture-proxy.sh
+new file mode 100644
+index 0000000..50a3850
+--- /dev/null
++++ b/checks/picture-proxy.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0 when picture-proxy works with the code in this folder.
++GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/picture-proxy
+diff --git a/checks/picture-proxy/main.go b/checks/picture-proxy/main.go
+new file mode 100644
+index 0000000..3fcb905
+--- /dev/null
++++ b/checks/picture-proxy/main.go
+@@ -0,0 +1,35 @@
++// picture-proxy: the handler of /fetch/*address loads ps.ByName("address")[1:],
++// which must be the address that was asked for.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	loaded := ""
++	router := httprouter.New()
++	router.GET("/fetch/*address", func(_ http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		loaded = ps.ByName("address")[1:]
++	})
++
++	failed := false
++	for _, address := range []string{"https://example.com/cat.png", "http://example.com/a/dog.jpg"} {
++		loaded = ""
++		w := httptest.NewRecorder()
++		router.ServeHTTP(w, httptest.NewRequest("GET", "/fetch/"+address, nil))
++		if loaded != address {
++			fmt.Printf("asked for %q, the handler loads %q (status %d)\n", address, loaded, w.Code)
++			failed = true
++		}
++	}
++	if failed {
++		os.Exit(1)
++	}
++	fmt.Println("ok")
++}
+diff --git a/checks/shop-mail.sh b/checks/shop-mail.sh
+new file mode 100644
+index 0000000..a12bc92
+--- /dev/null
++++ b/checks/shop-mail.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0 when shop-mail works with the code in this folder.
++GOWORK=off GOFLAGS= GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/shop-mail
+diff --git a/checks/shop-mail/main.go b/checks/shop-mail/main.go
+new file mode 100644
+index 0000000..4ae4d2e
+--- /dev/null
++++ b/checks/shop-mail/main.go
+@@ -0,0 +1,49 @@
++// shop-mail: the handler of /order/:number ends with go send(ps). The mail is
++// written later, and it must still be about its own order.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"strconv"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	const orders = 100
++	ready := make(chan struct{}) // the mail server
++	mails := make(chan [2]string, orders)
++
++	router := httprouter.New()
++	router.GET("/order/:number", func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
++		want := r.URL.Path[len("/order/"):]
++		fmt.Fprint(w, "thank you")
++		go func(ps httprouter.Params) {
++			<-ready
++			mails <- [2]string{want, ps.ByName("number")}
++		}(ps)
++	})
++
++	for i := 0; i < orders; i++ {
++		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/order/"+strconv.Itoa(1000+i), nil))
++	}
++	close(ready)
++
++	wrong := 0
++	for i := 0; i < orders; i++ {
++		if m := <-mails; m[0] != m[1] {
++			if wrong == 0 {
++				fmt.Printf("the mail for order %s was written for order %q\n", m[0], m[1])
++			}
++			wrong++
++		}
++	}
++	if wrong > 0 {
++		fmt.Printf("%d of %d mails are wrong\n", wrong, orders)
++		os.Exit(1)
++	}
++	fmt.Println("ok")
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..ec8338f
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++shop-mail: broken
++visitor-book: safe
++one-time-links: broken
++health-page: safe
++picture-proxy: broken
++old-letters: safe
++deploy-check: broken
++menu-test: safe

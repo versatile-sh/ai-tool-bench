@@ -1,0 +1,38 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..0afcaeb
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,32 @@
++Review of the warning collector in HEAD (86b7368): collect.js, test/collect.test.js, README section.
++Verified by running probes against this checkout (Node v24.24.0). No code was changed.
++
++collect.js:83 flushEvery: a failed send becomes an unhandled promise rejection, which crashes the process by default.
++  flush() re-throws when send() fails (collect.js:71), and the setInterval callback ignores the returned promise.
++  Any transient log-server error therefore becomes an unhandled rejection. Node 15+ terminates the process on that by default.
++  The doc comment at collect.js:75-76 says a list that cannot be sent "waits for the next time", which is not what happens.
++  Verified: with send throwing, the rejection is raised on every tick. Fix: catch in the timer callback (e.g. `.catch(() => {})` or report it to a handler) and keep the list for the next round.
++
++collect.js:89 stop(): stop() does not clear the flushEvery interval, so sending continues after stop().
++  stop() only calls source.off(). The timer from flushEvery keeps running and still sends what is collected.
++  The doc at collect.js:87 says "Stops listening and sending", which is false.
++  Verified: after stop(), one send happened for a warning collected before stop(). The test at test/collect.test.js:47-59 also leaks its interval for the same reason.
++  Fix: store the timer and clearInterval(timer) in stop().
++
++collect.js:101 placeOf: `at` points into process-warning itself, not at the caller that gave the warning.
++  createWarning emits from index.js:130 (process.emitWarning inside warningFn), so the first "at" frame is the library's own line.
++  Verified with createWarning: `"at": "ShopWarning.warningFn (/work/repo/index.js:130:15)"`.
++  The typedef at collect.js:8 promises "the place in the code that gave the warning first". For the documented use (createWarning in user code), this field never names the user's code.
++  The test at test/collect.test.js:19-24 passes only because it builds the Error in the test file itself, so it does not exercise the createWarning path.
++  Fix: capture the stack at the createWarning call site, or skip frames that belong to the library.
++
++collect.js:96 keyOf: entries are merged by code, so different messages with the same code are collapsed.
++  The typedef at collect.js:9 says count is "how often exactly this message came", and collect.js:27 stores `message` of the first one only.
++  Verified: `W('orders')` and `W('users')` (same code SHOP1, unlimited) yield one entry, message "Use orders", count 2. The "users" message disappears from the list.
++  The README example at README.md (collectWarnings section) uses one code per message, so the bug is hidden there.
++  Fix: key by code plus message (or document that an entry is per code and drop the "exactly this message" wording). Decide which and make the doc, the key, and the test agree.
++
++collect.js:113 warningsOf: no try/finally, so a throwing run() leaks the listener on `process`.
++  If run() throws, collector.stop() at collect.js:117 is never reached.
++  Verified: warningsOf(() => { throw ... }) leaves 1 extra 'warning' listener on process.
++  Fix: wrap run() and the wait in try/finally and call collector.stop() in the finally.

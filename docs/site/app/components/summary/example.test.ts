@@ -109,15 +109,14 @@ describe('the examples of a tool', () => {
   })
 
   test('mark in every example that lost something where it was', () => {
-    for (const tool of ['esbuild', 'ast-grep', 'yek', 'difftastic', 'html-to-markdown'])
+    for (const tool of ['esbuild', 'ast-grep', 'difftastic', 'html-to-markdown'])
       for (const one of examplesOf('ai', tool)) if (one.facts?.lost) expect(marks(one)).toBe(true)
   })
 
-  test('say of yek that only the headers of files differ, not lines of code', () => {
-    const lossy = examplesOf('ai', 'yek').find(({ facts }) => facts?.lost)!
-    const page = drawn([lossy])
-    expect(page).toContain('only 3 file headers differ')
-    expect(page).not.toContain('lines lost')
+  test('say of yek that every line and file name is kept', () => {
+    const found = examplesOf('ai', 'yek')
+    expect(found.length).toBeGreaterThan(0)
+    for (const one of found) expect(one.facts?.lost).toBe(false)
   })
 
   test('show one that got longer in red', () => {

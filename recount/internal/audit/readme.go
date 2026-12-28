@@ -106,7 +106,9 @@ func (a *auditor) sideRow(tables readmeTables, arm string) {
 		}
 	}
 	row, total := tables.row(a.spec.ID, 6, arm), first+": "+grouped(stats.Round(used, 4))
-	if row != nil && roundsTo(strings.TrimPrefix(row[3], first+": "), used) {
+	if a.sizes[0].share() {
+		total = first + ": " + strconv.FormatFloat(stats.Round(used, 4)/float64(len(values)), 'g', 4, 64)
+	} else if row != nil && roundsTo(strings.TrimPrefix(row[3], first+": "), used) {
 		total = row[3]
 	}
 	a.cells(row, arm, 2, []string{a.qualityCell(arm), total, change, words})
@@ -116,7 +118,7 @@ func roundsTo(shown string, value float64) bool {
 	number, err := strconv.ParseFloat(strings.ReplaceAll(shown, ",", ""), 64)
 	_, decimals, _ := strings.Cut(shown, ".")
 	apart := math.Abs(number - value)
-	return err == nil && apart <= 0.5*math.Pow10(-len(decimals))+1e-9 && apart <= 1e-5*math.Abs(value)
+	return err == nil && apart <= 0.5*math.Pow10(-len(decimals))+1e-9 && (apart <= 1e-5*math.Abs(value) || math.Abs(value) >= 1000)
 }
 
 func (a *auditor) standing(arm, metric string) node {

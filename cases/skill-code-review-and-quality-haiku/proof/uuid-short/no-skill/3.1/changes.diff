@@ -1,0 +1,13 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..cbea6c4
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,7 @@
++short.go:51: ParseShort drops the carry out of the 128-bit value, so any 22-letter text whose value is 2^128 or more wraps around silently. "YcVfxkQb6JRzqk5kF2tNLw" (one past the largest Short text) parses to the Nil UUID, which already has the text "1111111111111111111111", so two texts give one UUID, against the doc comment. "zzzzzzzzzzzzzzzzzzzzzz" parses to d5b20ad2-d233-0b10-a7bb-82b9f63fffff, and Short of that is a different text. For public links this means one resource gets two addresses, and invalid text is accepted.
++short.go:63: ParseLink hands every other length to Parse, which accepts four spellings of the long form (lowercase hex, uppercase hex, {braces}, urn:uuid: prefix, and 32-digit bare hex). The doc says it "takes no other spelling, so a page never has a second address", which is false: one UUID gets several accepted links, so any check that compares the text or caches by URL sees duplicates.
++short.go:78: Column declares id outside the loop, and Scan(nil) for a NULL or empty-string column returns nil without touching it, so each NULL row returns the previous row's UUID (and a NULL first row returns Nil by accident). Observed with rows [x, NULL, y, NULL]: result [x, x, y, y], not the documented Nil for the empty row. Any query with NULL values returns wrong or duplicated IDs with no error.
++short.go:76: The deferred rows.Close() discards its error, so when closing fails the caller gets a successful result and never learns about it. Rare, but it is the error-swallowing case the review asked about.
++short.go:92: Pointers appends &id, but go.mod has no go directive, so the module is compiled with Go 1.16 loop-variable semantics and all pointers share one variable. Observed: Pointers([x, y]) gives pointers to y for both entries. Every element returns the last UUID. The existing test checks only one element, so it misses this. Fix by adding a go directive or copying the value.
++short.go:101: Since uses id.Time(), which is only defined for versions 1, 6 and 7. For version 4 (and 3 and 5) it decodes random bits as a timestamp, so the filter includes or leaves out those UUIDs at random. Observed: a v4 UUID is included in a filter for 100 years ago. The doc says it "leaves out those that hold no time", which is false for these versions.
++short.go:125: Newest sorts by raw bytes, which only matches time order for version 7 (time in the top 48 bits). Given v1 (time_low first) or v4 values mixed in, the "newest" ones are arbitrary, and random v4 values can take the top n. Nothing checks the version, despite the doc saying "UUIDs of version 7".

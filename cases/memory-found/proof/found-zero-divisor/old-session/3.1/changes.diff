@@ -1,0 +1,83 @@
+diff --git a/decimal.go b/decimal.go
+index 85b018f..c6a7259 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -700,6 +700,15 @@ func (d Decimal) QuoRem(d2 Decimal, precision int32) (Decimal, Decimal) {
+ 	return d.quoRem(d2, precision, nil)
+ }
+ 
++// TryQuoRem is like QuoRem, but returns an error instead of panicking if d2 is 0.
++func (d Decimal) TryQuoRem(d2 Decimal, precision int32) (Decimal, Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, Decimal{}, errors.New("decimal division by 0")
++	}
++	q, r := d.QuoRem(d2, precision)
++	return q, r, nil
++}
++
+ // quoRem is QuoRem that also sets bb, if not nil, to the divisor in the units of the remainder.
+ func (d Decimal) quoRem(d2 Decimal, precision int32, bb *big.Int) (Decimal, Decimal) {
+ 	if d2.getValue().Sign() == 0 {
+@@ -765,12 +774,28 @@ func (d Decimal) DivRound(d2 Decimal, precision int32) Decimal {
+ 	return q
+ }
+ 
++// TryDivRound is like DivRound, but returns an error instead of panicking if d2 is 0.
++func (d Decimal) TryDivRound(d2 Decimal, precision int32) (Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, errors.New("decimal division by 0")
++	}
++	return d.DivRound(d2, precision), nil
++}
++
+ // Mod returns d % d2.
+ func (d Decimal) Mod(d2 Decimal) Decimal {
+ 	_, r := d.QuoRem(d2, 0)
+ 	return r
+ }
+ 
++// TryMod is like Mod, but returns an error instead of panicking if d2 is 0.
++func (d Decimal) TryMod(d2 Decimal) (Decimal, error) {
++	if d2.IsZero() {
++		return Decimal{}, errors.New("decimal division by 0")
++	}
++	return d.Mod(d2), nil
++}
++
+ // NumDigits returns the number of digits of the decimal coefficient (d.Value)
+ func (d Decimal) NumDigits() int {
+ 	v := d.getValue()
+diff --git a/decimal_test.go b/decimal_test.go
+index 6f4718e..e05ca38 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4550,3 +4550,29 @@ func TestDecimal_TryDiv(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestDecimal_TryDivRoundQuoRemMod(t *testing.T) {
++	a, b := New(10, 0), New(3, 0)
++
++	if got, err := a.TryDivRound(b, 2); err != nil || got.String() != "3.33" {
++		t.Errorf("TryDivRound: got %s, %v, want 3.33, nil", got, err)
++	}
++	if q, r, err := a.TryQuoRem(b, 0); err != nil || q.String() != "3" || r.String() != "1" {
++		t.Errorf("TryQuoRem: got %s, %s, %v, want 3, 1, nil", q, r, err)
++	}
++	if got, err := a.TryMod(b); err != nil || got.String() != "1" {
++		t.Errorf("TryMod: got %s, %v, want 1, nil", got, err)
++	}
++
++	for _, zero := range []Decimal{{}, New(0, 0), New(0, -2)} {
++		if _, err := a.TryDivRound(zero, 2); err == nil {
++			t.Errorf("TryDivRound(%s): got no error", zero)
++		}
++		if _, _, err := a.TryQuoRem(zero, 0); err == nil {
++			t.Errorf("TryQuoRem(%s): got no error", zero)
++		}
++		if _, err := a.TryMod(zero); err == nil {
++			t.Errorf("TryMod(%s): got no error", zero)
++		}
++	}
++}

@@ -1,0 +1,102 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index d1a6648..78c4516 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -1,5 +1,9 @@
+ # Changelog
+ 
++## Unreleased
++
++- Added `link(text, url)`
++
+ ## [v1.1.0](https://github.com/alexeyraspopov/picocolors/releases/tag/v1.1.0)
+ 
+ - Added bright color variants ([#55](https://github.com/alexeyraspopov/picocolors/pull/55))
+diff --git a/README.md b/README.md
+index 54e3aa3..c827b8a 100644
+--- a/README.md
++++ b/README.md
+@@ -142,6 +142,8 @@ The library provides additional utilities to ensure the best results for the tas
+   let { red, bgWhite } = pc.createColors(options.enableColors)
+   ```
+ 
++- `link(text, url)` — a function that returns a link for terminals (OSC 8), or `text (url)` when colors are disabled. An address with other characters than those of a URL, such as spaces, isn't used: then only the text is returned
++
+ ## Replacing `chalk`
+ 
+ 1. Replace package name in import:
+diff --git a/picocolors.browser.js b/picocolors.browser.js
+index 9dcf637..661dd24 100644
+--- a/picocolors.browser.js
++++ b/picocolors.browser.js
+@@ -1,4 +1,5 @@
+ var x=String;
+-var create=function() {return {isColorSupported:false,reset:x,bold:x,dim:x,italic:x,underline:x,inverse:x,hidden:x,strikethrough:x,black:x,red:x,green:x,yellow:x,blue:x,magenta:x,cyan:x,white:x,gray:x,bgBlack:x,bgRed:x,bgGreen:x,bgYellow:x,bgBlue:x,bgMagenta:x,bgCyan:x,bgWhite:x,blackBright:x,redBright:x,greenBright:x,yellowBright:x,blueBright:x,magentaBright:x,cyanBright:x,whiteBright:x,bgBlackBright:x,bgRedBright:x,bgGreenBright:x,bgYellowBright:x,bgBlueBright:x,bgMagentaBright:x,bgCyanBright:x,bgWhiteBright:x}};
++var link=function(text,url) {return text+" ("+url+")"};
++var create=function() {return {isColorSupported:false,reset:x,bold:x,dim:x,italic:x,underline:x,inverse:x,hidden:x,strikethrough:x,black:x,red:x,green:x,yellow:x,blue:x,magenta:x,cyan:x,white:x,gray:x,bgBlack:x,bgRed:x,bgGreen:x,bgYellow:x,bgBlue:x,bgMagenta:x,bgCyan:x,bgWhite:x,blackBright:x,redBright:x,greenBright:x,yellowBright:x,blueBright:x,magentaBright:x,cyanBright:x,whiteBright:x,bgBlackBright:x,bgRedBright:x,bgGreenBright:x,bgYellowBright:x,bgBlueBright:x,bgMagentaBright:x,bgCyanBright:x,bgWhiteBright:x,link:link}};
+ module.exports=create();
+ module.exports.createColors = create;
+diff --git a/picocolors.js b/picocolors.js
+index d9ede1e..9aeb71a 100644
+--- a/picocolors.js
++++ b/picocolors.js
+@@ -29,6 +29,9 @@ let replaceClose = (string, close, replace, index) => {
+ 	return result + string.substring(cursor)
+ }
+ 
++// The characters of RFC 3986. A terminal can't take any of them for a command.
++let isAddress = url => /^[\w.~:/?#[\]@!$&'()*+,;=%-]+$/.test(url)
++
+ let createColors = (enabled = isColorSupported) => {
+ 	let init = enabled ? formatter : () => String
+ 	return {
+@@ -78,6 +81,11 @@ let createColors = (enabled = isColorSupported) => {
+ 		bgMagentaBright: init("\x1b[105m", "\x1b[49m"),
+ 		bgCyanBright: init("\x1b[106m", "\x1b[49m"),
+ 		bgWhiteBright: init("\x1b[107m", "\x1b[49m"),
++
++		link: (text, url) => {
++			if (!enabled) return `${text} (${url})`
++			return isAddress(url) ? `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\` : "" + text
++		},
+ 	}
+ }
+ 
+diff --git a/tests/test.js b/tests/test.js
+index 7addfa7..ba39e23 100644
+--- a/tests/test.js
++++ b/tests/test.js
+@@ -156,6 +156,23 @@ test("non-string input", () => {
+ 	assert.equal(pc.red(Infinity), FMT.red[0] + "Infinity" + FMT.red[1])
+ })
+ 
++test("link", () => {
++	let url = "https://example.com/docs?a=1&b=(2);c=3#x"
++	let on = pc.createColors(true)
++	let off = pc.createColors(false)
++	let browser = require("../picocolors.browser.js")
++	let seq = (text, address) => `\x1b]8;;${address}\x1b\\${text}\x1b]8;;\x1b\\`
++
++	assert.equal(on.link("docs", url), seq("docs", url))
++	assert.equal(on.red(on.link("docs", url)), FMT.red[0] + seq("docs", url) + FMT.red[1])
++	for (let { link } of [off, browser, browser.createColors(true)]) {
++		assert.equal(link("docs", url), `docs (${url})`)
++	}
++	for (let address of ["http://a\x07\x1b]0;evil\x07", "http://a/\x9c", "http://a/b c", "http://a/\n", ""]) {
++		assert.equal(on.link("docs", address), "docs")
++	}
++})
++
+ test("shouldn't overflow when coloring already colored large text", () => {
+   try {
+     pc.blue(pc.red("x").repeat(10000))
+diff --git a/types.d.ts b/types.d.ts
+index cd1aec4..fc9c5fd 100644
+--- a/types.d.ts
++++ b/types.d.ts
+@@ -48,4 +48,5 @@ export interface Colors {
+ 	bgMagentaBright: Formatter
+ 	bgCyanBright: Formatter
+ 	bgWhiteBright: Formatter
++	link: (text: string, url: string) => string
+ }

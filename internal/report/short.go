@@ -92,7 +92,7 @@ func answered(v result.IndexVerdict) string {
 }
 
 func plainMetric(v result.IndexVerdict) string {
-	return strings.TrimSuffix(v.Metric, " in percent")
+	return strings.TrimSuffix(v.Metric, inPercent)
 }
 
 func typical(v result.IndexVerdict) string {

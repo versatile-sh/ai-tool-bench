@@ -1,0 +1,36 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..f8c98ed
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,30 @@
++Review of HEAD a337c0f ("change"), working tree clean.
++Scope: environment.go and environment_test.go (both added in this commit).
++Method: read the code, then ran probes in a scratch copy (removed afterward). The existing suite passes (`go test .`); it does not cover any of the defects below.
++
++Defects (all introduced by this commit)
++
++1. environment.go:32-35 and environment.go:41. Severity: important.
++   When any variable fails to parse, ParseWithEnvironment returns before calling f.Parse, so every command-line argument is dropped. The global ParseWithEnvironment (line 41) then discards that error with `_ =`. Result: the program runs with defaults and no message.
++   Probe: APP_PORT=abc with --host=example.com gives err="bad environment: APP_PORT: ...", host="localhost", port=80, args=[]. The command line is ignored and -h is never handled.
++   Fix: still call f.Parse, collect the environment error, and return or report it. The global variant should exit or print on error (for CommandLine, which is ExitOnError).
++
++2. environment.go:60-63. Severity: important (secret handling).
++   MarkSecret is meant to keep the value out of messages, but the secret branch still wraps err with %v. pflag's Set error includes the rejected value (`invalid argument "hunter2" for "--token" flag`).
++   Probe: a secret int flag with APP_TOKEN=hunter2 returns "APP_TOKEN has a value that does not fit: invalid argument "hunter2" ...". The secret appears in the error.
++   Fix: for secret flags, drop err entirely and report only the name and a generic reason (or re-derive the reason without the input).
++
++3. environment.go:104-121 (readEnvironment; the Scan loop at line 105 never checks lines.Err()). Severity: important.
++   bufio.Scanner stops silently on a line longer than 64 KiB, and the error is never checked. Everything after that line is dropped with no error. The same happens on a read error, such as passing a directory: os.Open succeeds and the scan returns nothing.
++   Probe: a file with A=1, a 70 KiB B=..., then C=3 gives err=nil and only A is returned. C is lost silently.
++   Fix: after the loop, `if err := lines.Err(); err != nil { return err }`. Consider a larger buffer with lines.Buffer, or an explicit error for an over-long line.
++
++4. environment.go:31 (the comment "The command line comes last, because it wins") versus environment.go:56 and string_slice.go:47-52. Severity: important.
++   Env values are applied with f.Set before Parse, which marks the slice flag as changed. The command-line Set then appends instead of replacing, so the command line does not win for slice flags.
++   Probe: APP_TAG=a,b with --tag=c gives tags=[a b c], not [c].
++   Fix: apply environment values only to flags that are not on the command line (for example, parse the command line first and then fill in unchanged flags), or reset the slice before the command-line value is set.
++
++Test gaps (not defects by themselves)
++- environment_test.go has no tests for: a bad variable with arguments present (1), secret redaction (2), an over-long line or unreadable path (3), or slice flags (4). Each of the four defects above would have been caught by one test.
++
++Verdict: Request changes. Defects 1 and 3 silently change program behavior or configuration. Defect 2 leaks a secret into error output. Defect 4 contradicts the documented precedence.

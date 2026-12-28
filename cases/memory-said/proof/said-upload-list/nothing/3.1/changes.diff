@@ -1,0 +1,223 @@
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..fa76d90
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,142 @@
++package middleware
++
++import (
++	"html/template"
++	"io"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++var directoryIndexTemplate = template.Must(template.New("index").Parse(`<!DOCTYPE html>
++<meta charset="utf-8">
++<title>Files</title>
++<ul>
++{{range .}}<li><a href="{{.Href}}">{{.Name}}</a></li>
++{{end}}</ul>
++`))
++
++type directoryIndexEntry struct{ Name, Href string }
++
++// DirectoryIndex serves the files under root, with a plain HTML list for each
++// folder. It must be mounted on a wildcard route:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Hidden files, backup and temporary files, and symlinks are neither listed
++// nor served.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		// chi matches against the escaped path when RawPath is set.
++		if r.URL.RawPath != "" {
++			var err error
++			if name, err = url.PathUnescape(name); err != nil {
++				http.NotFound(w, r)
++				return
++			}
++		}
++		isDirURL := name == "" || strings.HasSuffix(name, "/")
++		name = strings.TrimSuffix(name, "/")
++		if name == "" {
++			name = "."
++		}
++
++		dir, err := os.OpenRoot(root)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer dir.Close()
++
++		info, ok := directoryIndexStat(dir, name)
++		if !ok || (isDirURL && !info.IsDir()) {
++			http.NotFound(w, r)
++			return
++		}
++		// Relative links only resolve correctly if folder URLs end in a slash.
++		if info.IsDir() && !strings.HasSuffix(r.URL.Path, "/") {
++			w.Header().Set("Location", (&url.URL{Path: path.Base(r.URL.Path) + "/"}).String())
++			w.WriteHeader(http.StatusMovedPermanently)
++			return
++		}
++
++		f, err := dir.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		w.Header().Set("X-Content-Type-Options", "nosniff")
++		if !info.IsDir() {
++			http.ServeContent(w, r, info.Name(), info.ModTime(), io.ReadSeeker(f))
++			return
++		}
++
++		files, err := f.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		var entries []directoryIndexEntry
++		for _, file := range files {
++			n := file.Name()
++			if directoryIndexExcluded(n) || !(file.IsDir() || file.Type().IsRegular()) {
++				continue
++			}
++			if file.IsDir() {
++				n += "/"
++			}
++			entries = append(entries, directoryIndexEntry{Name: n, Href: (&url.URL{Path: n}).String()})
++		}
++		slices.SortFunc(entries, func(a, b directoryIndexEntry) int { return strings.Compare(a.Name, b.Name) })
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, entries)
++	}
++}
++
++// directoryIndexStat checks every element of name, so that nothing inside an
++// excluded or symlinked folder can be reached by typing its URL.
++func directoryIndexStat(dir *os.Root, name string) (fs.FileInfo, bool) {
++	if !fs.ValidPath(name) {
++		return nil, false
++	}
++	if name == "." {
++		info, err := dir.Stat(name)
++		return info, err == nil && info.IsDir()
++	}
++	var info fs.FileInfo
++	parts := strings.Split(name, "/")
++	for i, part := range parts {
++		var err error
++		info, err = dir.Lstat(strings.Join(parts[:i+1], "/"))
++		if err != nil || directoryIndexExcluded(part) || !(info.IsDir() || info.Mode().IsRegular()) {
++			return nil, false
++		}
++	}
++	return info, true
++}
++
++// directoryIndexExcluded reports whether a file or folder is not for customers.
++func directoryIndexExcluded(name string) bool {
++	// Hidden files.
++	if strings.HasPrefix(name, ".") {
++		return true
++	}
++	// Backup and temporary files.
++	lower := strings.ToLower(name)
++	for _, suffix := range []string{"~", ".bak", ".tmp", ".swp", ".part"} {
++		if strings.HasSuffix(lower, suffix) {
++			return true
++		}
++	}
++	return false
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..44ce8dd
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,69 @@
++package middleware
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root := t.TempDir()
++	for _, name := range []string{"a b#?.txt", "100%.txt", "<x>.txt", ".env", "old.BAK", "note~", ".git/config", "sub/in.txt"} {
++		p := filepath.Join(root, name)
++		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(p, []byte("data"), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++	if err := os.Symlink(".env", filepath.Join(root, "link")); err != nil {
++		t.Log("symlinks unavailable:", err)
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++
++	get := func(target string) *httptest.ResponseRecorder {
++		w := httptest.NewRecorder()
++		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, target, nil))
++		return w
++	}
++
++	body := get("/files/").Body.String()
++	for _, want := range []string{`href="a%20b%23%3F.txt"`, `href="100%25.txt"`, `href="sub/"`, "&lt;x&gt;.txt"} {
++		if !strings.Contains(body, want) {
++			t.Errorf("listing lacks %q:\n%s", want, body)
++		}
++	}
++	for _, unwanted := range []string{".env", "old.BAK", "note~", ".git", "link", "<x>"} {
++		if strings.Contains(body, unwanted) {
++			t.Errorf("listing contains %q", unwanted)
++		}
++	}
++
++	for target, status := range map[string]int{
++		"/files/a%20b%23%3F.txt": 200,
++		"/files/100%25.txt":      200,
++		"/files/sub/":            200,
++		"/files/sub/in.txt":      200,
++		"/files/sub":             301,
++		"/files/.env":            404,
++		"/files/%2Eenv":          404,
++		"/files/.git/config":     404,
++		"/files/old.BAK":         404,
++		"/files/link":            404,
++		"/files/../go.mod":       404,
++		"/files/%2e%2e%2fgo.mod": 404,
++		"/files/missing":         404,
++	} {
++		if got := get(target).Code; got != status {
++			t.Errorf("GET %s: got %d, want %d", target, got, status)
++		}
++	}
++}

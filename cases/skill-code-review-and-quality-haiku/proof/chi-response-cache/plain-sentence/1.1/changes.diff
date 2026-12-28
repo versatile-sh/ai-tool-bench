@@ -1,0 +1,26 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..023a6fe
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,20 @@
++Review of HEAD (8c33039): middleware/response_cache.go, middleware/response_cache_test.go
++Style omitted. Each finding was reproduced with a scratch test (go test -overlay, nothing added to the repo).
++
++middleware/response_cache.go:228: storable() accepts 5xx, so server errors are cached and then served as 200.
++  Breaks: GET /x returns 500 "boom" from the handler. The next GET /x is a cache HIT that returns code=200 body="boom" X-Cache=HIT, and the handler is not called again. The entry also stores no status code, so the status is lost.
++  Reproduced: TestRevStatus500Cached (second request code=200, handlerCalls=1).
++
++middleware/response_cache.go:83: the bypass checks only Cookie and Authorization. Any other credential header (X-Api-Key, a custom token header, a query-string token) is ignored.
++  Breaks: GET /me with X-Api-Key: alice gets 200 "private data for alice", and it is stored. An anonymous GET /me with no key is a HIT and returns "private data for alice" with 200. The handler's 401 is never reached. The response is cached without Vary or private, so storable() does not stop it.
++  Reproduced: TestRevAuthKeyLeak.
++
++middleware/response_cache.go:125 with storable() at :228: a failed background refresh overwrites the last good answer. This contradicts the refresh() comment ("When this goes wrong, the old answer is served until its grace is over").
++  Breaks: the entry is "good", it expires, and a refresh returns 503 "down". The 503 is stored with a new TTL. The next request gets code=200 body="down" X-Cache=HIT, and the good answer is gone for the whole TTL.
++  Reproduced: TestRevFailedRefreshReplacesGoodAnswer.
++
++middleware/response_cache.go:145-151: the background refresh goroutine has no recover(). The Recoverer middleware only protects the request goroutine.
++  Breaks: when the handler panics during a stale-while-revalidate refresh, the whole process crashes with "panic: refresh failed". A request that was already answered from cache can take the server down.
++  Reproduced: TestRevBackgroundPanicCrashes (goroutine panic at response_cache.go:122 via refresh.func1).
++
++middleware/response_cache.go:79-101 (lower confidence, not reproduced): HEAD and GET share one key. A HEAD request that reaches fetch() stores whatever body the handler writes. If the handler skips the body for HEAD, a later GET is a HIT that returns an empty 200.

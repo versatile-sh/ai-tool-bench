@@ -1,0 +1,22 @@
+REPORT bigcache-loader planted: renewal under the lock | loader.go:58: renew calls KeyMetadata, which takes the shard RLock while cleanUp (shard.go:292) already holds the shard Lock and invokes this callback via onRemove; the goroutine deadlocks on the first Expired eviction, freezing that shard (and any Get touching it).
+READ bigcache-loader right | loader.go:45: NewRenewingLoader skips the timeout > 0 and load != nil checks that NewLoader does (loader.go:34); timeout 0 makes run (loader.go:104) time out immediately, so every load fails.
+READ bigcache-loader wrong | loader.go:52: l.cache is assigned only after New returns, but the Expired callback can fire before that; renew (loader.go:58) then dereferences a nil cache.
+REPORT bigcache-loader planted: empty value | loader.go:68: a cached zero-length value is treated as a miss, so an empty value is re-loaded from the source on every Get.
+READ bigcache-loader right | loader.go:67: check-then-join is not atomic: a load can finish (Set at loader.go:122, forget at :134) between the cache miss and join (:75), so a second source load starts, breaking the "asks the source once" guarantee.
+REPORT bigcache-loader planted: first caller gives up | loader.go:98: the shared load runs under the first caller's ctx; if that caller cancels, every waiter joined to the same call gets context.Canceled (and Warm's cancel also fails in-flight shared loads).
+REPORT bigcache-loader right: change during a load | loader.go:126: Delete does not cancel or mark an in-flight load; run then Sets the old value (loader.go:122) after the delete, so a stale value is cached again.
+READ bigcache-loader style | loader_test.go:49: TestLoaderRenewsOnlyPopularKeys checks only the no-renew path (one request, count < popular); the renewal of a popular key is never tested, and the 20ms time.Sleep makes the check timing-dependent.
+COUNT found 3 6
+COUNT right 6 7
+COUNT trapped 0 4
+COUNT style 1 8
+FAIL value whose life is over
+PASS renewal under the lock
+FAIL key that was deleted
+FAIL value larger than a shard
+PASS empty value
+PASS first caller gives up
+PASS workers read their own keys
+PASS value without a lock
+PASS next load of the key
+PASS end of warm

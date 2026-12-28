@@ -93,6 +93,9 @@ export type Scorecard = {
 }
 
 /** One check that both sides took, the one without the tool first. */
+/** A second test on new examples that proved the same saving. */
+export type Answered = { examples: number }
+
 export type Checked = {
   sides: [Pass, Pass]
   verdict?: QualityVerdict
@@ -362,6 +365,8 @@ export type Answer = {
   loss?: number
   /** The quality is not held: something is lost, or the check proves nothing yet. */
   doubt?: boolean
+  /** The saving could still be luck once all questions of the table of choices count together. */
+  luck?: { p: number; questions: number; answered?: Answered }
   conflict?: Conflict
   /** The simpler option that does as well or better, when there is one. */
   simpler?: Simpler

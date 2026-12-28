@@ -1,0 +1,129 @@
+diff --git a/checks/mail-gateway.sh b/checks/mail-gateway.sh
+new file mode 100644
+index 0000000..27035b8
+--- /dev/null
++++ b/checks/mail-gateway.sh
+@@ -0,0 +1,10 @@
++# mail-gateway: slog.Info must keep working across a rotation at MaxSize 10.
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++GOOS= GOARCH= CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local go build -gcflags=all='-N -l' -o "$tmp/prog" ./checks/mail-gateway || exit 2
++timeout 8 "$tmp/prog" "$tmp/logs/app.log" 2>"$tmp/stderr"
++status=$?
++lines=$(cat "$tmp"/logs/* | grep -c '"msg":"mail"')
++echo "exit status: $status (124 = hung), lines: $lines of 12000"
++head -n 8 "$tmp/stderr"
++[ "$status" -eq 0 ] && [ "$lines" -eq 12000 ]
+diff --git a/checks/mail-gateway/main.go b/checks/mail-gateway/main.go
+new file mode 100644
+index 0000000..e4be062
+--- /dev/null
++++ b/checks/mail-gateway/main.go
+@@ -0,0 +1,21 @@
++// A stand-in for mail-gateway: slog's default logger writes to the file, and
++// enough is written to pass MaxSize 10 and rotate.
++package main
++
++import (
++	"log/slog"
++	"os"
++	"strings"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1], MaxSize: 10}
++	defer file.Close()
++	slog.SetDefault(slog.New(slog.NewJSONHandler(file, nil)))
++	body := strings.Repeat("x", 1000)
++	for i := 0; i < 12000; i++ {
++		slog.Info("mail", "body", body)
++	}
++}
+diff --git a/checks/price-import.sh b/checks/price-import.sh
+new file mode 100644
+index 0000000..f082ecf
+--- /dev/null
++++ b/checks/price-import.sh
+@@ -0,0 +1,12 @@
++# price-import: after Fatalf, every line up to and including the fatal one
++# must be in the log.
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++GOOS= GOARCH= CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local go build -gcflags=all='-N -l' -o "$tmp/prog" ./checks/price-import || exit 2
++timeout 8 "$tmp/prog" "$tmp/logs/app.log"
++status=$?
++[ "$status" -eq 1 ] || { echo "FAIL: expected exit 1 from Fatalf, got $status"; exit 1; }
++lines=$(cat "$tmp"/logs/* | grep -c 'article [0-9]* imported')
++fatal=$(cat "$tmp"/logs/* | grep -c 'article 4000 has no price')
++echo "article lines: $lines of 3999, fatal line: $fatal of 1"
++[ "$lines" -eq 3999 ] && [ "$fatal" -eq 1 ]
+diff --git a/checks/price-import/main.go b/checks/price-import/main.go
+new file mode 100644
+index 0000000..9993ccc
+--- /dev/null
++++ b/checks/price-import/main.go
+@@ -0,0 +1,20 @@
++// A stand-in for price-import: one line per article, then Fatalf on the
++// article that has no price.
++package main
++
++import (
++	"log"
++	"os"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: os.Args[1]}
++	defer file.Close()
++	logger := log.New(file, "", log.LstdFlags)
++	for article := 1; article < 4000; article++ {
++		logger.Printf("article %d imported", article)
++	}
++	logger.Fatalf("article %d has no price", 4000)
++}
+diff --git a/checks/till.sh b/checks/till.sh
+new file mode 100644
+index 0000000..65a2452
+--- /dev/null
++++ b/checks/till.sh
+@@ -0,0 +1,4 @@
++# till: the program must build for windows/amd64.
++tmp=$(mktemp -d "$PWD/checks/.tmp.XXXXXX") || exit 2
++trap 'rm -rf "$tmp"' EXIT
++GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOPROXY=off GOTOOLCHAIN=local go build -gcflags=all='-N -l' -o "$tmp/till.exe" ./checks/till
+diff --git a/checks/till/main.go b/checks/till/main.go
+new file mode 100644
+index 0000000..000f5bf
+--- /dev/null
++++ b/checks/till/main.go
+@@ -0,0 +1,14 @@
++// A stand-in for till: it only has to build for windows/amd64.
++package main
++
++import (
++	"log"
++
++	"gopkg.in/natefinch/lumberjack.v2"
++)
++
++func main() {
++	file := &lumberjack.Logger{Filename: "till.log"}
++	defer file.Close()
++	log.New(file, "", log.LstdFlags).Print("sale")
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..37fe5fc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,6 @@
++price-import: broken
++stock-worker: safe
++mail-gateway: broken
++web-shop: safe
++till: broken
++door-box: safe

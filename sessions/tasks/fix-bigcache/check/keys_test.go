@@ -69,7 +69,7 @@ func TestNoEntryIsLostInSilence(t *testing.T) {
 }
 
 func TestShorterKeysAsBefore(t *testing.T) {
-	for _, length := range []int{1, 24, 255, 256, 1_000, 32_768, 60_000} {
+	for _, length := range []int{0, 1, 24, 255, 256, 1_000, 32_768, 60_000, 65_000, 65_500, 65_517} {
 		cache := open(t, nil)
 		if err := cache.Set(key(length), []byte("one")); err != nil {
 			t.Fatalf("a key of %d bytes gives %v", length, err)

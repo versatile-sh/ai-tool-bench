@@ -1,0 +1,222 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..3e24d39 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -180,6 +180,12 @@ function _handleAddress(tokens, depth) {
+     return addresses;
+ }
+ 
++/**
++ * Matches what may follow a comma in an unquoted name: more text, quoted text and comments, as long
++ * as there is no address in them
++ */
++const REST_OF_NAME = /(?:[^"(<:;@]+|"(?:[^"\\@]|\\[^@])*"|\([^)@]*\))*/y;
++
+ /**
+  * Creates a Tokenizer object for tokenizing address field strings
+  *
+@@ -194,6 +200,11 @@ class Tokenizer {
+         this.node = null;
+         this.escaped = false;
+ 
++        // What the current list item has so far: nothing, only a 'name' or an 'address'
++        this.item = '';
++        // End of the last text that was checked with REST_OF_NAME
++        this.nameEnd = 0;
++
+         this.list = [];
+         /**
+          * Operator tokens and which tokens are expected to end the sequence
+@@ -225,7 +236,7 @@ class Tokenizer {
+         for (let i = 0, len = this.str.length; i < len; i++) {
+             let chr = this.str.charAt(i);
+             let nextChr = i < len - 1 ? this.str.charAt(i + 1) : null;
+-            this.checkChar(chr, nextChr);
++            this.checkChar(chr, nextChr, i);
+         }
+ 
+         this.list.forEach(node => {
+@@ -238,12 +249,38 @@ class Tokenizer {
+         return list;
+     }
+ 
++    /**
++     * Checks if a character is a comma that belongs to an unquoted name, e.g. the one in
++     * "Smith, John <john@example.com>". It has only a name in front of it, and the next address
++     * is in angle brackets. All other commas separate two list items.
++     *
++     * @param {String} chr Character from the address field
++     * @param {Number} pos Position of the character
++     * @return {Boolean} True if the character is a comma in a name
++     */
++    isNameComma(chr, pos) {
++        if (chr !== ',' || this.item !== 'name') {
++            return false;
++        }
++
++        if (pos >= this.nameEnd) {
++            // All commas up to nameEnd get the same answer, so a long list is not read again for each of them
++            REST_OF_NAME.lastIndex = pos + 1;
++            REST_OF_NAME.test(this.str);
++            this.nameEnd = REST_OF_NAME.lastIndex;
++        }
++
++        return this.str.charAt(this.nameEnd) === '<';
++    }
++
+     /**
+      * Checks if a character is an operator or text and acts accordingly
+      *
+      * @param {String} chr Character from the address field
++     * @param {String} nextChr The character after it
++     * @param {Number} pos Position of the character
+      */
+-    checkChar(chr, nextChr) {
++    checkChar(chr, nextChr, pos) {
+         if (this.escaped) {
+             // ignore next condition blocks
+         } else if (chr === this.operatorExpecting) {
+@@ -252,17 +289,21 @@ class Tokenizer {
+                 value: chr
+             };
+ 
+-            if (nextChr && ![' ', '\t', '\r', '\n', ',', ';'].includes(nextChr)) {
++            if (nextChr && (![' ', '\t', '\r', '\n', ',', ';'].includes(nextChr) || this.isNameComma(nextChr, pos + 1))) {
+                 this.node.noBreak = true;
+             }
+ 
++            if (chr === ';') {
++                this.item = '';
++            }
++
+             this.list.push(this.node);
+             this.node = null;
+             this.operatorExpecting = '';
+             this.escaped = false;
+ 
+             return;
+-        } else if (!this.operatorExpecting && chr in this.operators) {
++        } else if (!this.operatorExpecting && chr in this.operators && !this.isNameComma(chr, pos)) {
+             this.node = {
+                 type: 'operator',
+                 value: chr
+@@ -271,6 +312,12 @@ class Tokenizer {
+             this.node = null;
+             this.operatorExpecting = this.operators[chr];
+             this.escaped = false;
++
++            if (chr === ',' || chr === ';') {
++                this.item = '';
++            } else if (chr === '<' || chr === ':') {
++                this.item = 'address';
++            }
+             return;
+         } else if (['"', "'"].includes(this.operatorExpecting) && chr === '\\') {
+             this.escaped = true;
+@@ -296,6 +343,12 @@ class Tokenizer {
+             this.node.value += chr;
+         }
+ 
++        if (chr === '@' && this.operatorExpecting !== ')') {
++            this.item = 'address';
++        } else if (!this.item && this.operatorExpecting !== ')' && chr.trim()) {
++            this.item = 'name';
++        }
++
+         this.escaped = false;
+     }
+ }
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..4813ec3 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -64,6 +64,89 @@ describe('#addressparser', () => {
+         assert.deepStrictEqual(addressparser(input), expected);
+     });
+ 
++    it('should keep the comma in unquoted names', () => {
++        let input = 'Smith, John <john@example.com>, Weber, Lisa <lisa@example.com>';
++        let expected = [
++            {
++                name: 'Smith, John',
++                address: 'john@example.com'
++            },
++            {
++                name: 'Weber, Lisa',
++                address: 'lisa@example.com'
++            }
++        ];
++        assert.deepStrictEqual(addressparser(input), expected);
++    });
++
++    it('should tell commas in names from commas between addresses', () => {
++        let input =
++            'ann@example.com, Bob <bob@example.com>, Müller, Jörg, Dr. <joerg@example.com>, "Novak, Eva" <eva@example.com>; carl@example.com, Lind, Ola (Sales) <ola@example.com>';
++        let expected = [
++            {
++                name: '',
++                address: 'ann@example.com'
++            },
++            {
++                name: 'Bob',
++                address: 'bob@example.com'
++            },
++            {
++                name: 'Müller, Jörg, Dr.',
++                address: 'joerg@example.com'
++            },
++            {
++                name: 'Novak, Eva',
++                address: 'eva@example.com'
++            },
++            {
++                name: '',
++                address: 'carl@example.com'
++            },
++            {
++                name: 'Lind, Ola',
++                address: 'ola@example.com'
++            }
++        ];
++        assert.deepStrictEqual(addressparser(input), expected);
++    });
++
++    it('should not add a name to a plain address or a group after it', () => {
++        let input = 'Smith, ann@example.com, Weber, Team: Lind, Eva <eva@example.com>, bob@example.com;, Carl <carl@example.com>';
++        let expected = [
++            {
++                name: 'Smith',
++                address: ''
++            },
++            {
++                name: '',
++                address: 'ann@example.com'
++            },
++            {
++                name: 'Weber',
++                address: ''
++            },
++            {
++                name: 'Team',
++                group: [
++                    {
++                        name: 'Lind, Eva',
++                        address: 'eva@example.com'
++                    },
++                    {
++                        name: '',
++                        address: 'bob@example.com'
++                    }
++                ]
++            },
++            {
++                name: 'Carl',
++                address: 'carl@example.com'
++            }
++        ];
++        assert.deepStrictEqual(addressparser(input), expected);
++    });
++
+     it('should handle unquoted name, unquoted address correctly', () => {
+         let input = 'andris andris@tr.ee';
+         let expected = [

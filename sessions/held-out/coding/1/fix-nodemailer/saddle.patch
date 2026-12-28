@@ -1,0 +1,123 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..aed9c7b 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -47,6 +47,14 @@ function _handleAddress(tokens, depth) {
+                     insideQuotes = !insideQuotes;
+                     state = 'text';
+                     break;
++                case ',':
++                    // Belongs to an unquoted name, see _splitAddresses
++                    if (data.text.length) {
++                        data.text[data.text.length - 1] += ',';
++                    }
++                    state = 'text';
++                    insideQuotes = false;
++                    break;
+                 default:
+                     state = 'text';
+                     insideQuotes = false;
+@@ -300,6 +308,75 @@ class Tokenizer {
+     }
+ }
+ 
++/**
++ * Splits the tokens of an address field into one list of tokens per address or group
++ *
++ * They are separated by commas and semicolons. Only a comma in an unquoted name, such as
++ * "Costa, Rui <rui@example.com>", does not end anything: there is no address in front of it, and
++ * the one that comes next is in angle brackets. It stays in the tokens of that address.
++ *
++ * @param {Array} tokens Tokens of the address field
++ * @return {Array} An array of token arrays
++ */
++function _splitAddresses(tokens) {
++    let addresses = [];
++    let current = [];
++    let hasAddress = false; // Does current have an address or a group in it?
++    let names = []; // Names with a comma after them, it is still open if they go on
++
++    let addNames = () => {
++        names.forEach(name => addresses.push(name));
++        names = [];
++    };
++
++    let addCurrent = () => {
++        addNames();
++        if (current.length) {
++            addresses.push(current);
++        }
++        current = [];
++        hasAddress = false;
++    };
++
++    tokens.forEach(token => {
++        let operator = token.type === 'operator' ? token.value : '';
++
++        if (operator === ';' || (operator === ',' && hasAddress)) {
++            return addCurrent();
++        }
++
++        if (operator === ',') {
++            if (current.length) {
++                names.push(current);
++            }
++            current = [];
++            return;
++        }
++
++        if (operator === '<' && !hasAddress) {
++            let parts = current.length ? names.concat([current]) : names;
++            names = [];
++            current = [];
++            parts.forEach((part, i) => {
++                if (i) {
++                    current.push({ type: 'operator', value: ',' });
++                }
++                part.forEach(partToken => current.push(partToken));
++            });
++            hasAddress = true;
++        } else if (operator === ':' || (!operator && token.value.includes('@'))) {
++            addNames();
++            hasAddress = true;
++        }
++
++        current.push(token);
++    });
++
++    addCurrent();
++
++    return addresses;
++}
++
+ /**
+  * Maximum recursion depth for parsing nested groups.
+  * RFC 5322 doesn't allow nested groups, so this is a safeguard against
+@@ -335,26 +412,9 @@ function addressparser(str, options) {
+     let tokenizer = new Tokenizer(str);
+     let tokens = tokenizer.tokenize();
+ 
+-    let addresses = [];
+-    let address = [];
+     let parsedAddresses = [];
+ 
+-    tokens.forEach(token => {
+-        if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
+-            address = [];
+-        } else {
+-            address.push(token);
+-        }
+-    });
+-
+-    if (address.length) {
+-        addresses.push(address);
+-    }
+-
+-    addresses.forEach(address => {
++    _splitAddresses(tokens).forEach(address => {
+         address = _handleAddress(address, depth);
+         if (address.length) {
+             parsedAddresses = parsedAddresses.concat(address);

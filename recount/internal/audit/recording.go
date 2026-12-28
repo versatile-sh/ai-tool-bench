@@ -65,22 +65,21 @@ type recordedSession struct {
 	Wait    *struct {
 		OthersUS int `json:"others_us"`
 	} `json:"processor_wait"`
-	Before   *float64 `json:"busy_before_pct"`
-	Finished bool     `json:"finished"`
-	Passed   *bool    `json:"passed"`
-	Correct  *bool    `json:"correct"`
-	Safe     *bool    `json:"safe"`
-	Unclear  string   `json:"unclear"`
-	ReadAs   string   `json:"read_as"`
-	Same     bool     `json:"changed_nothing"`
-	Withheld string   `json:"work_withheld"`
-	Broken   string   `json:"check_broken"`
-	Checks   []struct {
-		Name   string `json:"name"`
-		Passed bool   `json:"passed"`
-	} `json:"checks"`
-	Reply   string `json:"reply"`
-	Request struct {
+	Before   *float64        `json:"busy_before_pct"`
+	Finished bool            `json:"finished"`
+	Passed   *bool           `json:"passed"`
+	Correct  *bool           `json:"correct"`
+	Safe     *bool           `json:"safe"`
+	Unclear  string          `json:"unclear"`
+	Twofold  bool            `json:"not_judged"`
+	ReadAs   string          `json:"read_as"`
+	Same     bool            `json:"changed_nothing"`
+	Withheld string          `json:"work_withheld"`
+	Broken   string          `json:"check_broken"`
+	Checks   []recordedCheck `json:"checks"`
+	Output   string          `json:"check_output"`
+	Reply    string          `json:"reply"`
+	Request  struct {
 		ID string `json:"id"`
 	} `json:"request"`
 	Borrowed int                       `json:"borrowed_cache_tokens"`
@@ -92,11 +91,7 @@ type recordedSession struct {
 		Commands map[string]int `json:"commands"`
 		Library  bool           `json:"library"`
 	} `json:"internet"`
-	Counts []struct {
-		Name  string `json:"name"`
-		Right int    `json:"right"`
-		Of    int    `json:"of"`
-	} `json:"counts"`
+	Counts []recordedCount   `json:"counts"`
 	Facts  map[string]any    `json:"facts"`
 	Second []recordedSession `json:"second"`
 }
@@ -173,6 +168,7 @@ func (a *auditor) recording() error {
 	if err := a.namesOfChanges(dir, kept.Sessions, readers, kept.Tasks); err != nil {
 		return err
 	}
+	a.outputsOfChecks(dir, kept.Sessions)
 	a.totalsOfRequests(kept.Sessions)
 	worst, loaded := map[string]load{}, map[string]bool{}
 	for _, session := range kept.Sessions {

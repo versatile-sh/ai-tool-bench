@@ -1,0 +1,63 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..c9da4fa 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -307,6 +307,22 @@ class Tokenizer {
+  */
+ const MAX_NESTED_GROUP_DEPTH = 50;
+ 
++/**
++ * Checks if tokens consist only of unquoted text that can not be an address
++ */
++function _isBareName(tokens) {
++    return tokens.length > 0 && tokens.every(token => token.type === 'text' && !token.value.includes('@'));
++}
++
++/**
++ * Checks if tokens at the given position read as `name <`
++ */
++function _startsNamedAddress(tokens, pos) {
++    let text = tokens[pos];
++    let next = tokens[pos + 1];
++    return !!text && text.type === 'text' && !text.value.includes('@') && !!next && next.type === 'operator' && next.value === '<';
++}
++
+ /**
+  * Parses structured e-mail addresses from an address field
+  *
+@@ -339,8 +355,16 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
+-    tokens.forEach(token => {
++    tokens.forEach((token, i) => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
++            // Unquoted "Last, First <address>" is not valid RFC 5322, but the comma is most
++            // likely part of the name. Keep it if the text before the comma has no "@" and
++            // is directly followed by a name and an <address>.
++            if (token.value === ',' && _isBareName(address) && _startsNamedAddress(tokens, i + 1)) {
++                tokens[i + 1].value = address.map(part => part.value).join(' ') + ', ' + tokens[i + 1].value;
++                address = [];
++                return;
++            }
+             if (address.length) {
+                 addresses.push(address);
+             }
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..e9cefea 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -910,3 +910,13 @@ describe('#addressparser', () => {
+         });
+     });
+ });
++
++describe('unquoted comma in display name', () => {
++    it('should keep "Last, First <address>" as one address', () => {
++        assert.deepStrictEqual(addressparser('Smith, John <john@example.com>'), [{ address: 'john@example.com', name: 'Smith, John' }]);
++    });
++
++    it('should still split a list that starts with an address', () => {
++        assert.strictEqual(addressparser('jane@example.com, John <john@example.com>').length, 2);
++    });
++});

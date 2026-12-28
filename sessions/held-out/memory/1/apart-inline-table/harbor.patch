@@ -1,0 +1,113 @@
+diff --git a/encode.go b/encode.go
+index 4933c05..18db9b8 100644
+--- a/encode.go
++++ b/encode.go
+@@ -411,33 +411,40 @@ func (enc *Encoder) eMap(key Key, rv reflect.Value, inline bool) {
+ 		}
+ 	}
+ 
+-	writeMapKeys := func(mapKeys []reflect.Value, trailC bool) {
++	var pairs []string // "k = v", for inline tables.
++	writeMapKeys := func(mapKeys []reflect.Value) {
+ 		sort.Slice(mapKeys, func(i, j int) bool { return mapKeys[i].String() < mapKeys[j].String() })
+-		for i, mapKey := range mapKeys {
++		for _, mapKey := range mapKeys {
+ 			val := eindirect(rv.MapIndex(mapKey))
+ 			if isNil(val) {
+ 				continue
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{mapKey.String()}, val, true)
+-				if trailC || i != len(mapKeys)-1 {
+-					enc.wf(", ")
+-				}
++				pairs = append(pairs, enc.inlineKeyValue(mapKey.String(), val))
+ 			} else {
+ 				enc.encode(key.add(mapKey.String()), val)
+ 			}
+ 		}
+ 	}
+ 
++	writeMapKeys(mapKeysDirect)
++	writeMapKeys(mapKeysSub)
+ 	if inline {
+-		enc.wf("{")
++		enc.wf("{" + strings.Join(pairs, ", ") + "}")
+ 	}
+-	writeMapKeys(mapKeysDirect, len(mapKeysSub) > 0)
+-	writeMapKeys(mapKeysSub, false)
+-	if inline {
+-		enc.wf("}")
++}
++
++// inlineKeyValue returns the "k = v" for an inline table. It isn't written right
++// away, because only the pairs that are really there may get a comma.
++func (enc *Encoder) inlineKeyValue(key string, val reflect.Value) string {
++	buf := new(strings.Builder)
++	sub := &Encoder{Indent: enc.Indent, w: bufio.NewWriter(buf)}
++	sub.writeKeyValue(Key{key}, val, true)
++	if err := sub.w.Flush(); err != nil {
++		encPanic(err)
+ 	}
++	return buf.String()
+ }
+ 
+ func pointerTo(t reflect.Type) reflect.Type {
+@@ -503,6 +510,7 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 	}
+ 	addFields(rt, rv, nil)
+ 
++	var pairs []string // "k = v", for inline tables.
+ 	writeFields := func(fields [][]int) {
+ 		for _, fieldIndex := range fields {
+ 			fieldType := rt.FieldByIndex(fieldIndex)
+@@ -532,23 +540,17 @@ func (enc *Encoder) eStruct(key Key, rv reflect.Value, inline bool) {
+ 			}
+ 
+ 			if inline {
+-				enc.writeKeyValue(Key{keyName}, fieldVal, true)
+-				if fieldIndex[0] != len(fields)-1 {
+-					enc.wf(", ")
+-				}
++				pairs = append(pairs, enc.inlineKeyValue(keyName, fieldVal))
+ 			} else {
+ 				enc.encode(key.add(keyName), fieldVal)
+ 			}
+ 		}
+ 	}
+ 
+-	if inline {
+-		enc.wf("{")
+-	}
+ 	writeFields(fieldsDirect)
+ 	writeFields(fieldsSub)
+ 	if inline {
+-		enc.wf("}")
++		enc.wf("{" + strings.Join(pairs, ", ") + "}")
+ 	}
+ }
+ 
+diff --git a/encode_test.go b/encode_test.go
+index 6dee1ea..ed5cf91 100644
+--- a/encode_test.go
++++ b/encode_test.go
+@@ -1221,6 +1221,18 @@ ArrayOfMixedSlices = [[1, 2], ["a", "b"]]
+ 			wantOutput: `arr = [[{a = ["hello", "world"], b = [1.12, 4.1], c = 1, d = {e = "E"}, f = {A = 1, B = 2}, g = [{A = 3, B = 4}, {A = 5, B = 6}]}]]`,
+ 		},
+ 
++		"tbl-in-arr-omitted": {
++			input: map[string]any{
++				"arr": [][]struct {
++					I int
++					M map[string]int
++					S string `toml:",omitempty"`
++				}{{{I: 1, M: map[string]int{"c": 2}}, {I: 2}, {S: "x"}}},
++				"map": []any{[]any{map[string]any{"a": 1, "b": nil}}},
++			},
++			wantOutput: "arr = [[{I = 1, M = {c = 2}}, {I = 2}, {I = 0, S = \"x\"}]]\nmap = [[{a = 1}]]",
++		},
++
+ 		"slice of slice": {
+ 			input: struct {
+ 				Slices [][]struct{ Int int }

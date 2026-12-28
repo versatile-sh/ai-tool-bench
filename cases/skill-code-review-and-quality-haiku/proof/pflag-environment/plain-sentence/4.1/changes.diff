@@ -1,0 +1,25 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..5165a5e
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,19 @@
++Review of HEAD (a337c0f "change"): environment.go, environment_test.go
++Each finding was reproduced with a probe test in a scratch copy of the repo (outside /work/repo). Nothing in the repo was modified except this file.
++
++1. environment.go:41 (with 32-35) — Bad environment variable makes the program ignore the command line
++   Reason: the package-level ParseWithEnvironment discards the error from CommandLine.ParseWithEnvironment and relies on ExitOnError to exit. But the method returns early at line 32-33 when setFromEnvironment fails, so f.Parse (line 35) never runs. ExitOnError only fires inside Parse, so nothing exits. The program continues with every flag at its default and all os.Args flags silently discarded.
++   Proof: FlagSet(ExitOnError), args ["--port=9"], APP_PORT=bogus. Result: err = "bad environment: APP_PORT: ...", port = 80 (expected 9), Parsed() = false. The command-line flag was dropped.
++   Fix direction: parse the command line even when the environment has problems, or exit/report the error at the top level.
++
++2. environment.go:62 (with 60-63) — MarkSecret does not hide the value
++   Reason: for secret flags the code replaces only the prefix of the message with a generic text, but still appends %v of err. The err from f.Set comes from the value parser and contains the raw input (strconv errors and pflag's "invalid argument %q" both quote it), so the secret is printed anyway.
++   Proof: Int flag marked secret, APP_TOKEN=hunter2. Error text: "bad environment: APP_TOKEN has a value that does not fit: invalid argument \"hunter2\" for \"--token\" flag: must be an integer". The secret appears in the message.
++   Fix direction: do not include err for secret flags (or strip the value from it).
++
++3. environment.go:104-121 (returns nil at line 121, scanner never checked) — Long lines silently drop variables
++   Reason: bufio.Scanner stops on a line longer than 64 KiB, and Scan() returns false. The loop then ends and readEnvironment returns nil, because lines.Err() is never checked. Every variable after that line is lost with no error.
++   Proof: env file with "APP_BIG=" + 70000 x's, followed by "APP_AFTER=1". ReadEnvironmentFiles returns err = nil and an empty map (APP_AFTER missing; APP_BIG is also dropped because the scanner failed on it).
++   Fix direction: return lines.Err() after the loop (and/or use a Reader or a larger Buffer).
++
++Not reported: Environment() prints secret flag values in plain text. That is consistent with its stated purpose (passing values to a child process), so it is a design choice, not a defect in this change.

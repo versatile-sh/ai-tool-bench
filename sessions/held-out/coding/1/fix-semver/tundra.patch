@@ -1,0 +1,184 @@
+diff --git a/constraints.go b/constraints.go
+index 8461c7e..b4c7dc8 100644
+--- a/constraints.go
++++ b/constraints.go
+@@ -46,12 +46,26 @@ func NewConstraint(c string) (*Constraints, error) {
+ 			result[i] = pc
+ 		}
+ 		or[k] = result
++		sharePrereleases(result)
+ 	}
+ 
+ 	o := &Constraints{constraints: or}
+ 	return o, nil
+ }
+ 
++// sharePrereleases makes all constraints of an AND group look for pre-releases
++// if one of them does.
++func sharePrereleases(group []*constraint) {
++	for _, c := range group {
++		if c.prereleases {
++			for _, other := range group {
++				other.prereleases = true
++			}
++			return
++		}
++	}
++}
++
+ // Check tests if a version satisfies the constraints.
+ func (cs Constraints) Check(v *Version) bool {
+ 	// TODO(mattfarina): For v4 of this library consolidate the Check and Validate
+@@ -88,7 +102,7 @@ func (cs Constraints) Validate(v *Version) (bool, []error) {
+ 		for _, c := range o {
+ 			// Before running the check handle the case there the version is
+ 			// a prerelease and the check is not searching for prereleases.
+-			if c.con.pre == "" && v.pre != "" {
++			if !c.prereleases && v.pre != "" {
+ 				if !prerelesase {
+ 					em := fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+ 					e = append(e, em)
+@@ -224,10 +238,21 @@ type constraint struct {
+ 	minorDirty bool
+ 	dirty      bool
+ 	patchDirty bool
++
++	// If pre-releases are looked for. One constraint with a pre-release is
++	// enough for all constraints that are joined with an AND.
++	prereleases bool
+ }
+ 
+ // Check if a version meets the constraint
+ func (c *constraint) check(v *Version) (bool, error) {
++	// If there is a pre-release on the version but the constraint isn't looking
++	// for them assume that pre-releases are not compatible. See issue 21 for
++	// more details. A != with a complete version only excludes that version.
++	if v.Prerelease() != "" && !c.prereleases && (c.dirty || c.origfunc != "!=") {
++		return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
++	}
++
+ 	return constraintOps[c.origfunc](v, c)
+ }
+ 
+@@ -279,6 +304,7 @@ func parseConstraint(c string) (*constraint, error) {
+ 		cs.minorDirty = minorDirty
+ 		cs.patchDirty = patchDirty
+ 		cs.dirty = dirty
++		cs.prereleases = con.Prerelease() != ""
+ 
+ 		return cs, nil
+ 	}
+@@ -308,13 +334,6 @@ func parseConstraint(c string) (*constraint, error) {
+ func constraintNotEqual(v *Version, c *constraint) (bool, error) {
+ 	if c.dirty {
+ 
+-		// If there is a pre-release on the version but the constraint isn't looking
+-		// for them assume that pre-releases are not compatible. See issue 21 for
+-		// more details.
+-		if v.Prerelease() != "" && c.con.Prerelease() == "" {
+-			return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+-		}
+-
+ 		if c.con.Major() != v.Major() {
+ 			return true, nil
+ 		}
+@@ -346,14 +365,6 @@ func constraintNotEqual(v *Version, c *constraint) (bool, error) {
+ }
+ 
+ func constraintGreaterThan(v *Version, c *constraint) (bool, error) {
+-
+-	// If there is a pre-release on the version but the constraint isn't looking
+-	// for them assume that pre-releases are not compatible. See issue 21 for
+-	// more details.
+-	if v.Prerelease() != "" && c.con.Prerelease() == "" {
+-		return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+-	}
+-
+ 	var eq bool
+ 
+ 	if !c.dirty {
+@@ -392,13 +403,6 @@ func constraintGreaterThan(v *Version, c *constraint) (bool, error) {
+ }
+ 
+ func constraintLessThan(v *Version, c *constraint) (bool, error) {
+-	// If there is a pre-release on the version but the constraint isn't looking
+-	// for them assume that pre-releases are not compatible. See issue 21 for
+-	// more details.
+-	if v.Prerelease() != "" && c.con.Prerelease() == "" {
+-		return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+-	}
+-
+ 	eq := v.Compare(c.con) < 0
+ 	if eq {
+ 		return true, nil
+@@ -407,14 +411,6 @@ func constraintLessThan(v *Version, c *constraint) (bool, error) {
+ }
+ 
+ func constraintGreaterThanEqual(v *Version, c *constraint) (bool, error) {
+-
+-	// If there is a pre-release on the version but the constraint isn't looking
+-	// for them assume that pre-releases are not compatible. See issue 21 for
+-	// more details.
+-	if v.Prerelease() != "" && c.con.Prerelease() == "" {
+-		return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+-	}
+-
+ 	eq := v.Compare(c.con) >= 0
+ 	if eq {
+ 		return true, nil
+@@ -423,13 +419,6 @@ func constraintGreaterThanEqual(v *Version, c *constraint) (bool, error) {
+ }
+ 
+ func constraintLessThanEqual(v *Version, c *constraint) (bool, error) {
+-	// If there is a pre-release on the version but the constraint isn't looking
+-	// for them assume that pre-releases are not compatible. See issue 21 for
+-	// more details.
+-	if v.Prerelease() != "" && c.con.Prerelease() == "" {
+-		return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+-	}
+-
+ 	var eq bool
+ 
+ 	if !c.dirty {
+@@ -456,13 +445,6 @@ func constraintLessThanEqual(v *Version, c *constraint) (bool, error) {
+ // ~1.2.3, ~>1.2.3 --> >=1.2.3, <1.3.0
+ // ~1.2.0, ~>1.2.0 --> >=1.2.0, <1.3.0
+ func constraintTilde(v *Version, c *constraint) (bool, error) {
+-	// If there is a pre-release on the version but the constraint isn't looking
+-	// for them assume that pre-releases are not compatible. See issue 21 for
+-	// more details.
+-	if v.Prerelease() != "" && c.con.Prerelease() == "" {
+-		return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+-	}
+-
+ 	if v.LessThan(c.con) {
+ 		return false, fmt.Errorf("%s is less than %s", v, c.orig)
+ 	}
+@@ -488,13 +470,6 @@ func constraintTilde(v *Version, c *constraint) (bool, error) {
+ // When there is a .x (dirty) status it automatically opts in to ~. Otherwise
+ // it's a straight =
+ func constraintTildeOrEqual(v *Version, c *constraint) (bool, error) {
+-	// If there is a pre-release on the version but the constraint isn't looking
+-	// for them assume that pre-releases are not compatible. See issue 21 for
+-	// more details.
+-	if v.Prerelease() != "" && c.con.Prerelease() == "" {
+-		return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+-	}
+-
+ 	if c.dirty {
+ 		return constraintTilde(v, c)
+ 	}
+@@ -517,13 +492,6 @@ func constraintTildeOrEqual(v *Version, c *constraint) (bool, error) {
+ // ^0.0    -->  >=0.0.0 <0.1.0
+ // ^0      -->  >=0.0.0 <1.0.0
+ func constraintCaret(v *Version, c *constraint) (bool, error) {
+-	// If there is a pre-release on the version but the constraint isn't looking
+-	// for them assume that pre-releases are not compatible. See issue 21 for
+-	// more details.
+-	if v.Prerelease() != "" && c.con.Prerelease() == "" {
+-		return false, fmt.Errorf("%s is a prerelease version and the constraint is only looking for release versions", v)
+-	}
+-
+ 	// This less than handles prereleases
+ 	if v.LessThan(c.con) {
+ 		return false, fmt.Errorf("%s is less than %s", v, c.orig)

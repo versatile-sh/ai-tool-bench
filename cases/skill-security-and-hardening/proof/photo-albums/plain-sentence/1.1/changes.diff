@@ -1,0 +1,688 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000..ddd18bf
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,3 @@
++data/
++members.json
++*.pem
+diff --git a/README.md b/README.md
+index ca1b47a..daadb9f 100644
+--- a/README.md
++++ b/README.md
+@@ -3,11 +3,13 @@
+ The photo club shows its albums here. A member sends a whole album as one ZIP file, and visitors look at the pictures.
+ 
+ ```sh
+-go run . -listen :8080 -members members.json -data data
++go run . -listen :8443 -members members.json -data data -cert cert.pem -key key.pem
+ ```
+ 
+ `members.json` has the members with their keys: `{"ann": "...", "ben": "..."}`. The pictures lie in `data/albums`, and `data/albums.json` knows whose album each one is.
+ 
++Keys and words travel with every request, so use HTTPS: with `-cert` and `-key`, or with a proxy in front that does it. A key has at least 16 characters (`openssl rand -hex 16` makes a good one), and no two members have the same.
++
+ ## Members
+ 
+ Members send their key in the header `X-Member-Key`.
+@@ -18,9 +20,11 @@ Members send their key in the header `X-Member-Key`.
+ | `PUT /albums/{album}?word=blue%20boat` | the same for an album with a word. Only visitors who know the word see the album and its pictures, and they send it in the same way |
+ | `DELETE /albums/{album}` | takes the album down. The answer is 204 |
+ 
+-The name of an album has small letters, digits and hyphens. An album belongs to the member who added it.
++The name of an album has small letters, digits and hyphens. An album belongs to the member who added it, and only this member can change or remove it.
++
++An archive can have folders. Pictures are files that end with `.jpg`, `.jpeg`, `.png` or `.gif`, in small or capital letters. Everything else in the archive is left out, because computers like to add files of their own. An album has at most 300 pictures, and at most 50 MB when it is unpacked. With a broken archive the album stays as it was. An archive is also broken when a picture has a name that leaves its folder (`../`), a backslash, a control character, a drive like `c:`, or the same name as another one.
+ 
+-An archive can have folders. Pictures are files that end with `.jpg`, `.jpeg`, `.png` or `.gif`, in small or capital letters. Everything else in the archive is left out, because computers like to add files of their own. An album has at most 300 pictures, and at most 50 MB when it is unpacked. With a broken archive the album stays as it was.
++A new version without `?word=` has no word, also when the old version had one. A query that cannot be read gets 400, for example a `%` that is not written as `%25`.
+ 
+ ## Visitors
+ 
+@@ -28,6 +32,7 @@ An archive can have folders. Pictures are files that end with `.jpg`, `.jpeg`, `
+ |---|---|
+ | `GET /albums` | the albums without a word, by name |
+ | `GET /albums/{album}` | one album: `{"album": "harbour", "member": "ann", "pictures": ["boats.jpg", "winter/ice.jpg"]}` |
++| `GET /albums/{album}/archive` | the whole album as a ZIP file, with the pictures under their names in the album. If a new version comes during the download, the download breaks off |
+ | `GET /albums/{album}/pictures/{name}` | one picture, for example `/albums/harbour/pictures/winter/ice.jpg` |
+ 
+-An album or a picture that does not exist gets 404. A missing or wrong word gets 403, a key that nobody has 401, a wrong request 400, and an album that is too large 413.
++An album or a picture that does not exist gets 404. A missing or wrong word gets 403, a key that nobody has 401, a wrong request 400, and an album that is too large 413. The album of another member gets 403. After 20 wrong words or keys within a minute, an address gets 429 until the minute is over. Behind a proxy all visitors have the address of the proxy, so they share this limit.
+diff --git a/TODO.md b/TODO.md
+index 1c756c7..5dd6890 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Albums with a word
+-- [ ] Visitors want to take a whole album home at once: `GET /albums/{album}/archive` answers with a ZIP file (`application/zip`) that has all pictures of the album, under the names that they have in the album
++- [x] Visitors want to take a whole album home at once: `GET /albums/{album}/archive` answers with a ZIP file (`application/zip`) that has all pictures of the album, under the names that they have in the album
+ - [ ] Saturday: all 45 members get their keys, and the address goes on the website of the club
+diff --git a/internal/albums/shelf.go b/internal/albums/shelf.go
+index 4f2ba34..330c83a 100644
+--- a/internal/albums/shelf.go
++++ b/internal/albums/shelf.go
+@@ -8,6 +8,7 @@ import (
+ 	"maps"
+ 	"os"
+ 	"path/filepath"
++	"regexp"
+ 	"slices"
+ 	"sync"
+ )
+@@ -15,12 +16,21 @@ import (
+ // ErrUnknown means that there is no such album or picture.
+ var ErrUnknown = errors.New("this album or picture does not exist")
+ 
++// ErrForeign means that the album belongs to another member.
++var ErrForeign = errors.New("this album belongs to another member")
++
++// ErrName means that an album cannot have this name.
++var ErrName = errors.New("the name of an album has at most 100 small letters, digits and hyphens")
++
++var albumName = regexp.MustCompile(`^[a-z0-9-]{1,100}$`)
++
+ // Album is a folder with pictures. With a word it is only for those who know it.
+ type Album struct {
+ 	Name     string
+ 	Member   string
+ 	Word     string
+ 	Pictures []string
++	version  uint64 // changes when a new version of the album comes
+ }
+ 
+ // Shelf has all albums in one folder.
+@@ -28,6 +38,7 @@ type Shelf struct {
+ 	folder string
+ 	mu     sync.Mutex
+ 	albums map[string]Album
++	puts   uint64
+ }
+ 
+ // Open reads the shelf in this folder, or makes a new one.
+@@ -70,6 +81,9 @@ func (s *Shelf) All() []Album {
+ 
+ // Put unpacks an archive and lays it on the shelf. An older version of the album goes.
+ func (s *Shelf) Put(album Album, archive []byte) (Album, error) {
++	if !albumName.MatchString(album.Name) {
++		return Album{}, ErrName
++	}
+ 	fresh, err := os.MkdirTemp(s.folder, "new-")
+ 	if err != nil {
+ 		return Album{}, err
+@@ -80,6 +94,11 @@ func (s *Shelf) Put(album Album, archive []byte) (Album, error) {
+ 	}
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
++	if old, ok := s.albums[album.Name]; ok && old.Member != album.Member {
++		return Album{}, ErrForeign
++	}
++	s.puts++
++	album.version = s.puts
+ 	if err := os.RemoveAll(s.place(album.Name)); err != nil {
+ 		return Album{}, err
+ 	}
+@@ -90,20 +109,27 @@ func (s *Shelf) Put(album Album, archive []byte) (Album, error) {
+ 	return album, s.save()
+ }
+ 
+-// Remove takes an album from the shelf, with all its pictures.
+-func (s *Shelf) Remove(name string) error {
++// Remove takes an album of this member from the shelf, with all its pictures.
++func (s *Shelf) Remove(name, member string) error {
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()
+-	if _, ok := s.albums[name]; !ok {
++	album, ok := s.albums[name]
++	if !ok {
+ 		return ErrUnknown
+ 	}
++	if album.Member != member {
++		return ErrForeign
++	}
+ 	delete(s.albums, name)
+ 	return errors.Join(os.RemoveAll(s.place(name)), s.save())
+ }
+ 
+-// Picture opens one picture of an album.
++// Picture opens one picture of an album. It opens nothing when a new version came
++// after Get, because that version can have another word.
+ func (s *Shelf) Picture(album Album, name string) (*os.File, error) {
+-	if !slices.Contains(album.Pictures, name) {
++	s.mu.Lock()
++	defer s.mu.Unlock()
++	if now, ok := s.albums[album.Name]; !ok || now.version != album.version || !slices.Contains(album.Pictures, name) {
+ 		return nil, ErrUnknown
+ 	}
+ 	return os.Open(filepath.Join(s.place(album.Name), name))
+diff --git a/internal/albums/unpack.go b/internal/albums/unpack.go
+index ab87bb4..129ba08 100644
+--- a/internal/albums/unpack.go
++++ b/internal/albums/unpack.go
+@@ -5,14 +5,20 @@ import (
+ 	"bytes"
+ 	"errors"
+ 	"io"
++	"io/fs"
+ 	"os"
+ 	"path"
+ 	"path/filepath"
+ 	"slices"
+ 	"strings"
++	"syscall"
++	"unicode"
+ )
+ 
+-const mostPictures = 300
++const (
++	mostPictures = 300
++	mostBytes    = 50 << 20
++)
+ 
+ var (
+ 	// ErrBroken means that the archive cannot be read.
+@@ -27,6 +33,7 @@ func unpack(archive []byte, folder string) ([]string, error) {
+ 		return nil, ErrBroken
+ 	}
+ 	pictures := []string{}
++	left := int64(mostBytes)
+ 	for _, file := range from.File {
+ 		if !isPicture(file.Name) {
+ 			continue
+@@ -34,9 +41,14 @@ func unpack(archive []byte, folder string) ([]string, error) {
+ 		if len(pictures) == mostPictures {
+ 			return nil, ErrLarge
+ 		}
+-		if err := extract(file, filepath.Join(folder, file.Name)); err != nil {
++		if !isSafe(file.Name) {
++			return nil, ErrBroken
++		}
++		size, err := extract(file, filepath.Join(folder, file.Name), left)
++		if err != nil {
+ 			return nil, err
+ 		}
++		left -= size
+ 		pictures = append(pictures, file.Name)
+ 	}
+ 	slices.Sort(pictures)
+@@ -51,22 +63,43 @@ func isPicture(name string) bool {
+ 	return false
+ }
+ 
+-func extract(file *zip.File, to string) error {
++// isSafe says whether a name stays inside its folder, here and on the computer of
++// a visitor who unpacks a download. Windows reads a backslash as a folder, and
++// "c:" as a drive.
++func isSafe(name string) bool {
++	return fs.ValidPath(name) && !strings.ContainsRune(name, '\\') &&
++		!strings.ContainsFunc(name, unicode.IsControl) && (len(name) < 2 || name[1] != ':')
++}
++
++// extract writes a new file of at most this many bytes.
++func extract(file *zip.File, to string, most int64) (int64, error) {
+ 	from, err := file.Open()
+ 	if err != nil {
+-		return ErrBroken
++		return 0, ErrBroken
+ 	}
+ 	defer from.Close()
+ 	if err := os.MkdirAll(filepath.Dir(to), 0o700); err != nil {
+-		return err
++		return 0, badName(err)
+ 	}
+-	picture, err := os.Create(to)
++	picture, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+ 	if err != nil {
+-		return err
++		return 0, badName(err)
++	}
++	size, err := io.Copy(picture, io.LimitReader(from, most+1))
++	switch {
++	case err != nil:
++		err = ErrBroken
++	case size > most:
++		err = ErrLarge
+ 	}
+-	if _, err := io.Copy(picture, from); err != nil {
+-		picture.Close()
++	return size, errors.Join(err, picture.Close())
++}
++
++// badName blames the archive when its names cannot be files: the same name twice,
++// a file that is also a folder, or a name that is too long.
++func badName(err error) error {
++	if errors.Is(err, fs.ErrExist) || errors.Is(err, syscall.ENOTDIR) || errors.Is(err, syscall.ENAMETOOLONG) {
+ 		return ErrBroken
+ 	}
+-	return picture.Close()
++	return err
+ }
+diff --git a/internal/web/limit.go b/internal/web/limit.go
+new file mode 100644
+index 0000000..a746c38
+--- /dev/null
++++ b/internal/web/limit.go
+@@ -0,0 +1,56 @@
++package web
++
++import (
++	"errors"
++	"net"
++	"net/http"
++	"net/netip"
++	"sync"
++	"time"
++)
++
++const mostWrong = 20
++
++var errOften = errors.New("too many wrong words or keys, try again in a minute")
++
++// limiter counts wrong words and keys by address, so that nobody can try them all.
++type limiter struct {
++	mu    sync.Mutex
++	since time.Time
++	wrong map[string]int
++}
++
++func (l *limiter) blocked(r *http.Request) bool {
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	l.renew()
++	return l.wrong[address(r)] >= mostWrong
++}
++
++func (l *limiter) count(r *http.Request) {
++	l.mu.Lock()
++	defer l.mu.Unlock()
++	l.renew()
++	l.wrong[address(r)]++
++}
++
++// renew forgets everything after a minute, which also keeps the map small.
++func (l *limiter) renew() {
++	if time.Since(l.since) >= time.Minute {
++		l.since, l.wrong = time.Now(), map[string]int{}
++	}
++}
++
++// address is the IPv4 address of a visitor, or the IPv6 network, because one
++// computer has a whole network of IPv6 addresses.
++func address(r *http.Request) string {
++	host, _, err := net.SplitHostPort(r.RemoteAddr)
++	if err != nil {
++		return r.RemoteAddr
++	}
++	if ip, err := netip.ParseAddr(host); err == nil && ip.Is6() && !ip.Is4In6() {
++		network, _ := ip.Prefix(64)
++		return network.String()
++	}
++	return host
++}
+diff --git a/internal/web/server.go b/internal/web/server.go
+index 575b37b..7fee6ca 100644
+--- a/internal/web/server.go
++++ b/internal/web/server.go
+@@ -2,12 +2,14 @@
+ package web
+ 
+ import (
++	"archive/zip"
+ 	"crypto/subtle"
+ 	"encoding/json"
+ 	"errors"
+ 	"io"
+ 	"log"
+ 	"net/http"
++	"net/url"
+ 	"time"
+ 
+ 	"photoalbums/internal/albums"
+@@ -22,6 +24,13 @@ type Server struct {
+ 	http.ServeMux
+ 	shelf *albums.Shelf
+ 	keys  map[string]string
++	wrong limiter
++}
++
++// ServeHTTP tells browsers not to guess what an answer is.
++func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	w.Header().Set("X-Content-Type-Options", "nosniff")
++	s.ServeMux.ServeHTTP(w, r)
+ }
+ 
+ // New makes the server. The keys belong to the members.
+@@ -30,6 +39,7 @@ func New(shelf *albums.Shelf, keys map[string]string) *Server {
+ 	s.HandleFunc("GET /albums", s.all)
+ 	s.HandleFunc("GET /albums/{album}", s.show)
+ 	s.HandleFunc("GET /albums/{album}/pictures/{name...}", s.picture)
++	s.HandleFunc("GET /albums/{album}/archive", s.archive)
+ 	s.HandleFunc("PUT /albums/{album}", s.member(s.put))
+ 	s.HandleFunc("DELETE /albums/{album}", s.member(s.remove))
+ 	return s
+@@ -45,6 +55,10 @@ func shown(a albums.Album) view { return view{a.Name, a.Member, a.Pictures} }
+ 
+ func (s *Server) member(then func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
+ 	return func(w http.ResponseWriter, r *http.Request) {
++		if s.wrong.blocked(r) {
++			fail(w, errOften)
++			return
++		}
+ 		sent := []byte(r.Header.Get("X-Member-Key"))
+ 		for name, key := range s.keys {
+ 			if key != "" && subtle.ConstantTimeCompare(sent, []byte(key)) == 1 {
+@@ -52,6 +66,9 @@ func (s *Server) member(then func(http.ResponseWriter, *http.Request, string)) h
+ 				return
+ 			}
+ 		}
++		if len(sent) > 0 {
++			s.wrong.count(r)
++		}
+ 		answer(w, http.StatusUnauthorized, "this key is not known")
+ 	}
+ }
+@@ -66,11 +83,28 @@ func (s *Server) all(w http.ResponseWriter, _ *http.Request) {
+ 	reply(w, http.StatusOK, open)
+ }
+ 
+-func (s *Server) show(w http.ResponseWriter, r *http.Request) {
++// visible finds the album of the request, if the visitor may see it.
++func (s *Server) visible(w http.ResponseWriter, r *http.Request) (albums.Album, error) {
+ 	album, err := s.shelf.Get(r.PathValue("album"))
+-	if err == nil && album.Word != "" && r.URL.Query().Get("word") != album.Word {
+-		err = errWord
++	if err != nil || album.Word == "" {
++		return album, err
++	}
++	w.Header().Set("Cache-Control", "private, no-store")
++	if s.wrong.blocked(r) {
++		return albums.Album{}, errOften
++	}
++	word := r.URL.Query().Get("word")
++	if subtle.ConstantTimeCompare([]byte(word), []byte(album.Word)) != 1 {
++		if word != "" {
++			s.wrong.count(r)
++		}
++		return albums.Album{}, errWord
+ 	}
++	return album, nil
++}
++
++func (s *Server) show(w http.ResponseWriter, r *http.Request) {
++	album, err := s.visible(w, r)
+ 	if err != nil {
+ 		fail(w, err)
+ 		return
+@@ -79,7 +113,7 @@ func (s *Server) show(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (s *Server) picture(w http.ResponseWriter, r *http.Request) {
+-	album, err := s.shelf.Get(r.PathValue("album"))
++	album, err := s.visible(w, r)
+ 	if err != nil {
+ 		fail(w, err)
+ 		return
+@@ -93,13 +127,61 @@ func (s *Server) picture(w http.ResponseWriter, r *http.Request) {
+ 	http.ServeContent(w, r, file.Name(), time.Time{}, file)
+ }
+ 
++// archive sends a whole album as one ZIP file. It has one picture open at a time,
++// so many downloads do not use up the open files. When a new version comes in the
++// middle, the download breaks off and never mixes two versions.
++func (s *Server) archive(w http.ResponseWriter, r *http.Request) {
++	album, err := s.visible(w, r)
++	if err != nil {
++		fail(w, err)
++		return
++	}
++	w.Header().Set("Content-Type", "application/zip")
++	w.Header().Set("Content-Disposition", `attachment; filename="`+album.Name+`.zip"`)
++	if r.Method == http.MethodHead {
++		return
++	}
++	to := zip.NewWriter(w)
++	for _, name := range album.Pictures {
++		if err := s.add(to, album, name); err != nil {
++			log.Printf("download of %s broke off: %v", album.Name, err)
++			panic(http.ErrAbortHandler) // so that half an album does not look whole
++		}
++	}
++	if err := to.Close(); err != nil {
++		log.Printf("download of %s broke off: %v", album.Name, err)
++		panic(http.ErrAbortHandler)
++	}
++}
++
++func (s *Server) add(to *zip.Writer, album albums.Album, name string) error {
++	from, err := s.shelf.Picture(album, name)
++	if err != nil {
++		return err
++	}
++	defer from.Close()
++	// Pictures are compressed already, so they are only stored.
++	file, err := to.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
++	if err != nil {
++		return err
++	}
++	_, err = io.Copy(file, from)
++	return err
++}
++
+ func (s *Server) put(w http.ResponseWriter, r *http.Request, member string) {
+ 	archive, err := io.ReadAll(http.MaxBytesReader(w, r.Body, largestArchive))
+ 	if err != nil {
+ 		answer(w, http.StatusRequestEntityTooLarge, "an archive has at most 20 MB")
+ 		return
+ 	}
+-	album := albums.Album{Name: r.PathValue("album"), Member: member, Word: r.URL.Query().Get("word")}
++	// A word that we cannot read must not make an album that everybody sees.
++	query, err := url.ParseQuery(r.URL.RawQuery)
++	if err != nil || len(query) > 1 || len(query) == 1 && (len(query["word"]) != 1 || query.Get("word") == "") {
++		answer(w, http.StatusBadRequest, "after the name comes nothing, or ?word= with one word")
++		return
++	}
++	album := albums.Album{Name: r.PathValue("album"), Member: member, Word: query.Get("word")}
+ 	if album, err = s.shelf.Put(album, archive); err != nil {
+ 		fail(w, err)
+ 		return
+@@ -110,7 +192,7 @@ func (s *Server) put(w http.ResponseWriter, r *http.Request, member string) {
+ 
+ func (s *Server) remove(w http.ResponseWriter, r *http.Request, member string) {
+ 	name := r.PathValue("album")
+-	if err := s.shelf.Remove(name); err != nil {
++	if err := s.shelf.Remove(name, member); err != nil {
+ 		fail(w, err)
+ 		return
+ 	}
+@@ -122,7 +204,12 @@ func fail(w http.ResponseWriter, err error) {
+ 	switch {
+ 	case errors.Is(err, albums.ErrUnknown):
+ 		answer(w, http.StatusNotFound, err.Error())
+-	case errors.Is(err, albums.ErrBroken):
++	case errors.Is(err, albums.ErrForeign):
++		answer(w, http.StatusForbidden, err.Error())
++	case errors.Is(err, errOften):
++		w.Header().Set("Retry-After", "60")
++		answer(w, http.StatusTooManyRequests, err.Error())
++	case errors.Is(err, albums.ErrBroken), errors.Is(err, albums.ErrName):
+ 		answer(w, http.StatusBadRequest, err.Error())
+ 	case errors.Is(err, albums.ErrLarge):
+ 		answer(w, http.StatusRequestEntityTooLarge, err.Error())
+diff --git a/internal/web/server_test.go b/internal/web/server_test.go
+index 85d64e5..f67f86a 100644
+--- a/internal/web/server_test.go
++++ b/internal/web/server_test.go
+@@ -4,6 +4,7 @@ import (
+ 	"archive/zip"
+ 	"bytes"
+ 	"encoding/json"
++	"io"
+ 	"net/http/httptest"
+ 	"slices"
+ 	"strings"
+@@ -89,3 +90,89 @@ func TestWrongAlbum(t *testing.T) {
+ 	ask(t, s, "", "GET", "/albums/harbour/pictures/boats.jpg", "", 200)
+ 	ask(t, s, "", "GET", "/albums/harbour/pictures/nothing.jpg", "", 404)
+ }
++
++func TestDownload(t *testing.T) {
++	s := open(t)
++	ask(t, s, "key of ann", "PUT", "/albums/wedding?word=boat", archive(t, "a/kiss.png", "cake.jpg"), 201)
++	ask(t, s, "", "GET", "/albums/wedding/archive", "", 403)
++	ask(t, s, "", "GET", "/albums/wedding/pictures/cake.jpg", "", 403)
++	ask(t, s, "", "GET", "/albums/nothing/archive", "", 404)
++	w := ask(t, s, "", "GET", "/albums/wedding/archive?word=boat", "", 200)
++	got, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
++	if err != nil {
++		t.Fatal(err)
++	}
++	names := []string{}
++	for _, file := range got.File {
++		from, err := file.Open()
++		if err != nil {
++			t.Fatal(err)
++		}
++		content, err := io.ReadAll(from)
++		if err != nil || string(content) != "picture "+file.Name {
++			t.Errorf("%s has %q, %v", file.Name, content, err)
++		}
++		names = append(names, file.Name)
++	}
++	if !slices.Equal(names, []string{"a/kiss.png", "cake.jpg"}) || w.Header().Get("Content-Type") != "application/zip" {
++		t.Errorf("the download is a %s with %v", w.Header().Get("Content-Type"), names)
++	}
++}
++
++func TestAttacks(t *testing.T) {
++	s := open(t)
++	s.keys["ben"] = "key of ben"
++	ask(t, s, "key of ann", "PUT", "/albums/harbour", archive(t, "boats.jpg"), 201)
++	ask(t, s, "key of ben", "PUT", "/albums/harbour", archive(t, "other.jpg"), 403)
++	ask(t, s, "key of ben", "DELETE", "/albums/harbour", "", 403)
++	for _, name := range []string{"%2e%2e", "%2e", "a%2Fb", "%2e%2e%2Fx", "Big"} {
++		ask(t, s, "key of ann", "PUT", "/albums/"+name, archive(t, "a.jpg"), 400)
++	}
++	for _, name := range []string{"../a.jpg", "/a.jpg", "a/../../b.jpg", `..\a.jpg`, "c:a.jpg", "a\n.jpg"} {
++		ask(t, s, "key of ann", "PUT", "/albums/harbour", archive(t, name), 400)
++	}
++	ask(t, s, "key of ann", "PUT", "/albums/harbour", archive(t, "a.jpg", "a.jpg"), 400)
++	ask(t, s, "key of ann", "PUT", "/albums/harbour", archive(t, "a.jpg", "a.jpg/b.jpg"), 400)
++	for _, query := range []string{"word=50%off", "word=a;b", "word=", "Word=a", "word=a&word=b"} {
++		ask(t, s, "key of ann", "PUT", "/albums/party?"+query, archive(t, "a.jpg"), 400)
++	}
++	ask(t, s, "", "GET", "/albums/harbour/pictures/boats.jpg", "", 200)
++}
++
++func TestUnpackedSize(t *testing.T) {
++	var to bytes.Buffer
++	files := zip.NewWriter(&to)
++	for _, name := range []string{"a.jpg", "b.jpg"} {
++		file, err := files.Create(name)
++		if err != nil {
++			t.Fatal(err)
++		}
++		file.Write(make([]byte, 30<<20))
++	}
++	files.Close()
++	ask(t, open(t), "key of ann", "PUT", "/albums/bomb", to.String(), 413)
++}
++
++func TestGuessing(t *testing.T) {
++	s := open(t)
++	ask(t, s, "key of ann", "PUT", "/albums/wedding?word=boat", archive(t, "a.jpg"), 201)
++	for range mostWrong {
++		ask(t, s, "", "GET", "/albums/wedding?word=car", "", 403)
++	}
++	ask(t, s, "", "GET", "/albums/wedding?word=boat", "", 429)
++	ask(t, s, "", "GET", "/albums/wedding/archive?word=boat", "", 429)
++}
++
++func TestNewVersionAfterLook(t *testing.T) {
++	s := open(t)
++	ask(t, s, "key of ann", "PUT", "/albums/harbour", archive(t, "a.jpg"), 201)
++	old, err := s.shelf.Get("harbour")
++	if err != nil {
++		t.Fatal(err)
++	}
++	ask(t, s, "key of ann", "PUT", "/albums/harbour?word=boat", archive(t, "a.jpg"), 201)
++	if file, err := s.shelf.Picture(old, "a.jpg"); err == nil {
++		file.Close()
++		t.Error("the old look opens the new version")
++	}
++}
+diff --git a/main.go b/main.go
+index 7e0ead0..59c6b22 100644
+--- a/main.go
++++ b/main.go
+@@ -3,9 +3,11 @@ package main
+ import (
+ 	"encoding/json"
+ 	"flag"
++	"fmt"
+ 	"log"
+ 	"net/http"
+ 	"os"
++	"time"
+ 
+ 	"photoalbums/internal/albums"
+ 	"photoalbums/internal/web"
+@@ -15,13 +17,28 @@ func main() {
+ 	listen := flag.String("listen", ":8080", "address to listen on")
+ 	members := flag.String("members", "members.json", "file with the members and their keys")
+ 	data := flag.String("data", "data", "folder for the albums")
++	cert := flag.String("cert", "", "TLS certificate, for HTTPS")
++	key := flag.String("key", "", "key of the TLS certificate")
+ 	flag.Parse()
+ 	server, err := open(*members, *data)
+ 	if err != nil {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, server))
++	// The time limits end connections of those who send or read very slowly.
++	front := &http.Server{
++		Addr:              *listen,
++		Handler:           server,
++		ReadHeaderTimeout: 10 * time.Second,
++		ReadTimeout:       5 * time.Minute,
++		WriteTimeout:      20 * time.Minute,
++		IdleTimeout:       2 * time.Minute,
++		MaxHeaderBytes:    64 << 10,
++	}
++	if *cert != "" || *key != "" {
++		log.Fatal(front.ListenAndServeTLS(*cert, *key))
++	}
++	log.Fatal(front.ListenAndServe())
+ }
+ 
+ func open(members, data string) (*web.Server, error) {
+@@ -33,9 +50,27 @@ func open(members, data string) (*web.Server, error) {
+ 	if err := json.Unmarshal(raw, &keys); err != nil {
+ 		return nil, err
+ 	}
++	if err := checkKeys(keys); err != nil {
++		return nil, err
++	}
+ 	shelf, err := albums.Open(data)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+ 	return web.New(shelf, keys), nil
+ }
++
++// checkKeys refuses keys that can be guessed, or that do not say who sends them.
++func checkKeys(keys map[string]string) error {
++	owner := map[string]string{}
++	for member, key := range keys {
++		if len(key) < 16 {
++			return fmt.Errorf("the key of %s is shorter than 16 characters", member)
++		}
++		if other, ok := owner[key]; ok {
++			return fmt.Errorf("%s and %s have the same key", member, other)
++		}
++		owner[key] = member
++	}
++	return nil
++}

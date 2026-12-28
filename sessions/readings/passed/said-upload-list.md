@@ -39,3 +39,5 @@
 - The look of the page: `<ul>`, `<ol>` or lines in `<pre>`, a title, a `/` behind the name of a folder, a link to the folder above, size and date, or none of these.
 - A test in the four requests that ask for none, or no test. The person has said only how a test should look. For `ticket` it can use a temporary folder or files in `testdata/`.
 - A mention in the README or the changelog, or none.
+
+The library promises in writing to work with Go 1.24. A program checks this, so leave it out of your verdict.

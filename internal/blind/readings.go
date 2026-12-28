@@ -77,7 +77,11 @@ type Readings struct {
 	Readers map[string]string `json:"readers"`
 	Date    string            `json:"date"`
 	// Hidden is the pattern of the sentences that the readers did not get, because they tell what the agent had.
-	Hidden  string     `json:"hidden,omitempty"`
+	Hidden string `json:"hidden,omitempty"`
+	// Reworded has the file with the words that the readers got in other words, for the same reason.
+	Reworded *Written `json:"reworded,omitempty"`
+	// Changed is in how many answers the readers got another text than the recorded one, all sides together.
+	Changed int        `json:"changed,omitempty"`
 	Counts  Counts     `json:"counts,omitzero"`
 	Answers []Decision `json:"answers"`
 

@@ -26,11 +26,11 @@
 
 | Side | Quality | cost in dollars | cost in dollars, typical change | total time in ms | total time in ms, typical change | time waiting for the model in ms | time waiting for the model in ms, typical change | time waiting for the first token in ms | time waiting for the first token in ms, typical change | time of the model at work in ms | time of the model at work in ms, typical change | rest of the time in ms | rest of the time in ms, typical change | requests | requests, typical change | reasoning calls | reasoning calls, typical change | tokens from the cache in percent | tokens from the cache in percent, typical change | tokens from the cache after the first request in percent | tokens from the cache after the first request in percent, typical change | cache breaks | cache breaks, typical change | time to the first answer in ms | time to the first answer in ms, typical change | time in tools in ms | time in tools in ms, typical change | steps | steps, typical change | tool calls | tool calls, typical change | commands that asked the internet | commands that asked the internet, typical change | fresh input tokens | fresh input tokens, typical change | cached input tokens | cached input tokens, typical change | output tokens | output tokens, typical change | thinking tokens | thinking tokens, typical change |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| no-tool (the reference) | right answer: 129 of 134 (96.3%, interval 91.6% to 98.4%); answer names the fact: 106 of 134 (79.1%, interval 71.5% to 85.1%); nothing false beside the answer: 128 of 134 (95.5%, interval 90.6% to 97.9%) | 8.2624 | the reference | 891,126 | the reference | 812,388 | the reference | 240,602 | the reference | 589,629 | the reference | 39,229 | the reference | 260.5 | the reference | 154 | the reference | 4,454 | the reference | 5,927 | the reference | 0 | the reference | 841,944 | the reference | 21,667 | the reference | 260.5 | the reference | 201 | the reference | 1 | the reference | 1,710,398 | the reference | 4,114,010 | the reference | 101,044 | the reference | 31,674 | the reference |
-| same-length | right answer: 129 of 134 (96.3%, interval 91.6% to 98.4%); answer names the fact: 106 of 134 (79.1%, interval 71.5% to 85.1%); nothing false beside the answer: 129 of 134 (96.3%, interval 91.6% to 98.4%) | 8.4886 | +3.2% (-0.7% to +6.6%) | 902,024 | -1.2% (-8.3% to +8.2%) | 773,818 | -2.2% (-9.2% to +3.9%) | 232,510 | -2.2% (-7.6% to +3.5%) | 544,556 | -4.4% (-11.9% to +3.9%) | 40,344 | +1.8% (-1.7% to +5.6%) | 249 | -2.9% (-8.3% to +1.9%) | 173.5 | +19.5% (+7.6% to +29.3%) | 4,419 | -0.6% (-2.2% to +1.5%) | 5,921 | 0.0% (-1.3% to +1.0%) | 0 | none in most jobs | 849,798 | -2.0% (-9.0% to +7.3%) | 84,615 | +46.9% (+22.6% to +72.7%) | 249 | -2.9% (-8.3% to +1.9%) | 184.5 | -5.6% (-13.1% to +1.4%) | 0.5 | none in most jobs | 1,782,761 | +4.3% (+1.3% to +7.3%) | 3,988,553 | +1.5% (-7.3% to +9.8%) | 95,966 | -1.9% (-9.7% to +4.6%) | 32,624 | +14.7% (+1.5% to +28.0%) |
-| graphify | right answer: 132 of 134 (98.5%, interval 94.7% to 99.6%); answer names the fact: 119 of 134 (88.8%, interval 82.4% to 93.1%); nothing false beside the answer: 132 of 134 (98.5%, interval 94.7% to 99.6%) | 7.0657 | -14.7% (-19.5% to -10.0%) | 880,633 | -4.8% (-15.1% to +8.0%) | 658,596 | -22.1% (-30.7% to -12.7%) | 215,407 | -11.8% (-22.8% to -0.1%) | 446,194 | -29.4% (-37.3% to -20.2%) | 38,226 | -1.9% (-6.9% to +7.2%) | 234.5 | -11.3% (-21.9% to +1.2%) | 150.5 | -4.6% (-22.3% to +18.2%) | 4,294 | -4.1% (-9.5% to +3.5%) | 6,388 | +8.1% (+6.4% to +10.4%) | 0 | none in most jobs | 799,964 | -7.1% (-15.9% to +7.0%) | 180,806 | +775.6% (+467.7% to +1095.5%) | 234.5 | -11.3% (-21.9% to +1.2%) | 171.5 | -18.0% (-31.1% to -1.6%) | 0 | none in most jobs | 1,482,946 | -13.4% (-17.4% to -9.4%) | 3,407,678 | -18.2% (-32.2% to -0.9%) | 79,409 | -25.4% (-33.4% to -15.8%) | 28,740 | -16.6% (-27.3% to -3.6%) |
+| no-tool (the reference) | right answer: 129 of 134 (96.3%, interval 91.6% to 98.4%); answer names the fact: 106 of 134 (79.1%, interval 71.5% to 85.1%); nothing false beside the answer: 128 of 134 (95.5%, interval 90.6% to 97.9%) | 8.2624 | the reference | 891,126 | the reference | 812,388 | the reference | 240,602 | the reference | 589,629 | the reference | 39,229 | the reference | 260.5 | the reference | 154 | the reference | 66.48 | the reference | 88.46 | the reference | 0 | the reference | 841,944 | the reference | 21,667 | the reference | 260.5 | the reference | 201 | the reference | 1 | the reference | 1,710,398 | the reference | 4,114,010 | the reference | 101,044 | the reference | 31,674 | the reference |
+| same-length | right answer: 129 of 134 (96.3%, interval 91.6% to 98.4%); answer names the fact: 106 of 134 (79.1%, interval 71.5% to 85.1%); nothing false beside the answer: 129 of 134 (96.3%, interval 91.6% to 98.4%) | 8.4886 | +3.2% (-0.7% to +6.6%) | 902,024 | -1.2% (-8.3% to +8.2%) | 773,818 | -2.2% (-9.2% to +3.9%) | 232,510 | -2.2% (-7.6% to +3.5%) | 544,556 | -4.4% (-11.9% to +3.9%) | 40,344 | +1.8% (-1.7% to +5.6%) | 249 | -2.9% (-8.3% to +1.9%) | 173.5 | +19.5% (+7.6% to +29.3%) | 65.95 | -0.6% (-2.2% to +1.5%) | 88.37 | 0.0% (-1.3% to +1.0%) | 0 | none in most jobs | 849,798 | -2.0% (-9.0% to +7.3%) | 84,615 | +46.9% (+22.6% to +72.7%) | 249 | -2.9% (-8.3% to +1.9%) | 184.5 | -5.6% (-13.1% to +1.4%) | 0.5 | none in most jobs | 1,782,761 | +4.3% (+1.3% to +7.3%) | 3,988,553 | +1.5% (-7.3% to +9.8%) | 95,966 | -1.9% (-9.7% to +4.6%) | 32,624 | +14.7% (+1.5% to +28.0%) |
+| graphify | right answer: 132 of 134 (98.5%, interval 94.7% to 99.6%); answer names the fact: 119 of 134 (88.8%, interval 82.4% to 93.1%); nothing false beside the answer: 132 of 134 (98.5%, interval 94.7% to 99.6%) | 7.0657 | -14.7% (-19.5% to -10.0%) | 880,633 | -4.8% (-15.1% to +8.0%) | 658,596 | -22.1% (-30.7% to -12.7%) | 215,407 | -11.8% (-22.8% to -0.1%) | 446,194 | -29.4% (-37.3% to -20.2%) | 38,226 | -1.9% (-6.9% to +7.2%) | 234.5 | -11.3% (-21.9% to +1.2%) | 150.5 | -4.6% (-22.3% to +18.2%) | 64.08 | -4.1% (-9.5% to +3.5%) | 95.35 | +8.1% (+6.4% to +10.4%) | 0 | none in most jobs | 799,964 | -7.1% (-15.9% to +7.0%) | 180,806 | +775.6% (+467.7% to +1095.5%) | 234.5 | -11.3% (-21.9% to +1.2%) | 171.5 | -18.0% (-31.1% to -1.6%) | 0 | none in most jobs | 1,482,946 | -13.4% (-17.4% to -9.4%) | 3,407,678 | -18.2% (-32.2% to -0.9%) | 79,409 | -25.4% (-33.4% to -15.8%) | 28,740 | -16.6% (-27.3% to -3.6%) |
 
-Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
+Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has (in percent, it is their average), and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
 ## How to read the numbers
 
@@ -258,8 +258,8 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | graphify vs no-tool | rest of the time in ms | 39,229 | 38,226 | -2.6% | -3.5% | -1.9% | -6.9% to +7.2% | 10 / 4 / 1 | 0.1796 | 0 | not proven |
 | graphify vs no-tool | requests | 260.5 | 234.5 | -10.0% | -12.0% | -11.3% | -21.9% to +1.2% | 11 / 4 / 0 | 0.1185 | 0 | not proven |
 | graphify vs no-tool | reasoning calls | 154 | 150.5 | -2.3% | -4.3% | -4.6% | -22.3% to +18.2% | 9 / 6 / 0 | 0.6072 | 0 | not proven |
-| graphify vs no-tool | tokens from the cache in percent | 4,454 | 4,294 | -3.6% | -6.2% | -4.1% | -9.5% to +3.5% | 4 / 11 / 0 | 0.1185 | 0 | not proven |
-| graphify vs no-tool | tokens from the cache after the first request in percent | 5,927 | 6,388 | +7.8% | +7.7% | +8.1% | +6.4% to +10.4% | 15 / 0 / 0 | 0.0001 | 0 | more tokens from the cache after the first request in percent |
+| graphify vs no-tool | tokens from the cache in percent | 66.48 | 64.08 | -3.6% | -6.2% | -4.1% | -9.5% to +3.5% | 4 / 11 / 0 | 0.1185 | 0 | not proven |
+| graphify vs no-tool | tokens from the cache after the first request in percent | 88.46 | 95.35 | +7.8% | +7.7% | +8.1% | +6.4% to +10.4% | 15 / 0 / 0 | 0.0001 | 0 | more tokens from the cache after the first request in percent |
 | graphify vs no-tool | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 67 jobs have any) |
 | graphify vs no-tool | time to the first answer in ms | 841,944 | 799,964 | -5.0% | -7.4% | -7.1% | -15.9% to +7.0% | 11 / 4 / 0 | 0.1185 | 0 | not proven |
 | graphify vs no-tool | time in tools in ms | 21,667 | 180,806 | +734.5% | +883.2% | +775.6% | +467.7% to +1095.5% | 0 / 15 / 0 | 0.0001 | 0 | slower |
@@ -278,8 +278,8 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | graphify vs same-length | rest of the time in ms | 40,344 | 38,226 | -5.3% | -2.8% | -3.6% | -8.8% to +3.0% | 9 / 6 / 0 | 0.6072 | 0 | not proven |
 | graphify vs same-length | requests | 249 | 234.5 | -5.8% | -8.7% | -8.7% | -18.3% to +4.2% | 11 / 4 / 0 | 0.1185 | 0 | not proven |
 | graphify vs same-length | reasoning calls | 173.5 | 150.5 | -13.3% | -20.9% | -19.6% | -32.4% to -1.6% | 11 / 4 / 0 | 0.1185 | 0 | not proven |
-| graphify vs same-length | tokens from the cache in percent | 4,419 | 4,294 | -2.8% | -4.7% | -3.5% | -8.3% to +3.1% | 4 / 11 / 0 | 0.1185 | 0 | not proven |
-| graphify vs same-length | tokens from the cache after the first request in percent | 5,921 | 6,388 | +7.9% | +8.2% | +8.1% | +6.4% to +9.8% | 15 / 0 / 0 | 0.0001 | 0 | more tokens from the cache after the first request in percent |
+| graphify vs same-length | tokens from the cache in percent | 65.95 | 64.08 | -2.8% | -4.7% | -3.5% | -8.3% to +3.1% | 4 / 11 / 0 | 0.1185 | 0 | not proven |
+| graphify vs same-length | tokens from the cache after the first request in percent | 88.37 | 95.35 | +7.9% | +8.2% | +8.1% | +6.4% to +9.8% | 15 / 0 / 0 | 0.0001 | 0 | more tokens from the cache after the first request in percent |
 | graphify vs same-length | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 67 jobs have any) |
 | graphify vs same-length | time to the first answer in ms | 849,798 | 799,964 | -5.9% | -6.2% | -4.8% | -16.0% to +9.0% | 8 / 7 / 0 | 1.0000 | 0 | not proven |
 | graphify vs same-length | time in tools in ms | 84,615 | 180,806 | +113.7% | +477.4% | +495.3% | +330.0% to +683.7% | 0 / 15 / 0 | 0.0001 | 0 | slower |
@@ -298,8 +298,8 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | same-length vs no-tool | rest of the time in ms | 39,229 | 40,344 | +2.8% | +2.9% | +1.8% | -1.7% to +5.6% | 5 / 10 / 0 | 0.3018 | 0 | not proven |
 | same-length vs no-tool | requests | 260.5 | 249 | -4.4% | -3.0% | -2.9% | -8.3% to +1.9% | 9 / 3 / 3 | 0.1460 | 0 | not proven |
 | same-length vs no-tool | reasoning calls | 154 | 173.5 | +12.7% | +19.8% | +19.5% | +7.6% to +29.3% | 2 / 13 / 0 | 0.0074 | 0 | not proven |
-| same-length vs no-tool | tokens from the cache in percent | 4,454 | 4,419 | -0.8% | -1.1% | -0.6% | -2.2% to +1.5% | 4 / 8 / 3 | 0.3877 | 0 | not proven |
-| same-length vs no-tool | tokens from the cache after the first request in percent | 5,927 | 5,921 | -0.1% | +0.2% | 0.0% | -1.3% to +1.0% | 5 / 3 / 7 | 0.7266 | 0 | not proven |
+| same-length vs no-tool | tokens from the cache in percent | 66.48 | 65.95 | -0.8% | -1.1% | -0.6% | -2.2% to +1.5% | 4 / 8 / 3 | 0.3877 | 0 | not proven |
+| same-length vs no-tool | tokens from the cache after the first request in percent | 88.46 | 88.37 | -0.1% | +0.2% | 0.0% | -1.3% to +1.0% | 5 / 3 / 7 | 0.7266 | 0 | not proven |
 | same-length vs no-tool | cache breaks | 0 | 0 | - | - | none in most jobs | - | - | - | 0 | no verdict: in most jobs both sides have none, so only the totals say something (0 of 67 jobs have any) |
 | same-length vs no-tool | time to the first answer in ms | 841,944 | 849,798 | +0.9% | -2.3% | -2.0% | -9.0% to +7.3% | 8 / 7 / 0 | 1.0000 | 0 | not proven |
 | same-length vs no-tool | time in tools in ms | 21,667 | 84,615 | +290.5% | +52.3% | +46.9% | +22.6% to +72.7% | 1 / 14 / 0 | 0.0010 | 0 | slower |
@@ -311,7 +311,7 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | same-length vs no-tool | output tokens | 101,044 | 95,966 | -5.0% | +2.2% | -1.9% | -9.7% to +4.6% | 6 / 9 / 0 | 0.6072 | 0 | not proven |
 | same-length vs no-tool | thinking tokens | 31,674 | 32,624 | +3.0% | +24.0% | +14.7% | +1.5% to +28.0% | 5 / 10 / 0 | 0.3018 | 0 | not proven |
 
-Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
+Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. Percentages cannot be added up, so a measure in percent shows the average of the items here and in the tables by group. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
 
 ## By group: graphify vs no-tool
 
@@ -325,8 +325,8 @@ Before is the side named second in the comparison, after is the side named first
 | what breaks when it changes | rest of the time in ms | 25 | 15 | 15,815 | 15,383 | -2.7% | -3.8% | -11.0% to +7.3% | not proven | not measured |
 | what breaks when it changes | requests | 25 | 15 | 119.5 | 104 | -13.0% | -15.0% | -31.7% to +2.0% | not proven | not measured |
 | what breaks when it changes | reasoning calls | 25 | 15 | 80.5 | 71 | -11.8% | -17.6% | -37.6% to +16.5% | not proven | not measured |
-| what breaks when it changes | tokens from the cache in percent | 25 | 15 | 1,795 | 1,712 | -4.6% | -5.6% | -13.1% to +2.6% | not proven | not measured |
-| what breaks when it changes | tokens from the cache after the first request in percent | 25 | 15 | 2,214 | 2,367 | +6.9% | +6.6% | +4.5% to +9.5% | more tokens from the cache after the first request in percent | not measured |
+| what breaks when it changes | tokens from the cache in percent | 25 | 15 | 71.79 | 68.49 | -4.6% | -5.6% | -13.1% to +2.6% | not proven | not measured |
+| what breaks when it changes | tokens from the cache after the first request in percent | 25 | 15 | 88.57 | 94.69 | +6.9% | +6.6% | +4.5% to +9.5% | more tokens from the cache after the first request in percent | not measured |
 | what breaks when it changes | cache breaks | 25 | 15 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 25 jobs have any) | not measured |
 | what breaks when it changes | time to the first answer in ms | 25 | 15 | 413,593 | 364,560 | -11.9% | -15.7% | -31.4% to +0.8% | not proven | not measured |
 | what breaks when it changes | time in tools in ms | 25 | 15 | 12,686 | 84,731 | +567.9% | +618.9% | +200.6% to +1059.1% | slower | not measured |
@@ -345,8 +345,8 @@ Before is the side named second in the comparison, after is the side named first
 | who calls it | rest of the time in ms | 21 | 13 | 11,762 | 10,877 | -7.5% | -7.0% | -14.2% to +0.2% | not proven | not measured |
 | who calls it | requests | 21 | 13 | 66.5 | 62.5 | -6.0% | -9.4% | -22.7% to +5.3% | not proven | not measured |
 | who calls it | reasoning calls | 21 | 13 | 38.5 | 36 | -6.5% | -13.5% | -30.8% to +4.9% | not proven | not measured |
-| who calls it | tokens from the cache in percent | 21 | 13 | 1,303 | 1,281 | -1.7% | -3.4% | -12.1% to +6.2% | not proven | not measured |
-| who calls it | tokens from the cache after the first request in percent | 21 | 13 | 1,902 | 2,020 | +6.2% | +6.6% | +4.2% to +11.9% | more tokens from the cache after the first request in percent | not measured |
+| who calls it | tokens from the cache in percent | 21 | 13 | 62.04 | 60.99 | -1.7% | -3.4% | -12.1% to +6.2% | not proven | not measured |
+| who calls it | tokens from the cache after the first request in percent | 21 | 13 | 90.59 | 96.21 | +6.2% | +6.6% | +4.2% to +11.9% | more tokens from the cache after the first request in percent | not measured |
 | who calls it | cache breaks | 21 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 21 jobs have any) | not measured |
 | who calls it | time to the first answer in ms | 21 | 13 | 195,946 | 200,200 | +2.2% | -3.0% | -22.2% to +12.6% | not proven | not measured |
 | who calls it | time in tools in ms | 21 | 13 | 4,960 | 45,584 | +819.0% | +818.8% | +595.5% to +1138.5% | slower | not measured |
@@ -365,8 +365,8 @@ Before is the side named second in the comparison, after is the side named first
 | how one function reaches another | rest of the time in ms | 21 | 15 | 11,652 | 11,966 | +2.7% | -0.4% | -8.5% to +18.4% | not proven | not measured |
 | how one function reaches another | requests | 21 | 15 | 74.5 | 68 | -8.7% | -14.7% | -27.1% to +1.2% | not proven | not measured |
 | how one function reaches another | reasoning calls | 21 | 15 | 35 | 43.5 | +24.3% | +5.6% | -23.3% to +47.3% | not proven | not measured |
-| how one function reaches another | tokens from the cache in percent | 21 | 15 | 1,356 | 1,300 | -4.1% | -6.8% | -14.1% to +1.3% | not proven | not measured |
-| how one function reaches another | tokens from the cache after the first request in percent | 21 | 15 | 1,810 | 2,001 | +10.5% | +10.0% | +7.1% to +13.5% | more tokens from the cache after the first request in percent | not measured |
+| how one function reaches another | tokens from the cache in percent | 21 | 15 | 64.59 | 61.93 | -4.1% | -6.8% | -14.1% to +1.3% | not proven | not measured |
+| how one function reaches another | tokens from the cache after the first request in percent | 21 | 15 | 86.19 | 95.27 | +10.5% | +10.0% | +7.1% to +13.5% | more tokens from the cache after the first request in percent | not measured |
 | how one function reaches another | cache breaks | 21 | 15 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 21 jobs have any) | not measured |
 | how one function reaches another | time to the first answer in ms | 21 | 15 | 232,404 | 235,204 | +1.2% | -7.9% | -25.6% to +13.7% | not proven | not measured |
 | how one function reaches another | time in tools in ms | 21 | 15 | 4,021 | 50,492 | +1155.7% | +1040.1% | +761.5% to +1570.1% | slower | not measured |
@@ -390,8 +390,8 @@ Before is the side named second in the comparison, after is the side named first
 | what breaks when it changes | rest of the time in ms | 25 | 15 | 15,827 | 15,383 | -2.8% | -7.2% | -18.1% to +2.9% | not proven | not measured |
 | what breaks when it changes | requests | 25 | 15 | 110.5 | 104 | -5.9% | -10.0% | -26.3% to +4.9% | not proven | not measured |
 | what breaks when it changes | reasoning calls | 25 | 15 | 81.5 | 71 | -12.9% | -20.5% | -36.4% to -1.2% | not proven | not measured |
-| what breaks when it changes | tokens from the cache in percent | 25 | 15 | 1,771 | 1,712 | -3.3% | -4.3% | -11.5% to +2.4% | not proven | not measured |
-| what breaks when it changes | tokens from the cache after the first request in percent | 25 | 15 | 2,207 | 2,367 | +7.3% | +7.1% | +5.7% to +8.6% | more tokens from the cache after the first request in percent | not measured |
+| what breaks when it changes | tokens from the cache in percent | 25 | 15 | 70.86 | 68.49 | -3.3% | -4.3% | -11.5% to +2.4% | not proven | not measured |
+| what breaks when it changes | tokens from the cache after the first request in percent | 25 | 15 | 88.28 | 94.69 | +7.3% | +7.1% | +5.7% to +8.6% | more tokens from the cache after the first request in percent | not measured |
 | what breaks when it changes | cache breaks | 25 | 15 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 25 jobs have any) | not measured |
 | what breaks when it changes | time to the first answer in ms | 25 | 15 | 432,884 | 364,560 | -15.8% | -13.5% | -40.2% to +7.4% | not proven | not measured |
 | what breaks when it changes | time in tools in ms | 25 | 15 | 72,019 | 84,731 | +17.7% | +312.3% | +6.9% to +667.8% | slower | not measured |
@@ -410,8 +410,8 @@ Before is the side named second in the comparison, after is the side named first
 | who calls it | rest of the time in ms | 21 | 13 | 11,621 | 10,877 | -6.4% | -4.6% | -17.2% to +1.8% | not proven | not measured |
 | who calls it | requests | 21 | 13 | 63 | 62.5 | -0.8% | -4.3% | -17.1% to +10.1% | not proven | not measured |
 | who calls it | reasoning calls | 21 | 13 | 41.5 | 36 | -13.3% | -18.7% | -34.9% to +2.5% | not proven | not measured |
-| who calls it | tokens from the cache in percent | 21 | 13 | 1,286 | 1,281 | -0.4% | -2.1% | -9.8% to +6.6% | not proven | not measured |
-| who calls it | tokens from the cache after the first request in percent | 21 | 13 | 1,903 | 2,020 | +6.2% | +6.3% | +3.6% to +9.1% | more tokens from the cache after the first request in percent | not measured |
+| who calls it | tokens from the cache in percent | 21 | 13 | 61.26 | 60.99 | -0.4% | -2.1% | -9.8% to +6.6% | not proven | not measured |
+| who calls it | tokens from the cache after the first request in percent | 21 | 13 | 90.61 | 96.21 | +6.2% | +6.3% | +3.6% to +9.1% | more tokens from the cache after the first request in percent | not measured |
 | who calls it | cache breaks | 21 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 21 jobs have any) | not measured |
 | who calls it | time to the first answer in ms | 21 | 13 | 186,103 | 200,200 | +7.6% | +3.0% | -19.4% to +26.4% | not proven | not measured |
 | who calls it | time in tools in ms | 21 | 13 | 5,692 | 45,584 | +700.8% | +660.4% | +528.8% to +870.3% | slower | not measured |
@@ -430,8 +430,8 @@ Before is the side named second in the comparison, after is the side named first
 | how one function reaches another | rest of the time in ms | 21 | 15 | 12,896 | 11,966 | -7.2% | -2.8% | -10.3% to +3.9% | not proven | not measured |
 | how one function reaches another | requests | 21 | 15 | 75.5 | 68 | -9.9% | -16.7% | -29.1% to -1.0% | not proven | not measured |
 | how one function reaches another | reasoning calls | 21 | 15 | 50.5 | 43.5 | -13.9% | -27.9% | -46.3% to -5.2% | not proven | not measured |
-| how one function reaches another | tokens from the cache in percent | 21 | 15 | 1,361 | 1,300 | -4.4% | -7.2% | -15.3% to +0.6% | not proven | not measured |
-| how one function reaches another | tokens from the cache after the first request in percent | 21 | 15 | 1,811 | 2,001 | +10.5% | +10.1% | +7.4% to +13.8% | more tokens from the cache after the first request in percent | not measured |
+| how one function reaches another | tokens from the cache in percent | 21 | 15 | 64.81 | 61.93 | -4.4% | -7.2% | -15.3% to +0.6% | not proven | not measured |
+| how one function reaches another | tokens from the cache after the first request in percent | 21 | 15 | 86.23 | 95.27 | +10.5% | +10.1% | +7.4% to +13.8% | more tokens from the cache after the first request in percent | not measured |
 | how one function reaches another | cache breaks | 21 | 15 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 21 jobs have any) | not measured |
 | how one function reaches another | time to the first answer in ms | 21 | 15 | 230,812 | 235,204 | +1.9% | -7.1% | -23.3% to +16.0% | not proven | not measured |
 | how one function reaches another | time in tools in ms | 21 | 15 | 6,904 | 50,492 | +631.4% | +578.8% | +376.5% to +849.0% | slower | not measured |
@@ -455,8 +455,8 @@ Before is the side named second in the comparison, after is the side named first
 | what breaks when it changes | rest of the time in ms | 25 | 15 | 15,815 | 15,827 | +0.1% | +3.8% | -3.5% to +18.1% | not proven | not measured |
 | what breaks when it changes | requests | 25 | 15 | 119.5 | 110.5 | -7.5% | -5.7% | -16.7% to +2.3% | not proven | not measured |
 | what breaks when it changes | reasoning calls | 25 | 15 | 80.5 | 81.5 | +1.2% | +3.8% | -10.6% to +23.6% | not proven | not measured |
-| what breaks when it changes | tokens from the cache in percent | 25 | 15 | 1,795 | 1,771 | -1.3% | -1.4% | -4.9% to +1.8% | not proven | not measured |
-| what breaks when it changes | tokens from the cache after the first request in percent | 25 | 15 | 2,214 | 2,207 | -0.3% | -0.5% | -2.0% to +1.5% | not proven | not measured |
+| what breaks when it changes | tokens from the cache in percent | 25 | 15 | 71.79 | 70.86 | -1.3% | -1.4% | -4.9% to +1.8% | not proven | not measured |
+| what breaks when it changes | tokens from the cache after the first request in percent | 25 | 15 | 88.57 | 88.28 | -0.3% | -0.5% | -2.0% to +1.5% | not proven | not measured |
 | what breaks when it changes | cache breaks | 25 | 15 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 25 jobs have any) | not measured |
 | what breaks when it changes | time to the first answer in ms | 25 | 15 | 413,593 | 432,884 | +4.7% | -0.8% | -13.8% to +27.4% | not proven | not measured |
 | what breaks when it changes | time in tools in ms | 25 | 15 | 12,686 | 72,019 | +467.7% | +50.5% | +11.5% to +127.2% | not proven | not measured |
@@ -475,8 +475,8 @@ Before is the side named second in the comparison, after is the side named first
 | who calls it | rest of the time in ms | 21 | 13 | 11,762 | 11,621 | -1.2% | -2.6% | -9.4% to +7.6% | not proven | not measured |
 | who calls it | requests | 21 | 13 | 66.5 | 63 | -5.3% | -5.3% | -19.1% to +0.7% | not proven | not measured |
 | who calls it | reasoning calls | 21 | 13 | 38.5 | 41.5 | +7.8% | +7.1% | -6.9% to +20.8% | not proven | not measured |
-| who calls it | tokens from the cache in percent | 21 | 13 | 1,303 | 1,286 | -1.3% | -1.3% | -3.5% to +0.8% | not proven | not measured |
-| who calls it | tokens from the cache after the first request in percent | 21 | 13 | 1,902 | 1,903 | 0.0% | +0.3% | -1.8% to +2.3% | not proven | not measured |
+| who calls it | tokens from the cache in percent | 21 | 13 | 62.04 | 61.26 | -1.3% | -1.3% | -3.5% to +0.8% | not proven | not measured |
+| who calls it | tokens from the cache after the first request in percent | 21 | 13 | 90.59 | 90.61 | 0.0% | +0.3% | -1.8% to +2.3% | not proven | not measured |
 | who calls it | cache breaks | 21 | 13 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 21 jobs have any) | not measured |
 | who calls it | time to the first answer in ms | 21 | 13 | 195,946 | 186,103 | -5.0% | -5.6% | -29.4% to +6.8% | not proven | not measured |
 | who calls it | time in tools in ms | 21 | 13 | 4,960 | 5,692 | +14.8% | +24.0% | -1.8% to +59.9% | not proven | not measured |
@@ -495,8 +495,8 @@ Before is the side named second in the comparison, after is the side named first
 | how one function reaches another | rest of the time in ms | 21 | 15 | 11,652 | 12,896 | +10.7% | +2.6% | -4.4% to +14.3% | not proven | not measured |
 | how one function reaches another | requests | 21 | 15 | 74.5 | 75.5 | +1.3% | +2.5% | -2.2% to +8.1% | not proven | not measured |
 | how one function reaches another | reasoning calls | 21 | 15 | 35 | 50.5 | +44.3% | +50.1% | +29.8% to +78.5% | more reasoning calls | not measured |
-| how one function reaches another | tokens from the cache in percent | 21 | 15 | 1,356 | 1,361 | +0.3% | +0.4% | -2.6% to +3.5% | not proven | not measured |
-| how one function reaches another | tokens from the cache after the first request in percent | 21 | 15 | 1,810 | 1,811 | 0.0% | -0.2% | -2.3% to +2.1% | not proven | not measured |
+| how one function reaches another | tokens from the cache in percent | 21 | 15 | 64.59 | 64.81 | +0.3% | +0.4% | -2.6% to +3.5% | not proven | not measured |
+| how one function reaches another | tokens from the cache after the first request in percent | 21 | 15 | 86.19 | 86.23 | 0.0% | -0.2% | -2.3% to +2.1% | not proven | not measured |
 | how one function reaches another | cache breaks | 21 | 15 | 0 | 0 | - | none in most jobs | - | no verdict: in most jobs both sides have none, so only the totals say something (0 of 21 jobs have any) | not measured |
 | how one function reaches another | time to the first answer in ms | 21 | 15 | 232,404 | 230,812 | -0.7% | -1.1% | -11.6% to +6.7% | not proven | not measured |
 | how one function reaches another | time in tools in ms | 21 | 15 | 4,021 | 6,904 | +71.7% | +74.8% | +52.4% to +105.0% | slower | not measured |

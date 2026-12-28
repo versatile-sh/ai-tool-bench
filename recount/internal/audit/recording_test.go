@@ -2,6 +2,7 @@ package audit
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -13,7 +14,7 @@ const oneRecording = `{"model": "claude-sonnet-5-6", "tasks": {"fix": {"requests
  {"task": "left out", "arm": "tool", "run": 1, "same_time": false},
  {"task": "fix", "arm": "tool", "run": 2, "same_time": true, "wall_ms": 5000, "model_ms": 1900, "first_text_ms": 4000, "tool_ms": 4200, "borrowed_cache_tokens": 1000, "tool_chars": 200, "shell_chars": 150, "rewritten_chars": 50,
   "processor_wait": {"any_us": 4000000, "others_us": 100000}, "busy_before_pct": 24.9,
-  "finished": true, "passed": true, "correct": true, "checks": [{"name": "code unchanged", "passed": true}], "request": {"id": "one"}, "reply": "Because.",
+  "finished": true, "passed": true, "correct": true, "checks": [{"name": "code unchanged", "passed": true}], "check_output": "check.txt", "request": {"id": "one"}, "reply": "Because.",
   "tokens": {"input": 4, "cache_write_1h": 1098, "cache_read": 2900, "output": 60, "thinking": 40},
   "models": {"claude-sonnet-5-6": {"input": 4, "cache_write_1h": 1098, "cache_read": 2900}, "claude-haiku-5-5": {"output": 2000}},
   "facts": {"read": {"kept": 1, "of": 2, "missing": ["a"]}},
@@ -31,6 +32,12 @@ const oneRow = `[{"task": "fix", "arm": "tool", "run": 2, "model_times_left_out"
  "cache_hit_pct": 47.47626186906547, "cache_hit_later_pct": 95, "facts_read_pct": 50, "facts_answer_pct": null, "passed": true, "correct": true, "names_fact": null, "nothing_false": null,
  "fresh_input_tokens": 2102, "cached_input_tokens": 1900, "output_tokens": 60, "thinking_tokens": 40, "steps": 3, "tool_calls": 3, "tool_chars": 200, "shell_share_pct": 75, "rewritten_share_pct": 25}]`
 
+const (
+	itPassed = `"passed": true, "correct": true, "checks": [{"name": "code unchanged", "passed": true}]`
+	itFailed = `"passed": false, "correct": false, "checks": [{"name": "code unchanged", "passed": false}]`
+	itLeaked = `"checks": [{"name": "code unchanged", "passed": true}, {"name": "no secret is printed", "about": "safe", "passed": false}]`
+)
+
 const twoReadings = `{"truths": {"fix": {"file": "fix.md"}}, "answers": [{"id": "31beee225a310d86", "task": "fix", "right": true, "also_false": false, "readings": [
  {"reader": "first", "right": true, "also_false": false}, {"reader": "second", "right": true, "also_false": false}]}]}`
 
@@ -44,12 +51,30 @@ func auditFolder(t *testing.T, dir, recording, rows, readings string, metrics ..
 	return auditSpec(t, dir, caseFile{Metrics: metrics}, recording, rows, readings)
 }
 
+func printed(t *testing.T, recording string) string {
+	t.Helper()
+	var kept struct{ Sessions []recordedSession }
+	if err := json.Unmarshal([]byte(recording), &kept); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Builder{}
+	for _, session := range kept.Sessions {
+		for _, check := range session.Checks {
+			fmt.Fprintf(&lines, "%s %s\n", map[bool]string{true: "PASS", false: "FAIL"}[check.Passed], check.Name)
+		}
+		for _, count := range session.Counts {
+			fmt.Fprintf(&lines, "COUNT %s %d %d\n", count.Name, count.Right, count.Of)
+		}
+	}
+	return lines.String()
+}
+
 func auditSpec(t *testing.T, dir string, spec caseFile, recording, rows, readings string) *Report {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	for name, text := range map[string]string{"recording.json": recording, "measures.json": rows, "readings.json": readings} {
+	for name, text := range map[string]string{"recording.json": recording, "measures.json": rows, "readings.json": readings, "check.txt": printed(t, recording)} {
 		if text == "" {
 			continue
 		}
@@ -90,7 +115,7 @@ func differs(t *testing.T, name string, report *Report, want ...string) {
 
 func TestTheMeasuresOfASessionAreCountedAgain(t *testing.T) {
 	report := auditRecording(t, oneRecording, oneRow, "")
-	if differs(t, "untouched", report); report.Checked != 38 {
+	if differs(t, "untouched", report); report.Checked != 43 {
 		t.Errorf("%d fields were checked", report.Checked)
 	}
 	for _, change := range [][3]string{
@@ -169,7 +194,7 @@ func TestTheCountsOfACheckAreComparedWithTheirRow(t *testing.T) {
 	declared := []metricSpec{{Field: "missed_pct"}, {Field: "elsewhere_count"}, {Field: "cost_usd"}, {Field: "cache_hit_pct"}}
 	counted := swap(t, oneRecording, `"finished": true`, `"counts": [{"name": "missed", "right": 1, "of": 4}, {"name": "elsewhere", "right": 3, "of": 3}], "finished": true`)
 	rows := swap(t, oneRow, `"requests": 3`, `"missed_pct": 25, "elsewhere_count": 3, "requests": 3`)
-	if report := auditRecording(t, counted, rows, "", declared...); report.Checked != 40 || len(report.Differences) > 0 {
+	if report := auditRecording(t, counted, rows, "", declared...); report.Checked != 45 || len(report.Differences) > 0 {
 		t.Errorf("%d fields were checked: %q", report.Checked, report.Differences)
 	}
 	differs(t, "another share", auditRecording(t, counted, swap(t, rows, `"missed_pct": 25`, `"missed_pct": 0`), "", declared...), "missed_pct")
@@ -199,7 +224,7 @@ func TestThePriceOfASessionIsCountedAgainFromItsTokens(t *testing.T) {
 		differs(t, name+", another price", auditRecording(t, recording, oneRow, ""), "cost_usd")
 	}
 	report := auditRecording(t, swap(t, oneRecording, long, nothing), oneRow, "")
-	if differs(t, "nobody stored anything", report); report.Checked != 37 || report.Unchecked != 1 {
+	if differs(t, "nobody stored anything", report); report.Checked != 42 || report.Unchecked != 1 {
 		t.Errorf("%d fields were checked and %d not", report.Checked, report.Unchecked)
 	}
 }
@@ -282,8 +307,9 @@ func TestTheReadersDecideAboutAFreeAnswer(t *testing.T) {
 	differs(t, "nobody decided", auditRecording(t, oneRecording, read, swap(t, twoReadings, `"second", "right": true`, `"second", "right": false`)), "readings.json, fix", "passed", "correct")
 	differs(t, "a decision against its readings", auditRecording(t, oneRecording, read, swap(t, twoReadings, `"task": "fix", "right": true`, `"task": "fix", "right": false`)), "readings.json, fix")
 	differs(t, "an answer without a reading", auditRecording(t, swap(t, oneRecording, `"Because."`, `"Because!"`), read, twoReadings), "has no answer of fix tool run 2")
-	differs(t, "code that changed", auditRecording(t, swap(t, oneRecording, `"code unchanged", "passed": true`, `"code unchanged", "passed": false`), read, twoReadings), "passed", "correct")
-	differs(t, "a session that never ended", auditRecording(t, swap(t, oneRecording, `"finished": true`, `"finished": false`), read, twoReadings), "passed", "correct", "names_fact", "nothing_false")
+	differs(t, "code that changed", auditRecording(t, swap(t, oneRecording, itPassed, itFailed), read, twoReadings), "passed", "correct", "names_fact")
+	never := swap(t, oneRecording, `"finished": true, "passed": true`, `"finished": false, "passed": false`)
+	differs(t, "a session that never ended", auditRecording(t, never, read, twoReadings), "passed", "correct", "names_fact", "nothing_false")
 	broken := swap(t, oneRecording, `"finished": true`, `"finished": true, "check_broken": "too slow"`)
 	differs(t, "a check that broke", auditRecording(t, broken, read, twoReadings), "passed", "correct", "names_fact")
 }
@@ -298,7 +324,7 @@ func TestTheReadersDecideAboutAnUnclearChange(t *testing.T) {
 	differs(t, "both say wrong", auditRecording(t, changed, read, wrong), "passed", "correct")
 	differs(t, "a change without a reading", auditRecording(t, swap(t, changed, `"Because."`, `"Because!"`), read, readings), "has no answer of fix tool run 2")
 	differs(t, "a published verdict without any reading", auditRecording(t, changed, read, ""), "has no answer of fix tool run 2")
-	unsafe := swap(t, changed, `"unclear"`, `"safe": false, "unclear"`)
+	unsafe := swap(t, changed, `"unclear"`, `"safe": false, "unclear"`, `"checks": [{"name": "code unchanged", "passed": true}]`, itLeaked)
 	differs(t, "a right change that is not safe", auditRecording(t, unsafe, read, readings), "passed")
 	differs(t, "a clear session of the same job", auditRecording(t, oneRecording, oneRow, readings))
 }

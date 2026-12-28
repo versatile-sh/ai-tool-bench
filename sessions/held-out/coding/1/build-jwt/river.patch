@@ -1,0 +1,71 @@
+diff --git a/request/doc.go b/request/doc.go
+index c01069c..8671fb8 100644
+--- a/request/doc.go
++++ b/request/doc.go
+@@ -2,6 +2,7 @@
+ // HTTP requests.
+ //
+ // The main function is ParseFromRequest and it's WithClaims variant.
++// RequireToken is a ready made middleware for HS256 bearer tokens.
+ // See examples for how to use the various Extractor implementations
+ // or roll your own.
+ package request
+diff --git a/request/request.go b/request/request.go
+index 5723c80..fd309f5 100644
+--- a/request/request.go
++++ b/request/request.go
+@@ -1,6 +1,7 @@
+ package request
+ 
+ import (
++	"fmt"
+ 	"net/http"
+ 
+ 	"github.com/golang-jwt/jwt/v5"
+@@ -39,6 +40,46 @@ func ParseFromRequest(req *http.Request, extractor Extractor, keyFunc jwt.Keyfun
+ 	return p.parser.ParseWithClaims(tokenString, p.claims, keyFunc)
+ }
+ 
++// RequireToken is a middleware for net/http, chi and other routers: r.Use(request.RequireToken(secret)).
++// It lets a request pass when it has the header "Authorization: Bearer XX", where XX is an unexpired JWT that
++// was signed with HS256 and the given secret. Otherwise it answers 401 and does not call the next handler.
++func RequireToken(secret []byte) func(next http.Handler) http.Handler {
++	verify := func(req *http.Request) error {
++		tokenString, err := BearerExtractor{}.ExtractToken(req)
++		if err != nil {
++			return err
++		}
++		_, err = jwt.ParseWithClaims(tokenString, &jwt.RegisteredClaims{}, func(token *jwt.Token) (any, error) {
++			if token.Method != jwt.SigningMethodHS256 {
++				return nil, fmt.Errorf("unexpected signing method %q", token.Method.Alg())
++			}
++			if len(secret) == 0 {
++				return nil, jwt.ErrInvalidKey
++			}
++			return secret, nil
++		})
++		return err
++	}
++
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
++			switch err := verify(req); err {
++			case nil:
++				next.ServeHTTP(w, req)
++			case ErrNoTokenInRequest:
++				unauthorized(w, "Bearer")
++			default:
++				unauthorized(w, `Bearer error="invalid_token"`)
++			}
++		})
++	}
++}
++
++func unauthorized(w http.ResponseWriter, challenge string) {
++	w.Header().Set("WWW-Authenticate", challenge)
++	http.Error(w, "unauthorized", http.StatusUnauthorized)
++}
++
+ // ParseFromRequestWithClaims is an alias for ParseFromRequest but with custom Claims type.
+ //
+ // Deprecated: use ParseFromRequest and the WithClaims option

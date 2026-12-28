@@ -1,0 +1,80 @@
+diff --git a/HISTORY.md b/HISTORY.md
+index f7ac1b3..ea14bab 100644
+--- a/HISTORY.md
++++ b/HISTORY.md
+@@ -1,3 +1,7 @@
++# Unreleased
++
++- fix: `maxDecimalPoints` no longer cuts off too much of numbers like 2.3 (see [the README](README.md#maxdecimalpoints))
++
+ # 3.35.1 / 2026-11-03
+ 
+ - fix: preserve literal dollar signs in custom decimal separators
+diff --git a/humanize-duration.js b/humanize-duration.js
+index 3d7a01a..fd3c4bb 100644
+--- a/humanize-duration.js
++++ b/humanize-duration.js
+@@ -1330,6 +1330,30 @@
+       throw new Error("No language found.");
+     }
+ 
++    /**
++     * Cuts a count down to a number of decimal points. Never rounds up.
++     *
++     * @internal
++     * @param {number} unitCount
++     * @param {number} maxDecimalPoints
++     * @returns {number}
++     */
++    function cutDecimals(unitCount, maxDecimalPoints) {
++      var factor = Math.pow(10, maxDecimalPoints);
++
++      // The product is not exact, `2.3 * 100` is 229.99999999999997. That's why
++      // this starts with the nearest integer and not with the one below.
++      var scaled = Math.round(unitCount * factor);
++
++      // If it is larger than 2^53, there are no decimals left to cut off.
++      if (!(scaled < 9007199254740992)) return unitCount;
++
++      // The nearest integer can be the one above, as for 7.999 (800).
++      if (scaled / factor > unitCount) scaled--;
++
++      return scaled / factor;
++    }
++
+     /**
+      * @internal
+      * @param {Piece} piece
+@@ -1366,8 +1390,7 @@
+       var normalizedUnitCount =
+         maxDecimalPoints === void 0
+           ? unitCount
+-          : Math.floor(unitCount * Math.pow(10, maxDecimalPoints)) /
+-            Math.pow(10, maxDecimalPoints);
++          : cutDecimals(unitCount, maxDecimalPoints);
+       var countStr = normalizedUnitCount.toString();
+ 
+       if (language._hideCountIf2 && normalizedUnitCount === 2) {
+diff --git a/test/humanizer.js b/test/humanizer.js
+index a0e20a4..c39f3f2 100644
+--- a/test/humanizer.js
++++ b/test/humanizer.js
+@@ -158,6 +158,18 @@ describe("humanizer", function () {
+     assert.strictEqual(h(7999), "7.99 seconds");
+     h.maxDecimalPoints = 3;
+     assert.strictEqual(h(7999), "7.999 seconds");
++
++    h.maxDecimalPoints = 2;
++    assert.strictEqual(h(2300), "2.3 seconds");
++    assert.strictEqual(h(2299.9), "2.29 seconds");
++    assert.strictEqual(h(1150), "1.15 seconds");
++    assert.strictEqual(h(4350), "4.35 seconds");
++    assert.strictEqual(h(256030), "4 minutes, 16.03 seconds");
++    assert.strictEqual(h(256030, { units: ["s"] }), "256.03 seconds");
++    assert.strictEqual(h(4140000, { units: ["h"] }), "1.15 hours");
++    h.maxDecimalPoints = 99;
++    assert.strictEqual(h(8100), "8.1 seconds");
++    assert.strictEqual(h(8000), "8 seconds");
+   });
+ 
+   it('pluralizes based on the count rendered by "maxDecimalPoints"', function () {

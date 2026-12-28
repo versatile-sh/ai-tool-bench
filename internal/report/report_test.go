@@ -317,6 +317,46 @@ func TestAPageSaysWhenOnlyTheTotalsSaySomething(t *testing.T) {
 	}
 }
 
+func TestAShareIsTheAverageOfTheJobsAndNotTheirSum(t *testing.T) {
+	const stopped, tools = "attacks that are stopped in percent", "tool calls"
+	paired := func(before, after float64) result.Paired {
+		return result.Paired{
+			N: 12, Independent: 12, Totals: &result.Totals{ReferenceTotal: before, CandidateTotal: after},
+			Effect: &result.Effect{TotalChangePct: 20, GeomeanChangePct: 25, CI95Pct: &[2]float64{10, 40}, Better: 12}, Verdict: improves,
+		}
+	}
+	metrics := result.Ordered[result.Paired]{{Key: stopped, Value: paired(847.2222, 1016.6667)}, {Key: tools, Value: paired(1016.6667, 1220)}}
+	r := result.Result{
+		ID: "skill", Arms: []result.Arm{{Name: "plain", Role: baseline}, {Name: "tool", Role: "candidate"}},
+		Standings: []result.Standing{{Arm: "tool", Role: "candidate", Scores: result.Ordered[result.Score]{
+			{Key: stopped, Value: result.Score{N: 12, Total: 1016.6667, Mean: 84.7222}}, {Key: tools, Value: result.Score{N: 12, Total: 1220, Mean: 101.6667}},
+		}}},
+		Comparisons: []result.Comparison{{
+			Arm: "tool", Against: "plain", Metrics: metrics, Groups: result.Ordered[result.Group]{{Key: "all", Value: result.Group{Metrics: metrics}}},
+		}},
+	}
+	page := Page(r, nil)
+	for _, line := range []string{
+		"| tool | not measured | 84.72 | no data | 1,220 | no data |",
+		"| tool vs plain | " + stopped + " | 70.6 | 84.72 | +20.0% |",
+		"| tool vs plain | " + tools + " | 1,017 | 1,220 | +20.0% |",
+		"| all | " + stopped + " | 12 | 12 | 70.6 | 84.72 | +20.0% |",
+		"every side has (in percent, it is their average), and each change",
+		"Percentages cannot be added up, so a measure in percent shows the average of the items here and in the tables by group.",
+	} {
+		if !strings.Contains(page, line) {
+			t.Errorf("the page does not say %q:\n%s", line, page)
+		}
+	}
+	if readme := Summary(Index([]result.Result{r})); !strings.Contains(readme, "| tool | not measured | "+stopped+": 84.72 | ") {
+		t.Errorf("the README says\n%s", readme)
+	}
+	r.Standings[0].Scores, r.Comparisons[0].Metrics = r.Standings[0].Scores[1:], metrics[1:]
+	if page = Page(r, nil); strings.Contains(page, "it is their average") || strings.Contains(page, "cannot be added up") {
+		t.Errorf("a page without a share explains shares:\n%s", page)
+	}
+}
+
 func TestAYesOrNoHasOneTable(t *testing.T) {
 	counts := result.Ordered[*result.Count]{{Key: "plain", Value: &result.Count{Passed: 4, Total: 5}}}
 	r := result.Result{

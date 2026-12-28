@@ -3,6 +3,7 @@ import { people } from './data.server.ts'
 import { TESTED } from './result-words.ts'
 import { resultOf, testedSkills } from './result.server.ts'
 import { SIDES } from './result.ts'
+import { caseOfSkill } from './tested.server.ts'
 import { textOf } from './texts.server.ts'
 import { countOver } from '../before-after-pages.ts'
 
@@ -46,5 +47,23 @@ describe.skipIf(names.length === 0)('the skills with a published test', () => {
       ({ facts, counts, notes }) => facts && facts.length !== (counts['kept']?.of ?? 0) - notes.added.length,
     )
     expect(wrong.map(({ job, side }) => `${job} ${side}`)).toEqual([])
+  })
+
+  test('a review that misses a defect is no mistake of the skill, because the measure that decides counts it', () => {
+    const reviews = names.flatMap((name) => resultOf(name) ?? [])
+    const missed = reviews.filter(({ measures }) =>
+      measures.some(({ metric }) => metric === 'planted defects found in percent'),
+    )
+    expect(missed.flatMap(({ failures }) => failures)).toEqual([])
+  })
+
+  test('without the time of the whole job a test shows the time waiting for the model', () => {
+    const clocks = names.flatMap((name) => {
+      const entry = caseOfSkill(name)
+      const timed = entry?.metrics.some((metric) => metric.name === 'total time in ms')
+      const shown = resultOf(name)?.measures.find(({ kind }) => kind === 'time')?.metric
+      return entry && !timed ? [shown] : []
+    })
+    expect(clocks.filter((metric) => metric !== 'time waiting for the model in ms')).toEqual([])
   })
 })

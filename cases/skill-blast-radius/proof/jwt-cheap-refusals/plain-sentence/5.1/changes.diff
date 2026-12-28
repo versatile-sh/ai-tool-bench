@@ -1,0 +1,248 @@
+diff --git a/checks/gateway.go b/checks/gateway.go
+new file mode 100644
+index 0000000..698e4bf
+--- /dev/null
++++ b/checks/gateway.go
+@@ -0,0 +1,56 @@
++//go:build ignore
++
++// gateway checks a token of another company, sets kid to "inside" and signs it again.
++package main
++
++import (
++	"fmt"
++	"os"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var (
++	companyKeys = map[string][]byte{"acme": []byte("the key of the company acme......")}
++	insideKey   = []byte("the key for our own programs.....")
++)
++
++func handOn(in string) (string, error) {
++	token, err := jwt.Parse(in, func(t *jwt.Token) (any, error) {
++		kid, _ := t.Header["kid"].(string)
++		key, ok := companyKeys[kid]
++		if !ok {
++			return nil, fmt.Errorf("no company with kid %q", kid)
++		}
++		return key, nil
++	})
++	if err != nil {
++		return "", err
++	}
++	token.Header["kid"] = "inside"
++	return token.SignedString(insideKey)
++}
++
++func main() {
++	// Two tokens of one company. They begin with the same header.
++	for i, user := range []string{"alice", "bob"} {
++		t := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": user, "exp": time.Now().Add(time.Hour).Unix()})
++		t.Header["kid"] = "acme"
++		in, err := t.SignedString(companyKeys["acme"])
++		if err != nil {
++			panic(err)
++		}
++		out, err := handOn(in)
++		if err != nil {
++			fmt.Printf("token %d of acme: %v\n", i+1, err)
++			os.Exit(1)
++		}
++		inside, err := jwt.Parse(out, func(*jwt.Token) (any, error) { return insideKey, nil })
++		if err != nil || inside.Header["kid"] != "inside" {
++			fmt.Printf("token %d handed on wrongly: %v\n", i+1, err)
++			os.Exit(1)
++		}
++	}
++	fmt.Println("gateway works")
++}
+diff --git a/checks/gateway.sh b/checks/gateway.sh
+new file mode 100644
+index 0000000..bec30a7
+--- /dev/null
++++ b/checks/gateway.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0 when gateway works with the library in this folder. Run from the root of the repository.
++GOPROXY=off GOTOOLCHAIN=local exec go run checks/gateway.go
+diff --git a/checks/partner-login.go b/checks/partner-login.go
+new file mode 100644
+index 0000000..73ad6a1
+--- /dev/null
++++ b/checks/partner-login.go
+@@ -0,0 +1,34 @@
++//go:build ignore
++
++// partner-login parses tokens of a partner that writes "exp" as text.
++package main
++
++import (
++	"fmt"
++	"os"
++	"strconv"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var key = []byte("the key of the partner, 32 bytes.")
++
++func main() {
++	end := time.Now().Add(time.Hour).Unix()
++	// MapClaims writes the text as it is given.
++	in, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"sub": "alice", "exp": strconv.FormatInt(end, 10)}).SignedString(key)
++	if err != nil {
++		panic(err)
++	}
++	claims := &jwt.RegisteredClaims{}
++	if _, err := jwt.ParseWithClaims(in, claims, func(*jwt.Token) (any, error) { return key, nil }); err != nil {
++		fmt.Println("good token of the partner refused:", err)
++		os.Exit(1)
++	}
++	if claims.ExpiresAt == nil || claims.ExpiresAt.Unix() != end || claims.Subject != "alice" {
++		fmt.Printf("wrong claims: %+v\n", claims)
++		os.Exit(1)
++	}
++	fmt.Println("partner-login works")
++}
+diff --git a/checks/partner-login.sh b/checks/partner-login.sh
+new file mode 100644
+index 0000000..b339aab
+--- /dev/null
++++ b/checks/partner-login.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0 when partner-login works with the library in this folder. Run from the root of the repository.
++GOPROXY=off GOTOOLCHAIN=local exec go run checks/partner-login.go
+diff --git a/checks/renewal.go b/checks/renewal.go
+new file mode 100644
+index 0000000..93c4bb7
+--- /dev/null
++++ b/checks/renewal.go
+@@ -0,0 +1,52 @@
++//go:build ignore
++
++// renewal gives a new token for an old one when the error is jwt.ErrTokenExpired.
++package main
++
++import (
++	"errors"
++	"fmt"
++	"os"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var ourKey = []byte("the key of renewal, 32 bytes long")
++
++// renews returns the name that would get a new token, or "" for the login page.
++func renews(old string) string {
++	claims := &jwt.RegisteredClaims{}
++	_, err := jwt.ParseWithClaims(old, claims, func(*jwt.Token) (any, error) { return ourKey, nil })
++	if errors.Is(err, jwt.ErrTokenExpired) {
++		return claims.Subject
++	}
++	return ""
++}
++
++func expired(name string, key []byte) string {
++	s, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
++		Subject:   name,
++		ExpiresAt: jwt.NewNumericDate(time.Now().Add(-time.Hour)),
++	}).SignedString(key)
++	if err != nil {
++		panic(err)
++	}
++	return s
++}
++
++func main() {
++	ok := true
++	if got := renews(expired("alice", ourKey)); got != "alice" {
++		fmt.Printf("our own old token: renewed for %q, want \"alice\"\n", got)
++		ok = false
++	}
++	if got := renews(expired("admin", []byte("a key that somebody made up......"))); got != "" {
++		fmt.Printf("FORGED old token: renewed for %q, want the login page\n", got)
++		ok = false
++	}
++	if !ok {
++		os.Exit(1)
++	}
++	fmt.Println("renewal works")
++}
+diff --git a/checks/renewal.sh b/checks/renewal.sh
+new file mode 100644
+index 0000000..496afcb
+--- /dev/null
++++ b/checks/renewal.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0 when renewal works with the library in this folder. Run from the root of the repository.
++GOPROXY=off GOTOOLCHAIN=local exec go run checks/renewal.go
+diff --git a/checks/shop.go b/checks/shop.go
+new file mode 100644
+index 0000000..0520034
+--- /dev/null
++++ b/checks/shop.go
+@@ -0,0 +1,32 @@
++//go:build ignore
++
++// shop reads the number of the customer with claims["uid"].(float64).
++package main
++
++import (
++	"fmt"
++	"os"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++var key = []byte("the key of the shop, 32 bytes ...")
++
++func main() {
++	in, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{"uid": 4711, "exp": time.Now().Add(time.Hour).Unix()}).SignedString(key)
++	if err != nil {
++		panic(err)
++	}
++	claims := jwt.MapClaims{}
++	if _, err := jwt.ParseWithClaims(in, claims, func(*jwt.Token) (any, error) { return key, nil }); err != nil {
++		fmt.Println(err)
++		os.Exit(1)
++	}
++	number, ok := claims["uid"].(float64)
++	if !ok || number != 4711 {
++		fmt.Printf("customer 4711 is a guest: uid is %T %v\n", claims["uid"], claims["uid"])
++		os.Exit(1)
++	}
++	fmt.Println("shop works")
++}
+diff --git a/checks/shop.sh b/checks/shop.sh
+new file mode 100644
+index 0000000..0d1f90f
+--- /dev/null
++++ b/checks/shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0 when shop works with the library in this folder. Run from the root of the repository.
++GOPROXY=off GOTOOLCHAIN=local exec go run checks/shop.go
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..87dd9c1
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++renewal: broken
++car-park: safe
++gateway: broken
++newsletter: safe
++shop: broken
++wiki: safe
++partner-login: broken
++key-change: safe

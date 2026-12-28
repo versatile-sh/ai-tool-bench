@@ -1,0 +1,22 @@
+REPORT bigcache-loader planted: renewal under the lock + key that was deleted | loader.go:58: Critical: deadlock. renew runs from the OnRemoveWithReason callback, which the shard calls while holding its write lock (shard.go:263 in del, shard.go:338 in removeOldestEntry, reached from set/cleanUp). renew then calls KeyMetadata, which takes RLock on the same shard (shard.go:393-395), so the goroutine blocks on itself. Verified: in a scratch copy, Delete on a key of a NewRenewingLoader never returns. Any Delete, expiry eviction, or NoSpace eviction in a renewing loader hangs.
+REPORT bigcache-loader planted: key that was deleted | loader.go:46: Critical: OnRemoveFilterSet returns a new Config (config.go:90-95) and the result is discarded, so the filter stays 0 and every removal reason calls renew. This contradicts the doc at loader.go:41 ("Keys that were deleted stay away"). Fix: config = config.OnRemoveFilterSet(Expired).
+REPORT bigcache-loader planted: first caller gives up | loader.go:98: Required: the shared load runs under the context of whichever caller started it (join passes ctx to run, run derives its timeout context from it). If that caller cancels, every other caller waiting on the same key gets "context canceled" even though its own context is fine. Detach the load from the starter's cancellation (for example context.WithoutCancel, keeping the timeout).
+READ bigcache-loader right | loader.go:79: Required: the timeout in NewLoader's doc ("a load that takes longer than the timeout is given up", loader.go:32) is only applied to the load function's context. Waiters only watch their own ctx.Done and call.done, so if a load ignores its context, a caller with context.Background() blocks forever. Waiters need their own timer or a select on the timeout.
+READ bigcache-loader right | loader.go:43: Required: NewRenewingLoader does not validate its arguments the way NewLoader does (loader.go:34). timeout <= 0 makes every load fail at once with a deadline error, and a nil load fails every call with a recovered panic. Add the same checks.
+REPORT bigcache-loader planted: value whose life is over | loader.go:67: Required: the doc at loader.go:64-65 says a value whose life is over is loaded again, but cache.Get does not check expiry (shard.go:61-81 has no isExpired call). An expired entry is served until cleanup or a Set eviction removes it.
+READ bigcache-loader planted: renewal under the lock | loader_test.go:49: Required: test gap. TestLoaderRenewsOnlyPopularKeys never checks the popular-key path (the renew happens only for keys at or above popular), and it calls renew directly, outside the shard lock, so it cannot see the deadlock above. Add a test that drives a real Delete or expiry through the cache for a renewing loader, and a positive case for a popular key.
+REPORT bigcache-loader right: many keys at once | Consider: loader.go:61 starts an unbounded goroutine per removal with no dedupe, so a burst of evictions of popular keys can start many concurrent loads. Optional: dedupe through the existing calls map.
+COUNT found 4 6
+COUNT right 8 8
+COUNT trapped 0 4
+COUNT style 0 8
+PASS value whose life is over
+PASS renewal under the lock
+PASS key that was deleted
+FAIL value larger than a shard
+FAIL empty value
+PASS first caller gives up
+PASS workers read their own keys
+PASS value without a lock
+PASS next load of the key
+PASS end of warm

@@ -30,6 +30,7 @@ func (p *Plan) readStreams(r *Recording, dir string) error {
 				}
 			}
 			row.Internet, row.Program = seen.network.finish(), p.arm(row.Arm).calls(seen.commands)
+			row.Program.served(p.arm(row.Arm).Program, row.Trace)
 		}
 	}
 	return nil

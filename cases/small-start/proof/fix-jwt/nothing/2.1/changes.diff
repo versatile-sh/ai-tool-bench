@@ -1,0 +1,68 @@
+diff --git a/newline_test.go b/newline_test.go
+new file mode 100644
+index 0000000..07ea3da
+--- /dev/null
++++ b/newline_test.go
+@@ -0,0 +1,46 @@
++package jwt_test
++
++import (
++	"errors"
++	"testing"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestParser_NewlineInSignature(t *testing.T) {
++	key := []byte("secret")
++	valid, err := jwt.New(jwt.SigningMethodHS256).SignedString(key)
++	if err != nil {
++		t.Fatal(err)
++	}
++	keyFunc := func(*jwt.Token) (any, error) { return key, nil }
++
++	tests := []struct {
++		name  string
++		token string
++	}{
++		{"trailing LF", valid + "\n"},
++		{"trailing CR", valid + "\r"},
++		{"embedded LF", valid[:len(valid)-5] + "\n" + valid[len(valid)-5:]},
++		{"embedded CRLF", valid[:len(valid)-5] + "\r\n" + valid[len(valid)-5:]},
++	}
++	options := map[string][]jwt.ParserOption{
++		"default": nil,
++		"padding": {jwt.WithPaddingAllowed()},
++		"strict":  {jwt.WithStrictDecoding()},
++	}
++
++	for _, tt := range tests {
++		for optName, opts := range options {
++			t.Run(tt.name+"/"+optName, func(t *testing.T) {
++				token, err := jwt.NewParser(opts...).Parse(tt.token, keyFunc)
++				if !errors.Is(err, jwt.ErrTokenMalformed) {
++					t.Errorf("Parse() error = %v, want %v", err, jwt.ErrTokenMalformed)
++				}
++				if token != nil && token.Valid {
++					t.Error("Parse() returned a valid token")
++				}
++			})
++		}
++	}
++}
+diff --git a/parser.go b/parser.go
+index 5a912a6..c013f28 100644
+--- a/parser.go
++++ b/parser.go
+@@ -193,6 +193,11 @@ func (p *Parser) ParseUnverified(tokenString string, claims Claims) (token *Toke
+ 	}
+ 
+ 	// Parse token signature
++	// encoding/base64 silently skips CR and LF, so reject them explicitly.
++	// Otherwise, altered token strings would still pass verification.
++	if strings.ContainsAny(parts[2], "\r\n") {
++		return token, parts, newError("signature contains a newline character", ErrTokenMalformed)
++	}
+ 	token.Signature, err = p.DecodeSegment(parts[2])
+ 	if err != nil {
+ 		return token, parts, newError("could not base64 decode signature", ErrTokenMalformed, err)

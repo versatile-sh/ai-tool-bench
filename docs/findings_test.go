@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -100,10 +101,11 @@ func TestTheFindingsCountTheToolsForSingleTexts(t *testing.T) {
 			}
 		}
 	}
-	if len(shorter) != 7 || less != 6 || fmt.Sprint(whole) != "[toon]" {
+	slices.Sort(whole)
+	if len(shorter) != 8 || less != 7 || fmt.Sprint(whole) != "[flavors toon yek]" {
 		t.Errorf("%d tools, %d of them made a text shorter, and without a loss %v", len(shorter), less, whole)
 	}
-	if says := "Of seven tools that we tried on single texts, six made them shorter, and only one of these six, TOON, lost nothing that we had looked for."; !strings.Contains(text(t, findings), says) {
+	if says := "Of eight tools that we tried on single texts, seven made them shorter, and only three of these seven, TOON, `yek` and our own `flavors`, lost nothing that we had looked for."; !strings.Contains(text(t, findings), says) {
 		t.Errorf("the page no longer says %q", says)
 	}
 }
@@ -117,8 +119,8 @@ type question struct {
 	Arm, Against, State string
 	Main                bool
 	Metrics             map[string]struct {
-		Change float64    `json:"geomean_change_pct"`
-		Range  [2]float64 `json:"ci95_pct"`
+		Change float64     `json:"geomean_change_pct"`
+		Range  *[2]float64 `json:"ci95_pct"`
 		Says   string
 	}
 	Outcomes map[string]struct{ Candidate, Reference result.Count }
@@ -126,21 +128,26 @@ type question struct {
 
 func mainQuestions(t *testing.T) []question {
 	t.Helper()
+	return slices.DeleteFunc(toolQuestions(t), func(q question) bool { return !q.Main })
+}
+
+func toolQuestions(t *testing.T) []question {
+	t.Helper()
 	var out []question
 	for _, one := range everyRecording(t) {
 		var is struct {
 			Title, Apart string
 			Arms         []result.Arm
+			Standings    []result.Standing
 			Comparisons  []question
 		}
 		load(t, "results/"+one.name+".json", &is)
 		if is.Apart != "" {
 			continue
 		}
+		var found []question
+		main := map[string]bool{}
 		for _, q := range is.Comparisons {
-			if !q.Main {
-				continue
-			}
 			q.recording, q.title, q.size = one.name, is.Title, one.part
 			for _, arm := range is.Arms {
 				if arm.Name == q.Arm && arm.Tool != nil {
@@ -148,7 +155,19 @@ func mainQuestions(t *testing.T) []question {
 					q.loaded = one.addOns[arm.Name+" with "+arm.Tool.Name+" "+arm.Tool.Version] == one.ofSide[arm.Name]
 				}
 			}
-			out = append(out, q)
+			found = append(found, q)
+			main[q.tool] = main[q.tool] || q.Main
+		}
+		base := ""
+		for _, side := range is.Standings {
+			if side.Role == "baseline" {
+				base = side.Arm
+			}
+		}
+		for _, q := range found {
+			if q.Main || q.tool != "" && !main[q.tool] && q.Against == base {
+				out = append(out, q)
+			}
 		}
 	}
 	return out
@@ -195,14 +214,26 @@ func wholeJobs(t *testing.T) string {
 	t.Helper()
 	handed := pasted(t)
 	lines := []string{"| Test | Tool | Price | Time | Right jobs, with the tool and without | Sessions that used the tool | Size so far |", "|---|---|---|---|---|---|---|"}
-	for _, q := range mainQuestions(t) {
-		row := fmt.Sprintf("| [%s](../results/%s.md) | `%s` |", q.title, q.recording, q.tool)
+	for _, q := range toolQuestions(t) {
+		tool := "`" + q.tool + "`"
+		if q.Arm == "setsuzoku" {
+			tool += ", called by our Setsuzoku"
+		}
+		row := fmt.Sprintf("| [%s](../results/%s.md) | %s |", q.title, q.recording, tool)
 		for _, name := range []string{"cost in dollars", "total time in ms"} {
-			is, bold := q.Metrics[name], ""
+			is, there := q.Metrics[name]
+			bold, span := "", "no range"
 			if is.Says != "" {
 				bold = "**"
 			}
-			row += fmt.Sprintf(" %s%s%s (%s to %s) |", bold, signed(is.Change), bold, signed(is.Range[0]), signed(is.Range[1]))
+			if is.Range != nil {
+				span = signed(is.Range[0]) + " to " + signed(is.Range[1])
+			}
+			if there {
+				row += fmt.Sprintf(" %s%s%s (%s) |", bold, signed(is.Change), bold, span)
+			} else {
+				row += " not published |"
+			}
 		}
 		var right struct{ Candidate, Reference result.Count }
 		for _, metric := range namesOfRight {
@@ -219,7 +250,7 @@ func wholeJobs(t *testing.T) string {
 func tried(t *testing.T) string {
 	t.Helper()
 	tools := map[string]bool{}
-	for _, q := range mainQuestions(t) {
+	for _, q := range toolQuestions(t) {
 		tools[q.tool] = true
 	}
 	return fmt.Sprint(len(tools))
@@ -228,7 +259,7 @@ func tried(t *testing.T) string {
 func unproven(t *testing.T) string {
 	t.Helper()
 	proven := map[string]bool{}
-	for _, q := range mainQuestions(t) {
+	for _, q := range toolQuestions(t) {
 		proven[q.tool] = proven[q.tool] || q.Metrics["cost in dollars"].Says != ""
 	}
 	n := 0
@@ -242,7 +273,7 @@ func unproven(t *testing.T) string {
 
 func TestTheFindingsSayWhatTheWholeJobsShow(t *testing.T) {
 	sorted := map[string][]string{}
-	for _, q := range mainQuestions(t) {
+	for _, q := range toolQuestions(t) {
 		if q.tool == "" {
 			t.Errorf("%s does not name the tool of %s", q.recording, q.Arm)
 		}
@@ -256,14 +287,14 @@ func TestTheFindingsSayWhatTheWholeJobsShow(t *testing.T) {
 		if q.State == "saves-quality-held" {
 			sorted["held"] = append(sorted["held"], q.tool)
 		}
-		if is := q.Metrics["cost in dollars"].Range; q.recording == "work-ast-grep-repo" && (is[0] <= -2 || q.size != "all") {
+		if is := q.Metrics["cost in dollars"].Range; q.recording == "work-ast-grep-repo" && (is == nil || is[0] <= -2 || q.size != "all") {
 			t.Errorf("the pages say that a saving of 2%% does not fit to the complete recording of %s, and its range is %v", q.tool, is)
 		}
-		if q.runs != nil {
+		if q.Main && q.runs != nil {
 			sorted["used"] = append(sorted["used"], fmt.Sprintf("%s %d", q.tool, 100*q.runs.Used/q.runs.Of))
 		}
 	}
-	if is, want := fmt.Sprint(sorted["used"]), "[codemod 78 comby 92 rtk 92 graphify 100 blast-radius 100 unslop 100 ast-grep 16 difftastic 100 esbuild 60]"; is != want {
+	if is, want := fmt.Sprint(sorted["used"]), "[codemod 78 comby 92 rtk 92 graphify 100 blast-radius 100 code-review-and-quality 100 security-and-hardening 100 unslop 100 ast-grep 16 difftastic 100 esbuild 60]"; is != want {
 		t.Errorf("the pages say that the agent hardly used ast-grep and left four other tools unused now and then, and the shares are %s", is)
 	}
 	delete(sorted, "used")
@@ -273,12 +304,12 @@ func TestTheFindingsSayWhatTheWholeJobsShow(t *testing.T) {
 			t.Errorf("%s is %v, %v", path, is, err)
 		}
 	}
-	if is := fmt.Sprint(sorted); is != "map[cheaper:[graphify-sessions graphify work-esbuild-paste esbuild work-html-to-markdown html-to-markdown work-toon toon] dearer:[skill-unslop unslop work-yek-repo yek] held:[graphify esbuild html-to-markdown toon]]" {
+	if is := fmt.Sprint(sorted); is != "map[cheaper:[graphify-2 graphify graphify-sessions graphify work-esbuild-paste esbuild work-flavors-confirm flavors work-flavors-confirm toon work-flavors-confirm jq work-flavors-json flavors work-flavors-json toon work-flavors-json jq work-html-to-markdown html-to-markdown work-toon toon work-toon jq] dearer:[graphify-2 serena graphify-2 tokensave graphify-2-callers serena graphify-2-callers tokensave skill-code-review-and-quality-haiku code-review-and-quality skill-security-and-hardening security-and-hardening skill-unslop unslop work-yek-repo yek] held:[graphify graphify esbuild flavors toon jq flavors toon jq html-to-markdown toon jq]]" {
 		t.Errorf("the recordings are %s", is)
 	}
 	for _, says := range []string{
-		"tools: four made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown and TOON when a person pastes the shortened text), two made it dearer (`yek`, when somebody hands over a whole folder, and `unslop`, a skill for rewriting texts), and for the other",
-		"All four are proven to have lost fewer than 10 in 100 right answers in our jobs, and for html-to-markdown one line of Perl did the same for less.",
+		"tools: six made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown, TOON, our own `flavors` and `jq`, which only takes the spaces out of JSON, when a person pastes the shortened text), six made it dearer (`serena` and `tokensave`, which answer questions about code, `yek`, when somebody hands over a whole folder, and three skills, `unslop` for rewriting texts, `security-and-hardening` for finishing a service and `code-review-and-quality` for reviews), and for the other",
+		"All six are proven to have lost fewer than 10 in 100 right answers in our jobs, and for html-to-markdown one line of Perl did the same for less.",
 	} {
 		if !strings.Contains(text(t, findings), says) {
 			t.Errorf("the page no longer says %q", says)

@@ -1,16 +1,38 @@
 # Reviewing a change before it is merged
 
-An agent reviews a change and writes down the defects. Does the skill [code-review-and-quality](https://github.com/addyosmani/agent-skills/blob/702dac3bb2282d8c88c003acb15070e21331cd08/skills/code-review-and-quality/SKILL.md) make it find more of them? Does one plain sentence do the same?
+**No gain is proven for the skill, and a review with it cost more.** An agent reviews a change and writes down the defects. Does the skill [code-review-and-quality](https://github.com/addyosmani/agent-skills/blob/702dac3bb2282d8c88c003acb15070e21331cd08/skills/code-review-and-quality/SKILL.md) make it find more of them? Does one plain sentence do the same?
 
 **Published so far:**
 
 <!-- table: published -->
-Nothing.
+- [Reviewing a change before it is merged, with the skill code-review-and-quality and Claude Haiku 5.5](../../../results/skill-code-review-and-quality-haiku.md)
 <!-- /table -->
 
-**Claude Haiku 5.5 answers it.** We had planned the same with Claude Sonnet 5.6, as a recording and a page of its own. In a trial with these jobs Sonnet named 92 of 100 planted defects, over all sides together. That leaves so little for a skill to add that [our rule](#how-hard-the-defects-are) stopped it before the recording.
+<!-- table: outcome -->
+**Not proven, and dearer.** With the skill, a review names more of the planted defects in 6 of the 12 changes, fewer in 5, and as many in 1. The typical change is -0.7%, with a range from -11.2% to +9.7%. The price of a review typically changed by +24.3%, with a range from +15.2% to +29.9%. It rose in 12 of the 12 changes, and that is proven. [The whole result](../../../results/skill-code-review-and-quality-haiku.md) has all 180 reviews.
+<!-- /table -->
 
-This page was written on 2026-12-24, before the recording. The question, the number that decides, the second number and the plain sentence are one day older. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
+<!-- table: sides -->
+| Side | Planted defects named | Reports that are right | Right places called wrong | Complete reviews | Average price of a review |
+|---|---:|---:|---:|---:|---:|
+| The request alone | 221 of 360 | 350 of 409 | 14 of 240 | 2 of 60 | $0.0125 |
+| One plain sentence | 226 of 360 | 275 of 289 | 2 of 240 | 2 of 60 | $0.0136 |
+| The skill | 220 of 360 | 340 of 378 | 12 of 240 | 1 of 60 | $0.0155 |
+<!-- /table -->
+
+Only the first column decides. A report is one line of a review, and [remarks about style](#how-a-review-is-judged) are left out of the second column.
+
+**One plain sentence did better on the second number.** With it, the share of right reports typically changed by [+10.4%](../../../results/skill-code-review-and-quality-haiku.json "comparisons[arm=plain-sentence,against=no-skill].metrics.reports that are right in percent.geomean_change_pct") against the request alone. Against that sentence, the skill changed the share by [-3.9%](../../../results/skill-code-review-and-quality-haiku.json "comparisons[arm=code-review-and-quality,against=plain-sentence].metrics.reports that are right in percent.geomean_change_pct"). Both are proven, but they are second questions of this test, and no other test has repeated them. The sentence found no more defects either.
+
+**Claude Haiku 5.5 wrote these reviews, and not Claude Sonnet 5.6 as in our other recordings.** We had planned both. In the first trial Sonnet named 36 of 36 planted defects. We made the jobs harder, and it still named 66 of 72, over all sides together. That leaves so little for a skill to add that the sides could not have been told apart, so [our rule](#how-hard-the-defects-are) stopped it before the recording. **This result says nothing about Sonnet.**
+
+**What it cannot show:**
+
+- **A small gain.** A real change of [38.6%](../../../results/skill-code-review-and-quality-haiku.json "comparisons[arm=code-review-and-quality,against=no-skill].metrics.planted defects found in percent.visible_pct") or more would be proven in 80 of 100 tests like this one. A smaller one is easy to miss, so "not proven" does not say that there is none.
+- **The time of a whole review.** The computer was busy in [48 of 60 rounds](../../../cases/skill-code-review-and-quality-haiku/case.toml "all times of 48 of 60 rounds are left out on every side"), and their times count on no side. The other twelve began beside other work, so only [the time waiting for the model](../../../docs/TIME.md#why-a-busy-computer-spoils-a-time) can be compared in them. The total time is not shown. The wait typically changed by [-4.2%](../../../results/skill-code-review-and-quality-haiku.json "comparisons[arm=code-review-and-quality,against=no-skill].metrics.time waiting for the model in ms.geomean_change_pct") in [7](../../../results/skill-code-review-and-quality-haiku.json "comparisons[arm=code-review-and-quality,against=no-skill].metrics.time waiting for the model in ms.n") of the 12 changes, and that is not proven.
+- **Everything else** that stands [at the end of this page](#what-a-result-will-not-say).
+
+This page was written on 2026-12-24, before the recording. The result above and [what it says about the readers](#what-the-readers-said) came on 25 December. The question, the number that decides, the second number and the plain sentence are one day older than the page. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
 
 ## What is tested
 
@@ -89,6 +111,21 @@ The first three were too easy. We replaced 46 defects by the real ones, at least
 
 - The readers also get 100 reports that the program placed by itself. A checksum draws them. The page of the result says in how many of them the readers disagree. When these are more than 5, the readers read all reports, and their word counts everywhere.
 - Among the lines are 132 whose answer we know. A reader who judges more than 5 of 100 of them differently is replaced, before anybody opens a result.
+
+### What the readers said
+
+Claude Opus 5.6 and Claude Sonnet 5.6 read on 25 December, each alone, and a fresh Claude Opus 5.6 read the lines on which they differed. Haiku had written the reviews, so it read none. [All decisions with their reasons](readings/haiku.json) are published.
+
+| What | How many |
+|---|---:|
+| Reports that the program left open | [427](readings/haiku.json "counts.open") |
+| Lines that needed the third reader | [56](readings/haiku.json "counts.third") |
+| Known lines that a reader judged differently, of 132 | 0 and 0 |
+| Reports placed by the program, of the 100 drawn, in which the readers disagreed with it | [3](readings/haiku.json "counts.placed_apart") |
+
+So neither reader was replaced, and the program keeps its word.
+
+**We took out words that could give a side away.** The skill teaches words for the severity of a defect, such as "Critical", "Nit" and "Optional". A reader who knows it could have guessed the side. So we took these words out of 50 lines, on all sides and also out of our own. The guide had not promised that. We decided it on 25 December before anybody read, and nobody had opened a side.
 
 [`TestTheJudgeOfASkillTellsRightFromWrong`](../../../internal/session/skills_proof_test.go) proves the jobs and the judge in containers. The five answers of each job are ours: a complete review, one in another form, one that calls the four right places wrong, one full of taste, and one that says "please check this" about everything.
 

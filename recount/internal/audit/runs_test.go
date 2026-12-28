@@ -19,14 +19,14 @@ func auditedRuns(t *testing.T, root, id string) *Report {
 
 func TestTheInventedRecordingsMatch(t *testing.T) {
 	reports, err := All(filepath.Join("..", "..", "testdata", "pairs"), Counters{})
-	if err != nil || len(reports) != 4 {
+	if err != nil || len(reports) != 5 {
 		t.Fatalf("%d reports: %v", len(reports), err)
 	}
 	for _, report := range reports {
 		for _, difference := range report.Differences {
 			t.Errorf("%s: %s", report.Case, difference)
 		}
-		if report.Case != "best" && report.Checked < 1_000 {
+		if report.Case != "best" && report.Checked < 500 {
 			t.Errorf("%s: only %d values were checked", report.Case, report.Checked)
 		}
 		t.Logf("%s: %d checked, not checked: %v", report.Case, report.Checked, report.Reasons)

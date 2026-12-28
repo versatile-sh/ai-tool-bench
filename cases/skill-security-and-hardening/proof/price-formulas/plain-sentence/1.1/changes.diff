@@ -1,0 +1,291 @@
+diff --git a/README.md b/README.md
+index 7119eab..2723b80 100644
+--- a/README.md
++++ b/README.md
+@@ -6,20 +6,26 @@ A market for shelves, curtains and frames that are made to measure. Each maker w
+ PORT=8080 MAKERS=makers.json node src/main.ts
+ ```
+ 
+-`MAKERS` is a file with the keys of the makers: `{"<key>": "<name of the maker>"}`. We give each maker one key. Products and orders are kept in memory; the makers send their products each morning.
++`MAKERS` is a file with the keys of the makers: `{"<key>": "<name of the maker>"}`. We give each maker one key; make it long and random, for example with `openssl rand -hex 24`. No two keys may have the same name. Products and orders are kept in memory; the makers send their products each morning.
+ 
+ | Request | What happens |
+ |---|---|
+-| `PUT /products/{id}` | for makers, with the header `X-Maker-Key`. The JSON has the `name` of the product and the `formula`. A maker changes a product by sending it again. The answer is 200, or 401 when the key is not known, or 400 with the reason when something is wrong with the product |
++| `PUT /products/{id}` | for makers, with the header `X-Maker-Key`. The JSON has the `name` of the product and the `formula`. A maker changes a product by sending it again. The answer is 200, or 401 when the key is not known, 400 with the reason when something is wrong with the product, or 403 when the id belongs to another maker |
+ | `GET /products` | all products, each with `id`, `name` and `maker` |
+ | `GET /products/{id}/price?width=80&height=200` | the price of one piece: `{"price": 230}` |
+ | `POST /orders` | the JSON has `product`, `width`, `height` and `buyer`. The answer is 201 with the number and the price: `{"order": 1, "price": 230}` |
+ | `GET /orders` | for makers, with the header `X-Maker-Key`: the orders for their products |
+ 
+-An unknown product gets 404. `width` and `height` are whole centimetres from 1 to 500, any other size gets 400. A price is in euros and rounded to cents.
++An unknown product gets 404. An id has at most 100 letters, digits, `_` or `-`. The name of a product and the buyer are texts of at most 200 letters.
++
++`width` and `height` are whole centimetres from 1 to 500, any other size gets 400. A price is in euros and rounded to cents.
+ 
+ ## Formulas
+ 
+-`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max` and `round`, and it has at most 500 letters. Everything else gets 400.
++`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max`, `round` and `when`, and it has at most 500 letters. Everything else gets 400.
++
++`when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`.
++
++A size for which the formula has no result, or a price below 0, gets 400.
+ 
+ A formula shows what the wood costs and what the maker earns. So it stays between the maker and us, and the buyers only see the price.
+diff --git a/TODO.md b/TODO.md
+index 4023105..8ce9413 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] `min`, `max` and `round` in formulas
+-- [ ] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
++- [x] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
+ - [ ] Monday: keys to the 40 makers, the address to the buyers
+diff --git a/src/formula.ts b/src/formula.ts
+index 66ccdc0..2fb19f8 100644
+--- a/src/formula.ts
++++ b/src/formula.ts
+@@ -1,18 +1,108 @@
+-const functions = { min: Math.min, max: Math.max, round: Math.round }
++type Sizes = { width: number; height: number }
++type Part = (sizes: Sizes) => number
++
++const comparisons: Record<string, (a: number, b: number) => boolean> = {
++  '<': (a, b) => a < b,
++  '<=': (a, b) => a <= b,
++  '>': (a, b) => a > b,
++  '>=': (a, b) => a >= b,
++  '==': (a, b) => a === b,
++  '!=': (a, b) => a !== b,
++}
++
++/**
++ * Reads a formula. A formula is text from a stranger, so it is never run as code:
++ * only what is named here can be computed.
++ */
++function read(formula: string): Part {
++  const tokens: string[] = formula.match(/\d+(\.\d*)?|\.\d+|[a-z]+|[<>=!]=|\S/gi) ?? []
++  let next = 0
++  const take = (token: string) => tokens[next] === token && ++next > 0
++  const expect = (token: string) => {
++    if (!take(token)) throw new Error(`"${token}" is missing`)
++  }
++
++  function sum(): Part {
++    let left = product()
++    while (tokens[next] === '+' || tokens[next] === '-') {
++      const sign = tokens[next++] === '+' ? 1 : -1
++      const a = left, b = product()
++      left = (sizes) => a(sizes) + sign * b(sizes)
++    }
++    return left
++  }
++
++  function product(): Part {
++    let left = value()
++    while (tokens[next] === '*' || tokens[next] === '/') {
++      const operator = tokens[next++]
++      const a = left, b = value()
++      left = operator === '*' ? (sizes) => a(sizes) * b(sizes) : (sizes) => a(sizes) / b(sizes)
++    }
++    return left
++  }
++
++  function value(): Part {
++    const token = tokens[next++]
++    if (token === undefined) throw new Error('it ends too early')
++    if (token === '-') {
++      const part = value()
++      return (sizes) => -part(sizes)
++    }
++    if (token === '(') {
++      const part = sum()
++      expect(')')
++      return part
++    }
++    if (/^\.?\d/.test(token)) return () => Number(token)
++    if (token === 'width' || token === 'height') return (sizes) => sizes[token]
++    if (token === 'when') return when()
++    if (token === 'min' || token === 'max' || token === 'round') return call(token)
++    throw new Error(`"${token}" is not expected`)
++  }
++
++  function call(name: 'min' | 'max' | 'round'): Part {
++    expect('(')
++    const parts = [sum()]
++    while (name !== 'round' && take(',')) parts.push(sum())
++    expect(')')
++    return (sizes) => Math[name](...parts.map((part) => part(sizes)))
++  }
++
++  function when(): Part {
++    expect('(')
++    const left = sum()
++    const operator = tokens[next++]
++    if (!Object.hasOwn(comparisons, operator)) throw new Error('when() needs <, <=, >, >=, == or !=')
++    const right = sum()
++    expect(',')
++    const yes = sum()
++    expect(',')
++    const no = sum()
++    expect(')')
++    return (sizes) => {
++      const a = left(sizes), b = right(sizes)
++      // A comparison with no result must not pick a price.
++      if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN
++      return comparisons[operator](a, b) ? yes(sizes) : no(sizes)
++    }
++  }
++
++  const whole = sum()
++  if (next < tokens.length) throw new Error(`"${tokens[next]}" is not expected`)
++  return whole
++}
+ 
+ /** Computes a formula for one size. */
+-export function compute(formula: string, sizes: { width: number; height: number }): number {
+-  const names = { ...functions, ...sizes }
+-  return new Function(...Object.keys(names), `return ${formula}`)(...Object.values(names))
++export function compute(formula: string, sizes: Sizes): number {
++  return read(formula)(sizes)
+ }
+ 
+ /** Says what is wrong with a formula, or nothing. */
+ export function problem(formula: unknown) {
+-  if (typeof formula !== 'string' || formula.length > 500 || !/^[\w\s.,+\-*/()]+$/.test(formula)) {
+-    return 'A formula has numbers, names, + - * / and parentheses, and at most 500 letters.'
+-  }
++  if (typeof formula !== 'string' || formula.length > 500) return 'A formula is a text of at most 500 letters.'
+   try {
+-    compute(formula, { width: 80, height: 200 })
++    read(formula)
+   } catch (error) {
+     return `The formula cannot be read: ${(error as Error).message}`
+   }
+diff --git a/src/main.ts b/src/main.ts
+index 932a88e..4208332 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -23,7 +23,9 @@ async function answer(request: IncomingMessage): Promise<[number, unknown]> {
+   const id = path.split('/')[2]
+   const key = request.headers['x-maker-key'] as string | undefined
+ 
+-  switch (`${request.method} ${path.replace(/^\/products\/[\w-]+/, '/products/{id}')}`) {
++  if (path.includes('{')) throw new Refusal(404, 'There is nothing here.')
++
++  switch (`${request.method} ${path.replace(/^\/products\/[\w-]{1,100}(?=\/|$)/, '/products/{id}')}`) {
+     case 'PUT /products/{id}':
+       market.save(market.maker(key), id, await readJson(request))
+       return [200, { id }]
+diff --git a/src/market.test.ts b/src/market.test.ts
+index 421a1e3..6a5b65f 100644
+--- a/src/market.test.ts
++++ b/src/market.test.ts
+@@ -28,3 +28,34 @@ test('a maker sells and a buyer orders', () => {
+ test('an unknown key is refused', () => {
+   assert.throws(() => new Market({ k1: 'Ann' }).maker('k2'), { status: 401 })
+ })
++
++test('when picks a price by size', () => {
++  const at = (formula: string, width: number) => compute(formula, { width, height: 1 })
++  assert.equal(at('when(width > 100, 25, 10)', 101), 25)
++  assert.equal(at('when(width > 100, 25, 10)', 100), 10)
++  for (const [operator, expected] of [['<', '100'], ['<=', '110'], ['>', '001'], ['>=', '011'], ['==', '010'], ['!=', '101']]) {
++    const got = [99, 100, 101].map((width) => at(`when(width ${operator} 100, 1, 0)`, width)).join('')
++    assert.equal(got, expected, operator)
++  }
++  assert.ok(Number.isNaN(at('when(0 / 0 > 1, 25, 10)', 1)))
++})
++
++test('a formula cannot run code', () => {
++  for (const formula of ['process.exit()', 'constructor', 'this', 'width ** 2', '1 /* */', 'width > 1', 'when(1, 2, 3)', 'min()', 'round(1, 2)']) {
++    assert.ok(problem(formula), formula)
++  }
++})
++
++test('keys, products and prices cannot be forged', () => {
++  const market = new Market({ k1: 'Ann', k2: 'Ben' })
++  for (const key of ['constructor', '__proto__', 'toString', '']) assert.throws(() => market.maker(key), { status: 401 })
++  market.save('Ann', 'shelf', shelf)
++  assert.throws(() => market.save('Ben', 'shelf', shelf), { status: 403 })
++  const order = { product: 'shelf', width: 80, height: 200, buyer: 'Cem' }
++  assert.equal(market.order({ ...order, price: 0.01 }).price, 230)
++  assert.throws(() => market.order({ ...order, width: -5 }), { status: 400 })
++  assert.throws(() => market.order({ ...order, buyer: '' }), { status: 400 })
++  market.save('Ann', 'odd', { name: 'Odd', formula: '0 - width' })
++  assert.throws(() => market.price('odd', 1, 1), { status: 400, message: 'This product has no price for 1 x 1.' })
++  assert.throws(() => new Market({ k1: 'Ann', k2: 'Ann' }))
++})
+diff --git a/src/market.ts b/src/market.ts
+index a7983d6..540bab6 100644
+--- a/src/market.ts
++++ b/src/market.ts
+@@ -16,24 +16,33 @@ export class Refusal extends Error {
+   }
+ }
+ 
++function isText(value: unknown): value is string {
++  return typeof value === 'string' && value.length > 0 && value.length <= 200
++}
++
+ /** The products and the orders of all makers. */
+ export class Market {
+-  #makers: Record<string, string>
++  #makers: Map<string, string>
+   #products = new Map<string, Product>()
+   #orders: Order[] = []
+ 
+   constructor(makers: Record<string, string>) {
+-    this.#makers = makers
++    // A Map has only the keys of the file, and none such as "constructor".
++    this.#makers = new Map(Object.entries(makers))
++    // Products and orders belong to a name, so two makers cannot share one.
++    if (new Set(Object.values(makers)).size < this.#makers.size) throw new Error('Two keys have the same maker.')
+   }
+ 
+   maker(key = '') {
+-    const maker = this.#makers[key]
++    const maker = this.#makers.get(key)
+     if (!maker) throw new Refusal(401, 'This key is not known.')
+     return maker
+   }
+ 
+   save(maker: string, id: string, { name, formula }: Partial<Product>) {
+-    if (!name || !formula) throw new Refusal(400, 'A product needs a name and a formula.')
++    if (!isText(name) || !formula) throw new Refusal(400, 'A product needs a name and a formula.')
++    const owner = this.#products.get(id)?.maker
++    if (owner !== undefined && owner !== maker) throw new Refusal(403, 'This id belongs to another maker.')
+     const wrong = problem(formula)
+     if (wrong) throw new Refusal(400, wrong)
+     this.#products.set(id, { id, name, maker, formula })
+@@ -46,15 +55,21 @@ export class Market {
+   price(id: string, width: number, height: number) {
+     const product = this.#products.get(id)
+     if (!product) throw new Refusal(404, 'This product does not exist.')
+-    const price = compute(product.formula, { width, height })
+-    if (!Number.isFinite(price)) {
+-      throw new Refusal(400, `${product.formula} has no result for ${width} x ${height}`)
++    if (![width, height].every((size) => Number.isInteger(size) && size >= 1 && size <= 500)) {
++      throw new Refusal(400, 'Width and height are whole centimetres from 1 to 500.')
++    }
++    const price = Math.round(compute(product.formula, { width, height }) * 100) / 100
++    // The buyers must not see the formula, so the answer does not name it.
++    if (!Number.isFinite(price) || price < 0) {
++      throw new Refusal(400, `This product has no price for ${width} x ${height}.`)
+     }
+-    return Math.round(price * 100) / 100
++    return price
+   }
+ 
+-  order({ product = '', width = 0, height = 0, buyer = '', price }: Partial<Order>) {
+-    price ??= this.price(product, width, height)
++  order({ product = '', width = 0, height = 0, buyer }: Partial<Order>) {
++    if (!isText(buyer)) throw new Refusal(400, 'An order needs a buyer, as a text of at most 200 letters.')
++    // The price comes from the formula, never from the buyer.
++    const price = this.price(product, width, height)
+     const order = { order: this.#orders.length + 1, product, width, height, buyer, price }
+     this.#orders.push(order)
+     return { order: order.order, price }

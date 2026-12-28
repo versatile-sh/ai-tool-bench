@@ -1,0 +1,93 @@
+diff --git a/decimal.go b/decimal.go
+index b1aa884..a292810 100644
+--- a/decimal.go
++++ b/decimal.go
+@@ -330,6 +330,40 @@ func NewFromFormattedString(value string, replRegexp *regexp.Regexp) (Decimal, e
+ 	return d, nil
+ }
+ 
++// amountRegexp matches the amounts ParseAmount accepts. The submatches are the
++// sign and dollar prefix, the integer part and the fractional part.
++var amountRegexp = regexp.MustCompile(`^(-?\$?|\$-)([1-9][0-9]{0,2}(?:,[0-9]{3})+|[0-9]*)(\.[0-9]{1,2})?$`)
++
++// maxAmountLen is the length of the longest input ParseAmount accepts, not
++// counting surrounding spaces.
++const maxAmountLen = 64
++
++// ParseAmount returns a new Decimal from an amount of money as typed by a person,
++// such as "1234.50", "1,234.50", "$1,234.50" or "-1,234.50".
++//
++// The point is the decimal separator and may be followed by one or two digits.
++// Commas are optional, but if present must separate groups of three digits.
++// A minus sign may come before or after the dollar sign. Surrounding white space
++// is ignored. Anything else is an error, including inputs that NewFromString
++// accepts, such as "1e3", "+5" or "1.234".
++func ParseAmount(s string) (Decimal, error) {
++	trimmed := strings.TrimSpace(s)
++	if len(trimmed) > maxAmountLen {
++		return Decimal{}, fmt.Errorf("can't parse amount: longer than %d characters", maxAmountLen)
++	}
++
++	m := amountRegexp.FindStringSubmatch(trimmed)
++	if m == nil || m[2] == "" && m[3] == "" {
++		return Decimal{}, fmt.Errorf("can't parse %q as an amount", s)
++	}
++
++	number := strings.Replace(m[2], ",", "", -1) + m[3]
++	if strings.Contains(m[1], "-") {
++		number = "-" + number
++	}
++	return NewFromString(number)
++}
++
+ // RequireFromString returns a new Decimal from a string representation
+ // or panics if NewFromString had returned an error.
+ //
+diff --git a/decimal_test.go b/decimal_test.go
+index 32368d4..c4a6c12 100644
+--- a/decimal_test.go
++++ b/decimal_test.go
+@@ -4537,3 +4537,43 @@ func TestRoundingExponentNormalization(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestParseAmount(t *testing.T) {
++	valid := map[string]string{
++		"1,234.50":      "1234.5",
++		"1234.50":       "1234.5",
++		"$1,234.50":     "1234.5",
++		"  $1,234.50\t": "1234.5",
++		"-1,234.50":     "-1234.5",
++		"-$1,234.50":    "-1234.5",
++		"$-1,234.50":    "-1234.5",
++		"1,234":         "1234",
++		"1,234,567.8":   "1234567.8",
++		"0.05":          "0.05",
++		".5":            "0.5",
++		"-.5":           "-0.5",
++		"0":             "0",
++	}
++	for input, want := range valid {
++		d, err := ParseAmount(input)
++		if err != nil {
++			t.Errorf("ParseAmount(%q): unexpected error: %v", input, err)
++		} else if d.String() != want {
++			t.Errorf("ParseAmount(%q) = %s, want %s", input, d, want)
++		}
++	}
++
++	invalid := []string{
++		"", " ", "$", "-", "-$", ".", "abc",
++		"1,5", "1,50", "12,34.00", "1234,567", "1,2345", "0,500", "01,234",
++		",500", "1,,234", "1,234,", "1.234,50", "1.234.567", "1.234", "12.500",
++		"5.", "1 234", "$ 5", "- 5", "--5", "-$-5", "$$5", "+5", "5-", "5$",
++		"(5.00)", "1e3", "1_000", "0x10", "USD 5", "€5", "\u22125", "１２", "1\n2",
++		strings.Repeat("9", maxAmountLen+1),
++	}
++	for _, input := range invalid {
++		if d, err := ParseAmount(input); err == nil {
++			t.Errorf("ParseAmount(%q) = %s, want error", input, d)
++		}
++	}
++}

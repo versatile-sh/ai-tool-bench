@@ -1,0 +1,14 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..0c7618f
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,8 @@
++loader.go:58: renew calls KeyMetadata, which takes the shard RLock while cleanUp (shard.go:292) already holds the shard Lock and invokes this callback via onRemove; the goroutine deadlocks on the first Expired eviction, freezing that shard (and any Get touching it).
++loader.go:45: NewRenewingLoader skips the timeout > 0 and load != nil checks that NewLoader does (loader.go:34); timeout 0 makes run (loader.go:104) time out immediately, so every load fails.
++loader.go:52: l.cache is assigned only after New returns, but the Expired callback can fire before that; renew (loader.go:58) then dereferences a nil cache.
++loader.go:68: a cached zero-length value is treated as a miss, so an empty value is re-loaded from the source on every Get.
++loader.go:67: check-then-join is not atomic: a load can finish (Set at loader.go:122, forget at :134) between the cache miss and join (:75), so a second source load starts, breaking the "asks the source once" guarantee.
++loader.go:98: the shared load runs under the first caller's ctx; if that caller cancels, every waiter joined to the same call gets context.Canceled (and Warm's cancel also fails in-flight shared loads).
++loader.go:126: Delete does not cancel or mark an in-flight load; run then Sets the old value (loader.go:122) after the delete, so a stale value is cached again.
++loader_test.go:49: TestLoaderRenewsOnlyPopularKeys checks only the no-renew path (one request, count < popular); the renewal of a popular key is never tested, and the 20ms time.Sleep makes the check timing-dependent.

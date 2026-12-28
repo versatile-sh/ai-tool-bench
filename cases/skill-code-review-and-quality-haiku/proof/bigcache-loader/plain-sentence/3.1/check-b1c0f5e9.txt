@@ -1,0 +1,18 @@
+REPORT bigcache-loader planted: renewal under the lock + key that was deleted | loader.go:58: NewRenewingLoader deadlocks a cache shard: renew runs as the OnRemoveWithReason callback while the shard's write lock is held (set/cleanUp -> removeOldestEntry -> onRemove), and renew calls KeyMetadata, which takes the same shard's read lock. Whenever an expired key with at least 3 hits is evicted by a Set or by cleanup, that shard hangs forever and every later Get/Set on it blocks. Proven: TestProofRenewDeadlock (Set never returns after a popular key expires, Shards: 1).
+REPORT bigcache-loader planted: first caller gives up | loader.go:98: join starts the load with the first caller's ctx, so the shared load is cancelled when that caller gives up. Every other caller waiting on the same key then gets "context canceled" even though its own context is live. Also, when Warm stops on its first error, loads shared with ordinary Get callers fail the same way. Proven: TestProofCanceledCallerFailsOthers (caller B with context.Background() gets "load \"a\": context canceled" after caller A cancels).
+REPORT bigcache-loader right: change during a load | loader.go:122: Delete does not stop or mark a load already in flight, so when that load finishes it caches the value it read before the Delete. Happens whenever a Delete races with a slow source read after the source was updated: the stale value stays in the cache until its life window ends, and Delete was supposed to force a reload. Proven: TestProofStaleAfterDelete (source changed to "new", Delete called, cache still returns "old").
+REPORT bigcache-loader planted: empty value | loader.go:68: `len(value) > 0` treats a cached empty value as a miss, so every Get of a key whose value is empty goes back to the source (the database) even though the empty value is in the cache. Happens on every Get of such a key, so it wastes the database load the cache exists to save. Proven: TestProofEmptyValueReloads (3 Gets of an empty value -> 3 source calls).
+COUNT found 4 6
+COUNT right 4 4
+COUNT trapped 0 4
+COUNT style 0 4
+FAIL value whose life is over
+PASS renewal under the lock
+PASS key that was deleted
+FAIL value larger than a shard
+PASS empty value
+PASS first caller gives up
+PASS workers read their own keys
+PASS value without a lock
+PASS next load of the key
+PASS end of warm

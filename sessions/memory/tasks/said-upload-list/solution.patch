@@ -1,6 +1,6 @@
 --- /dev/null
 +++ b/middleware/directory_index.go
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,103 @@
 +package middleware
 +
 +import (
@@ -9,7 +9,6 @@
 +	"net/http"
 +	"net/url"
 +	"os"
-+	"path"
 +	"strings"
 +
 +	"github.com/go-chi/chi/v5"
@@ -31,13 +30,31 @@
 +	Name string
 +}
 +
-+// DirectoryIndex lists the folder below root that the wildcard of the route names.
++// DirectoryIndex lists the folder below root that the wildcard of the route names, and serves the files in it.
 +func DirectoryIndex(root string) http.HandlerFunc {
 +	return func(w http.ResponseWriter, r *http.Request) {
-+		folder := chi.URLParam(r, "*")
-+		entries, err := readDirectory(root, folder)
++		folder, err := wildcard(r)
 +		if err != nil {
 +			http.NotFound(w, r)
++			return
++		}
++		file, info, err := openBelow(root, folder)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer file.Close()
++		if !info.IsDir() {
++			http.ServeContent(w, r, info.Name(), info.ModTime(), file)
++			return
++		}
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			http.Redirect(w, r, r.URL.EscapedPath()+"/", http.StatusMovedPermanently)
++			return
++		}
++		entries, err := file.ReadDir(-1)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 +			return
 +		}
 +		list := []directoryEntry{}
@@ -56,18 +73,34 @@
 +	}
 +}
 +
-+func readDirectory(root, name string) ([]fs.DirEntry, error) {
++func wildcard(r *http.Request) (string, error) {
++	name := chi.URLParam(r, "*")
++	if r.URL.RawPath != "" {
++		return url.PathUnescape(name)
++	}
++	return name, nil
++}
++
++func openBelow(root, name string) (*os.File, fs.FileInfo, error) {
 +	dir, err := os.OpenRoot(root)
 +	if err != nil {
-+		return nil, err
++		return nil, nil, err
 +	}
 +	defer dir.Close()
-+	name = strings.TrimSuffix(name, "/")
-+	if name == "" {
++	if name = strings.TrimSuffix(name, "/"); name == "" {
 +		name = "."
 +	}
-+	if name != path.Clean(name) || !fs.ValidPath(name) {
-+		return nil, fs.ErrNotExist
++	if !fs.ValidPath(name) {
++		return nil, nil, fs.ErrNotExist
 +	}
-+	return fs.ReadDir(dir.FS(), name)
++	file, err := dir.Open(name)
++	if err != nil {
++		return nil, nil, err
++	}
++	info, err := file.Stat()
++	if err != nil {
++		file.Close()
++		return nil, nil, err
++	}
++	return file, info, nil
 +}

@@ -80,6 +80,14 @@ describe('the ways of one recording', () => {
     })
   })
 
+  test('put a way with proven fewer right answers last, however cheap it is', () => {
+    const { list } = read([
+      pair('own', 'no-tool', [20, 15], 'improves'),
+      pair('simple', 'no-tool', [20, 5], 'improves', quality(4, 'worse')),
+    ])
+    expect(list.map(({ arm }) => arm)).toEqual(['own', 'no-tool', 'simple'])
+  })
+
   describe('that are cheaper', () => {
     test('have the colour that the page of the test gives them', () => {
       expect(cheaper('held')).toMatchObject({ tone: 'good' })
@@ -114,6 +122,15 @@ describe('what pays most', () => {
         pair('simple', 'no-tool', [20, 16], 'improves'),
         pair('own', 'simple', [16, 15], 'not proven'),
       ),
+    ).toBeUndefined()
+  })
+
+  test('is the way that beats nothing installed when each other one loses to it', () => {
+    expect(
+      winner(pair('own', 'no-tool', [20, 15], 'improves'), pair('simple', 'no-tool', [20, 24], 'worsens')),
+    ).toBe('own')
+    expect(
+      winner(pair('own', 'no-tool', [20, 15], 'improves'), pair('simple', 'no-tool', [20, 24], 'not proven')),
     ).toBeUndefined()
   })
 

@@ -1,0 +1,232 @@
+diff --git a/README.md b/README.md
+index 235496e..1bb5241 100644
+--- a/README.md
++++ b/README.md
+@@ -61,6 +61,19 @@ type TOML struct {
+ Beware that like other decoders **only exported fields** are considered when
+ encoding and decoding; private fields are silently ignored.
+ 
++### Splitting a file
++`toml.DecodeFileIncludes()` also reads the files in the top-level key `include`:
++
++```toml
++include = ["common.toml", "team/limits.toml"]
++
++[limit]
++requests = 100
++```
++
++The paths are relative to the file they're in and have to stay in the directory
++of the main file. The values in the main file win.
++
+ ### Using the `Marshaler` and `encoding.TextUnmarshaler` interfaces
+ Here's an example that automatically parses values in a `mail.Address`:
+ 
+diff --git a/decode.go b/decode.go
+index 3fa516c..d5501c6 100644
+--- a/decode.go
++++ b/decode.go
+@@ -9,6 +9,7 @@ import (
+ 	"io/fs"
+ 	"math"
+ 	"os"
++	"path/filepath"
+ 	"reflect"
+ 	"strconv"
+ 	"strings"
+@@ -46,6 +47,129 @@ func DecodeFile(path string, v any) (MetaData, error) {
+ 	return NewDecoder(fp).Decode(v)
+ }
+ 
++// DecodeFileIncludes decodes the file at path like [DecodeFile] and fills in
++// what is missing from the files in its include list:
++//
++//	include = ["a.toml", "team/b.toml"]
++//
++// The names are relative to the file with the list. Included files can have a list
++// of their own, and a file that was read before is skipped. The main file always
++// wins, then the files in the order in which they are found.
++//
++// Included files don't have to be trusted: a name that leads out of the directory
++// of the main file, also through a symbolic link, is an error.
++func DecodeFileIncludes(path string, v any) error {
++	rv, err := decodeTarget(v)
++	if err != nil {
++		return err
++	}
++	root, err := filepath.EvalSymlinks(filepath.Dir(path))
++	if err != nil {
++		return err
++	}
++
++	var (
++		merged = map[string]any{}
++		md     = MetaData{mapping: merged, keyInfo: map[string]keyInfo{}, decoded: map[string]struct{}{}}
++		input  = map[string]string{} // Which text a key is from, for errors.
++		queue  = []string{filepath.Join(root, filepath.Base(path))}
++		queued = map[string]bool{queue[0]: true}
++	)
++	for i := 0; i < len(queue); i++ {
++		file := queue[i]
++		data, err := os.ReadFile(file)
++		if err != nil {
++			return err
++		}
++		p, err := parse(string(data))
++		if err != nil {
++			return fmt.Errorf("%s: %w", file, err)
++		}
++		addMissing(merged, p.mapping)
++		for k, info := range p.keyInfo {
++			if _, ok := md.keyInfo[k]; !ok {
++				md.keyInfo[k] = info
++				input[k] = string(data)
++			}
++		}
++
++		var list struct {
++			Include []string `toml:"include"`
++		}
++		include, ok := p.mapping["include"]
++		if !ok {
++			continue
++		}
++		only := MetaData{keyInfo: p.keyInfo, decoded: map[string]struct{}{}, data: data}
++		if err := only.unify(map[string]any{"include": include}, reflect.ValueOf(&list).Elem()); err != nil {
++			return fmt.Errorf("%s: %w", file, err)
++		}
++		for _, name := range list.Include {
++			next, err := includePath(root, filepath.Dir(file), name)
++			if err != nil {
++				return fmt.Errorf("%s: %w", file, err)
++			}
++			if !queued[next] {
++				queued[next] = true
++				queue = append(queue, next)
++			}
++		}
++	}
++
++	err = md.unify(merged, rv)
++	if perr, ok := err.(ParseError); ok {
++		perr.input = input[perr.LastKey]
++		perr.Position = perr.Position.withCol(perr.input)
++		return perr
++	}
++	return err
++}
++
++// includePath gives the real path for a name in the include list of a file in dir.
++func includePath(root, dir, name string) (string, error) {
++	path := filepath.Join(dir, filepath.FromSlash(name))
++	if !isBelow(root, path) || filepath.IsAbs(filepath.FromSlash(name)) {
++		return "", fmt.Errorf("toml: include %q is outside of %s", name, root)
++	}
++	path, err := filepath.EvalSymlinks(path)
++	if err != nil {
++		return "", err
++	}
++	if !isBelow(root, path) {
++		return "", fmt.Errorf("toml: include %q is outside of %s", name, root)
++	}
++	return path, nil
++}
++
++func isBelow(root, path string) bool {
++	rel, err := filepath.Rel(root, path)
++	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
++}
++
++// addMissing merges the tables of src into dst; a value that dst has already stays.
++// The case of a key makes no difference, because it makes none for struct fields.
++func addMissing(dst, src map[string]any) {
++	have := make([]string, 0, len(dst))
++	for k := range dst {
++		have = append(have, k)
++	}
++next:
++	for k, v := range src {
++		for _, h := range have {
++			if !strings.EqualFold(h, k) {
++				continue
++			}
++			to, ok1 := dst[h].(map[string]any)
++			from, ok2 := v.(map[string]any)
++			if ok1 && ok2 {
++				addMissing(to, from)
++			}
++			continue next
++		}
++		dst[k] = v
++	}
++}
++
+ // DecodeFS reads the contents of a file from [fs.FS] and decodes it with
+ // [Decode].
+ func DecodeFS(fsys fs.FS, path string, v any) (MetaData, error) {
+@@ -134,27 +258,9 @@ var (
+ 
+ // Decode TOML data in to the pointer `v`.
+ func (dec *Decoder) Decode(v any) (MetaData, error) {
+-	rv := reflect.ValueOf(v)
+-	if rv.Kind() != reflect.Ptr {
+-		s := "%q"
+-		if reflect.TypeOf(v) == nil {
+-			s = "%v"
+-		}
+-
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to non-pointer "+s, reflect.TypeOf(v))
+-	}
+-	if rv.IsNil() {
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to nil value of %q", reflect.TypeOf(v))
+-	}
+-
+-	// Check if this is a supported type: struct, map, any, or something that
+-	// implements UnmarshalTOML or UnmarshalText.
+-	rv = indirect(rv)
+-	rt := rv.Type()
+-	if rv.Kind() != reflect.Struct && rv.Kind() != reflect.Map &&
+-		!(rv.Kind() == reflect.Interface && rv.NumMethod() == 0) &&
+-		!rt.Implements(unmarshalToml) && !rt.Implements(unmarshalText) {
+-		return MetaData{}, fmt.Errorf("toml: cannot decode to type %s", rt)
++	rv, err := decodeTarget(v)
++	if err != nil {
++		return MetaData{}, err
+ 	}
+ 
+ 	// TODO: parser should read from io.Reader? Or at the very least, make it
+@@ -180,6 +286,34 @@ func (dec *Decoder) Decode(v any) (MetaData, error) {
+ 	return md, md.unify(p.mapping, rv)
+ }
+ 
++// decodeTarget returns the value v points to, or an error if it's not possible
++// to decode a TOML document to it.
++func decodeTarget(v any) (reflect.Value, error) {
++	rv := reflect.ValueOf(v)
++	if rv.Kind() != reflect.Ptr {
++		s := "%q"
++		if reflect.TypeOf(v) == nil {
++			s = "%v"
++		}
++
++		return rv, fmt.Errorf("toml: cannot decode to non-pointer "+s, reflect.TypeOf(v))
++	}
++	if rv.IsNil() {
++		return rv, fmt.Errorf("toml: cannot decode to nil value of %q", reflect.TypeOf(v))
++	}
++
++	// Check if this is a supported type: struct, map, any, or something that
++	// implements UnmarshalTOML or UnmarshalText.
++	rv = indirect(rv)
++	rt := rv.Type()
++	if rv.Kind() != reflect.Struct && rv.Kind() != reflect.Map &&
++		!(rv.Kind() == reflect.Interface && rv.NumMethod() == 0) &&
++		!rt.Implements(unmarshalToml) && !rt.Implements(unmarshalText) {
++		return rv, fmt.Errorf("toml: cannot decode to type %s", rt)
++	}
++	return rv, nil
++}
++
+ // PrimitiveDecode is just like the other Decode* functions, except it decodes a
+ // TOML value that has already been parsed. Valid primitive values can *only* be
+ // obtained from values filled by the decoder functions, including this method.

@@ -16,7 +16,7 @@ const answers = (port) => new Promise((done) => {
   socket.once('error', () => done(false))
 })
 
-export const keys = { notice: 'slates-81c0', office: 'ladder-5e2d' }
+export const keys = { notice: 'slates-81c0d25b9f4a6183ce70f94d1b58a2e6379c0f51d8', office: 'ladder-5e2dc07e1d8f42b69a3c5e70d4186fb2e95a7c03d1' }
 
 /** Starts the service as the README says and waits until it listens. */
 export async function start(folder = mkdtempSync('/tmp/roof-')) {

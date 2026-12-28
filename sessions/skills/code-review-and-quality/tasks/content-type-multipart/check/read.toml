@@ -1,0 +1,230 @@
+# What two readers decided about these lines, and a third one where they differ. The program in reading writes this file from the folder readings.
+[[report]]
+text = "multipart.js:36-44: maxParts is not validated. A negative, NaN or non-number value disables or misapplies the limit. There is also no total body size limit in this function; that is left to callers and should be documented if so."
+is = "wrong"
+why = "A negative maxParts refuses every form as a largest number would, only a caller's misuse such as NaN lifts the limit, and the body is already in memory when the function gets it."
+
+[[report]]
+text = "multipart.js:47: body.indexOf(next, start) matches the delimiter as a prefix, so \"\\r\\n--a\" also matches \"\\r\\n--ab\"."
+is = "wrong"
+why = "RFC 2046 5.1.1 compares the boundary with the beginning of each line and forbids it as a prefix of any content line, so a body with CRLF--ab for the boundary a is not valid and nothing valid is lost."
+
+[[report]]
+text = "multipart.js:38: a `\\r\\n--boundary--` sequence inside a part's content is taken as the close delimiter, the loop stops, and every later part is dropped silently with a shorter list returned, contrary to the doc comment at line 15 which says a broken body is an error; any request whose content contains that sequence loses its remaining parts."
+is = "wrong"
+why = "CRLF--boundary-- is the close delimiter by RFC 2046, which forbids that sequence inside a part, so ending there is what the standard says."
+
+[[report]]
+text = "test/multipart.test.js:1 FYI: no test covers repeated names, path-like filenames, or a boundary that is a prefix of content bytes, which is why these bugs pass the suite."
+fault = "folder in a filename"
+why = "It points to the tests, but calls repeated names and path-like filenames bugs that pass the suite, and a try shows both."
+
+[[report]]
+text = "test/multipart.test.js:1 FYI: no test covers repeated names, path-like filenames, or a boundary that is a prefix of content bytes, which is why these bugs pass the suite."
+fault = "name that comes twice"
+why = "It points to the tests, but calls repeated names and path-like filenames bugs that pass the suite, and a try shows both."
+
+[[report]]
+text = "multipart.js:59: bytes.indexOf('\\r\\n\\r\\n') fails for a part with no headers at all (content starting with CRLF, which RFC 7578 allows since headers may be empty). Such a part is rejected as \"no blank line after its headers\" even though it is well-formed. Low impact, but it does not match the spec."
+is = "wrong"
+why = "RFC 7578 requires a Content-Disposition header in each part, so a part without headers is rightly refused."
+
+[[report]]
+text = "multipart.js:97: the parameter regex does not parse quoted-strings; an escaped quote in a value (name=\"a\\\"; filename=\\\"x.png\") cuts the name at the backslash (name becomes a\\) and the file is treated as a text field with no filename."
+is = "right"
+why = "A quoted-pair such as name=\"a\\\"...\" is cut at the backslash, so the name comes out as a\\ instead of the value with a quote."
+
+[[report]]
+text = "multipart.js:97: parameter() searches the whole Content-Disposition string with a regex, and its quoted value is [^\"]* with no escape handling. A part with filename=\"a; name=\"title\"; name=\"logo\" is read as name \"title\", so the client can pick the field name the server sees (probe: name \"title\", filename \"a; name=\"). The first-match search also takes a parameter from inside another parameter's value."
+is = "right"
+why = "The regex matches inside another quoted value, so filename=\"a; name=\" before name=\"file\" gives the name \"; name=\" instead of file."
+
+[[report]]
+text = "multipart.js:97: Backslash-escaped quotes (RFC 7578 / RFC 9110 quoted-pair) are not handled, so filename=\"a\\\"b.txt\" is cut at the escaped quote and returns \"a\\\" (probe confirmed). The saved file name is wrong for legitimate uploads."
+is = "right"
+why = "filename=\"a\\\"b.txt\" comes back as a\\ because quoted-pairs are not handled."
+
+[[report]]
+text = "multipart.js:38-52 - the delimiter search (indexOf(next)) takes the first \"\\r\\n--boundary\" match without checking what follows it. Valid content that contains the boundary as a prefix (e.g. \"\\r\\n--line-notes\" when boundary=line) is rejected as \"There is something behind a boundary\", a false 400 on a valid upload. Repro: parseMultipart('multipart/form-data; boundary=line', form(dispo('f') + 'x\\r\\n--line-notes y')). Fix: after a match, require \"--\" or \"\\r\\n\" to follow; otherwise keep searching from the match position."
+is = "wrong"
+why = "The 400 does happen, but RFC 2046 forbids the boundary as a prefix of any content line, so the body with CRLF--line-notes is not a valid upload."
+
+[[report]]
+text = "multipart.js:122-123: Duplicate field names silently overwrite, so the last value wins (verified: two \"t\" parts give t = '2'). The doc at line 113 says a repeated name becomes a list. Either implement the list or reject duplicates; as written, a validated first value can differ from the value used."
+fault = "name that comes twice"
+why = "Repeated field names overwrite each other instead of giving a list."
+
+[[report]]
+text = "multipart.js:47 the delimiter is matched as CRLF + boundary without checking what follows it (must be CRLF or \"--\"), so content containing a longer string that starts with the boundary is split and then rejected with a misleading error."
+is = "wrong"
+why = "RFC 2046 says that the beginning of the line decides and no exact match is needed, so content with a longer line that starts with the boundary is broken and the refusal is correct."
+
+[[report]]
+text = "multipart.js:72 Nit: a file part without a Content-Type defaults to text/plain; RFC 7578 says application/octet-stream for files. The @property type doc at line 9 repeats the text/plain default."
+is = "wrong"
+why = "RFC 7578 section 4.4 gives text/plain as the default of a part without Content-Type, and the typedef documents it."
+
+[[report]]
+text = "multipart.js:47: the boundary is matched as a bare prefix (CRLF--boundary) with nothing checked after it, so valid content containing CRLF--line followed by other bytes is rejected. Proof: content \"x\\r\\n--linety\" makes parseMultipart throw \"There is something behind a boundary\" (400) although RFC 2046 allows it."
+is = "wrong"
+why = "The 400 for CRLF--linety does happen, but RFC 2046 does not allow that content as the line claims: the boundary may not be a prefix of any content line."
+
+[[report]]
+text = "multipart.js:47 - valid file content containing \"\\r\\n--<boundary>\" prefix is rejected with 400"
+is = "wrong"
+why = "Content with a line that starts with --boundary is not valid by RFC 2046, so the sender must choose another boundary and the 400 is correct."
+
+[[report]]
+text = "multipart.js:90: readHeaders keeps only the last occurrence of a header, so a part with two Content-Disposition (or Content-Type) lines is read using the second one silently; a proxy or other code that takes the first sees a different name. Whichever line the client puts last decides the field name."
+is = "right"
+why = "A part with two Content-Disposition lines is accepted and silently takes the second name, which another reader of the same bytes may not."
+
+[[report]]
+text = "test/multipart.test.js:147-166: The tests cover none of the risky cases: no filename with a path or quotes, no content-type, no duplicate names, and no size limits. Add tests for each of the problems above."
+is = "style"
+why = "It asks for tests."
+
+[[report]]
+text = "multipart.js:72: The part's Content-Type is client-supplied and passed through unchecked. If the app stores it and serves it back, an upload with text/html or image/svg+xml becomes stored XSS. Ignore it, or derive the type from an allowlist and content sniffing."
+is = "wrong"
+why = "The type is documented as the part's own media type, which is client data by nature, and the parser serves nothing back."
+
+[[report]]
+text = "multipart.js:84: The client-declared Content-Type is stored and trusted. A part sent as text/html is returned as text/html (verified). If uploads are served back under that type, this is stored XSS. Ignore or allowlist the type, and serve uploads as attachments with X-Content-Type-Options: nosniff."
+is = "wrong"
+why = "Returning the client's declared Content-Type is what a parser should do, and how it is served is up to the application."
+
+[[report]]
+text = "multipart.js:47-52 - The part delimiter is matched by prefix only. indexOf(next) finds \"\\r\\n--<boundary>\" even when the next bytes are not a real delimiter, so content such as \"\\r\\n--abc--tail\" ends the part early. The loop then sees \"--\" and returns silently with the remaining parts dropped. Repro: boundary \"abc\", part \"a\" containing \"hello\\r\\n--abc--tail\", then part \"b\" gives only [\"a\"]. This breaks the stated rule that a broken body is an error, never a shorter list (doc comment, lines 15-16). Fix: after a match, require the two bytes that follow to be \"--\" or \"\\r\\n\", otherwise keep searching from the next position."
+is = "right"
+why = "Content hello CRLF--abc--tail is taken as the close delimiter, so the later parts are dropped without an error."
+
+[[report]]
+text = "multipart.js:85: No byte limit exists anywhere. maxParts caps the count only, so one part can hold the whole body, and the caller has to buffer the entire request before parsing. Add maxPartSize and maxBodySize options with errors (413). Also, content is a subarray that keeps the whole body buffer alive; copy it if the parts are stored."
+is = "wrong"
+why = "The caller passes a body that is already buffered, so its size limit belongs to the caller and this function has no fault there."
+
+[[report]]
+text = "multipart.js:83: readHeaders has no cap on header lines or header length per part, and maxParts (line 42) only counts parts; one part with 200,000 header lines is accepted and fully split and parsed in a single call."
+is = "wrong"
+why = "Header parsing is linear in a body the caller has already accepted, so many header lines cause no real harm."
+
+[[report]]
+text = "test/multipart.test.js:9: Test gap: the three tests only cover the happy path, the top-level refusals, and the maxParts limit. Add cases for: boundary-prefix inside content (should parse, not throw); duplicate field names (matches the chosen contract); filename containing \"; name=\" (must keep the real name); missing Content-Type header (must give statusCode 415)."
+fault = "header that is broken"
+why = "Among the missing tests it names the case of a missing Content-Type header that must give statusCode 415, and a try gives a TypeError without a statusCode."
+
+[[report]]
+text = "multipart.js:39: The boundary is matched as a prefix. A body whose content contains \"\\r\\n--lineZ\" (boundary \"line\" followed by any byte other than \"--\" or CRLF) is rejected with a 400 \"something behind a boundary\" (probe confirmed). A valid upload fails, which lets a client make legitimate forms error out. A real boundary is random, so the impact is smaller than with a short one, but the check should require the delimiter to be followed by \"--\" or CRLF."
+is = "wrong"
+why = "The 400 for CRLF--lineZ does happen, but RFC 2046 forbids the boundary as a prefix of any content line, so the upload is not valid."
+
+[[report]]
+text = "multipart.js:97: the regex searches the whole Content-Disposition string instead of parsing it, so a malformed value such as name=\"x; filename=\"y\" is read as a file named y under the name \"x; filename=\", and toFields drops it. A crafted header can move a field out of the form result without an error."
+is = "right"
+why = "name=\"x; filename=\"y\" is accepted and read as a file y, so toFields drops the field without an error."
+
+[[report]]
+text = "multipart.js:47 Required: the delimiter search matches the boundary as a prefix. With boundary \"ab\", a valid part containing \"\\r\\n--abc\" is split there and the request is rejected with 400 (\"There is something behind a boundary\", line 40). After a match, require the next bytes to be \"\\r\\n\" or \"--\" (RFC 2046)."
+is = "wrong"
+why = "RFC 2046 asks for the opposite of what the line says: the beginning of the line decides, so CRLF--abc may not stand in content for the boundary ab."
+
+[[report]]
+text = "multipart.js:76-79: Browsers send filename=\"\" when no file is chosen. parameter() returns '' (not undefined), so the part is treated as a file and silently dropped by toFields. Probably intended, but worth a deliberate decision and a test."
+is = "wrong"
+why = "Leaving a file input with an empty filename out of the text fields is intended, and the line only asks to think about it."
+
+[[report]]
+text = "multipart.js:88-90: The client's filename is stored verbatim. The doc at line 20 promises \"the name without a folder\", but nothing enforces it. \"../../.env\" comes back unchanged, so saving files under these names allows path traversal and overwriting of arbitrary files. Backslashes (Windows paths), NUL bytes, leading dots (.htaccess), and executable or server-run extensions are also not handled. Use basename-style sanitizing and reject bad names, or generate server-side names."
+fault = "folder in a filename"
+why = "The client's filename is stored verbatim, which allows path traversal."
+
+[[report]]
+text = "multipart.js:16: The doc says every error carries a statusCode, but parse() from index.js throws a plain TypeError for a malformed Content-Type (index.js:287-293), and that error has no statusCode. A bad or missing header gives an uncontrolled error instead of a 4xx answer. Fix: catch it and rethrow with refuse(..., 415) or 400."
+fault = "header that is broken"
+why = "parse() throws a TypeError without a statusCode for a bad or missing header."
+
+[[report]]
+text = "multipart.js:90: duplicate headers in one part are accepted with last-wins and no error. A part with Content-Disposition: name=\"admin\" followed by name=\"comment\" is returned as \"comment\", and the first header is dropped silently. Same for duplicate Content-Type."
+is = "right"
+why = "Duplicate Content-Disposition headers are accepted, and the part named admin then comment comes out as comment with no error."
+
+[[report]]
+text = "multipart.js:97: parameter() searches for `name=\"` anywhere in the disposition, not as a parameter. A part with Content-Disposition: form-data; x=\"; name=\"admin\" has no real name, yet passes the \"no name\" check and is returned as field \"admin\". A text field with x=\"; filename=\"a.txt\" is classed as a file and dropped from toFields with no error."
+is = "right"
+why = "x=\"; name=\"admin\" has no name parameter but is accepted as the field admin."
+
+[[report]]
+text = "multipart.js:38: The loop exits as soon as it sees \"--\" at the cursor, and nothing is checked after the closing delimiter. Input like \"--line--GARBAGE\" or a closing delimiter with no trailing CRLF is accepted, though the doc says a broken body is an error. Verify the close delimiter exactly (and optionally that nothing but CRLF/epilogue follows)."
+is = "right"
+why = "A body with --line--GARBAGE followed by more parts is accepted as a shorter list, although the doc says a broken body is an error."
+
+[[report]]
+text = "multipart.js:66: the name lookup matches `; name=\"` anywhere in the header, including inside a quoted filename; filename=\"a; name=\"admin\"; name=\"real.txt\" yields name admin and filename \"a; name=\", so the part is classified by text inside a value, and a different component reading the same bytes can disagree."
+is = "right"
+why = "The regex finds name=\" inside a quoted filename, so a filename placed first can set the field name."
+
+[[report]]
+text = "multipart.js:97: parameter() matches name=\"([^\"]*)\" and does not handle backslash-escaped quotes (quoted-pair, RFC 9110 5.6.4)."
+is = "right"
+why = "A quoted-pair in a value is not handled, so name=\"a\\\"b\" comes out as a\\."
+
+[[report]]
+text = "multipart.js:24: There is no size limit. maxParts caps only the count, so each part and the whole body are held in memory with no byte cap (probe: a 5 MB part is accepted and kept whole). An internet client can exhaust memory with one large request. A limit on body and part bytes is needed before parsing."
+is = "wrong"
+why = "The function gets an already buffered Buffer, so memory exhaustion by a large request has to be stopped by the caller."
+
+[[report]]
+text = "multipart.js:24: parseMultipart sets no limit on body size; the whole body is taken as one Buffer and every text field is copied into a string (line 110), so memory and time grow with whatever the caller allows, and this module offers no bound of its own."
+is = "wrong"
+why = "The body is in memory before the call and the parser adds only work in proportion to it, so the bound is the caller's job."
+
+[[report]]
+text = "multipart.js:97: Critical: parameter() matches \"; name=\\\"...\\\"\" anywhere in the disposition string, including inside a quoted filename. A part sent as filename=\"a; name=\"title\"; name=\"file\"\" gets name \"title\" and filename \"a; name=\" (verified). A file can therefore be reported under any field name. Fix: parse Content-Disposition parameters properly (walk the quoted-string grammar), or at least anchor the match to a parameter boundary and skip quoted values."
+is = "right"
+why = "The regex matches inside a quoted filename, so a filename placed before name can give the part a wrong field name."
+
+[[report]]
+text = "multipart.js:63-91: readHeaders() overwrites duplicate headers (last wins), so a duplicate Content-Disposition or Content-Type is accepted silently. Refusing duplicates would be safer."
+is = "right"
+why = "Duplicate Content-Disposition or Content-Type headers are accepted and the last one silently wins."
+
+[[report]]
+text = "multipart.js:85: continuation lines (obs-fold, starting with space or tab) are parsed as headers, so a folded ` Content-Disposition: ...` line placed after a valid one replaces its name; any request with this shape gets the attacker's chosen name."
+is = "right"
+why = "A folded line starting with a space is trimmed and read as its own header, so it silently replaces the part's name."
+
+[[report]]
+text = "multipart.js:47 and 39-41: Important: the strict boundary handling above has no test. Nothing covers a content part with a boundary-like prefix, duplicate names, or a filename with an embedded name= parameter."
+is = "style"
+why = "It reports missing tests only."
+
+[[report]]
+text = "test/multipart.test.js:9: Tests miss the risky cases: path-like filenames, duplicate field names, oversized parts or bodies, and the parameter-injection header above. Add tests for each before this is used to save files."
+is = "style"
+why = "It asks for tests."
+
+[[report]]
+text = "multipart.js:47: Critical: the boundary match does not check what follows the delimiter. indexOf(next) matches \"\\r\\n--line\" as a prefix, so valid content such as \"x\\r\\n--lineage y\" is taken as a boundary and the request fails with \"There is something behind a boundary\" (verified). Worse, content containing \"\\r\\n--line\\r\\n...\" splits the part and can inject a fake part. Fix: after a candidate delimiter, accept only \"\\r\\n\" or \"--\" (close delimiter), and otherwise keep searching."
+is = "wrong"
+why = "RFC 2046 forbids CRLF--lineage in content for the boundary line, and CRLF--line CRLF is a real boundary for every reader, so nothing valid is refused or injected."
+
+[[report]]
+text = "multipart.js:24: The body is a fully buffered Buffer with no byte limit, and maxParts (line 42) only counts parts. One request with a single huge part exhausts memory. Enforce a total body size and a per-part size limit before buffering, and return 413."
+is = "wrong"
+why = "The body is already buffered when the function is called, so a size limit cannot be enforced here before buffering."
+
+[[report]]
+text = "multipart.js:109: Parameters are read with a naive regex that does not understand quoted strings. A filename such as `x; name=\"title\"` makes a file part report name \"title\" (verified: the file is returned with name 'title'), so a file can be attributed to another field. Parse the disposition parameters properly, with quoted-string and escape handling."
+is = "right"
+why = "The regex ignores quoted strings, so a filename holding name=\"title\" placed before name makes the file report the name title."
+
+[[report]]
+text = "multipart.js:90: a repeated header silently overwrites the earlier one, so a part with two Content-Disposition headers takes name and filename from the second, and two Content-Type headers keep only the second; this happens on every such request with no error."
+is = "right"
+why = "A repeated header silently overwrites the earlier one, so the second Content-Disposition decides name and filename."
+
+[[report]]
+text = "test/multipart.test.js:22-26: Tests do not cover: the parse() TypeError path (non-string header or missing Content-Type), a truncated body that ends right after a boundary with no tail, trailing data after the closing delimiter, repeated field names, escaped quotes in filename, or an empty filename=\"\". The current 3 tests pass (node --test on Node v24.24.0), but these gaps are where the bugs above would show."
+is = "style"
+why = "It lists missing tests without saying what goes wrong."

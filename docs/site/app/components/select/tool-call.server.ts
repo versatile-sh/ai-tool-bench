@@ -4,16 +4,27 @@ import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { displayTool } from '../bench.tsx'
 import { capital } from '../score/words.ts'
-import { groupsOf, isPasted, select, type CallRow, type PastedRow, type Select } from './data.server.ts'
+import { best, type Dearer } from '../best/data.server.ts'
+import {
+  groupsOf,
+  isPasted,
+  moreWords,
+  select,
+  type CallRow,
+  type PastedRow,
+  type Select,
+} from './data.server.ts'
 
 /** What our own program does with one tool, and why in one or two short sentences; commands stand between backticks. */
 export type ToolWords = { title: Words; why?: Words }
 
 /** One place where the program could call a tool: a command, a text that a person pastes or a question. */
-type Place = Pick<CallRow, 'name' | 'standing' | 'reason' | 'said'> & {
+type Place = Pick<CallRow, 'name' | 'standing' | 'next' | 'reason' | 'said'> & {
   /** The place without the name of the tool, such as "for `wc -l`"; absent where the call is the tool itself. */
   at?: Words
   command: boolean
+  /** What its text loses, with the count. */
+  loses?: Words
 }
 
 const NO_TEST = 'no-test'
@@ -21,20 +32,20 @@ const NO_TEST = 'no-test'
 const both = (say: (language: LanguageId) => string): Words => ({ en: say('en'), 'pt-br': say('pt-br') })
 
 function placeOf(tool: string, row: CallRow | PastedRow): Place {
-  const { name, typed, standing, reason, said } = row
+  const { name, typed, standing, next, reason, said, loses } = row
   const start = `${displayTool(tool)} `
   const own = name.en.startsWith(start) && name['pt-br'].startsWith(start)
   const rest = own ? both((language) => name[language].slice(start.length)) : undefined
   const at = isPasted(row)
     ? { en: `for ${row.inside.en}`, 'pt-br': `com ${row.inside['pt-br']}` }
     : typed && { en: `for \`${typed.en}\``, 'pt-br': `em \`${typed['pt-br']}\`` }
-  return { name, standing, reason, said, at: at ?? rest, command: typed !== undefined }
+  return { name, standing, next, reason, said, at: at ?? rest, command: typed !== undefined, loses }
 }
 
 /** Every place of a tool once, by the way that came the furthest there. */
 const placesOf = (tool: string, { rows }: Pick<Select, 'rows'>): Place[] =>
   groupsOf(
-    rows.filter((row) => row.tool === tool),
+    rows.filter((row) => row.tool === tool || (row.ours === true && row.id.startsWith(`${tool}.`))),
     (row) => (isPasted(row) ? row.inside.en : (row.typed?.en ?? row.id)),
   ).flatMap(([, [first]]) => (first ? [placeOf(tool, first)] : []))
 
@@ -71,9 +82,10 @@ function titleOf(tool: string, own: Place[], every: boolean): Words {
   const standing = own[0]?.standing
   if (standing === 'on') {
     const called = calledOf(tool, own, !every)
+    const next = own.every((place) => place.next)
     return {
-      en: `${PROGRAM} calls ${called.en}, where it wins.`,
-      'pt-br': `O ${PROGRAM} ${every ? '' : 'só '}chama ${called['pt-br']}, onde ganha.`,
+      en: `${PROGRAM} calls ${called.en}${next ? ' from its next version on' : ''}, where it wins.`,
+      'pt-br': `O ${PROGRAM} ${every ? '' : 'só '}chama ${called['pt-br']}${next ? ' a partir da próxima versão' : ''}, onde ganha.`,
     }
   }
   if (standing === 'asks') {
@@ -130,14 +142,19 @@ function restOf(language: LanguageId, tool: string, places: Place[]): string[] {
   })
 }
 
-/** What the program does with one tool, by the calls that it has for it today. */
-export function callOf(tool: string, { rows }: Pick<Select, 'rows'>): ToolWords {
+/** What the program does with one tool, by the calls that it has for it today; a tool that makes jobs dearer says that first. */
+export function callOf(tool: string, { rows }: Pick<Select, 'rows'>, dearer: Dearer[] = []): ToolWords {
   const places = placesOf(tool, { rows })
   const of = (standing: Place['standing']): Place[] => places.filter((place) => place.standing === standing)
   const [on, asks, waits, off] = [of('on'), of('asks'), of('waits'), of('off')]
   const own = [on, asks, waits, off].find((some) => some.length > 0)
   if (!own) return { title: titleOf(tool, [], true) }
   const title = titleOf(tool, own, own.length === places.length)
+  const costly = own === off ? dearer.find((one) => one.tool === tool) : undefined
+  if (costly) return { title, why: moreWords(costly.change) }
+  const [only] = own
+  if (own === off && own.length === 1 && only?.reason === 'no-quality' && only.loses)
+    return { title, why: { en: `It ${only.loses.en}.`, 'pt-br': `Ele ${only.loses['pt-br']}.` } }
   const [main, ...others] = reasonsOf(own)
   const tested = others.some(([other]) => other?.reason !== NO_TEST)
   const why = both((language) => {
@@ -154,5 +171,5 @@ export function callOf(tool: string, { rows }: Pick<Select, 'rows'>): ToolWords 
 /** What the program does with one tool today; nothing before the benchmark has chosen. */
 export function callOfTool(tool: string): ToolWords | undefined {
   const found = select()
-  return found && callOf(tool, found)
+  return found && callOf(tool, found, best()?.dearer)
 }

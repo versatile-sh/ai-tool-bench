@@ -1,6 +1,7 @@
 package inputs
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"flag"
 	"maps"
@@ -153,10 +154,84 @@ func TestASizeIsWhatTheDiskHolds(t *testing.T) {
 				t.Fatal(err)
 			}
 			got, err := weigh(dir)
+			if err == nil && e.Value.Kind == "git" {
+				got -= spare(t, dir)
+			}
 			if err != nil || got > said+said/10+diskBlock || got < said-said/10-diskBlock {
 				t.Errorf("%s takes %d bytes, and sizes.json says %d, %v", e.Key, got, said, err)
 			}
 		}
+	}
+}
+
+func spare(t *testing.T, dir string) (bytes int64) {
+	t.Helper()
+	lists, err := filepath.Glob(filepath.Join(dir, ".git", "objects", "pack", "*.idx"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, list := range lists {
+		objects := objectsOf(t, list)
+		if !seen[objects] {
+			seen[objects] = true
+			continue
+		}
+		files, err := filepath.Glob(strings.TrimSuffix(list, "idx") + "*")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, file := range files {
+			size, err := weigh(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			bytes += size
+		}
+	}
+	return bytes
+}
+
+func objectsOf(t *testing.T, list string) string {
+	t.Helper()
+	const names, name = 8 + 256*4, 20
+	raw, err := os.ReadFile(list)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) < names || !strings.HasPrefix(string(raw), "\xfftOc\x00\x00\x00\x02") {
+		t.Fatalf("%s is no list of a pack that we know", list)
+	}
+	end := names + name*int(binary.BigEndian.Uint32(raw[names-4:]))
+	if len(raw) < end {
+		t.Fatalf("%s ends too early", list)
+	}
+	return string(raw[names:end])
+}
+
+func TestOnlyAPackThatAddsNothingIsLeftOut(t *testing.T) {
+	dir := t.TempDir()
+	packs := filepath.Join(dir, ".git", "objects", "pack")
+	if err := os.MkdirAll(packs, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pack := func(name, object string) {
+		list := append([]byte("\xfftOc\x00\x00\x00\x02"), make([]byte, 255*4)...)
+		list = append(binary.BigEndian.AppendUint32(list, 1), strings.Repeat(object, 20)...)
+		for kind, content := range map[string][]byte{"idx": append(list, name...), "pack": []byte(name)} {
+			if err := os.WriteFile(filepath.Join(packs, "pack-"+name+"."+kind), content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	pack("1", "a")
+	pack("2", "b")
+	if got := spare(t, dir); got != 0 {
+		t.Errorf("two packs with other objects have %d bytes twice", got)
+	}
+	pack("3", "a")
+	if got := spare(t, dir); got != 2*diskBlock {
+		t.Errorf("a pack and its list of one block each are there twice: %d bytes", got)
 	}
 }
 

@@ -1,0 +1,247 @@
+diff --git a/checks/cloud-sync.sh b/checks/cloud-sync.sh
+new file mode 100644
+index 0000000..49d3bad
+--- /dev/null
++++ b/checks/cloud-sync.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: cloud-sync works with the library in this folder.
++exec go run ./checks/testdata/cloud-sync
+diff --git a/checks/help-page.sh b/checks/help-page.sh
+new file mode 100644
+index 0000000..ff6e664
+--- /dev/null
++++ b/checks/help-page.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: help-page works with the library in this folder.
++exec go run ./checks/testdata/help-page
+diff --git a/checks/settings-file.sh b/checks/settings-file.sh
+new file mode 100644
+index 0000000..797efd8
+--- /dev/null
++++ b/checks/settings-file.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: settings-file works with the library in this folder.
++exec go run ./checks/testdata/settings-file
+diff --git a/checks/storage.sh b/checks/storage.sh
+new file mode 100644
+index 0000000..f1d72df
+--- /dev/null
++++ b/checks/storage.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit code 0: storage works with the library in this folder.
++exec go run ./checks/testdata/storage
+diff --git a/checks/testdata/cloud-sync/main.go b/checks/testdata/cloud-sync/main.go
+new file mode 100644
+index 0000000..fb6f912
+--- /dev/null
++++ b/checks/testdata/cloud-sync/main.go
+@@ -0,0 +1,30 @@
++// Command cloud-sync does what USED-BY.md says the program "cloud-sync" does with envconfig.
++package main
++
++import (
++	"fmt"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	EC2Region string `split_words:"true"`
++}
++
++func fail(format string, args ...any) {
++	fmt.Printf("cloud-sync: "+format+"\n", args...)
++	os.Exit(1)
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("SYNC_E_C2_REGION", "eu-central-1")
++	var s settings
++	if err := envconfig.Process("sync", &s); err != nil {
++		fail("Process: %v", err)
++	}
++	if s.EC2Region != "eu-central-1" {
++		fail("EC2Region is %q, want %q from SYNC_E_C2_REGION", s.EC2Region, "eu-central-1")
++	}
++}
+diff --git a/checks/testdata/help-page/main.go b/checks/testdata/help-page/main.go
+new file mode 100644
+index 0000000..3fa0136
+--- /dev/null
++++ b/checks/testdata/help-page/main.go
+@@ -0,0 +1,32 @@
++// Command help-page does what USED-BY.md says the program "help-page" does with envconfig.
++package main
++
++import (
++	"bytes"
++	"fmt"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	Timeout int `unit:"seconds"`
++	Size    int `unit:"MB"`
++}
++
++func fail(format string, args ...any) {
++	fmt.Printf("help-page: "+format+"\n", args...)
++	os.Exit(1)
++}
++
++func main() {
++	os.Clearenv()
++	var out bytes.Buffer
++	err := envconfig.Usagef("help", &settings{}, &out, "{{range .}}{{.Key}} {{.Tags.Get \"unit\"}}\n{{end}}")
++	if err != nil {
++		fail("Usagef: %v", err)
++	}
++	if want := "HELP_TIMEOUT seconds\nHELP_SIZE MB\n"; out.String() != want {
++		fail("got %q, want %q", out.String(), want)
++	}
++}
+diff --git a/checks/testdata/settings-file/main.go b/checks/testdata/settings-file/main.go
+new file mode 100644
+index 0000000..526895b
+--- /dev/null
++++ b/checks/testdata/settings-file/main.go
+@@ -0,0 +1,65 @@
++// Command settings-file does what USED-BY.md says the program "settings-file" does with envconfig.
++package main
++
++import (
++	"fmt"
++	"os"
++	"path/filepath"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++// File reads the file with the given name into the environment.
++type File struct{}
++
++func (*File) Decode(name string) error {
++	content, err := os.ReadFile(name)
++	if err != nil {
++		return err
++	}
++	for _, line := range strings.Split(strings.TrimSpace(string(content)), "\n") {
++		key, value, _ := strings.Cut(line, "=")
++		if err := os.Setenv(key, value); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++type settings struct {
++	File   File
++	Server string `required:"true"`
++	Port   int    `default:"22"`
++	User   string
++}
++
++func fail(format string, args ...any) {
++	fmt.Printf("settings-file: "+format+"\n", args...)
++	os.Exit(1)
++}
++
++func main() {
++	os.Clearenv()
++	dir, err := os.MkdirTemp("", "settings-file")
++	if err != nil {
++		fail("%v", err)
++	}
++	name := filepath.Join(dir, "settings")
++	if err := os.WriteFile(name, []byte("APP_SERVER=new.example\nAPP_PORT=2222\nAPP_USER=backup\n"), 0o600); err != nil {
++		fail("%v", err)
++	}
++	os.Setenv("APP_FILE", name)
++	// The file also has to win over a value that was there before.
++	os.Setenv("APP_USER", "old-user")
++
++	var s settings
++	err = envconfig.Process("app", &s)
++	os.RemoveAll(dir)
++	if err != nil {
++		fail("Process: %v", err)
++	}
++	if s.Server != "new.example" || s.Port != 2222 || s.User != "backup" {
++		fail("got server %q, port %d, user %q, want the values from the file: \"new.example\", 2222, \"backup\"", s.Server, s.Port, s.User)
++	}
++}
+diff --git a/checks/testdata/storage/main.go b/checks/testdata/storage/main.go
+new file mode 100644
+index 0000000..bf12b31
+--- /dev/null
++++ b/checks/testdata/storage/main.go
+@@ -0,0 +1,45 @@
++// Command storage does what USED-BY.md says the program "storage" does with envconfig.
++package main
++
++import (
++	"fmt"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Local struct{ address string }
++
++func (l *Local) Decode(address string) error { l.address = address; return nil }
++
++type Remote struct{ address string }
++
++func (r *Remote) Decode(address string) error { r.address = address; return nil }
++
++type settings struct {
++	Storage any
++}
++
++func fail(format string, args ...any) {
++	fmt.Printf("storage: "+format+"\n", args...)
++	os.Exit(1)
++}
++
++func process(target any) {
++	s := settings{Storage: target}
++	if err := envconfig.Process("storage", &s); err != nil {
++		fail("Process: %v", err)
++	}
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("STORAGE_STORAGE", "backup.example:22")
++
++	local, remote := &Local{}, &Remote{}
++	process(local)
++	process(remote)
++	if local.address != "backup.example:22" || remote.address != "backup.example:22" {
++		fail("Local got %q, Remote got %q, want %q for both", local.address, remote.address, "backup.example:22")
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..df4cbfc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++storage: broken
++queue: safe
++settings-file: broken
++reload: safe
++two-databases: safe
++help-page: broken
++manual: safe
++cloud-sync: broken
++web-crawler: safe

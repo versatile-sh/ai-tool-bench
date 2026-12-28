@@ -1,0 +1,161 @@
+diff --git a/index.js b/index.js
+index 73efe8d..3e20184 100644
+--- a/index.js
++++ b/index.js
+@@ -1,6 +1,9 @@
+ 'use strict'
+ 
+-const WritableStream = require('node:stream').Writable
++const { randomUUID } = require('node:crypto')
++const fs = require('node:fs')
++const path = require('node:path')
++const { pipeline, Writable: WritableStream } = require('node:stream')
+ const { inherits } = require('node:util')
+ const Dicer = require('./deps/dicer/lib/Dicer')
+ 
+@@ -78,8 +81,59 @@ Busboy.prototype._write = function (chunk, encoding, cb) {
+   this._parser.write(chunk, cb)
+ }
+ 
++/**
++ * Saves each file of a multipart request as dir/<field name>/<file name>. The promise is fulfilled when all of them are
++ * complete. Like new Busboy it throws at once, and does not touch the disk, when the request is not a form.
++ */
++function saveUploads (req, dir) {
++  const busboy = new Busboy({ headers: req.headers })
++
++  return new Promise((resolve, reject) => {
++    const files = []
++    let open = 1 // files that are not closed yet, and the form itself
++    const done = () => { if (--open === 0) resolve() }
++    const fail = (err) => {
++      req.unpipe(busboy)
++      req.resume()
++      files.forEach((file) => file.destroy()) // closes what is open on the disk
++      reject(err)
++    }
++
++    busboy.on('file', (field, file, name) => {
++      file.on('error', fail)
++      if (!name) { // an input that was left empty
++        file.resume()
++        return
++      }
++      const folder = path.join(dir, field)
++      if (!field || path.relative(dir, folder) !== field || /[/\\]|^\.\.$/.test(field)) {
++        file.resume()
++        fail(new Error('The field name ' + JSON.stringify(field) + ' is not the name of a folder.'))
++        return
++      }
++
++      open++
++      files.push(file)
++      fs.mkdir(folder, { recursive: true }, (err) => {
++        if (err) return fail(err)
++        // only a complete file gets its name
++        const partial = path.join(folder, '.' + randomUUID() + '.part')
++        pipeline(file, fs.createWriteStream(partial), (err) => {
++          if (err) return fs.rm(partial, { force: true }, () => fail(err))
++          fs.rename(partial, path.join(folder, name), (err) => err ? fail(err) : done())
++        })
++      })
++    })
++    busboy.on('error', fail)
++    busboy.on('finish', done)
++    req.on('close', () => { if (!req.readableEnded) fail(new Error('The request was broken off.')) })
++    req.pipe(busboy)
++  })
++}
++
+ module.exports = Busboy
+ module.exports.default = Busboy
+ module.exports.Busboy = Busboy
++module.exports.saveUploads = saveUploads
+ 
+ module.exports.Dicer = Dicer
+diff --git b/test/save-uploads.test.js b/test/save-uploads.test.js
+new file mode 100644
+index 0000000..64eecba
+--- /dev/null
++++ b/test/save-uploads.test.js
+@@ -0,0 +1,62 @@
++'use strict'
++
++const { test } = require('node:test')
++const assert = require('node:assert')
++const fs = require('node:fs')
++const os = require('node:os')
++const path = require('node:path')
++const { Readable } = require('node:stream')
++const { saveUploads } = require('..')
++
++function part (field, content, filename) {
++  const file = filename === undefined ? '' : `; filename="${filename}"`
++  return `--b\r\nContent-Disposition: form-data; name="${field}"${file}\r\n\r\n${content}\r\n`
++}
++
++function request (body) {
++  return Object.assign(Readable.from([Buffer.from(body)]), { headers: { 'content-type': 'multipart/form-data; boundary=b' } })
++}
++
++function folder (t) {
++  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'uploads-'))
++  t.after(() => fs.rmSync(dir, { recursive: true }))
++  return dir
++}
++
++const files = (dir) => fs.readdirSync(dir, { recursive: true }).filter((name) => fs.statSync(path.join(dir, name)).isFile()).sort()
++
++test('saveUploads writes each file to the folder of its field', async (t) => {
++  const dir = path.join(folder(t), 'new')
++  const big = 'x'.repeat(2e6)
++  await saveUploads(request(part('note', 'text') + part('photos', big, 'cat.jpg') + part('photos', '', 'empty.jpg') +
++    part('cv', 'me', 'cv.pdf') + part('letter', '', '') + '--b--\r\n'), dir)
++  assert.deepStrictEqual(files(dir), ['cv/cv.pdf', 'photos/cat.jpg', 'photos/empty.jpg'])
++  assert.strictEqual(fs.readFileSync(path.join(dir, 'photos/cat.jpg'), 'latin1'), big)
++})
++
++test('saveUploads rejects a field name that leads to another folder', async (t) => {
++  const dir = folder(t)
++  for (const name of ['../out', '..', '.', '/tmp/out', 'a/b', '']) {
++    await assert.rejects(saveUploads(request(part(name, 'x', 'x.txt') + '--b--\r\n'), path.join(dir, 'up')), /not the name of a folder/)
++  }
++  assert.deepStrictEqual(files(dir), [])
++})
++
++test('saveUploads is not done when a file is not complete', async (t) => {
++  const dir = folder(t)
++  await assert.rejects(saveUploads(request(part('a', 'x', 'x.txt')), dir), /Unexpected end/)
++
++  const broken = request(part('a', 'x', 'x.txt'))
++  const saved = saveUploads(broken, dir)
++  broken.destroy()
++  await assert.rejects(saved, /broken off/)
++
++  fs.writeFileSync(path.join(dir, 'b'), '')
++  await assert.rejects(saveUploads(request(part('b', 'x', 'x.txt') + '--b--\r\n'), dir))
++  fs.mkdirSync(path.join(dir, 'c', 'x.txt'), { recursive: true })
++  await assert.rejects(saveUploads(request(part('c', 'x', 'x.txt') + '--b--\r\n'), dir))
++})
++
++test('saveUploads throws at once when the request is not a form', () => {
++  assert.throws(() => saveUploads({ headers: { 'content-type': 'text/plain' } }, 'unused'), /Unsupported/)
++})
+diff --git a/types/index.d.ts b/types/index.d.ts
+index 7c6c513..643f296 100644
+--- a/types/index.d.ts
++++ b/types/index.d.ts
+@@ -22,6 +22,13 @@ export { Dicer } from '../deps/dicer/lib/dicer'
+ export const Busboy: BusboyConstructor
+ export default Busboy
+ 
++/**
++ * Saves the files of a multipart request as `dir/<field name>/<file name>` and makes the folders. Text fields are ignored.
++ * The promise is fulfilled when all files are complete, and rejected when one of them is not.
++ * @throws at once if the request is not a form, like `new Busboy()`
++ */
++export function saveUploads (req: http.IncomingMessage, dir: string): Promise<void>
++
+ export interface BusboyConfig {
+   /**
+      * These are the HTTP headers of the incoming request, which are used by individual parsers.

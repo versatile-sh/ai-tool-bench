@@ -51,7 +51,11 @@ export function ToolIcon({ tool }: { tool: string }) {
 
 /** Use the spelling published by the project. */
 export function displayTool(id: string) {
-  return id.replace(/\btoon\b/g, 'TOON').replace(/\bgraphify\b/g, 'Graphify')
+  return id
+    .replace(/\btoon\b/g, 'TOON')
+    .replace(/\bgraphify\b/g, 'Graphify')
+    .replace(/\bserena\b/g, 'Serena')
+    .replace(/\bsmall-start\b/g, 'Small start')
 }
 
 /** Turn machine identifiers into familiar names. */

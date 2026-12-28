@@ -227,3 +227,23 @@ func TestTheTimesOfLogsAreKept(t *testing.T) {
 		t.Errorf("%v: %s", err, raw)
 	}
 }
+
+func TestEveryChangeOfTheReadersHasATimeOfItsOwn(t *testing.T) {
+	const compared = "TestTheCheckDecidesAboutAChangeAsTwoReadersDid/"
+	all, err := All(t.Context(), "../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	patches, err := filepath.Glob("../../sessions/held-out/*/*/*/*.patch")
+	if err != nil || len(patches) == 0 {
+		t.Fatalf("no changes were found: %v", err)
+	}
+	for _, patch := range patches {
+		job := filepath.Dir(patch)
+		set := filepath.Dir(job)
+		name := compared + filepath.Base(filepath.Dir(set)) + "-" + filepath.Base(set) + "/" + filepath.Base(job)
+		if !slices.ContainsFunc(all, func(one Test) bool { return one.Name == name || strings.HasPrefix(one.Name, name+"/") }) {
+			t.Errorf("%s has no time in %s, so a part can run far too long", name, File)
+		}
+	}
+}

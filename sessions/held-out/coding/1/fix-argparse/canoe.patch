@@ -1,0 +1,76 @@
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..faf75cd 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -22,6 +22,17 @@
+ //   Hello/ /there/ /--/ /you/ /goof-ball,/ /use/ /the/ /-b/ /option!/
+ const wordsep_simple_re = /([\t\n\x0b\x0c\r ]+)/
+ 
++// Split `text` in two, the first part has at most `length` code units and
++// ends with a complete character (iterating a string goes by code points).
++function split_at (text, length) {
++    let end = 0
++    for (const char of text) {
++        if (end + char.length > length) break
++        end += char.length
++    }
++    return [text.slice(0, end), text.slice(end)]
++}
++
+ class TextWrapper {
+     /*
+      *  Object for wrapping/filling text.  The public interface consists of
+@@ -164,8 +175,18 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const [head, tail] = split_at(reversed_chunks[reversed_chunks.length - 1], space_left)
++            if (head) {
++                cur_line.push(head)
++                reversed_chunks[reversed_chunks.length - 1] = tail
++            } else if (cur_line.length === 0) {
++                // the first character is wider than the whole line
++                const [first] = tail
++                cur_line.push(first)
++                reversed_chunks[reversed_chunks.length - 1] = tail.slice(first.length)
++            } else if (space_left <= 0) {
++                cur_line.push('')
++            }
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_textwrap.js b/test/test_textwrap.js
+new file mode 100644
+index 0000000..2884f06
+--- /dev/null
++++ b/test/test_textwrap.js
+@@ -0,0 +1,27 @@
++'use strict'
++
++const assert = require('node:assert')
++const { describe, it } = require('node:test')
++const { ArgumentParser } = require('../')
++const textwrap = require('../lib/textwrap')
++
++describe('textwrap', () => {
++    it('should not cut a character in half', () => {
++        for (let width = 1; width < 12; width++) {
++            for (const text of ['\u{1F600}'.repeat(20), 'a' + '\u{1F600}'.repeat(20), 'ab ' + '\u{20BB7}'.repeat(20)]) {
++                const lines = textwrap.wrap(text, { width })
++                assert.ok(lines.every(line => line.isWellFormed()), JSON.stringify(lines))
++                assert.strictEqual(lines.join('').replace(/ /g, ''), text.replace(/ /g, ''))
++            }
++        }
++    })
++
++    it('should wrap plain text at the full width', () => {
++        assert.deepStrictEqual(textwrap.wrap('ab cdefghijkl', { width: 5 }), ['ab cd', 'efghi', 'jkl'])
++    })
++
++    it('should keep emoji in the help complete', () => {
++        const parser = new ArgumentParser({ prog: 'prog', description: '\u{1F600}'.repeat(40) })
++        assert.ok(parser.format_help().isWellFormed())
++    })
++})

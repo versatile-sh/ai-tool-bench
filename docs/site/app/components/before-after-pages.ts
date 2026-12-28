@@ -17,6 +17,10 @@ export type Wanted = { words: Set<string>; quotes: string[] }
 const HUNK = /^@@ -(\d+)(?:,\d+)? \+\d+(?:,\d+)? @@/
 const FENCE = /^\s*(?:```|~~~)/
 const HEAD = /^\s{0,3}#{1,6}\s+/
+const CODE = /\.(?:[cm]?[jt]sx?|json|toml|ya?ml|css|html|sh|mod|sum)$/
+const TEST = /(?:^|\/)tests?\/|[._]test\.\w+$/
+const SOURCE = /\.(?:go|[cm]?[jt]sx?)$/
+const PROSE = /\.(?:md|txt)$/
 const QUIET = /`[^`]+`|(?<=\])\([^)]*\)|https?:\/\/[^\s)>]+|<[^>\n]+>/g
 const WORD = /\p{L}+(?:\d[\p{L}\d]*|(?:['’]\p{L}+)*)/gu
 
@@ -64,6 +68,7 @@ function reader(file: string, wanted: Wanted): Reader {
         const from = text.indexOf('//')
         return { runs: from < 0 ? [{ text }] : marked(text, wanted, from), is: 'code' }
       }
+      if (CODE.test(file)) return { runs: [{ text }], is: 'code' }
       const fence = FENCE.test(text)
       if (fence) fenced = !fenced
       if (fence || fenced) return { runs: [{ text }], is: 'code' }
@@ -154,3 +159,24 @@ export function countOver({ stretches }: Page): [before: number, after: number] 
     [0, 0],
   )
 }
+
+const changedIn = ({ stretches }: Page): number =>
+  stretches.reduce(
+    (sum, one) => (one.kind === 'changed' ? sum + one.before.length + one.after.length : sum),
+    0,
+  )
+
+const isNew = ({ stretches }: Page): boolean =>
+  stretches.every((one) => one.kind === 'changed' && one.before.length === 0)
+
+function rankOf(page: Page): number {
+  const { file } = page
+  if (PROSE.test(file)) return 4
+  if (TEST.test(file)) return 3
+  if (!SOURCE.test(file)) return 2
+  return isNew(page) ? 1 : 0
+}
+
+/** The files of a program in the order of a reader: code that was there and changed the most, new code, tests, documents. */
+export const codeFirst = (pages: Page[]): Page[] =>
+  pages.toSorted((a, b) => rankOf(a) - rankOf(b) || changedIn(b) - changedIn(a))

@@ -1,0 +1,124 @@
+diff --git a/changes/emoji-rows-in-help.md b/changes/emoji-rows-in-help.md
+new file mode 100644
+index 0000000..3359739
+--- /dev/null
++++ b/changes/emoji-rows-in-help.md
+@@ -0,0 +1 @@
++A long row of emoji in a description or in the help of an argument is no longer cut in the middle of a character where a line of `--help` ends.
+diff --git a/lib/textwrap.js b/lib/textwrap.js
+index e3248f8..b77e30c 100644
+--- a/lib/textwrap.js
++++ b/lib/textwrap.js
+@@ -22,6 +22,10 @@
+ //   Hello/ /there/ /--/ /you/ /goof-ball,/ /use/ /the/ /-b/ /option!/
+ const wordsep_simple_re = /([\t\n\x0b\x0c\r ]+)/
+ 
++// Finds the characters as a reader sees them.  An emoji takes two or more places
++// in a string, so a long word can not be cut at just any place.
++const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
++
+ class TextWrapper {
+     /*
+      *  Object for wrapping/filling text.  The public interface consists of
+@@ -143,6 +147,22 @@ class TextWrapper {
+         return chunks
+     }
+ 
++    _cut_position (chunk, space_left, line_is_empty) {
++        /*
++         *  _cut_position(chunk : string, space_left : int,
++         *                line_is_empty : bool) -> int
++         *
++         *  Where to cut a chunk that is too long to fit in any line: after
++         *  'space_left' places, or in front of the character that a cut there
++         *  would go through.  A character that is wider than a whole line is
++         *  not cut either, it gets a line of its own.
++         */
++        const character = graphemes.segment(chunk).containing(space_left)
++        if (character === undefined) return space_left
++        if (character.index === 0 && line_is_empty) return character.segment.length
++        return character.index
++    }
++
+     _handle_long_word (reversed_chunks, cur_line, cur_len, width) {
+         /*
+          *  _handle_long_word(chunks : [string],
+@@ -164,8 +184,13 @@ class TextWrapper {
+         // If we're allowed to break long words, then do so: put as much
+         // of the next chunk onto the current line as will fit.
+         if (this.break_long_words) {
+-            cur_line.push(reversed_chunks[reversed_chunks.length - 1].slice(0, space_left))
+-            reversed_chunks[reversed_chunks.length - 1] = reversed_chunks[reversed_chunks.length - 1].slice(space_left)
++            const chunk = reversed_chunks[reversed_chunks.length - 1]
++            const cut = this._cut_position(chunk, space_left, cur_line.length === 0)
++            cur_line.push(chunk.slice(0, cut))
++            reversed_chunks[reversed_chunks.length - 1] = chunk.slice(cut)
++
++            // the character that is wider than the line was the last one
++            if (cut > space_left && cut === chunk.length) reversed_chunks.pop()
+ 
+         // Otherwise, we have to preserve the long word intact.  Only add
+         // it to the current line if there's nothing already there --
+diff --git a/test/test_port.js b/test/test_port.js
+index af1925b..05566cd 100644
+--- a/test/test_port.js
++++ b/test/test_port.js
+@@ -6,6 +6,7 @@
+ const assert = require('assert')
+ const { describe, it } = require('node:test')
+ const argparse = require('../')
++const textwrap = require('../lib/textwrap')
+ 
+ 
+ // Number conversion: CPython calls the int() / float() builtins, the port
+@@ -81,3 +82,50 @@ for (const type of ['int', 'float']) {
+         }
+     })
+ }
++
++
++// Long words: a CPython string is a row of code points, a JS string is a row of
++// UTF-16 units, so the place where a line is full can be inside of a character.
++
++const characters = [
++    ['emoji',                  '\u{1F600}'],
++    ['emoji of a newer block', '\u{1F916}'],
++    ['emoji with skin tone',   '\u{1F44D}\u{1F3FD}'],
++    ['flag',                   '\u{1F1E7}\u{1F1F7}'],
++    ['family',                 '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'],
++    ['letter with an accent',  'e\u0301']
++]
++
++describe('a long word is cut between two characters', () => {
++    for (const [name, character] of characters) {
++        for (const start of ['', 'x', 'xy ']) {
++            it(`${name} after ${JSON.stringify(start)}`, () => {
++                const lines = textwrap.wrap(start + character.repeat(40), { width: 23 })
++                for (const line of lines) assert.ok(line.length <= 23, line)
++                const counts = lines.map(line => line.split(character).length - 1)
++                assert.strictEqual(counts.reduce((a, b) => a + b), 40)
++            })
++        }
++    }
++
++    it('a character that is wider than the line stays in one piece', () => {
++        const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'
++        assert.deepStrictEqual(textwrap.wrap(family.repeat(2), { width: 5 }), [family, family])
++    })
++
++    it('description and help of an argument', () => {
++        const columns = process.env.COLUMNS
++        process.env.COLUMNS = '25'
++        try {
++            const smile = '\u{1F600}'
++            const parser = new argparse.ArgumentParser({ prog: 'PROG', description: smile.repeat(40) })
++            parser.add_argument('--foo', { help: smile.repeat(20) })
++            const help = parser.format_help()
++            assert.ok(help.includes([11, 11, 11, 7].map(count => smile.repeat(count)).join('\n')), help)
++            assert.ok(help.includes([9, 9, 2].map(count => '    ' + smile.repeat(count)).join('\n')), help)
++        } finally {
++            if (columns === undefined) delete process.env.COLUMNS
++            else process.env.COLUMNS = columns
++        }
++    })
++})

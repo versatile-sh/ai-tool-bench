@@ -1,6 +1,8 @@
 import { data, type MetaDescriptor } from 'react-router'
 import { languageOf } from '../../src/languages.ts'
 import { pageMeta } from '../../src/meta.ts'
+import { fiveOfSkill } from '../components/five/data.server.ts'
+import { Five } from '../components/five/five.tsx'
 import { people as planned } from '../components/people/data.server.ts'
 import { openedIn } from '../components/people/address.ts'
 import { SkillNav } from '../components/people/nav.tsx'
@@ -32,6 +34,7 @@ export function loader({ params, request }: Route.LoaderArgs) {
     opened: chosen && {
       ...chosen,
       result,
+      five: result && fiveOfSkill(chosen.skill.name),
       text: result && openedText(chosen.skill.name, openedIn(searchParams, result.example), result.example),
     },
   }
@@ -87,7 +90,19 @@ export default function Skills({ loaderData: { people, tested, opened } }: Route
                 skill={opened.skill}
                 result={opened.result}
                 text={opened.text}
-              />
+              >
+                {opened.five && (
+                  <Five
+                    of={opened.five}
+                    name={opened.skill.name}
+                    lead={t(
+                      'The skill against Claude alone, in a typical job',
+                      'A skill contra só o Claude, numa tarefa típica',
+                    )}
+                    said
+                  />
+                )}
+              </TestedSkill>
             ) : (
               <PlannedSkill skill={opened.skill} />
             )}

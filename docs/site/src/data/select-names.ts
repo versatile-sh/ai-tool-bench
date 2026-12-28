@@ -5,6 +5,44 @@ import type { Words } from './status.ts'
  * one is the name that the program gives it. select.test.ts holds both against the table in select-calls.json.
  */
 export const NAMES: Record<string, Words> = {
+  'ai-memory': {
+    en: 'ai-memory to remember what an earlier session learned',
+    'pt-br': 'ai-memory para lembrar o que uma sessão anterior aprendeu',
+  },
+  'blame.lines': {
+    en: '`git blame` with each commit once',
+    'pt-br': '`git blame` com cada commit uma vez só',
+  },
+  'changes.diff': {
+    en: '`git diff` with sign and line number once for each block',
+    'pt-br': '`git diff` com sinal e número de linha uma vez por bloco',
+  },
+  'changes.show': {
+    en: '`git show` with sign and line number once for each block',
+    'pt-br': '`git show` com sinal e número de linha uma vez por bloco',
+  },
+  'flavors.json': {
+    en: 'pasted JSON as tables, nothing lost',
+    'pt-br': 'JSON colado como tabelas, sem perder nada',
+  },
+  'graphify-2-callers.serena': {
+    en: 'serena to find who calls a function',
+    'pt-br': 'serena para achar quem chama uma função',
+  },
+  'graphify-2-callers.tokensave': {
+    en: 'tokensave to find who calls a function',
+    'pt-br': 'tokensave para achar quem chama uma função',
+  },
+  'graphify-2.serena': {
+    en: 'serena to ask how a code base hangs together',
+    'pt-br': 'serena para perguntar como as partes de um código se ligam',
+  },
+  'graphify-2.tokensave': {
+    en: 'tokensave to ask how a code base hangs together',
+    'pt-br': 'tokensave para perguntar como as partes de um código se ligam',
+  },
+  'lists.find': { en: '`find` with each folder once', 'pt-br': '`find` com cada pasta uma vez só' },
+  'lists.ls': { en: '`ls` with names beside each other', 'pt-br': '`ls` com os nomes lado a lado' },
   'agent-sessions.one-sentence': {
     en: 'the sentence "Follow YAGNI principles, and prefer one-liner solutions"',
     'pt-br': 'a frase "Follow YAGNI principles, and prefer one-liner solutions"',
@@ -117,12 +155,19 @@ export type Why = {
 
 /** Every reason that the program can give, by its own English words. */
 export const WHYS: Record<string, Why> = {
+  'our own way, and fewer whole jobs were right with it': {
+    reason: 'ours-fewer-right',
+    said: {
+      en: 'it is our own way, and fewer whole jobs were right with it',
+      'pt-br': 'é um jeito nosso, e menos tarefas inteiras saíram certas com ele',
+    },
+  },
   proven: { reason: 'proven', said: { en: 'it is proven', 'pt-br': 'está comprovada' } },
   'it leaves something out, and whole jobs were still cheaper and as good': {
     reason: 'named-loss',
     said: {
-      en: 'whole jobs were cheaper and as good, but the text loses something',
-      'pt-br': 'as tarefas inteiras saíram mais baratas e tão certas quanto antes, mas o texto perde algo',
+      en: 'whole jobs were cheaper and as good, but something gets lost',
+      'pt-br': 'as tarefas inteiras saíram mais baratas e tão certas quanto antes, mas algo se perde',
     },
   },
   'proven on the command, and not in whole jobs': {
@@ -159,6 +204,13 @@ export const WHYS: Record<string, Why> = {
     reason: 'no-saving',
     said: { en: 'no saving is proven', 'pt-br': 'nenhuma economia está comprovada' },
   },
+  'whole jobs do not exclude a loss': {
+    reason: 'not-held-in-whole-jobs',
+    said: {
+      en: 'whole jobs do not exclude a loss',
+      'pt-br': 'as tarefas inteiras não excluem uma perda',
+    },
+  },
   'it makes whole jobs worse': {
     reason: 'loses-in-whole-jobs',
     said: { en: 'it loses in whole jobs', 'pt-br': 'as tarefas inteiras saem perdendo' },
@@ -186,6 +238,14 @@ export const WHYS: Record<string, Why> = {
   'too few examples': {
     reason: 'too-few',
     said: { en: 'there are too few examples', 'pt-br': 'há poucos exemplos' },
+  },
+  'it is not proven to remember better': {
+    reason: 'no-better',
+    said: {
+      en: 'it is not proven that it remembers better than what Claude Code already has',
+      'pt-br': 'não está comprovado que lembra melhor do que o que o Claude Code já tem',
+    },
+    no: { en: 'Not proven to remember better', 'pt-br': 'Sem prova de que lembra melhor' },
   },
   'not tested': {
     reason: 'no-test',

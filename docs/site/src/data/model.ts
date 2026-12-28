@@ -232,6 +232,8 @@ export type Item = {
   family?: string
   /** Whether the item keeps every run of a recording in which all sides started together. */
   paired: boolean
+  /** The sessions of each side that have a price, also the ones that nobody could judge. */
+  ran?: Record<string, number>
   exitCodes: Record<string, number>
   commands: Record<string, string>
   metrics: Record<string, Record<string, number>>

@@ -14,7 +14,7 @@ import (
 var (
 	otherLanguage = regexp.MustCompile("(^|[\\s\"'`;&|(=/])(uvx?|pip3?|python[0-9.]*)[\"'`,]*\\s+[\"'`]?(-|run\\b|install\\b|sync\\b|add\\b|tool\\b|\\S+\\.py\\b)")
 	setsUp        = regexp.MustCompile(`setup-(uv|python)|package-ecosystem: "?(uv|pip)\b`)
-	aboutPython   = []string{"internal/session/internet_test.go", "sessions/graphify.toml", "sessions/reading/memory.json", "sessions/reading/tasks/docs-uv", "sessions/skills/blast-radius/tasks/flatted-smaller-files"}
+	aboutPython   = []string{"docs/LIMITS.md", "internal/session/internet_test.go", "sessions/graphify.toml", "sessions/reading/memory.json", "sessions/reading/tasks/docs-uv", "sessions/skills/blast-radius/tasks/flatted-smaller-files", "sessions/graphify-serena/install.sh", "sessions/graphify-setsuzoku/closed/sitecustomize.py"}
 )
 
 func startsPython(line string) bool {

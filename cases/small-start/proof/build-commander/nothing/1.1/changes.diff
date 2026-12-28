@@ -1,0 +1,192 @@
+diff --git a/Readme.md b/Readme.md
+index e1f19fd..a99a89d 100644
+--- a/Readme.md
++++ b/Readme.md
+@@ -408,6 +408,16 @@ the same syntax for flags as the `.option()` method.
+ program.version('0.0.1', '-v, --vers', 'output the current version');
+ ```
+ 
++### Secret option values
++
++Use `.secret()` to keep an option value out of the help and out of invalid-value errors, such as for a token with a saved default.
++The value is still available from `.opts()`. A default description, like `.default(token, 'saved token')`, is still shown.
++
++```js
++program
++  .addOption(new Option('--token <token>', 'access token').default(savedToken).secret());
++```
++
+ ### More configuration
+ 
+ You can add most options using the `.option()` method, but there are some additional features available
+diff --git a/lib/command.js b/lib/command.js
+index 8ed77a2..e7626df 100644
+--- a/lib/command.js
++++ b/lib/command.js
+@@ -709,13 +709,15 @@ Expecting one of '${allowedValues.join("', '")}'`);
+     };
+ 
+     this.on('option:' + oname, (val) => {
+-      const invalidValueMessage = `error: option '${option.flags}' argument '${val}' is invalid.`;
++      const quotedValue = option.isSecret ? '' : ` '${val}'`;
++      const invalidValueMessage = `error: option '${option.flags}' argument${quotedValue} is invalid.`;
+       handleOptionValue(val, invalidValueMessage, 'cli');
+     });
+ 
+     if (option.envVar) {
+       this.on('optionEnv:' + oname, (val) => {
+-        const invalidValueMessage = `error: option '${option.flags}' value '${val}' from env '${option.envVar}' is invalid.`;
++        const quotedValue = option.isSecret ? '' : ` '${val}'`;
++        const invalidValueMessage = `error: option '${option.flags}' value${quotedValue} from env '${option.envVar}' is invalid.`;
+         handleOptionValue(val, invalidValueMessage, 'env');
+       });
+     }
+diff --git a/lib/help.js b/lib/help.js
+index d39a587..1ab21f4 100644
+--- a/lib/help.js
++++ b/lib/help.js
+@@ -343,14 +343,19 @@ export class Help {
+         option.required ||
+         option.optional ||
+         (option.isBoolean() && typeof option.defaultValue === 'boolean');
+-      if (showDefault) {
++      // a description supplied for the default is safe to show for a secret
++      if (showDefault && (!option.isSecret || option.defaultValueDescription)) {
+         extraInfo.push(
+           `default: ${option.defaultValueDescription || JSON.stringify(option.defaultValue)}`,
+         );
+       }
+     }
+     // preset for boolean and negated are more for programmer than end user
+-    if (option.presetArg !== undefined && option.optional) {
++    if (
++      option.presetArg !== undefined &&
++      option.optional &&
++      !option.isSecret
++    ) {
+       extraInfo.push(`preset: ${JSON.stringify(option.presetArg)}`);
+     }
+     if (option.envVar !== undefined) {
+diff --git a/lib/option.js b/lib/option.js
+index ff8886a..9acb5f3 100644
+--- a/lib/option.js
++++ b/lib/option.js
+@@ -30,6 +30,7 @@ export class Option {
+     this.envVar = undefined;
+     this.parseArg = undefined;
+     this.hidden = false;
++    this.isSecret = false;
+     this.argChoices = undefined;
+     this.conflictsWith = [];
+     this.implied = undefined;
+@@ -158,6 +159,19 @@ export class Option {
+     return this;
+   }
+ 
++  /**
++   * Keep the option value out of the help and error messages,
++   * including the default, preset, and values from the command line or environment.
++   *
++   * @param {boolean} [secret=true]
++   * @return {Option}
++   */
++
++  secret(secret = true) {
++    this.isSecret = !!secret;
++    return this;
++  }
++
+   /**
+    * @package
+    */
+diff --git a/tests/option.secret.test.js b/tests/option.secret.test.js
+new file mode 100644
+index 0000000..4cb73a6
+--- /dev/null
++++ b/tests/option.secret.test.js
+@@ -0,0 +1,60 @@
++import { describe, test } from 'node:test';
++import assert from 'node:assert/strict';
++import { Command, InvalidArgumentError, Option } from '../index.js';
++
++const reject = () => {
++  throw new InvalidArgumentError('Bad token.');
++};
++
++function errorMessage(option, args) {
++  let message = '';
++  const program = new Command()
++    .exitOverride()
++    .configureOutput({ writeErr: (str) => (message += str) })
++    .addOption(option);
++  assert.throws(() => program.parse(args, { from: 'user' }));
++  return message;
++}
++
++describe('Option.secret', () => {
++  test('when secret then default and preset not in help', () => {
++    const program = new Command().addOption(
++      new Option('--token [t]').default('hunter2').preset('swordfish').secret(),
++    );
++    const help = program.helpInformation();
++    assert.doesNotMatch(help, /hunter2|swordfish|default|preset/);
++  });
++
++  test('when secret with default description then description in help', () => {
++    const program = new Command().addOption(
++      new Option('--token <t>').default('hunter2', 'saved token').secret(),
++    );
++    assert.match(program.helpInformation(), /default: saved token/);
++  });
++
++  test('when secret(false) then default in help', () => {
++    const program = new Command().addOption(
++      new Option('--token <t>').default('hunter2').secret(false),
++    );
++    assert.match(program.helpInformation(), /hunter2/);
++  });
++
++  test('when secret cli value invalid then value not in error', () => {
++    const option = new Option('--token <t>').argParser(reject).secret();
++    const message = errorMessage(option, ['--token', 'hunter2']);
++    assert.doesNotMatch(message, /hunter2/);
++    assert.match(message, /argument is invalid. Bad token./);
++  });
++
++  test('when secret env value invalid then value not in error', (t) => {
++    process.env.TEST_SECRET_TOKEN = 'hunter2';
++    t.after(() => delete process.env.TEST_SECRET_TOKEN);
++    const option = new Option('--token <t>')
++      .env('TEST_SECRET_TOKEN')
++      .choices(['a'])
++      .secret();
++    const message = errorMessage(option, []);
++    assert.doesNotMatch(message, /hunter2/);
++    assert.match(message, /value from env 'TEST_SECRET_TOKEN' is invalid/);
++  });
++});
+diff --git a/typings/index.d.ts b/typings/index.d.ts
+index 4c5667a..a68dd49 100644
+--- a/typings/index.d.ts
++++ b/typings/index.d.ts
+@@ -108,6 +108,7 @@ export class Option {
+   envVar?: string;
+   parseArg?: <T>(value: string, previous: T) => T;
+   hidden: boolean;
++  isSecret: boolean;
+   argChoices?: string[];
+   helpGroupHeading?: string;
+ 
+@@ -118,6 +119,12 @@ export class Option {
+    */
+   default(value: unknown, description?: string): this;
+ 
++  /**
++   * Keep the option value out of the help and error messages,
++   * including the default, preset, and values from the command line or environment.
++   */
++  secret(secret?: boolean): this;
++
+   /**
+    * Preset to use when option used without option-argument, especially optional but also boolean and negated.
+    * The custom processing (parseArg) is called.

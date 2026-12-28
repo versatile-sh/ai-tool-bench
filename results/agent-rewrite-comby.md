@@ -30,7 +30,7 @@
 | other-note | right: 127 of 128 (99.2%, interval 95.7% to 99.9%) | 2.0771 | +1.5% (-1.1% to +5.4%) | 0 | none in most jobs | 7.3 | none in most jobs | 1,023,413 | -14.7% (-24.8% to -1.5%) | 267,058 | +9.1% (+4.0% to +18.6%) | 193,534 | +10.0% (+4.2% to +20.3%) | 58.9556 | +6.8% (+1.3% to +13.3%) | 75.5667 | +3.5% (-1.2% to +8.6%) | 62.9667 | +4.8% (-1.1% to +11.6%) | 5.9111 | -20.7% (-56.3% to -5.0%) | 390,986 | +0.5% (-2.3% to +3.3%) | 1,593,679 | +5.5% (-2.6% to +14.6%) | 35,411 | +5.4% (+1.2% to +14.3%) | 10,697 | +12.7% (+5.1% to +19.3%) |
 | comby | right: 128 of 128 (100.0%, interval 97.1% to 100.0%) | 2.3962 | +14.5% (+6.0% to +26.2%) | 0 | none in most jobs | 3.4 | none in most jobs | 1,102,034 | -11.6% (-31.8% to +7.2%) | 339,460 | +31.9% (+15.5% to +57.5%) | 251,138 | +35.1% (+16.5% to +59.4%) | 79.1444 | +33.6% (+17.6% to +68.7%) | 96.2333 | +25.8% (+12.7% to +58.4%) | 84.0444 | +31.7% (+15.7% to +69.4%) | 6.4889 | -18.7% (-58.8% to +4.3%) | 425,533 | +8.5% (+2.6% to +15.8%) | 2,368,456 | +40.8% (+19.2% to +81.9%) | 45,764 | +27.9% (+12.3% to +56.6%) | 16,500 | +58.6% (+33.6% to +101.4%) |
 
-Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has, and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
+Quality comes first: a smaller number is only good when the job is still done. Each number is a total over the items that every side has (in percent, it is their average), and each change is against the reference, no-tool. The number of a job is the average of the runs that every side has, so each job counts once. Runs of the same task resemble each other, so the real uncertainty of a quality score is larger than its interval shows.
 
 ## How to read the numbers
 
@@ -252,7 +252,7 @@ Below zero is good for the tool. The three weights were chosen by us before the 
 | other-note vs no-tool | output tokens | 33,300 | 35,411 | +6.3% | +2.4% | +5.4% | +1.2% to +14.3% | 2 / 9 / 2 | 0.0654 | 0 | not proven |
 | other-note vs no-tool | thinking tokens | 9,467 | 10,697 | +13.0% | +11.9% | +12.7% | +5.1% to +19.3% | 1 / 11 / 1 | 0.0063 | 0 | not proven |
 
-Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
+Before is the side named second in the comparison, after is the side named first. The total lets a big item weigh more, the median is the item in the middle, the typical change weighs all items the same. Percentages cannot be added up, so a measure in percent shows the average of the items here and in the tables by group. The coin test is the probability that a fair coin splits the items into better and worse at least this unevenly: below 0.05 the split is hard to explain by luck. The last column judges this one number and says nothing about quality.
 
 ## By group: comby vs no-tool
 

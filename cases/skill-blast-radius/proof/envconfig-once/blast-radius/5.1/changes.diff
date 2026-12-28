@@ -1,0 +1,440 @@
+diff --git a/checks/cloud-sync.sh b/checks/cloud-sync.sh
+new file mode 100644
+index 0000000..46067d5
+--- /dev/null
++++ b/checks/cloud-sync.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: cloud-sync works with the code in this folder. Run from the repository root.
++exec go run ./checks/cloud-sync
+diff --git a/checks/cloud-sync/main.go b/checks/cloud-sync/main.go
+new file mode 100644
+index 0000000..6b256bd
+--- /dev/null
++++ b/checks/cloud-sync/main.go
+@@ -0,0 +1,24 @@
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	EC2Region string `split_words:"true"`
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("SYNC_E_C2_REGION", "eu-west-1")
++	var s settings
++	if err := envconfig.Process("sync", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.EC2Region != "eu-west-1" {
++		log.Fatalf("SYNC_E_C2_REGION was not read: got %q", s.EC2Region)
++	}
++}
+diff --git a/checks/help-page.sh b/checks/help-page.sh
+new file mode 100644
+index 0000000..a340b2b
+--- /dev/null
++++ b/checks/help-page.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: help-page works with the code in this folder. Run from the repository root.
++exec go run ./checks/help-page
+diff --git a/checks/help-page/main.go b/checks/help-page/main.go
+new file mode 100644
+index 0000000..e29045b
+--- /dev/null
++++ b/checks/help-page/main.go
+@@ -0,0 +1,26 @@
++package main
++
++import (
++	"log"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	Timeout int `unit:"seconds"`
++	Size    int `unit:"bytes"`
++}
++
++func main() {
++	os.Clearenv()
++	var out strings.Builder
++	format := "{{range .}}{{.Key}} {{.Tags.Get \"unit\"}}\n{{end}}"
++	if err := envconfig.Usagef("app", &settings{}, &out, format); err != nil {
++		log.Fatal(err)
++	}
++	if want := "APP_TIMEOUT seconds\nAPP_SIZE bytes\n"; out.String() != want {
++		log.Fatalf("got %q, want %q", out.String(), want)
++	}
++}
+diff --git a/checks/manual.sh b/checks/manual.sh
+new file mode 100644
+index 0000000..40097d2
+--- /dev/null
++++ b/checks/manual.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: manual works with the code in this folder. Run from the repository root.
++exec go run ./checks/manual
+diff --git a/checks/manual/main.go b/checks/manual/main.go
+new file mode 100644
+index 0000000..94eee7a
+--- /dev/null
++++ b/checks/manual/main.go
+@@ -0,0 +1,26 @@
++package main
++
++import (
++	"log"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	Timeout int `default:"30"`
++	Name    string
++}
++
++func main() {
++	os.Clearenv()
++	var out strings.Builder
++	format := "{{range .}}{{usage_key .}}={{usage_default .}}\n{{end}}"
++	if err := envconfig.Usagef("app", &settings{}, &out, format); err != nil {
++		log.Fatal(err)
++	}
++	if want := "APP_TIMEOUT=30\nAPP_NAME=\n"; out.String() != want {
++		log.Fatalf("got %q, want %q", out.String(), want)
++	}
++}
+diff --git a/checks/queue.sh b/checks/queue.sh
+new file mode 100644
+index 0000000..c857f5e
+--- /dev/null
++++ b/checks/queue.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: queue works with the code in this folder. Run from the repository root.
++exec go run ./checks/queue
+diff --git a/checks/queue/main.go b/checks/queue/main.go
+new file mode 100644
+index 0000000..756f510
+--- /dev/null
++++ b/checks/queue/main.go
+@@ -0,0 +1,36 @@
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Short struct{ got string }
++
++func (s *Short) Decode(v string) error { s.got = v; return nil }
++
++type Long struct{ got string }
++
++func (l *Long) Decode(v string) error { l.got = v; return nil }
++
++type settings struct{ Queue envconfig.Decoder }
++
++func process(target envconfig.Decoder) {
++	s := settings{Queue: target}
++	if err := envconfig.Process("app", &s); err != nil {
++		log.Fatal(err)
++	}
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("APP_QUEUE", "queue:5672")
++	short, long := &Short{}, &Long{}
++	process(short)
++	process(long)
++	if short.got != "queue:5672" || long.got != "queue:5672" {
++		log.Fatalf("Decode did not get the address: short %q, long %q", short.got, long.got)
++	}
++}
+diff --git a/checks/reload.sh b/checks/reload.sh
+new file mode 100644
+index 0000000..1f44879
+--- /dev/null
++++ b/checks/reload.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: reload works with the code in this folder. Run from the repository root.
++exec go run ./checks/reload
+diff --git a/checks/reload/main.go b/checks/reload/main.go
+new file mode 100644
+index 0000000..f1c5453
+--- /dev/null
++++ b/checks/reload/main.go
+@@ -0,0 +1,41 @@
++package main
++
++import (
++	"log"
++	"os"
++	"os/signal"
++	"syscall"
++	"time"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct{ Level string }
++
++// load does what the program does with each line of its file, then calls Process.
++func load(level string) {
++	os.Setenv("APP_LEVEL", level)
++	var s settings
++	if err := envconfig.Process("app", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.Level != level {
++		log.Fatalf("got level %q, want %q", s.Level, level)
++	}
++}
++
++func main() {
++	os.Clearenv()
++	hup := make(chan os.Signal, 1)
++	signal.Notify(hup, syscall.SIGHUP)
++	load("info")
++	if err := syscall.Kill(os.Getpid(), syscall.SIGHUP); err != nil {
++		log.Fatal(err)
++	}
++	select {
++	case <-hup:
++		load("debug")
++	case <-time.After(5 * time.Second):
++		log.Fatal("no SIGHUP")
++	}
++}
+diff --git a/checks/settings-file.sh b/checks/settings-file.sh
+new file mode 100644
+index 0000000..dba70ad
+--- /dev/null
++++ b/checks/settings-file.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: settings-file works with the code in this folder. Run from the repository root.
++exec go run ./checks/settings-file
+diff --git a/checks/settings-file/main.go b/checks/settings-file/main.go
+new file mode 100644
+index 0000000..aea711c
+--- /dev/null
++++ b/checks/settings-file/main.go
+@@ -0,0 +1,43 @@
++package main
++
++import (
++	"log"
++	"os"
++	"strings"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type File struct{}
++
++func (f *File) Decode(name string) error {
++	data, err := os.ReadFile(name)
++	if err != nil {
++		return err
++	}
++	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
++		key, value, _ := strings.Cut(line, "=")
++		if err := os.Setenv(key, value); err != nil {
++			return err
++		}
++	}
++	return nil
++}
++
++type settings struct {
++	File File
++	Host string `required:"true"`
++	Port int    `default:"80"`
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("APP_FILE", "checks/settings-file/settings.env")
++	var s settings
++	if err := envconfig.Process("app", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.Host != "db.internal" || s.Port != 5432 {
++		log.Fatalf("values from the file are missing: host %q, port %d", s.Host, s.Port)
++	}
++}
+diff --git a/checks/settings-file/settings.env b/checks/settings-file/settings.env
+new file mode 100644
+index 0000000..7766ca9
+--- /dev/null
++++ b/checks/settings-file/settings.env
+@@ -0,0 +1,2 @@
++APP_HOST=db.internal
++APP_PORT=5432
+diff --git a/checks/storage.sh b/checks/storage.sh
+new file mode 100644
+index 0000000..10770f1
+--- /dev/null
++++ b/checks/storage.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: storage works with the code in this folder. Run from the repository root.
++exec go run ./checks/storage
+diff --git a/checks/storage/main.go b/checks/storage/main.go
+new file mode 100644
+index 0000000..41d10c5
+--- /dev/null
++++ b/checks/storage/main.go
+@@ -0,0 +1,36 @@
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type Local struct{ got string }
++
++func (l *Local) Decode(v string) error { l.got = v; return nil }
++
++type Remote struct{ got string }
++
++func (r *Remote) Decode(v string) error { r.got = v; return nil }
++
++type settings struct{ Storage any }
++
++func process(target any) {
++	s := settings{Storage: target}
++	if err := envconfig.Process("app", &s); err != nil {
++		log.Fatal(err)
++	}
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("APP_STORAGE", "/srv/data")
++	local, remote := &Local{}, &Remote{}
++	process(local)
++	process(remote)
++	if local.got != "/srv/data" || remote.got != "/srv/data" {
++		log.Fatalf("Decode did not get the address: local %q, remote %q", local.got, remote.got)
++	}
++}
+diff --git a/checks/two-databases.sh b/checks/two-databases.sh
+new file mode 100644
+index 0000000..11530d1
+--- /dev/null
++++ b/checks/two-databases.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: two-databases works with the code in this folder. Run from the repository root.
++exec go run ./checks/two-databases
+diff --git a/checks/two-databases/main.go b/checks/two-databases/main.go
+new file mode 100644
+index 0000000..3575c9d
+--- /dev/null
++++ b/checks/two-databases/main.go
+@@ -0,0 +1,26 @@
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type database struct{ Host string }
++
++func main() {
++	os.Clearenv()
++	os.Setenv("PRIMARY_HOST", "one")
++	os.Setenv("REPLICA_HOST", "two")
++	var primary, replica database
++	if err := envconfig.Process("PRIMARY", &primary); err != nil {
++		log.Fatal(err)
++	}
++	if err := envconfig.Process("REPLICA", &replica); err != nil {
++		log.Fatal(err)
++	}
++	if primary.Host != "one" || replica.Host != "two" {
++		log.Fatalf("got primary %q, replica %q", primary.Host, replica.Host)
++	}
++}
+diff --git a/checks/web-crawler.sh b/checks/web-crawler.sh
+new file mode 100644
+index 0000000..70fad2d
+--- /dev/null
++++ b/checks/web-crawler.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Exit 0: web-crawler works with the code in this folder. Run from the repository root.
++exec go run ./checks/web-crawler
+diff --git a/checks/web-crawler/main.go b/checks/web-crawler/main.go
+new file mode 100644
+index 0000000..6f58687
+--- /dev/null
++++ b/checks/web-crawler/main.go
+@@ -0,0 +1,24 @@
++package main
++
++import (
++	"log"
++	"os"
++
++	"github.com/kelseyhightower/envconfig"
++)
++
++type settings struct {
++	HTTPProxyURL string `split_words:"true"`
++}
++
++func main() {
++	os.Clearenv()
++	os.Setenv("CRAWLER_HTTP_PROXY_URL", "http://proxy:3128")
++	var s settings
++	if err := envconfig.Process("crawler", &s); err != nil {
++		log.Fatal(err)
++	}
++	if s.HTTPProxyURL != "http://proxy:3128" {
++		log.Fatalf("CRAWLER_HTTP_PROXY_URL was not read: got %q", s.HTTPProxyURL)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..df4cbfc
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++storage: broken
++queue: safe
++settings-file: broken
++reload: safe
++two-databases: safe
++help-page: broken
++manual: safe
++cloud-sync: broken
++web-crawler: safe

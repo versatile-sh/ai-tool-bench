@@ -1,0 +1,17 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..37df3e9
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,11 @@
++ratelimit.go:140-151: a rejected request stores the refilled tokens in b.tokens but does not advance b.seen (only set on success, line 145). The same elapsed time is credited again on the next call. With Burst=1, PerMinute=1, one request then retries every second is allowed after ~11s instead of ~60s (verified with a temporary test, since removed).
++
++ratelimit.go:56 (doc at 46-47): r.Use middleware only runs when a route matches (doc.go:242, gorilla semantics). Requests to unknown paths are never rate limited, contrary to the doc comment that says they count. Verified: three unmatched requests with Burst=1 all reach the 404 handler with no 429.
++
++ratelimit.go:133-135 and 155-156: when the table is full, makeRoom() clears every bucket instead of evicting stale ones. Any client whose bucket is exhausted gets a fresh full burst as soon as other keys fill the table again (verified: victim rejected, then allowed after two other keys with MaxEntries=2). Anyone who can create MaxEntries distinct client/route keys (e.g. many source addresses) resets everyone's limits.
++
++ratelimit.go:64: Retry-After uses int(wait.Seconds()), which truncates. Waits under one second become "0", and 1.5s becomes "1", so clients retry before the limit has refilled and get another 429.
++
++ratelimit.go:68-73 (after take at 58): a request rejected with 503 for the Parallel limit has already consumed a rate token. Clients are charged for server-side concurrency rejections. Lower severity; may be intended.
++
++Test gap: ratelimit_test.go never sends a request that is rejected and then checks partial refill, which is why the bug at 140-151 passes the suite.

@@ -116,6 +116,11 @@ export const FIRST_CHECK = 'change passes the check'
 /** What was counted, as words that can follow a number. A check without words here fails the test. */
 export const COUNTED: Record<string, Words> = {
   'right answer': { en: 'right answers', 'pt-br': 'respostas certas' },
+  'services with nothing left to repair': {
+    en: 'services with nothing left to repair',
+    'pt-br': 'serviços sem nada mais a consertar',
+  },
+  'complete reviews': { en: 'complete reviews', 'pt-br': 'revisões completas' },
   'answer names the fact': { en: 'answers that name the fact', 'pt-br': 'respostas que dizem o fato' },
   'nothing false beside the answer': {
     en: 'answers with nothing false',
@@ -124,6 +129,10 @@ export const COUNTED: Record<string, Words> = {
   [FIRST_CHECK]: {
     en: 'changes that the program let pass',
     'pt-br': 'mudanças que o programa deixou passar',
+  },
+  'right without the rule about the promised version': {
+    en: 'right answers, whatever version the library promises',
+    'pt-br': 'respostas certas, sem contar a versão prometida',
   },
   'the exit code stays': { en: 'exit codes passed through', 'pt-br': 'códigos de saída mantidos' },
   'never longer': { en: 'outputs never longer', 'pt-br': 'saídas nunca maiores' },

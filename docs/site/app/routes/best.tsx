@@ -10,8 +10,11 @@ import { AtMost } from '../components/best/at-most.tsx'
 import { best, type Best } from '../components/best/data.server.ts'
 import { isPlace } from '../components/best/groups.ts'
 import { Jobs } from '../components/best/jobs.tsx'
+import { beyond } from '../components/select/beyond.server.ts'
 import { select } from '../components/select/data.server.ts'
 import { ProgramCall } from '../components/select/call.tsx'
+import { smallStart } from '../components/start/data.server.ts'
+import { SmallerStart } from '../components/start/start.tsx'
 import { useLanguage } from '../components/use-language.ts'
 import { Fold, Marked, PageHead } from '../kit/index.tsx'
 import '../styles/best.css'
@@ -21,7 +24,11 @@ import type { Route } from './+types/best'
 export function loader({ params: { group } }: { params: { group?: string } }) {
   const found = best()
   if (!found || (group !== undefined && !isPlace(group))) throw data(null, { status: 404 })
-  return { ...found, program: select() !== undefined }
+  const calls = select()
+  const next = (calls?.rows ?? []).flatMap(({ ours, next: comes, from }) =>
+    ours && comes && from ? [from] : [],
+  )
+  return { ...found, beyond: beyond(), next, program: calls !== undefined, start: smallStart() }
 }
 
 /** All groups are in the page, so another one opens at once, without a question to the server. */
@@ -87,7 +94,7 @@ function Questions({ rule, jobs, mixed }: Pick<Best, 'rule' | 'jobs' | 'mixed'>)
 }
 
 /** How the table is made and what it leaves out, all of it behind one label. */
-function Chosen({ rule, jobs, mixed, waiting, open }: Omit<Best, 'dearer' | 'plain' | 'limit'>) {
+function Chosen({ rule, jobs, mixed, waiting, open }: Omit<Best, 'dearer' | 'handed' | 'plain' | 'limit'>) {
   const { t, language, path } = useLanguage()
   const asked = int(language, rule.length)
   return (
@@ -142,7 +149,7 @@ function Chosen({ rule, jobs, mixed, waiting, open }: Omit<Best, 'dearer' | 'pla
 /** Which tool is best for which job, and why: one table, one rule. */
 export default function Choices({ loaderData, params }: Route.ComponentProps) {
   const { t } = useLanguage()
-  const { dearer, limit, plain, program, ...found } = loaderData
+  const { handed, next, beyond: others, limit, plain, program, start, ...found } = loaderData
   return (
     <div className="p-page p-cards best">
       <PageHead
@@ -154,13 +161,21 @@ export default function Choices({ loaderData, params }: Route.ComponentProps) {
           </>
         }
         say={t(
-          'The proven tool for each job, or the closest one.',
-          'A ferramenta comprovada de cada tarefa, ou a mais próxima.',
+          'The proven tool for each job, or nothing installed.',
+          'A ferramenta comprovada de cada tarefa, ou sem instalar nada.',
         )}
       >
         <AskAi />
       </PageHead>
-      <Jobs jobs={plain.concat(found.jobs)} dearer={dearer} asked={found.rule.length} place={params.group}>
+      <SmallerStart of={start} />
+      <Jobs
+        jobs={plain.concat(found.jobs)}
+        handed={handed}
+        next={next}
+        beyond={others}
+        asked={found.rule.length}
+        place={params.group}
+      >
         <Chosen {...found} />
       </Jobs>
       {limit && <AtMost {...limit} />}

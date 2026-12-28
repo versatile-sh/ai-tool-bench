@@ -1,0 +1,123 @@
+diff --git a/packages/browsers/src/httpUtil.ts b/packages/browsers/src/httpUtil.ts
+index 4e49b9d..73ead22 100644
+--- a/packages/browsers/src/httpUtil.ts
++++ b/packages/browsers/src/httpUtil.ts
+@@ -5,7 +5,12 @@
+  */
+ 
+ import {createHash} from 'node:crypto';
+-import {createWriteStream, unlinkSync, type WriteStream} from 'node:fs';
++import {
++  createReadStream,
++  createWriteStream,
++  unlinkSync,
++  type WriteStream,
++} from 'node:fs';
+ import * as http from 'node:http';
+ import * as https from 'node:https';
+ import {URL, urlToHttpOptions} from 'node:url';
+@@ -148,6 +153,24 @@ class HashVerifier {
+   }
+ }
+ 
++/**
++ * Checks an archive that is already on disk. Deletes it and throws if the
++ * checksum does not match.
++ *
++ * @internal
++ */
++export async function verifyFile(
++  url: URL,
++  filePath: string,
++  expectedHash: string,
++): Promise<void> {
++  const verifier = new HashVerifier();
++  for await (const chunk of createReadStream(filePath)) {
++    verifier.update(chunk as Buffer);
++  }
++  verifier.verify(url, filePath, expectedHash);
++}
++
+ class DownloadError extends Error {
+   isTransient: boolean;
+ 
+diff --git a/packages/browsers/src/install.ts b/packages/browsers/src/install.ts
+index 55a1510..21d543f 100644
+--- a/packages/browsers/src/install.ts
++++ b/packages/browsers/src/install.ts
+@@ -21,7 +21,7 @@ import {debug, DEBUG_PREFIXES, type Logger} from './debug.js';
+ import {DefaultProvider} from './DefaultProvider.js';
+ import {detectBrowserPlatform} from './detectPlatform.js';
+ import {unpackArchive} from './fileUtil.js';
+-import {downloadFile, headHttpRequest} from './httpUtil.js';
++import {downloadFile, headHttpRequest, verifyFile} from './httpUtil.js';
+ import {ProgressBar} from './ProgressBar.js';
+ import type {BrowserProvider} from './provider.js';
+ 
+@@ -480,6 +480,9 @@ async function installUrl(
+ 
+   if (!options.unpack) {
+     if (existsSync(archivePath)) {
++      if (options.expectedHash) {
++        await verifyFile(url, archivePath, options.expectedHash);
++      }
+       return archivePath;
+     }
+     const stagingDir = await mkdtemp(
+@@ -504,6 +507,9 @@ async function installUrl(
+         await rename(stagedArchivePath, archivePath);
+       } catch (error) {
+         if (isConcurrentPublishError(error) && existsSync(archivePath)) {
++          if (options.expectedHash) {
++            await verifyFile(url, archivePath, options.expectedHash);
++          }
+           return archivePath;
+         }
+         throw error;
+@@ -566,6 +572,9 @@ async function installUrl(
+       logger?.(DEBUG_PREFIXES.install)?.(
+         `Using existing archive at ${archivePath}`,
+       );
++      if (options.expectedHash) {
++        await verifyFile(url, archivePath, options.expectedHash);
++      }
+       archiveToUnpack = archivePath;
+       usedExistingArchive = true;
+     } else {
+diff --git a/packages/browsers/test/src/httpUtil.test.ts b/packages/browsers/test/src/httpUtil.test.ts
+index f4cd3b3..67c9bb9 100644
+--- a/packages/browsers/test/src/httpUtil.test.ts
++++ b/packages/browsers/test/src/httpUtil.test.ts
+@@ -11,7 +11,12 @@ import http from 'node:http';
+ import os from 'node:os';
+ import path from 'node:path';
+ 
+-import {downloadFile, getText, headHttpRequest} from '../../lib/httpUtil.js';
++import {
++  downloadFile,
++  getText,
++  headHttpRequest,
++  verifyFile,
++} from '../../lib/httpUtil.js';
+ 
+ describe('downloadFile', function () {
+   let tmpDir: string;
+@@ -400,6 +405,18 @@ describe('downloadFile', function () {
+     assert.ok(fs.existsSync(destPath));
+   });
+ 
++  it('verifies a file that is already on disk', async () => {
++    const destPath = path.join(tmpDir, 'download.bin');
++    fs.writeFileSync(destPath, testContent);
++    await verifyFile(serverUrl, destPath, correctHash);
++    assert.ok(fs.existsSync(destPath));
++
++    await assert.rejects(() => {
++      return verifyFile(serverUrl, destPath, 'c'.repeat(64));
++    }, /Integrity check failed/);
++    assert.ok(!fs.existsSync(destPath));
++  });
++
+   it('retries download when previous attempts fail', async () => {
+     let attempts = 0;
+     const retryServer = http.createServer((_req, res) => {

@@ -1,0 +1,108 @@
+diff --git a/README.md b/README.md
+index 9bc0691..3c4140a 100644
+--- a/README.md
++++ b/README.md
+@@ -97,7 +97,7 @@ time (EEST, UTC+3):
+ `dusk`, `nauticalDusk` and `night` mark the ends of evening civil, nautical and astronomical twilight,
+ when the sun is 6°, 12° and 18° below the horizon. Where it doesn't get that low, the value is `null`.
+ 
+-`solarNoon` and `nadir` are always present. At high latitudes, when the sun stays
++`solarNoon` and `nadir` are `null` only for an invalid date, longitude or `utcOffset`. At high latitudes, when the sun stays
+ above or below the rise/set altitude for the whole day, the rise/set-related times
+ are `null` and one of these flags is set:
+ 
+diff --git a/index.d.ts b/index.d.ts
+index 528616f..2422d1e 100644
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -22,10 +22,10 @@ export type SunTimeName =
+     | 'goldenHourEnd' | 'goldenHour';
+ 
+ export type SunTimes = Record<SunTimeName, Date | null> & {
+-    /** Local solar noon (Sun's highest point). */
+-    solarNoon: Date;
+-    /** Local solar midnight (Sun's lowest point). */
+-    nadir: Date;
++    /** Local solar noon (Sun's highest point); `null` for an invalid date, longitude or offset. */
++    solarNoon: Date | null;
++    /** Local solar midnight (Sun's lowest point); `null` in the same cases. */
++    nadir: Date | null;
+     /** Set when the Sun stays above the rise/set altitude all day (polar day). */
+     alwaysUp?: boolean;
+     /** Set when the Sun stays below the rise/set altitude all day (polar night). */
+diff --git a/index.js b/index.js
+index 11ca8b8..188d8be 100644
+--- a/index.js
++++ b/index.js
+@@ -140,14 +140,15 @@ function solarTransit(dt, lw) {
+ }
+ 
+ // time the Sun reaches altitude h0 within the half day [a, b] between transit and nadir, given the
+-// sine of its altitude at both ends; NaN if it doesn't cross h0 there (altitude is monotonic over the
+-// half day, so a sign change means exactly one crossing). Seeds from the hour angle at transit
++// sine of its altitude at both ends; NaN if it doesn't cross h0 there or any input is NaN (altitude is
++// monotonic over the half day, so a sign change means exactly one crossing). Seeds from the hour angle at transit
+ // declination, then Newton on sin(h) kept inside a shrinking bracket, bisecting whenever a step
+ // leaves it — on near-grazing days the slope is tiny and plain Newton steps land days away.
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // negated so that NaN returns here too: the loop below would never exit on NaN bounds
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN; // sun stays above / below this altitude all half day
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+@@ -216,8 +217,9 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+     // solar days run up to ~30 s longer than 24 h, so a civil day can miss a nadir by seconds; keep
+     // this solar day's one then
+     const result = {
+-        solarNoon: fromJulian(dt + J2000),
+-        nadir: fromJulian((next && dt2 - 0.5 < end ? dt2 : dt) - 0.5 + J2000)
++        // dt is NaN for an invalid date, longitude or offset
++        solarNoon: isNaN(dt) ? null : fromJulian(dt + J2000),
++        nadir: isNaN(dt) ? null : fromJulian((next && dt2 - 0.5 < end ? dt2 : dt) - 0.5 + J2000)
+     };
+ 
+     for (const [angle, riseName, setName] of times) {
+@@ -237,8 +239,10 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+     if (result.sunrise === null && result.sunset === null) {
+         const noonAlt = altitude(0, phi, dec);
+         const riseSetAlt = (times[0][0] + dh) * rad;
+-        result.alwaysUp = noonAlt > riseSetAlt;
+-        result.alwaysDown = noonAlt <= riseSetAlt;
++        if (!isNaN(noonAlt - riseSetAlt)) { // invalid input is neither polar day nor night
++            result.alwaysUp = noonAlt > riseSetAlt;
++            result.alwaysDown = noonAlt <= riseSetAlt;
++        }
+     }
+ 
+     return result;
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..e7e21e0 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -300,3 +300,23 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++test('getTimes returns null times for NaN input instead of hanging', () => {
++    const date = new Date('2026-06-01T12:00:00Z');
++    const cases = {
++        date: [new Date(NaN), 50, 10],
++        lat: [date, NaN, 10],
++        lng: [date, 50, NaN],
++        height: [date, 50, 10, NaN],
++        utcOffset: [date, 50, 10, 0, NaN]
++    };
++    for (const [name, args] of Object.entries(cases)) {
++        const r = SunCalc.getTimes(...args);
++        for (const [, rise, set] of SunCalc.times) {
++            assert.equal(r[rise], null, `${rise} with NaN ${name}`);
++            assert.equal(r[set], null, `${set} with NaN ${name}`);
++        }
++        assert.equal(r.alwaysUp, undefined, `alwaysUp with NaN ${name}`);
++        assert.equal(r.alwaysDown, undefined, `alwaysDown with NaN ${name}`);
++    }
++});

@@ -1,0 +1,118 @@
+diff --git a/extra_test.go b/extra_test.go
+index 7b14a1f..2ffd5af 100644
+--- a/extra_test.go
++++ b/extra_test.go
+@@ -210,14 +210,28 @@ func TestDangerousURLStringCase(t *testing.T) {
+ 
+ 	source := []byte(`[Basic](javascript:alert('Basic'))
+ [CaseInsensitive](JaVaScRiPt:alert('CaseInsensitive'))
++[NumericReference](&#106;avascript:alert('NumericReference'))
++[HexReference](java&#x73;cript:alert('HexReference'))
++[EntityReference](javascript&colon;alert('EntityReference'))
++[BackslashEscape](javascript\:alert('BackslashEscape'))
++[TextOfReference](&amp;#106;avascript:alert('TextOfReference'))
++![Image](&#106;avascript:alert('Image'))
++<javascript:alert('AutoLink')>
+ `)
+ 	expected := []byte(`<p><a href="">Basic</a>
+-<a href="">CaseInsensitive</a></p>
++<a href="">CaseInsensitive</a>
++<a href="">NumericReference</a>
++<a href="">HexReference</a>
++<a href="">EntityReference</a>
++<a href="">BackslashEscape</a>
++<a href="&amp;#106;avascript:alert('TextOfReference')">TextOfReference</a>
++<img src="" alt="Image">
++<a href="">javascript:alert('AutoLink')</a></p>
+ `)
+ 	var b bytes.Buffer
+ 	_ = markdown.Convert(source, &b)
+ 	if !bytes.Equal(expected, b.Bytes()) {
+-		t.Error("Dangerous URL should ignore cases:\n" + string(testutil.DiffPretty(expected, b.Bytes())))
++		t.Error("Dangerous URL should be found in any form:\n" + string(testutil.DiffPretty(expected, b.Bytes())))
+ 	}
+ }
+ 
+diff --git a/renderer/html/html.go b/renderer/html/html.go
+index 767f94a..6e70d13 100644
+--- a/renderer/html/html.go
++++ b/renderer/html/html.go
+@@ -511,7 +511,9 @@ func (r *Renderer) renderAutoLink(
+ 	if n.AutoLinkType == ast.AutoLinkEmail && !bytes.HasPrefix(bytes.ToLower(url), []byte("mailto:")) {
+ 		_, _ = w.WriteString("mailto:")
+ 	}
+-	_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	if !r.isBlocked(url) {
++		_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
++	}
+ 	if n.Attributes() != nil {
+ 		_ = w.WriteByte('"')
+ 		RenderAttributes(w, n, LinkAttributeFilter)
+@@ -581,8 +583,8 @@ func (r *Renderer) renderLink(w util.BufWriter, source []byte, node ast.Node, en
+ 	n := node.(*ast.Link)
+ 	if entering {
+ 		_, _ = w.WriteString("<a href=\"")
+-		if r.Unsafe || !IsDangerousURL(n.Destination) {
+-			_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++		if url := util.ResolveDestination(n.Destination); !r.isBlocked(url) {
++			_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
+ 		}
+ 		_ = w.WriteByte('"')
+ 		if n.Title != nil {
+@@ -609,8 +611,8 @@ func (r *Renderer) renderImage(w util.BufWriter, source []byte, node ast.Node, e
+ 	}
+ 	n := node.(*ast.Image)
+ 	_, _ = w.WriteString("<img src=\"")
+-	if r.Unsafe || !IsDangerousURL(n.Destination) {
+-		_, _ = w.Write(util.EscapeHTML(util.URLEscape(n.Destination, true)))
++	if url := util.ResolveDestination(n.Destination); !r.isBlocked(url) {
++		_, _ = w.Write(util.EscapeHTML(util.URLEscape(url, false)))
+ 	}
+ 	_, _ = w.WriteString(`" alt="`)
+ 	r.renderTexts(w, source, n)
+@@ -937,8 +939,14 @@ func hasPrefix(s, prefix []byte) bool {
+ 	return len(s) >= len(prefix) && bytes.Equal(bytes.ToLower(s[0:len(prefix)]), bytes.ToLower(prefix))
+ }
+ 
++// isBlocked returns true if the given url must not be rendered.
++func (r *Renderer) isBlocked(url []byte) bool {
++	return !r.Unsafe && IsDangerousURL(url)
++}
++
+ // IsDangerousURL returns true if the given url seems a potentially dangerous url,
+ // otherwise false.
++// References in the url are not resolved, see util.ResolveDestination.
+ func IsDangerousURL(url []byte) bool {
+ 	if hasPrefix(url, bDataImage) && len(url) >= 11 {
+ 		v := url[11:]
+diff --git a/util/util.go b/util/util.go
+index c074d72..6def9d4 100644
+--- a/util/util.go
++++ b/util/util.go
+@@ -672,6 +672,15 @@ func ResolveEntityNames(source []byte) []byte {
+ 
+ var htmlSpace = []byte("%20")
+ 
++// ResolveDestination returns the URL that a link destination in a Markdown source
++// stands for, without its backslash escapes and character references. It must be
++// applied only once, the result can contain text that looks like a reference.
++func ResolveDestination(v []byte) []byte {
++	v = UnescapePunctuations(v)
++	v = ResolveNumericReferences(v)
++	return ResolveEntityNames(v)
++}
++
+ // URLEscape escape the given URL.
+ // If resolveReference is set true:
+ //  1. unescape punctuations
+@@ -681,9 +690,7 @@ var htmlSpace = []byte("%20")
+ // URL encoded values (%xx) are kept as is.
+ func URLEscape(v []byte, resolveReference bool) []byte {
+ 	if resolveReference {
+-		v = UnescapePunctuations(v)
+-		v = ResolveNumericReferences(v)
+-		v = ResolveEntityNames(v)
++		v = ResolveDestination(v)
+ 	}
+ 	cob := NewCopyOnWriteBuffer(v)
+ 	limit := len(v)

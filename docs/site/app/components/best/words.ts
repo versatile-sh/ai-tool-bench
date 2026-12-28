@@ -1,5 +1,5 @@
 import type { Ceiling } from '../../../src/data/ceilings.ts'
-import { COST, type Known, type Named } from '../../../src/data/choices.ts'
+import { COST, type Known, type Named, type Waits } from '../../../src/data/choices.ts'
 import { isSlight } from '../../../src/data/duel.ts'
 import { recordedWords, type FirstPart } from '../../../src/data/first-part.ts'
 import type { Words } from '../../../src/data/status.ts'
@@ -73,6 +73,7 @@ export const JOB_WORDS: Record<string, JobWords> = {
     'Ask how a code base hangs together',
     'Perguntar como as partes de um código se ligam',
   ),
+  'find who calls a function': job('code', 'Find who calls a function', 'Achar quem chama uma função'),
   'read a web page': job('web', 'Read a web page', 'Ler uma página web'),
   'read a JSON file': job('data', 'Read a JSON file', 'Ler um arquivo JSON'),
 }
@@ -84,6 +85,10 @@ export const PLAIN_WORDS: Record<string, Words> = {
   'wc -l < file': { en: 'wc -l < file', 'pt-br': 'wc -l < arquivo' },
   'ls -R in the folder': { en: 'ls -R in the folder', 'pt-br': 'ls -R na pasta' },
   'HTML without its tags, by one line of Perl': NO_TAGS,
+  'claude without four tools, its own skills by name only': {
+    en: 'claude without four tools, its own skills by name only',
+    'pt-br': 'claude sem quatro ferramentas, com as próprias skills só pelo nome',
+  },
 }
 
 /** Whether a way without a tool has a name in words, and is nothing that one types. */
@@ -160,6 +165,14 @@ export const PART_WORDS: Record<string, Words> = {
 /** What a tool costs beside the numbers of a test, by the words of its case file. */
 export const COST_WORDS: Record<string, Words> = {
   'the time to build the map': { en: 'the time to build the map', 'pt-br': 'o tempo para montar o mapa' },
+  'the time to build the index': {
+    en: 'the time to build the index',
+    'pt-br': 'o tempo para montar o índice',
+  },
+  'the time of its hooks in the last session, where it fills its store': {
+    en: 'the time it takes in the last session to keep what happens',
+    'pt-br': 'o tempo que ele leva na última sessão para guardar o que acontece',
+  },
 }
 
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
@@ -173,6 +186,7 @@ export const jobWords = (id: string): JobWords => JOB_WORDS[id] ?? job('other', 
 
 /** The jobs whose own name has more than four words, as a list calls them. */
 const LISTED: Record<string, Words> = {
+  'read a JSON file, pasted': { en: 'Pasted JSON', 'pt-br': 'JSON colado' },
   'see what changed': { en: 'See what changed', 'pt-br': 'Ver o que mudou' },
   'read the history of a project': { en: 'Read the history', 'pt-br': 'Ler o histórico' },
   'see which files are changed': { en: 'See changed files', 'pt-br': 'Ver arquivos mudados' },
@@ -184,11 +198,16 @@ const LISTED: Record<string, Words> = {
     en: 'Change in many places',
     'pt-br': 'Mudança em muitos lugares',
   },
+  'find who calls a function': { en: 'Who calls a function', 'pt-br': 'Quem chama uma função' },
   'ask how a code base hangs together': {
     en: 'Questions about large code',
     'pt-br': 'Perguntas sobre código grande',
   },
 }
+
+/** What to use for a job for which no tool is proven, and what is known about it. */
+export const NO_TOOL: Words = { en: 'Nothing installed', 'pt-br': 'Sem instalar nada' }
+export const NONE_BETTER: Words = { en: 'nothing better is proven', 'pt-br': 'nada melhor está comprovado' }
 
 /** The name of a job where it has one line; its own name stands behind a click. */
 export const listedJob = (id: string): Words => LISTED[id] ?? jobWords(id).name
@@ -197,6 +216,10 @@ export const KNOWN: Record<Known | 'not-tested', Words> = {
   proven: { en: 'Proven', 'pt-br': 'Comprovado' },
   'named-loss': { en: 'Only if you accept a loss', 'pt-br': 'Só se você aceitar uma perda' },
   'none-proven': { en: 'None proven yet', 'pt-br': 'Nenhuma comprovada ainda' },
+  'saves-with-loss': {
+    en: 'No saving without a loss is proven',
+    'pt-br': 'Nenhuma economia sem perda está comprovada',
+  },
   'nothing-saves': { en: 'No tested tool saves here', 'pt-br': 'Nenhuma testada economiza aqui' },
   'not-tested': { en: 'Not tested yet', 'pt-br': 'Ainda não testado' },
 }
@@ -211,6 +234,8 @@ export const knownWords = (known: Known, kind: JobKind): Words =>
 export type Told = {
   /** Quality held on fewer than 35 projects, so it is said of these jobs only. */
   onTheseJobs?: boolean
+  /** The whole jobs that were right with it and without it. */
+  right?: { with: number; without: number; of: number }
   /** The change of all examples together, in per cent, and what it is of; no change while it is too early to tell. */
   change?: number
   metric?: string
@@ -225,10 +250,13 @@ export type Told = {
   /** A named loss, with what whole jobs saved. */
   named?: Named & { how?: Words }
   examples: number
+  /** Whole jobs with it are proven to stay as good. */
+  held?: boolean
   /** How many questions the table asks at once. */
   questions: number
   behind?: Words
   check?: string
+  waits?: Waits
 }
 
 type Say = (en: string, pt: string) => string
@@ -305,6 +333,30 @@ const worse: Tell = (_language, { check = '', plain }, say) => {
 
 /** The reasons that doubt the saving itself, so its number carries no colour. */
 export const DOUBTS = new Set(['no-saving', 'fragile', 'luck'])
+
+/** What a way of our own waits for, by its name in the table. The rule neither turns it on nor speaks against it. */
+export const WAITS: Record<Waits, { word: Words; why: Words; missing: Words }> = {
+  'second recording': {
+    word: { en: 'Waits for a second recording', 'pt-br': 'Espera uma segunda gravação' },
+    why: {
+      en: 'its plan wants a second recording first, with jobs in which something that is missing could help',
+      'pt-br':
+        'o plano dele pede antes uma segunda gravação, com tarefas em que algo que falta poderia ajudar',
+    },
+    missing: {
+      en: 'A second recording that finds no loss.',
+      'pt-br': 'Uma segunda gravação que não ache perda.',
+    },
+  },
+  person: {
+    word: { en: 'Your choice', 'pt-br': 'Você decide' },
+    why: {
+      en: 'we never turn it on by ourselves, whatever the numbers are',
+      'pt-br': 'nós nunca o ligamos sozinhos, sejam quais forem os números',
+    },
+    missing: { en: 'Your yes. Nothing turns it on by itself.', 'pt-br': 'O seu sim. Nada o liga sozinho.' },
+  },
+}
 
 /** The words that say what got worse, by the reason; none for a loss under 2%, which is almost none on every page. */
 export const HURTS: Record<string, Tell> = {
@@ -433,15 +485,18 @@ export const QUESTIONS: Record<string, Question> = {
   },
   'loses-in-whole-jobs': {
     asks: {
-      en: 'Do whole jobs with Claude show no loss in quality, price or time?',
-      'pt-br': 'Tarefas inteiras com o Claude não mostram perda de qualidade, preço ou tempo?',
+      en: 'Are whole jobs with Claude free of a proven loss in quality, price or time?',
+      'pt-br': 'Tarefas inteiras com o Claude ficam sem perda comprovada de qualidade, preço ou tempo?',
     },
     no: { en: 'Loses in whole jobs', 'pt-br': 'Perde em tarefas inteiras' },
     why: but(
       (language, told, say) =>
         `${say('in whole jobs with Claude', 'em tarefas inteiras com o Claude')} ${worse(language, told, say)}`,
     ),
-    missing: same('Whole jobs with Claude without a loss.', 'Tarefas inteiras com o Claude sem perda.'),
+    missing: same(
+      'Whole jobs with Claude without a proven loss.',
+      'Tarefas inteiras com o Claude sem perda comprovada.',
+    ),
   },
   candidate: {
     asks: {
@@ -463,6 +518,63 @@ export const QUESTIONS: Record<string, Question> = {
         `Um teste em que o Claude faz tarefas inteiras sem e com ${plain ? 'esse comando' : 'ela'}.`,
       ),
   },
+  'not-held-in-whole-jobs': {
+    asks: {
+      en: 'Is it proven that these whole jobs stay as good?',
+      'pt-br': 'Está comprovado que essas tarefas inteiras continuam tão boas?',
+    },
+    no: { en: 'Whole jobs may get worse', 'pt-br': 'Tarefas inteiras podem piorar' },
+    why: but((language, { right }, say) => {
+      if (!right)
+        return say(
+          'whole jobs with Claude do not exclude that the work gets worse',
+          'as tarefas inteiras com o Claude não excluem que o trabalho piore',
+        )
+      const [own, without, of] = [right.with, right.without, right.of].map((count) => int(language, count))
+      return say(
+        `of ${of} whole jobs with Claude ${own} were right with the tool and ${without} without it, which does not exclude a loss`,
+        `de ${of} tarefas inteiras com o Claude, ${own} saíram certas com a ferramenta e ${without} sem ela, o que não exclui uma perda`,
+      )
+    }),
+    missing: same(
+      'Whole jobs in which only this call changes, and a loss is excluded.',
+      'Tarefas inteiras em que só esta chamada muda, e uma perda fica excluída.',
+    ),
+  },
+  'ours-fewer-right': {
+    asks: {
+      en: 'If it is ours: were at least as many whole jobs right with it as without it?',
+      'pt-br': 'Se é nosso: pelo menos tantas tarefas inteiras saíram certas com ele quanto sem ele?',
+    },
+    no: { en: 'Ours, and fewer jobs right', 'pt-br': 'É nosso, e menos tarefas certas' },
+    why: but(
+      same(
+        'fewer whole jobs were right with it, and for a way of our own one less is too many',
+        'menos tarefas inteiras saíram certas com ele, e num jeito nosso uma a menos já é demais',
+      ),
+    ),
+    missing: same(
+      'A recording with at least as many right jobs as without it.',
+      'Uma gravação com pelo menos tantas tarefas certas quanto sem ele.',
+    ),
+  },
+  'ours-not-beside': {
+    asks: {
+      en: 'If it is ours: was it tested beside the best way of somebody else?',
+      'pt-br': 'Se é nosso: foi testado ao lado do melhor jeito de outra pessoa?',
+    },
+    no: { en: 'Ours, and not tested beside the best one', 'pt-br': 'É nosso, e sem teste ao lado do melhor' },
+    why: but(
+      same(
+        'no test has our way beside the one that is already on for this job',
+        'nenhum teste tem o nosso jeito ao lado do que já está ligado para esta tarefa',
+      ),
+    ),
+    missing: same(
+      'One test with both, in which ours saves at least as much.',
+      'Um teste com os dois, em que o nosso economize pelo menos tanto.',
+    ),
+  },
   'better-side': {
     asks: {
       en: 'Does no other setting in the same test save more?',
@@ -481,6 +593,15 @@ export const QUESTIONS: Record<string, Question> = {
         `Economizar mais que ${other(language, told, say)}.`,
       ),
   },
+  'ours-waits': {
+    asks: {
+      en: 'If it is ours: has everything happened that its plan wants first?',
+      'pt-br': 'Se é nosso: já aconteceu tudo o que o plano dele pede antes?',
+    },
+    no: { en: 'Ours, and it still waits', 'pt-br': 'É nosso, e ainda espera' },
+    why: but((language, { waits = 'person' }) => WAITS[waits].why[language]),
+    missing: (language, { waits = 'person' }) => WAITS[waits].missing[language],
+  },
   'named-loss': {
     asks: {
       en: 'Do whole jobs save although the text loses named things?',
@@ -492,8 +613,8 @@ export const QUESTIONS: Record<string, Question> = {
       const [jobs, saved] = [int(language, named.examples), share(language, named.change)]
       const how = named.how ? `, ${named.how[language]},` : ''
       const whole = say(
-        `In ${jobs} jobs with Claude${how} a typical one cost ${saved} less and was as good.`,
-        `Em ${jobs} tarefas com o Claude${how} a típica custou ${saved} menos e saiu tão certa quanto antes.`,
+        `${jobs} jobs with Claude${how} cost ${saved} less together and were as good.`,
+        `${jobs} tarefas com o Claude${how} custaram juntas ${saved} menos e saíram tão certas quanto antes.`,
       )
       return `${whole} ${say('The text alone loses', 'O texto sozinho perde')} ${lostParts(language, named.parts)}.`
     },
@@ -504,16 +625,18 @@ export const QUESTIONS: Record<string, Question> = {
   },
 }
 
-/** The sentence about a tool that answered every question with yes. */
+/** The sentence about a tool that answered every question with yes. It says nothing of time, which no question proves. */
 export const PROVEN: Tell = (language, told, say) => {
   const jobs = told.onTheseJobs
     ? say('these jobs with Claude', 'estas tarefas com o Claude')
     : say('whole jobs with Claude', 'tarefas inteiras com o Claude')
-  return `${sized(language, told, say)}, ${
-    told.metric === COST
-      ? `${say('and', 'e')} ${jobs} ${say('show no loss in quality or time', 'não mostram perda de qualidade nem de tempo')}`
-      : `${say('nothing is lost, and', 'nada se perde, e')} ${jobs} ${say('show no loss', 'não mostram perda')}`
-  }.`
+  const said = [
+    sized(language, told, say),
+    ...(told.metric === COST ? [] : [say('nothing is lost', 'nada se perde')]),
+    ...(told.held ? [say(`${jobs} stay as good`, `${jobs} continuam tão boas`)] : []),
+  ]
+  const last = said.length > 1 ? said.pop() : undefined
+  return `${said.join(', ')}${last ? `, ${say('and', 'e')} ${last}` : ''}.`
 }
 
 /** What follows the sentence about a choice: the kinds of example that it leaves out, and a cost without a number. */

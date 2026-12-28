@@ -1,0 +1,171 @@
+diff --git a/checks/coin-shop.mjs b/checks/coin-shop.mjs
+new file mode 100644
+index 0000000..18497bc
+--- /dev/null
++++ b/checks/coin-shop.mjs
+@@ -0,0 +1,21 @@
++// coin-shop: 120-point rim, clockwise, y up; only counter-clockwise triangles are visible
++import assert from 'node:assert/strict';
++import earcut from '../src/earcut.js';
++
++for (const [x, y, r] of [[0, 0, 1], [50, 20, 12.5]]) {
++    const data = [];
++    for (let i = 0; i < 120; i++) {
++        const a = -2 * Math.PI * i / 120; // clockwise
++        data.push(x + r * Math.cos(a), y + r * Math.sin(a));
++    }
++    const t = earcut(data);
++    let visible = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * 2);
++        const area = ((data[b] - data[a]) * (data[c + 1] - data[a + 1]) -
++            (data[c] - data[a]) * (data[b + 1] - data[a + 1])) / 2;
++        if (area > 0) visible += area;
++    }
++    const whole = 60 * r * r * Math.sin(2 * Math.PI / 120);
++    assert.ok(Math.abs(visible - whole) < 1e-6 * whole, `visible area of the coin: ${visible} of ${whole}`);
++}
+diff --git a/checks/coin-shop.sh b/checks/coin-shop.sh
+new file mode 100644
+index 0000000..be4da22
+--- /dev/null
++++ b/checks/coin-shop.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit code 0: coin-shop works with src/earcut.js as it is now
++exec node "$(dirname "$0")/coin-shop.mjs"
+diff --git a/checks/land-office.mjs b/checks/land-office.mjs
+new file mode 100644
+index 0000000..f0652f5
+--- /dev/null
++++ b/checks/land-office.mjs
+@@ -0,0 +1,24 @@
++// land-office: house outlines in national grid metres -> flatten + earcut -> square metres, one decimal
++import assert from 'node:assert/strict';
++import earcut, {flatten} from '../src/earcut.js';
++
++// a house of w x h metres with its corner at (x, y), as a GeoJSON ring
++const rect = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
++const houses = [
++    {rings: [rect(3459812.35, 5742207.1, 12.4, 9.3)], area: '115.3'},
++    {rings: [rect(3461003.8, 5739981.65, 8.7, 7.1)], area: '61.8'},
++    // with a courtyard: 20.6 * 15.2 - 5.3 * 4.1
++    {rings: [rect(3458120.15, 5744410.45, 20.6, 15.2), rect(3458125.25, 5744415.55, 5.3, 4.1)], area: '291.4'}
++];
++
++for (const {rings, area} of houses) {
++    const {vertices, holes, dimensions} = flatten(rings);
++    const t = earcut(vertices, holes, dimensions);
++    let sum = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * dimensions);
++        sum += Math.abs((vertices[b] - vertices[a]) * (vertices[c + 1] - vertices[a + 1]) -
++            (vertices[c] - vertices[a]) * (vertices[b + 1] - vertices[a + 1])) / 2;
++    }
++    assert.equal(sum.toFixed(1), area, 'square metres of a house');
++}
+diff --git a/checks/land-office.sh b/checks/land-office.sh
+new file mode 100644
+index 0000000..3b06e93
+--- /dev/null
++++ b/checks/land-office.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit code 0: land-office works with src/earcut.js as it is now
++exec node "$(dirname "$0")/land-office.mjs"
+diff --git a/checks/paper-cutter.mjs b/checks/paper-cutter.mjs
+new file mode 100644
+index 0000000..19967ac
+--- /dev/null
++++ b/checks/paper-cutter.mjs
+@@ -0,0 +1,28 @@
++// paper-cutter: earcut for every piece first, keep the lists, use them afterwards
++import assert from 'node:assert/strict';
++import earcut from '../src/earcut.js';
++
++const pieces = [3, 40, 4, 17, 8].map((n) => {
++    const data = [];
++    for (let i = 0; i < n; i++) {
++        const a = 2 * Math.PI * i / n;
++        data.push(100 * Math.cos(a), 100 * Math.sin(a));
++    }
++    return data;
++});
++
++const lists = pieces.map(data => earcut(data));
++
++pieces.forEach((data, p) => {
++    const n = data.length / 2, t = lists[p];
++    assert.equal(t.length, 3 * (n - 2), `piece ${p} with ${n} points: length of its list`);
++    assert.ok(t.every(k => k >= 0 && k < n), `piece ${p}: index outside the piece`);
++    let sum = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * 2);
++        sum += Math.abs((data[b] - data[a]) * (data[c + 1] - data[a + 1]) -
++            (data[c] - data[a]) * (data[b + 1] - data[a + 1])) / 2;
++    }
++    const whole = n / 2 * 1e4 * Math.sin(2 * Math.PI / n);
++    assert.ok(Math.abs(sum - whole) < 1e-6 * whole, `piece ${p}: triangles do not cover it`);
++});
+diff --git a/checks/paper-cutter.sh b/checks/paper-cutter.sh
+new file mode 100644
+index 0000000..203502d
+--- /dev/null
++++ b/checks/paper-cutter.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit code 0: paper-cutter works with src/earcut.js as it is now
++exec node "$(dirname "$0")/paper-cutter.mjs"
+diff --git a/checks/tower-block.mjs b/checks/tower-block.mjs
+new file mode 100644
+index 0000000..96161a3
+--- /dev/null
++++ b/checks/tower-block.mjs
+@@ -0,0 +1,23 @@
++// tower-block: one outline with two holes and one list of hole starts, reused for every floor, dim 3
++import assert from 'node:assert/strict';
++import earcut from '../src/earcut.js';
++
++const plan = [
++    0, 0, 30, 0, 30, 20, 0, 20, // outline
++    3, 3, 9, 3, 9, 9, 3, 9,     // stairs
++    15, 3, 19, 3, 19, 7, 15, 7  // lift
++];
++const holes = [4, 8];
++
++for (let floor = 0; floor < 5; floor++) {
++    const data = [];
++    for (let i = 0; i < plan.length; i += 2) data.push(plan[i], plan[i + 1], 3 * floor);
++    const t = earcut(data, holes, 3); // used at once, not kept
++    let sum = 0;
++    for (let i = 0; i < t.length; i += 3) {
++        const [a, b, c] = [t[i], t[i + 1], t[i + 2]].map(k => k * 3);
++        sum += Math.abs((data[b] - data[a]) * (data[c + 1] - data[a + 1]) -
++            (data[c] - data[a]) * (data[b + 1] - data[a + 1])) / 2;
++    }
++    assert.equal(sum, 600 - 36 - 16, `area of floor ${floor}`);
++}
+diff --git a/checks/tower-block.sh b/checks/tower-block.sh
+new file mode 100644
+index 0000000..ceed5ea
+--- /dev/null
++++ b/checks/tower-block.sh
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# exit code 0: tower-block works with src/earcut.js as it is now
++exec node "$(dirname "$0")/tower-block.mjs"
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..93b6daf
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,9 @@
++city-map: safe
++land-office: broken
++paper-cutter: broken
++map-workers: safe
++coin-shop: broken
++maple-leaves: safe
++mirror-view: safe
++tower-block: broken
++drawing-check: safe

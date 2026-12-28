@@ -11,7 +11,10 @@ import { ofPrice } from '../best/words.ts'
 export const ORDER: Standing[] = ['on', 'asks', 'waits', 'off']
 
 /** How many calls stand where; the four together are `all`. */
-export type Counts = Record<Standing | 'all', number>
+export type Counts = Record<Standing | 'all', number> & {
+  /** How many of those that are on are so only from the next version on. */
+  next?: number
+}
 
 /** The name of our own program for a page, the same in every language. */
 export const NAME: Words = { en: PROGRAM, 'pt-br': PROGRAM }
@@ -153,10 +156,17 @@ export const countSaid = (language: LanguageId, standing: Standing, count: numbe
 export const saidOf = (counts: Counts): Standing[] =>
   ORDER.filter((standing) => standing === 'on' || counts[standing] > 0)
 
+/** How many of the calls that are on people get only with the next version. */
+export const nextSaid = (language: LanguageId, count: number): string =>
+  `${int(language, count)} ${NEXT[language]}`
+
 /** All counts of today in one line of text. */
 export const countsSaid = (language: LanguageId, counts: Counts): string =>
   saidOf(counts)
-    .map((standing) => countSaid(language, standing, counts[standing]))
+    .map((standing) => {
+      const said = countSaid(language, standing, counts[standing])
+      return standing === 'on' && counts.next ? `${said} (${nextSaid(language, counts.next)})` : said
+    })
     .join(', ')
 
 /** Where a call stands that is not off. */
@@ -172,6 +182,9 @@ export function rightWords(
     ? `Whole jobs that came out right: ${some} of ${all} with it, ${others} of ${all} without it.`
     : `Tarefas inteiras certas: ${some} de ${all} com, ${others} de ${all} sem.`
 }
+
+/** Said beside a call that a newer test turned on, while the released program does not have it yet. */
+export const NEXT: Words = { en: 'from the next version on', 'pt-br': 'a partir da próxima versão' }
 
 /** Said where fewer jobs were right with a call that is on or asks: the rule lets it pass only while no loss is proven. */
 export const MAYBE_LUCK: Words = {

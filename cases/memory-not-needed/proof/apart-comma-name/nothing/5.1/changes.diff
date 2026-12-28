@@ -1,0 +1,79 @@
+diff --git a/lib/addressparser/index.js b/lib/addressparser/index.js
+index 9c099b4..6a58c36 100644
+--- a/lib/addressparser/index.js
++++ b/lib/addressparser/index.js
+@@ -339,20 +339,42 @@ function addressparser(str, options) {
+     let address = [];
+     let parsedAddresses = [];
+ 
++    // Pieces of an unquoted "Last, First <address>" name, waiting for their address
++    let nameParts = [];
++
++    let addAddress = separator => {
++        // Plain text without "@" that is followed by a comma can not be delivered to on its own
++        if (separator === ',' && address.length === 1 && address[0].type === 'text' && !address[0].value.includes('@')) {
++            nameParts.push(address[0]);
++            return;
++        }
++
++        if (nameParts.length) {
++            let [first, second] = address;
++            if (second && second.value === '<' && first.type === 'text' && !first.value.includes('@')) {
++                first.value = nameParts.concat(first).map(part => part.value).join(', ');
++            } else {
++                // not followed by "Name <address>", so keep these as separate entries
++                nameParts.forEach(part => addresses.push([part]));
++            }
++            nameParts = [];
++        }
++
++        if (address.length) {
++            addresses.push(address);
++        }
++    };
++
+     tokens.forEach(token => {
+         if (token.type === 'operator' && (token.value === ',' || token.value === ';')) {
+-            if (address.length) {
+-                addresses.push(address);
+-            }
++            addAddress(token.value);
+             address = [];
+         } else {
+             address.push(token);
+         }
+     });
+ 
+-    if (address.length) {
+-        addresses.push(address);
+-    }
++    addAddress();
+ 
+     addresses.forEach(address => {
+         address = _handleAddress(address, depth);
+diff --git a/test/addressparser/addressparser-test.js b/test/addressparser/addressparser-test.js
+index d608407..6e98631 100644
+--- a/test/addressparser/addressparser-test.js
++++ b/test/addressparser/addressparser-test.js
+@@ -909,4 +909,21 @@ describe('#addressparser', () => {
+             assert.ok(Array.isArray(result));
+         });
+     });
++
++    it('should keep the comma in unquoted "Last, First" names', () => {
++        let input = 'Costa, Rui <rui@example.com>, Silva, Ana <ana@example.com>';
++        assert.deepStrictEqual(addressparser(input), [
++            { name: 'Costa, Rui', address: 'rui@example.com' },
++            { name: 'Silva, Ana', address: 'ana@example.com' }
++        ]);
++    });
++
++    it('should not join an address or a semicolon separated entry to a name', () => {
++        assert.deepStrictEqual(addressparser('a@example.com, Rui <rui@example.com>; root; Ana <ana@example.com>'), [
++            { name: '', address: 'a@example.com' },
++            { name: 'Rui', address: 'rui@example.com' },
++            { name: 'root', address: '' },
++            { name: 'Ana', address: 'ana@example.com' }
++        ]);
++    });
+ });

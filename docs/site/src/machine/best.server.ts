@@ -62,6 +62,10 @@ const NONE_SAVES = absent(
   'No tested tool saves 1% or more.',
   'Nenhuma ferramenta testada economiza 1% ou mais.',
 )
+const ONLY_WITH_LOSS = absent(
+  'Every tested tool that saves makes the work worse, or nobody can rule that out.',
+  'Toda ferramenta testada que economiza piora o trabalho, ou ninguém consegue descartar isso.',
+)
 const CHECKS_ANSWERS = absent(
   'An AI works in this test itself, and what it answers is checked. `checks` in the file of the test holds the counts.',
   'Neste teste trabalha uma IA, e o que ela responde é conferido. `checks` no arquivo do teste tem as contagens.',
@@ -167,6 +171,7 @@ const judged = (row: Row) => {
     },
     missing && { missing },
     choice.behind && { behind: choice.behind },
+    choice.waits && { waits: choice.waits },
     choice.check && { check: choice.check },
     Object.assign(
       {},
@@ -191,7 +196,7 @@ const jobOf = ({ id, name, kind, typed, known, closest, rows }: JobRow) =>
   Object.assign({ function: id, name, category: JOB_KINDS[kind] }, typed && { command: typed }, {
     answer: { id: known, word: KNOWN[known] },
     proven: rows.filter(({ on }) => on).map(choiceOf),
-    closest: closest ? choiceOf(closest) : NONE_SAVES,
+    closest: closest ? choiceOf(closest) : known === 'saves-with-loss' ? ONLY_WITH_LOSS : NONE_SAVES,
     choices: rows.map(choiceOf),
   })
 

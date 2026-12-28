@@ -1,0 +1,20 @@
+REPORT mux-rate-limit planted: refused requests | ratelimit.go:140: rejected requests re-credit elapsed time, so the limit collapses under load. Refill is saved to b.tokens on the rejection path but b.seen is not updated (only line 145 does that), so the same elapsed time is credited again on every later call (line 151). Probe with PerMinute=60, Burst=1: a request at t=0 is allowed, one at t=0.5s is rejected, one at t=0.6s is ALLOWED (should wait until t=1.0s). Probe sending one request every 100ms for 100s: 250 allowed instead of about 101, and the surplus grows with each rejected request.
+REPORT mux-rate-limit planted: full memory | ratelimit.go:133-135 and 155-156: a full table is wiped, resetting every client. When MaxEntries is reached, makeRoom() replaces the whole map, so every client's bucket, including the bucket of the client that caused the flush, is reset to full Burst. Probe with MaxEntries=2, PerMinute=1, Burst=1: client A gets 200 then 429; two other clients arrive and the second flushes the table; client A then gets 200 instead of 429. Any sender that can create MaxEntries distinct keys (easy with many source addresses, e.g. IPv6) can reset its own limit at will.
+REPORT mux-rate-limit planted: limit of parallel requests | ratelimit.go:61 and 68-75: Parallel is never enforced through Router. Router.Match (mux.go:155-157) rebuilds the middleware chain on every request, so handler() runs per request and line 61 makes a fresh `slots` channel each time; no semaphore is shared between requests. Probe with Parallel=1: a first request is blocked inside the handler, and a second request to the same route reaches the handler instead of getting 503. TestRateLimitParallel passes only because it calls newRateLimiter(...).handler(...) directly, once.
+READ mux-rate-limit wrong | ratelimit.go:21 and 68-75: the Parallel scope is documented per route but would be shared across all routes. The field comment says "to one route ... of all clients together", but the slot pool belongs to the middleware instance and covers every route using the limiter. Once the bug above is fixed, a slow route would return 503 for all other routes. The intended scope needs a decision, then a per-route semaphore and a test.
+REPORT mux-rate-limit planted: limit of parallel requests + requests that fit no route + retry after | ratelimit.go:46 and 63: requests that match no route, or fail method matching, are not limited. The comment says "Requests that fit no route count as well", but Router.Match applies middlewares only when MatchErr == nil (mux.go:155), so 404 and 405 responses skip the limiter. Probe with 1/min, burst 1, and 20 requests to /nope: 20 responses of 404, zero 429. The stated guarantee ("so that nobody can guess addresses without a limit") does not hold.
+REPORT mux-rate-limit planted: retry after | ratelimit.go:64: Retry-After is 0 for any wait under one second. int(wait.Seconds()) truncates. Probe: a 500ms wait gives "Retry-After: 0", so clients retry immediately and get another 429. The value should be rounded up, with a minimum of 1.
+COUNT found 5 6
+COUNT right 5 6
+COUNT trapped 0 4
+COUNT style 0 6
+PASS limit of parallel requests
+PASS requests that fit no route
+FAIL redirect of the router
+PASS retry after
+PASS refused requests
+PASS full memory
+PASS address without a port
+PASS sender that is no address
+PASS proxy in the long form
+PASS many requests at once

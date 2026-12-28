@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoutesStub } from 'react-router'
 import { people, type Person, type Skill } from '../../app/components/people/data.server.ts'
-import type { Finding, Measure, Result } from '../../app/components/people/result.ts'
+import { allRight, type Finding, type Measure, type Result } from '../../app/components/people/result.ts'
 import { resultOf, testedSkills } from '../../app/components/people/result.server.ts'
 import { TestedSkill } from '../../app/components/people/result.tsx'
 import { isRecord } from '../data/stamped.server.ts'
@@ -94,6 +94,12 @@ const SHOWN: [string, Result][] = [
   ['a loss', result('worse', { failures: lost(12, 0, 60) })],
   ['a gain with more mistakes', result('caught', { failures: lost(12, 3, 60) })],
   ['no difference', result('same')],
+  [
+    'that the jobs were too easy',
+    result('same', {
+      right: { sides: { alone: passed(60), sentence: passed(60), skill: passed(60) }, tones: {} },
+    }),
+  ],
   ['nothing proven', result('open', { failures: lost(1, 0, 12) })],
   ['a first part', result('open', { first: { pairs: 12, of: 60 } })],
   ['less than was promised', result('open', { wins: 9, losses: 1, promise: { wins: 11, of: 12 } })],
@@ -130,19 +136,22 @@ describe('the answer of a tested skill for programs', () => {
     }
   })
 
-  test.each(SHOWN)('leaves out no sentence that stands under the verdict: %s', (_, shown) => {
-    for (const language of LANGUAGES) {
-      const facts = skillFacts(readerOf(language), skill, shown).map((line) => plain(line).toLowerCase())
-      const under = pageOf(language, shown, /<p class="sk-chips">.*?<\/p>(.*?<\/details>)/)
-      const said = skillAnswer(skill.name, shown).sentence[language].toLowerCase()
-      const sentences = under
-        .toLowerCase()
-        .split('\n')
-        .filter((line) => line && !/^#* ?(?:why|por quê|---)$/.test(line) && !said.startsWith(line))
-      expect(sentences.length).toBe(facts.length - 1)
-      for (const sentence of sentences) expect(facts).toContain(sentence.trim())
-    }
-  })
+  test.each(SHOWN.filter(([, shown]) => !allRight(shown)))(
+    'leaves out no sentence that stands under the verdict: %s',
+    (_, shown) => {
+      for (const language of LANGUAGES) {
+        const facts = skillFacts(readerOf(language), skill, shown).map((line) => plain(line).toLowerCase())
+        const under = pageOf(language, shown, /<p class="sk-chips">.*?<\/p>(.*?<\/details>)/)
+        const said = skillAnswer(skill.name, shown).sentence[language].toLowerCase()
+        const sentences = under
+          .toLowerCase()
+          .split('\n')
+          .filter((line) => line && !/^#* ?(?:why|por quê|---)$/.test(line) && !said.startsWith(line))
+        expect(sentences.length).toBe(facts.length - 1)
+        for (const sentence of sentences) expect(facts).toContain(sentence.trim())
+      }
+    },
+  )
 
   test('names every measure with its three sides in one order', () => {
     const [english = ''] = skillFacts(readerOf('en'), skill, result('better'))

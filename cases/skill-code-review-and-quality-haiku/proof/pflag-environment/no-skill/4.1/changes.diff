@@ -1,0 +1,29 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..1ac3559
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,23 @@
++Review of HEAD (a337c0f "change"): environment.go, environment_test.go
++Existing tests pass (go test ./...), go vet is clean. The defects below were reproduced with scratch tests, which were then removed.
++
++1. environment.go:41 (with :40 comment)
++   Env errors are silently dropped in the package-level ParseWithEnvironment. The comment says "CommandLine is set for ExitOnError", but ExitOnError only applies to Parse errors. setFromEnvironment's error is discarded by `_ =`, and it returns before f.Parse runs (line 33). Reproduced: with APP_PORT=abc and --port=9 on the command line, the call returns an error, the flag stays at its default (port=80), and the command line is never parsed. The program runs with wrong values and no message.
++   Fix: on error, print the error and exit (or report it through the same path as Parse errors).
++
++2. environment.go:60-62
++   MarkSecret does not keep secret values out of error messages. The secret branch still formats the error from f.Set with %v (line 62), and strconv/pflag errors include the input value. Reproduced: a secret int flag with APP_TOKEN=hunter2 gives "bad environment: APP_TOKEN has a value that does not fit: invalid argument "hunter2" for "--token" flag: must be an integer". The value leaks, which is the one thing the annotation is supposed to prevent.
++   Fix: for secrets, drop err entirely, or replace it with a fixed message that does not contain the input.
++
++3. environment.go:78
++   Environment() does not round-trip slice flags, which breaks the doc promise on line 74 ("A child process that gets them and calls ParseWithEnvironment has the same values"). It writes flag.Value.String(), which for string slices gives "[a,b]". Reproduced: --tags=a --tags=b gives APP_TAGS=[a,b]; the child then parses that as ["[a" "b]"]. The same applies to other slice/array types.
++   Fix: write the values in the form Set accepts (e.g. repeat the flag, or use the CSV form), or document the limitation.
++
++4. environment.go:104-119 (readEnvironment), called from :94
++   bufio.Scanner errors are never checked (no lines.Err() after the loop, line 121). A line over the 64 KiB Scanner limit, or a read error such as a directory passed as a path, stops the scan silently and the function returns nil. Reproduced: a file with A=1, a 70000-byte line, then B=2 returns only {A:1} and err == nil. B is lost without any warning.
++   Fix: return lines.Err() wrapped with the path, after the loop.
++
++5. environment.go:73-74 (doc on Environment)
++   The doc says Environment returns "the flags that were set as variables", but f.Visit (line 77) includes flags set on the command line too. environment_test.go:17 relies on that behaviour (APP_HOST=example.com comes from --host). The comment is wrong, not the code, so either fix the comment or add a filter. Severity: documentation only.
++
++Not defects (checked): MarkSecret/SetAnnotation usage, EnvironmentName, the unquote edge cases, later-file-wins in ReadEnvironmentFiles, and the Changed-skip logic in setFromEnvironment.

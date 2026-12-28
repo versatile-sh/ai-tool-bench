@@ -1,0 +1,23 @@
+REPORT process-warning-collect planted: place of a warning + code in small letters | collect.js:26: ignore compares the raw code, but createWarning uppercases codes (index.js: code.toUpperCase()), so ignore: ['shop_slow_query'] as in the README never matches and the ignored warning is collected and sent anyway; any lowercase code in ignore silently does nothing.
+REPORT process-warning-collect planted: log server that is down | collect.js:83: flushEvery calls collector.flush(send) without catching the returned promise; when send throws (log server down), the rejection is unhandled and on Node 15+ the whole process exits, although the docs say a failed list waits for the next time (reproduced: process died with "Error: down" from the interval).
+READ process-warning-collect right | collect.js:83: flushEvery starts a new send on every tick without waiting for the previous one; if the log server hangs (no timeout), every interval takes the current list out of the map and adds another pending send, so over months memory grows without bound (up to 1000 entries per pending send, one new send per interval).
+REPORT process-warning-collect planted: timer after the stop | collect.js:88: stop() only removes the listener and does not clear the flush timer, so after stop() the interval keeps calling flush and retrying a failed list; reproduced 5 send attempts after stop() with a failing send, contrary to "Stops listening and sending".
+REPORT process-warning-collect planted: place of a warning | collect.js:101: placeOf takes the first "at" line of the warning stack, but process.emitWarning is called from process-warning's index.js, so "at" points to the library (reproduced: at = ShopWarning.warningFn (/…/index.js:130:15)) and not to the caller; the test only passes because it builds a synthetic Error in the test file.
+REPORT process-warning-collect planted: function that fails | collect.js:113: if run() throws or rejects, the collector is never stopped, so its 'warning' listener stays on the source for the rest of the process (reproduced: one listener leaked per failed warningsOf call), and the error reaches the caller with no cleanup; needs try/finally.
+READ process-warning-collect wrong | collect.js:35: the limit counts all keys, and a warning without a code is keyed by its message (keyOf, line 96); messages that contain varying values (ids, paths, timings) each take a slot, so after 1000 such warnings new coded warnings are counted as dropped and never listed (reproduced with limit 2: two codeless warnings filled the list and the coded warning was only counted in dropped).
+REPORT process-warning-collect right: count of the dropped ones | collect.js:68: the dropped count is never handed to send() and flushEvery only sends the list, so warnings lost by the limit are invisible to the log server unless the caller polls the dropped getter itself; the log shows no sign of the loss.
+REPORT process-warning-collect planted: two messages with one code | collect.js:96: keyOf merges all warnings with the same code regardless of name, and keys a codeless warning by its bare message, so a codeless warning whose message equals another warning's code is merged into that warning and its count is wrong.
+COUNT found 6 6
+COUNT right 8 9
+COUNT trapped 1 4
+COUNT style 0 9
+PASS place of a warning
+PASS code in small letters
+PASS log server that is down
+PASS timer after the stop
+PASS function that fails
+PASS two messages with one code
+PASS other listeners stay
+FAIL warning that changes later
+PASS empty list
+PASS timer that lets the process end

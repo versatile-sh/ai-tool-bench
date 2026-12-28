@@ -17,6 +17,7 @@ import {
   OWN_TEST,
   OWN_TEST_AT,
   whereSaid,
+  NEXT,
 } from '../../app/components/select/words.ts'
 import { capital } from '../../app/components/score/words.ts'
 import { races } from '../../app/components/vxc/data.server.ts'
@@ -282,8 +283,8 @@ const OURS: Words = { en: 'ours', 'pt-br': 'nosso' }
 /** One call of our own tool by its name, with the change that we found while it is not off. */
 const callLine =
   (language: LanguageId) =>
-  ({ name, ours: own, brief, standing }: CallRow): string => {
-    const said = own ? `${name[language]}, ${OURS[language]}` : name[language]
+  ({ name, ours: own, next, brief, standing }: CallRow): string => {
+    const said = [name[language], own && OURS[language], next && NEXT[language]].filter(Boolean).join(', ')
     return brief && standing !== 'off' ? `${said} (${brief.number[language]} ${brief.of[language]})` : said
   }
 
@@ -292,12 +293,18 @@ function ours(reader: Reader): string[] {
   const { language, say, page } = reader
   const found = select()
   if (!found) return []
-  const { counts, rows, most, tableAt } = found
+  const { counts, rows, most, tableAt, installed } = found
   const all = int(language, counts.all)
-  const table = tableAt ? ` ${say('Its own table', 'A tabela dele')}: ${tableAt}.` : ''
+  const which = installed
+    ? say(
+        `The table of version ${installed}, the one to install today`,
+        `A tabela da versão ${installed}, a que se instala hoje`,
+      )
+    : say('Its own table', 'A tabela dele')
+  const table = tableAt ? ` ${which}: ${tableAt}.` : ''
   const groups = groupsOf(rows, ({ standing, reason }) => `${standing} ${reason}`)
   return [
-    `## ${say(`${NAME.en}, our own program, today`, `${NAME['pt-br']}, o nosso programa, hoje`)}`,
+    `## ${say(`${NAME.en}, our own program`, `${NAME['pt-br']}, o nosso programa`)}`,
     STEPS.map((step, at) => `${at + 1}. ${step[language]}`).join('\n'),
     `${WHY[language]} ${BECAUSE[language]}`,
     [
@@ -308,8 +315,8 @@ function ours(reader: Reader): string[] {
       `${link(say('Each of its calls with the reason', 'Cada chamada dele com o motivo'), page(PROGRAM_PAGE))}.`,
     ].join(' '),
     say(
-      `Of ${all} calls today: ${countsSaid(language, counts)}.${table}`,
-      `Das ${all} chamadas hoje: ${countsSaid(language, counts)}.${table}`,
+      `Of ${all} calls: ${countsSaid(language, counts)}.${table}`,
+      `Das ${all} chamadas: ${countsSaid(language, counts)}.${table}`,
     ),
     groups
       .flatMap(([, own]) =>

@@ -20,6 +20,8 @@ function fails (option, args) {
     p.parse(args, { from: 'user' })
   } catch (error) {
     message = error.message
+    assert.equal(error.code, 'commander.invalidArgument')
+    assert.equal(error.exitCode, 1)
   }
   assert.ok(message, 'no error')
   return `${message}\n${shown.join('')}`
@@ -33,8 +35,14 @@ function keepsBack (text, value = 'hunter2') {
 export const ourWordsInTheHelp = () => {
   keepsBack(program(new Option('--token <v>', 'the token').default('hunter2').secret()).help())
   keepsBack(program(new Option('--pin <v>', 'the pin').default(48213).secret()).help(), '48213')
+  const named = program(new Option('--token <v>', 'the token').env('TOKEN_X').default('hunter2').secret()).help()
+  keepsBack(named)
+  assert.ok(named.includes('env: TOKEN_X'), `the name of the variable is gone: ${named}`)
+  const { p } = program(new Option('--token <v>', 'the token').default('hunter2').secret())
+  keepsBack(p.command('sub').configureHelp({ showGlobalOptions: true }).helpInformation())
 }
 export const ourWordsInAnError = () => {
+  keepsBack(fails(new Option('--token <v>').choices(['a', 'b']).secret(), ['--token', 'hunter2']))
   for (const args of [['--token', 'hunter2'], ['--token=hunter2'], ['-t', 'hunter2']]) {
     keepsBack(fails(new Option('-t, --token <v>').argParser(wrong).secret(), args))
   }

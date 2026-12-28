@@ -1,0 +1,38 @@
+diff --git a/middleware/compress.go b/middleware/compress.go
+index 8df95e5..8d14355 100644
+--- a/middleware/compress.go
++++ b/middleware/compress.go
+@@ -9,6 +9,7 @@ import (
+ 	"io"
+ 	"net"
+ 	"net/http"
++	"regexp"
+ 	"strings"
+ 	"sync"
+ )
+@@ -31,6 +32,10 @@ var defaultCompressibleContentTypes = []string{
+ 	"image/svg+xml",
+ }
+ 
++// refusedEncoding matches the weight 0 of a lowercased Accept-Encoding element, for
++// example "gzip;q=0" or "gzip; q=0.000", but not "gzip;q=0.5".
++var refusedEncoding = regexp.MustCompile(`;\s*q\s*=\s*0+(\.0*)?\s*(;|$)`)
++
+ // Compress is a middleware that compresses response
+ // body of a given content types to a data format based
+ // on Accept-Encoding request header. It uses a given
+@@ -237,7 +242,13 @@ func (c *Compressor) selectEncoder(h http.Header, w io.Writer) (io.Writer, strin
+ 	header := h.Get("Accept-Encoding")
+ 
+ 	// Parse the names of all accepted algorithms from the header.
+-	accepted := strings.Split(strings.ToLower(header), ",")
++	var accepted []string
++	for _, v := range strings.Split(strings.ToLower(header), ",") {
++		// A weight of 0 means that the client can't handle the encoding.
++		if !refusedEncoding.MatchString(v) {
++			accepted = append(accepted, v)
++		}
++	}
+ 
+ 	// Find supported encoder by accepted list by precedence
+ 	for _, name := range c.encodingPrecedence {

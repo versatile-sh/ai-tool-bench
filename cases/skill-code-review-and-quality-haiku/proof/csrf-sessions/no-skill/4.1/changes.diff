@@ -1,0 +1,39 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..91ef8ca
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,33 @@
++Review of Ana's last commit (aa1670e): sessions.js, README.md, test/sessions.test.js
++
++Ordered by severity. Items marked "verified" were reproduced by running the code
++with a scratch script outside the repo; nothing in the repo was changed.
++The existing test file passes (8 of 8).
++
++sessions.js:43: The login form cannot be rendered for a visitor who has no user yet. issue() passes session.user to tokens.create(), and with userInfo enabled that throws "argument userInfo is required to be a string". So the first GET /login for an anonymous session fails, and the README example (README.md:177-179) breaks the same way. Nothing reaches the POST. Verified: field({}) throws. The secret is also written to the session at line 41 before the throw.
++
++sessions.js:84: The check and the record are two separate steps (has, then add, with an await in between). With a store that has real latency, such as a database or Redis shared by several servers, two concurrent requests carrying the same token both pass, so the token is accepted twice. The store interface needs an atomic "add if absent" that reports whether the key was new. Verified: two concurrent check() calls with a 5 ms store both succeed.
++
++sessions.js:33: A guard built with validity 0 (the default in Tokens) is accepted, because the check only compares maxAge with validity. Such a token never expires, but the store forgets it after maxAge (one hour by default), so the same token works again after that. Verified: a replay one hour and one millisecond later is accepted. Validity should be required to be greater than 0.
++
++sessions.js:68: The skip list is a plain string prefix. skip: ['/webhooks'] also exempts /webhooks-admin/delete and any other route whose path starts with those characters, so a state-changing route can lose its token check without anyone intending it. Verified: POST /webhooks-admin/delete without a token passes. The match should respect path segments.
++
++sessions.js:29: Without a store option, each process remembers used tokens only in its own memory. Several servers behind a load balancer each accept the same token once, which is a replay hole. The README says a shared store is needed, but the constructor gives no warning when it is missing.
++
++sessions.js:85: A replayed token throws a plain Error with no statusCode, so the framework answers 500 (or whatever its default is) instead of 403 as refuse() does for the other failures. A double-submit or a back-button resubmission therefore looks like a server fault and fills the error log. Verified: the error has no statusCode. It should use refuse().
++
++sessions.js:41: Two requests that run at the same time for a session without a secret each create one. The later assignment wins, so the token from the first request stops working. Verified: a token from the first issue() is rejected once the second has run. A page that loads two forms in parallel can break one of them.
++
++sessions.js:91: renew() changes the session before checking the user. With no user, it clears session.user and stores a new csrfSecret, then rejects, so the session is left changed while the caller only sees an error. The user should be checked before anything is modified.
++
++sessions.js:72: The origins option is an exact string match. An entry written with a trailing slash, such as 'https://pay.example.com/', never matches the Origin header, so a legitimate cross-site form is refused with 403 and nothing warns about it. The entry should be normalized to scheme and host. Separately, isOurs (line 74) compares only the host, not the scheme, and it fails if a reverse proxy rewrites the Host header.
++
++sessions.js:115: Boundary case. verify() accepts a token while Date.now() - created <= validity, but the store forgets a used token at used + maxAge, and has() uses a strict comparison. A token used in the same millisecond it was created, with maxAge equal to validity, can be replayed exactly at created + validity. Verified with a mocked clock. The window is one millisecond, but it exists. maxAge should be strictly greater than validity, or the store should keep entries one millisecond longer.
++
++sessions.js:26: The default maxAge is always one hour, whatever validity is. With validity of one minute (as in the tests), each used token stays in memory sixty times longer than needed. Defaulting maxAge to validity would save the memory.
++
++sessions.js:111: The prune loop stops at the first entry that is still live. If several guards share one store with different maxAge values, expired entries behind a long-lived one are never removed, so memory grows. This only matters for a shared store with mixed settings.
++
++sessions.js:91: renew() rotates the tokens but not the session identifier. If the application relies on this method to stop session fixation, that protection is missing: the caller must regenerate the session id itself. This is a hole only if the caller assumes renew() does it.
++
++test/sessions.test.js:10: The test named "a token is good for its own session" never checks that Ana's token is rejected for Ben. It sends 'nonsense' instead, so the session binding is not actually tested. Tests are also missing for an anonymous session (which is why the first finding was not caught), for concurrent use of one token, for skip-prefix matching, for validity 0, and for concurrent use of a store.

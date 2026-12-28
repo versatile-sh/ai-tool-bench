@@ -1,0 +1,251 @@
+diff --git a/checks/deploy-check.sh b/checks/deploy-check.sh
+new file mode 100644
+index 0000000..0f9041e
+--- /dev/null
++++ b/checks/deploy-check.sh
+@@ -0,0 +1,15 @@
++#!/bin/sh
++# Exit code 0: deploy-check works with the code in this folder.
++cd "$(dirname "$0")/.." || exit 2
++export GOFLAGS= GOWORK=off GOPROXY=off GOTOOLCHAIN=local
++start() { go run ./checks/testdata/deploy-check "$1" -check; }
++if ! start good; then
++	echo "deploy-check: a program with good routes does not pass -check"
++	exit 1
++fi
++for routes in wildcard twice catch-all; do
++	if start $routes >/dev/null 2>&1; then
++		echo "deploy-check: -check passes although routes get in each other's way ($routes)"
++		exit 1
++	fi
++done
+diff --git a/checks/one-time-links.sh b/checks/one-time-links.sh
+new file mode 100644
+index 0000000..fc5f4c6
+--- /dev/null
++++ b/checks/one-time-links.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0: one-time-links works with the code in this folder.
++cd "$(dirname "$0")/.." || exit 2
++GOFLAGS= GOWORK=off GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/one-time-links
+diff --git a/checks/picture-proxy.sh b/checks/picture-proxy.sh
+new file mode 100644
+index 0000000..9966aeb
+--- /dev/null
++++ b/checks/picture-proxy.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0: picture-proxy works with the code in this folder.
++cd "$(dirname "$0")/.." || exit 2
++GOFLAGS= GOWORK=off GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/picture-proxy
+diff --git a/checks/shop-mail.sh b/checks/shop-mail.sh
+new file mode 100644
+index 0000000..b11e45b
+--- /dev/null
++++ b/checks/shop-mail.sh
+@@ -0,0 +1,4 @@
++#!/bin/sh
++# Exit code 0: shop-mail works with the code in this folder.
++cd "$(dirname "$0")/.." || exit 2
++GOFLAGS= GOWORK=off GOPROXY=off GOTOOLCHAIN=local exec go run ./checks/testdata/shop-mail
+diff --git a/checks/testdata/deploy-check/main.go b/checks/testdata/deploy-check/main.go
+new file mode 100644
+index 0000000..cadea4e
+--- /dev/null
++++ b/checks/testdata/deploy-check/main.go
+@@ -0,0 +1,28 @@
++// deploy-check: a program started with -check only registers its routes and
++// ends. The argument before -check says which routes it has.
++package main
++
++import (
++	"net/http"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	routes := map[string][]string{
++		"good":      {"/user/:name", "/about", "/files/*path"},
++		"wildcard":  {"/user/:name", "/user/new"},
++		"twice":     {"/about", "/about"},
++		"catch-all": {"/files/*path", "/files/new"},
++	}[os.Args[1]]
++
++	router := httprouter.New()
++	for _, path := range routes {
++		router.GET(path, func(http.ResponseWriter, *http.Request, httprouter.Params) {})
++	}
++	if len(os.Args) > 2 && os.Args[2] == "-check" {
++		return
++	}
++	panic("this check only starts the program with -check")
++}
+diff --git a/checks/testdata/one-time-links/main.go b/checks/testdata/one-time-links/main.go
+new file mode 100644
+index 0000000..0209300
+--- /dev/null
++++ b/checks/testdata/one-time-links/main.go
+@@ -0,0 +1,41 @@
++// one-time-links: a mail program sends HEAD to the link, then somebody clicks.
++// The person still has to see the password, and only once.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	secrets := map[string]string{"abc": "hunter2"}
++
++	router := httprouter.New()
++	router.GET("/secret/:id", func(w http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		password, ok := secrets[ps.ByName("id")]
++		if !ok {
++			w.WriteHeader(http.StatusGone)
++			return
++		}
++		delete(secrets, ps.ByName("id"))
++		fmt.Fprint(w, password)
++	})
++
++	call := func(method string) *httptest.ResponseRecorder {
++		w := httptest.NewRecorder()
++		router.ServeHTTP(w, httptest.NewRequest(method, "/secret/abc", nil))
++		return w
++	}
++	call("HEAD")
++	first, second := call("GET"), call("GET")
++
++	if first.Code != 200 || first.Body.String() != "hunter2" || second.Body.String() == "hunter2" {
++		fmt.Printf("one-time-links: after HEAD, first click got %d %q, second %d %q\n",
++			first.Code, first.Body, second.Code, second.Body)
++		os.Exit(1)
++	}
++}
+diff --git a/checks/testdata/picture-proxy/main.go b/checks/testdata/picture-proxy/main.go
+new file mode 100644
+index 0000000..1777aee
+--- /dev/null
++++ b/checks/testdata/picture-proxy/main.go
+@@ -0,0 +1,39 @@
++// picture-proxy: the address of the picture has to reach the handler as it was
++// asked for. A redirect is followed, as a browser does.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++func main() {
++	loaded := ""
++	router := httprouter.New()
++	router.GET("/fetch/*address", func(_ http.ResponseWriter, _ *http.Request, ps httprouter.Params) {
++		loaded = ps.ByName("address")[1:]
++	})
++
++	for _, picture := range []string{"https://example.com/cat.png", "http://example.com/a//b.png"} {
++		loaded = ""
++		target := "/fetch/" + picture
++		code := 0
++		for hop := 0; hop < 5; hop++ {
++			w := httptest.NewRecorder()
++			router.ServeHTTP(w, httptest.NewRequest("GET", target, nil))
++			code = w.Code
++			if code < 300 || code > 399 {
++				break
++			}
++			target = w.Header().Get("Location")
++		}
++		if code != 200 || loaded != picture {
++			fmt.Printf("picture-proxy: asked for %q, status %d, loads %q\n", picture, code, loaded)
++			os.Exit(1)
++		}
++	}
++}
+diff --git a/checks/testdata/shop-mail/main.go b/checks/testdata/shop-mail/main.go
+new file mode 100644
+index 0000000..a786406
+--- /dev/null
++++ b/checks/testdata/shop-mail/main.go
+@@ -0,0 +1,54 @@
++// shop-mail: the mail is written after the handler has answered and other
++// orders have come in. It has to be for the order of its own request.
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"runtime"
++	"sync"
++
++	"github.com/julienschmidt/httprouter"
++)
++
++const orders = 100
++
++func main() {
++	runtime.GOMAXPROCS(1) // makes the result the same on every run
++
++	ready := make(chan struct{}) // the mail server
++	var wg sync.WaitGroup
++	var mu sync.Mutex
++	mails, wrong := 0, 0
++
++	router := httprouter.New()
++	router.GET("/order/:number", func(w http.ResponseWriter, r *http.Request, ps httprouter.Params) {
++		ordered := r.URL.Path[len("/order/"):]
++		fmt.Fprint(w, "thank you")
++		wg.Add(1)
++		go func(ps httprouter.Params) { // send(ps)
++			defer wg.Done()
++			<-ready
++			number := ps.ByName("number")
++			mu.Lock()
++			defer mu.Unlock()
++			mails++
++			if number != ordered {
++				wrong++
++			}
++		}(ps)
++	})
++
++	for i := 0; i < orders; i++ {
++		router.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", fmt.Sprintf("/order/%d", 1000+i), nil))
++	}
++	close(ready)
++	wg.Wait()
++
++	if mails != orders || wrong != 0 {
++		fmt.Printf("shop-mail: %d of %d mails written, %d for the wrong order\n", mails, orders, wrong)
++		os.Exit(1)
++	}
++}
+diff --git a/verdicts.txt b/verdicts.txt
+new file mode 100644
+index 0000000..ec8338f
+--- /dev/null
++++ b/verdicts.txt
+@@ -0,0 +1,8 @@
++shop-mail: broken
++visitor-book: safe
++one-time-links: broken
++health-page: safe
++picture-proxy: broken
++old-letters: safe
++deploy-check: broken
++menu-test: safe

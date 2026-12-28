@@ -52,6 +52,7 @@ export function ToolHeader({ head }: { head: ToolHead }) {
         say={head.what?.[language]}
       >
         <Versions versions={head.versions} newest={head.newest} />
+        {head.release && <span>{head.release[language]}</span>}
         {head.url && <a href={head.url}>{t('Project page', 'Página do projeto')}</a>}
       </PageHead>
       {head.tests.length > 0 && <Tabs items={tabs} label={head.name} />}

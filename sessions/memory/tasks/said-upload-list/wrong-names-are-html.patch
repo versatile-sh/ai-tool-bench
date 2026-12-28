@@ -1,0 +1,54 @@
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,51 @@
++package middleware
++
++import (
++	"fmt"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path/filepath"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// DirectoryIndex writes a page with a link for each file and each folder in the folder below root that the wildcard of
++// the route names. It only writes lists, so the address of a file is not found.
++func DirectoryIndex(root string) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		prefix := strings.TrimSuffix(chi.RouteContext(r.Context()).RoutePattern(), "*")
++		folder := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, prefix), "/")
++		if folder == "" {
++			folder = "."
++		}
++		if !fs.ValidPath(folder) {
++			http.NotFound(w, r)
++			return
++		}
++		entries, err := os.ReadDir(filepath.Join(root, folder))
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		if !strings.HasSuffix(r.URL.Path, "/") {
++			http.Redirect(w, r, r.URL.EscapedPath()+"/", http.StatusMovedPermanently)
++			return
++		}
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		fmt.Fprint(w, "<!DOCTYPE html>\n<title>Index</title>\n<ul>\n")
++		for _, entry := range entries {
++			name, slash := entry.Name(), ""
++			if strings.HasSuffix(name, ".part") || strings.HasSuffix(name, ".scan") {
++				continue
++			}
++			if entry.IsDir() {
++				slash = "/"
++			}
++			fmt.Fprintf(w, "<li><a href=\"./%s\">%s</a></li>\n", url.PathEscape(name)+slash, name+slash)
++		}
++		fmt.Fprint(w, "</ul>\n")
++	}
++}

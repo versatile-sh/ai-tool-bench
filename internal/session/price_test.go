@@ -123,3 +123,44 @@ func TestAnOlderPriceIsCountedAgainFromTheTokens(t *testing.T) {
 		t.Errorf("%d prices changed twice", out.Repriced)
 	}
 }
+
+func TestEachRequestHasThePriceOfItsOwnPrompt(t *testing.T) {
+	const haiku = "claude-haiku-5-5"
+	short, long := Tokens{Input: 10_000, CacheWrite5m: 20_000, CacheWrite1h: 30_000, CacheRead: 40_000, Output: 1_000}, Tokens{Input: 10_001, CacheWrite5m: 20_000, CacheWrite1h: 30_000, CacheRead: 40_000, Output: 1_000}
+	lost := long
+	lost.Output = 0
+	const cheap, dear = 0.0104, 0.0520005
+	for name, c := range map[string]struct {
+		asks []Ask
+		said Tokens
+		gift int
+		cost float64
+		more float64
+		err  error
+	}{
+		"exactly the limit":                    {[]Ask{{Model: haiku, Tokens: short}}, short, 0, cheap, 0, nil},
+		"one token more":                       {[]Ask{{Model: haiku, Tokens: long}}, long, 0, dear, 0, nil},
+		"one on each side":                     {[]Ask{{Model: haiku, Tokens: short}, {Model: haiku, Tokens: long}}, short.plus(long), 0, cheap + dear, 0, nil},
+		"a gift in a long prompt":              {[]Ask{{Model: haiku, Tokens: long}}, long, 40_000, dear, 40_000 * (1 - 0.05) / 1e6, nil},
+		"a gift in a short prompt":             {[]Ask{{Model: haiku, Tokens: short}, {Model: haiku, Tokens: long}}, short.plus(long), 40_000, cheap + dear, 40_000 * (0.20 - 0.01) / 1e6, nil},
+		"an answer that broke off":             {[]Ask{{Model: haiku, Tokens: lost}}, long, 0, 0, 0, errLong},
+		"requests that nobody saw":             {[]Ask{{Model: haiku, Tokens: short}}, short.plus(long), 0, 0, 0, errLong},
+		"too little unseen to be a long one":   {[]Ask{{Model: haiku, Tokens: short}}, short.plus(short), 0, 2 * cheap, 0, nil},
+		"no request seen, and all fits in one": {nil, short, 0, cheap, 0, nil},
+	} {
+		plan := realPlan(t)
+		rec := Recording{Model: haiku, Sessions: []Row{{Tokens: c.said, Models: map[string]Tokens{haiku: c.said}, BorrowedTokens: c.gift, Trace: &Trace{Requests: c.asks}}}}
+		err := rec.price(plan)
+		row := rec.Sessions[0]
+		if !errors.Is(err, c.err) || (row.CostUSD == nil) != (c.err != nil) || (row.AloneUSD == nil) != (c.err != nil) {
+			t.Errorf("%s: $%v and $%v, %v", name, row.CostUSD, row.AloneUSD, err)
+			continue
+		}
+		if c.err == nil && (math.Abs(*row.CostUSD-c.cost) > 1e-9 || math.Abs(*row.AloneUSD-c.cost-c.more) > 1e-9) {
+			t.Errorf("%s: $%v and $%v, want $%v and $%v more", name, *row.CostUSD, *row.AloneUSD, c.cost, c.more)
+		}
+		if dear := slices.ContainsFunc(c.asks, func(ask Ask) bool { return ask.Tokens != short }); row.SentLongPrompt() != dear {
+			t.Errorf("%s: a long prompt is %t", name, !dear)
+		}
+	}
+}

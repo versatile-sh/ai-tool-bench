@@ -1,0 +1,55 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..fa8b29e 100644
+--- a/index.js
++++ b/index.js
+@@ -147,7 +147,9 @@ function solarTransit(dt, lw) {
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // sun stays above / below this altitude all half day; written as a negation so that NaN from invalid
++    // input also returns here, since the loop below would never terminate on it
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN;
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..48a2fb3 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -10,6 +10,7 @@
+ // live distribution behind these numbers.
+ 
+ import {test} from 'node:test';
++import {execFileSync} from 'node:child_process';
+ import assert from 'node:assert/strict';
+ import * as SunCalc from '../index.js';
+ import fx from './fixtures.json' with {type: 'json'};
+@@ -300,3 +301,27 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++// invalid input used to loop forever; run in a child process, since a test timeout can't interrupt a
++// synchronous loop
++test('getTimes returns null times for invalid input instead of hanging', () => {
++    const script = `
++        import * as SunCalc from ${JSON.stringify(new URL('../index.js', import.meta.url).href)};
++        const date = new Date('2026-12-31T12:00:00Z');
++        const cases = [
++            [new Date('31.12.2026'), 48.85, 2.35],
++            [date, NaN, 2.35],
++            [date, 48.85, NaN],
++            [date, 48.85, 2.35, NaN],
++            [date, 48.85, 2.35, -1],
++            [date, 48.85, 2.35, 0, NaN]
++        ];
++        const names = SunCalc.times.flatMap(([, rise, set]) => [rise, set]);
++        console.log(JSON.stringify(cases.map(args => {
++            const result = SunCalc.getTimes(...args);
++            return names.every(name => result[name] === null);
++        })));
++    `;
++    const out = execFileSync(process.execPath, ['--input-type=module', '-e', script], {timeout: 10000});
++    assert.deepEqual(JSON.parse(out), [true, true, true, true, true, true]);
++});

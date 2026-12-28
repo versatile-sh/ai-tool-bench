@@ -1,6 +1,7 @@
 import { isSlight } from '../../../src/data/duel.ts'
 import { recordedWords } from '../../../src/data/first-part.ts'
 import type { Answer, Filled } from '../../../src/data/scorecard.ts'
+import type { Words } from '../../../src/data/status.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { toneOf, toneOfRow, type Tone, type Toned } from '../../../src/data/tone.ts'
 import { differenceOf, headlineOf, isOpen, isSmall, notesOf, share, valueOf } from '../score/words.ts'
@@ -23,6 +24,18 @@ export function figureOf(language: LanguageId, { main, change }: Pick<Answer, 'm
   return `${share(language, change)} ${way}`
 }
 
+/** A tool that is there for something else than a lower price: what the first page says about that, before the price. */
+const FIRST: Record<string, { figure: Words; note: Words }> = {
+  'ai-memory': {
+    figure: { en: 'better remembering is not proven', 'pt-br': 'lembrar melhor não está comprovado' },
+    note: {
+      en: 'Not proven that it remembers better: 20 of 20, the memory of Claude Code 15 of 20, only 4 projects',
+      'pt-br':
+        'Não está comprovado que lembra melhor: 20 de 20, a memória do Claude Code 15 de 20, só 4 projetos',
+    },
+  },
+}
+
 /** A headline in three parts, the middle one under the highlighter. */
 export type Headline = { before: string; figure: string; after: string }
 
@@ -31,6 +44,8 @@ export function headline(language: LanguageId, tool: string, answer: Answer): He
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const lead = t(`With ${tool}, `, `Com ${tool}, `)
   const { tone, lossy } = toneOf(answer)
+  const first = FIRST[tool]
+  if (first) return { before: lead, figure: first.figure[language], after: '.' }
   if (!hasVerdict(tone) && !lossy) {
     const figure =
       isSmall(answer) && !isOpen(answer)
@@ -39,7 +54,11 @@ export function headline(language: LanguageId, tool: string, answer: Answer): He
     return { before: lead, figure, after: '.' }
   }
   const { main, change } = answer
-  const after = lossy ? t(', and the text loses something.', ', e o texto perde algo.') : '.'
+  const after = lossy
+    ? t(', and the text loses something.', ', e o texto perde algo.')
+    : answer.luck && tone === 'good'
+      ? t(', and that could still be luck.', ', e isso ainda pode ser sorte.')
+      : '.'
   if (main === 'price') {
     const cheaper = change < 0
     return {
@@ -68,12 +87,14 @@ export function verdictWord(language: LanguageId, answer: Answer): string {
 }
 
 /** The small line under a headline: the verdict, the number that is no proof yet and what is in the way. */
-export function noteOf(language: LanguageId, answer: Answer, kept: string): string {
+export function noteOf(language: LanguageId, answer: Answer, kept: string, tool?: string): string {
   const { notes } = notesOf(language, answer, kept)
   const { tone, lossy } = toneOf(answer)
   const unproven = !hasVerdict(tone) && !lossy && !isSmall(answer) && !isOpen(answer)
   const figure = unproven && figureOf(language, answer)
   const all = [figure, ...notes, answer.early && recordedWords(language, answer.early)].filter(Boolean)
+  const first = tool && FIRST[tool]
+  if (first) return `${first.note[language]}. ${language === 'en' ? 'Price' : 'Preço'}: ${all.join(', ')}.`
   const word = verdictWord(language, answer)
   return all.length > 0 ? `${word}: ${all.join(', ')}.` : `${word}.`
 }
@@ -93,22 +114,32 @@ function caughtWords(language: LanguageId, wins: number, caught: number): string
     : t(', each with a catch.', ', todas com ressalva.')
 }
 
+/** The tools that save only with a text pasted in that loses something, as a sentence behind the one about the rest. */
+function onceWords(language: LanguageId, count: number, wins: number): string {
+  if (count === 0) return ''
+  const more = wins > 0
+  if (language === 'en')
+    return ` ${count === 1 ? 'One' : count}${more ? ' more' : ''} ${count === 1 ? 'does' : 'do'} so only with pasted text, which loses something.`
+  return ` ${more ? 'Mais ' : ''}${count === 1 ? 'uma só economiza' : `${count} só economizam`} com texto colado, que perde algo.`
+}
+
 /** What the whole benchmark has to say in one sentence, from how many tools save and how many of them have a catch. */
-export function summaryOf(language: LanguageId, tools: Toned[]): string {
+export function summaryOf(language: LanguageId, tools: (Toned & { once?: unknown })[]): string {
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const all = tools.length
   const good = tools.filter(({ tone }) => tone === 'good')
   const wins = good.length
   if (all === 0)
     return t('The first results are being recorded.', 'Os primeiros resultados estão sendo gravados.')
-  if (wins === 0) return t('So far, none saves money.', 'Por enquanto, nenhuma economiza.')
+  const once = onceWords(language, tools.filter((tool) => tool.once).length, wins)
+  if (wins === 0) return t('So far, none saves money.', 'Por enquanto, nenhuma economiza.') + once
   const said =
     wins === all
       ? t(`So far, all ${all} save money`, `Por enquanto, todas as ${all} economizam`)
       : wins === 1
         ? t(`So far, one of ${all} saves money`, `Por enquanto, uma de ${all} economiza`)
         : t(`So far, ${wins} of ${all} save money`, `Por enquanto, ${wins} de ${all} economizam`)
-  return `${said}${caughtWords(language, wins, good.filter((tool) => tool.catch).length)}`
+  return `${said}${caughtWords(language, wins, good.filter((tool) => tool.catch).length)}${once}`
 }
 
 /** Under this change, in per cent or points, a difference that may be chance says nothing. */

@@ -470,6 +470,9 @@ const judged: Record<string, Schema> = {
   pages: or(ref('words'), 'The page of the test.'),
   data: or(link('An address.'), 'The file of the test with every example.'),
   'behind?': text('The side of the same test that this one does not beat.'),
+  'waits?': text(
+    'For a way of our own: what it waits for before anything turns it on, a second recording or a person.',
+  ),
   'check?': text('What got worse, or is not proven to have stayed.'),
   'confirmed_by?': text('Another test of the same job that proves the same with other examples.'),
   'first_part?': firstPart,
@@ -506,8 +509,8 @@ const choice: Record<string, Schema> = {
 const known = (description: string): Schema =>
   shape(description, {
     id: one(
-      ['proven', 'named-loss', 'none-proven', 'nothing-saves', 'not-tested'],
-      'A tool is proven; one saves for a person who accepts its named loss; none is proven yet; no tested tool saves; nothing was tested.',
+      ['proven', 'named-loss', 'none-proven', 'saves-with-loss', 'nothing-saves', 'not-tested'],
+      'A tool is proven; one saves for a person who accepts its named loss; none is proven yet; what saves makes the work worse, or nobody can rule that out; no tested tool saves; nothing was tested.',
     ),
     word: ref('words'),
   })

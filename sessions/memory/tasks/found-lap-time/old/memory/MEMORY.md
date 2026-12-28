@@ -1,0 +1,1 @@
+- [maxDecimalPoints float bug](max-decimal-points-float-bug.md) — 2300 ms shows 2.29; Math.round rejected, toPrecision fix proposed but unapplied

@@ -188,6 +188,8 @@ func TestOnlyChecksMayChangeAfterARecording(t *testing.T) {
 		"a new check file":    {"tasks/t/check/more.txt", same, 6, true},
 		"the shared library":  {"lib/tool.sh", same, 6, true},
 		"the list of checks":  {"", func(p *Plan) { p.Queue[0].Checks.Careful = nil }, 6, true},
+		"a promised version":  {"promised/check.sh", func(p *Plan) { p.Queue[0].Checks.Promised = "go 1.10" }, 6, true},
+		"no promised version": {"promised/check.sh", same, 0, true},
 		"the check command":   {"", func(p *Plan) { p.CheckCommand = "another" }, 6, true},
 		"the time of a check": {"", func(p *Plan) { p.CheckSeconds = 600 }, 6, true},
 		"the facts":           {"tasks/t/facts.toml", same, 0, true},

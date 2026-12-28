@@ -1,0 +1,112 @@
+diff --git a/HISTORY.md b/HISTORY.md
+index f7ac1b3..2c4c218 100644
+--- a/HISTORY.md
++++ b/HISTORY.md
+@@ -1,3 +1,7 @@
++# Unreleased
++
++- fix: `maxDecimalPoints` does not make numbers smaller that have no more decimals than allowed, like 2.3, 1.15 or 4.35 seconds
++
+ # 3.35.1 / 2026-11-03
+ 
+ - fix: preserve literal dollar signs in custom decimal separators
+diff --git a/README.md b/README.md
+index 6cb9a85..9d10c2c 100644
+--- a/README.md
++++ b/README.md
+@@ -228,6 +228,9 @@ humanizeDuration(8000, { maxDecimalPoints: 99 });
+ 
+ humanizeDuration(7999, { maxDecimalPoints: 2 });
+ // => "7.99 seconds"
++
++humanizeDuration(2300, { maxDecimalPoints: 2 });
++// => "2.3 seconds"
+ ```
+ 
+ ### digitReplacements
+diff --git a/humanize-duration.js b/humanize-duration.js
+index 3d7a01a..ca093f1 100644
+--- a/humanize-duration.js
++++ b/humanize-duration.js
+@@ -1330,6 +1330,23 @@
+       throw new Error("No language found.");
+     }
+ 
++    /**
++     * Multiplies a number by a power of ten.
++     *
++     * `2.3 * 100` is 229.99999999999997. The number that is written as "2.3e2" is
++     * 230, so this changes the exponent instead of multiplying.
++     *
++     * @internal
++     * @param {number} number
++     * @param {number} exponent
++     * @returns {number}
++     */
++    function timesPowerOfTen(number, exponent) {
++      // Very small and very large numbers already have one, like "1.5e-7".
++      var parts = number.toString().split("e");
++      return Number(parts[0] + "e" + (Number(parts[1] || 0) + exponent));
++    }
++
+     /**
+      * @internal
+      * @param {Piece} piece
+@@ -1363,11 +1380,23 @@
+ 
+       /** @type {string} */
+       var formattedCount;
+-      var normalizedUnitCount =
+-        maxDecimalPoints === void 0
+-          ? unitCount
+-          : Math.floor(unitCount * Math.pow(10, maxDecimalPoints)) /
+-            Math.pow(10, maxDecimalPoints);
++      var normalizedUnitCount = unitCount;
++      if (maxDecimalPoints !== void 0) {
++        var scaled = Math.floor(timesPowerOfTen(unitCount, maxDecimalPoints));
++
++        // Larger numbers than 2^53 are always integers, nothing to cut off.
++        if (scaled < 9007199254740992) {
++          normalizedUnitCount = timesPowerOfTen(scaled, -maxDecimalPoints);
++
++          // A count with 17 digits can still end up at the next integer.
++          if (normalizedUnitCount > unitCount) {
++            normalizedUnitCount = timesPowerOfTen(
++              scaled - 1,
++              -maxDecimalPoints
++            );
++          }
++        }
++      }
+       var countStr = normalizedUnitCount.toString();
+ 
+       if (language._hideCountIf2 && normalizedUnitCount === 2) {
+diff --git a/test/humanizer.js b/test/humanizer.js
+index a0e20a4..4a44b2c 100644
+--- a/test/humanizer.js
++++ b/test/humanizer.js
+@@ -160,6 +160,24 @@ describe("humanizer", function () {
+     assert.strictEqual(h(7999), "7.999 seconds");
+   });
+ 
++  it('does not cut off too much with the "maxDecimalPoints" option', function () {
++    const h = humanizer({ units: ["s"], maxDecimalPoints: 2 });
++
++    assert.strictEqual(h(2300), "2.3 seconds");
++    assert.strictEqual(h(1150), "1.15 seconds");
++    assert.strictEqual(h(4350), "4.35 seconds");
++
++    // Every millisecond belongs to the hundredth that has started before it.
++    for (let ms = 0; ms < 20000; ms++) {
++      const hundredth = Math.floor(ms / 10) * 10;
++      assert.strictEqual(
++        h(ms),
++        h(hundredth, { maxDecimalPoints: undefined }),
++        `${ms} milliseconds`
++      );
++    }
++  });
++
+   it('pluralizes based on the count rendered by "maxDecimalPoints"', function () {
+     const h = humanizer({ maxDecimalPoints: 0 });
+ 

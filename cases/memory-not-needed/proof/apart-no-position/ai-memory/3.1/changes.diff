@@ -1,0 +1,63 @@
+diff --git a/index.js b/index.js
+index 11ca8b8..f45345d 100644
+--- a/index.js
++++ b/index.js
+@@ -147,7 +147,9 @@ function solarTransit(dt, lw) {
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // no crossing: the sun stays above / below this altitude all half day, or the input is invalid
++    // (written as a negation so that NaN, which compares false to everything, is rejected too)
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN;
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+@@ -166,7 +168,8 @@ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+             if (abs(step) < 1e-5) return d; // ~1 s step, so quadratic convergence leaves ~µs error
+         } else {
+             d = (a + b) / 2;
+-            if (b - a < 1e-8) return d;
++            // far enough from J2000, floats are too coarse for the bracket to get that narrow
++            if (b - a < 1e-8 || d === a || d === b) return d;
+         }
+     }
+ }
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..270f2a3 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -11,6 +11,7 @@
+ 
+ import {test} from 'node:test';
+ import assert from 'node:assert/strict';
++import {spawnSync} from 'node:child_process';
+ import * as SunCalc from '../index.js';
+ import fx from './fixtures.json' with {type: 'json'};
+ import moonPhases from './moon-phases.json' with {type: 'json'};
+@@ -300,3 +301,25 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++// invalid input must come back with null times rather than loop forever. The calls run in a child
++// process because a hang would block the test runner itself, timeouts included.
++test('getTimes returns on invalid or out-of-range input', () => {
++    const code = `
++        import * as SunCalc from ${JSON.stringify(new URL('../index.js', import.meta.url).href)};
++        const date = new Date('2026-12-25T12:00:00Z'), bad = new Date('31.12.2026');
++        for (const args of [[bad, 48.85, 2.35], [date, NaN, 2.35], [date, 48.85, NaN],
++            [date, 48.85, 2.35, -10], [date, 48.85, 2.35, 0, NaN]]) {
++            const r = SunCalc.getTimes(...args);
++            for (const [, rise, set] of SunCalc.times) {
++                if (r[rise] !== null || r[set] !== null) throw new Error(rise + ' not null for ' + args);
++            }
++        }
++        SunCalc.getTimes(new Date(8.64e15), 48.85, 2.35);
++        SunCalc.getTimes(new Date(-8.64e15), 48.85, 2.35);
++    `;
++    const {status, signal, stderr} = spawnSync(process.execPath, ['--input-type=module', '-e', code],
++        {timeout: 10000, encoding: 'utf8'});
++    assert.equal(signal, null, 'getTimes did not return');
++    assert.equal(status, 0, stderr);
++});

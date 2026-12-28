@@ -250,6 +250,9 @@ func (p *Plan) libraries() map[string]*regexp.Regexp {
 }
 
 func (p *Plan) findLibraries(rec *Recording) {
+	if len(p.Reach) > 0 {
+		return
+	}
 	names := p.libraries()
 	for i := range rec.Sessions {
 		first := &rec.Sessions[i]

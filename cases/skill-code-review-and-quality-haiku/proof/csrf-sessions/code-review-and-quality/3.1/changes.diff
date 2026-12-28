@@ -1,0 +1,18 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..2965cb0
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,12 @@
++Review of aa1670e ("change"): sessions.js, test/sessions.test.js, README.md
++Checkout: clean, HEAD = aa1670e. `node --test test/sessions.test.js`: 8/8 pass.
++
++sessions.js:68: Critical: skip matches by plain string prefix, so skip ['/webhooks'] also exempts /webhooksEvil, /webhooks-admin, etc. from the CSRF check. Verified: POST /webhooksEvil with no token is accepted. README says "with everything below them", so this contradicts the docs; match on a path-segment boundary (path === p || path.startsWith(p + '/')).
++sessions.js:83-87: Critical: spend() is check-then-add with an await between has() and add(), so concurrent requests carrying the same token both pass. Verified: two concurrent check() calls with one token both fulfilled. The "used once" guarantee does not hold under concurrency. Needs an atomic test-and-set in the store (or a single synchronous claim on MemoryStore; a shared store needs an atomic add-if-absent).
++sessions.js:85: Important: replay throws a plain Error without statusCode: 403, unlike refuse() used everywhere else. Verified: statusCode is undefined, so a framework middleware will most likely answer 500 instead of 403. Use refuse('The token has been used').
++sessions.js:109-116: Important (by reading, not run): MemoryStore.add() evicts by assuming Map insertion order equals expiry order and stops at the first unexpired key. Re-adding a key that had expired keeps its old Map position with a new expiry, and a store shared by guards with different maxAge breaks the ordering. Expired keys then stay until they reach the front, so memory can grow without bound. Sort by expiry, or sweep the whole map on add.
++sessions.js:82: nit: the comment says "The fingerprint is short", but a sha256 base64url digest is 43 characters. Also the comment does not explain why the fingerprint is kept instead of the token.
++sessions.js:56-58: Consider: isOurs() compares host only and ignores the scheme, so http://shop.example is accepted as "ours" for an https://shop.example server. Compare the origin's protocol as well as its host.
++test/sessions.test.js:10-17: Required: the test named "a token is good for its own session" never checks that a token from session A is refused in session B. It only checks a made-up "nonsense" token. The code does refuse it (verified), but nothing would catch a regression. Add that assertion.
++test/sessions.test.js:19-25: Required: "a token is good once" is sequential only. No test covers concurrent use, which is why the race at sessions.js:83-87 passes the suite. Add a Promise.allSettled case that expects exactly one success.
++test/sessions.test.js:27-36: nit: this test only checks store.keys.size. It does not cover the ordering case at sessions.js:109-116 or a shared store with mixed maxAge.

@@ -1,0 +1,51 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..a10ef4c 100644
+--- a/chain.go
++++ b/chain.go
+@@ -73,6 +73,12 @@ func DelayIfStillRunning(logger Logger) JobWrapper {
+ 	}
+ }
+ 
++func caught(j Job) (r interface{}) {
++	defer func() { r = recover() }()
++	j.Run()
++	return nil
++}
++
+ // SkipIfStillRunning skips an invocation of the Job if a previous invocation is
+ // still running. It logs skips to the given logger at Info level.
+ func SkipIfStillRunning(logger Logger) JobWrapper {
+@@ -82,8 +88,11 @@ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 		return FuncJob(func() {
+ 			select {
+ 			case v := <-ch:
+-				j.Run()
++				r := caught(j)
+ 				ch <- v
++				if r != nil {
++					panic(r)
++				}
+ 			default:
+ 				logger.Info("skip")
+ 			}
+diff --git a/chain_panic_test.go b/chain_panic_test.go
+new file mode 100644
+--- /dev/null
++++ b/chain_panic_test.go
+@@ -0,0 +1,16 @@
++package cron
++
++import "testing"
++
++func TestSkipIfStillRunningAfterAPanic(t *testing.T) {
++	runs := 0
++	job := NewChain(Recover(DiscardLogger), SkipIfStillRunning(DiscardLogger)).Then(FuncJob(func() {
++		runs++
++		panic("boom")
++	}))
++	job.Run()
++	job.Run()
++	if runs != 2 {
++		t.Errorf("the job started %d times", runs)
++	}
++}

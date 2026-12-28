@@ -127,6 +127,25 @@ func TestTheLibraryOfAJobIsKnownByItsNames(t *testing.T) {
 	}
 }
 
+func TestNoSideLoadsTheLibraryWhenThePlanNamesWhomASessionReaches(t *testing.T) {
+	p := plan(t)
+	p.Inputs = map[string]Input{"lib": {Kind: "git", URL: "https://github.com/org/lib.js.git"}}
+	p.Queue = []Task{{ID: "lib", Repo: "lib"}}
+	for _, reach := range [][]string{nil, {"api.anthropic.com:443"}} {
+		n := newNetwork(false)
+		n.count("npm pack lib@1.2.3", "npm error request to https://registry.npmjs.org/lib failed")
+		p.Reach = reach
+		rec := &Recording{Sessions: []Row{{Task: "lib", Internet: n.finish(), SameTime: true}}}
+		p.findLibraries(rec)
+		if got, want := len(rec.loaded()), 1-len(reach); got != want {
+			t.Errorf("with the way out to %q, %d rounds are left out, want %d", reach, got, want)
+		}
+		if rec.Sessions[0].Internet.Commands["npm pack"] != 1 {
+			t.Error("the command is not counted any more")
+		}
+	}
+}
+
 func TestGoAsksNobodyWhenThePlanHasNoProxy(t *testing.T) {
 	p := plan(t)
 	p.Inputs = map[string]Input{"old": {Kind: "git", URL: "https://github.com/org/old.git"}}

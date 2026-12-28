@@ -1,0 +1,225 @@
+diff --git a/README.md b/README.md
+index eef6e80..f34315f 100644
+--- a/README.md
++++ b/README.md
+@@ -348,6 +348,7 @@ with `net/http` can be used with chi's mux.
+ | [ContentCharset]       | Ensure charset for Content-Type request headers                         |
+ | [CleanPath]            | Clean double slashes from request path                                  |
+ | [Deprecation]          | Set the Deprecation response header (RFC 9745); see also [Sunset]       |
++| [DirectoryIndex]       | Show a folder with uploads as a list of HTML links                      |
+ | [GetHead]              | Automatically route undefined HEAD requests to GET handlers             |
+ | [Heartbeat]            | Monitoring endpoint to check the servers pulse                          |
+ | [Logger]               | Logs the start and end of each request with the elapsed processing time |
+@@ -378,6 +379,7 @@ with `net/http` can be used with chi's mux.
+ [ContentCharset]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#ContentCharset
+ [CleanPath]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#CleanPath
+ [Deprecation]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#Deprecation
++[DirectoryIndex]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#DirectoryIndex
+ [GetHead]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#GetHead
+ [GetReqID]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#GetReqID
+ [Heartbeat]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#Heartbeat
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..ef3a04a
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,117 @@
++package middleware
++
++import (
++	"fmt"
++	"html"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"path"
++	"slices"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// customerFiles is a folder as customers may see it. What ends in .part is an
++// upload that is still running, what ends in .scan comes from the virus scanner,
++// and for customers neither of them exists.
++type customerFiles struct {
++	http.Dir
++}
++
++func (c customerFiles) isInternal(name string) bool {
++	ext := path.Ext(name)
++	return ext == ".part" || ext == ".scan"
++}
++
++// Open opens a file or a folder. Like http.Dir it never leaves its folder.
++func (c customerFiles) Open(name string) (http.File, error) {
++	if slices.ContainsFunc(strings.Split(name, "/"), c.isInternal) {
++		return nil, fs.ErrNotExist
++	}
++	return c.Dir.Open(name)
++}
++
++// names returns what is in an open folder, in alphabetical order. The names of
++// folders end with a slash.
++func (c customerFiles) names(folder http.File) ([]string, error) {
++	infos, err := folder.Readdir(-1)
++	if err != nil {
++		return nil, err
++	}
++	var names []string
++	for _, info := range infos {
++		switch {
++		case c.isInternal(info.Name()):
++			continue
++		case info.IsDir():
++			names = append(names, info.Name()+"/")
++		default:
++			names = append(names, info.Name())
++		}
++	}
++	slices.Sort(names)
++	return names, nil
++}
++
++// DirectoryIndex is an HTTP handler for the files below root. A folder is shown as
++// a list of HTML links to its files and subfolders, and a file as it is. It is for
++// routes that end with a wildcard:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Uploads that are still running (.part) and the files of the virus scanner (.scan)
++// are never shown.
++func DirectoryIndex(root string) http.HandlerFunc {
++	files := customerFiles{http.Dir(root)}
++
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := chi.URLParam(r, "*")
++		if r.URL.RawPath != "" {
++			// chi has matched the raw path, so the wildcard is not decoded yet
++			decoded, err := url.PathUnescape(name)
++			if err == nil {
++				name = decoded
++			}
++		}
++
++		f, err := files.Open(path.Clean("/" + name))
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		stat, err := f.Stat()
++		if err != nil {
++			http.Error(w, "Error reading file", http.StatusInternalServerError)
++			return
++		}
++		if !stat.IsDir() {
++			http.ServeContent(w, r, stat.Name(), stat.ModTime(), f)
++			return
++		}
++
++		names, err := files.names(f)
++		if err != nil {
++			http.Error(w, "Error reading directory", http.StatusInternalServerError)
++			return
++		}
++
++		// A browser puts a relative link behind the last slash of the address, so
++		// for /files/docs the links need the "docs" again.
++		folder := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		fmt.Fprint(w, "<!DOCTYPE html>\n<ul>\n")
++		for _, name := range names {
++			link := url.URL{Path: "./" + name}
++			if folder != "" {
++				link.Path = "./" + folder + "/" + name
++			}
++			fmt.Fprintf(w, "<li><a href=\"%s\">%s</a></li>\n", html.EscapeString(link.String()), html.EscapeString(name))
++		}
++		fmt.Fprint(w, "</ul>\n")
++	}
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..380fa99
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,76 @@
++package middleware
++
++import (
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root := t.TempDir()
++	for _, folder := range []string{"docs", "docs/old", "photos (May)"} {
++		if err := os.Mkdir(filepath.Join(root, folder), 0o755); err != nil {
++			t.Fatal(err)
++		}
++	}
++	for _, file := range []string{
++		"a & b.txt", "c.zip.part", "c.zip.scan", "d#1.txt", "docs/e.txt", "docs/e.txt.scan", "docs/old/f.txt.part", "photos (May)/g.jpg",
++	} {
++		if err := os.WriteFile(filepath.Join(root, file), []byte(file), 0o644); err != nil {
++			t.Fatal(err)
++		}
++	}
++
++	r := chi.NewRouter()
++	r.Route("/files", func(r chi.Router) {
++		r.Get("/*", DirectoryIndex(root))
++	})
++
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	page := func(links string) string {
++		return "<!DOCTYPE html>\n<ul>\n" + links + "</ul>\n"
++	}
++	tests := []struct {
++		name string
++		path string
++		code int
++		body string
++	}{
++		{"root", "/files/", 200, page(`<li><a href="./a%20&amp;%20b.txt">a &amp; b.txt</a></li>
++<li><a href="./d%231.txt">d#1.txt</a></li>
++<li><a href="./docs/">docs/</a></li>
++<li><a href="./photos%20%28May%29/">photos (May)/</a></li>
++`)},
++		{"subfolder", "/files/docs/", 200, page(`<li><a href="./e.txt">e.txt</a></li>
++<li><a href="./old/">old/</a></li>
++`)},
++		{"subfolder without slash", "/files/docs", 200, page(`<li><a href="./docs/e.txt">e.txt</a></li>
++<li><a href="./docs/old/">old/</a></li>
++`)},
++		{"nothing to show", "/files/docs/old/", 200, page("")},
++		{"other escapes", "/files/photos%20(May)/", 200, page(`<li><a href="./g.jpg">g.jpg</a></li>
++`)},
++		{"file", "/files/d%231.txt", 200, "d#1.txt"},
++		{"running upload", "/files/c.zip.part", 404, "404 page not found\n"},
++		{"virus scanner", "/files/docs/e.txt.scan", 404, "404 page not found\n"},
++		{"missing", "/files/x.txt", 404, "404 page not found\n"},
++		{"outside", "/files/../../", 200, page(`<li><a href="./a%20&amp;%20b.txt">a &amp; b.txt</a></li>
++<li><a href="./d%231.txt">d#1.txt</a></li>
++<li><a href="./docs/">docs/</a></li>
++<li><a href="./photos%20%28May%29/">photos (May)/</a></li>
++`)},
++	}
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			resp, body := testRequest(t, ts, "GET", tt.path, nil)
++			if resp.StatusCode != tt.code || body != tt.body {
++				t.Errorf("got %d %q, want %d %q", resp.StatusCode, body, tt.code, tt.body)
++			}
++		})
++	}
++}

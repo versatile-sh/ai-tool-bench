@@ -1,0 +1,121 @@
+diff --git a/request/middleware.go b/request/middleware.go
+new file mode 100644
+index 0000000..ae8d667
+--- /dev/null
++++ b/request/middleware.go
+@@ -0,0 +1,47 @@
++package request
++
++import (
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// RequireToken protects handlers with a bearer token.
++//
++//	api := request.RequireToken(secret)(mux)
++//
++// The next handler only sees requests whose Authorization header has a token that was signed with
++// HS256 and secret and that is neither expired nor used too early. The others get a 401 response.
++// No token is accepted if secret is empty.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	key := append([]byte(nil), secret...)
++	parser := jwt.NewParser(jwt.WithValidMethods([]string{"HS256"}))
++
++	return func(next http.Handler) http.Handler {
++		return &tokenGuard{next: next, key: key, parser: parser}
++	}
++}
++
++type tokenGuard struct {
++	next   http.Handler
++	key    []byte
++	parser *jwt.Parser
++}
++
++func (g *tokenGuard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
++	if !g.accepts(r) {
++		w.Header().Set("WWW-Authenticate", "Bearer")
++		w.WriteHeader(http.StatusUnauthorized)
++		return
++	}
++	g.next.ServeHTTP(w, r)
++}
++
++func (g *tokenGuard) accepts(r *http.Request) bool {
++	raw, err := BearerExtractor{}.ExtractToken(r)
++	if err != nil || len(g.key) == 0 {
++		return false
++	}
++	token, err := g.parser.Parse(raw, func(*jwt.Token) (any, error) { return g.key, nil })
++	return err == nil && token.Valid
++}
+diff --git a/request/middleware_test.go b/request/middleware_test.go
+new file mode 100644
+index 0000000..605a09c
+--- /dev/null
++++ b/request/middleware_test.go
+@@ -0,0 +1,62 @@
++package request
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestRequireToken(t *testing.T) {
++	secret := []byte("a secret for this test")
++	future := jwt.MapClaims{"exp": time.Now().Add(time.Hour).Unix()}
++	sign := func(method jwt.SigningMethod, key any, claims jwt.MapClaims) string {
++		token, err := jwt.NewWithClaims(method, claims).SignedString(key)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return token
++	}
++
++	called := false
++	handler := RequireToken(secret)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		called = true
++	}))
++
++	for _, tt := range []struct {
++		name   string
++		header string
++		want   int
++	}{
++		{"valid", "Bearer " + sign(jwt.SigningMethodHS256, secret, future), http.StatusOK},
++		{"scheme in lower case", "bearer " + sign(jwt.SigningMethodHS256, secret, future), http.StatusOK},
++		{"no expiry", "Bearer " + sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{"sub": "ada"}), http.StatusOK},
++		{"no header", "", http.StatusUnauthorized},
++		{"no scheme", sign(jwt.SigningMethodHS256, secret, future), http.StatusUnauthorized},
++		{"other scheme", "Basic YWRhOnB3", http.StatusUnauthorized},
++		{"malformed", "Bearer abc", http.StatusUnauthorized},
++		{"expired", "Bearer " + sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{"exp": time.Now().Add(-time.Hour).Unix()}), http.StatusUnauthorized},
++		{"not valid yet", "Bearer " + sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{"nbf": time.Now().Add(time.Hour).Unix()}), http.StatusUnauthorized},
++		{"other secret", "Bearer " + sign(jwt.SigningMethodHS256, []byte("other"), future), http.StatusUnauthorized},
++		{"other algorithm", "Bearer " + sign(jwt.SigningMethodHS512, secret, future), http.StatusUnauthorized},
++		{"unsigned", "Bearer " + sign(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, future), http.StatusUnauthorized},
++	} {
++		t.Run(tt.name, func(t *testing.T) {
++			called = false
++			req := httptest.NewRequest(http.MethodGet, "/", nil)
++			if tt.header != "" {
++				req.Header.Set("Authorization", tt.header)
++			}
++			rec := httptest.NewRecorder()
++			handler.ServeHTTP(rec, req)
++			if rec.Code != tt.want {
++				t.Errorf("status %d, want %d", rec.Code, tt.want)
++			}
++			if called != (tt.want == http.StatusOK) {
++				t.Errorf("next handler called: %v", called)
++			}
++		})
++	}
++}

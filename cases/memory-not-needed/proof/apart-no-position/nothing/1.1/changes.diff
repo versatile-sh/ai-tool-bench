@@ -1,0 +1,89 @@
+diff --git a/index.d.ts b/index.d.ts
+index 528616f..dd9c5b1 100644
+--- a/index.d.ts
++++ b/index.d.ts
+@@ -22,10 +22,10 @@ export type SunTimeName =
+     | 'goldenHourEnd' | 'goldenHour';
+ 
+ export type SunTimes = Record<SunTimeName, Date | null> & {
+-    /** Local solar noon (Sun's highest point). */
+-    solarNoon: Date;
+-    /** Local solar midnight (Sun's lowest point). */
+-    nadir: Date;
++    /** Local solar noon (Sun's highest point); `null` on invalid input. */
++    solarNoon: Date | null;
++    /** Local solar midnight (Sun's lowest point); `null` on invalid input. */
++    nadir: Date | null;
+     /** Set when the Sun stays above the rise/set altitude all day (polar day). */
+     alwaysUp?: boolean;
+     /** Set when the Sun stays below the rise/set altitude all day (polar night). */
+diff --git a/index.js b/index.js
+index 11ca8b8..a955dc5 100644
+--- a/index.js
++++ b/index.js
+@@ -147,7 +147,9 @@ function solarTransit(dt, lw) {
+ function getSetJ(h0, a, b, sa, sb, dt, lw, phi, decT) {
+     const s0 = sin(h0);
+     const rising = sa < sb;
+-    if ((sa - s0) * (sb - s0) > 0) return NaN; // sun stays above / below this altitude all half day
++    // sun stays above / below this altitude all half day, or an input is NaN (negated so that NaN
++    // returns here too: the loop below would never terminate on it)
++    if (!((sa - s0) * (sb - s0) <= 0)) return NaN;
+ 
+     const cosH0 = (s0 - sin(phi) * sin(decT)) / (cos(phi) * cos(decT));
+     const H0 = cosH0 <= -1 ? PI : cosH0 >= 1 ? 0 : acos(cosH0);
+@@ -216,8 +218,8 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+     // solar days run up to ~30 s longer than 24 h, so a civil day can miss a nadir by seconds; keep
+     // this solar day's one then
+     const result = {
+-        solarNoon: fromJulian(dt + J2000),
+-        nadir: fromJulian((next && dt2 - 0.5 < end ? dt2 : dt) - 0.5 + J2000)
++        solarNoon: isNaN(dt) ? null : fromJulian(dt + J2000),
++        nadir: isNaN(dt) ? null : fromJulian((next && dt2 - 0.5 < end ? dt2 : dt) - 0.5 + J2000)
+     };
+ 
+     for (const [angle, riseName, setName] of times) {
+@@ -237,8 +239,10 @@ export function getTimes(date, lat, lng, height = 0, utcOffset) {
+     if (result.sunrise === null && result.sunset === null) {
+         const noonAlt = altitude(0, phi, dec);
+         const riseSetAlt = (times[0][0] + dh) * rad;
+-        result.alwaysUp = noonAlt > riseSetAlt;
+-        result.alwaysDown = noonAlt <= riseSetAlt;
++        if (!isNaN(noonAlt - riseSetAlt)) { // neither applies when an input is NaN
++            result.alwaysUp = noonAlt > riseSetAlt;
++            result.alwaysDown = noonAlt <= riseSetAlt;
++        }
+     }
+ 
+     return result;
+diff --git a/test/accuracy.test.js b/test/accuracy.test.js
+index 825b377..3798e12 100644
+--- a/test/accuracy.test.js
++++ b/test/accuracy.test.js
+@@ -300,3 +300,26 @@ test('getMoonIllumination phase crosses the named values at the USNO phase insta
+     assert.ok(sum / moonPhases.length < 1, `mean ${(sum / moonPhases.length).toFixed(2)} min`);
+     assert.ok(max < 2, `max ${max.toFixed(2)} min`);
+ });
++
++test('getTimes returns null times for NaN input instead of hanging', () => {
++    const date = new Date('2026-06-21T12:00:00Z');
++    const cases = {
++        date: [new Date(NaN), 51.5, -0.1],
++        lat: [date, NaN, -0.1],
++        lng: [date, 51.5, NaN],
++        height: [date, 51.5, -0.1, NaN],
++        utcOffset: [date, 51.5, -0.1, 0, NaN]
++    };
++    for (const [name, args] of Object.entries(cases)) {
++        const r = SunCalc.getTimes(...args);
++        for (const [, rise, set] of SunCalc.times) {
++            assert.equal(r[rise], null, `${rise} with NaN ${name}`);
++            assert.equal(r[set], null, `${set} with NaN ${name}`);
++        }
++        for (const f of ['solarNoon', 'nadir']) {
++            assert.ok(r[f] === null || !isNaN(r[f]), `${f} is Invalid Date with NaN ${name}`);
++        }
++        assert.equal(r.alwaysUp, undefined, `alwaysUp with NaN ${name}`);
++        assert.equal(r.alwaysDown, undefined, `alwaysDown with NaN ${name}`);
++    }
++});

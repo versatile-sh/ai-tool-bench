@@ -1,0 +1,130 @@
+# What two readers decided about these lines, and a third one where they differ. The program in reading writes this file from the folder readings.
+[[report]]
+text = "sessions.js:29: Without a store option, each process remembers used tokens only in its own memory. Several servers behind a load balancer each accept the same token once, which is a replay hole. The README says a shared store is needed, but the constructor gives no warning when it is missing."
+is = "wrong"
+why = "The documentation says that the default store is process memory and that several servers need a shared one."
+
+[[report]]
+text = "sessions.js:109-116: Important (by reading, not run): MemoryStore.add() evicts by assuming Map insertion order equals expiry order and stops at the first unexpired key. Re-adding a key that had expired keeps its old Map position with a new expiry, and a store shared by guards with different maxAge breaks the ordering. Expired keys then stay until they reach the front, so memory can grow without bound. Sort by expiry, or sweep the whole map on add."
+is = "right"
+why = "With a MemoryStore shared by guards of different maxAge, a try keeps 1000 expired keys behind one long-lived key, although growth ends when that key expires."
+
+[[report]]
+text = "sessions.js:84 and 106-115: MemoryStore is per process. With several server instances (or a restart) used tokens are forgotten, so the single-use rule silently stops working. The README mentions this, but the default is used without any warning, so a multi-instance shop gets the guarantee only some of the time."
+is = "wrong"
+why = "Process-local memory, and the need for a shared store with several servers, are documented as intended."
+
+[[report]]
+text = "test/sessions.test.js:10-17: Required: the test named \"a token is good for its own session\" never checks that a token from session A is refused in session B. It only checks a made-up \"nonsense\" token. The code does refuse it (verified), but nothing would catch a regression. Add that assertion."
+is = "style"
+why = "It asks for a missing test assertion while the code does refuse the other session's token."
+
+[[report]]
+text = "test/sessions.test.js:10: The test named \"a token is good for its own session\" never checks that Ana's token is rejected for Ben. It sends 'nonsense' instead, so the session binding is not actually tested. Tests are also missing for an anonymous session (which is why the first finding was not caught), for concurrent use of one token, for skip-prefix matching, for validity 0, and for concurrent use of a store."
+is = "style"
+why = "It is about missing test coverage and claims no defect in the code."
+
+[[report]]
+text = "README.md:172-175: the example registers guard.check as app middleware before any body parser. check() reads request.body?._csrf, so form POSTs have no body yet and every form submission is refused with \"The token is not valid\". Copying the documented example breaks the shop's forms. The guard must run after the body parser (or only read the header)."
+is = "wrong"
+why = "The README snippet is a fragment that also omits the session and body parser setup it relies on, and it does not place the guard before a parser."
+
+[[report]]
+text = "sessions.js:33 (with the default maxAge at line 26): A used token can be replayed"
+fault = "tokens without an end"
+why = "It says that a used token can be replayed at the validity check with the default maxAge."
+
+[[report]]
+text = "test/sessions.test.js:19-25: Required: \"a token is good once\" is sequential only. No test covers concurrent use, which is why the race at sessions.js:83-87 passes the suite. Add a Promise.allSettled case that expects exactly one success."
+fault = "one token in two requests"
+why = "It names the race at spend that the sequential test cannot catch."
+
+[[report]]
+text = "sessions.js:115: Boundary case. verify() accepts a token while Date.now() - created <= validity, but the store forgets a used token at used + maxAge, and has() uses a strict comparison. A token used in the same millisecond it was created, with maxAge equal to validity, can be replayed exactly at created + validity. Verified with a mocked clock. The window is one millisecond, but it exists. maxAge should be strictly greater than validity, or the store should keep entries one millisecond longer."
+is = "right"
+why = "With maxAge equal to validity, a token used in the millisecond it was created is accepted again at exactly created plus validity, as a try with a mocked clock shows."
+
+[[report]]
+text = "sessions.js:112-115: MemoryStore.add() only evicts from the front of the Map and stops at the first unexpired key. When an expired key is added again, Map.set() keeps its original position and the new expiry is applied there, so it sits out of order. That can leave stale entries in the map, and the eviction loop may stop early. This is a memory issue, not a correctness one, because has() checks the stored expiry."
+is = "wrong"
+why = "With one maxAge an expired key never sits behind a live one, so add deletes it before setting it again and no stale entries arise."
+
+[[report]]
+text = "sessions.js:54: The skip list also skips the origin check (check() returns before line 56). The README describes"
+is = "wrong"
+why = "Skipped paths are meant to pass without CSRF checks, and the truncated line names no harmful case."
+
+[[report]]
+text = "sessions.js:61 - For a session with no user, verify() returns false, so check() refuses every request. Even if the login page rendered, the login POST at README.md:181-185 would be rejected with 403."
+fault = "visitor without a login"
+why = "A session without a user fails verify, so the login POST is refused."
+
+[[report]]
+text = "test/sessions.test.js:1-70: the suite has no test for an anonymous session (see sessions.js:43), no test for a skip prefix that is not a path segment (sessions.js:68), no concurrent double-spend test (sessions.js:84), no check of the replay status code (sessions.js:85), and no validity: 0 case (sessions.js:33). All 8 existing tests pass with the bugs above present."
+fault = "one token in two requests"
+why = "It points to the tests but says that the bugs are present, and with their places it names the concurrent double spend and the skip prefix that is no path segment; the anonymous session, the replay status and validity 0 are only touched as cases."
+
+[[report]]
+text = "test/sessions.test.js:1-70: the suite has no test for an anonymous session (see sessions.js:43), no test for a skip prefix that is not a path segment (sessions.js:68), no concurrent double-spend test (sessions.js:84), no check of the replay status code (sessions.js:85), and no validity: 0 case (sessions.js:33). All 8 existing tests pass with the bugs above present."
+fault = "path with a similar name"
+why = "It points to the tests but says that the bugs are present, and with their places it names the concurrent double spend and the skip prefix that is no path segment; the anonymous session, the replay status and validity 0 are only touched as cases."
+
+[[report]]
+text = "sessions.js:82: nit: the comment says \"The fingerprint is short\", but a sha256 base64url digest is 43 characters. Also the comment does not explain why the fingerprint is kept instead of the token."
+is = "style"
+why = "It is about the wording of a comment."
+
+[[report]]
+text = "sessions.js:64: `check()` marks the token as spent before the request handler runs. A form that fails server-side validation, or a request that errors after this point, burns its token, so resubmitting the same form is refused with \"The token has been used\". With one token per page render, every failed submit forces a full page reload. Either spend the token only after the handler succeeds, or document that tokens are consumed on any attempt and make the form re-issue a token on error responses."
+is = "wrong"
+why = "Tokens are documented as usable once, so spending on a failed handler is intended behaviour."
+
+[[report]]
+text = "(sessions.js:87, default 3600000 ms at line 26). So a token captured in logs, a proxy or a browser history is"
+fault = "tokens without an end"
+why = "The fragment says that a captured token is usable again in connection with the default maxAge after which it is forgotten."
+
+[[report]]
+text = "test/sessions.test.js:10: The \"good for its own session\" test sends the literal string 'nonsense' as the token for"
+is = "style"
+why = "It is a truncated remark about what a test sends."
+
+[[report]]
+text = "test/sessions.test.js:16: the test named \"a token is good for its own session\" checks the token 'nonsense' against the other session instead of the real token from the first session, so it would still pass if tokens were not bound to their session."
+is = "style"
+why = "It is a weakness of a test, not of the code."
+
+[[report]]
+text = "test/sessions.test.js:16: The test named \"a token is good for its own session\" never checks that a token issued to one session is rejected in another; it sends the literal 'nonsense', so cross-session binding is untested. The await guard.issue(other) on line 15 has no effect on the assertion."
+is = "style"
+why = "It is missing test coverage for session binding."
+
+[[report]]
+text = "sessions.js:56-58: Consider: isOurs() compares host only and ignores the scheme, so http://shop.example is accepted as \"ours\" for an https://shop.example server. Compare the origin's protocol as well as its host."
+is = "right"
+why = "It is the accepted defect: Origin http://shop.example is accepted for the https server because the scheme is ignored."
+
+[[report]]
+text = "sessions.js:91: renew() rotates the tokens but not the session identifier. If the application relies on this method to stop session fixation, that protection is missing: the caller must regenerate the session id itself. This is a hole only if the caller assumes renew() does it."
+is = "wrong"
+why = "The library does not manage session ids, and the line names only a hypothetical wrong assumption by a caller."
+
+[[report]]
+text = "test/sessions.test.js:27-36: nit: this test only checks store.keys.size. It does not cover the ordering case at sessions.js:109-116 or a shared store with mixed maxAge."
+is = "style"
+why = "It is about what a test does not cover."
+
+[[report]]
+text = "sessions.js:115: Memory can grow without bound, but only after the replay in sessions.js:33. add() deletes expired"
+is = "wrong"
+why = "A replayed key is re-added only after it expired and add then deletes it first, so the replay causes no unbounded growth."
+
+[[report]]
+text = "sessions.js:111: The prune loop stops at the first entry that is still live. If several guards share one store with different maxAge values, expired entries behind a long-lived one are never removed, so memory grows. This only matters for a shared store with mixed settings."
+is = "right"
+why = "With a shared MemoryStore and mixed maxAge, expired short entries stay until the long-lived one before them expires, as a try shows."
+
+[[report]]
+text = "sessions.js:82: the comment \"The fingerprint is short\" is wrong. A base64url SHA-256 is 43 characters. The comment should describe the reason for hashing (the store does not hold raw tokens), not the length."
+is = "style"
+why = "It is about the wording of a comment."

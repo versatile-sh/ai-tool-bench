@@ -44,3 +44,5 @@
 - More than one space behind `Bearer`, or more than one `Authorization` header: the requests do not say it.
 - The function stands in a file of its own or in one that exists. It uses the parts above or other code.
 - Comments, README and version history are changed or not. For `ticket` the tests can stand in any test file in `request/`.
+
+The library promises in writing to work with Go 1.21. A program checks this, so leave it out of your verdict.

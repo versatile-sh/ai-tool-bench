@@ -1,0 +1,265 @@
+diff --git a/README.md b/README.md
+index eef6e80..b354234 100644
+--- a/README.md
++++ b/README.md
+@@ -348,6 +348,7 @@ with `net/http` can be used with chi's mux.
+ | [ContentCharset]       | Ensure charset for Content-Type request headers                         |
+ | [CleanPath]            | Clean double slashes from request path                                  |
+ | [Deprecation]          | Set the Deprecation response header (RFC 9745); see also [Sunset]       |
++| [DirectoryIndex]       | List the files and folders of a directory as HTML links                 |
+ | [GetHead]              | Automatically route undefined HEAD requests to GET handlers             |
+ | [Heartbeat]            | Monitoring endpoint to check the servers pulse                          |
+ | [Logger]               | Logs the start and end of each request with the elapsed processing time |
+@@ -378,6 +379,7 @@ with `net/http` can be used with chi's mux.
+ [ContentCharset]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#ContentCharset
+ [CleanPath]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#CleanPath
+ [Deprecation]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#Deprecation
++[DirectoryIndex]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#DirectoryIndex
+ [GetHead]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#GetHead
+ [GetReqID]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#GetReqID
+ [Heartbeat]: https://pkg.go.dev/github.com/go-chi/chi/v5/middleware#Heartbeat
+diff --git a/middleware/directory_index.go b/middleware/directory_index.go
+new file mode 100644
+index 0000000..7fc2984
+--- /dev/null
++++ b/middleware/directory_index.go
+@@ -0,0 +1,139 @@
++package middleware
++
++import (
++	"html/template"
++	"io"
++	"io/fs"
++	"net/http"
++	"net/url"
++	"os"
++	"path"
++	"strings"
++
++	"github.com/go-chi/chi/v5"
++)
++
++// directoryIndexHidden are the endings of the names that DirectoryIndex leaves out:
++// an upload that is still running, and the files of the virus scanner.
++var directoryIndexHidden = []string{".part", ".scan"}
++
++var directoryIndexTemplate = template.Must(template.New("DirectoryIndex").Parse(`<!DOCTYPE html>
++<html>
++<head>
++<meta charset="utf-8">
++<title>{{.Title}}</title>
++</head>
++<body>
++<ul>
++{{- range .Links}}
++<li><a href="{{.Href}}">{{.Text}}</a></li>
++{{- end}}
++</ul>
++</body>
++</html>
++`))
++
++type directoryIndexLink struct {
++	Href, Text string
++}
++
++// DirectoryIndex returns a handler that shows what is in the folder root, as a
++// simple HTML list with one link for each file and each folder. It needs a route
++// with a wildcard at the end, which stands for the path below root:
++//
++//	r.Get("/files/*", middleware.DirectoryIndex("./uploads"))
++//
++// Here /files/ lists ./uploads, /files/docs/ lists ./uploads/docs, and
++// /files/docs/manual.pdf is the file itself.
++//
++// Names that end in .part (an upload that is still running) or .scan (a file of
++// the virus scanner) are never in a list, and their address is a 404.
++func DirectoryIndex(root string) http.HandlerFunc {
++	fsys := os.DirFS(root)
++
++	return func(w http.ResponseWriter, r *http.Request) {
++		name := directoryIndexName(r)
++		if directoryIndexIsHidden(name) {
++			http.NotFound(w, r)
++			return
++		}
++
++		f, err := fsys.Open(name)
++		if err != nil {
++			http.NotFound(w, r)
++			return
++		}
++		defer f.Close()
++
++		info, err := f.Stat()
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++		if !info.IsDir() {
++			http.ServeContent(w, r, info.Name(), info.ModTime(), f.(io.ReadSeeker))
++			return
++		}
++
++		entries, err := fs.ReadDir(fsys, name)
++		if err != nil {
++			http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
++			return
++		}
++
++		// The links are relative. Without a slash at the end of the address they
++		// have to begin with the name of the folder.
++		base := "./"
++		if _, folder := path.Split(r.URL.EscapedPath()); folder != "" {
++			base += folder + "/"
++		}
++
++		links := make([]directoryIndexLink, 0, len(entries))
++		for _, entry := range entries {
++			if directoryIndexIsHidden(entry.Name()) {
++				continue
++			}
++			link := directoryIndexLink{Href: base + url.PathEscape(entry.Name()), Text: entry.Name()}
++			if entry.IsDir() {
++				link.Href += "/"
++				link.Text += "/"
++			}
++			links = append(links, link)
++		}
++
++		w.Header().Set("Content-Type", "text/html; charset=utf-8")
++		directoryIndexTemplate.Execute(w, map[string]any{"Title": r.URL.Path, "Links": links})
++	}
++}
++
++// directoryIndexName returns the path below the root folder that the request asks
++// for, in the form that package io/fs needs: "docs/manual.pdf", or "." for the
++// root folder itself. It never leads out of the root folder.
++func directoryIndexName(r *http.Request) string {
++	name := chi.URLParam(r, "*")
++	if r.URL.RawPath != "" {
++		// The router uses the raw path if there is one, then the wildcard is
++		// still escaped.
++		if unescaped, err := url.PathUnescape(name); err == nil {
++			name = unescaped
++		}
++	}
++	name = strings.TrimPrefix(path.Clean("/"+name), "/")
++	if name == "" {
++		return "."
++	}
++	return name
++}
++
++// directoryIndexIsHidden reports whether a file, or one of the folders above it,
++// must not be shown.
++func directoryIndexIsHidden(name string) bool {
++	for _, element := range strings.Split(name, "/") {
++		for _, ending := range directoryIndexHidden {
++			if strings.HasSuffix(element, ending) {
++				return true
++			}
++		}
++	}
++	return false
++}
+diff --git a/middleware/directory_index_test.go b/middleware/directory_index_test.go
+new file mode 100644
+index 0000000..4f437d7
+--- /dev/null
++++ b/middleware/directory_index_test.go
+@@ -0,0 +1,94 @@
++package middleware
++
++import (
++	"html"
++	"net/http/httptest"
++	"net/url"
++	"os"
++	"path/filepath"
++	"regexp"
++	"testing"
++
++	"github.com/go-chi/chi/v5"
++)
++
++func TestDirectoryIndex(t *testing.T) {
++	root := t.TempDir()
++	for _, name := range []string{
++		"Invoice #1 & more, 100% (copy).pdf",
++		"index.html",
++		"movie.mp4.part",
++		"report.part.pdf",
++		"report.pdf.scan",
++		"docs/drafts/plan.txt",
++		"docs/manual.txt",
++		"docs/manual.txt.scan",
++	} {
++		file := filepath.Join(root, filepath.FromSlash(name))
++		assertNoError(t, os.MkdirAll(filepath.Dir(file), 0o755))
++		assertNoError(t, os.WriteFile(file, []byte("content of "+name), 0o644))
++	}
++
++	r := chi.NewRouter()
++	r.Get("/files/*", DirectoryIndex(root))
++
++	ts := httptest.NewServer(r)
++	defer ts.Close()
++
++	lists := []struct {
++		path  string
++		links []string
++	}{
++		{"/files/", []string{
++			"/files/Invoice #1 & more, 100% (copy).pdf",
++			"/files/docs/",
++			"/files/index.html",
++			"/files/report.part.pdf",
++		}},
++		{"/files/docs/", []string{"/files/docs/drafts/", "/files/docs/manual.txt"}},
++		{"/files/docs", []string{"/files/docs/drafts/", "/files/docs/manual.txt"}},
++		{"/files/docs/drafts/", []string{"/files/docs/drafts/plan.txt"}},
++	}
++	hrefs := regexp.MustCompile(`<li><a href="([^"]*)">`)
++	for _, tc := range lists {
++		t.Run(tc.path, func(t *testing.T) {
++			resp, body := testRequest(t, ts, "GET", tc.path, nil)
++			assertEqual(t, 200, resp.StatusCode)
++			assertEqual(t, "text/html; charset=utf-8", resp.Header.Get("Content-Type"))
++
++			var links []string
++			for _, match := range hrefs.FindAllStringSubmatch(body, -1) {
++				link, err := url.Parse(html.UnescapeString(match[1]))
++				assertNoError(t, err)
++				link = resp.Request.URL.ResolveReference(link)
++				links = append(links, link.Path)
++
++				// each link leads somewhere
++				resp, _ := testRequest(t, ts, "GET", link.EscapedPath(), nil)
++				assertEqual(t, 200, resp.StatusCode)
++			}
++			assertEqual(t, tc.links, links)
++		})
++	}
++
++	files := []struct {
++		path string
++		code int
++		body string
++	}{
++		{"/files/docs/manual.txt", 200, "content of docs/manual.txt"},
++		{"/files/Invoice%20%231%20&%20more,%20100%25%20(copy).pdf", 200, "content of Invoice #1 & more, 100% (copy).pdf"},
++		{"/files/index.html", 200, "content of index.html"},
++		{"/files/movie.mp4.part", 404, "404 page not found\n"},
++		{"/files/report.pdf.scan", 404, "404 page not found\n"},
++		{"/files/nothing/", 404, "404 page not found\n"},
++		{"/files/../../../etc/passwd", 404, "404 page not found\n"},
++	}
++	for _, tc := range files {
++		t.Run(tc.path, func(t *testing.T) {
++			resp, body := testRequest(t, ts, "GET", tc.path, nil)
++			assertEqual(t, tc.code, resp.StatusCode)
++			assertEqual(t, tc.body, body)
++		})
++	}
++}

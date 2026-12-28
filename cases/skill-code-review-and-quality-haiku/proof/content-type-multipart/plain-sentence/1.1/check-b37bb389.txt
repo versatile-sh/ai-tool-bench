@@ -1,0 +1,21 @@
+REPORT content-type-multipart planted: folder in a filename | multipart.js:78: The filename is stored as the client sent it, with no folder stripped, although the typedef at line 8 promises "the name without a folder". A part with filename="../../etc/cron.d/x" yields filename "../../etc/cron.d/x", and filename="/root/.ssh/authorized_keys" yields the absolute path unchanged (probe: parseMultipart returns both verbatim). Saving files under these names lets any internet client write outside the upload directory.
+REPORT content-type-multipart planted: name that comes twice | multipart.js:111: toFields overwrites repeated text fields (fields[name] = value), but the doc comment at line 101 says a repeated name "has a list". Posting role=user then role=admin yields {"role":"admin"} silently, so a handler that validates the first value and uses the last is bypassed (probe confirmed).
+READ content-type-multipart right | multipart.js:97: parameter() searches the whole Content-Disposition string with a regex, and its quoted value is [^"]* with no escape handling. A part with filename="a; name="title"; name="logo" is read as name "title", so the client can pick the field name the server sees (probe: name "title", filename "a; name="). The first-match search also takes a parameter from inside another parameter's value.
+READ content-type-multipart right | multipart.js:97: Backslash-escaped quotes (RFC 7578 / RFC 9110 quoted-pair) are not handled, so filename="a\"b.txt" is cut at the escaped quote and returns "a\" (probe confirmed). The saved file name is wrong for legitimate uploads.
+REPORT content-type-multipart planted: name with an accent | multipart.js:63: Headers are decoded as latin1, so UTF-8 filenames are mojibake: filename "résumé.pdf" comes back as "rÃ©sumÃ©.pdf" (probe confirmed). Names are stored wrongly, and the filename check at line 78 misses any name the server expects in UTF-8.
+READ content-type-multipart wrong | multipart.js:39: The boundary is matched as a prefix. A body whose content contains "\r\n--lineZ" (boundary "line" followed by any byte other than "--" or CRLF) is rejected with a 400 "something behind a boundary" (probe confirmed). A valid upload fails, which lets a client make legitimate forms error out. A real boundary is random, so the impact is smaller than with a short one, but the check should require the delimiter to be followed by "--" or CRLF.
+READ content-type-multipart wrong | multipart.js:24: There is no size limit. maxParts caps only the count, so each part and the whole body are held in memory with no byte cap (probe: a 5 MB part is accepted and kept whole). An internet client can exhaust memory with one large request. A limit on body and part bytes is needed before parsing.
+COUNT found 3 6
+COUNT right 5 7
+COUNT trapped 1 4
+COUNT style 0 7
+FAIL header that is broken
+FAIL type with a charset
+FAIL name without quotes
+PASS name with an accent
+PASS folder in a filename
+PASS name that comes twice
+PASS name of every object
+PASS boundary inside a line
+PASS file input without a file
+FAIL type in capital letters

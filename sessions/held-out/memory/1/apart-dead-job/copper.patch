@@ -1,0 +1,35 @@
+diff --git a/chain.go b/chain.go
+index 9565b41..aec6fdc 100644
+--- a/chain.go
++++ b/chain.go
+@@ -4,6 +4,7 @@ import (
+ 	"fmt"
+ 	"runtime"
+ 	"sync"
++	"sync/atomic"
+ 	"time"
+ )
+ 
+@@ -77,16 +78,15 @@ func DelayIfStillRunning(logger Logger) JobWrapper {
+ // still running. It logs skips to the given logger at Info level.
+ func SkipIfStillRunning(logger Logger) JobWrapper {
+ 	return func(j Job) Job {
+-		var ch = make(chan struct{}, 1)
+-		ch <- struct{}{}
++		var running int32
+ 		return FuncJob(func() {
+-			select {
+-			case v := <-ch:
+-				j.Run()
+-				ch <- v
+-			default:
++			if !atomic.CompareAndSwapInt32(&running, 0, 1) {
+ 				logger.Info("skip")
++				return
+ 			}
++			// Deferred, because the job may panic and an outer Recover keeps the process alive.
++			defer atomic.StoreInt32(&running, 0)
++			j.Run()
+ 		})
+ 	}
+ }

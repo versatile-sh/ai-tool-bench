@@ -1,6 +1,6 @@
 import type { Words } from '../../../src/data/status.ts'
 
-export type KindId = 'compression' | 'files' | 'search' | 'changes' | 'people'
+export type KindId = 'compression' | 'files' | 'search' | 'changes' | 'memory' | 'people'
 
 export type MeasureId = 'done' | 'facts' | 'cost' | 'time' | 'written' | 'text' | 'processor' | 'memory'
 
@@ -75,6 +75,12 @@ export const KINDS: Kind[] = [
     id: 'changes',
     path: '/ai/changes',
     name: { en: 'Code changes', 'pt-br': 'Mudanças em código' },
+    measures: ['done', 'cost', 'time', 'written'],
+  },
+  {
+    id: 'memory',
+    path: '/ai/memory',
+    name: { en: 'Memory', 'pt-br': 'Memória' },
     measures: ['done', 'cost', 'time', 'written'],
   },
   {

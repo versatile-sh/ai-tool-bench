@@ -1,0 +1,87 @@
+diff --git a/lib/argparse.d.ts b/lib/argparse.d.ts
+index 18f3fa7..a160eb8 100644
+--- a/lib/argparse.d.ts
++++ b/lib/argparse.d.ts
+@@ -259,6 +259,7 @@ export interface ArgumentParser extends ArgumentGroup {
+   add_mutually_exclusive_group(options?: MutuallyExclusiveGroupOptions): MutuallyExclusiveGroup
+   add_subparsers(options?: SubparserOptions): SubparsersAction
+ 
++  parse_line<T extends object = Namespace>(line: string): T
+   parse_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+   parse_known_args<T extends object = Namespace>(args?: string[], namespace?: T): [T, string[]]
+   parse_intermixed_args<T extends object = Namespace>(args?: string[], namespace?: T): T
+diff --git a/lib/argparse.js b/lib/argparse.js
+index c13f9b7..95599b7 100644
+--- a/lib/argparse.js
++++ b/lib/argparse.js
+@@ -2866,6 +2866,43 @@ const ArgumentParser = _callable(class ArgumentParser extends _AttributeHolder(_
+         return args
+     }
+ 
++    parse_line (line) {
++        const args = []
++        let current = ''
++        let quote = null
++
++        for (let i = 0; i < line.length; i++) {
++            const ch = line[i]
++            if (quote) {
++                if (ch === quote) {
++                    quote = null
++                } else if (ch === '\\' && quote === '"' && /["\\]/.test(line[i + 1])) {
++                    current += line[++i]
++                } else {
++                    current += ch
++                }
++            } else if (ch === '"' || ch === "'") {
++                quote = ch
++            } else if (ch === '\\' && i + 1 < line.length) {
++                current += line[++i]
++            } else if (/\s/.test(ch)) {
++                if (current) args.push(current)
++                current = ''
++            } else {
++                current += ch
++            }
++        }
++
++        if (quote) {
++            const err = new ArgumentError(undefined, sub('missing closing quote: %s', quote))
++            if (this.exit_on_error) this.error(err.message)
++            throw err
++        }
++        if (current) args.push(current)
++
++        return this.parse_args(args)
++    }
++
+     parse_known_args (args = undefined, namespace = undefined) {
+         return this._parse_known_args2(args, namespace, false)
+     }
+diff --git a/test/test_parse_line.js b/test/test_parse_line.js
+new file mode 100644
+index 0000000..6d72429
+--- /dev/null
++++ b/test/test_parse_line.js
+@@ -0,0 +1,21 @@
++'use strict'
++
++const assert = require('assert')
++const { describe, it } = require('node:test')
++const { ArgumentParser, ArgumentError } = require('../')
++
++describe('parse_line', () => {
++    const parser = new ArgumentParser({ exit_on_error: false })
++    parser.add_argument('--name')
++    parser.add_argument('-v', { action: 'store_true' })
++
++    it('splits like a shell', () => {
++        assert.strictEqual(parser.parse_line('--name "Ada L" -v').name, 'Ada L')
++        assert.strictEqual(parser.parse_line("--name='Ada L'").name, 'Ada L')
++        assert.strictEqual(parser.parse_line('--name "a \\"b\\""').name, 'a "b"')
++    })
++
++    it('throws when a quote is missing', () => {
++        assert.throws(() => parser.parse_line('--name "Ada'), ArgumentError)
++    })
++})

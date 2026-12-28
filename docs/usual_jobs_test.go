@@ -115,21 +115,10 @@ func theCaseSays(t *testing.T, words string) {
 	}
 }
 
-func TestTheCaseSaysHowManyChecksAskedForTooMuch(t *testing.T) {
-	_, part, _ := strings.Cut(text(t, "docs/LIMITS.md"), "\n### Some checks of code ask for more than the request\n")
-	counted := regexp.MustCompile(`\n  (\d+) of (\d+) sessions that had to change code\n  (.+)\n`).FindStringSubmatch(part)
-	if counted == nil {
-		t.Fatal("docs/LIMITS.md does not count these sessions")
-	}
-	var sides []string
-	for side := range strings.SplitSeq(counted[3], ", ") {
-		_, n, _ := strings.Cut(side, " ")
-		sides = append(sides, n)
-	}
-	if len(sides) != 6 || slices.Min(sides) != "1" || slices.Max(sides) != "3" {
-		t.Errorf("the case says one to three on each side, and docs/LIMITS.md counts %s", counted[3])
-	}
-	theCaseSays(t, fmt.Sprintf("At most %s of the %s coding sessions, one to three on each side, count as wrong only because a check asked for more than their request did; all %[2]s are being judged again.", counted[1], counted[2]))
+func TestTheCaseSaysHowManyVerdictsMoved(t *testing.T) {
+	_, all := movedVerdicts(t, func(codingSession) string { return "" })
+	dependOn, conclusionsOf := conclusionsThatDepend(t)
+	theCaseSays(t, fmt.Sprintf("After the result was known, we repaired the checks of code and let two AI models read every change. Of the %d coding sessions, %d had counted as right before that, and %d do now. %d count neither way, because their request can be understood in two ways. %d of the %d conclusions depend on how one reads a request or counts a refused change, so they are no claim: docs/CORRECTIONS.md lists them.", all.sessions, all.first, all.now, all.open, dependOn, conclusionsOf))
 }
 
 func TestTheCountOfNewTestsIsTheSameEverywhere(t *testing.T) {

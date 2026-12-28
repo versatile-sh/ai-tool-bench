@@ -1,0 +1,136 @@
+diff --git a/request/middleware.go b/request/middleware.go
+new file mode 100644
+index 0000000..8b14c35
+--- /dev/null
++++ b/request/middleware.go
+@@ -0,0 +1,41 @@
++package request
++
++import (
++	"io"
++	"net/http"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++// RequireToken returns middleware that calls the next handler only if the
++// request carries a valid Bearer token signed with HS256 using secret. The
++// token must have an expiration time.
++//
++// All other requests are answered with status 401 and the body
++// {"error":"sign_in_again"}.
++//
++// RequireToken panics if secret is empty.
++func RequireToken(secret []byte) func(http.Handler) http.Handler {
++	// An empty HMAC key would let anyone sign a valid token.
++	if len(secret) == 0 {
++		panic("request: RequireToken called with an empty secret")
++	}
++
++	parser := jwt.NewParser(
++		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
++		jwt.WithExpirationRequired(),
++	)
++	keyFunc := func(*jwt.Token) (any, error) { return secret, nil }
++
++	return func(next http.Handler) http.Handler {
++		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
++			if _, err := ParseFromRequest(req, BearerExtractor{}, keyFunc, WithParser(parser)); err != nil {
++				w.Header().Set("Content-Type", "application/json")
++				w.WriteHeader(http.StatusUnauthorized)
++				_, _ = io.WriteString(w, `{"error":"sign_in_again"}`)
++				return
++			}
++			next.ServeHTTP(w, req)
++		})
++	}
++}
+diff --git a/request/middleware_test.go b/request/middleware_test.go
+new file mode 100644
+index 0000000..4f63687
+--- /dev/null
++++ b/request/middleware_test.go
+@@ -0,0 +1,83 @@
++package request
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"testing"
++	"time"
++
++	"github.com/golang-jwt/jwt/v5"
++)
++
++func TestRequireToken(t *testing.T) {
++	secret := []byte("secret")
++	sign := func(method jwt.SigningMethod, key any, claims jwt.MapClaims) string {
++		s, err := jwt.NewWithClaims(method, claims).SignedString(key)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return s
++	}
++	future := time.Now().Add(time.Hour).Unix()
++	past := time.Now().Add(-time.Hour).Unix()
++	valid := sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{"exp": future})
++
++	tests := []struct {
++		name   string
++		header string
++		ok     bool
++	}{
++		{"valid", "Bearer " + valid, true},
++		{"lowercase scheme", "bearer " + valid, true},
++		{"no header", "", false},
++		{"no scheme", valid, false},
++		{"empty token", "Bearer ", false},
++		{"malformed", "Bearer abc", false},
++		{"wrong secret", "Bearer " + sign(jwt.SigningMethodHS256, []byte("other"), jwt.MapClaims{"exp": future}), false},
++		{"HS512", "Bearer " + sign(jwt.SigningMethodHS512, secret, jwt.MapClaims{"exp": future}), false},
++		{"unsigned", "Bearer " + sign(jwt.SigningMethodNone, jwt.UnsafeAllowNoneSignatureType, jwt.MapClaims{"exp": future}), false},
++		{"expired", "Bearer " + sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{"exp": past}), false},
++		{"no expiration", "Bearer " + sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{}), false},
++		{"not yet valid", "Bearer " + sign(jwt.SigningMethodHS256, secret, jwt.MapClaims{"exp": future, "nbf": future}), false},
++	}
++
++	for _, tt := range tests {
++		t.Run(tt.name, func(t *testing.T) {
++			called := false
++			handler := RequireToken(secret)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
++				called = true
++			}))
++			req := httptest.NewRequest(http.MethodGet, "/", nil)
++			if tt.header != "" {
++				req.Header.Set("Authorization", tt.header)
++			}
++			rec := httptest.NewRecorder()
++			handler.ServeHTTP(rec, req)
++
++			if called != tt.ok {
++				t.Errorf("next handler called = %v, want %v", called, tt.ok)
++			}
++			if tt.ok {
++				return
++			}
++			if rec.Code != http.StatusUnauthorized {
++				t.Errorf("status = %d, want 401", rec.Code)
++			}
++			if got := rec.Header().Get("Content-Type"); got != "application/json" {
++				t.Errorf("Content-Type = %q", got)
++			}
++			if got := rec.Body.String(); got != `{"error":"sign_in_again"}` {
++				t.Errorf("body = %q", got)
++			}
++		})
++	}
++}
++
++func TestRequireTokenEmptySecret(t *testing.T) {
++	defer func() {
++		if recover() == nil {
++			t.Error("expected panic")
++		}
++	}()
++	RequireToken(nil)
++}

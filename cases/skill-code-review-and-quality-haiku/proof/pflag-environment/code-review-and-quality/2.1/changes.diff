@@ -1,0 +1,37 @@
+diff --git a/review.txt b/review.txt
+new file mode 100644
+index 0000000..80bda58
+--- /dev/null
++++ b/review.txt
+@@ -0,0 +1,31 @@
++Review of HEAD a337c0f ("change"): environment support in environment.go / environment_test.go
++
++environment.go:62: Secret values leak into the error message. The secret branch formats err with %v, but pflag's FlagSet.Set wraps the value into the error ("invalid argument \"hunter2\" for \"--password\" flag: ..."). Verified: MarkSecret("password") with APP_PASSWORD=hunter2 returns "bad environment: APP_PASSWORD has a value that does not fit: invalid argument "hunter2" for "--password" flag: must be an integer". The secret branch must not include err at all; report only the name and a generic reason.
++
++environment.go:35: Command line is not parsed when an environment variable is bad. ParseWithEnvironment returns early on the setFromEnvironment error, so f.Parse never runs. Verified: with --port=9 and APP_PORT=x, the call returns an error and port stays 80, so the explicit command-line value is silently dropped. Parse the command line anyway and combine the errors, or document and test this explicitly.
++
++environment.go:41: Environment problems are silently ignored in the package-level ParseWithEnvironment. The comment says "Ignore errors; CommandLine is set for ExitOnError", but that only covers errors from Parse (which exit). Errors from setFromEnvironment are returned by CommandLine.ParseWithEnvironment and discarded here, so a bad APP_PORT is accepted without any message and the program runs with the default. Handle the error (for example, fmt.Fprintln(os.Stderr, err) and os.Exit(2)), since ExitOnError is not applied to it.
++
++environment.go:104-121: ReadEnvironmentFiles never checks the scanner's error. readEnvironment returns nil after the loop without calling lines.Err(). Verified: a path that is a directory returns an empty map and nil error, and a line longer than bufio's 64 KB limit stops the scan so that every later variable is dropped silently (A=<70000 x's>, B=2 returned 0 keys and nil error). Add `return lines.Err()` after the loop, and consider bufio.Reader or a Buffer call for long values.
++
++environment.go:75-81: Environment() does not round-trip for slice flags. It writes Value.String(), which for StringSlice is "[a,b]" with brackets, and a child that reads it through ParseWithEnvironment gets the literal string "[a,b]" instead of the elements. This breaks the documented guarantee that "a child process that gets them ... has the same values". Use the flag's raw values (or a per-type serialization) rather than String().
++
++environment.go:50-57 (with the Set call at line 47 of the pflag slice type): Environment values merge with command-line values for slice flags. setFromEnvironment calls f.Set first, which marks the slice as changed; the subsequent command-line Set appends. Verified: APP_TAGS=b with --tags=a yields [b a] instead of the command line winning with [a]. The command line should replace the environment value, so either reset the flag before the command-line pass or apply environment values only when the command line does not mention the flag.
++
++environment.go:72-75 (general): the doc says "Environment returns the flags that were set as variables" but Environment() returns every flag in f.actual, including ones given on the command line. The doc comment and behavior disagree; fix the comment or filter the list.
++
++environment.go:118: Parsing accepts only the NAME=value form. A line written as `export NAME=value` is stored under the key "export NAME" and never matched, so it is silently ignored. Either reject such names with an error (the line-number error already exists) or document the accepted syntax.
++
++environment.go:118: Inline comments are not supported. `APP_PORT=8080 # port` stores "8080 # port", which then fails to parse as an int with an error that does not say why. Document it or strip an unquoted " #" suffix.
++
++environment.go:27-28 (nit): ParseWithEnvironment panics on a nil lookup function. Document that lookup is required, or default it to os.LookupEnv.
++
++environment_test.go:9-45 (coverage gaps): the tests do not cover (a) a secret flag, so the leak at environment.go:62 is untested; (b) the aggregated error path at environment.go:66-68 and the early return at environment.go:35; (c) a bad environment value together with a valid command-line value; (d) slice flags, both for the merge bug and the Environment() round-trip; (e) a read error or an over-long line in ReadEnvironmentFiles. Add a regression test for each of the Critical and Required items above.
++
++environment_test.go:39-44 (nit): the ReadEnvironmentFiles test checks only the happy path. It also needs a directory path and an over-long line case (see environment.go:104-121).
++
++Verification: go test ./... passes at HEAD (ok github.com/spf13/pflag). The problems above were confirmed by temporary probe tests that were removed afterward; the working tree is clean.
++
++Severity summary:
++- Required: environment.go:62 (secret leak), environment.go:35 (command line dropped on env error), environment.go:41 (env errors silently ignored), environment.go:104-121 (read errors and long lines dropped silently), environment.go:75-81 (round-trip), slice merge.
++- Nit / Consider: the doc mismatch, export/inline-comment syntax, nil lookup, test gaps.

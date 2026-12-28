@@ -19,9 +19,10 @@ const (
 )
 
 type armSpec struct {
-	Name, Role, Run, Hook, Key, Plain, Sentence, Asks, Pasted string
-	Tool                                                      *toolSpec
-	ToolRuns                                                  *toolRuns `toml:"tool_runs"`
+	Name, Role, Run, Hook, Key, Plain, Sentence, Asks, Pasted, Waits string
+	Ours                                                             bool
+	Tool                                                             *toolSpec
+	ToolRuns                                                         *toolRuns `toml:"tool_runs"`
 }
 
 type comparisonSpec struct {
@@ -38,6 +39,8 @@ type metricSpec struct {
 }
 
 func (m metricSpec) asked() bool { return m.Question == nil || *m.Question }
+
+func (m metricSpec) share() bool { return strings.HasSuffix(m.Field, "_pct") }
 
 func (c caseFile) reads(field string) bool {
 	return slices.ContainsFunc(c.Metrics, func(m metricSpec) bool { return m.Field == field })

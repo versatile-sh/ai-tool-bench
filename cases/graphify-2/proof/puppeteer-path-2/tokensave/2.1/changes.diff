@@ -1,0 +1,86 @@
+diff --git a/packages/browsers/src/httpUtil.ts b/packages/browsers/src/httpUtil.ts
+index 4e49b9d..73ead22 100644
+--- a/packages/browsers/src/httpUtil.ts
++++ b/packages/browsers/src/httpUtil.ts
+@@ -5,7 +5,12 @@
+  */
+ 
+ import {createHash} from 'node:crypto';
+-import {createWriteStream, unlinkSync, type WriteStream} from 'node:fs';
++import {
++  createReadStream,
++  createWriteStream,
++  unlinkSync,
++  type WriteStream,
++} from 'node:fs';
+ import * as http from 'node:http';
+ import * as https from 'node:https';
+ import {URL, urlToHttpOptions} from 'node:url';
+@@ -148,6 +153,24 @@ class HashVerifier {
+   }
+ }
+ 
++/**
++ * Checks an archive that is already on disk. Deletes it and throws if the
++ * checksum does not match.
++ *
++ * @internal
++ */
++export async function verifyFile(
++  url: URL,
++  filePath: string,
++  expectedHash: string,
++): Promise<void> {
++  const verifier = new HashVerifier();
++  for await (const chunk of createReadStream(filePath)) {
++    verifier.update(chunk as Buffer);
++  }
++  verifier.verify(url, filePath, expectedHash);
++}
++
+ class DownloadError extends Error {
+   isTransient: boolean;
+ 
+diff --git a/packages/browsers/src/install.ts b/packages/browsers/src/install.ts
+index 55a1510..f34b663 100644
+--- a/packages/browsers/src/install.ts
++++ b/packages/browsers/src/install.ts
+@@ -21,7 +21,7 @@ import {debug, DEBUG_PREFIXES, type Logger} from './debug.js';
+ import {DefaultProvider} from './DefaultProvider.js';
+ import {detectBrowserPlatform} from './detectPlatform.js';
+ import {unpackArchive} from './fileUtil.js';
+-import {downloadFile, headHttpRequest} from './httpUtil.js';
++import {downloadFile, headHttpRequest, verifyFile} from './httpUtil.js';
+ import {ProgressBar} from './ProgressBar.js';
+ import type {BrowserProvider} from './provider.js';
+ 
+@@ -480,6 +480,9 @@ async function installUrl(
+ 
+   if (!options.unpack) {
+     if (existsSync(archivePath)) {
++      if (options.expectedHash) {
++        await verifyFile(url, archivePath, options.expectedHash);
++      }
+       return archivePath;
+     }
+     const stagingDir = await mkdtemp(
+@@ -504,6 +507,9 @@ async function installUrl(
+         await rename(stagedArchivePath, archivePath);
+       } catch (error) {
+         if (isConcurrentPublishError(error) && existsSync(archivePath)) {
++          if (options.expectedHash) {
++            await verifyFile(url, archivePath, options.expectedHash);
++          }
+           return archivePath;
+         }
+         throw error;
+@@ -568,6 +574,9 @@ async function installUrl(
+       );
+       archiveToUnpack = archivePath;
+       usedExistingArchive = true;
++      if (options.expectedHash) {
++        await verifyFile(url, archivePath, options.expectedHash);
++      }
+     } else {
+       archiveToUnpack = path.join(stagingDir, archiveName);
+       logger?.(DEBUG_PREFIXES.install)?.(`Downloading binary from ${url}`);
