@@ -207,10 +207,42 @@ How much shorter each one writes a text, counted over all texts together:
 | `git show` | 30% | characters, 34 projects | the same |
 | `git blame` | 62% | tokens, 11 projects | [the exam of the program](https://github.com/versatile-sh/setsuzoku/blob/main/flavors/EXAM.md#lists-and-git-blame-2026-12-26) |
 | web page | 75% | tokens, 44 pages | [below](#a-web-page) |
+| `grep` | 19.5% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+| `git grep` | 23.3% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+| `rg` | 21.3% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+| `git log` | 11.3% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+| `git ls-files` | 48.7% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+| `grep -l` | 39.5% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+| `git status --short` | 38.2% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+| `wc -l` | 17.1% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+| several commands | 13.4% | tokens, 27 projects | [the count below](#search-history-lists-and-several-commands) |
+
+What of the text is still there, and what each one leaves out on purpose:
+
+| Flavor | Still there | Left out | Source |
+|---|---|---|---|
+| JSON | 2,912 of 2,912 values | the space between them | [`flavors-json`](../results/flavors-json.md) |
+| `find` | 103,900 of 103,900 paths | nothing | [the count after the test](https://github.com/versatile-sh/setsuzoku/blob/main/flavors/EXAM.md#after-the-test-with-claude-whole-paths-and-last-line-numbers-2026-12-28) |
+| `ls` | 4,605 of 4,605 names | nothing | [the exam of the lists](https://github.com/versatile-sh/setsuzoku/blob/main/flavors/EXAM.md#lists-of-files-where-rtk-leaves-something-out-2026-12-26) |
+| `git diff` | 6,167 of 6,167 changed lines | the unchanged lines around a change | the count after the test, where `git diff` and `git show` stand together |
+| `git show` | 6,167 of 6,167 changed lines | the unchanged lines around a change, and the hour and the e-mail of the commit | the same count |
+| `git blame` | 2,745 of 2,745 lines | nothing | [the exam of the program](https://github.com/versatile-sh/setsuzoku/blob/main/flavors/EXAM.md#lists-and-git-blame-2026-12-26) |
+| web page | 26,441 of 26,441 links | scripts, styles and most attributes, and 9 of 527,954 other facts | [below](#a-web-page) |
+| `grep` | 2,829 of 2,829 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+| `git grep` | 2,945 of 2,945 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+| `rg` | 1,473 of 1,473 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+| `git log` | 1,821 of 1,821 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+| `git ls-files` | 5,114 of 5,114 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+| `grep -l` | 2,048 of 2,048 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+| `git status --short` | 384 of 384 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+| `wc -l` | 849 of 849 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+| several commands | 5,688 of 5,688 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
+
+A program compared each short form with the plain text, and no model took part. For the first five commands these are the counts of the exam of Setsuzoku, on other outputs than those of the table above. That every fact is still there does not say that Claude finds it as well: [the test with Claude](../sessions/short-outputs-again-result/README.md) asked that.
 
 ### In a whole job
 
-Whole jobs with these command forms are **not tested**. This is an estimate, counted on 28 December 2026 in recorded sessions: those of the side without a tool in 19 recordings of this benchmark with Claude Sonnet, 1,701 sessions. Their streams are not published, so these counts cannot be checked from outside.
+Whole jobs with these command forms are **not tested**. This is an estimate for `find`, `ls`, `git diff`, `git show` and `git blame` only, counted on 28 December 2026 in recorded sessions: those of the side without a tool in 19 recordings of this benchmark with Claude Sonnet, 1,701 sessions. Their streams are not published, so these counts cannot be checked from outside.
 
 | Command | Sessions that ran it | Calls | Price saved, as the forms work today | Price saved at most, if they also worked beside other commands |
 |---|---|---|---|---|
@@ -228,6 +260,32 @@ How it is counted:
 - **At most** also takes the part of a mixed output that looks like the command's own. That part is found by its shape, so it is approximate.
 - Each such output was then written in the short form by the program, and the tokens it takes off were counted. Where the short form is longer, nothing is counted.
 - The agent is assumed to do the same work after a shorter output. When it has to ask again, less is saved.
+
+### Search, history, lists and several commands
+
+Counted on 28 December 2026, without a model, on 26 public projects that nobody had used for the design ([with their commits](https://github.com/versatile-sh/setsuzoku/blob/e06247de7bc9f75f80bdb5a58983241921f8b1f9/flavors/corpus/lines.tsv)) and one of ours with names that mislead. rtk 1.4.0 got the same commands. The full method and the same table are in [the exam of the program](https://github.com/versatile-sh/setsuzoku/blob/e06247de7bc9f75f80bdb5a58983241921f8b1f9/flavors/EXAM.md#search-history-paths-and-lines-of-several-commands-2026-12-28).
+
+- A program chose the commands by a fixed rule before any short form was made. Each output has 200 to 30,000 bytes.
+- Tokens are o200k. **That is not the count of Claude.** The percentages are over all tokens together.
+- A fact is a name, an id, a number or a line of text. For rtk it counts as lost when it does not stand in the text that rtk printed; rtk often says how to get the rest.
+
+| Command | Outputs | Tokens | rtk: shorter | rtk: facts lost | Ours: shorter | Ours: facts lost |
+|---|---:|---:|---:|---:|---:|---:|
+| `grep` | 106 | 71,393 | 10.0% | 300 of 2,829 | 19.5% | 0 |
+| `git grep` | 81 | 84,422 | 0.0% | 0 of 2,945 | 23.3% | 0 |
+| `rg` | 54 | 33,432 | 3.4% | 55 of 1,473 | 21.3% | 0 |
+| `git log` | 54 | 50,578 | 66.9% | 558 of 1,821 | 11.3% | 0 |
+| `git log --stat` | 54 | 37,660 | 0.0% | 0 of 1,408 | 8.1% | 0 |
+| `git ls-files` | 50 | 63,663 | 0.0% | 0 of 5,114 | 48.7% | 0 |
+| `grep -l`, `git diff --name-only` | 73 | 20,767 | 4.1% | 0 of 2,048 | 39.5% | 0 |
+| `git status --short` | 25 | 4,073 | 0.0% | 0 of 384 | 38.2% | 0 |
+| `wc -l` | 50 | 5,002 | 18.3% | 3 of 849 | 17.1% | 0 |
+| lines of several commands | 216 | 194,913 | 18.6% | 771 of 5,688 | 13.4% | 0 |
+
+- Each of our 763 outputs came back byte for byte, and no output had more tokens than before. 707 got shorter and 56 stayed as they were.
+- For `git log`, `wc -l` and lines of several commands rtk prints less than our forms, and there it leaves facts out.
+- For `git grep`, `git ls-files`, `git log --stat` and a short `git status`, rtk loses nothing and shortens nothing.
+- **Not proven:** that Claude answers as well from any of these forms, and that a whole job costs less. No test has asked. All are off until a person switches them on.
 
 ### A web page
 

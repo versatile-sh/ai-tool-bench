@@ -48,6 +48,8 @@ export type Table = {
   commit?: string
   /** The version that people can install, by its tag. */
   released: string
+  /** The version that this table belongs to, by the tag that it gets. */
+  upcoming: string
   /** The calls that this version adds or turns on, by their ids: people get them with the next release. */
   next: string[]
   today: {

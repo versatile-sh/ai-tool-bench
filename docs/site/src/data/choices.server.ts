@@ -1,10 +1,16 @@
 import { CEILINGS, readCeilings, type Ceiling } from './ceilings.ts'
 import { NAMED_LOSS, readChoices, type Choices } from './choices.ts'
+import { readStartPrices, START_PRICES, type StartPrices } from './start-prices.ts'
 import { dataVersion, readDocument } from './store.server.ts'
 
 const FILE = 'results/best.json'
 
-type Decided = { version: string; table: Choices | undefined; ceilings: Ceiling[] }
+type Decided = {
+  version: string
+  table: Choices | undefined
+  ceilings: Ceiling[]
+  starts: StartPrices[]
+}
 
 let known: Decided | undefined
 
@@ -21,7 +27,12 @@ function valueOf(file: string): unknown {
 function decided(): Decided {
   const version = dataVersion()
   if (known?.version !== version)
-    known = { version, table: readChoices(valueOf(FILE)), ceilings: readCeilings(valueOf(CEILINGS)) }
+    known = {
+      version,
+      table: readChoices(valueOf(FILE)),
+      ceilings: readCeilings(valueOf(CEILINGS)),
+      starts: readStartPrices(valueOf(START_PRICES)),
+    }
   return known
 }
 
@@ -55,3 +66,6 @@ export const behindIn = (test: string, tool: string): string | undefined => {
     .concat(table.pasted)
     .find((one) => one.reason === 'simpler-way' && one.test === test && one.tool === tool)?.behind
 }
+
+/** What the smaller starts of Claude Code cost beside the usual one, by how much of the start the cache holds. */
+export const startPrices = (): StartPrices[] => decided().starts

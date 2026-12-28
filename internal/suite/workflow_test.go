@@ -200,8 +200,12 @@ func TestEveryJobWaitsForTheListOfChangesAndIsRequired(t *testing.T) {
 		if name == "ci-ok" {
 			continue
 		}
-		if !slices.Contains(required, name) && !strings.Contains(text, "\n    continue-on-error: true\n") {
+		mayFail := strings.Contains(text, "\n    continue-on-error: true\n")
+		if !slices.Contains(required, name) && !mayFail {
 			t.Errorf("ci-ok does not wait for %s", name)
+		}
+		if mayFail {
+			text = strings.Replace(text, " && github.event_name != 'pull_request'\n", "\n", 1)
 		}
 		if !slices.Contains(runAlways, name) && !strings.Contains(text, "    needs: changes\n    if: "+onlyTheSite+"\n") {
 			t.Errorf("%s does not ask whether only the site changed", name)

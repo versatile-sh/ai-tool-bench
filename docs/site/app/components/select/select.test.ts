@@ -17,12 +17,9 @@ import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { trial } from '../../../src/machine/trial.ts'
 import { choiceRows, type Dearer, type Row } from '../best/data.server.ts'
 import { Calls } from './calls.tsx'
-import { casesOf } from './cases.ts'
-import { Demo } from './demo.tsx'
 import type { Beyond } from './beyond.server.ts'
 import { renewed, select, selectOf, type CallRow, type Select } from './data.server.ts'
-import { calledOf, verdictsOf } from './verdicts.server.ts'
-import { Verdicts } from './verdicts.tsx'
+import { calledOf, textOf, verdictsOf } from './verdicts.server.ts'
 import { Hero } from './hero.tsx'
 import { Install } from './install.tsx'
 import { PartsCard } from './parts-card.tsx'
@@ -210,9 +207,9 @@ describe('what our own tool does with a call today', () => {
     expect(idsOf('on')).toEqual(['jq.pasted', 'esbuild.js'])
     expect(idsOf('asks')).toEqual(['html-to-markdown.pasted', 'html-to-markdown.page'])
     expect(idsOf('waits').toSorted()).toEqual(['ast-grep.question', 'grep-short.tree', 'jq.json', 'rtk.wc'])
-    const { counts, examples, rows: all } = selectOf(CALLS, new Map())
+    const { counts, rows: all } = selectOf(CALLS, new Map())
     expect(counts).toEqual(found.counts)
-    expect([examples, all.filter(({ brief }) => brief)]).toEqual([[], []])
+    expect(all.filter(({ brief }) => brief)).toEqual([])
   })
 
   test('has the reason of that table, and says so where nothing was tested', () => {
@@ -372,15 +369,12 @@ describe('what it calls, asks about and never calls', () => {
     expect(one).toMatchObject({ name: { en: 'Map for "this?" and "that?"' }, badge: { en: '14% cheaper' } })
   })
 
-  test('shows each with its result and its test, in both languages, and the jobs that were right', () => {
-    const of = verdictsOf(found, dearer, [memory])
-    for (const [prefix] of BOTH) {
-      const html = drawn(`${prefix}${PROGRAM_PAGE}`, createElement(Verdicts, { of, all: CALLS.length }))
-      expect(html.match(/class="vd-line"/g)).toHaveLength([of.on, of.asks, of.never].flat().length)
-      expect(html).toContain(`href="${prefix}/ai/b/tests/t"`)
-      expect(html).toContain('98')
-      expect(html).not.toMatch(/<details[^>]* open/)
-    }
+  test('hands on how much of a whole each result is, for the picture', () => {
+    const { never } = verdictsOf(found, dearer, [memory])
+    expect(never.map(({ part }) => part?.of)).toEqual(['price', 'price', undefined, undefined])
+    expect(never[0]?.part?.is).toBe(127)
+    expect(textOf({ kept: 577, of: 876 })?.is).toBeCloseTo(65.9, 1)
+    expect(textOf(undefined)).toBeUndefined()
   })
 })
 
@@ -402,79 +396,14 @@ describe('the number of a call on this site', () => {
   }, 240_000)
 })
 
-describe('the picture', () => {
-  test('starts with a command that is on, then with the one that has most ways without a loss', () => {
-    expect(found.examples.map(({ typed }) => typed.en)).toEqual([
-      'cat file.js',
-      'wc -l',
-      'grep',
-      'cat file.json',
-      'cat file.html',
-      'cat file.py',
-    ])
-    const none = CALLS.map((one) => (one.standing === 'on' ? Object.assign({}, one, off('luck')) : one))
-    expect(selectOf(none, rows).examples[0]?.typed.en).toBe('wc -l')
-  })
-
-  test('tells no story twice', () => {
-    const lost = rows.get('ast-grep-outline outline')
-    if (!lost) throw new Error('no row that loses something')
-    const more = new Map(rows).set('again x', { ...lost, choice: { ...lost.choice, job: 'find files' } })
-    const again = call('again.x', off('no-quality'), {
-      tool: 'ast-grep',
-      typed: 'find',
-      test: 'again',
-      side: 'x',
-    })
-    const { counts, examples } = selectOf([...CALLS, again], more)
-    expect(counts.off).toBe(found.counts.off + 1)
-    expect(examples.map(({ id }) => id)).toEqual(found.examples.map(({ id }) => id))
-  })
-
-  test('opens with what is on, then takes the commands and what a person pastes, each once', () => {
-    const cases = casesOf(found)
-    expect(cases.map(({ id, pasted, row }) => [pasted, id, row.standing, row.to.en])).toEqual([
-      [false, 'read a JavaScript file', 'on', 'esbuild'],
-      [true, 'pasted JSON', 'on', 'jq'],
-      [false, 'count lines', 'waits', 'rtk'],
-      [false, 'search in files', 'off', 'rtk'],
-      [false, 'read a JSON file', 'waits', 'jq'],
-      [true, 'pasted web page', 'asks', 'html-to-markdown'],
-    ])
-  })
-
-  test('says for each choice who gets it, what is left, what is lost and what is decided', () => {
-    const text = read(PROGRAM_PAGE, createElement(Demo, found))
-    expect(text).toMatch(/You paste \**Web page/)
-    for (const words of [
-      'shortens the text',
-      'only with your yes',
-      'stays out',
-      'Loses 4 of 48 titles',
-      '58%',
-    ])
-      expect(text).toContain(words)
-  })
-
-  test('says what is lost in one short line, and that nobody counted it where nobody did', () => {
+describe('a result in one word', () => {
+  test('says what is lost in one short line, and nothing where nobody counted it', () => {
     expect(rowOf('esbuild.js')?.loses).toEqual({ en: 'nothing is lost', 'pt-br': 'nada se perde' })
     expect(rowOf('html-to-markdown.page')?.loses).toEqual({
       en: 'loses 4 of 48 titles',
       'pt-br': 'perde 4 de 48 títulos',
     })
     expect(rowOf('rtk.wc')?.loses).toBeUndefined()
-    expect(read(PROGRAM_PAGE, createElement(Demo, found))).toContain('Nobody counted the loss')
-  })
-
-  test('joins the leaves only where a tool is on, works without a script, and needs a result', () => {
-    const html = drawn(PROGRAM_PAGE, createElement(Demo, found))
-    expect(html.match(/type="radio"/g)).toHaveLength(6)
-    expect(html.match(/checked=""/g)).toHaveLength(1)
-    expect(html.match(/class="ren-case"/g)).toHaveLength(6)
-    expect(html.match(/data-joined/g)).toHaveLength(
-      casesOf(found).filter(({ row }) => row.standing === 'on').length,
-    )
-    expect(drawn(PROGRAM_PAGE, createElement(Demo, { examples: [], pasted: [] }))).toBe('')
   })
 
   test('has one colour for a decision: red only where the work gets worse', () => {
@@ -541,14 +470,14 @@ describe('the list', () => {
     expect(text).toContain('All shorter ways without a loss take at most 2.0% off the price of a usual job.')
   })
 
-  test('shows at first only what is on, with what it saves; every other call is one click away', () => {
+  test('shows every call at once, and lets one pick a decision', () => {
     const html = drawn(PROGRAM_PAGE, createElement(Calls, found))
     expect(html).not.toMatch(/<details[^>]* open/)
-    const [first = '', others = ''] = html.split('The other 14, and why not')
-    expect(first.match(/class="ren-call"/g)).toHaveLength(found.counts.on)
-    expect(first).toMatch(/The call esbuild js<[^]*Nothing is lost<[^]*40% less to read/)
-    expect(others.match(/class="ren-call"/g)).toHaveLength(CALLS.length - found.counts.on)
-    expect(others).toMatch(/All <small>14<\/small>[^]*Not yet <small>4<\/small>/)
+    expect(html.match(/class="ren-call"/g)).toHaveLength(CALLS.length)
+    expect(html).toMatch(/The call esbuild js<[^]*40% less to read, nothing lost</)
+    expect(html).toContain(`All <small>${CALLS.length}</small>`)
+    expect(html).toContain(`On <small>${found.counts.on}</small>`)
+    expect(html).toContain('Not yet <small>4</small>')
   })
 
   test('says so while nothing is on', () => {
@@ -560,7 +489,7 @@ describe('the list', () => {
       read(`${prefix}${PROGRAM_PAGE}`, createElement(Calls, Object.assign({}, found, none))),
     )
     expect(english).toContain('Nothing is on yet.')
-    expect(english).toContain('All 14, and why not')
+    expect(english).toContain('The call rtk wc')
     expect(portuguese).toContain('Nada está ligado ainda.')
   })
 
@@ -591,10 +520,8 @@ describe('the list', () => {
     expect(html).not.toMatch(/<details[^>]* open/)
     expect(html.match(/class="ren-call"/g)).toHaveLength(CALLS.length)
     const [, pasted = ''] = html.split('O que você cola')
-    const many = sorted.filter(
-      ({ category, standing }) => category.en === 'What you paste' && standing !== 'on',
-    ).length
-    expect(pasted.slice(0, 400)).toMatch(new RegExp(`>${many} chamadas<[^]*>1 pergunta antes<`))
+    const many = sorted.filter(({ category }) => category.en === 'What you paste').length
+    expect(pasted.slice(0, 400)).toMatch(new RegExp(`>${many} chamadas<[^]*>1 ligada<`))
   })
 
   test('says how many whole jobs were right with a call and without it, always both', () => {

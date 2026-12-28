@@ -6,6 +6,7 @@ import { dataRoot } from '../root.ts'
 import { allSuites, suiteOfCase, suites, type Suite } from '../suites.ts'
 import { withStandings } from './bridge.ts'
 import { CEILINGS } from './ceilings.ts'
+import { START_PRICES } from './start-prices.ts'
 import { declaredOf } from './declared.ts'
 import type { Case, Declared, SourceKind } from './model.ts'
 import { parseCase } from './parse.ts'
@@ -47,7 +48,7 @@ function readTexts(): Texts {
         namesIn(suite.cases).map((name) => `${suite.cases}/${name}/case.toml`),
       ),
     )
-    .concat(filesIn(DOCS, '.md'), CEILINGS, filesIn(SKILLS, '.toml'))
+    .concat(filesIn(DOCS, '.md'), CEILINGS, START_PRICES, filesIn(SKILLS, '.toml'))
   return new Map(
     paths.flatMap((path): [string, string][] => {
       const text = readDocument(path)

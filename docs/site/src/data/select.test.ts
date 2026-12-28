@@ -24,6 +24,13 @@ describe('the copy of the table that our own program writes', () => {
     expect(INSTALLED).toBe(TABLE.commit ? undefined : TABLE.released.slice(1))
   })
 
+  test('names the version that brings the calls that people do not have yet', () => {
+    expect(TABLE.upcoming).toMatch(/^v\d+\.\d+\.\d+$/)
+    expect(Bun.semver.order(TABLE.upcoming.slice(1), TABLE.released.slice(1))).toBe(
+      TABLE.next.length > 0 ? 1 : 0,
+    )
+  })
+
   test('marks for the next version only calls that it has', () => {
     const ids = new Set(entries.map(({ id }) => id))
     expect(TABLE.next.filter((id) => !ids.has(id))).toEqual([])
@@ -92,6 +99,7 @@ describe('what a person is doing where a call helps', () => {
 describe('the calls that our own program knows', () => {
   const table: Table = {
     commit: '',
+    upcoming: 'v9.0.0',
     released: 'v0.1.0',
     next: ['new.one'],
     today: {

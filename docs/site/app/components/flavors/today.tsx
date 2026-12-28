@@ -6,11 +6,8 @@ import { int } from '../../../src/format.ts'
 import { State } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
 import { lengthWords } from './words.ts'
-import { JSON_TEST, type FlavorRow } from './rows.ts'
+import { COUNTS, EXAM_AT, JSON_TEST, type FlavorRow } from './rows.ts'
 import './today.css'
-
-/** Where the counted tables that no test page holds are published. */
-const COUNTS = 'https://github.com/versatile-sh/ai-tool-bench/blob/main/docs/FUNCTIONS.md'
 
 const dayOf = (language: string, day: string): string =>
   new Date(day).toLocaleDateString(language === 'en' ? 'en-GB' : 'pt-BR', {
@@ -48,7 +45,15 @@ function Row({ row }: { row: FlavorRow }) {
   return (
     <tr>
       <th scope="row">
-        {id === 'json' ? 'JSON' : id === 'web page' ? t('Web page', 'Página web') : <code>{id}</code>}
+        {id === 'json' ? (
+          'JSON'
+        ) : id === 'web page' ? (
+          t('Web page', 'Página web')
+        ) : id === 'several commands' ? (
+          t('Several commands', 'Vários comandos')
+        ) : (
+          <code>{id}</code>
+        )}
       </th>
       <td data-label={labels[0]}>
         <b>{lengthWords(language, row).short}</b>
@@ -117,6 +122,10 @@ export function FlavorsToday({ rows, asked }: { rows: FlavorRow[]; asked: Switch
           'Whole jobs with the command forms are not tested.',
           'Tarefas inteiras com as formas de comandos não foram testadas.',
         )}{' '}
+        {t(
+          'The estimate covers only find, ls, git diff, git show and git blame.',
+          'A estimativa cobre só find, ls, git diff, git show e git blame.',
+        )}{' '}
         <a href={`${COUNTS}#in-a-whole-job`}>
           {t(
             'By our estimate from 1,701 recorded sessions: about 0.06% cheaper as they work today, at most 0.59% if they also worked beside other commands.',
@@ -126,8 +135,8 @@ export function FlavorsToday({ rows, asked }: { rows: FlavorRow[]; asked: Switch
       </p>
       <p>
         {t(
-          'Each command stayed within the limit fixed before its test. That does not show that nothing is lost. More right answers with the short form are no sign of better work: most questions ask for just what it prints.',
-          'Cada comando ficou dentro do limite fixado antes do seu teste. Isso não mostra que nada se perde. Mais respostas certas com a forma curta não são sinal de um trabalho melhor: a maioria das perguntas pede justo o que ela mostra.',
+          'Each command that Claude was asked about stayed within the limit fixed before its test. That does not show that nothing is lost. More right answers with the short form are no sign of better work: most questions ask for just what it prints.',
+          'Cada comando sobre o qual o Claude foi perguntado ficou dentro do limite fixado antes do seu teste. Isso não mostra que nada se perde. Mais respostas certas com a forma curta não são sinal de um trabalho melhor: a maioria das perguntas pede justo o que ela mostra.',
         )}
       </p>
       <ul className="ft-sources">
@@ -147,6 +156,14 @@ export function FlavorsToday({ rows, asked }: { rows: FlavorRow[]; asked: Switch
             </a>
           </li>
         ))}
+        <li>
+          <a href={EXAM_AT}>
+            {t(
+              'Search, history, lists and several commands: the count without a model',
+              'Buscas, histórico, listas e vários comandos: a contagem sem modelo',
+            )}
+          </a>
+        </li>
         <li>
           <a href={`${COUNTS}#a-web-page`}>{t('Web page: the count', 'Página web: a contagem')}</a>
         </li>

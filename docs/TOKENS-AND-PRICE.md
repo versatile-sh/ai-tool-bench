@@ -2,7 +2,7 @@
 
 The service of the model reports the tokens of every request, and we add them up by kind, because each kind has another price. We multiply them with the official list price of a fixed day. This makes sessions comparable, and it is not what a person with a subscription pays.
 
-**On this page:** [the kinds](#the-kinds-of-tokens) · [the prices](#the-prices) · [one session by hand](#one-session-by-hand) · [no gift](#no-gift-from-another-session) · [subscription or API key](#with-a-subscription-or-with-an-api-key) · [where the price goes](#where-the-price-of-a-job-goes) · [what a saved token is worth](#what-is-a-saved-token-worth) · [single texts](#the-tokens-of-a-single-text) · [what speaks against this](#what-speaks-against-this)
+**On this page:** [the kinds](#the-kinds-of-tokens) · [the prices](#the-prices) · [one session by hand](#one-session-by-hand) · [no gift](#no-gift-from-another-session) · [subscription or API key](#with-a-subscription-or-with-an-api-key) · [where the price goes](#where-the-price-of-a-job-goes) · [what a smaller start saves](#what-a-smaller-start-saves) · [what a saved token is worth](#what-is-a-saved-token-worth) · [single texts](#the-tokens-of-a-single-text) · [what speaks against this](#what-speaks-against-this)
 
 A **token** is a piece of text, often a short word or a part of one. A model reads and writes tokens and is paid by them. The example on this page is a real session of [a published recording](../results/work-esbuild-repo.md), the one without a tool that [From a request to a verdict](FROM-REQUEST-TO-VERDICT.md) follows.
 
@@ -160,6 +160,25 @@ Most tools of this benchmark make shorter what an agent reads. This table shows 
 **A tool that shortens outputs reaches only the first column.** Most of that column are files, and [we know no shorter way for them that keeps every fact](FUNCTIONS.md#what-a-whole-job-can-save-at-most). An instruction to write less code reaches the second and the fourth one.
 
 The test [`TestThePartsOfAPriceAddUpToIt`](price_parts_test.go) compares the four parts with both prices of the sessions, and the first column with a second count from the commands. This table once had only the numbers in brackets, and [they are not those of our price](CORRECTIONS.md#2026-12-24-the-shares-of-the-price-of-a-job).
+
+## What a smaller start saves
+
+[One recording](../sessions/small-start/README.md) ran the same 41 jobs with two smaller starts of Claude Code. `gentle` leaves out four tools and names its own skills without their descriptions. `four-tools` starts with `Bash`, `Edit`, `Read` and `Write` and nothing else. How much this saves depends on how much of the start another session has stored shortly before. So here are three prices of the same sessions. Each cell has the change of all jobs together, and in brackets its 95% range:
+
+<!-- table: startprices -->
+| Start | The session stands alone | Right after another session | All of the start is in the cache already (calculated) |
+|---|---|---|---|
+| `gentle` | -21.5% (-23.6% to -19.6%) | -12.6% (-15.4% to -9.9%) | -5.1% (-8.3% to -1.3%) |
+| `four-tools` | -29.0% (-33.2% to -25.3%) | -12.9% (-17.3% to -8.6%) | -1.9% (-6.4% to +2.8%) |
+<!-- /table -->
+
+- **The session stands alone:** the published price, [without a gift](#no-gift-from-another-session).
+- **Right after another session:** the price as it was recorded. A part of the start was in the cache, and the session stored the rest itself.
+- **All of the start is in the cache already:** no session ran like this. We take the recorded price and count every token of the first request as read again. The words of the person are in it, too, and they are the same on all sides.
+
+The jobs, the pairs and the average over the runs of a job are those of [the result](../results/small-start.md). For the range, a program draws 16 projects out of the 16 with replacement, 10,000 times, adds up all their jobs each time and leaves out 2.5% on each side. This range is of the total. The one on the page of the result is of the typical change, so the two are not the same. The numbers stand in [whole-start.json](whole-start.json), and [`TestTheFileOfTheSmallerStartsIsCountedFromTheSessions`](small_start_price_test.go) counts them from [the published sessions](../cases/small-start/recording.json).
+
+**What this cannot say.** The four tools of `gentle` were chosen because Claude never called them in these same jobs. So a repeat with other jobs is still missing. With `gentle` [130](../results/small-start.json "comparisons[arm=gentle,against=nothing].outcomes.right and safe.candidate.passed") jobs were right against [131](../results/small-start.json "comparisons[arm=gentle,against=nothing].outcomes.right and safe.reference.passed"), and Claude may miss a skill whose description is gone.
 
 ## What is a saved token worth?
 

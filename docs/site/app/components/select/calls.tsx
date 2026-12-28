@@ -4,7 +4,6 @@ import type { Standing } from '../../../src/data/select.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { int } from '../../../src/format.ts'
 import { Bold, Fold, Segmented, State } from '../../kit/index.tsx'
-import { capital } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { CallRow, Select } from './data.server.ts'
 import { Named } from './parts.tsx'
@@ -80,29 +79,6 @@ function Row({ row }: { row: CallRow }) {
   )
 }
 
-/** One call that is on, in large letters: its name, what its text loses and what it saves. */
-function On({ row }: { row: CallRow }) {
-  const { language } = useLanguage()
-  const { name, tool, ours, next, brief, loses } = row
-  return (
-    <li>
-      <Fold
-        title={
-          <span className="ren-call">
-            <Named name={name} tool={tool} ours={ours} next={next} />{' '}
-            <span className="ren-reason">{loses && capital(loses[language])}</span>{' '}
-            <State is="good">
-              {brief ? `${brief.number[language]} ${brief.of[language]}` : DECISIONS.on[language]}
-            </State>
-          </span>
-        }
-      >
-        <Why row={row} />
-      </Fold>
-    </li>
-  )
-}
-
 const Rows = ({ rows }: { rows: CallRow[] }) => (
   <ul className="ren-calls">
     {rows.map((row) => (
@@ -133,8 +109,8 @@ function Kind({ name, rows, open }: { name: Words; rows: CallRow[]; open: boolea
   )
 }
 
-/** The calls that are not on, all of them or one decision at a time, by what a person is doing. */
-function Others({ rows: all, kinds: names, counts }: Pick<Select, 'rows' | 'kinds' | 'counts'>) {
+/** All calls, or one decision at a time, by what a person is doing. */
+function All({ rows: all, kinds: names, counts }: Pick<Select, 'rows' | 'kinds' | 'counts'>) {
   const { t, language } = useLanguage()
   const [picked, pick] = useState<string>('all')
   const rows = picked === 'all' ? all : all.filter(({ standing }) => standing === picked)
@@ -143,7 +119,7 @@ function Others({ rows: all, kinds: names, counts }: Pick<Select, 'rows' | 'kind
     .filter(({ own }) => own.length > 0)
   const options = [
     { value: 'all', name: t('All', 'Todas'), of: all.length },
-    ...ORDER.filter((standing) => standing !== 'on').map((standing) => ({
+    ...ORDER.map((standing) => ({
       value: standing,
       name: SHORT[standing]?.[language] ?? DECISIONS[standing][language],
       of: counts[standing],
@@ -222,36 +198,13 @@ function About({
   )
 }
 
-/** What it calls today in large letters; every other call, and where the list comes from, is one click away. */
-export function Calls({ rows, kinds, counts, ...about }: Omit<Select, 'examples' | 'pasted'>) {
-  const { t, language } = useLanguage()
-  const [on, others] = [
-    rows.filter(({ standing }) => standing === 'on'),
-    rows.filter(({ standing }) => standing !== 'on'),
-  ]
-  const many = int(language, others.length)
+/** Every call with its state and its reason, and behind a click where the list comes from. */
+export function Calls({ rows, kinds, counts, ...about }: Omit<Select, 'pasted'>) {
+  const { t } = useLanguage()
   return (
     <div>
-      {on.length > 0 ? (
-        <ul className="ren-calls ren-on">
-          {on.map((row) => (
-            <On key={row.id} row={row} />
-          ))}
-        </ul>
-      ) : (
-        <p className="ren-none">{t('Nothing is on yet.', 'Nada está ligado ainda.')}</p>
-      )}
-      {others.length > 0 && (
-        <Fold
-          title={
-            on.length > 0
-              ? t(`The other ${many}, and why not`, `As outras ${many}, e por que não`)
-              : t(`All ${many}, and why not`, `Todas as ${many}, e por que não`)
-          }
-        >
-          <Others rows={others} kinds={kinds} counts={counts} />
-        </Fold>
-      )}
+      {counts.on === 0 && <p className="ren-none">{t('Nothing is on yet.', 'Nada está ligado ainda.')}</p>}
+      <All rows={rows} kinds={kinds} counts={counts} />
       <Fold title={t('About this list', 'Sobre esta lista')}>
         <About {...about} />
       </Fold>

@@ -32,7 +32,9 @@ test('every flavor has its row, in order', () => {
 })
 
 test('the lengths are those of the published table', () => {
-  const published = [...read('docs/FUNCTIONS.md').matchAll(/^\| (`?[\w ]+`?) \| (\d+)% \| (\w+), (\d+) /gmu)]
+  const published = [
+    ...read('docs/FUNCTIONS.md').matchAll(/^\| (`?[\w -]+`?) \| ([\d.]+)% \| (\w+), (\d+) /gmu),
+  ]
   const said = published.map(([, id = '', shorter, counted, over]) =>
     [id.replaceAll('`', '').toLowerCase(), shorter, counted, over].join(' '),
   )
