@@ -12,7 +12,7 @@
 
 The sides, the sizes and the main questions of this plan were written before its first session. Some requests, checks and rules changed after that. [The list of changes](../docs/CHANGES.md) says when, and what we knew then.
 
-The other plans have pages of their own: [tools that shorten what is read](reading/README.md), [Graphify](graphify.md), [Graphify as Setsuzoku calls it](graphify-2.md), [Claude Code with a smaller start](small-start/README.md) and [the short outputs of Setsuzoku](short-outputs/README.md), with [its result](short-outputs-result/README.md) and [a second test for its new forms](short-outputs-again/README.md), with [its result](short-outputs-again-result/README.md).
+The other plans have pages of their own: [tools that shorten what is read](reading/README.md), [Graphify](graphify.md), [Graphify as Setsuzoku calls it](graphify-2.md), [Claude Code with a smaller start](small-start/README.md) and [the short outputs of Setsuzoku](short-outputs/README.md), with [its result](short-outputs-result/README.md) and [a second test for its new forms](short-outputs-again/README.md), with [its result](short-outputs-again-result/README.md), and [a test for searches, commits, paths and joined lines](new-forms/README.md) that waits for its recording.
 
 comby and codemod, two programs that change code by one rule, have [jobs, checks and plans of their own](rewrite/README.md).
 
