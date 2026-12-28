@@ -250,7 +250,7 @@ func TestAnOutputInTheOrderOfTheDiskIsRefused(t *testing.T) {
 	if _, _, err := r.stable(t.Context(), job{command: "ls"}); err == nil || !strings.Contains(err.Error(), "two copies") {
 		t.Errorf("got %v", err)
 	}
-	for _, command := range []string{"od -An -tx1 -N16 /dev/urandom", "exit $(od -An -tu1 -N1 /dev/urandom)"} {
+	for _, command := range []string{"od -An -tx1 -N16 /dev/urandom", "exit $(ls | wc -l)"} {
 		if _, _, err := r.stable(t.Context(), job{command: command}); err == nil {
 			t.Errorf("%s was accepted", command)
 		}

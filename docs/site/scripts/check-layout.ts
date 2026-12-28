@@ -53,7 +53,7 @@ const browser = Bun.spawn(
   { stdout: 'ignore', stderr: 'ignore' },
 )
 
-async function address(tries = 100): Promise<string> {
+async function address(tries = 600): Promise<string> {
   const file = join(profile, 'DevToolsActivePort')
   const [port, path] = existsSync(file) ? readFileSync(file, 'utf8').split('\n') : []
   if (port && path) return `ws://127.0.0.1:${port}${path}`
