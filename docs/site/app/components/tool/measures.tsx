@@ -3,12 +3,20 @@ import { duel, type Duel as Pair } from '../../../src/data/duel.ts'
 import { int, percent } from '../../../src/format.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { Cells, Duel } from '../../kit/index.tsx'
+import { betweenOf } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Rights } from './data.server.ts'
 
 type Language = ReturnType<typeof useLanguage>
 
-type Entry = { key: string; label: string; pair?: Pair; share?: [number, number]; missing?: string }
+type Entry = {
+  key: string
+  label: string
+  pair?: Pair
+  share?: [number, number]
+  range?: string
+  missing?: string
+}
 
 const sharesOf = ([a, b]: [number, number]): [number, number] => {
   const top = Math.max(a, b) || 1
@@ -19,7 +27,7 @@ function Pairs({ entries, columns }: { entries: Entry[]; columns: 2 | 3 }) {
   const { t } = useLanguage()
   return (
     <Cells columns={columns}>
-      {entries.map(({ key, label, pair, share, missing }) => (
+      {entries.map(({ key, label, pair, share, range, missing }) => (
         <Duel
           key={key}
           label={label}
@@ -28,13 +36,7 @@ function Pairs({ entries, columns }: { entries: Entry[]; columns: 2 | 3 }) {
           better={pair?.marks[0] === 'better' ? 'without' : pair?.marks[1] === 'better' ? 'with' : 'same'}
           difference={pair?.note}
           chance={pair?.chance}
-          note={
-            pair?.marks[0] === 'equal'
-              ? pair.note
-              : pair?.chance && !pair.unasked
-                ? t('may be chance', 'pode ser acaso')
-                : undefined
-          }
+          note={pair?.marks[0] === 'equal' ? pair.note : pair?.chance && !pair.unasked ? range : undefined}
           share={share}
           best={t('Better', 'Melhor')}
           missing={missing ?? t('not measured', 'não medido')}
@@ -56,7 +58,7 @@ function rightOf(key: Right['key'], name: Words, rows: Right[], { t, language }:
   const row = rows.find((candidate) => candidate.key === key)
   const label = name[language]
   if (!row) return { key, label }
-  const { before, after, metric, verdict } = row
+  const { before, after, interval, metric, verdict } = row
   if (before === undefined || after === undefined)
     return { key, label, missing: t('no right result', 'nenhum resultado certo') }
   const values: [number, number] = [before, after]
@@ -65,6 +67,7 @@ function rightOf(key: Right['key'], name: Words, rows: Right[], { t, language }:
     label,
     pair: duel(language, { metric, better: 'lower' }, values, verdict),
     share: sharesOf(values),
+    range: betweenOf(language, interval),
   }
 }
 

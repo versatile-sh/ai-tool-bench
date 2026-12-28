@@ -98,7 +98,8 @@ type Row struct {
 	BusyBefore  *float64 `json:"busy_before_pct,omitempty"`
 	StartedBusy bool     `json:"started_busy,omitempty"`
 	// BesideGone says that the program beside the agent did not run any more when the agent had ended.
-	BesideGone bool `json:"beside_gone,omitempty"`
+	Reached    *bool `json:"reached,omitempty"`
+	BesideGone bool  `json:"beside_gone,omitempty"`
 	// Wait is how long the container waited for a processor in the session.
 	Wait      *Wait             `json:"processor_wait,omitempty"`
 	PlanLimit json.RawMessage   `json:"plan_limit,omitempty"`

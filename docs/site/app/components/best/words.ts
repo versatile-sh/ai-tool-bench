@@ -7,7 +7,7 @@ import { WITH_CATCH } from '../../../src/data/tone.ts'
 import { decimal, int } from '../../../src/format.ts'
 import { KINDS } from '../../../src/i18n/asked.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { lossWords, share } from '../score/words.ts'
+import { LABELS, lossWords, share } from '../score/words.ts'
 
 export const JOB_KINDS = {
   plain: { en: 'Without installing anything', 'pt-br': 'Sem instalar nada' },
@@ -207,7 +207,10 @@ const LISTED: Record<string, Words> = {
 
 /** What to use for a job for which no tool is proven, and what is known about it. */
 export const NO_TOOL: Words = { en: 'Nothing installed', 'pt-br': 'Sem instalar nada' }
-export const NONE_BETTER: Words = { en: 'nothing better is proven', 'pt-br': 'nada melhor está comprovado' }
+export const NONE_BETTER: Words = {
+  en: 'no tested tool clearly saves',
+  'pt-br': 'nenhuma testada economiza com clareza',
+}
 
 /** The name of a job where it has one line; its own name stands behind a click. */
 export const listedJob = (id: string): Words => LISTED[id] ?? jobWords(id).name
@@ -215,19 +218,16 @@ export const listedJob = (id: string): Words => LISTED[id] ?? jobWords(id).name
 export const KNOWN: Record<Known | 'not-tested', Words> = {
   proven: { en: 'Proven', 'pt-br': 'Comprovado' },
   'named-loss': { en: 'Only if you accept a loss', 'pt-br': 'Só se você aceitar uma perda' },
-  'none-proven': { en: 'None proven yet', 'pt-br': 'Nenhuma comprovada ainda' },
-  'saves-with-loss': {
-    en: 'No saving without a loss is proven',
-    'pt-br': 'Nenhuma economia sem perda está comprovada',
-  },
+  'none-proven': { en: 'No clear saving yet', 'pt-br': 'Ainda sem economia clara' },
+  'saves-with-loss': { en: 'Saves only with a loss', 'pt-br': 'Só economiza com perda' },
   'nothing-saves': { en: 'No tested tool saves here', 'pt-br': 'Nenhuma testada economiza aqui' },
   'not-tested': { en: 'Not tested yet', 'pt-br': 'Ainda não testado' },
 }
 
-/** What is known about a job in one of its groups; a way without a tool speaks of itself. */
-export const knownWords = (known: Known, kind: JobKind): Words =>
-  kind === 'plain' && known === 'none-proven'
-    ? { en: 'Not proven yet', 'pt-br': 'Ainda sem prova' }
+/** What is known about a job; where the closest way was never in a whole job, that and not a word more. */
+export const knownWords = (known: Known, closest?: { choice: { reason: string } }): Words =>
+  known === 'none-proven' && closest?.choice.reason === 'candidate'
+    ? LABELS['shorter, whole job open']
     : KNOWN[known]
 
 /** What a sentence about a choice needs: numbers, and names as they stand inside a sentence. */
@@ -309,10 +309,9 @@ const other = (language: LanguageId, { behind }: Told, say: Say): string =>
 const lost: Tell = (language, { facts, loss, metric }, say) => {
   if (loss && metric === COST)
     return loss === 'open'
-      ? say('it is not proven that the work stays as good', 'não está provado que o trabalho segue igual')
+      ? say('it may make more mistakes', 'pode errar mais')
       : say('the work gets worse', 'o trabalho piora')
-  if (loss === 'open')
-    return say('it is not proven that nothing is lost', 'não está provado que nada se perde')
+  if (loss === 'open') return say('something may be lost', 'algo pode se perder')
   if (!loss) return say('nobody checked what is lost', 'ninguém conferiu o que se perde')
   if (!facts || facts.lost === 0) return say('something is lost', 'algo se perde')
   const { said, mild } = lossWords(language, facts.lost / facts.of, facts.kept[language])
@@ -337,7 +336,7 @@ export const DOUBTS = new Set(['no-saving', 'fragile', 'luck'])
 /** What a way of our own waits for, by its name in the table. The rule neither turns it on nor speaks against it. */
 export const WAITS: Record<Waits, { word: Words; why: Words; missing: Words }> = {
   'second recording': {
-    word: { en: 'Waits for a second recording', 'pt-br': 'Espera uma segunda gravação' },
+    word: { en: 'Not on yet, one more recording first', 'pt-br': 'Ainda desligado, falta uma gravação' },
     why: {
       en: 'its plan wants a second recording first, with jobs in which something that is missing could help',
       'pt-br':
@@ -387,7 +386,7 @@ export const QUESTIONS: Record<string, Question> = {
     no: { en: 'Too few examples', 'pt-br': 'Poucos exemplos' },
     why: (language, { examples }, say) =>
       say(
-        `Only ${int(language, examples)} independent examples, too few to tell.`,
+        `Only ${int(language, examples)} independent examples, too few to say.`,
         `Só ${int(language, examples)} exemplos independentes, poucos para dizer.`,
       ),
     missing: same('More independent examples.', 'Mais exemplos independentes.'),
@@ -415,7 +414,7 @@ export const QUESTIONS: Record<string, Question> = {
       en: 'Is it shorter or cheaper in most examples, by more than chance explains?',
       'pt-br': 'Encurta ou barateia na maioria dos exemplos, mais do que o acaso explica?',
     },
-    no: { en: 'No proven saving', 'pt-br': 'Economia não comprovada' },
+    no: { en: 'No clear saving', 'pt-br': 'Sem economia clara' },
     why: (language, told, say) => {
       const { change = 0 } = told
       if (isSlight(change)) return say('Almost nothing changes.', 'Quase nada muda.')
@@ -458,10 +457,7 @@ export const QUESTIONS: Record<string, Question> = {
     },
     no: { en: 'A simple way may do as well', 'pt-br': 'Um jeito simples pode bastar' },
     why: but((language, told, say) =>
-      say(
-        `it is not proven better than ${other(language, told, say)}`,
-        `não está provado que ganha de ${other(language, told, say)}`,
-      ),
+      say(`${other(language, told, say)} may do as well`, `${other(language, told, say)} pode bastar`),
     ),
     missing: (language, told, say) =>
       say(
@@ -503,7 +499,7 @@ export const QUESTIONS: Record<string, Question> = {
       en: 'Did Claude do whole jobs with this version of the tool?',
       'pt-br': 'O Claude já fez tarefas inteiras com esta versão da ferramenta?',
     },
-    no: { en: 'No whole jobs yet', 'pt-br': 'Ainda sem tarefas inteiras' },
+    no: { en: 'Whole job not tested yet', 'pt-br': 'Tarefa inteira ainda sem teste' },
     why: (language, told, say) =>
       `${sized(language, told, say)}, ${
         told.metric !== COST
@@ -598,7 +594,7 @@ export const QUESTIONS: Record<string, Question> = {
       en: 'If it is ours: has everything happened that its plan wants first?',
       'pt-br': 'Se é nosso: já aconteceu tudo o que o plano dele pede antes?',
     },
-    no: { en: 'Ours, and it still waits', 'pt-br': 'É nosso, e ainda espera' },
+    no: { en: 'Ours, and not on yet', 'pt-br': 'É nosso, e ainda desligado' },
     why: but((language, { waits = 'person' }) => WAITS[waits].why[language]),
     missing: (language, { waits = 'person' }) => WAITS[waits].missing[language],
   },
@@ -644,7 +640,7 @@ export function besides(language: LanguageId, except: Words[], notCounted?: Word
   const names = except.map((name) => name[language]).join(', ')
   const cost = notCounted?.[language]
   const all = [
-    names && (language === 'en' ? `Not proven for: ${names}.` : `Não comprovado para: ${names}.`),
+    names && (language === 'en' ? `Not clear for: ${names}.` : `Não é claro para: ${names}.`),
     cost && (language === 'en' ? `Not counted: ${cost}.` : `Fora da conta: ${cost}.`),
   ]
   return all.flatMap((sentence) => sentence || [])

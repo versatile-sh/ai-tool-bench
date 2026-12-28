@@ -83,7 +83,7 @@ describe('when to leave a tool', () => {
       'Leave it when you see what changed in a file: 56% more to read.',
       'Leave it for find and ls: facts get lost.',
       'Leave it when JSON without spaces is enough: that is cheaper still.',
-      'Leave it when JSON without spaces is enough: TOON is not proven to be better.',
+      'Leave it when JSON without spaces is enough: TOON does not clearly beat it.',
       'Leave it when you want to save money: 130 pairs of jobs show no clear saving.',
     ])
   })

@@ -34,8 +34,8 @@ import { tenth } from './sums.ts'
 import { NO_DATE, versionsOf } from './test.server.ts'
 
 const NO_RESULT = absent(
-  'No result yet. Each skill gets a job of its own, without and with the skill.',
-  'Ainda não há resultado. Cada skill ganha uma tarefa só dela, sem e com a skill.',
+  'Not tested yet. Each skill gets a job of its own, without and with the skill.',
+  'Ainda sem teste. Cada skill ganha uma tarefa só dela, sem e com a skill.',
 )
 
 /** What stands in the place of a result, or of the number that decides, when we know no fair test. */

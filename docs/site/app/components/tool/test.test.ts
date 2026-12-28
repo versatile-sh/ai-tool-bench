@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoutesStub } from 'react-router'
 import { idleWords } from '../score/answer.tsx'
+import { leanOf } from '../../../src/data/situation.ts'
 import { suites } from '../../../src/suites.ts'
 import { toolHead, toolTest, type OpenedTest, type TestRow } from './data.server.ts'
 import { TestPanel } from './test.tsx'
@@ -64,6 +65,40 @@ describe('an opened test', () => {
     const wrong = pages.filter(({ markup }) => (markup.match(/class="s-big"/g)?.length ?? 0) !== 1)
 
     expect(wrong.map(({ row }) => row.id)).toEqual([])
+  })
+
+  test('repeats no label as a wall, closed panels too: a table says once why its numbers prove nothing', () => {
+    const labels =
+      /no clear difference|not clear|only counted|may be chance|too few tests|too few examples|not tested yet|no range/gi
+    const walls = pages.flatMap(({ markup, row }) => {
+      const found = textOf(markup)
+        .toLowerCase()
+        .match(labels)
+        ?.reduce<Map<string, number>>((all, one) => all.set(one, (all.get(one) ?? 0) + 1), new Map())
+      return [...(found ?? [])]
+        .filter(([, times]) => times > 5)
+        .map(([label, times]) => `${row.id}: ${label} ${times}`)
+    })
+    expect(walls).toEqual([])
+  })
+
+  test('never says that the price has no clear side where the headline says that it leans', () => {
+    const leaning = pages.filter(({ test: { score } }) => score?.answer && leanOf(score.answer))
+    expect(leaning.length).toBeGreaterThan(0)
+    for (const { row, markup } of leaning) {
+      const text = textOf(markup)
+      expect([row.id, text]).toEqual([row.id, expect.stringMatching(/Probably (?:saves|costs more)/)])
+      expect([row.id, text]).toEqual([
+        row.id,
+        expect.not.stringMatching(/No clear difference: price|that is chance/),
+      ])
+    }
+  })
+
+  test('explains every mark beside a number that proves nothing', () => {
+    const marked = pages.filter(({ markup }) => /\d[^<]*(?:<!-- -->)? \*</.test(markup))
+    expect(marked.length).toBeGreaterThan(0)
+    for (const { markup } of marked) expect(textOf(markup)).toMatch(/\* No (?:range|side is)/)
   })
 
   test('holds every limit of the result and the setup in the text of the page, closed panels too', () => {

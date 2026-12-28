@@ -22,16 +22,24 @@ const written = (language: 'en' | 'pt-br', told: Told): string => {
 const both = (told: Told): string[] => [written('en', told), written('pt-br', told)]
 
 describe('the headline of a test', () => {
-  test.each([
+  test.each<[part: Partial<Answer>, en: string, pt: string]>([
     [{ change: -14, proven: true }, '14% cheaper.', '14% mais barato.'],
     [
-      { change: -45, proven: true, doubt: true },
+      { change: -45, proven: true, simpler: { name: { en: 'x', 'pt-br': 'x' }, more: false } },
       '45% cheaper, with a catch.',
       '45% mais barato, com ressalva.',
     ],
-    [{ change: 0.4 }, 'Changes nothing.', 'Não muda nada.'],
-    [{ change: -2.7 }, 'No clear saving.', 'Sem economia clara.'],
-    [{ change: 2.6 }, 'No saving.', 'Não economiza.'],
+    [
+      { change: -45, proven: true, doubt: true },
+      '45% cheaper, but may make more mistakes.',
+      '45% mais barato, mas pode errar mais.',
+    ],
+    [{ change: 0.4 }, 'Almost no change.', 'Quase nada muda.'],
+    [{ change: -2.7 }, 'No clear difference.', 'Sem diferença clara.'],
+    [{ change: 2.6 }, 'No clear difference.', 'Sem diferença clara.'],
+    [{ change: -3.8, typical: -3.9, interval: [-7.5, -0.6] }, 'Probably saves.', 'Provavelmente economiza.'],
+    [{ change: 2.6, typical: 3, interval: [0.9, 5.8] }, 'Probably costs more.', 'Provavelmente custa mais.'],
+    [{ change: 35, few: true }, 'Too few tests to say.', 'Poucos testes para dizer.'],
     [{ change: 99, proven: true }, '99% more expensive.', '99% mais caro.'],
   ])('says of whole jobs %o: %s', (part, en, pt) => {
     expect(both({ answer: answer(part) })).toEqual([en, pt])
@@ -44,7 +52,13 @@ describe('the headline of a test', () => {
       '92% shorter, but it loses things.',
       '92% menor, mas perde coisa.',
     ],
+    [
+      { change: -36, proven: true, textOnly: true },
+      '36% shorter, whole job not tested yet.',
+      '36% menor, tarefa inteira ainda sem teste.',
+    ],
     [{ change: 0 }, 'Same length.', 'Mesmo tamanho.'],
+    [{ change: -0.6, proven: true }, 'Almost no change.', 'Quase nada muda.'],
     [{ change: 56, proven: true }, '56% longer.', '56% maior.'],
   ])('says of a single step %o: %s', (part, en, pt) => {
     expect(both({ answer: read(part) })).toEqual([en, pt])

@@ -115,6 +115,14 @@ export const NAMES: Record<string, Words> = {
   'jq.json-compact': { en: 'jq on a JSON file', 'pt-br': 'jq em um arquivo JSON' },
   'jq.pasted-json': { en: 'jq on pasted JSON', 'pt-br': 'jq em JSON colado' },
   'ls-short.tree': { en: 'a short `ls -R`', 'pt-br': 'um `ls -R` curto' },
+  'page.page': {
+    en: 'a web page without its markup, texts and addresses kept',
+    'pt-br': 'uma página web sem a marcação, com textos e endereços',
+  },
+  'page.pasted-page': {
+    en: 'a pasted web page without its markup, texts and addresses kept',
+    'pt-br': 'uma página web colada sem a marcação, com textos e endereços',
+  },
   'ponytail.rules': { en: 'the skill ponytail', 'pt-br': 'a skill ponytail' },
   'rtk.diff': { en: 'rtk for `diff`', 'pt-br': 'rtk em `diff`' },
   'rtk.find': { en: 'rtk for `find`', 'pt-br': 'rtk em `find`' },
@@ -173,20 +181,20 @@ export const WHYS: Record<string, Why> = {
   'proven on the command, and not in whole jobs': {
     reason: 'candidate',
     said: {
-      en: 'the saving on the command is proven, and a test with whole jobs is missing',
-      'pt-br': 'a economia no comando está comprovada, e falta um teste com tarefas inteiras',
+      en: 'its output is shorter, and a whole job with it is not tested yet',
+      'pt-br': 'a saída fica mais curta, e uma tarefa inteira com ela ainda não foi testada',
     },
   },
   'it won in whole jobs, and our way of calling it is not tested yet': {
     reason: 'own-way',
     said: {
-      en: 'it won in our test, but it is not proven yet that Claude asks it at the right time; that test comes now',
+      en: 'it won in our test, but whether Claude asks it at the right time is not tested yet; that test comes now',
       'pt-br':
-        'ganhou no nosso teste, mas falta provar que o Claude pergunta na hora certa; esse teste vem agora',
+        'ganhou no nosso teste, mas falta testar se o Claude pergunta na hora certa; esse teste vem agora',
     },
     no: {
-      en: 'Won in our test, not proven that Claude asks at the right time',
-      'pt-br': 'Ganhou no teste, falta provar que o Claude pergunta na hora certa',
+      en: 'Won in our test, not tested yet whether Claude asks at the right time',
+      'pt-br': 'Ganhou no teste, falta testar se o Claude pergunta na hora certa',
     },
   },
   'its test with whole jobs is not complete': {
@@ -202,7 +210,7 @@ export const WHYS: Record<string, Why> = {
   },
   'no saving is proven': {
     reason: 'no-saving',
-    said: { en: 'no saving is proven', 'pt-br': 'nenhuma economia está comprovada' },
+    said: { en: 'there is no clear saving', 'pt-br': 'não há economia clara' },
   },
   'whole jobs do not exclude a loss': {
     reason: 'not-held-in-whole-jobs',
@@ -242,15 +250,23 @@ export const WHYS: Record<string, Why> = {
   'it is not proven to remember better': {
     reason: 'no-better',
     said: {
-      en: 'it is not proven that it remembers better than what Claude Code already has',
-      'pt-br': 'não está comprovado que lembra melhor do que o que o Claude Code já tem',
+      en: 'there are too few tests to say whether it remembers better than what Claude Code already has',
+      'pt-br': 'há poucos testes para dizer se lembra melhor do que o que o Claude Code já tem',
     },
-    no: { en: 'Not proven to remember better', 'pt-br': 'Sem prova de que lembra melhor' },
+    no: { en: 'Too few tests to say', 'pt-br': 'Poucos testes para dizer' },
+  },
+  'Claude reads it as well, and no saving in whole jobs is proven': {
+    reason: 'read-as-well',
+    said: {
+      en: 'Claude reads it as well, and a clear saving in whole jobs is missing',
+      'pt-br': 'o Claude lê tão bem quanto, e falta uma economia clara em tarefas inteiras',
+    },
+    no: { en: 'You may switch it on', 'pt-br': 'Você pode ligar' },
   },
   'not tested': {
     reason: 'no-test',
-    said: { en: 'there is no test yet', 'pt-br': 'ainda não há teste' },
-    no: { en: 'No test yet', 'pt-br': 'Ainda sem teste' },
+    said: { en: 'it is not tested yet', 'pt-br': 'ainda não há teste' },
+    no: { en: 'Not tested yet', 'pt-br': 'Ainda sem teste' },
   },
   'another way is on for the same command': {
     reason: 'taken',

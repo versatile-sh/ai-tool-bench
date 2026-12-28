@@ -192,6 +192,107 @@ Fewer tokens in one output can still cost more in a whole job. An agent that mis
 
 One test with all ways on speaks for all of them together, as a test with rtk does. A proven loss there turns every way off. To see which way does harm, each needs jobs of its own. A side names one way today; naming several is a small change of the program, and it comes with this test.
 
+## Our own short forms
+
+The flavors are filters of [Setsuzoku](https://github.com/versatile-sh/setsuzoku) that write a text shorter. Those for command output and web pages come with its next version, 0.3.0, and are off until a person switches them on.
+
+How much shorter each one writes a text, counted over all texts together:
+
+| Flavor | Shorter | Counted | Source |
+|---|---|---|---|
+| JSON | 40% | tokens, 17 data files | [`flavors-json`](../results/flavors-json.md) |
+| `find` | 51% | characters, 34 projects | [the second test with Claude](../sessions/short-outputs-again-result/README.md#characters-and-price) |
+| `ls` | 20% | characters, 34 projects | the same |
+| `git diff` | 32% | characters, 34 projects | the same |
+| `git show` | 30% | characters, 34 projects | the same |
+| `git blame` | 62% | tokens, 11 projects | [the exam of the program](https://github.com/versatile-sh/setsuzoku/blob/main/flavors/EXAM.md#lists-and-git-blame-2026-12-26) |
+| web page | 75% | tokens, 44 pages | [below](#a-web-page) |
+
+### In a whole job
+
+Whole jobs with these command forms are **not tested**. This is an estimate, counted on 28 December 2026 in recorded sessions: those of the side without a tool in 19 recordings of this benchmark with Claude Sonnet, 1,701 sessions. Their streams are not published, so these counts cannot be checked from outside.
+
+| Command | Sessions that ran it | Calls | Price saved, as the forms work today | Price saved at most, if they also worked beside other commands |
+|---|---|---|---|---|
+| `find` | 55 | 63 | 0.000% | 0.005% |
+| `ls` | 538 | 824 | 0.000% | 0.074% |
+| `git diff` | 738 | 1,275 | 0.044% | 0.380% |
+| `git show` | 125 | 197 | 0.017% | 0.130% |
+| `git blame` | 1 | 1 | 0.000% | 0.000% |
+| **All together** | | | **0.06%** | **0.59%** |
+
+How it is counted:
+
+- The price of an output is that of storing its tokens once and reading them again in each later request. The tokens of one call are shared out by characters.
+- **Today** a form acts only where the command stands alone in its line, its output is not too short or too long, and Claude did not already ask for a short form.
+- **At most** also takes the part of a mixed output that looks like the command's own. That part is found by its shape, so it is approximate.
+- Each such output was then written in the short form by the program, and the tokens it takes off were counted. Where the short form is longer, nothing is counted.
+- The agent is assumed to do the same work after a shorter output. When it has to ask again, less is saved.
+
+### A web page
+
+The `page` filter writes a web page in the manner of Markdown. It drops scripts, styles and most attributes, and there is no way back to the HTML. Counted on 28 December 2026 with the program whose SHA-256 is `a29ab1f5580ce2c6be13247b76012a2caf82feac7ebd853d153e33caf08ba968`, on 44 public pages that were not used to write it. No model took part, and it is **not tested with Claude**.
+
+| Pages | Tokens of the HTML (o200k) | Tokens of the short form | Shorter | Link addresses kept |
+|---|---|---|---|---|
+| first 24 | 2,842,600 | 719,129 | 74.7% | 14,440 of 14,440 |
+| next 20 | 1,856,291 | 468,773 | 74.7% | 12,001 of 12,001 |
+| **All 44** | **4,698,891** | **1,187,902** | **74.7%** | **26,441 of 26,441** |
+
+Not everything is kept. Of 527,954 words, addresses, headings, table cells and other facts, 9 are not found in the short form: 8 table cells and 1 heading level.
+
+The pages, as they were on that day. They are not stored here, and they change:
+
+<details>
+<summary>The 44 addresses</summary>
+
+- <https://go.dev/doc/effective_go>
+- <https://nodejs.org/api/path.html>
+- <https://docs.rs/serde/latest/serde/trait.Serialize.html>
+- <https://kubernetes.io/docs/concepts/workloads/pods/>
+- <https://nginx.org/en/docs/http/ngx_http_core_module.html>
+- <https://www.sqlite.org/lang_select.html>
+- <https://www.postgresql.org/docs/current/sql-createtable.html>
+- <https://git-scm.com/docs/git-rebase>
+- <https://vuejs.org/guide/essentials/forms.html>
+- <https://react.dev/reference/react/useEffect>
+- <https://docs.djangoproject.com/en/stable/topics/forms/>
+- <https://flask.palletsprojects.com/en/stable/quickstart/>
+- <https://man7.org/linux/man-pages/man2/open.2.html>
+- <https://curl.se/docs/manpage.html>
+- <https://www.gnu.org/software/make/manual/html_node/Automatic-Variables.html>
+- <https://redis.io/docs/latest/commands/set/>
+- <https://www.w3.org/TR/WCAG21/>
+- <https://wiki.archlinux.org/title/Systemd>
+- <https://hexdocs.pm/elixir/Enum.html>
+- <https://www.lua.org/manual/5.4/manual.html>
+- <https://docs.ruby-lang.org/en/master/String.html>
+- <https://lobste.rs/>
+- <https://docs.github.com/en/get-started/start-your-journey/about-github-and-git>
+- <https://httpd.apache.org/docs/current/mod/core.html>
+- <https://guides.rubyonrails.org/active_record_querying.html>
+- <https://svelte.dev/docs/svelte/$state>
+- <https://laravel.com/docs/12.x/routing>
+- <https://tokio.rs/tokio/tutorial/spawning>
+- <https://numpy.org/doc/stable/reference/generated/numpy.arange.html>
+- <https://pandas.pydata.org/docs/reference/api/pandas.DataFrame.merge.html>
+- <https://developer.hashicorp.com/terraform/language/meta-arguments/for_each>
+- <https://docs.ansible.com/ansible/latest/collections/ansible/builtin/copy_module.html>
+- <https://prometheus.io/docs/prometheus/latest/querying/basics/>
+- <https://grafana.com/docs/grafana/latest/dashboards/>
+- <https://caddyserver.com/docs/caddyfile/directives/reverse_proxy>
+- <https://docs.spring.io/spring-boot/reference/features/external-config.html>
+- <https://docs.julialang.org/en/v1/manual/functions/>
+- <https://ziglang.org/documentation/master/>
+- <https://www.php.net/manual/en/function.array-map.php>
+- <https://hackage.haskell.org/package/base/docs/Data-List.html>
+- <https://vimhelp.org/quickref.txt.html>
+- <https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml>
+- <https://www.gov.uk/register-to-vote>
+- <https://pypi.org/search/>
+
+</details>
+
 ## Other tools
 
 These tests have enough examples for a verdict, but from few projects.

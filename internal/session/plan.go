@@ -131,6 +131,10 @@ type Arm struct {
 	// Ready is asked again and again until it succeeds, and only then does the agent start.
 	Beside string `toml:"beside" json:",omitempty"`
 	Ready  string `toml:"ready" json:",omitempty"`
+	// Door names, below /work, the installed unit of a tool with a map; its map then runs beside the session, behind a door.
+	Door string `toml:"door" json:",omitempty"`
+	// Reached is a command run after the agent; it succeeds only when what this arm adds reached the model.
+	Reached string `toml:"reached" json:",omitempty"`
 	// PromptPrefix is put before the prompt of a task, for a skill that a person calls by its name.
 	PromptPrefix string `toml:"prompt_prefix"`
 	// PromptSuffix is put after the prompt, for a sentence that a person adds.
@@ -165,6 +169,8 @@ type Task struct {
 	Prompt string `toml:"prompt"`
 	// Env is seen by the installation of a side and by nothing else, for example to prepare the text it hands over.
 	Env map[string]string `toml:"env" json:",omitempty"`
+	// Then are the questions that follow Prompt in the same session, each after the answer to the one before.
+	Then []string `toml:"then" json:",omitempty"`
 	// Requests are the wordings of requests.toml, which replace Prompt; run n uses number n, or what Order says.
 	Requests []Wording `toml:"-" json:",omitempty"`
 	Checks   Checks    `toml:"checks"`
@@ -460,6 +466,9 @@ func (p *Plan) validateMore(t Task) error {
 		if err := t.Person.validate(); err != nil {
 			return err
 		}
+	}
+	if len(t.Then) > 0 && (t.Person != nil || len(t.Requests) > 0 || p.Talk == "" || speakers[p.Adapter] == nil) {
+		return errors.New("questions that follow need talk in the plan and no person and no other wordings")
 	}
 	for _, s := range t.Second {
 		if s.Prompt == "" || len(s.Checks.Works) == 0 || len(s.Keep) == 0 || (s.Side != "none" && s.Side != "same") {

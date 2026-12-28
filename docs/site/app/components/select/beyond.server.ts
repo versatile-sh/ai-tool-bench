@@ -53,18 +53,18 @@ function memory(): Beyond | undefined {
     use: { en: 'The memory of Claude Code', 'pt-br': 'A memória do Claude Code' },
     won: {
       tone: 'even',
-      text: { en: 'nothing better is proven', 'pt-br': 'nada melhor está comprovado' },
+      text: { en: 'nothing clearly better', 'pt-br': 'nada claramente melhor' },
     },
     tested: { en: MEMORY.tool, 'pt-br': MEMORY.tool },
     tool: MEMORY.tool,
     lost: {
       tone: 'even',
-      text: { en: 'not proven to remember better', 'pt-br': 'sem prova de que lembra melhor' },
+      text: { en: 'too few tests to say', 'pt-br': 'poucos testes para dizer' },
     },
     said: [
       {
-        en: `It is not proven that ${MEMORY.tool} remembers better than the memory that Claude Code already has.`,
-        'pt-br': `Não está comprovado que o ${MEMORY.tool} lembra melhor do que a memória que o Claude Code já tem.`,
+        en: `Too few tests to say whether ${MEMORY.tool} remembers better than the memory that Claude Code already has.`,
+        'pt-br': `Poucos testes para dizer se o ${MEMORY.tool} lembra melhor do que a memória que o Claude Code já tem.`,
       },
       {
         en: `Jobs that passed our check: ${counted('en', with_.passed, with_.total)} with it, ${counted('en', plain.passed, plain.total)} with that memory.`,

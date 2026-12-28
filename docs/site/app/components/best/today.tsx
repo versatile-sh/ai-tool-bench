@@ -134,7 +134,10 @@ export function Today({
     <>
       {jobs.every(({ known }) => known !== 'proven') && (
         <p>
-          {t('No tool is proven for a job yet.', 'Nenhuma ferramenta está comprovada para uma tarefa ainda.')}
+          {t(
+            'No tool clearly saves on a job yet.',
+            'Nenhuma ferramenta economiza com clareza numa tarefa ainda.',
+          )}
         </p>
       )}
       <ul className="jobs job-answers">

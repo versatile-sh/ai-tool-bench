@@ -16,6 +16,8 @@ import { decisionWords, firstPartWords, type FirstPart } from '../data/first-par
 import type { Words } from '../data/status.ts'
 import { toneOf, type Tone, type Toned } from '../data/tone.ts'
 import type { Answer } from '../data/scorecard.ts'
+import { situationId, situationOf } from '../data/situation.ts'
+import type { Tested } from '../data/tested.ts'
 import { int } from '../format.ts'
 import type { LanguageId } from '../languages.ts'
 import { both } from './say.ts'
@@ -38,6 +40,9 @@ export type Verdict = {
   id: VerdictId
   tone?: Tone
   with_a_catch?: boolean
+  /** What stands behind the verdict, and how much was tested for it. */
+  situation?: string
+  tested?: Tested & { whole_jobs: boolean }
   word: Words
   sentence: Words
   /** What its page says beside the number: why it costs more, or that the AI hardly used the tool. */
@@ -80,8 +85,8 @@ export const VERDICTS: Record<VerdictId, Words> = {
       'A ferramenta foi instalada e nenhuma execução a usou. O teste mostra o custo de instalar, e nada sobre a ferramenta.',
   },
   'no-result': {
-    en: 'Not measured yet. That is no judgement of the tool.',
-    'pt-br': 'Ainda não medido. Isso não é um julgamento da ferramenta.',
+    en: 'Not tested yet. That is no judgement of the tool.',
+    'pt-br': 'Ainda sem teste. Isso não é um julgamento da ferramenta.',
   },
 }
 
@@ -121,11 +126,11 @@ const FACTS: Words = { en: 'facts', 'pt-br': 'fatos' }
 
 const NO_ANSWER: Record<'self-check' | 'no-result', Words> = {
   'self-check': { en: 'Check of our own measuring', 'pt-br': 'Conferência da nossa medição' },
-  'no-result': { en: 'No result yet', 'pt-br': 'Ainda não há resultado' },
+  'no-result': { en: 'Not tested yet', 'pt-br': 'Ainda sem teste' },
 }
 
 /** What a score answers: nothing about a tool that no run used, and how far a first part is. */
-function answerFrom({ answer, task, unused, first }: Brief): Verdict | undefined {
+function answerFrom({ answer, task, tested, unused, first }: Brief): Verdict | undefined {
   if (unused)
     return {
       id: 'never-used',
@@ -140,6 +145,8 @@ function answerFrom({ answer, task, unused, first }: Brief): Verdict | undefined
       id: idOf(answer, toned),
       tone: toned.tone,
       ...(toned.tone === 'good' && { with_a_catch: toned.catch }),
+      situation: situationId(situationOf(answer)),
+      ...(tested && { tested: Object.assign({ whole_jobs: !answer.textOnly }, tested) }),
       word: answerWords(answer),
       sentence: both((language) =>
         [

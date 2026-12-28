@@ -4,6 +4,7 @@ import { METRIC_COLUMNS, type LedgerSide, type Line } from '../../src/data/ledge
 import { MEASURES } from '../../src/data/measures.ts'
 import type { Test } from '../../src/data/report.server.ts'
 import { int } from '../../src/format.ts'
+import { NO_SIDE } from './score/words.ts'
 import { SideTable, type Column } from './side-table.tsx'
 import { sideName } from './sides.ts'
 import { useLanguage } from './use-language.ts'
@@ -37,11 +38,12 @@ function columnOf(title: string, note: string | undefined, pair: Duel, parts: nu
   return {
     title,
     note,
+    open: pair.chance && pair.marks[1] !== 'equal',
     cells: ([0, 1] as const).map((index) => (
       <span className="figure" key={index}>
         <Value duel={pair} index={index} />
         <Meter part={parts[index] ?? 0} />
-        <Gap duel={pair} index={index} />
+        <Gap duel={pair} index={index} noted />
       </span>
     )),
   }
@@ -116,10 +118,12 @@ export function Comparison({ test, side }: { test: Compared; side: LedgerSide })
     const before = test.base.lines[part]
     const note = partNote(line, words)
     if (!before) return null
+    const columns = columnsOf(test, before, line, words)
     return (
       <div className="comparison" key={line.part ?? side.arm}>
         {note && <p className="part-note">{note}</p>}
-        <SideTable sides={names} columns={columnsOf(test, before, line, words)} />
+        <SideTable sides={names} columns={columns} />
+        {columns.some(({ open }) => open) && <p className="part-note">{NO_SIDE[words.language]}</p>}
       </div>
     )
   })

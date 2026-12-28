@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { unnumberedWords } from '../../../src/data/counted.ts'
 import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
+import { leanOf } from '../../../src/data/situation.ts'
 import { TONE_MEANINGS, toneOf } from '../../../src/data/tone.ts'
 import { typicalWords } from '../../../src/data/typical.ts'
 import { int } from '../../../src/format.ts'
@@ -19,7 +20,7 @@ import { chanceWords, useShown } from '../score/proofs.tsx'
 import { StageBars } from '../score/stages.tsx'
 import { Stated } from '../score/stated.tsx'
 import { Table } from '../score/table.tsx'
-import { isOpen, sentenceOf } from '../score/words.ts'
+import { headlineOf, isOpen, sentenceOf } from '../score/words.ts'
 import { WentWrong } from '../score/wrong.tsx'
 import { isPlain, sideName } from '../sides.ts'
 import { useLanguage } from '../use-language.ts'
@@ -68,6 +69,15 @@ function limitsOf(test: OpenedTest, { t, language }: Language): Line[] {
   ])
 }
 
+/** The long sentence of a test, led by the one label of its result where nothing is proven. */
+function showsOf({ brief, score }: OpenedTest, { language }: Language): string {
+  const said = brief.shows[language]
+  const answer = score?.answer
+  return answer && !answer.proven && !score.unused
+    ? headlineOf(answer)[language] + said.slice(said.indexOf(': '))
+    : said
+}
+
 /** How the test was set up, one line for each thing a reader may ask. */
 function setupOf(test: OpenedTest, words: Language): Line[] {
   const { t, language } = words
@@ -85,7 +95,7 @@ function setupOf(test: OpenedTest, words: Language): Line[] {
         .filter(Boolean)
         .join(' '),
     ],
-    [t('What it shows', 'O que mostra'), displayTool(brief.shows[language])],
+    [t('What it shows', 'O que mostra'), displayTool(showsOf(test, words))],
     [t('The two sides', 'Os dois lados'), against.filter(Boolean).join(' ')],
     [t('Not judged', 'Sem avaliação'), [...left].join(' ')],
     [t('Date', 'Data'), meta.date && dayOf(meta.date, language)],
@@ -119,8 +129,9 @@ function Scored({ test, score }: { test: OpenedTest; score: Score }) {
   const noun = task && TYPICAL[task.items.en]
   const filled = (text: string): string => text.replace('{n}', String(score.asked?.jobs ?? items))
   const [jobs, ...run] = runOf({ ...test, model: test.meta.model }, words)
+  const leans = answer !== undefined && leanOf(answer) !== undefined
   const chances = [
-    chanceWords(language, shown, Boolean(score.first)),
+    chanceWords(language, shown, Boolean(score.first) || leans),
     ...(columns.job ? tileNotes(language, shown.rows, shown.proofs, columns.job) : []),
   ].filter(Boolean)
   const tone = unused ? 'none' : toneOf(answer).tone
@@ -168,7 +179,7 @@ function Scored({ test, score }: { test: OpenedTest; score: Score }) {
     ],
     !columns.job && [
       t('Time and reasoning', 'Tempo e raciocínio'),
-      t('No result yet. No AI ran in this test.', 'Sem resultado ainda. Nenhuma IA rodou neste teste.'),
+      t('Not tested: no AI ran in this test.', 'Sem teste: nenhuma IA rodou aqui.'),
     ],
     each !== undefined && [
       t('The same command in every row', 'O mesmo comando em cada linha'),

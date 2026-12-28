@@ -88,7 +88,7 @@ export function Average({ rows, proofs, kind, lost }: Averaged) {
       <p>
         {t(`Average of ${count} ${kind}`, `Média de ${count} ${kind}`)}
         <small>
-          {uncoloured(language, rows) && t('No colour: may be chance', 'Sem cor: pode ser acaso')}
+          {uncoloured(language, rows) && t('No colour: not clear yet', 'Sem cor: ainda não é claro')}
         </small>
       </p>
       <div className="s-numbers">

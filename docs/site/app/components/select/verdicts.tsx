@@ -25,8 +25,8 @@ const GROUPS: { id: keyof All; name: Words; why: Words }[] = [
     id: 'never',
     name: { en: 'It never calls', 'pt-br': 'Ele nunca chama' },
     why: {
-      en: 'It costs more, loses something or has no proof.',
-      'pt-br': 'Custa mais, perde algo ou não tem prova.',
+      en: 'It costs more, loses something or needs more tests.',
+      'pt-br': 'Custa mais, perde algo ou precisa de mais testes.',
     },
   },
 ]

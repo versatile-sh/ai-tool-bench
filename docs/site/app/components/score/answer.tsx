@@ -7,10 +7,9 @@ import type { Answer } from '../../../src/data/scorecard.ts'
 import { toneOf } from '../../../src/data/tone.ts'
 import type { Asked, Score } from './data.server.ts'
 import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
-import { typicalWords } from '../../../src/data/typical.ts'
-import { TYPICAL } from '../../../src/i18n/asked.ts'
 import { isOpen, isSmall, sentenceOf, type Said } from './words.ts'
 import { Stated } from './stated.tsx'
+import { Tested } from './tested.tsx'
 
 type Language = ReturnType<typeof useLanguage>
 
@@ -154,17 +153,18 @@ export function Verdict({ score }: { score: Score }) {
     )
   if (!answer || !task) return null
   const said = sentenceOf(language, answer, task.kept[language])
-  const noun = TYPICAL[task.items.en]
   return (
     <div className="s-head">
       <p className="s-verdict">
         <Stated answer={answer} />: <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />
         {first && <Badge>{(isOpen(answer) ? decisionWords : firstPartWords)(language, first)}</Badge>}
       </p>
+      <p className="s-typical">
+        <Tested score={score} />
+      </p>
       {answer.because && <p className="s-because">{answer.because[language]}</p>}
       {answer.leftOut && <p className="s-left">{answer.leftOut[language]}</p>}
       {idle && <p className="s-typical">{idleWords(language, idle)}</p>}
-      {noun && <p className="s-typical">{typicalWords(language, noun, answer)}</p>}
     </div>
   )
 }

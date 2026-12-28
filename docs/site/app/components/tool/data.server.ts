@@ -183,6 +183,7 @@ function rightsOf(meta: Eval, arm: string, against: string) {
             metric,
             before: value.reference,
             after: value.candidate,
+            interval: value.interval,
             verdict: VERDICTS[value.verdict],
           },
         ]
@@ -396,6 +397,7 @@ export function toolNumbers(suiteId: string, tool: string) {
               metric: measure.metric,
               better: measure.better,
               verdict: second.change?.verdict,
+              interval: second.change?.interval,
               before: first.spread,
               after: second.spread,
             },

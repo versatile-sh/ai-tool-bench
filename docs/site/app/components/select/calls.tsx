@@ -12,7 +12,7 @@ import { COUNTED, countSaid, DECISIONS, MAYBE_LUCK, mostWords, ORDER, rightWords
 
 const SHORT: Partial<Record<Standing, Words>> = {
   asks: { en: 'Asks first', 'pt-br': 'Pergunta' },
-  waits: { en: 'Waits', 'pt-br': 'Espera' },
+  waits: { en: 'Not yet', 'pt-br': 'Ainda não' },
 }
 
 /** The reason in a few words: what it saves and what is lost, or why it is not on. */

@@ -56,8 +56,8 @@ describe('the time of a whole job', () => {
 describe('a number that nobody asked about', () => {
   test('never says that it may be chance', () => {
     const row = { id: 'total', sides: [{ value: 10 }, { value: 8 }], mark: 'better', proven: false } as const
-    expect(judgementOf('en', { ...row, sides: [...row.sides], unasked: true })).toBe('no verdict')
-    expect(judgementOf('en', { ...row, sides: [...row.sides] })).toBe('may be chance')
+    expect(judgementOf('en', { ...row, sides: [...row.sides], unasked: true })).toBe('only counted')
+    expect(judgementOf('en', { ...row, sides: [...row.sides] })).toBe('not clear')
   })
 
   test('and a proven change that is very small is not said to be chance', () => {

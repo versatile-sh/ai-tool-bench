@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router'
 import { duel } from '../../../src/data/duel.ts'
 import { Icon } from '../bench.tsx'
 import { kindOf, type Kind } from '../outcome.ts'
+import { headlineOf } from '../score/words.ts'
 import { vars } from '../../kit/vars.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
@@ -16,7 +17,7 @@ import { shortName } from './short-names.ts'
 const SHORT: Record<Kind, [string, string]> = {
   saved: ['Saves', 'Economiza'],
   catch: ['With a catch', 'Com ressalva'],
-  unproven: ['Not proven', 'Não comprovado'],
+  unproven: ['No clear difference', 'Sem diferença clara'],
   more: ['Uses more', 'Gasta mais'],
 }
 
@@ -25,7 +26,10 @@ export function reasonOf(answer: Answer): [string, string] {
   const { tone, catch: caught, lossy } = toneOf(answer)
   if (tone === 'good') return caught ? SHORT.catch : SHORT.saved
   if (lossy) return SHORT.catch
-  if (tone !== 'bad') return SHORT.unproven
+  if (tone !== 'bad') {
+    const said = headlineOf(answer)
+    return [said.en, said['pt-br']]
+  }
   return answer.spoiled || answer.fewer ? ['Loses something', 'Perde algo'] : SHORT.more
 }
 

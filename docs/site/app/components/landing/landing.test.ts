@@ -31,8 +31,12 @@ const unproven = (change: number, more: Partial<Answer> = {}): Answer => ({
 
 describe('the small line under a headline', () => {
   test('names the number of a whole recording that proves nothing, and says that it may be chance', () => {
-    expect(noteOf('en', unproven(17.6), 'facts')).toBe('Not proven: 18% more expensive, may be chance.')
-    expect(noteOf('pt-br', unproven(17.6), 'dados')).toBe('Não comprovado: 18% mais caro, pode ser acaso.')
+    expect(noteOf('en', unproven(17.6), 'facts')).toBe(
+      'No clear difference: 18% more expensive, may be chance.',
+    )
+    expect(noteOf('pt-br', unproven(17.6), 'dados')).toBe(
+      'Sem diferença clara: 18% mais caro, pode ser acaso.',
+    )
   })
 
   test('names no number where nearly nothing moved or the recording goes on', () => {
@@ -53,7 +57,7 @@ describe('a tool that is there to remember', () => {
       { passed: 15, total: 20 },
     ])
     expect(noteOf('en', unproven(1.9), 'jobs', 'ai-memory')).toBe(
-      'Not proven that it remembers better: 20 of 20, the memory of Claude Code 15 of 20, only 4 projects. Price: 1.9% more expensive, may be chance.',
+      'It got 20 of 20 right, the memory of Claude Code 15 of 20. Price: 1.9% more expensive, may be chance.',
     )
   })
 })
@@ -84,7 +88,7 @@ describe('one measure', () => {
   test('is yellow while it may be chance', () => {
     expect(judged('pt-br', row('price', 0.2, 0.1, false))).toMatchObject({
       tone: 'even',
-      verdict: 'pode ser acaso',
+      verdict: 'não é claro',
     })
   })
 })
@@ -247,7 +251,8 @@ describe('the texts that a person pastes', () => {
   })
 
   test('have a name for every kind that the table holds', () => {
-    expect((select()?.pasted ?? []).filter(({ job = '' }) => !PASTED[job])).toEqual([])
+    const named = (select()?.pasted ?? []).filter(({ job, standing }) => job || standing !== 'off')
+    expect(named.filter(({ job = '' }) => !PASTED[job])).toEqual([])
   })
 })
 

@@ -1,4 +1,5 @@
 import { displayTool, ToolIcon } from '../bench.tsx'
+import { OursMark } from '../ours-mark.tsx'
 import { capital } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { CallRow } from './data.server.ts'
@@ -24,7 +25,7 @@ export function Goes({ to, tool }: Pick<CallRow, 'to' | 'tool'>) {
 
 /** The name of a call with its icon, its commands as code and a small word where we made it or where only the next version has it; a tool keeps its own first letter. */
 export function Named({ name, tool, ours, next }: Pick<CallRow, 'name' | 'tool' | 'ours' | 'next'>) {
-  const { t, language } = useLanguage()
+  const { language } = useLanguage()
   const said = name[language]
   const own = tool !== undefined && said.startsWith(displayTool(tool))
   return (
@@ -34,7 +35,7 @@ export function Named({ name, tool, ours, next }: Pick<CallRow, 'name' | 'tool' 
         <b>
           <Coded>{own ? said : capital(said)}</Coded>
         </b>
-        {ours && <small> {t('ours', 'nosso')}</small>}
+        {ours && <OursMark />}
         {next && <small className="sel-next"> {NEXT[language]}</small>}
       </span>
     </span>

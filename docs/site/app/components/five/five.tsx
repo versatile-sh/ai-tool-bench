@@ -7,6 +7,7 @@ import { valueOf } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Cell, Five as Strip, FiveId } from './numbers.ts'
 import {
+  besideWords,
   movedWords,
   nameOf,
   sentencesOf,
@@ -92,7 +93,7 @@ function Panel({ cell, title }: { cell: Cell; title: string }) {
       </p>
       <p className="f5-moved">
         <State is={TONES[state]}>{moved ?? STATES[state][language]}</State>{' '}
-        {moved && <small>{STATES[state][language]}</small>}
+        {moved && besideWords(language, cell) && <small>{besideWords(language, cell)}</small>}
       </p>
       <Sides cell={cell} />
     </li>
@@ -150,8 +151,14 @@ function Meaning({ of: five }: { of: Strip }) {
         </li>
         <li>
           {t(
-            'Green and red are proven. Yellow may be chance, or no real change. Grey stays as good. Fewer right answers never win, however cheap or fast.',
-            'Verde e vermelho têm prova. Amarelo pode ser acaso, ou nenhuma mudança real. Cinza continua tão bom. Menos respostas certas nunca ganha, por mais barato ou rápido que seja.',
+            'The small numbers under a change are its range: where the change of a typical job or text probably lies. For right answers it is in points, out of 100.',
+            'Os números pequenos embaixo de uma mudança são a faixa dela: onde provavelmente fica a mudança de uma tarefa ou de um texto típico. Nas respostas certas ela está em pontos, de 100.',
+          )}
+        </li>
+        <li>
+          {t(
+            'Green and red are proven. Yellow is a difference that luck can explain, or no real change. Grey stays as good. Fewer right answers never win, however cheap or fast.',
+            'Verde e vermelho têm prova. Amarelo é uma diferença que a sorte explica, ou nenhuma mudança real. Cinza continua tão bom. Menos respostas certas nunca ganha, por mais barato ou rápido que seja.',
           )}
         </li>
       </ul>
@@ -183,7 +190,7 @@ export function Five({
       {lead && <p className="f5-lead">{lead}</p>}
       {!said && (
         <p className="f5-verdict">
-          <State is={VERDICT_TONES[verdict]}>{verdictWords(language, verdict, name)}</State>
+          <State is={VERDICT_TONES[verdict]}>{verdictWords(language, five, name)}</State>
           {caught && (
             <>
               <span className="p-hidden">,</span> <State is="even">{WITH_CATCH[language]}</State>

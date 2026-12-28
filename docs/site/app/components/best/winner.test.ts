@@ -53,14 +53,16 @@ describe.each(languages.map(({ id }) => id))('the place of the winner in %s', (l
     ).toEqual([])
   })
 
-  test('is said on every line of the other groups, where nothing is proven', () => {
+  test('is said on every line of the other groups, or once above them where no whole job was tested', () => {
     const lines = [...html.matchAll(/<span class="job"><b>([^]*?)<\/b>/g)].map(([, line = '']) => said(line))
     expect(lines.length).toBeGreaterThan(0)
-    const open = lines.filter(
-      (line) => !/(Best: nothing installed|Melhor: sem instalar nada|not proven|sem prova)$/.test(line),
-    )
+    const open = lines.filter((line) => !/(Best: nothing installed|Melhor: sem instalar nada)$/.test(line))
+    const [, texts = '0'] = /class="jobs-note">\D*(\d+)/.exec(html) ?? []
+    const untested = plain.filter(({ closest }) => closest && !closest.choice.wholeJobs)
     const kept = plain.filter(({ closest }) => closest?.on || closest?.named)
-    expect(open.length).toBeLessThanOrEqual(kept.length)
+    expect(Number(texts)).toBe(untested.length)
+    expect(open.length).toBeLessThanOrEqual(kept.length + untested.length)
+    expect(lines.join(' ')).not.toMatch(/not proven|sem prova/i)
   })
 
   test('leaves the dearer tools behind the click of their job', () => {

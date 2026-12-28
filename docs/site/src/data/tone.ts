@@ -66,11 +66,11 @@ export const TONE_MEANINGS: Record<Tone | 'catch' | 'job', Words> = {
     en: 'Red: proven more expensive, or longer to read, or fewer right answers.',
     'pt-br': 'Vermelho: mais caro, ou mais longo de ler, com prova, ou menos respostas certas.',
   },
-  none: { en: 'Grey: no result yet.', 'pt-br': 'Cinza: ainda sem resultado.' },
+  none: { en: 'Grey: not tested yet.', 'pt-br': 'Cinza: ainda sem teste.' },
   catch: {
-    en: 'With a catch: it is green, but a simpler way does as well, or it is not proven yet that the work stays as good, or with all questions counted together the saving could be luck.',
+    en: 'With a catch: it is green, but a simpler way does as well, or the test cannot show yet that the work stays as good, or with all questions counted together the saving could be luck.',
     'pt-br':
-      'Com ressalva: é verde, mas um jeito mais simples faz igual, ou ainda não está provado que o trabalho continua tão bom, ou, contando todas as perguntas juntas, a economia pode ser sorte.',
+      'Com ressalva: é verde, mas um jeito mais simples faz igual, ou o teste ainda não mostra que o trabalho continua tão bom, ou, contando todas as perguntas juntas, a economia pode ser sorte.',
   },
   job: {
     en: 'In a list of jobs or examples a colour is about that one: green when it got better and nothing was lost, yellow when it changed by under one per cent or something was lost, red when it got worse.',

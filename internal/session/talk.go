@@ -14,6 +14,8 @@ const longestMessage = 32 << 10
 
 type talk struct {
 	person  Person
+	then    []string
+	fixed   bool
 	speak   Speaker
 	out, in *os.File
 	said    []string
@@ -23,12 +25,12 @@ type talk struct {
 	err     error
 }
 
-func newTalk(person Person, speak Speaker, prompt string) (*talk, error) {
+func newTalk(person Person, then []string, speak Speaker, prompt string) (*talk, error) {
 	out, in, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	t := &talk{person: person, speak: speak, out: out, in: in}
+	t := &talk{person: person, then: then, fixed: len(then) > 0, speak: speak, out: out, in: in}
 	if t.send(prompt); t.err != nil {
 		t.close()
 	}
@@ -68,6 +70,10 @@ func (t *talk) hear(e Event) {
 	case e.Kind != End || e.Final == nil:
 		return
 	}
+	if len(t.then) > 0 || t.fixed {
+		t.follow(e.Final)
+		return
+	}
 	now := Exchanged{Turn: len(t.turns) + 1, Agent: e.Final.Reply, Questions: t.person.Hear(e.Final.Reply)}
 	if len(now.Questions) == 0 && len(t.said) > 1 {
 		if earlier := t.person.Hear(strings.Join(t.said, "\n\n")); len(earlier) > 0 {
@@ -90,6 +96,18 @@ func (t *talk) hear(e Event) {
 		parts, t.last = append(parts, strings.TrimSpace(t.person.Done)), true
 	}
 	now.Person = strings.Join(parts, "\n\n")
+	t.turns = append(t.turns, now)
+	t.send(now.Person)
+}
+
+func (t *talk) follow(final *Final) {
+	now := Exchanged{Turn: len(t.turns) + 1, Agent: final.Reply, Questions: []Exchange{}}
+	if len(t.then) == 0 || !final.OK {
+		t.turns = append(t.turns, now)
+		t.hangUp()
+		return
+	}
+	now.Person, t.then = t.then[0], t.then[1:]
 	t.turns = append(t.turns, now)
 	t.send(now.Person)
 }

@@ -2,6 +2,7 @@ import { answers } from '../../../src/data/answers.server.ts'
 import { isFilled, type Answer, type Filled } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { dataVersion, suiteData } from '../../../src/data/store.server.ts'
+import type { Tested } from '../../../src/data/tested.ts'
 import { toneOf, type Toned } from '../../../src/data/tone.ts'
 import { suites } from '../../../src/suites.ts'
 import { verdictOf } from '../../../src/machine/verdict.server.ts'
@@ -9,6 +10,7 @@ import { fiveOfTest } from '../five/data.server.ts'
 import type { Five } from '../five/numbers.ts'
 import { homeData } from '../home/data.server.ts'
 import { briefScoreOf } from '../score/data.server.ts'
+import { testedWords } from '../score/tested-words.ts'
 import { smallStart } from '../start/data.server.ts'
 import { select, type CallRow, type PastedRow } from '../select/data.server.ts'
 import { verdicts } from '../select/verdicts.server.ts'
@@ -26,6 +28,8 @@ export type Tool = Toned & {
   what: Words
   href: string
   rows: Filled[]
+  /** How much was tested, as a sentence. */
+  tested?: Words
   /** Its numbers against nothing installed, with the side that they speak for. */
   five?: Five
   once?: Once
@@ -94,13 +98,19 @@ function onceOf(tool: string): Once | undefined {
     .toSorted((a, b) => a.change - b.change)[0]
 }
 
+const amountOf = (tested: Tested, items: Words): Words => ({
+  en: testedWords('en', tested, items),
+  'pt-br': testedWords('pt-br', tested, items),
+})
+
 function collect() {
   const home = homeData()
   const found = select()
   const { priced, unpriced } = onRuler(home.tools)
   return {
     tools: priced.map(({ tool, answer, kept, what, href, test }): Tool => {
-      const rows = briefScoreOf(test, tool)?.card.rows.filter(isFilled) ?? []
+      const score = briefScoreOf(test, tool)
+      const rows = score?.card.rows.filter(isFilled) ?? []
       const { tone, catch: caught } = toneOf(answer)
       return {
         tool,
@@ -111,6 +121,7 @@ function collect() {
         what,
         href,
         rows,
+        tested: score?.task && amountOf(score.tested, score.task.items),
         five: fiveOfTest(test, tool),
         once: tone === 'even' ? onceOf(tool) : undefined,
       }

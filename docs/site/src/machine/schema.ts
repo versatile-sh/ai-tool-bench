@@ -1,4 +1,5 @@
 import { PER_RIGHT_VERDICTS } from '../data/model.ts'
+import { situationId, SITUATIONS } from '../data/situation.ts'
 
 type Schema = Record<string, unknown>
 
@@ -93,6 +94,19 @@ const answer = (more: Record<string, Schema> = {}): Schema =>
       'The colour of the answer on the pages: green, yellow, red or grey. `meanings.tones` of the index explains it. Absent where the test judges no tool.',
     ),
     'with_a_catch?': yes('Only beside `good`: whether something small stands against it.'),
+    'situation?': one(
+      SITUATIONS.map(situationId),
+      'What stands behind the verdict, in more detail: `meanings.situations` of the index explains it. It changes no verdict. Absent where nothing was compared.',
+    ),
+    'tested?': shape('How much was tested, counted from the recording. Absent where nothing was.', {
+      examples: whole('Jobs, or texts where no AI ran.'),
+      sessions: whole(
+        'Sessions with an AI on the two sides that the answer compares. None where only texts were compared.',
+      ),
+      whole_jobs: yes(
+        'Whether an AI did whole jobs with this tool. False means that nobody tested that yet.',
+      ),
+    }),
     word: ref('words'),
     sentence: ref('words'),
     'because?': ref('words'),

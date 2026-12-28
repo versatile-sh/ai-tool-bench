@@ -9,7 +9,7 @@ import { useLanguage } from '../use-language.ts'
 import type { Tool } from './data.server.ts'
 import { briefOf, Reading } from './reading.tsx'
 import type { Picking } from './use-pick.ts'
-import { figureOf, hasVerdict, verdictWord } from './words.ts'
+import { figureOf, hasVerdict, leanWords, verdictWord } from './words.ts'
 
 /** The narrowest width in pixels at which the ruler lies flat; labels are kept apart at this width. */
 const FLAT = 832
@@ -169,7 +169,7 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
     >
       <div className="lp-scale">
         <p className="lp-zero" aria-hidden="true">
-          {rest.length > 0 ? t('No clear change', 'Sem diferença clara') : t('no change', 'sem mudança')}
+          {rest.length > 0 ? t('No clear difference', 'Sem diferença clara') : t('no change', 'sem mudança')}
         </p>
         <ul className="lp-pins">
           <li className="lp-leaders" aria-hidden="true">
@@ -244,7 +244,17 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
         </p>
         <div className="lp-slot lp-flat">{reading}</div>
       </div>
-      <Group label={t('No clear change', 'Sem diferença clara')} names={rest} pick={pick} atZero />
+      <Group
+        label={t('No clear difference', 'Sem diferença clara')}
+        names={rest.map(({ tool, tone, href, answer }) => ({
+          tool,
+          tone,
+          href,
+          note: leanWords(language, answer),
+        }))}
+        pick={pick}
+        atZero
+      />
       <Group
         label={t(
           'Cheaper only with a pasted file or page, and the text loses something',
@@ -265,7 +275,7 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
         pick={pick}
       />
       <Group
-        label={t('Still in test', 'Ainda em teste')}
+        label={t('Whole job not tested yet', 'Tarefa inteira ainda sem teste')}
         names={waiting.map((tool) => ({ tool, href: `/ai/${tool}` }))}
         pick={pick}
       />

@@ -25,17 +25,17 @@ const MEASURE: { key: string; metric: string; name: Words }[] = [
 const VERDICT: Record<PerRight['verdict'], Words> = {
   'less per right result': { en: 'less per right result', 'pt-br': 'menos por resultado certo' },
   'more per right result': { en: 'more per right result', 'pt-br': 'mais por resultado certo' },
-  'not proven': { en: 'not proven', 'pt-br': 'não comprovado' },
-  'too few to tell': { en: 'too few to tell', 'pt-br': 'poucos casos para dizer' },
+  'not proven': { en: 'no clear difference', 'pt-br': 'sem diferença clara' },
+  'too few to tell': { en: 'too few tests to say', 'pt-br': 'poucos testes para dizer' },
   'no right result': { en: 'no right result', 'pt-br': 'nenhum resultado certo' },
-  'no data': { en: 'no data', 'pt-br': 'sem dados' },
+  'no data': { en: 'not measured', 'pt-br': 'não medido' },
 }
 
 const QUALITY: Record<QualityVerdict, Words> = {
   held: { en: 'quality held', 'pt-br': 'a qualidade se manteve' },
   better: { en: 'quality got better', 'pt-br': 'a qualidade melhorou' },
   worse: { en: 'quality got worse', 'pt-br': 'a qualidade piorou' },
-  'not proven': { en: 'quality is not proven', 'pt-br': 'não está comprovado que a qualidade é a mesma' },
+  'not proven': { en: 'may make more mistakes', 'pt-br': 'pode errar mais' },
 }
 
 const HELD_ON_THESE: Words = {

@@ -13,7 +13,10 @@ const STEPS: { name: Words; said: Words }[] = [
   },
   {
     name: { en: 'Claude reads less', 'pt-br': 'O Claude lê menos' },
-    said: { en: 'Without a proof, it reads the original.', 'pt-br': 'Sem prova, ele lê o original.' },
+    said: {
+      en: 'Without a clear saving, it reads the original.',
+      'pt-br': 'Sem economia clara, ele lê o original.',
+    },
   },
 ]
 

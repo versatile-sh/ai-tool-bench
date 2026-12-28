@@ -7,6 +7,7 @@ import type { MetricColumn } from '../../../src/data/ledger.ts'
 import { Facts, Panel, Segmented, State } from '../../kit/index.tsx'
 import { measureName } from '../comparison.tsx'
 import { changeSaid, isOne } from '../score/jobs.tsx'
+import { betweenOf } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { TestRow, ToolHead, ToolNumbers } from './data.server.ts'
 
@@ -133,8 +134,16 @@ function Row({
 }) {
   const { t, language, path } = useLanguage()
   const chance = row.verdict !== 'improves' && row.verdict !== 'worsens'
+  const range = betweenOf(language, row.interval)
+  const typical = head.tests.every(({ section }) => section !== 'jobs')
+    ? t('a typical example', 'exemplo típico')
+    : t('a typical job', 'tarefa típica')
   const said =
-    row.verdict === 'no data' ? t('no verdict', 'sem veredito') : t('may be chance', 'pode ser acaso')
+    row.verdict === 'no data'
+      ? t('only counted', 'só contado')
+      : range
+        ? `${typical}: ${range}`
+        : t('too few tests for a range', 'poucos testes para uma faixa')
   return (
     <section className="t-num k-card" data-chance={chance || undefined}>
       <h3>

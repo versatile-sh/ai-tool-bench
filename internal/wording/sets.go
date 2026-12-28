@@ -47,7 +47,7 @@ func Sets(plan string) ([]Set, error) {
 	if err != nil {
 		return nil, err
 	}
-	groups, err := groupsOf(folder)
+	groups, talks, err := groupsOf(folder)
 	if err != nil {
 		return nil, err
 	}
@@ -60,6 +60,7 @@ func Sets(plan string) ([]Set, error) {
 		for job, group := range groups {
 			switch {
 			case !has(group):
+			case len(all[job]) == 0 && talks[job]:
 			case len(all[job]) == 0:
 				s.Without = append(s.Without, job)
 			default:
@@ -79,18 +80,22 @@ func Sets(plan string) ([]Set, error) {
 	return out, nil
 }
 
-func groupsOf(folder string) (map[string]string, error) {
+func groupsOf(folder string) (groups map[string]string, talks map[string]bool, err error) {
 	files, err := filepath.Glob(filepath.Join(folder, "*", "task.toml"))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	out := map[string]string{}
+	out, talks := map[string]string{}, map[string]bool{}
 	for _, file := range files {
-		var task struct{ Group string }
-		if _, err := toml.DecodeFile(file, &task); err != nil {
-			return nil, fmt.Errorf("%s: %w", file, err)
+		var task struct {
+			Group string
+			Then  []string
 		}
-		out[filepath.Base(filepath.Dir(file))] = task.Group
+		if _, err := toml.DecodeFile(file, &task); err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", file, err)
+		}
+		job := filepath.Base(filepath.Dir(file))
+		out[job], talks[job] = task.Group, len(task.Then) > 0
 	}
-	return out, nil
+	return out, talks, nil
 }

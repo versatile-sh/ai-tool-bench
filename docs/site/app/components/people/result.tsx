@@ -31,11 +31,14 @@ import {
   JOBS,
   lostOf,
   NAMES,
+  openWords,
   SIDE_NAMES,
   standingOf,
   TESTED,
   valueOf,
 } from './result-words.ts'
+import { Tested } from '../score/tested.tsx'
+import { UNCLEAR } from '../score/words.ts'
 import { TestFacts } from './skill.tsx'
 import type { Text } from './texts.server.ts'
 import { opening, TextNumbers, Texts } from './texts.tsx'
@@ -143,7 +146,7 @@ function Price({ measures }: { measures: Measure[] }) {
     <State is={tone ?? 'even'}>
       {t('Price in a typical case: ', 'Preço num caso típico: ')}
       {changeWords(language, 'price', change)}
-      {!tone && t(', not proven', ', não comprovado')}
+      {openWords(language, price, 'skill')}
     </State>
   )
 }
@@ -180,13 +183,12 @@ function AllThree({
     skill: SIDE_NAMES.skill[language],
     sentence: SIDE_NAMES.sentence[language],
   }
-  const open = t(', not proven', ', não comprovado')
   const keptBy = (total: Total, side: SideId): Beside => {
     const value = countWords(language, total.sides[side])
     const doubt = side !== 'alone' && !total.tones[side] && missing(total, side) !== missing(total, 'alone')
     return {
       name: named(total),
-      value: doubt ? value + open : value,
+      value: doubt ? `${value}, ${UNCLEAR[language]}` : value,
       tone: doubt ? 'even' : total.tones[side],
     }
   }
@@ -199,20 +201,22 @@ function AllThree({
             {
               name: t('Against Claude alone', 'Contra só o Claude'),
               value:
-                finding === 'open' ? t('not proven', 'não comprovado') : t('no difference', 'sem diferença'),
+                finding === 'open'
+                  ? t('no clear difference', 'sem diferença clara')
+                  : t('no difference', 'sem diferença'),
               tone: 'even' as const,
             },
           ]
         : []),
       ...(side === 'alone'
         ? [{ name: t('Price', 'Preço'), value: t('the base', 'a base') }]
-        : change === undefined
+        : !price || change === undefined
           ? []
           : [
               {
                 name: t('Price', 'Preço'),
-                value: changeWords(language, 'price', change) + (price?.tones[side] ? '' : open),
-                tone: price?.tones[side] ?? ('even' as const),
+                value: changeWords(language, 'price', change) + openWords(language, price, side),
+                tone: price.tones[side] ?? ('even' as const),
               },
             ]),
       ...(kept ? [keptBy(kept, side)] : []),
@@ -244,11 +248,11 @@ function AllThree({
           meaning={language === 'en' ? undefined : words?.sentence}
           proven={standingOf(result)[language]}
         >
-          {dearer !== undefined && (
+          {price && dearer !== undefined && (
             <>
               {t('It costs ', 'Ela custa ')}
               <b>{changeWords(language, 'price', dearer)}</b>
-              {price?.tones.sentence ? '. ' : t(', not proven. ', ', não comprovado. ')}
+              {`${openWords(language, price, 'sentence')}. `}
             </>
           )}
           {kept && fewer > 0 && (
@@ -281,7 +285,7 @@ function Answer({
   main: Measure
 }) {
   const { t, language } = useLanguage()
-  const { first, findings, failures, wins, losses, promise, measures, totals } = result
+  const { first, findings, failures, wins, losses, promise, measures, totals, jobs, sessions } = result
   const finding = findings.skill
   const words = TESTED[skill.name]
   const { many } = words?.jobs ?? JOBS
@@ -303,6 +307,9 @@ function Answer({
       <p className="sk-verdict">
         <State is={TONES[finding]}>{headlineOf(result)[language]}</State>
         {first && <Badge>{(finding === 'open' ? decisionWords : firstPartWords)(language, first)}</Badge>}
+      </p>
+      <p className="s-amount">
+        <Tested score={{ task: { items: many }, tested: { examples: jobs.length, sessions } }} />
       </p>
       {easy && <p>{allRightWords(measures)[language]}</p>}
       {compared && <AllThree skill={skill} result={result} offer={offer} {...compared} />}

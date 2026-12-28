@@ -3,6 +3,8 @@ import type { LanguageId } from '../../../src/languages.ts'
 import { recordedWords } from '../../../src/data/first-part.ts'
 import { jobWords, small } from '../best/words.ts'
 import { capital, duration, share, valueOf } from '../score/words.ts'
+
+export { signed } from '../score/words.ts'
 import type { Advice, Leave, Open, Use } from './advice.ts'
 
 export type Say = (en: string, pt: string) => string
@@ -11,10 +13,6 @@ export const sayIn =
   (language: LanguageId): Say =>
   (en, pt) =>
     language === 'en' ? en : pt
-
-/** A change with its sign, as short as it can be said. */
-export const signed = (language: LanguageId, change: number): string =>
-  Math.abs(change) < 0.05 ? '0%' : `${change < 0 ? '\u2212' : '+'}${share(language, change)}`
 
 /** Which way a price or the length of a text went, for the line under its number. */
 export function movedWords(language: LanguageId, whole: boolean, change: number): string {
@@ -160,7 +158,7 @@ export function leaveParts(language: LanguageId, leave: Leave, name: string): Pa
     const way: Part = { text: small(leave.name[language]), is: 'done' }
     const why = leave.better
       ? t(': that is cheaper still.', ': fica ainda mais barato.')
-      : t(`: ${name} is not proven to be better.`, `: não está provado que ${name} ganha.`)
+      : t(`: ${name} does not clearly beat it.`, `: ${name} não ganha com clareza.`)
     return [
       { text: t('Leave it when ', 'Não use se ') },
       way,

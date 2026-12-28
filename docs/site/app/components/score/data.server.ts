@@ -1,5 +1,5 @@
 import { behindIn, losesNamed, luckOf } from '../../../src/data/choices.server.ts'
-import { evalOf, type Eval } from '../../../src/data/evals.server.ts'
+import { evalList, evalOf, type Eval } from '../../../src/data/evals.server.ts'
 import { excerptOf } from '../../../src/data/excerpt.ts'
 import type { Segment } from '../../../src/data/facts.ts'
 import { firstPartOf, type FirstPart } from '../../../src/data/first-part.ts'
@@ -43,6 +43,7 @@ import {
   withDoubt,
 } from '../../../src/data/scorecard.ts'
 import { mostOnlyOf } from '../../../src/data/ledger.server.ts'
+import { testedOf, type Tested } from '../../../src/data/tested.ts'
 import { caseOf, dataVersion } from '../../../src/data/store.server.ts'
 import { DEARER_BECAUSE, LEFT_OUT, TASKS, WHY, type Task } from '../../../src/i18n/asked.ts'
 import { labelOf } from '../../../src/data/labels.ts'
@@ -88,6 +89,8 @@ export type Score = {
   worst?: ProjectLoss
   task?: Task
   items: number
+  /** How much the two compared sides did: said beside every answer. */
+  tested: Tested
   /** Said in place of the verdict when the agent never used the tool, so nothing is claimed about it. */
   unused?: Words
   /** Set while the recording is only a first part, which the verdict says beside itself. */
@@ -131,6 +134,7 @@ const checked = (one?: Quality): Checked | undefined =>
     verdict: one.verdict,
     general: one.general,
     alone: one.alone,
+    interval: one.interval,
   }
 
 const NAMED = new Set([...CHECKS.factsRead, ...CHECKS.factsAnswer, ...CHECKS.beside])
@@ -148,7 +152,12 @@ function checksOf(outcomes: Quality[], model: boolean, preferred?: string): Chec
   const rest = otherChecks(outcomes, preferred)
   const beside: Checks['beside'] = model
     ? []
-    : rest.map((one) => ({ name: one.name, sides: [one.reference, one.candidate], verdict: one.verdict }))
+    : rest.map(({ name, reference, candidate, verdict, interval }) => ({
+        name,
+        sides: [reference, candidate],
+        verdict,
+        interval,
+      }))
   return {
     right: checked(model ? rest[0] : undefined),
     factsRead: checked(named(CHECKS.factsRead)),
@@ -467,9 +476,14 @@ function unbeatenIn({ id, suite: name, tool }: Eval, entry: Case): Answer['simpl
   return suite && arm ? { name: labelOf(suite, entry, arm), more: false } : undefined
 }
 
+const hasModel = ({ model }: Eval): boolean => Boolean(model) && model !== 'none'
+
+/** Whether a tool did whole jobs with an AI in any published test. */
+const didWholeJobs = (tool: string): boolean => evalList().some((one) => one.tool === tool && hasModel(one))
+
 function briefOf(meta: Eval, entry: Case): Brief {
   const sides = report(meta)
-  const model = Boolean(meta.model) && meta.model !== 'none'
+  const model = hasModel(meta)
   const first = firstPartOf(entry.harness.provisional ?? entry.declared?.provisional)
   const card = withDoubt(scorecard(measuredOf(entry, sides, model)))
   const { versus } = sides
@@ -488,6 +502,7 @@ function briefOf(meta: Eval, entry: Case): Brief {
   const dearer = answer?.proven && answer.change > 0 ? DEARER_BECAUSE[meta.id] : undefined
   const because = dearer ?? sides.use?.hardly
   if (answer && because) answer.because = because
+  if (answer && !model && !didWholeJobs(meta.tool)) answer.textOnly = true
   if (answer && leftOutOf(meta.id, entry, card)) answer.leftOut = LEFT_OUT[meta.id]?.said
   const drift = model && answer ? idleOf(entry, sides) : undefined
   const idle = drift?.proven || (answer && isOpen(answer)) ? drift : undefined
@@ -504,6 +519,10 @@ function briefOf(meta: Eval, entry: Case): Brief {
     ...(findings && { findings }),
     task: TASKS[meta.id],
     items: sides.count,
+    tested: testedOf(entry.items, [sides.base.arm, sides.main.arm], {
+      model,
+      metric: mainMetric(entry)?.name,
+    }),
     ...(unused && { unused }),
     ...(first && { first }),
     proof: `/${meta.suite}/${meta.tool}/proof/${meta.id}`,
@@ -557,7 +576,7 @@ export function answerOfSide(meta: Eval, arm: string): Answer | undefined {
   const sides = report(meta)
   const main = sides.other.find((side) => side.arm === arm)
   if (!entry || !main) return undefined
-  const model = Boolean(meta.model) && meta.model !== 'none'
+  const model = hasModel(meta)
   const first = firstPartOf(entry.harness.provisional ?? entry.declared?.provisional)
   const card = scorecard(measuredOf(entry, Object.assign({}, sides, { main }), model))
   return answerOf(card, undefined, first)

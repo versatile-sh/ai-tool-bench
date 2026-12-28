@@ -1,9 +1,11 @@
 import type { Choice } from '../../../src/data/choices.ts'
+import { leanOf } from '../../../src/data/situation.ts'
 import type { Words } from '../../../src/data/status.ts'
 import type { Tone } from '../../../src/data/tone.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { best, type Dearer } from '../best/data.server.ts'
-import { share } from '../score/words.ts'
+import { briefScoreOf } from '../score/data.server.ts'
+import { headlineOf, share } from '../score/words.ts'
 import { beyond, type Beyond } from './beyond.server.ts'
 import { groupsOf, SECOND, select, type CallRow, type Select } from './data.server.ts'
 
@@ -133,21 +135,29 @@ const losingOf = (rows: CallRow[]): Verdict[] =>
     ]
   })
 
-const UNPROVEN: Words = { en: 'no proven saving', 'pt-br': 'economia sem prova' }
+const UNPROVEN: Words = { en: 'no clear saving', 'pt-br': 'sem economia clara' }
+
+/** The label of the test itself where its result leans one way, so that both pages call it the same. */
+function openLabel({ tool, test }: CallRow): Words {
+  const answer = tool && test && briefScoreOf(test.href.split('/').at(-1) ?? '', tool)?.answer
+  if (!answer || !leanOf(answer)) return UNPROVEN
+  const said = headlineOf(answer)
+  return both((language) => said[language].charAt(0).toLowerCase() + said[language].slice(1))
+}
 
 /** The questions to a tool that won with other questions, and does not with these. */
 const unprovenOf = (rows: CallRow[]): Verdict[] =>
   rows
     .filter(({ standing, reason, kind }) => standing === 'off' && reason === 'no-saving' && kind)
-    .map(({ id, name, tool, why, right, test }) => ({
-      id,
-      name,
-      tool,
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      tool: row.tool,
       tone: 'even',
-      badge: UNPROVEN,
-      said: [why],
-      right,
-      test,
+      badge: openLabel(row),
+      said: [row.why],
+      right: row.right,
+      test: row.test,
     }))
 
 const beyondOf = ({ id, tested, tool, lost, said, test }: Beyond): Verdict => ({

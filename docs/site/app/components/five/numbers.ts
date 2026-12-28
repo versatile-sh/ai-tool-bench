@@ -1,8 +1,10 @@
 import { isSlight } from '../../../src/data/duel.ts'
 import { isSmallLoss, shareLost } from '../../../src/data/loss.ts'
-import { isFilled, type Answer, type Row, type Taken } from '../../../src/data/scorecard.ts'
+import { isFilled, type Answer, type Filled, type Row, type Taken } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
+import { leanOf } from '../../../src/data/situation.ts'
 import { toneOf } from '../../../src/data/tone.ts'
+import { headlineOf } from '../score/words.ts'
 
 /** What the strip of a whole job shows, in the order of the page. */
 export const OF_JOBS = ['price', 'wait', 'reasoned', 'read', 'written', 'right'] as const
@@ -28,7 +30,9 @@ export type Cell = {
   averaged?: true
   /** The change of a typical job, written with one digit as the rest of its page has it. */
   typical?: true
-}
+  /** The main number of a test that proves nothing, where its range lies almost wholly on one side. */
+  leans?: true
+} & Pick<Filled, 'points' | 'compared' | 'unasked'>
 
 /** Who is better: a side with proven fewer right answers never is, whatever it costs. */
 export type Verdict = 'with' | 'without' | 'lossy' | 'open'
@@ -38,6 +42,8 @@ export type Five = {
   verdict: Verdict
   /** The yes has a catch, which the answer of the test names. */
   caught?: boolean
+  /** What the answer of the test is called everywhere, where these numbers speak for no side. */
+  label?: Words
   /** A way that people already have and that the tool is not proven to beat. */
   rival?: Words
   /** What a job is called, in the plural. */
@@ -72,7 +78,7 @@ function cellOf(id: FiveId, row: Row | undefined, { answer, typical, counted }: 
   if (counted && id === 'right')
     return { id, state: counted.state, sides: counted.sides, change: changeOf(id, counted.sides) }
   if (!row || !isFilled(row)) return { id, state: 'missing' }
-  const { sides, mark, held, doubt } = row
+  const { sides, mark, held, doubt, points, compared, unasked } = row
   const change = typical?.[id] ?? changeOf(id, sides)
   const main = id === (answer?.main ?? 'price')
   const proven = main && answer ? answer.proven : row.proven
@@ -92,6 +98,10 @@ function cellOf(id: FiveId, row: Row | undefined, { answer, typical, counted }: 
     state: state(),
     sides,
     change,
+    ...(main && answer && leanOf(answer) && { leans: true as const }),
+    ...(points && { points }),
+    ...(compared && { compared }),
+    ...(unasked && { unasked }),
     ...(averaged && { averaged }),
     ...(typical?.[id] !== undefined && { typical: true as const }),
   }
@@ -112,7 +122,7 @@ function verdictOf(cells: Cell[], { answer, purpose, rival }: Asked): Verdict {
 
 /** The numbers of a test side by side with nothing installed, and which side they speak for. */
 export function fiveOf(rows: Row[], model: boolean, asked: Asked = {}): Five {
-  const { answer, rival, many, counted, typical } = asked
+  const { answer, purpose, rival, many, counted, typical } = asked
   const whole = counted && rows.filter(isFilled).find(({ id }) => id === 'right')?.sides
   const cells = (model ? OF_JOBS : OF_TEXTS).map((id) =>
     cellOf(
@@ -126,6 +136,10 @@ export function fiveOf(rows: Row[], model: boolean, asked: Asked = {}): Five {
     cells,
     verdict,
     ...(verdict === 'with' && toneOf(answer).catch && { caught: true }),
+    ...(verdict === 'open' &&
+      answer &&
+      !purpose &&
+      !(rival && answer.proven) && { label: headlineOf(answer) }),
     ...(rival && { rival }),
     ...(many && { many }),
     ...(counted && { right: counted.name }),

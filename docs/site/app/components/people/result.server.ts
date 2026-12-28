@@ -116,6 +116,7 @@ function measuresOf(entry: Case, arms: OfSides<string>, pairs: Pairs, promise?: 
         values,
         tones,
         typical,
+        ranges: known((side) => (side === 'alone' ? undefined : pairs[side].metrics[metric]?.interval)),
         ...(index === 0 && { decides: true as const }),
       },
     ]

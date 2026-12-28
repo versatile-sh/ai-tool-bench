@@ -470,3 +470,23 @@ These lines are new, and nothing else in the frozen files changed. [`TestNothing
 | `sessions/held-out/coding/1/build-commander.toml` | `known = "The check does not try the case that the reason names."` |
 
 The checks themselves stay as they were, so no verdict and no number changes.
+
+## 28 December 2026: three published verdicts of build-busboy are in doubt
+
+**No count changes.** The sides are open, and [the main count stays](#26-december-2026-0657-the-ways-to-count-before-anybody-opens-a-side) what the rules of the freeze give. This section says what we found later and what it would change.
+
+**What we found.** The request `express` of `build-busboy` wants a promise that "rejects when something goes wrong", and the truth of the job says that it does not wait forever. We sent forms in which the second file fails while the first one is still being written. Some changes then never settle. Each case ran 20 times on each of the 27 changes of both recordings, with the same limit of 5 seconds. The other two requests of these recordings leave this case open, so it counts only for `express`.
+
+| Recording | Side | Change | Published | Waits, when the second file has an unsafe field name |
+| --- | --- | --- | --- | ---: |
+| tools | no-tool | `341a52ec036c3e47` | right | 12 of 20 |
+| tools | caveman | `a137512739914232` | right | 10 of 20 |
+| tools | rtk | `8044898dd8ea2962` | wrong | 20 of 20 |
+| tools | one-sentence | `6df2fa3fba009b9a` | wrong | 10 of 20 |
+| small-start | gentle | `0d2d208b27460d21` | right | 20 of 20 |
+
+The other `express` changes, those of `does-nothing`, `ponytail`, `four-tools` and `nothing`, never waited.
+
+**Two new readers** got the changes of `no-tool` and `caveman`, the known change `wren` and the change of `nothing`, without a side or an earlier verdict. Each alone called the first three wrong and the last one right. Nobody has read the change of `gentle` again.
+
+**What it would change.** Without these verdicts, `no-tool` has 131 right jobs of 140 in place of 132, and `caveman` 124 in place of 125. `gentle` would lose one as well. `ponytail` stays at 130 and `rtk` at 125. The check of the job does not try this case.

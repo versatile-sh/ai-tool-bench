@@ -422,6 +422,25 @@ A failed session is paid for and gives nothing. So we divide everything that a s
 | **Solid** | The answer stayed the same without any single family, with five other series of random draws, and with random signs |
 | **Fragile** | One of these attempts changed the answer |
 
+### The labels on the pages
+
+"Not proven" is the word of the rule, and it stands in every file with numbers. It hides how much was tested and what came out, so no page about a result shows it. Such a page shows one label for the whole result, how many jobs and sessions stand behind it, and the interval in plain words. The label changes no verdict and no colour.
+
+| Label | Exactly when |
+|---|---|
+| **No clear difference** | Not proven, and no other line of this table fits |
+| **Probably saves**, **probably costs more** | Not proven, but the result leans: at most [a tenth](site/src/data/situation.ts "LEAN = 0.1") of the length of the interval lies on the other side of zero. The total change, the typical change and, where the verdict names it, the side of most examples point the same way, the total change is at least 1%, and no part of the recording is missing. For "probably saves" the answers must also be held |
+| **Saves, but may make more mistakes** | The saving is proven, and that the answers stay as good is not |
+| **Saves, but loses something** | The saving is proven, and so is a loss that is more than small |
+| **Too few tests to say** | Too few families for a verdict, so there is no interval |
+| **Almost no change** | The total change is below 1% |
+| **Shorter output, whole job not tested yet** | The shorter output is proven, and no agent has done a whole job with it |
+| **Not tested yet** | There is no result at all |
+
+**An example.** Our map changed the price of [the questions about callers](../results/graphify-2-callers.md) by [-3.8%](../results/graphify-2-callers.json "comparisons[arm=setsuzoku,against=no-tool].metrics.cost in dollars.total_change_pct"), and the interval of a typical job goes from [-7.5%](../results/graphify-2-callers.json "comparisons[arm=setsuzoku,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [-0.6%](../results/graphify-2-callers.json "comparisons[arm=setsuzoku,against=no-tool].metrics.cost in dollars.ci95_pct[1]"). It lies wholly below zero, but [the signed ranks](#signed-ranks-a-second-look-that-can-only-take-away) took the proof away, with [0.0833](../results/graphify-2-callers.json "comparisons[arm=setsuzoku,against=no-tool].metrics.cost in dollars.checks.signed_rank_p"). So the page says "Probably saves" in yellow, and that more tests are needed. It names no probability, because none of our numbers is the chance that a tool saves. The same tenth decides about a single measure, such as the waiting: there the page says "leans one way, more tests needed".
+
+**Function** [`leanOf` and `situationOf`](site/src/data/situation.ts), **tests** [`situation.test.ts`](site/src/data/situation.test.ts).
+
 "Absence of evidence is not evidence of absence" is the title of a [note by two statisticians](https://doi.org/10.1136/bmj.311.7003.485 "read 2026-12-24") about exactly this mistake.
 
 ## Which function computes what

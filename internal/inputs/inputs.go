@@ -98,6 +98,8 @@ func once(name, dest string, fill func(into string) error) (string, error) {
 	return dest, os.Rename(partial, dest)
 }
 
+const ready = "local"
+
 // Folder returns the folder that holds the downloads, and makes it when it is not there.
 func Folder() (string, error) {
 	dir := chosen

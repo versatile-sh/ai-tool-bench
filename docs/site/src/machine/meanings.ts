@@ -1,4 +1,5 @@
 import type { QualityVerdict, Silence, State, Verdict } from '../data/model.ts'
+import { SITUATION_MEANINGS, situationId, SITUATIONS } from '../data/situation.ts'
 import type { Words } from '../data/status.ts'
 import { TONE_MEANINGS } from '../data/tone.ts'
 import { VERDICTS } from './verdict.server.ts'
@@ -42,6 +43,11 @@ const STATES: Record<State, Words> = {
     'pt-br': 'O teste compara o que dois programas relatam e não afirma economia.',
   },
 }
+
+/** What stands behind each verdict, by the name that the files give it. */
+const SITUATION: Record<string, Words> = Object.fromEntries(
+  SITUATIONS.map((situation) => [situationId(situation), SITUATION_MEANINGS[situation]]),
+)
 
 const MEASURED: Record<Verdict | Silence, Words> = {
   improves: {
@@ -167,6 +173,7 @@ const FIELDS: Record<string, Words> = {
 export const MEANINGS = {
   verdicts: VERDICTS,
   tones: TONE_MEANINGS,
+  situations: SITUATION,
   states: STATES,
   measure_verdicts: MEASURED,
   check_verdicts: CHECKED,

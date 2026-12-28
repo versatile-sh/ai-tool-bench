@@ -296,7 +296,7 @@ describe('a test in which an AI does whole jobs', () => {
         change_pct: -5,
         examples_less: 12,
         sentence: {
-          en: 'Each job is 5% cheaper, but case by case it is not clear. Cheaper in 12 of 12 jobs. 57 of 60 jobs right and safe, against 60 of 60 with nothing added.',
+          en: 'Each job is 5% cheaper in this test, but more tests are needed to be sure. Cheaper in 12 of 12 jobs. 57 of 60 jobs right and safe, against 60 of 60 with nothing added.',
         },
       },
     ])
@@ -304,7 +304,7 @@ describe('a test in which an AI does whole jobs', () => {
 
   test('stands in the map with price, right answers, time, reasoning and requests', () => {
     expect(text('/llms.txt')).toContain(
-      'Price: $0.100 without, $0.075 with, 25% cheaper (better); Right answers: 60 of 60 without, 58 of 60 with, 2 fewer (may be chance); Total time: 40.0 s without, 30.0 s with, 10.0 s faster (better); Reasoning tokens: 800 without, 600 with, 200 fewer (better); Requests to the AI: 12 without, 9 with, 3 fewer (better).',
+      'Price: $0.100 without, $0.075 with, 25% cheaper (better); Right answers: 60 of 60 without, 58 of 60 with, 2 fewer (not clear); Total time: 40.0 s without, 30.0 s with, 10.0 s faster (better); Reasoning tokens: 800 without, 600 with, 200 fewer (better); Requests to the AI: 12 without, 9 with, 3 fewer (better).',
     )
   })
 
