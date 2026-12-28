@@ -161,6 +161,45 @@ func about(all map[string]*known, text string) []*known {
 	return found
 }
 
+var quotesAResult = regexp.MustCompile(`\[([^\]\n]*)\]\(([^)\s]*sessions/[a-z0-9-]+-result/README\.md) "([^"\n]+)"\)`)
+
+func withoutQuoted(text, folder string) string {
+	return quotesAResult.ReplaceAllStringFunc(text, func(link string) string {
+		m := quotesAResult.FindStringSubmatch(link)
+		result, err := os.ReadFile(filepath.Join(folder, m[2]))
+		if err != nil || !strings.Contains(string(result), m[3]) {
+			return link
+		}
+		for _, number := range quoted.FindAllString(m[1], -1) {
+			if !slices.Contains(quoted.FindAllString(m[3], -1), number) {
+				return link
+			}
+		}
+		return ""
+	})
+}
+
+func TestANumberQuotedFromAWrittenResultMustStandThere(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(folder, "sessions/one-result"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "sessions/one-result/README.md"), []byte("It was 0.4% cheaper."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for link, taken := range map[string]bool{
+		`[0.4% cheaper](sessions/one-result/README.md "was 0.4% cheaper")`: true,
+		`[0.9% cheaper](sessions/one-result/README.md "was 0.4% cheaper")`: false,
+		`[0.9% cheaper](sessions/one-result/README.md "was 0.9% cheaper")`: false,
+		`[0.4% cheaper](sessions/two-result/README.md "was 0.4% cheaper")`: false,
+		`[0.4% cheaper](sessions/one-result/README.md)`:                    false,
+	} {
+		if got := withoutQuoted(link, folder) == ""; got != taken {
+			t.Errorf("%s: taken out %v, want %v", link, got, taken)
+		}
+	}
+}
+
 func TestEveryNumberOfTheDocumentsIsInTheResults(t *testing.T) {
 	all := read(t)
 	hidden := regexp.MustCompile("(?s)" + regexp.QuoteMeta(startMark) + ".*?" + regexp.QuoteMeta(endMark) +
@@ -170,7 +209,7 @@ func TestEveryNumberOfTheDocumentsIsInTheResults(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		text := hidden.ReplaceAllStringFunc(string(raw), func(s string) string {
+		text := hidden.ReplaceAllStringFunc(withoutQuoted(string(raw), filepath.Dir("../../"+file)), func(s string) string {
 			return " " + strings.Repeat("\n", strings.Count(s, "\n"))
 		})
 		heading := ""
