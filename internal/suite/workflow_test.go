@@ -13,7 +13,7 @@ import (
 
 const onlyTheSite = "needs.changes.outputs.site_only != 'true'"
 
-var runAlways = []string{"changes", "site", "lint", "semgrep"}
+var runAlways = []string{"changes", "site", "site-links", "lint", "semgrep"}
 
 func jobs(t *testing.T) map[string]string {
 	t.Helper()
