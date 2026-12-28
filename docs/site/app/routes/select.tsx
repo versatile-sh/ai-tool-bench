@@ -4,10 +4,10 @@ import { SOURCE } from '../../src/data/select.ts'
 import { languageOf } from '../../src/languages.ts'
 import { pageMeta } from '../../src/meta.ts'
 import { select } from '../components/select/data.server.ts'
+import { gains } from '../components/select/gains.server.ts'
+import { Gains } from '../components/select/gains.tsx'
 import { Hero } from '../components/select/hero.tsx'
 import { PartsCard } from '../components/select/parts-card.tsx'
-import { Verdicts } from '../components/select/verdicts.tsx'
-import { verdicts } from '../components/select/verdicts.server.ts'
 import { DOES, ELSE, PARTS } from '../components/select/words.ts'
 import '../styles/select.css'
 import type { Route } from './+types/select'
@@ -18,7 +18,7 @@ export function loader({ params }: { params: { part?: string } }) {
   const [, ...named] = PARTS
   const part = named.find((id) => id === params.part)
   if (!found || (params.part && !part)) throw data(null, { status: 404 })
-  return { ...found, verdicts: verdicts(), part }
+  return { ...found, gains: gains(), part }
 }
 
 /** Localized title of our own tool. */
@@ -27,13 +27,13 @@ export const meta = ({ location }: Route.MetaArgs) => {
   return pageMeta(location.pathname, PROGRAM, `${DOES[id]} ${ELSE[id]}`)
 }
 
-/** Our own program on two screens: what it calls, asks about and never calls, and one card that explains the rest. */
+/** Our own program on two screens: where each tool wins or loses and what it does there, and one card that explains the rest. */
 export default function SelectPage({ loaderData }: Route.ComponentProps) {
-  const { verdicts: of, ...found } = loaderData
+  const { gains: of, ...found } = loaderData
   return (
     <div className="p-page p-cards ren">
       <Hero {...SOURCE} />
-      {of && <Verdicts of={of} all={found.counts.all} />}
+      {of && <Gains of={of} all={found.counts.all} />}
       <PartsCard {...SOURCE} {...found} />
     </div>
   )

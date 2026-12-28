@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CEILINGS } from '../data/ceilings.ts'
+import { START_PRICES } from '../data/start-prices.ts'
 import { repository } from './trial.ts'
 
 const linesOf = (name: string): string[] =>
@@ -32,6 +33,7 @@ describe('the image of the site', () => {
     'sessions/skills/a/plan.toml',
     'docs/METHOD.md',
     CEILINGS,
+    START_PRICES,
   ])('holds the data that pages are made from: %s', (path) => {
     expect(copied.some((source) => new Bun.Glob(`${source}{,/**}`).match(path))).toBe(true)
   })

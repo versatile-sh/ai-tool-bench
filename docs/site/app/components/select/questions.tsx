@@ -51,8 +51,8 @@ export const ASKED: { asks: Words; answer: Words }[] = [
   {
     asks: { en: 'Where does it help most?', 'pt-br': 'Onde ele mais ajuda?' },
     answer: {
-      en: `With long data that you paste: run it through \`${PROGRAM_ID} paste\` first, and paste the short text. With commands in Claude Code it seldom acts: Claude mostly writes the short form by itself, or joins several commands in one line, and there it touches nothing. What a failed command prints also stays as it is.`,
-      'pt-br': `Com dados longos que você cola: passe antes por \`${PROGRAM_ID} paste\` e cole o texto curto. Com comandos no Claude Code ele raramente age: o Claude quase sempre já escreve a forma curta, ou junta vários comandos numa linha, e aí ele não toca em nada. O que um comando que falhou imprime também fica como está.`,
+      en: `At the start of a session, if you switch the lighter start on. Then with long data that you paste: run it through \`${PROGRAM_ID} paste\` first, and paste the short text. With commands in Claude Code it seldom acts: Claude mostly writes the short form by itself, or joins several commands in one line, and there it touches nothing. What a failed command prints also stays as it is.`,
+      'pt-br': `No começo de uma sessão, se você ligar o começo mais leve. Depois, com dados longos que você cola: passe antes por \`${PROGRAM_ID} paste\` e cole o texto curto. Com comandos no Claude Code ele raramente age: o Claude quase sempre já escreve a forma curta, ou junta vários comandos numa linha, e aí ele não toca em nada. O que um comando que falhou imprime também fica como está.`,
     },
   },
   {
