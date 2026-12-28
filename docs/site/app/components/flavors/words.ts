@@ -15,6 +15,9 @@ const COUNTED = {
 
 /** How much shorter a text gets, and what was counted to say so. */
 export const lengthWords = (language: LanguageId, { shorter, counted, over, of }: Length) => ({
-  short: language === 'en' ? `${shorter}% shorter` : `${shorter}% mais curto`,
+  short:
+    language === 'en'
+      ? `${shorter.toLocaleString(language)}% shorter`
+      : `${shorter.toLocaleString(language)}% mais curto`,
   counted: `${COUNTED[counted][language]}, ${int(language, over)} ${OF[of][language]}`,
 })

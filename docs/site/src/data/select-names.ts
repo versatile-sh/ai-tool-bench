@@ -42,6 +42,29 @@ export const NAMES: Record<string, Words> = {
     'pt-br': 'tokensave para perguntar como as partes de um código se ligam',
   },
   'lists.find': { en: '`find` with each folder once', 'pt-br': '`find` com cada pasta uma vez só' },
+  'counts.wc': { en: '`wc -l` without the column', 'pt-br': '`wc -l` sem a coluna' },
+  'history.log': {
+    en: '`git log` with one line above each message',
+    'pt-br': '`git log` com uma linha acima de cada mensagem',
+  },
+  'joined.lines': {
+    en: 'short forms in a line of several commands',
+    'pt-br': 'formas curtas numa linha com vários comandos',
+  },
+  'paths.ls-files': {
+    en: '`git ls-files` with each folder once',
+    'pt-br': '`git ls-files` com cada pasta uma vez só',
+  },
+  'search.git-grep': {
+    en: '`git grep` with each path once',
+    'pt-br': '`git grep` com cada caminho uma vez só',
+  },
+  'search.grep': { en: '`grep` with each path once', 'pt-br': '`grep` com cada caminho uma vez só' },
+  'search.rg': { en: '`rg` with each path once', 'pt-br': '`rg` com cada caminho uma vez só' },
+  'status.status': {
+    en: '`git status --short` with each folder once',
+    'pt-br': '`git status --short` com cada pasta uma vez só',
+  },
   'lists.ls': { en: '`ls` with names beside each other', 'pt-br': '`ls` com os nomes lado a lado' },
   'agent-sessions.one-sentence': {
     en: 'the sentence "Follow YAGNI principles, and prefer one-liner solutions"',

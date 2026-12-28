@@ -18,7 +18,7 @@ import type { Toned } from '../../../src/data/tone.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { decidedBy } from '../best/badges.ts'
 import { beatenIn, best, choiceRows, type Dearer, type Row } from '../best/data.server.ts'
-import { jobWords, lossBadge, QUESTIONS, WAITS, wayWords } from '../best/words.ts'
+import { lossBadge, QUESTIONS, WAITS, wayWords } from '../best/words.ts'
 import { displayTool } from '../bench.tsx'
 import { capital, share } from '../score/words.ts'
 import { ORDER, PASTED, type Counts } from './words.ts'
@@ -58,6 +58,8 @@ export type CallRow = {
   /** What is gone from the text, and the same in one short line; nothing where nobody counted it. */
   lost?: Words
   loses?: Words
+  /** How many of the counted things are still in its text. */
+  facts?: Row['facts']
   /** True when the number is of the price of whole jobs, and not of the text that Claude reads. */
   priced?: boolean
   toned: Toned
@@ -79,9 +81,6 @@ export type PastedRow = CallRow & {
   behind?: Words
 }
 
-/** One command with the ways that our tool knows for it, each tool once, the one that came furthest first. */
-export type Example = { id: string; typed: Words; rows: CallRow[] }
-
 export type Select = {
   counts: Counts
   /** Every call: what is on first, then what asks, what waits and what is off. */
@@ -90,7 +89,6 @@ export type Select = {
   kinds: Words[]
   /** Those for a text that a person pastes, in the same order. */
   pasted: PastedRow[]
-  examples: Example[]
   /** How many questions one call has to pass. */
   questions: number
   /** The most that all shorter ways without a loss can take off the price of a usual job, in per cent. */
@@ -115,7 +113,7 @@ const typedOf = ({ typed, ending }: Call): Words | undefined => {
 }
 
 /** The change that the benchmark found: of the whole test, so that it is the number of its page. */
-function briefOf({ change, choice: { named, metric = '' } }: Row): Brief | undefined {
+export function briefOf({ change, choice: { named, metric = '' } }: Row): Brief | undefined {
   const by = named?.change ?? change
   if (by === undefined || isSlight(by)) return undefined
   const number = both((language) => share(language, by))
@@ -135,7 +133,7 @@ const shortMore = (change: number): Words => ({
 const NOTHING_LOST: Words = { en: 'nothing is lost', 'pt-br': 'nada se perde' }
 
 /** What the text loses in one short line: the first of the named things, or how many of the facts. */
-function losesOf({ lost, choice: { named } }: Row): Words | undefined {
+export function losesOf({ lost, choice: { named } }: Row): Words | undefined {
   if (named) return both((language) => lossBadge(language, named.parts))
   if (lost?.en === 'nothing') return NOTHING_LOST
   return lost && { en: `loses ${lost.en}`, 'pt-br': `perde ${lost['pt-br']}` }
@@ -262,6 +260,7 @@ function rowOf(call: Renewed, row: Row | undefined): CallRow | PastedRow {
     why: whyOf(call, row),
     lost: row?.lost,
     loses: row && losesOf(row),
+    facts: row?.facts,
     priced: row && decidedBy(row).metric === COST,
     toned: row?.toned ?? { tone: 'none', catch: false },
     right,
@@ -316,36 +315,6 @@ export function groupsOf<One>(all: One[], nameOf: (one: One) => string): [name: 
   return [...groups]
 }
 
-const SHOWN = 6
-
-/** What came out for the ways of a command, as one name: two commands with the same one tell the same story. */
-const outcomesOf = ({ rows }: Example): string[] =>
-  rows.map(({ standing, reason }) => (standing === 'off' ? reason : standing))
-
-/** The commands of the picture, one for each story: first one that is on, then those with most ways that lose nothing. */
-function examplesOf(rows: CallRow[]): Example[] {
-  const all = groupsOf(
-    rows.filter(({ job, typed }) => job && typed),
-    ({ job = '' }) => job,
-  ).map(([id, ways]): Example => {
-    const known = jobWords(id).typed
-    const each = groupsOf(ways, ({ to }) => to.en).flatMap(([, [first]]) => first ?? [])
-    return { id, typed: known ? same(known) : (ways[0]?.typed ?? same(id)), rows: each }
-  })
-  const many = ({ rows: ways }: Example, standing: Standing): number =>
-    ways.filter((way) => way.standing === standing).length
-  const ahead = (a: Example, b: Example): number =>
-    many(b, 'on') - many(a, 'on') || many(b, 'waits') - many(a, 'waits') || many(b, 'asks') - many(a, 'asks')
-  const told = new Set<string>()
-  return all
-    .toSorted(ahead)
-    .filter((example) => {
-      const story = outcomesOf(example).join(' ')
-      return !told.has(story) && told.add(story)
-    })
-    .slice(0, SHOWN)
-}
-
 const countsOf = (all: Pick<CallRow, 'standing' | 'next'>[]): Counts => {
   const of = (standing: Standing): number => all.filter((one) => one.standing === standing).length
   const next = all.filter((one) => one.standing === 'on' && one.next).length || undefined
@@ -367,7 +336,6 @@ export function selectOf(
     rows,
     kinds: [...kinds.values()],
     pasted: rows.filter(isPasted),
-    examples: examplesOf(rows),
   }
 }
 

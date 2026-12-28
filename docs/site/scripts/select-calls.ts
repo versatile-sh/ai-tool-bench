@@ -89,6 +89,8 @@ const others = read('tables/today.tsv')
     return [[id, { tool: row === 'tested' ? tool : undefined, test, side }]]
   })
 
-const copy = { commit, released, next, today, facts: Object.fromEntries([...functions, ...others]) }
+const upcoming = `v${text(obj(obj(parse(read('Cargo.toml')))['package'])['version'])}`
+
+const copy = { commit, released, upcoming, next, today, facts: Object.fromEntries([...functions, ...others]) }
 writeFileSync(COPY, `${JSON.stringify(copy, null, 2)}\n`)
 console.log(`${COPY} is the table of ${from}. Now run: bun test src/data/select.test.ts`)

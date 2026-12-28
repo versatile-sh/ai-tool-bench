@@ -9,6 +9,9 @@ import { headlineOf, share } from '../score/words.ts'
 import { beyond, type Beyond } from './beyond.server.ts'
 import { groupsOf, SECOND, select, type CallRow, type Select } from './data.server.ts'
 
+/** How much of a whole is there, in per cent: what is still in the text, or what the job costs beside the same job without it. */
+export type Part = { of: 'text' | 'price'; is: number }
+
 /** One thing that our own program calls, asks about or never calls: the result in a few words, and behind a click the rest. */
 export type Verdict = {
   id: string
@@ -19,6 +22,7 @@ export type Verdict = {
   at?: Words
   tone: Tone
   badge: Words
+  part?: Part
   said: Words[]
   right?: Omit<NonNullable<Choice['right']>, 'test'>
   /** Set for a question about code, which is no command and no pasted text. */
@@ -58,6 +62,14 @@ export function joined(names: Words[]): Words {
   })
 }
 
+const HUNDRED = 100
+
+const priceOf = (change: number): Part => ({ of: 'price', is: HUNDRED + change })
+
+/** What is still in the text, where somebody counted it. */
+export const textOf = (facts: CallRow['facts']): Part | undefined =>
+  facts && { of: 'text', is: (HUNDRED * facts.kept) / facts.of }
+
 const NO_NUMBER: Words = { en: 'proven', 'pt-br': 'comprovada' }
 
 /** What a call shares with the others of its line. */
@@ -82,6 +94,7 @@ export function calledOf(rows: CallRow[], standing: 'on' | 'asks'): Verdict[] {
         at: first.second ? SECOND : undefined,
         tone: standing === 'on' ? 'good' : 'even',
         badge: brief ? both((language) => `${brief.number[language]} ${brief.of[language]}`) : NO_NUMBER,
+        part: first.priced ? priceOf(first.change) : textOf(first.facts),
         said: [first.why],
         right: first.right,
         question: asked.length > 0,
@@ -101,6 +114,7 @@ const dearerOf = ({ tool, name, job, change, why, right, test }: Dearer): Verdic
   badge: both((language) =>
     language === 'en' ? `${share(language, change)} more expensive` : `${share(language, change)} mais caro`,
   ),
+  part: priceOf(change),
   said: why ? [why] : [],
   right,
   test,
@@ -124,6 +138,7 @@ const losingOf = (rows: CallRow[]): Verdict[] =>
         tool,
         tone: 'bad',
         badge: LOSES,
+        part: textOf(first.facts),
         said:
           typed.length > 1
             ? typed.map(({ typed: command, name, loses, said }) =>
@@ -155,6 +170,7 @@ const unprovenOf = (rows: CallRow[]): Verdict[] =>
       tool: row.tool,
       tone: 'even',
       badge: openLabel(row),
+      part: row.priced ? priceOf(row.change) : undefined,
       said: [row.why],
       right: row.right,
       test: row.test,

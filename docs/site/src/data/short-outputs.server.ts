@@ -8,8 +8,8 @@ import { isRecord } from './stamped.server.ts'
 /** The published results of the tests that asked Claude about the short form of command output, newest first. */
 export const SHORT_RESULTS = ['sessions/short-outputs-again-result', 'sessions/short-outputs-result']
 
-/** The answers about one command that were right from its plain output and from the short one. */
-export type ShortCommand = { command: string; plain: number; short: number; of: number }
+/** The answers about one command that were right from its plain output and from the short one, by the id of its way in our program. */
+export type ShortCommand = { command: string; way: string; plain: number; short: number; of: number }
 
 /** One test, with the commands that are shown from it. */
 export type ShortTest = {
@@ -66,6 +66,7 @@ export function switchOnOf(tool: string): SwitchOn | undefined {
     commands.push(
       ...shown.map((row) => ({
         command: text(row['command']),
+        way: text(row['way']),
         plain: count(row['right_plain']),
         short: count(row['right_short']),
         of: count(row['of']),
