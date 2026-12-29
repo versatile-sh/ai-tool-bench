@@ -115,20 +115,20 @@ test('a tool that stood beside a program of ours keeps its own version', () => {
   expect(beside).toMatchObject({ version: '2.2.0', unreleased: undefined })
 })
 
-test('the long text for programs says once that a program is not released yet', () => {
+const waiting = evalList().flatMap(({ suite, tool, id }) => {
+  const entry = suiteData(suiteById(suite)!).cases.find((one) => one.id === id && one.tool === tool)
+  return entry?.publicWith ? [{ suite, tool, id, release: entry.publicWith }] : []
+})
+
+test('the long text for programs says that a program is not released yet only while one is not', () => {
   const lines = llmsFull('en')
     .split('\n')
     .filter((line) => line.includes(NO_PUBLIC_VERSION.not_measured.en))
-  expect(lines.length).toBeGreaterThan(0)
+  expect(lines.length > 0).toBe(waiting.length > 0)
   expect(lines.filter((line) => line.includes('newest'))).toEqual([])
 })
 
 describe('a test of a program that nobody can get yet', () => {
-  const waiting = evalList().flatMap(({ suite, tool, id }) => {
-    const entry = suiteData(suiteById(suite)!).cases.find((one) => one.id === id && one.tool === tool)
-    return entry?.publicWith ? [{ suite, tool, id, release: entry.publicWith }] : []
-  })
-
   test.each(waiting)('$tool $id says so, gives no address and no version', ({ suite, tool, id, release }) => {
     const html = drawn(suite, tool, id)
     const { inputs } = toolProof(suite, tool, id)!
