@@ -1,7 +1,7 @@
 import { isSlight } from '../../../src/data/duel.ts'
 import { recordedWords } from '../../../src/data/first-part.ts'
 import type { Answer, Filled } from '../../../src/data/scorecard.ts'
-import { situationOf, type Situation } from '../../../src/data/situation.ts'
+import { situationOf } from '../../../src/data/situation.ts'
 import type { Words } from '../../../src/data/status.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { toneOf, toneOfRow, type Tone, type Toned } from '../../../src/data/tone.ts'
@@ -16,7 +16,7 @@ import {
   valueOf,
 } from '../score/words.ts'
 
-/** The tones that give a tool a place of its own on the ruler: it has a verdict. */
+/** The tones that give a tool a row of its own in the list: it has a verdict. */
 export const hasVerdict = (tone: Tone): boolean => tone === 'good' || tone === 'bad'
 
 /** The number of an answer and which way it goes, such as "19% more expensive". */
@@ -40,58 +40,6 @@ const FIRST: Record<string, Words> = {
     en: 'It got 20 of 20 right, the memory of Claude Code 15 of 20',
     'pt-br': 'Acertou 20 de 20, a memória do Claude Code 15 de 20',
   },
-}
-
-/** A headline in three parts, the middle one under the highlighter. */
-export type Headline = { before: string; figure: string; after: string }
-
-const NO_DIFFERENCE: Words = { en: 'no clear difference', 'pt-br': 'sem diferença clara' }
-
-/** What becomes of a job, as the end of the headline about a tool whose result proves nothing. */
-const OPEN: Record<Situation, Words> = {
-  saves: NO_DIFFERENCE,
-  'saves, work open': NO_DIFFERENCE,
-  'saves, loses': NO_DIFFERENCE,
-  'shorter, whole job open': NO_DIFFERENCE,
-  'no clear difference': NO_DIFFERENCE,
-  'costs more': NO_DIFFERENCE,
-  'work got worse': NO_DIFFERENCE,
-  'first part': { en: 'no clear difference so far', 'pt-br': 'ainda sem diferença clara' },
-  'almost no change': { en: 'almost nothing changes', 'pt-br': 'quase nada muda' },
-  'probably saves': { en: 'a job probably gets cheaper', 'pt-br': 'a tarefa provavelmente fica mais barata' },
-  'probably costs more': {
-    en: 'a job probably gets more expensive',
-    'pt-br': 'a tarefa provavelmente fica mais cara',
-  },
-  'too few': { en: 'there are too few tests to say', 'pt-br': 'há poucos testes para dizer' },
-}
-
-/** What the page says in large letters about one tool. */
-export function headline(language: LanguageId, tool: string, answer: Answer): Headline {
-  const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
-  const lead = t(`With ${tool}, `, `Com ${tool}, `)
-  const { tone, lossy } = toneOf(answer)
-  if (!hasVerdict(tone) && !lossy)
-    return { before: lead, figure: OPEN[situationOf(answer)][language], after: '.' }
-  const { main, change } = answer
-  const after = lossy
-    ? t(', and the text loses something.', ', e o texto perde algo.')
-    : answer.luck && tone === 'good'
-      ? t(', and that could still be luck.', ', e isso ainda pode ser sorte.')
-      : '.'
-  if (main === 'price') {
-    const cheaper = change < 0
-    return {
-      before: `${lead}${t('a job gets ', 'cada tarefa fica ')}`,
-      figure: `${share(language, change)} ${cheaper ? t('cheaper', 'mais barata') : t('more expensive', 'mais cara')}`,
-      after,
-    }
-  }
-  return {
-    before: `${lead}${t('Claude reads ', 'o Claude lê ')}`,
-    figure: `${share(language, change)} ${change < 0 ? t('less', 'menos') : t('more', 'mais')}`,
-    after,
-  }
 }
 
 /** The verdict in the fewest words; a recording that is not far enough says only that. */

@@ -20,7 +20,10 @@ func TestEveryCaseThatWaitsForItsRecordingCanBePublished(t *testing.T) {
 			Metrics []map[string]any
 			Arms    []map[string]any
 		}
-		if _, err := toml.DecodeFile(path, &kind); err != nil || kind.Metrics == nil || kind.Arms == nil {
+		if _, err := toml.DecodeFile(path, &kind); err != nil {
+			return err
+		}
+		if kind.Metrics == nil || kind.Arms == nil {
 			return nil
 		}
 		var c Case

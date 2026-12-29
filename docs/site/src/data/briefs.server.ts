@@ -41,7 +41,7 @@ const readIn = ({ metrics }: Case): Words =>
   metrics.some(({ name }) => name === FIRST_CHECK) ? ANSWERS_AND_CHANGES : ANSWERS
 
 const filled = (language: LanguageId, entry: Case, text: string): string => {
-  const version = versionOf(entry)
+  const version = entry.publicWith ? undefined : versionOf(entry)
   const values: Record<string, string> = {
     n: int(language, entry.items.length),
     model: modelName(entry.harness.model ?? ''),

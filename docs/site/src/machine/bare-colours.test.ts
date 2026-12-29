@@ -9,6 +9,8 @@ const table = (above: string, told: string) =>
     `<section><h3><small id="why">${above}</small></h3><table${told}><tr><th>Mean</th><td>${state('even', '4.8% fewer steps')}</td></tr></table></section>`,
   )
 
+const key = (words: string, more = '') => `<ul data-key="colours"${more}><li>${words}</li></ul>`
+
 describe('a coloured number', () => {
   test('needs a reason beside it when the colour says another thing', async () => {
     expect(await row(state('bad', '10% cheaper'))).toEqual([
@@ -44,6 +46,22 @@ describe('a coloured number', () => {
     expect(await table('a typical job: −5% to +1%', '')).toHaveLength(1)
     expect(await table('Price', tie)).toHaveLength(1)
     expect(await table('<span class="p-hidden">may be chance</span>', tie)).toHaveLength(1)
+  })
+
+  test('is explained by the key of its own panel, when it is yellow and the key is seen', async () => {
+    const panel = (tone: string, below: string, after = '') =>
+      bareColoursIn(
+        `<main><aside><ul><li>${state(tone, '10% less')}</li></ul>${below}</aside>${after}</main>`,
+      )
+    expect(await panel('even', key('may be luck'))).toEqual([])
+    expect(await panel('even', key('pode ser sorte'))).toEqual([])
+    expect(await panel('bad', key('may be luck'))).toHaveLength(1)
+    expect(await panel('even', key('proven'))).toHaveLength(1)
+    expect(await panel('even', key('may be luck', ' class="p-hidden"'))).toHaveLength(1)
+    expect(await panel('even', '<p>may be luck</p>')).toHaveLength(1)
+    expect(await panel('even', '', key('may be luck'))).toHaveLength(1)
+    expect(await panel('even', '', `<aside>${key('may be luck')}</aside>`)).toHaveLength(1)
+    expect(await row(`${state('even', '10% less')}${key('may be luck')}`)).toHaveLength(1)
   })
 
   test('is not explained by words that only a screen reader gets', async () => {

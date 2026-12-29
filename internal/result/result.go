@@ -1,6 +1,8 @@
 // Package result is the exact shape of the published files results/<case>.json and results/index.json.
 package result
 
+import "strings"
+
 // Result is everything known about one case.
 type Result struct {
 	ID    string `json:"id"`
@@ -23,6 +25,8 @@ type Result struct {
 	FirstPart bool `json:"first_part,omitempty"`
 	// Pages says that every page of a case is of one kind; its losses then count only for that kind.
 	Pages string `json:"pages,omitempty"`
+	// PublicWith names the release that will make the tested program public. Until then no page may say that one can get it.
+	PublicWith string `json:"public_with,omitempty"`
 	// SmallestChange is the share of the value without the tool by which an example must move, up or down, to count as
 	// changed. It is 0 in the cases that were published before this rule.
 	SmallestChange float64 `json:"smallest_change,omitempty"`
@@ -179,6 +183,11 @@ type Input struct {
 	Depth  int      `json:"depth,omitempty"`
 	From   []string `json:"from,omitempty"`
 	Run    string   `json:"run,omitempty"`
+}
+
+// Unreleased says whether an input has its address in the release that will make the program of the case public.
+func (r Result) Unreleased(in Input) bool {
+	return r.PublicWith != "" && strings.Contains(in.URL, "/releases/download/v"+r.PublicWith+"/")
 }
 
 // Made is the size of an input after its command made it.

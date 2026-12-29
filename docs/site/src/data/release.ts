@@ -6,9 +6,14 @@ import { recordedVersion, versionOf } from './version.ts'
 export type Release = {
   tested?: string
   newest?: string
+  /** The tested program becomes public with a later release, so a page says that in place of its version. */
+  unreleased?: true
   /** The tool it was measured against, when that one has releases too. */
   against?: { name: string; tested?: string; newest?: string }
 }
+
+/** What stands in place of the address and the version of a program that nobody can get yet. */
+export const NOT_RELEASED: Words = { en: 'not released yet', 'pt-br': 'ainda não lançado' }
 
 const NUMBER = /\bversion (\d+)\b|\b(\d+\.\d+(?:\.\d+)?)\b/g
 
@@ -30,6 +35,7 @@ export function compareReleases(a = '', b = ''): number {
 
 /** The recorded version, with the newer releases as the sentence "Version tested: ..." of the case names them. */
 export function releaseOf(entry: Case): Release {
+  if (entry.publicWith) return { tested: versionOf(entry), unreleased: true }
   const said = (entry.declared?.limits ?? entry.limits)?.split('Version tested: ')[1]
   if (!said) return { tested: versionOf(entry) }
   const read = releaseIn(said)
@@ -71,7 +77,11 @@ export function newerWords(tool: string, { tested, newest, against }: Release): 
 }
 
 /** The line a block shows about its version: which one it is and, when it is not the newest, which is. */
-export function releaseWords(tool: string, { tested, newest, against }: Release): Words | undefined {
+export function releaseWords(
+  tool: string,
+  { tested, newest, unreleased, against }: Release,
+): Words | undefined {
+  if (unreleased) return { en: `${tool}, ${NOT_RELEASED.en}`, 'pt-br': `${tool}, ${NOT_RELEASED['pt-br']}` }
   if (tested && against?.tested) {
     const newer = newerWords(tool, { tested, newest, against })
     return {

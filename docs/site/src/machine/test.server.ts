@@ -287,8 +287,14 @@ export function notMeasured(test: string, tool: string): { measure: string; name
   )
 }
 
+export const NO_PUBLIC_VERSION = absent(
+  'The tested program is not released yet.',
+  'O programa testado ainda não foi lançado.',
+)
+
 export function versionsOf(entry: Case) {
-  const { tested, newest, against } = releaseOf(entry)
+  const { tested, newest, unreleased, against } = releaseOf(entry)
+  if (unreleased) return { tested: NO_PUBLIC_VERSION, newest: NO_PUBLIC_VERSION }
   return Object.assign(
     { tested: tested ?? NO_VERSION, newest: newest ?? NO_NEWEST },
     against && {
@@ -412,7 +418,9 @@ export function testFile(tool: string, test: string) {
       { result: meta.files.result.url, case: meta.files.case.url, report: meta.files.report.url },
       work?.record && { record: work.record.url },
     ),
-    inputs: entry.inputs.map(({ name, url, pin }) => Object.assign({ name }, url && { url }, pin && { pin })),
+    inputs: entry.inputs.map(({ name, url, pin, unreleased }) =>
+      Object.assign({ name }, url && { url }, unreleased && { not_released_yet: true }, pin && { pin }),
+    ),
     left_out_of_examples: leftOutOf(entry, work),
     examples: entry.items.map((item, index) => exampleOf(setting, item, names[index] ?? item.id)),
   })

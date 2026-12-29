@@ -181,7 +181,7 @@ func (r *Bench) settle(stored result.Result) (result.Result, error) {
 		return result.Result{}, err
 	}
 	out := result.Result{
-		ID: c.ID, Title: c.Title, Short: c.Short, Note: c.Note, Question: c.Question, Limits: c.Limits, NoSaving: c.NoSaving, Apart: c.Apart, Function: c.Function, Order: c.Order, Pages: c.Pages, Evidence: c.Source.Evidence, FirstPart: c.Source.FirstPart, SmallestChange: c.SmallestChange,
+		ID: c.ID, Title: c.Title, Short: c.Short, Note: c.Note, Question: c.Question, Limits: c.Limits, NoSaving: c.NoSaving, Apart: c.Apart, Function: c.Function, Order: c.Order, Pages: c.Pages, PublicWith: c.PublicWith, Evidence: c.Source.Evidence, FirstPart: c.Source.FirstPart, SmallestChange: c.SmallestChange,
 		Harness: c.Harness, IndependentItems: c.Independent, Warnings: r.warnings(items), Exhibits: stored.Exhibits, Arms: c.Arms, MetricSpecs: c.Metrics, AnswerChecks: c.Answers, Inputs: c.Inputs, Made: stored.Made,
 		Standings: r.standings(items), Comparisons: comparisons,
 		Overhead: stored.Overhead, Claims: claims, Promises: r.promised(items), Items: items,

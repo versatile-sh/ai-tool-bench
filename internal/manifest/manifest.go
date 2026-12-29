@@ -48,7 +48,8 @@ type Case struct {
 	Limits   string
 	NoSaving string
 	Pages    string
-	// PublicWith names the release that makes the program of a case public. Until then verify does not measure it again.
+	// PublicWith names the release that makes the program of a case public. Until then verify does not measure it
+	// again, and no page says that one can get it.
 	PublicWith     string
 	Apart          string
 	Function       string

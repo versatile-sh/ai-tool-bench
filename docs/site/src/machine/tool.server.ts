@@ -10,7 +10,7 @@ import { full, pagesOf } from './origin.ts'
 import { absent } from './say.ts'
 import { simplerWays } from './simpler.server.ts'
 import { modelOf, summaryOf } from './summary.server.ts'
-import { knownTest, mainNumbers, notMeasured, usageOf, versionsOf } from './test.server.ts'
+import { knownTest, mainNumbers, notMeasured, NO_PUBLIC_VERSION, usageOf, versionsOf } from './test.server.ts'
 import { verdictOf, type Verdict } from './verdict.server.ts'
 
 type Gap = { measure: string; name: Words; why: Words }
@@ -113,7 +113,10 @@ export function toolLine(tool: string) {
       does: head.what ?? { en: '', 'pt-br': '' },
       category: KINDS.find(({ id }) => id === group?.id)?.name ?? group?.name ?? SELF_CHECK,
       project: head.url ?? NO_PROJECT,
-      version: { tested: head.versions[0] ?? NO_RELEASE, newest: head.newest ?? NO_NEWEST },
+      version: {
+        tested: head.versions[0] ?? (head.unreleased ? NO_PUBLIC_VERSION : NO_RELEASE),
+        newest: head.newest ?? NO_NEWEST,
+      },
       answer: answerOf(head),
       pages: pagesOf(pageOf(tool, suite.id)),
     },

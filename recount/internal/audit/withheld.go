@@ -40,7 +40,7 @@ func (a *auditor) withheldText(shown node) *published {
 		a.report.differ("%s: a withheld text names a file", shown.at("file").path)
 	}
 	why := holdsAnAddress
-	if a.closed && shown.at("withheld").text() != holdsAnAddress {
+	if a.closed {
 		why = noLicence
 	}
 	a.report.text(shown.at("withheld"), why)

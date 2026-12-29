@@ -133,7 +133,6 @@ func mainQuestions(t *testing.T) []question {
 
 const ourProgram = "setsuzoku"
 
-// Our program only hands these texts to the agent, so a page names the text and not the program.
 var ourWords = []string{"short-replies"}
 
 func toolQuestions(t *testing.T) []question {

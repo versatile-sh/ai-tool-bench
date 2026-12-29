@@ -10,8 +10,17 @@ import { suites } from '../../../src/suites.ts'
 import type { Answer, Filled } from '../../../src/data/scorecard.ts'
 import type { Toned } from '../../../src/data/tone.ts'
 import type { CallRow } from '../select/data.server.ts'
-import { endsOf, placed } from './board.tsx'
-import { commandsOf, completeTools, landingData, onRuler, pastedOf, stillInTest } from './data.server.ts'
+import { endsOf } from './board.tsx'
+import { leanOf } from './pusher.tsx'
+import {
+  commandsOf,
+  completeTools,
+  landingData,
+  onRuler,
+  pastedOf,
+  stillInTest,
+  withoutOurs,
+} from './data.server.ts'
 import { judged, noteOf, summaryOf } from './words.ts'
 
 const row = (id: Filled['id'], without: number, own: number, proven = true): Filled => ({
@@ -130,49 +139,20 @@ describe('the sentence about the whole benchmark', () => {
   })
 })
 
-const evenly = (count: number) => Array.from({ length: count }, (_, index) => ({ x: index * 8, width: 125 }))
-
-describe('the ruler', () => {
-  test('always reaches half as much again on both sides of zero', () => {
-    expect(endsOf([])).toEqual([-50, 50])
-    expect(endsOf([-45, 99])).toEqual([-60, 110])
+describe('the list of tools', () => {
+  test('sends the needle of the person to the side of its bars', () => {
+    expect([leanOf(-50), leanOf(0), leanOf(50), leanOf(400)]).toEqual([65, 90, 115, 140])
   })
 
-  test.each([1, 5, 12])('keeps %d labels on one side apart, wherever their points are', (count) => {
-    const points = Array.from({ length: count }, () => ({ x: 50, width: 125 }))
-    const spots = placed(points, 720)
-    for (const side of ['top', 'bottom']) {
-      const centres = spots.filter((spot) => spot.side === side).map(({ label }) => (label / 100) * 720)
-      for (const [index, centre] of centres.slice(1).entries())
-        expect(centre - (centres[index] ?? 0)).toBeGreaterThanOrEqual(125)
-    }
+  test('always leaves room for a fifth on both sides of zero', () => {
+    expect(endsOf([])).toEqual([-20, 20])
+    expect(endsOf([-45, 99])).toEqual([-50, 100])
   })
 
-  test('fits twelve tools with their longest words on two sides, none over another', () => {
-    const widths = [164, 122, 122, 148, 148, 122, 134, 134, 142, 142, 122, 148]
-    const spots = placed(widths.map((width, index) => ({ x: 40 + index, width })))
-    for (const [index, spot] of spots.entries())
-      for (const [other, next] of spots.entries())
-        if (other > index && next.side === spot.side)
-          expect(((next.label - spot.label) / 100) * 832).toBeGreaterThanOrEqual(
-            ((widths[index] ?? 0) + (widths[other] ?? 0)) / 2,
-          )
-  })
-
-  test('uses the second side only when one is full, so that no line crosses a label', () => {
-    expect(new Set(placed(evenly(5), 720).map(({ side }) => side))).toEqual(new Set(['top']))
-    expect(placed(evenly(12), 720).map(({ side }) => side)).toEqual(
-      Array.from({ length: 12 }, (_, index) => (index % 2 === 1 ? 'bottom' : 'top')),
-    )
-  })
-
-  test('lets only the name and its badges answer to the mouse, never the line below them', async () => {
-    const css = await Bun.file(new URL('../../styles/landing.css', import.meta.url)).text()
-    const flat = css.slice(css.indexOf('.lp-pins li[data-side]'))
-    expect(flat).toMatch(/\.lp-pins a \{[^}]*pointer-events: none/)
-    expect(flat).toMatch(/\.lp-tag \{[^}]*pointer-events: auto/)
-    expect(css).not.toContain('clip-path: var(')
-  })
+  test('leaves our own program out, which has one number for the whole of it', () => {
+    expect(withoutOurs([{ tool: PROGRAM_ID }, { tool: 'yek' }])).toEqual([{ tool: 'yek' }])
+    expect(landingData().tools.map(({ tool }) => tool)).not.toContain(PROGRAM_ID)
+  }, 240_000)
 
   test('holds only the price of whole jobs; a tool with another measure waits below', () => {
     const tools = [
@@ -265,7 +245,8 @@ describe('a tool that stood beside the main one in a test', () => {
     for (const suite of suites)
       for (const [id, guests] of Object.entries(suite.guests))
         for (const guest of guests)
-          if (caseOf(suite, id, guest)?.items.length) expect([guest, known.has(guest)]).toEqual([guest, true])
+          if (guest !== PROGRAM_ID && caseOf(suite, id, guest)?.items.length)
+            expect([guest, known.has(guest)]).toEqual([guest, true])
   })
 
   test.each(['serena', 'tokensave'])('is said to cost more only while that is proven: %s', (guest) => {

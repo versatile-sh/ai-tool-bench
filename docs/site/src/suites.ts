@@ -311,9 +311,8 @@ export const suites: Suite[] = [
         },
         url: 'https://github.com/versatile-sh/setsuzoku',
         release: {
-          en: 'Tested: the program of the next version, 0.3.0. For JSON it is the same file as the public 0.1.0. The form for logs is new in 0.3.0.',
-          'pt-br':
-            'Testado: o programa da próxima versão, 0.3.0. Para JSON é o mesmo arquivo da versão pública 0.1.0. A forma para logs é nova na 0.3.0.',
+          en: 'Tested: for JSON, the program of the public version 0.1.0.',
+          'pt-br': 'Testado: para JSON, o programa da versão pública 0.1.0.',
         },
       },
       'small-start': {

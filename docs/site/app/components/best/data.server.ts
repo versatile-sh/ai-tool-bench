@@ -135,6 +135,8 @@ export type Row = {
   side: Words
   /** The same without the name of the tool; empty when the tool has only one setting. */
   setting: Words
+  /** The way of a program that nobody can get yet, so its version is not shown. */
+  unreleased: boolean
   /** The test as this site shows it; nothing while the site does not show it. */
   test?: { name: Words; href: string; tool: string }
   passed: number
@@ -271,6 +273,9 @@ function rowOf(table: Choices, choice: Choice): Row {
     way,
     side,
     setting: way ? same('') : both((language) => settingOf(side[language], name, choice.version)),
+    unreleased:
+      home?.entry.publicWith !== undefined &&
+      home.entry.arms.some((arm) => arm.name === choice.side && arm.role === 'candidate'),
     test: home && { name: home.meta.name, href: home.meta.page, tool: home.meta.tool },
     passed: passed(table, choice),
     total,
@@ -412,7 +417,7 @@ function dearerOf(jobs: JobRow[]): Costly[] {
         id: jobOf(meta.id, tool),
         tool,
         name: nameOf(tool),
-        version: entry && versionOf(entry),
+        version: entry && !entry.publicWith ? versionOf(entry) : undefined,
         job: shortName({ id: meta.id, name: test }),
         change,
         why,

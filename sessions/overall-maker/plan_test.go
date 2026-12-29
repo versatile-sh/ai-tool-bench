@@ -22,10 +22,8 @@ const (
 	usual = "overall-usual-start"
 )
 
-// gone is the project of the first test that left during the recording.
 var gone = map[string]string{whole: "iris"}
 
-// proven is what the table of each release switches on without a word in the script, where a page counts it.
 var proven = map[string][]string{usual: {"graphify.what-breaks", "graphify.how-reaches", "flavors.json", "jq.pasted-json"}}
 
 func both(t *testing.T, check func(t *testing.T, name string)) {

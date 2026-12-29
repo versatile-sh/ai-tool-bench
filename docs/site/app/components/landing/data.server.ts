@@ -1,3 +1,4 @@
+import { PROGRAM_ID } from '../../../src/data/program.ts'
 import { answers } from '../../../src/data/answers.server.ts'
 import { isFilled, type Answer, type Filled } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
@@ -66,8 +67,12 @@ export const stillInTest = (waiting: string[], complete: ReadonlySet<string>): s
 export const completeTools = (): Set<string> =>
   new Set(answers().flatMap(({ eval: { id }, tool }) => (verdictOf(id, tool).first_part ? [] : [tool])))
 
+/** Our own program has a part of the page and one number for the whole of it, so no test of one part of it speaks here. */
+export const withoutOurs = <T extends { tool: string }>(tools: T[]): T[] =>
+  tools.filter(({ tool }) => tool !== PROGRAM_ID)
+
 /**
- * Only the price of whole jobs stands on the ruler: a tool whose answer is another measure waits below it, so
+ * Only the price of whole jobs stands in the list: a tool whose answer is another measure waits below it, so
  * that two tools are never compared by two measures.
  */
 export function onRuler<T extends { tool: string; answer: Pick<Answer, 'main'> }>(tools: T[]) {
@@ -107,7 +112,7 @@ const amountOf = (tested: Tested, items: Words): Words => ({
 function collect() {
   const home = homeData()
   const found = select()
-  const { priced, unpriced } = onRuler(home.tools)
+  const { priced, unpriced } = onRuler(withoutOurs(home.tools))
   return {
     tools: priced.map(({ tool, answer, kept, what, href, test }): Tool => {
       const score = briefScoreOf(test, tool)

@@ -1136,8 +1136,6 @@ func owned(names ...string) func(*testing.T) string {
 	}
 }
 
-// brokenForGood has the jobs whose failed test of the library is no luck: it passed 40 of 40 times over our solution and
-// failed 40 of 40 times over each recorded change.
 var brokenForGood = map[string][]string{againTest: {"fix-mergo"}}
 
 func ownTests(t *testing.T, name string) (ran int) {

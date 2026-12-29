@@ -569,7 +569,7 @@ func TestThePublishedRowsComeFromTheirRecordings(t *testing.T) {
 }
 
 func TestPublishingAgainLosesNothing(t *testing.T) {
-	filled := regexp.MustCompile(`(?m)^(date|runs|expect_items|limits|provisional|first_part) = .*\n|used = \d+, of = \d+|: [\w-]+ ran in \d+ sessions[^"\n]*`)
+	filled := regexp.MustCompile(`(?m)^(date|runs|expect_items|limits|provisional|first_part|public_with) = .*\n|used = \d+, of = \d+|: [\w-]+ ran in \d+ sessions[^"\n]*`)
 	from := map[string]string{}
 	if err := filepath.WalkDir("../../sessions", func(path string, _ fs.DirEntry, err error) error {
 		if err != nil || filepath.Ext(path) != ".toml" {

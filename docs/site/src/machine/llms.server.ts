@@ -49,9 +49,10 @@ import { both, isAbsent, type Absent } from './say.ts'
 import type { Simpler } from './simpler.server.ts'
 import { skillFacts, skillTest } from './skill.server.ts'
 import { jobLines, modelOf } from './summary.server.ts'
-import { knownTest, testFile, type TestFile, type Usage } from './test.server.ts'
+import { knownTest, NO_PUBLIC_VERSION, testFile, type TestFile, type Usage } from './test.server.ts'
 import { toolFile, toolLine } from './tool.server.ts'
 import { verdictOf, type Verdict } from './verdict.server.ts'
+import { NOT_RELEASED } from '../data/release.ts'
 
 const link = (name: string, address: string): string => `[${name}](${address})`
 
@@ -214,8 +215,11 @@ const opening = (reader: Reader): string[] => {
 }
 
 /** A tool of the table with its version and setting. */
-const tried = (language: LanguageId, { name, choice, setting }: Row): string =>
-  [`${name} ${choice.version}`.trim(), setting[language] && `(${setting[language]})`]
+const tried = (language: LanguageId, { name, choice, setting, unreleased }: Row): string =>
+  [
+    unreleased ? `${name}, ${NOT_RELEASED[language]}` : `${name} ${choice.version}`.trim(),
+    setting[language] && `(${setting[language]})`,
+  ]
     .filter(Boolean)
     .join(' ')
 
@@ -574,7 +578,9 @@ function testText(reader: Reader, tool: string, test: string): string[] {
     ],
     [
       say('Version', 'Versão'),
-      `${told(language, version.tested)} (${say('newest', 'a mais nova')}: ${told(language, version.newest)})`,
+      version.tested === NO_PUBLIC_VERSION
+        ? told(language, version.tested)
+        : `${told(language, version.tested)} (${say('newest', 'a mais nova')}: ${told(language, version.newest)})`,
     ],
     [say('Date', 'Data'), told(language, file.date)],
     [say('For example', 'Por exemplo'), commandsOf(reader, file.commands)],

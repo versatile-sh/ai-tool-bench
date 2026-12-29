@@ -40,6 +40,9 @@ const GROUPS: Record<FiveId, string> = {
   factsRead: 'work',
 }
 
+/** The name of the right answers where a card is too narrow for the long one. */
+const BRIEF_RIGHT = { en: 'Right', 'pt-br': 'Acertos' }
+
 /** The side that a proven difference speaks for, the one without the tool first. */
 const winnerOf = ({ state }: Cell): 0 | 1 | undefined =>
   state === 'better' ? 1 : state === 'worse' ? 0 : undefined
@@ -74,18 +77,24 @@ function Sides({ cell }: { cell: Cell }) {
   )
 }
 
-function Panel({ cell, title }: { cell: Cell; title: string }) {
+function Panel({ cell, title, brief }: { cell: Cell; title: string; brief?: boolean }) {
   const { t, language } = useLanguage()
   const { id, state } = cell
   const moved = movedWords(language, cell)
   const unit = UNITS[id]?.[language]
+  const beside = moved && besideWords(language, cell)
+  const quiet = brief ? 'p-hidden' : undefined
   return (
-    <li data-group={GROUPS[id]} data-missing={state === 'missing' || undefined}>
+    <li
+      data-group={GROUPS[id]}
+      data-missing={state === 'missing' || undefined}
+      title={brief ? [unit, beside].filter(Boolean).join(' · ') || undefined : undefined}
+    >
       <p className="f5-name">
         <Phosphor name={ICONS[id]} />
         <b>{title}</b>
         {unit && (
-          <small>
+          <small className={quiet}>
             {unit}
             {cell.averaged && t(', average of all jobs', ', média de todas as tarefas')}
           </small>
@@ -93,7 +102,7 @@ function Panel({ cell, title }: { cell: Cell; title: string }) {
       </p>
       <p className="f5-moved">
         <State is={TONES[state]}>{moved ?? STATES[state][language]}</State>{' '}
-        {moved && besideWords(language, cell) && <small>{besideWords(language, cell)}</small>}
+        {beside && <small className={quiet}>{beside}</small>}
       </p>
       <Sides cell={cell} />
     </li>
@@ -172,7 +181,7 @@ export function Five({
   name,
   lead,
   said,
-  after,
+  brief,
 }: {
   of: Strip
   name: string
@@ -180,8 +189,8 @@ export function Five({
   lead?: ReactNode
   /** The page says who is better right above, in the same colour. */
   said?: boolean
-  /** What stands behind the answer, such as the way to the page of the tool. */
-  after?: ReactNode
+  /** Only names, changes and bars are seen, beside a key of the colours; units and reasons are heard, and shown by the pointer. */
+  brief?: boolean
 }) {
   const { language } = useLanguage()
   const { cells, verdict, caught } = five
@@ -198,16 +207,18 @@ export function Five({
           )}
         </p>
       )}
-      <p className="f5-say">
-        {sentencesOf(language, five, name).join(' ')}
-        {after && <> {after}</>}
-      </p>
+      {!brief && <p className="f5-say">{sentencesOf(language, five, name).join(' ')}</p>}
       <ul className="f5-cells">
         {cells.map((cell) => (
-          <Panel key={cell.id} cell={cell} title={nameOf(five, cell)[language]} />
+          <Panel
+            key={cell.id}
+            cell={cell}
+            title={brief && cell.id === 'right' ? BRIEF_RIGHT[language] : nameOf(five, cell)[language]}
+            brief={brief}
+          />
         ))}
       </ul>
-      <Meaning of={five} />
+      {!brief && <Meaning of={five} />}
     </section>
   )
 }

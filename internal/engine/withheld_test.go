@@ -197,11 +197,12 @@ func TestAStoredResultHoldsWithoutItsWithheldTexts(t *testing.T) {
 	}
 
 	for name, change := range map[string]func(*result.Text){
-		"no hash":      func(x *result.Text) { x.SHA256 = "" },
-		"a short hash": func(x *result.Text) { x.SHA256 = x.SHA256[:63] },
-		"no size":      func(x *result.Text) { x.Characters = 0 },
-		"a file too":   func(x *result.Text) { x.File = "one.raw.txt" },
-		"no reason":    func(x *result.Text) { x.Withheld = "" },
+		"no hash":       func(x *result.Text) { x.SHA256 = "" },
+		"a short hash":  func(x *result.Text) { x.SHA256 = x.SHA256[:63] },
+		"no size":       func(x *result.Text) { x.Characters = 0 },
+		"a file too":    func(x *result.Text) { x.File = "one.raw.txt" },
+		"no reason":     func(x *result.Text) { x.Withheld = "" },
+		"no closed one": func(x *result.Text) { x.Withheld = result.Closed },
 	} {
 		text := raw[0]
 		change(&text)

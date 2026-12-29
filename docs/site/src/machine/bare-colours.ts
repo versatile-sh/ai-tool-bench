@@ -2,6 +2,7 @@ type Node = {
   tag: string
   tone?: string
   told?: string
+  key?: Node
   hidden: boolean
   closed: boolean
   words: string
@@ -67,6 +68,20 @@ function toldAbove(row: Node, named: Map<string, Node>): string {
   return named.get(table?.told ?? '')?.words ?? ''
 }
 
+/** What the key of a panel must say about yellow, so that it explains a yellow card of the same panel. */
+const LUCK = /\b(luck|sorte)\b/i
+
+/** The panel that holds an element, which is the only place where a key of the colours counts. */
+function panelOf(node: Node | undefined): Node | undefined {
+  let at = node
+  while (at && at.tag !== 'aside') at = at.parent
+  return at
+}
+
+/** Whether a yellow number stands in a card of a panel whose own key says in visible words what yellow means. */
+const isKeyed = (row: Node | undefined, tone: string | undefined): boolean =>
+  tone === 'even' && row?.tag === 'li' && LUCK.test(panelOf(row)?.key?.words ?? '')
+
 const tidy = (text: string): string => text.replaceAll(/\s+/g, ' ').trim()
 
 /**
@@ -96,6 +111,8 @@ export async function bareColoursIn(html: string): Promise<Bare[]> {
         if (told) node.told = told
         const id = element.getAttribute('id')
         if (id) named.set(id, node)
+        const panel = element.getAttribute('data-key') === 'colours' ? panelOf(at) : undefined
+        if (panel) panel.key = node
         if (element.canHaveContent) {
           at = node
           element.onEndTag(() => {
@@ -118,7 +135,7 @@ export async function bareColoursIn(html: string): Promise<Bare[]> {
     let row = node.parent
     while (row?.parent && !ROWS.has(row.tag)) row = row.parent
     const said = tidy(row?.words ?? '')
-    return REASON.test(said) || (row && REASON.test(toldAbove(row, named)))
+    return REASON.test(said) || (row && REASON.test(toldAbove(row, named))) || isKeyed(row, node.tone)
       ? []
       : [{ tone: node.tone ?? '', number, row: said }]
   })

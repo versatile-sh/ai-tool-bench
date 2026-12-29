@@ -11,6 +11,7 @@ import { TestAnswer } from '../score/test-answer.tsx'
 import { useLanguage } from '../use-language.ts'
 import { Commands } from './commands.tsx'
 import type { Lead, ToolHead, ToolSummary } from './data.server.ts'
+import { NOT_RELEASED } from '../../../src/data/release.ts'
 
 type Language = ReturnType<typeof useLanguage>
 
@@ -40,7 +41,9 @@ export function runOf(
 /** The side that was tested, when its name or its version says more than the head of the page. */
 function versionOf(lead: Lead, head: ToolHead, { t, language }: Language): string | undefined {
   const label = displayTool(lead.main.label[language])
-  const version = head.tests.find((test) => test.id === lead.id)?.version
+  const tested = head.tests.find((test) => test.id === lead.id)
+  const version = tested?.version
+  if (tested?.unreleased) return `${label}, ${NOT_RELEASED[language]}`
   if (!version || head.versions.length < 2)
     return label
       .replace(version ?? '', '')

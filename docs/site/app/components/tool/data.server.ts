@@ -19,7 +19,7 @@ import type { Case, Item, PerRight, Verdict } from '../../../src/data/model.ts'
 import { itemView } from '../../../src/data/item.server.ts'
 import { withSideNames, labelOf } from '../../../src/data/labels.ts'
 import { seriesOf } from '../../../src/data/numbers.server.ts'
-import { compareReleases, releaseOf } from '../../../src/data/release.ts'
+import { compareReleases, releaseOf, type Release } from '../../../src/data/release.ts'
 import { report } from '../../../src/data/report.server.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
@@ -47,6 +47,8 @@ export type TestRow = {
   name: Words
   section: Section
   version?: string
+  /** Nobody can get the tested program yet, so there is no version to show. */
+  unreleased?: true
   deciding: MetricColumn
   before?: number
   after?: number
@@ -73,6 +75,7 @@ function sidesOf(suite: Suite, entry: Case): { base?: LedgerSide; main?: LedgerS
   const main = speaker(suite, group) ?? group.sides.find((side) => side.role !== 'baseline')
   const line = main?.lines[0]
   const use = main && toolUseOf(suite.tools[entry.tool]?.name ?? entry.tool, main, section === 'jobs')
+  const { tested, unreleased }: Release = releaseOf(entry)
   return {
     base,
     main,
@@ -80,7 +83,8 @@ function sidesOf(suite: Suite, entry: Case): { base?: LedgerSide; main?: LedgerS
       id: entry.id,
       name: suite.evals[entry.id] ?? words(entry.title),
       section,
-      version: releaseOf(entry).tested,
+      version: unreleased ? undefined : tested,
+      unreleased,
       deciding: group.deciding,
       before: base?.lines[0]?.measures[group.deciding]?.value,
       after: line?.measures[group.deciding]?.value,
@@ -132,6 +136,9 @@ function inListOrder<Test extends { row: TestRow }>(tests: Test[], commands: Com
 const newestFirst = (versions: string[]): string[] =>
   [...new Set(versions)].toSorted((a, b) => compareReleases(b, a))
 
+const howMany = (each: boolean[]): 'all' | 'some' | undefined =>
+  each.length > 0 && each.every(Boolean) ? 'all' : each.some(Boolean) ? 'some' : undefined
+
 /** What every page of a tool shows: its name, its tests, the versions they used and the test that has no result yet. */
 export function toolHead(suiteId: string, tool: string) {
   const suite = suiteById(suiteId)
@@ -147,6 +154,7 @@ export function toolHead(suiteId: string, tool: string) {
     url: suite.tools[tool]?.url,
     release: suite.tools[tool]?.release,
     versions: newestFirst(tests.flatMap(({ row }) => row.version ?? [])),
+    unreleased: howMany(tests.map(({ row }) => row.unreleased === true)),
     newest: newestFirst(tests.flatMap(({ entry }) => releaseOf(entry).newest ?? []))[0],
     summary: found?.answer !== undefined,
     awaited: tests.some(({ row }) => row.section === 'jobs') ? undefined : awaited,

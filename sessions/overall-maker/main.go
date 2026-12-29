@@ -28,7 +28,6 @@ const (
 	mostKB  = 100_000
 )
 
-// wanted is how many projects each test has, without the one of its pilot.
 var wanted = map[string]int{"overall": 24, "overall-usual-start": 24}
 
 var (

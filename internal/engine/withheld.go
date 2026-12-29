@@ -110,6 +110,9 @@ func (e Evidence) read(stored *result.Text, closed bool) (text string, known boo
 		if stored.File != "" || stored.Characters == 0 || !checksum.MatchString(stored.SHA256) {
 			return "", false, errors.New("a withheld text needs its size and its SHA-256, and no file; run the case again")
 		}
+		if (stored.Withheld == result.Closed) != closed {
+			return "", false, fmt.Errorf("a text is withheld because it %s, and the case says something else; run the case again", stored.Withheld)
+		}
 		return "", false, nil
 	}
 	name := stored.File

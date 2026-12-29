@@ -310,7 +310,7 @@ A number without a link belongs to a text that holds the e-mail address of a per
 
 | Input | Source | Pin |
 |---|---|---|
-| page | https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-page-linux-x86_64 | `a29ab1f5580ce2c6be13247b76012a2caf82feac7ebd853d153e33caf08ba968` |
+| page | not released yet | `a29ab1f5580ce2c6be13247b76012a2caf82feac7ebd853d153e33caf08ba968` |
 | h2m | https://github.com/JohannesKaufmann/html-to-markdown/releases/download/v2.5.3/html-to-markdown_Linux_x86_64.tar.gz | `a6e92fbbfc91d5288888a43c76da73f2d91ee447994892678174252406e11d65` |
 | pydocs | https://www.python.org/ftp/python/doc/3.13.7/python-3.13.7-docs-html.tar.bz2 | `e9b69b505b9ae08da6b9192f6ce8fff171ba33f2b21b4f1c213369eac2f92cef` |
 | httpx_1 | https://raw.githubusercontent.com/encode/httpx/16f349ef852635f79ded8e67f103dc5dba5e5ffa/advanced/authentication/index.html | `f3705c795cb7b0031406b72d6dc40b11a6ed2c142e389a0b6a5e99f04c02f090` |

@@ -72,7 +72,7 @@ func TestAWithheldTextNeedsItsSizeAndHash(t *testing.T) {
 		for _, said := range []string{noLicence, holdsAnAddress} {
 			a := &auditor{root: t.TempDir(), report: newReport("withheld"), named: map[string]bool{}, closed: closed}
 			a.publishedText(node{value: map[string]any{"characters": 12.0, "sha256": strings.Repeat("ab", 32), "withheld": said}, seen: map[string]bool{}})
-			if (len(a.report.Differences) == 0) != (said == why || closed && said == holdsAnAddress) {
+			if (len(a.report.Differences) == 0) != (said == why) {
 				t.Errorf("closed %t and %q: %q", closed, said, a.report.Differences)
 			}
 		}

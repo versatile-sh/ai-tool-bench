@@ -160,7 +160,7 @@ A number without a link belongs to a text that holds the e-mail address of a per
 
 | Input | Source | Pin |
 |---|---|---|
-| log | https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-log-linux-x86_64 | `ab140c74c2c51f83fbe3927ae3b44502b0c4db1db818a13917c82dbe9eaf8956` |
+| log | not released yet | `ab140c74c2c51f83fbe3927ae3b44502b0c4db1db818a13917c82dbe9eaf8956` |
 | activemq_log | https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/activemq.log | `f33d41352f22882962f069f14be2cc3d13319d07f893e15bd939e5806f3cbfd6` |
 | alertmanager_log | https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/alertmanager.log | `8f743da1f06ece4740b70c97ebbc8248ee8fefbd94214d79f4d3020ab5417827` |
 | authelia_log | https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/authelia.log | `edcf6ac10820283eb50bd0b898f1ea35d6f9c498fd3634bf9e224d2a05cc61b2` |
