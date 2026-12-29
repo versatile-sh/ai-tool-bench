@@ -30,12 +30,12 @@ export const MOVED: Record<Moved, Words> = {
 
 export const TITLES: Record<WholeId, Words> = {
   overall: {
-    en: `Everything of ${PROGRAM} on, in one number`,
-    'pt-br': `Tudo do ${PROGRAM} ligado, num só número`,
+    en: `Everything of ${PROGRAM} on`,
+    'pt-br': `Tudo do ${PROGRAM} ligado`,
   },
   'overall-usual-start': {
-    en: `What we recommend of ${PROGRAM}, in one number`,
-    'pt-br': `O que recomendamos do ${PROGRAM}, num só número`,
+    en: `What we recommend of ${PROGRAM}`,
+    'pt-br': `O que recomendamos do ${PROGRAM}`,
   },
 }
 
@@ -55,18 +55,25 @@ export const KINDS: Record<string, Words> = {
   plain: { en: 'Read one file', 'pt-br': 'Ler um arquivo' },
 }
 
+/** What takes each kind of job in the test of what we recommend. */
+export const TAKES: Record<string, Words> = {
+  page: {
+    en: 'html-to-markdown and our form for pages',
+    'pt-br': 'html-to-markdown e a nossa forma para páginas',
+  },
+  code: { en: 'Graphify and our search', 'pt-br': 'Graphify e a nossa busca' },
+  data: { en: 'jq and our tables', 'pt-br': 'jq e as nossas tabelas' },
+  commands: { en: 'our short forms', 'pt-br': 'as nossas formas curtas' },
+  change: { en: 'our search, without a proven effect', 'pt-br': 'a nossa busca, sem efeito provado' },
+  plain: { en: 'nothing helps here', 'pt-br': 'aqui nada ajuda' },
+}
+
+/** The two moments in which a job was priced. */
+export const FIRST: Words = { en: 'First session', 'pt-br': 'Primeira sessão' }
+export const AGAIN: Words = { en: 'Soon after another', 'pt-br': 'Logo depois de outra' }
+
 /** What is at work in the jobs that read one file, where the smaller start is on. */
 export const ONLY_START: Words = { en: ': only the smaller start', 'pt-br': ': só o início menor' }
-
-/** The kinds of jobs inside a sentence. */
-export const KINDS_IN: Record<string, Words> = {
-  page: { en: 'pasted web pages', 'pt-br': 'páginas da web coladas' },
-  code: { en: 'finding who calls a function', 'pt-br': 'achar quem chama uma função' },
-  commands: { en: 'history and lists', 'pt-br': 'histórico e listas' },
-  data: { en: 'pasted data', 'pt-br': 'dados colados' },
-  change: { en: 'renames', 'pt-br': 'trocas de nome' },
-  plain: { en: 'plain reading', 'pt-br': 'leitura simples' },
-}
 
 /** What a reader could expect in a test and does not find there. */
 export const NOT_IN: Partial<Record<WholeId, Words>> = {

@@ -14,6 +14,10 @@ export const securityHeaders: Record<string, string> = {
 export const immutableCache = 'public, max-age=31536000, immutable'
 export const revalidateCache = 'public, max-age=0, must-revalidate'
 
+/** For Cloudflare alone: it keeps a page until the next deploy empties the cache of the site. Browsers never see it. */
+export const EDGE_CACHE = 'cloudflare-cdn-cache-control'
+export const edgeForever = 'public, max-age=31536000'
+
 const inlineScript = /<script(?![^>]*\ssrc=)(?![^>]*type="application\/ld\+json")[^>]*>([\s\S]*?)<\/script>/g
 
 /** The Content-Security-Policy of one rendered page: the site's own files only, plus the hashes of its inline scripts. */

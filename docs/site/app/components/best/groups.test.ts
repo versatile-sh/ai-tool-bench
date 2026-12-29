@@ -130,16 +130,15 @@ describe('the groups of jobs', () => {
     expect(openedBy(groupsOf(jobs()), GROUPS.data.place)).toBe('today')
   })
 
-  test('name the whole page for programs that would else read it once for each group', () => {
+  test('name the whole page for programs, which would otherwise read it once for each group', () => {
     for (const { id } of languages) {
       const [whole, part] = ['/best', '/best/code'].map((path) => localize(id, path))
       if (!whole || !part) throw new Error('no address')
       expect(meta({ location: { pathname: part }, params: { group: 'code' } })).toContainEqual({
         tagName: 'link',
         rel: 'canonical',
-        href: whole,
+        href: `https://bench.versatile.sh${whole}`,
       })
-      expect(JSON.stringify(meta({ location: { pathname: whole }, params: {} }))).not.toContain('canonical')
     }
   })
 })

@@ -12,7 +12,9 @@ export const en = {
     language: 'Ler em português',
   },
   meta: {
-    tool: (tool: string) => `${tool}: results and proof`,
+    tool: (tool: string) => `${tool} benchmark: results and proof`,
+    toolAbout: (tool: string) =>
+      `The same jobs with Claude, without ${tool} and with it: right answers, price, time and tokens, each number with its proof.`,
     item: (tool: string, item: string) => `${tool}, ${item}: before and after`,
   },
   home: {

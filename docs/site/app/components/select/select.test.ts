@@ -675,10 +675,8 @@ describe('the install part', () => {
     const part = createElement(Install, RELEASED)
     const text = read(PROGRAM_PAGE, part)
     expect(text).not.toContain('comes soon')
-    expect(text).toContain(
-      'curl -fsSL https://raw.githubusercontent.com/example/our-tool/main/install.sh | sh',
-    )
-    for (const command of ['setup --yes', 'switch jq.pasted-json off', 'off', 'removal --yes'])
+    expect(text).toContain('curl -fsSL https://setsuzoku.versatile.sh | sh')
+    for (const command of ['start', 'setup --yes', 'switch jq.pasted-json off', 'off', 'removal --yes'])
       expect(text).toContain(`${PROGRAM_ID} ${command}`)
   })
 })

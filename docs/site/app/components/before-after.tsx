@@ -78,8 +78,8 @@ export function BeforeAfter({
   return (
     <div className="ba" lang="en">
       <div className="ba-pair ba-head" lang={language}>
-        <h4>{names[0]}</h4>
-        <h4>{after}</h4>
+        <strong>{names[0]}</strong>
+        <strong>{after}</strong>
       </div>
       {pages.length === 1 && worst ? (
         <Parts of={worst} names={names} />

@@ -1,5 +1,5 @@
-import lightFont from '@fontsource/space-grotesk/files/space-grotesk-latin-300-normal.woff2?url'
 import type { Route } from './+types/home'
+import { describedSite } from '../../src/described.ts'
 import { languageOf } from '../../src/languages.ts'
 import { pageMeta } from '../../src/meta.ts'
 import { landingData } from '../components/landing/data.server.ts'
@@ -9,11 +9,7 @@ import '../styles/landing.css'
 
 export const loader = () => ({ landing: landingData(), inTest: inTest() })
 
-export const links: Route.LinksFunction = () => [
-  { rel: 'preload', href: lightFont, as: 'font', type: 'font/woff2', crossOrigin: 'anonymous' },
-]
-
-export const meta = ({ location }: Route.MetaArgs) =>
+const words = (location: { pathname: string }) =>
   languageOf(location.pathname).id === 'en'
     ? pageMeta(
         location.pathname,
@@ -25,6 +21,9 @@ export const meta = ({ location }: Route.MetaArgs) =>
         'Ferramentas de IA deixam mesmo o Claude mais barato?',
         'A mesma tarefa com e sem cada ferramenta de IA: o que muda no preço, nas respostas certas, no tempo e no raciocínio, e o que se perde.',
       )
+
+/** Title and description, and the site itself for search engines. */
+export const meta = ({ location }: Route.MetaArgs) => [...words(location), describedSite(location.pathname)]
 
 /** The home of the site. */
 export default function Home({ loaderData }: Route.ComponentProps) {

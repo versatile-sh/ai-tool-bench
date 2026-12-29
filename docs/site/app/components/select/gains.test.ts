@@ -125,7 +125,7 @@ describe('a form of our own', () => {
     ])
     for (const id of said) {
       const { own, when, way, links } = rowOf(id)
-      expect([own.tone, when.how, when.version, when.out]).toEqual(['even', 'switch', '0.3.0', false])
+      expect([own.tone, when.how, when.version, when.out]).toEqual(['even', 'switch', '0.3.0', true])
       expect(way).toBeDefined()
       expect(saidIn(own.notes).join()).toMatch(/\d+ of 102 answers right/)
       expect(saidIn(own.notes)).toContain('whole job not tested')
@@ -329,13 +329,13 @@ describe('the version of a way', () => {
     expect([at('waits').how, at('off').how]).toEqual(['switch', 'switch'])
   })
 
-  test('is never said to be out before it is', () => {
-    for (const { when } of found.own) expect(when).toMatchObject({ version: '0.3.0', out: false })
+  test('is said to be out once the released version has it', () => {
+    for (const { when } of found.own) expect([when.version, when.out]).toEqual(['0.3.0', true])
     expect(found.called.map(({ tool, when }) => [tool, when?.version, when?.how])).toEqual([
-      ['jq', '0.1.0', 'on'],
+      ['jq', '0.3.0', 'on'],
       ['graphify', '0.3.0', 'on'],
-      ['html-to-markdown', '0.1.0', 'asks'],
-      ['esbuild', '0.1.0', 'asks'],
+      ['html-to-markdown', '0.3.0', 'asks'],
+      ['esbuild', '0.3.0', 'asks'],
     ])
   })
 })
@@ -348,8 +348,8 @@ describe('the lighter start', () => {
   })
 
   test('is the choice of the person, and says what speaks against it', () => {
-    expect(start.when).toEqual({ how: 'switch', version: '0.1.0', out: true })
-    expect(start.four?.when).toEqual({ how: 'asks', version: '0.3.0', out: false })
+    expect(start.when).toEqual({ how: 'switch', version: '0.3.0', out: true })
+    expect(start.four?.when).toEqual({ how: 'asks', version: '0.3.0', out: true })
     for (const words of [
       'Right jobs: 130 of 142, against 131 without it.',
       'Claude may miss a skill.',

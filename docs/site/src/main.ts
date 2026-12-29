@@ -1,10 +1,11 @@
 import { join, normalize } from 'node:path'
 import { createRequestHandler, type ServerBuild } from 'react-router'
 import type { Encoding } from './compress.ts'
-import { csp, immutableCache, revalidateCache, securityHeaders } from './headers.ts'
+import { csp, EDGE_CACHE, edgeForever, immutableCache, revalidateCache, securityHeaders } from './headers.ts'
 import { dataOf, inMarkdown, markdownPath, pageOfMarkdown, wantsMarkdown } from './machine/address.ts'
 import { toMarkdown } from './machine/markdown.ts'
 import { full as wholeAddress } from './machine/origin.ts'
+import { atInstallHost } from './install-host.ts'
 import { dayOf } from './next.ts'
 import { pageCache, type Stored } from './page-cache.ts'
 
@@ -146,6 +147,7 @@ export async function createHandler(): Promise<(request: Request) => Promise<Res
           ...securityHeaders,
           'content-type': source.type,
           'cache-control': path.startsWith('/assets/') ? immutableCache : revalidateCache,
+          [EDGE_CACHE]: edgeForever,
         },
         await source.bytes(),
       )
@@ -162,6 +164,8 @@ export async function createHandler(): Promise<(request: Request) => Promise<Res
     }
     if (path === '/up')
       return new Response('ok', { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } })
+    const elsewhere = atInstallHost(request, url.hostname)
+    if (elsewhere) return elsewhere
     if (request.method !== 'GET' && request.method !== 'HEAD')
       return new Response('Method not allowed', { status: 405, headers: securityHeaders })
     if (path.length > 1 && path.endsWith('/')) return Response.redirect(withoutLastSlash(url, path), 301)
@@ -187,6 +191,7 @@ export async function createHandler(): Promise<(request: Request) => Promise<Res
       ...securityHeaders,
       ...Object.fromEntries(response.headers),
       'cache-control': revalidateCache,
+      [EDGE_CACHE]: markdown && named === undefined ? 'no-store' : edgeForever,
     }
     let body = new Uint8Array(await response.arrayBuffer())
     if (isPage(headers['content-type'])) {
@@ -201,7 +206,7 @@ export async function createHandler(): Promise<(request: Request) => Promise<Res
     if (response.status !== 200) {
       return new Response(request.method === 'HEAD' ? null : body, {
         status: response.status,
-        headers: { ...headers, 'cache-control': 'no-store' },
+        headers: { ...headers, 'cache-control': 'no-store', [EDGE_CACHE]: 'no-store' },
       })
     }
     return send(cache, request, cache.put(key, response.status, headers, body), false)

@@ -1,5 +1,5 @@
 import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
-import { installLine, type Source, type Standing } from '../../../src/data/select.ts'
+import { INSTALL_LINE, type Source, type Standing } from '../../../src/data/select.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
@@ -79,7 +79,7 @@ export function whereSaid(language: LanguageId, { repository, released }: Source
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   if (!repository) return NOT_PUBLIC[language]
   const install = released
-    ? `${t('To install it', 'Para instalar')}: \`${installLine(repository)}\`.`
+    ? `${t('To install it', 'Para instalar')}: \`${INSTALL_LINE}\`.`
     : `${NOT_RELEASED.soon[language]} ${NOT_RELEASED.today[language]}`
   return `${t('Code', 'Código')}: ${repository}. ${install}`
 }

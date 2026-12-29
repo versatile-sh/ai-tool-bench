@@ -14,7 +14,7 @@ import {
 import { loader } from '../../app/routes/select.tsx'
 import { PROGRAM, PROGRAM_PAGE } from '../data/program.ts'
 import { CALLS, TABLE_AT } from '../data/select-calls.server.ts'
-import { installLine, SOURCE } from '../data/select.ts'
+import { INSTALL_LINE, installScript, SOURCE } from '../data/select.ts'
 import { languages } from '../languages.ts'
 import { dataOf } from './address.ts'
 import { fileAt } from './files.server.ts'
@@ -100,7 +100,7 @@ describe('what programs read about our own tool', () => {
       const map = text(`${prefix}/llms.txt`)
       expect(map.indexOf(DOES[id])).toBeGreaterThan(map.indexOf(full(`${prefix}/best.md`)))
       expect(map).toContain(whereSaid(id, SOURCE))
-      expect(map.includes('install.sh')).toBe(SOURCE.released)
+      expect(map.includes(INSTALL_LINE)).toBe(SOURCE.released)
     }
   })
 
@@ -142,13 +142,15 @@ describe('where one gets our own tool', () => {
   })
 
   test('is its code with the line that installs it, after the first release', () => {
-    const line = installLine(repository)
-    expect(line).toBe('curl -fsSL https://raw.githubusercontent.com/example/our-tool/main/install.sh | sh')
+    expect(INSTALL_LINE).toBe('curl -fsSL https://setsuzoku.versatile.sh | sh')
+    expect(installScript(repository)).toBe(
+      'https://raw.githubusercontent.com/example/our-tool/main/install.sh',
+    )
     expect(whereSaid('en', { repository, released: true })).toBe(
-      `Code: ${repository}. To install it: \`${line}\`.`,
+      `Code: ${repository}. To install it: \`${INSTALL_LINE}\`.`,
     )
     expect(whereSaid('pt-br', { repository, released: true })).toBe(
-      `Código: ${repository}. Para instalar: \`${line}\`.`,
+      `Código: ${repository}. Para instalar: \`${INSTALL_LINE}\`.`,
     )
   })
 })

@@ -2,7 +2,6 @@ import { data, Outlet, useLocation, useMatches } from 'react-router'
 import { copyOf } from '../../src/i18n/index.ts'
 import { languageOf } from '../../src/languages.ts'
 import { pageMeta } from '../../src/meta.ts'
-import { suiteById } from '../../src/suites.ts'
 import { callOfTool } from '../components/select/tool-call.server.ts'
 import { ToolCall } from '../components/select/call.tsx'
 import { toolHead, type ToolHead } from '../components/tool/data.server.ts'
@@ -18,12 +17,9 @@ export function loader({ params }: Route.LoaderArgs) {
 
 export const meta = ({ location, params, loaderData }: Route.MetaArgs) => {
   const { id } = languageOf(location.pathname)
-  const suite = suiteById(params.suite)
-  return pageMeta(
-    location.pathname,
-    copyOf[id].meta.tool(loaderData?.name ?? params.tool),
-    suite?.summary[id] ?? '',
-  )
+  const { tool, toolAbout } = copyOf[id].meta
+  const name = loaderData?.name ?? params.tool
+  return pageMeta(location.pathname, tool(name), toolAbout(name))
 }
 
 export default function ToolLayout({ loaderData }: Route.ComponentProps) {
