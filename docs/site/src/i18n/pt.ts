@@ -14,7 +14,9 @@ export const pt: Copy = {
     language: 'Read in English',
   },
   meta: {
-    tool: (tool: string) => `${tool}: resultados e provas`,
+    tool: (tool: string) => `Benchmark do ${tool}: resultados e provas`,
+    toolAbout: (tool: string) =>
+      `As mesmas tarefas com o Claude, sem ${tool} e com ele: respostas certas, preço, tempo e tokens, cada número com a prova.`,
     item: (tool: string, item: string) => `${tool}, ${item}: antes e depois`,
   },
   home: {

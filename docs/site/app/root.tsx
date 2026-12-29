@@ -8,6 +8,7 @@ import './styles/tests.css'
 import './styles/tool.css'
 import './styles/score.css'
 import displayFont from '@fontsource/space-grotesk/files/space-grotesk-latin-500-normal.woff2?url'
+import lightFont from '@fontsource/space-grotesk/files/space-grotesk-latin-300-normal.woff2?url'
 import textFont from '@fontsource/noto-sans/files/noto-sans-latin-400-normal.woff2?url'
 import boldFont from '@fontsource/noto-sans/files/noto-sans-latin-600-normal.woff2?url'
 import numberFont from './fonts/jetbrains-mono-numbers.woff2?url'
@@ -34,7 +35,7 @@ const icons = [
 
 export const links: Route.LinksFunction = () => [
   ...icons,
-  ...[displayFont, textFont, boldFont, numberFont].map((href) => ({
+  ...[displayFont, lightFont, textFont, boldFont, numberFont].map((href) => ({
     rel: 'preload',
     href,
     as: 'font',
