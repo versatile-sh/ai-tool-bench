@@ -101,6 +101,7 @@ describe('the calls that our own program knows', () => {
     commit: '',
     upcoming: 'v9.0.0',
     released: 'v0.1.0',
+    start: [],
     next: ['new.one'],
     today: {
       from: 'results',

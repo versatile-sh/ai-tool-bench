@@ -1,3 +1,4 @@
+import { Coded } from '../select/line.tsx'
 import { Link } from 'react-router'
 import { modelName } from '../../../src/data/model-name.ts'
 import type { Refusal, SwitchOn } from '../../../src/data/short-outputs.server.ts'
@@ -146,10 +147,12 @@ export function FlavorsToday(props: { rows: FlavorRow[]; asked: SwitchOn['tests'
       </table>
       <p>{refusedWords(language, refusal)}</p>
       <p>
-        {t(
-          'The forms for commands come with the next version, off until you switch them on.',
-          'As formas para comandos vêm na próxima versão, desligadas até você ligar.',
-        )}{' '}
+        <Coded>
+          {t(
+            '`setsuzoku start` turns the forms for commands on.',
+            'O `setsuzoku start` liga as formas para comandos.',
+          )}
+        </Coded>{' '}
         {t(
           'Whole jobs with the command forms are not tested.',
           'Tarefas inteiras com as formas de comandos não foram testadas.',
@@ -173,8 +176,8 @@ export function FlavorsToday(props: { rows: FlavorRow[]; asked: SwitchOn['tests'
       </p>
       <p>
         {t(
-          'The form for pasted logs comes with the next version, 0.3.0, and asks you first: some clock times, paths, network addresses and name=value pairs are cut in the middle, and Claude puts them together. It saves money and no time:',
-          'A forma para logs colados vem com a próxima versão, a 0.3.0, e pergunta antes: algumas horas, caminhos, endereços de rede e pares nome=valor ficam cortados no meio, e o Claude os junta. Ela economiza dinheiro, não tempo:',
+          'The form for pasted logs asks you first: some clock times, paths, network addresses and name=value pairs are cut in the middle, and Claude puts them together. It saves money and no time:',
+          'A forma para logs colados pergunta antes: algumas horas, caminhos, endereços de rede e pares nome=valor ficam cortados no meio, e o Claude os junta. Ela economiza dinheiro, não tempo:',
         )}{' '}
         <Link to={path(`/ai/flavors/tests/${LOG_TEST.id}`)}>
           {t(

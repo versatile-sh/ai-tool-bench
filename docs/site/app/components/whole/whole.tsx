@@ -9,6 +9,7 @@ import type { Whole } from './data.server.ts'
 import { WholeGains, WholeMoments } from './gains.tsx'
 import { WholeMoney, WholeSize } from './money.tsx'
 import { WholeStart } from './start.tsx'
+import { Coded } from '../select/line.tsx'
 import { BESIDE, ENDINGS, MOVED, NOT_IN, TITLES, WAS_ON } from './words.ts'
 import './whole.css'
 
@@ -44,7 +45,11 @@ function Source({ of: { money } }: { of: Whole }) {
 function Limits({ of: { id } }: { of: Whole }) {
   const { language } = useLanguage()
   const missing = NOT_IN[id]?.[language]
-  return missing ? <p className="whole-note">{missing}</p> : null
+  return missing ? (
+    <p className="whole-note">
+      <Coded>{missing}</Coded>
+    </p>
+  ) : null
 }
 
 /** Everything else about one test, closed until somebody asks for it. */
@@ -69,7 +74,13 @@ function Details({ of }: { of: Whole }) {
             : {saidOf(soon, words)}.
           </p>
         )}
-        {money?.kinds.length ? <WholeMoney of={of} /> : <p>{WAS_ON[of.id][language]}</p>}
+        {money?.kinds.length ? (
+          <WholeMoney of={of} />
+        ) : (
+          <p>
+            <Coded>{WAS_ON[of.id][language]}</Coded>
+          </p>
+        )}
         <p>
           {t(
             `One recording: ${count(jobs)} short jobs in ${count(projects)} projects in Go, with one model. The map of the code was made before the clock started, and its time is not in the numbers.`,

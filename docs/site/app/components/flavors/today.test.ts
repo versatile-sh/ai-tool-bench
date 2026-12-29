@@ -163,9 +163,9 @@ test('the page says which answers are missing because Claude refused a session',
   expect(textOf('/ai/flavors')).toContain(`/${KIND_RESULT}/README.md`)
 })
 
-test('the next version is never offered as a download', () => {
+test('no version is offered as a download, and none is called the next one', () => {
   expect(textOf('/ai/flavors')).not.toMatch(/download|release/iu)
-  expect(textOf('/ai/flavors')).toContain('next version')
+  expect(textOf('/ai/flavors')).not.toContain('next version')
 })
 
 test('the Portuguese page has its own words', () => {
@@ -185,7 +185,7 @@ test('the form for logs says its version, that it is not faster, and what logzip
     comparisons.find((one) => one.arm === 'log' && one.against === against)?.metrics['cost in dollars']
       ?.verdict
   expect([price('plain'), price('logzip')]).toEqual(['improves', 'not proven'])
-  expect(textOf('/ai/flavors')).toContain('comes with the next version, 0.3.0, and asks you first')
+  expect(textOf('/ai/flavors')).toContain('The form for pasted logs asks you first')
   const first = comparisons.find(({ arm, against }) => arm === 'log' && against === 'plain')?.metrics[
     'time to the first answer in ms'
   ]

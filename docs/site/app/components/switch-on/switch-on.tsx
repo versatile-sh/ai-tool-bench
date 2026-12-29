@@ -1,3 +1,4 @@
+import { Coded } from '../select/line.tsx'
 import type { SwitchOn } from '../../../src/data/short-outputs.server.ts'
 import { isFlavor, LENGTHS } from '../../../src/data/flavor-lengths.ts'
 import { int } from '../../../src/format.ts'
@@ -69,10 +70,12 @@ export function SwitchOnCard({ of }: { of: SwitchOn }) {
         <Verdict />
       </header>
       <p>
-        {t(
-          'The result above is for JSON only. These come with the next version, off until you switch them on. How much shorter each output is, and right answers with it and with the plain one.',
-          'O resultado acima vale só para JSON. Estes vêm na próxima versão, desligados até você ligar. Quanto cada saída encurta, e as respostas certas com ela e com a comum.',
-        )}{' '}
+        <Coded>
+          {t(
+            'The result above is for JSON only. These are off until you switch them on, or until `setsuzoku start` does. How much shorter each output is, and right answers with it and with the plain one.',
+            'O resultado acima vale só para JSON. Estes ficam desligados até você ligar, ou até o `setsuzoku start` ligar. Quanto cada saída encurta, e as respostas certas com ela e com a comum.',
+          )}
+        </Coded>{' '}
         {reading}
       </p>
       <Cells of={of} />

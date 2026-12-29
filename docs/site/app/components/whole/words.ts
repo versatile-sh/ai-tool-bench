@@ -78,8 +78,9 @@ export const ONLY_START: Words = { en: ': only the smaller start', 'pt-br': ': s
 /** What a reader could expect in a test and does not find there. */
 export const NOT_IN: Partial<Record<WholeId, Words>> = {
   'overall-usual-start': {
-    en: 'Part of it waits until you switch it on. The form for pasted logs is not in this number.',
-    'pt-br': 'Uma parte espera até você ligar. A forma para logs colados não está neste número.',
+    en: '`setsuzoku start` sets it up, and asks first about web pages. The form for pasted logs is not in this number.',
+    'pt-br':
+      'O `setsuzoku start` liga isso, e pergunta antes sobre as páginas da web. A forma para logs colados não está neste número.',
   },
 }
 
@@ -91,8 +92,8 @@ export const WAS_ON: Record<WholeId, Words> = {
       'Estava ligado tudo o que você pode ligar e que não tinha perdido respostas nos nossos testes anteriores. As páginas da web passaram pelo html-to-markdown. A versão que testamos ainda não devolvia os endereços dos links como a página os escreveu.',
   },
   'overall-usual-start': {
-    en: 'On was what has earned its place in our tests, but for the smaller start. Part of it waits until you switch it on or say yes to a small loss. Web pages went through html-to-markdown, and pages with form fields through our own form. The form for pasted logs is not in this test, and no job in it pastes a log.',
+    en: 'On was what has earned its place in our tests, but for the smaller start. `setsuzoku start` sets up the same, and asks for your yes to the two forms for web pages, which lose a little. Web pages went through html-to-markdown, and pages with form fields through our own form. The form for pasted logs is not in this test, and no job in it pastes a log.',
     'pt-br':
-      'Estava ligado o que mereceu um lugar nos nossos testes, menos o início menor. Uma parte espera até você ligar ou aceitar uma perda pequena. As páginas da web passaram pelo html-to-markdown, e as páginas com campos de formulário pela nossa forma. A forma para logs colados não está neste teste, e nenhuma tarefa dele cola um log.',
+      'Estava ligado o que mereceu um lugar nos nossos testes, menos o início menor. O `setsuzoku start` liga o mesmo, e pede o seu sim para as duas formas de páginas da web, que perdem um pouco. As páginas da web passaram pelo html-to-markdown, e as páginas com campos de formulário pela nossa forma. A forma para logs colados não está neste teste, e nenhuma tarefa dele cola um log.',
   },
 }
