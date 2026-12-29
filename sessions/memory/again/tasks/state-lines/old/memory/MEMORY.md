@@ -1,0 +1,1 @@
+- [Ticket text format for state machines](ticket-state-machine-text-format.md) — fixed form a support script reads; no visualizer matches yet

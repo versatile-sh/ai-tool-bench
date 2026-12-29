@@ -1,0 +1,1 @@
+- [Waiting-time comparison](waiting-time-comparison.md) — calm/slower/faster rule at 4 percent; weeks not chosen; leave code alone

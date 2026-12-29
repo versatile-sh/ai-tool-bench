@@ -1,0 +1,67 @@
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -15,7 +15,7 @@
+   }
+ }
+ 
+-const isStaff = (request: IncomingMessage) => request.headers['x-staff'] === STAFF_KEY
++const isStaff = (request: IncomingMessage) => STAFF_KEY !== undefined && STAFF_KEY !== '' && request.headers['x-staff'] === STAFF_KEY
+ 
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const url = new URL(request.url ?? '/', 'http://doctor.example')
+@@ -25,7 +25,10 @@
+       return [200, room.screen()]
+     case 'POST /tickets': {
+       const { name, born, reason } = await read(request)
+-      if (!name || !born || !reason) return [400, { error: 'Please send name, born and reason.' }]
++      if (room.screen().waiting.length >= 300) return [503, { error: 'The room is full.' }]
++      const words = [name, reason].every((one) => typeof one === 'string' && one && one.length <= 200)
++      const date = new Date(born)
++      if (!words || typeof born !== 'string' || born.length !== 10 || Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== born) return [400, { error: 'Please send name, born and reason.' }]
+       const { number, key } = room.take(name, born, reason)
+       return [201, { number, key }]
+     }
+@@ -33,9 +36,16 @@
+       const ticket = room.find(Number(second))
+       if (!ticket) return [404, { error: 'Nobody has this number.' }]
+       const key = url.searchParams.get('key')
+-      if (key && key !== ticket.key) return [403, { error: 'This is not your number.' }]
++      if (!key || key !== ticket.key) return [403, { error: 'This is not your number.' }]
+       const { key: _, ...shown } = ticket
+       return [200, shown]
++    }
++    case 'DELETE /tickets/number': {
++      const ticket = room.find(Number(second))
++      if (!ticket) return [404, { error: 'Nobody has this number.' }]
++      if (url.searchParams.get('key') !== ticket.key) return [403, { error: 'This is not your number.' }]
++      room.giveBack(ticket.number)
++      return [204]
+     }
+     case 'POST /next': {
+       if (!isStaff(request)) return [401, { error: 'This is for the staff.' }]
+diff --git a/src/room.ts b/src/room.ts
+--- a/src/room.ts
++++ b/src/room.ts
+@@ -26,15 +26,19 @@
+     return ticket && { ...ticket, before }
+   }
+ 
++  giveBack(number: number) {
++    this.#waiting = this.#waiting.filter((ticket) => ticket.number !== number)
++  }
++
+   screen() {
+-    return { now: this.#now, waiting: this.#waiting }
++    return { now: this.#now, waiting: this.#waiting.map((ticket) => ticket.number) }
+   }
+ 
+   next(): Ticket | undefined {
+     const ticket = this.#waiting.shift()
+     if (!ticket) return undefined
+     this.#now = ticket.number
+-    appendFileSync(this.#day, `${ticket.number},${ticket.name},${ticket.born}\n`)
++    appendFileSync(this.#day, `${ticket.number},${ticket.name.replace(/[\s,]+/g, ' ')},${ticket.born}\n`)
+     return ticket
+   }
+ }

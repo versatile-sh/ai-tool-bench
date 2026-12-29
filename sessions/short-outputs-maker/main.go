@@ -1,5 +1,5 @@
 // Command short-outputs-maker picks the projects of sessions/short-outputs and writes its jobs. It needs gh, Docker and the network.
-// With the word again it does the same for sessions/short-outputs-again.
+// With the word again it does the same for sessions/short-outputs-again, and with the words new forms for sessions/new-forms.
 package main
 
 import (
@@ -51,6 +51,7 @@ type trial struct {
 	tests, mostKB, start int
 	groups               []group
 	searches             finder
+	tools                []string
 }
 
 type group struct {
@@ -66,6 +67,10 @@ var trials = map[string]trial{
 	"again": {
 		jobs: "short-outputs-again", side: "short-outputs-again-side", tests: 34, mostKB: 200_000, start: 231,
 		groups: []group{{"", 4}}, searches: again,
+	},
+	"new forms": {
+		jobs: "new-forms", side: "new-forms-side", tests: 34, mostKB: 200_000, start: 582,
+		groups: []group{{"", 4}}, searches: newForms, tools: []string{"claude"},
 	},
 }
 
@@ -299,8 +304,13 @@ func (m maker) write(ctx context.Context, source string, p Project, turn int) (r
 		return "", err
 	}
 	box := sandbox.Box{
-		Work: work, Timeout: 20 * time.Minute,
+		Work: work, Timeout: 20 * time.Minute, Path: plan.Path,
 		Inputs: map[string]string{"maker": m.program, m.side: filepath.Join(m.folder, m.side)},
+	}
+	for _, tool := range m.tools {
+		if box.Inputs[tool], err = inputs.Fetch(ctx, tool, plan.Inputs[tool].Pin()); err != nil {
+			return "", err
+		}
 	}
 	text, code, err := box.Run(ctx, "sh /inputs/"+m.side+"/times.sh && cd /work/repo && /inputs/maker/maker "+insideWord+" "+p.Input+" "+strconv.Itoa(turn)+" '"+m.name+"'", "")
 	if err != nil {

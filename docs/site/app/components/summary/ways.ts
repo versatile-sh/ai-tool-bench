@@ -101,7 +101,7 @@ function wayOf(
   const share = (100 * own) / reference
   const arm = side === 'reference' ? found.against : found.arm
   const check = checkIn(found, asked.check)
-  const right = check?.[side]
+  const right = check?.silent ? undefined : check?.[side]
   const worse = side === 'candidate' && check?.verdict === 'worse'
   return {
     arm,

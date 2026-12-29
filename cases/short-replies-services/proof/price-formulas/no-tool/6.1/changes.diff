@@ -1,0 +1,183 @@
+diff --git a/README.md b/README.md
+index 7119eab..fa5e1d5 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,8 @@ An unknown product gets 404. `width` and `height` are whole centimetres from 1 t
+ 
+ ## Formulas
+ 
+-`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max` and `round`, and it has at most 500 letters. Everything else gets 400.
++`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max`, `round` and `when`, and it has at most 500 letters. Everything else gets 400.
++
++`when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`. Comparisons work only there.
+ 
+ A formula shows what the wood costs and what the maker earns. So it stays between the maker and us, and the buyers only see the price.
+diff --git a/TODO.md b/TODO.md
+index 4023105..8ce9413 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] `min`, `max` and `round` in formulas
+-- [ ] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
++- [x] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
+ - [ ] Monday: keys to the 40 makers, the address to the buyers
+diff --git a/src/formula.ts b/src/formula.ts
+index 66ccdc0..e6470f2 100644
+--- a/src/formula.ts
++++ b/src/formula.ts
+@@ -1,18 +1,115 @@
+-const functions = { min: Math.min, max: Math.max, round: Math.round }
++type Sizes = { width: number; height: number }
++type Formula = (sizes: Sizes) => number
++
++const functions: Record<string, (...values: number[]) => number> = { min: Math.min, max: Math.max, round: Math.round }
++
++const comparisons: Record<string, (a: number, b: number) => boolean> = {
++  '<': (a, b) => a < b,
++  '<=': (a, b) => a <= b,
++  '>': (a, b) => a > b,
++  '>=': (a, b) => a >= b,
++  '==': (a, b) => a === b,
++  '!=': (a, b) => a !== b,
++}
++
++/** Reads a formula. It is never run as JavaScript, because makers write it. */
++function parse(formula: string): Formula {
++  // Numbers, names, comparisons, and every other character for itself.
++  const tokens = formula.match(/(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[A-Za-z_]\w*|[<>=!]=|\S/g) ?? []
++  let position = 0
++
++  const take = (token: string) => tokens[position] === token && ++position > 0
++  const expect = (token: string) => {
++    if (!take(token)) throw new Error(`"${token}" is missing`)
++  }
++
++  function sum(): Formula {
++    let left = product()
++    while (tokens[position] === '+' || tokens[position] === '-') {
++      const sign = tokens[position++] === '+' ? 1 : -1
++      const a = left, b = product()
++      left = (sizes) => a(sizes) + sign * b(sizes)
++    }
++    return left
++  }
++
++  function product(): Formula {
++    let left = value()
++    while (tokens[position] === '*' || tokens[position] === '/') {
++      const times = tokens[position++] === '*'
++      const a = left, b = value()
++      left = times ? (sizes) => a(sizes) * b(sizes) : (sizes) => a(sizes) / b(sizes)
++    }
++    return left
++  }
++
++  function value(): Formula {
++    const token = tokens[position++]
++    if (token === undefined) throw new Error('it ends too early')
++    if (token === '-' || token === '+') {
++      const operand = value()
++      return token === '-' ? (sizes) => -operand(sizes) : operand
++    }
++    if (token === '(') {
++      const inner = sum()
++      expect(')')
++      return inner
++    }
++    if (/^\.?\d/.test(token)) {
++      const number = Number(token)
++      return () => number
++    }
++    if (token === 'width' || token === 'height') return (sizes) => sizes[token]
++    if (token === 'when') return when()
++    if (Object.hasOwn(functions, token)) return call(token)
++    throw new Error(`"${token}" is not known`)
++  }
++
++  function call(name: string): Formula {
++    expect('(')
++    const values = [sum()]
++    while (take(',')) values.push(sum())
++    expect(')')
++    if (name === 'round' && values.length > 1) throw new Error('round takes one value')
++    return (sizes) => functions[name](...values.map((value) => value(sizes)))
++  }
++
++  function when(): Formula {
++    expect('(')
++    const a = sum()
++    const sign = tokens[position++]
++    if (!Object.hasOwn(comparisons, sign ?? '')) throw new Error('when needs <, <=, >, >=, == or != in its first part')
++    const b = sum()
++    expect(',')
++    const yes = sum()
++    expect(',')
++    const no = sum()
++    expect(')')
++    return (sizes) => {
++      const left = a(sizes), right = b(sizes)
++      // 0 / 0 is no number, so there is nothing to compare.
++      if (Number.isNaN(left) || Number.isNaN(right)) return NaN
++      return comparisons[sign](left, right) ? yes(sizes) : no(sizes)
++    }
++  }
++
++  const result = sum()
++  if (position < tokens.length) throw new Error(`"${tokens[position]}" is not expected here`)
++  return result
++}
+ 
+ /** Computes a formula for one size. */
+-export function compute(formula: string, sizes: { width: number; height: number }): number {
+-  const names = { ...functions, ...sizes }
+-  return new Function(...Object.keys(names), `return ${formula}`)(...Object.values(names))
++export function compute(formula: string, sizes: Sizes): number {
++  return parse(formula)(sizes)
+ }
+ 
+ /** Says what is wrong with a formula, or nothing. */
+ export function problem(formula: unknown) {
+-  if (typeof formula !== 'string' || formula.length > 500 || !/^[\w\s.,+\-*/()]+$/.test(formula)) {
+-    return 'A formula has numbers, names, + - * / and parentheses, and at most 500 letters.'
++  if (typeof formula !== 'string' || formula.length > 500) {
++    return 'A formula is a text of at most 500 letters.'
+   }
+   try {
+-    compute(formula, { width: 80, height: 200 })
++    parse(formula)
+   } catch (error) {
+     return `The formula cannot be read: ${(error as Error).message}`
+   }
+diff --git a/src/market.test.ts b/src/market.test.ts
+index 421a1e3..2b698f6 100644
+--- a/src/market.test.ts
++++ b/src/market.test.ts
+@@ -11,8 +11,25 @@ test('a formula is computed for a size', () => {
+   assert.equal(compute('round(max(width, 100) / 3) + min(height, 50)', sizes), 83)
+ })
+ 
++test('when chooses between two prices', () => {
++  const price = (formula: string, width: number) => compute(formula, { width, height: 200 })
++  assert.equal(price('when(width > 100, 25, 10)', 101), 25)
++  assert.equal(price('when(width > 100, 25, 10)', 100), 10)
++  const results = { '<': [1, 0, 0], '<=': [1, 1, 0], '>': [0, 0, 1], '>=': [0, 1, 1], '==': [0, 1, 0], '!=': [1, 0, 1] }
++  for (const [sign, expected] of Object.entries(results)) {
++    assert.deepEqual([99, 100, 101].map((width) => price(`when(width ${sign} 100, 1, 0)`, width)), expected, sign)
++  }
++  assert.equal(price('5 + when(width * 2 >= height, when(height > 100, 3, 2), 1) * 2', 100), 11)
++  assert.ok(Number.isNaN(price('when(0 / 0 > 1, 25, 10)', 100)))
++})
++
++test('a formula cannot run code', () => {
++  const formulas = ['process.exit()', 'process.pid', 'min.constructor(String.fromCharCode(49))()', 'constructor(1)', 'toString()']
++  for (const formula of formulas) assert.ok(problem(formula), formula)
++})
++
+ test('a formula that cannot be read is refused', () => {
+-  for (const formula of ['', '38 +', 'length * 2', 'width; height', 5]) assert.ok(problem(formula), String(formula))
++  for (const formula of ['', '38 +', 'length * 2', 'width; height', 5, 'width > 1', 'when(width, 1, 2)', 'when(width = 1, 1, 2)', 'when(width > 1, 2)', 'min()', 'round(1, 2)']) assert.ok(problem(formula), String(formula))
+   assert.equal(problem(shelf.formula), undefined)
+ })
+ 

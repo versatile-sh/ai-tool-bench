@@ -1,0 +1,198 @@
+diff --git a/pkg/rtc/subscription_notifier_test.go b/pkg/rtc/subscription_notifier_test.go
+index f7063ba..d2032cf 100644
+--- a/pkg/rtc/subscription_notifier_test.go
++++ b/pkg/rtc/subscription_notifier_test.go
+@@ -284,7 +284,7 @@ func testResubscribeNotifications(t *testing.T, data bool) {
+ 					require.Eventually(t, func() bool { return len(sm.reconcileCh)+len(sm.reconcileDataTrackCh) > 0 }, time.Second, time.Millisecond, "replacement lost track-change notification")
+ 				} else {
+ 					unpublish()
+-					require.Eventually(t, func() bool { return !replacement.isDesired() }, time.Second, time.Millisecond, "replacement lost source-removal notification")
++					require.Eventually(t, func() bool { return !replacement.oldIsDesired() }, time.Second, time.Millisecond, "replacement lost source-removal notification")
+ 				}
+ 			})
+ 		}
+diff --git a/pkg/rtc/subscriptionmanager.go b/pkg/rtc/subscriptionmanager.go
+index e5b0c13..7fbfa75 100644
+--- a/pkg/rtc/subscriptionmanager.go
++++ b/pkg/rtc/subscriptionmanager.go
+@@ -396,7 +396,7 @@ func (m *SubscriptionManager) HasSubscriptions() bool {
+ 	m.lock.RLock()
+ 	defer m.lock.RUnlock()
+ 	for _, s := range m.subscriptions {
+-		if s.isDesired() {
++		if s.oldIsDesired() {
+ 			return true
+ 		}
+ 	}
+@@ -1310,7 +1310,7 @@ func (m *SubscriptionManager) notifyDataTrackSubscriberHandles() {
+ 	m.lock.Lock()
+ 	handles := make(map[uint32]*livekit.DataTrackSubscriberHandles_PublishedDataTrack, len(m.dataTrackSubscriptions))
+ 	for _, sub := range m.dataTrackSubscriptions {
+-		if !sub.isDesired() {
++		if !sub.oldIsDesired() {
+ 			continue
+ 		}
+ 		dataDownTrack := sub.getDataDownTrack()
+@@ -1484,7 +1484,7 @@ func (s *trackSubscription) setDesired(desired bool) bool {
+ 	return true
+ }
+ 
+-func (s *trackSubscription) isDesired() bool {
++func (s *trackSubscription) oldIsDesired() bool {
+ 	s.lock.RLock()
+ 	defer s.lock.RUnlock()
+ 	return s.desired
+@@ -1773,7 +1773,7 @@ func (s *mediaTrackSubscription) recordStreamStartLatency(elapsed time.Duration)
+ }
+ 
+ func (s *mediaTrackSubscription) isCanceled() bool {
+-	return !s.eventSent.Load() && s.isDesired()
++	return !s.eventSent.Load() && s.oldIsDesired()
+ }
+ 
+ func (s *mediaTrackSubscription) needsSubscribe() bool {
+diff --git a/pkg/rtc/subscriptionmanager_test.go b/pkg/rtc/subscriptionmanager_test.go
+index bf2fa4b..d727b2e 100644
+--- a/pkg/rtc/subscriptionmanager_test.go
++++ b/pkg/rtc/subscriptionmanager_test.go
+@@ -94,7 +94,7 @@ func TestSubscribe(t *testing.T) {
+ 
+ 		sm.SubscribeToTrack("track", false)
+ 		s := sm.subscriptions["track"]
+-		require.True(t, s.isDesired())
++		require.True(t, s.oldIsDesired())
+ 		require.Eventually(t, func() bool {
+ 			return subCount.Load() == 1
+ 		}, subSettleTimeout, subCheckInterval, "track was not subscribed")
+@@ -132,7 +132,7 @@ func TestSubscribe(t *testing.T) {
+ 		resolver.SetPause(false)
+ 
+ 		require.Eventually(t, func() bool {
+-			return s.isDesired() && !s.needsSubscribe()
++			return s.oldIsDesired() && !s.needsSubscribe()
+ 		}, subSettleTimeout, subCheckInterval, "track was not resubscribed")
+ 
+ 		// was subscribed twice, unsubscribed once (due to close)
+@@ -162,8 +162,8 @@ func TestSubscribe(t *testing.T) {
+ 
+ 		time.Sleep(subscriptionTimeout)
+ 
+-		// should not have called failed callbacks, isDesired remains unchanged
+-		require.True(t, s.isDesired())
++		// should not have called failed callbacks, oldIsDesired remains unchanged
++		require.True(t, s.oldIsDesired())
+ 		require.False(t, failed.Load())
+ 		require.True(t, s.needsSubscribe())
+ 		require.Len(t, sm.GetSubscribedTracks(), 0)
+@@ -209,8 +209,8 @@ func TestSubscribe(t *testing.T) {
+ 		setTestSubscribedTrackClosed(t, s.getSubscribedTrack(), false)
+ 
+ 		require.Eventually(t, func() bool {
+-			return !s.isDesired()
+-		}, subSettleTimeout, subCheckInterval, "isDesired not set to false")
++			return !s.oldIsDesired()
++		}, subSettleTimeout, subCheckInterval, "oldIsDesired not set to false")
+ 	})
+ }
+ 
+@@ -259,7 +259,7 @@ func TestUnsubscribe(t *testing.T) {
+ 
+ 	// unsubscribe
+ 	sm.UnsubscribeFromTrack("track")
+-	require.False(t, s.isDesired())
++	require.False(t, s.oldIsDesired())
+ 
+ 	require.Eventually(t, func() bool {
+ 		if s.needsUnsubscribe() {
+@@ -846,7 +846,7 @@ func TestSubscriptionLimits(t *testing.T) {
+ 
+ 	sm.SubscribeToTrack("track", false)
+ 	s := sm.subscriptions["track"]
+-	require.True(t, s.isDesired())
++	require.True(t, s.oldIsDesired())
+ 	require.Eventually(t, func() bool {
+ 		return subCount.Load() == 1
+ 	}, subSettleTimeout, subCheckInterval, "track was not subscribed")
+@@ -883,7 +883,7 @@ func TestSubscriptionLimits(t *testing.T) {
+ 
+ 	// unsubscribe track1, then track2 should be subscribed
+ 	sm.UnsubscribeFromTrack("track")
+-	require.False(t, s.isDesired())
++	require.False(t, s.oldIsDesired())
+ 	require.True(t, s.needsUnsubscribe())
+ 	// wait for unsubscribe to take effect
+ 	time.Sleep(reconcileInterval)
+@@ -891,7 +891,7 @@ func TestSubscriptionLimits(t *testing.T) {
+ 	require.Nil(t, s.getSubscribedTrack())
+ 
+ 	time.Sleep(reconcileInterval)
+-	require.True(t, s2.isDesired())
++	require.True(t, s2.oldIsDesired())
+ 	require.False(t, s2.needsSubscribe())
+ 	require.EqualValues(t, 2, subCount.Load())
+ 	require.NotNil(t, s2.getSubscribedTrack())
+@@ -908,7 +908,7 @@ func TestSubscriptionLimits(t *testing.T) {
+ 	// subscribe to track1 again, which should pending
+ 	sm.SubscribeToTrack("track", false)
+ 	s = sm.subscriptions["track"]
+-	require.True(t, s.isDesired())
++	require.True(t, s.oldIsDesired())
+ 	time.Sleep(subscriptionTimeout * 2)
+ 	require.True(t, s.needsSubscribe())
+ 	require.Equal(t, 4, tl.OnTrackSubscribeRequestedCallCount())
+@@ -941,7 +941,7 @@ func TestFailTrackBind(t *testing.T) {
+ 	require.ErrorIs(t, err, webrtc.ErrUnsupportedCodec)
+ 	require.True(t, isUserError)
+ 	require.ErrorIs(t, subErr.Load(), webrtc.ErrUnsupportedCodec)
+-	require.False(t, s.isDesired())
++	require.False(t, s.oldIsDesired())
+ 
+ 	// an unknown track is ignored
+ 	sm.FailTrackBind("unknown", webrtc.ErrUnsupportedCodec)
+@@ -1084,8 +1084,8 @@ func TestSubscribeDataTrack(t *testing.T) {
+ 
+ 		time.Sleep(subscriptionTimeout)
+ 
+-		// isDesired remains unchanged, no subscriber added to the data track
+-		require.True(t, s.isDesired())
++		// oldIsDesired remains unchanged, no subscriber added to the data track
++		require.True(t, s.oldIsDesired())
+ 		require.True(t, s.needsSubscribe())
+ 		require.Equal(t, 0, resolver.dataTrack.AddSubscriberCallCount())
+ 
+@@ -1128,7 +1128,7 @@ func TestSubscribeDataTrack(t *testing.T) {
+ 
+ 		// subscription stays desired but is denied on resubscribe attempts
+ 		require.Nil(t, s.getDataDownTrack())
+-		require.True(t, s.isDesired())
++		require.True(t, s.oldIsDesired())
+ 		require.Eventually(t, func() bool {
+ 			return !s.getHasPermission()
+ 		}, subSettleTimeout, subCheckInterval, "should not have permission to resubscribe")
+@@ -1378,7 +1378,7 @@ func TestSubscribeRevokedInFlight(t *testing.T) {
+ 		_, _, allowed := p.SendSubscriptionPermissionUpdateArgsForCall(1)
+ 		require.False(t, allowed)
+ 		require.False(t, s.getHasPermission())
+-		require.True(t, s.isDesired())
++		require.True(t, s.oldIsDesired())
+ 		require.True(t, s.needsSubscribe())
+ 		require.Equal(t, 1, track.AddSubscriberCallCount())
+ 	})
+@@ -1437,7 +1437,7 @@ func TestSubscribeRevokedInFlight(t *testing.T) {
+ 		s := sm.dataTrackSubscriptions["track"]
+ 		sm.lock.RUnlock()
+ 		require.False(t, s.getHasPermission())
+-		require.True(t, s.isDesired())
++		require.True(t, s.oldIsDesired())
+ 		require.True(t, s.needsSubscribe())
+ 		require.Equal(t, 1, resolver.dataTrack.AddSubscriberCallCount())
+ 	})
+@@ -1790,7 +1790,7 @@ func TestSourceRemovalObserverDoesNotDeadlock(t *testing.T) {
+ 
+ 	unsubscribed := make(chan struct{})
+ 	go func() {
+-		for s.isDesired() || removed.HasObservers() || changed.HasObservers() {
++		for s.oldIsDesired() || removed.HasObservers() || changed.HasObservers() {
+ 			time.Sleep(subCheckInterval)
+ 		}
+ 		close(unsubscribed)

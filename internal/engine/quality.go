@@ -54,7 +54,7 @@ func (r *Bench) exhibits(ctx context.Context, evidence Evidence) ([]result.Exhib
 	}
 	out := make([]result.Exhibit, len(texts))
 	for i, e := range r.Exhibits {
-		published := evidence.add("exhibit-"+strconv.Itoa(i+1)+".txt", texts[i])
+		published := evidence.add("exhibit-"+strconv.Itoa(i+1)+".txt", texts[i], false)
 		out[i] = result.Exhibit{Title: e.Title, Item: e.Item, Source: e.Source, Run: e.Run, Text: published}
 	}
 	return out, nil

@@ -1,0 +1,328 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..daaf3022073c2284eebee99799a7c11ac2ba07e2
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,21 @@
++# Stock moves
++
++Says what is left in a warehouse, and what it was worth. The scanners write one file for each month:
++
++```sh
++go run . moves.txt
++```
++
++```text
++2026-01-05 in  bolt-m8   500 12      500 pieces came in, 12 cents each
++2026-01-06 out bolt-m8   120         120 pieces went out
++2026-01-07 as  bolt-m8   screw-old   from now on, screw-old is another word for bolt-m8
++```
++
++Days come in order. An article may have other words, and another word may have other words again. Each word means the article at the end of the chain.
++
++## The report
++
++For each article that has ever moved, by its name: the pieces that are left, and what they cost. Whoever goes out first came in first, so the oldest pieces leave first. When more goes out than is there, the rest counts as missing.
++
++Under the table stand the three articles that were empty for the most days, counted from the first day of the file to the last. An article is empty on a day when nothing is left at its end. Before its first move it is not empty.
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..258059a901558af7d85bbcbd9a5b8170aa5f8d64
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module warehouse.example/stock
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..92fd8b361c9161ea8926e46d3c11066ddaf13a93
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,19 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++func main() {
++	if len(os.Args) != 2 {
++		fmt.Fprintln(os.Stderr, "usage: stock moves.txt")
++		os.Exit(2)
++	}
++	moves, err := read(os.Args[1])
++	if err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++	fmt.Print(report(moves))
++}
+diff --git a/moves.go b/moves.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..e571876a3af1cba4d9bec4d0b774a2808cd2da22
+--- /dev/null
++++ b/moves.go
+@@ -0,0 +1,65 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"os"
++	"strconv"
++	"strings"
++	"time"
++)
++
++type move struct {
++	day           int
++	kind, article string
++	pieces, cents int
++	otherWord     string
++}
++
++func read(file string) ([]move, error) {
++	f, err := os.Open(file)
++	if err != nil {
++		return nil, err
++	}
++	defer f.Close()
++	var moves []move
++	in := bufio.NewScanner(f)
++	for n := 1; in.Scan(); n++ {
++		words := strings.Fields(in.Text())
++		if len(words) == 0 {
++			continue
++		}
++		m, err := parse(words)
++		if err != nil {
++			return nil, fmt.Errorf("%s, line %d: %w", file, n, err)
++		}
++		moves = append(moves, m)
++	}
++	return moves, in.Err()
++}
++
++func parse(words []string) (m move, err error) {
++	if len(words) < 4 {
++		return m, fmt.Errorf("a move has at least four words, here are %d", len(words))
++	}
++	at, err := time.Parse(time.DateOnly, words[0])
++	if err != nil {
++		return m, err
++	}
++	m = move{day: int(at.Unix() / 86400), kind: words[1], article: words[2]}
++	switch {
++	case m.kind == "as":
++		m.otherWord = words[3]
++		return m, nil
++	case m.kind == "in" && len(words) == 5:
++		if m.cents, err = strconv.Atoi(words[4]); err != nil {
++			return m, err
++		}
++	case m.kind != "out" || len(words) != 4:
++		return m, fmt.Errorf("%q is no move", strings.Join(words, " "))
++	}
++	if m.pieces, err = strconv.Atoi(words[3]); err == nil && m.pieces < 1 {
++		err = fmt.Errorf("%d pieces cannot move", m.pieces)
++	}
++	return m, err
++}
+diff --git a/moves.txt b/moves.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..bee7216139899b34d3886073e6772c29ba39898f
+--- /dev/null
++++ b/moves.txt
+@@ -0,0 +1,6 @@
++2026-01-05 in  bolt-m8   500 12
++2026-01-05 in  nut-m8    400 3
++2026-01-06 out bolt-m8   120
++2026-01-07 as  bolt-m8   screw-old
++2026-01-09 out screw-old 380
++2026-01-12 out nut-m8    50
+diff --git a/names.go b/names.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..a3209c332e62bc6804e70effc6de6b8785c4ef04
+--- /dev/null
++++ b/names.go
+@@ -0,0 +1,25 @@
++package main
++
++type names struct {
++	means map[string]string
++}
++
++func (n *names) add(article, other string) {
++	if n.means == nil {
++		n.means = map[string]string{}
++	}
++	if n.resolve(article) != other {
++		n.means[other] = article
++	}
++}
++
++func (n *names) resolve(word string) string {
++	end := word
++	for next, more := n.means[end]; more; next, more = n.means[end] {
++		end = next
++	}
++	for word != end {
++		word, n.means[word] = n.means[word], end
++	}
++	return end
++}
+diff --git a/pile.go b/pile.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..3af0bb0a22759530cacdfb6151df340cd971de79
+--- /dev/null
++++ b/pile.go
+@@ -0,0 +1,37 @@
++package main
++
++type delivery struct{ pieces, cents int }
++
++type article struct {
++	name       string
++	deliveries []delivery
++	missing    int
++	first      int
++	emptyDays  int
++	emptySince int
++	isEmpty    bool
++	left       int
++}
++
++func (a *article) pieces() int {
++	return a.left
++}
++
++func (a *article) in(pieces, cents int) {
++	a.left += pieces
++	a.deliveries = append(a.deliveries, delivery{pieces, cents})
++}
++
++func (a *article) out(pieces int) {
++	for pieces > 0 && len(a.deliveries) > 0 {
++		oldest := &a.deliveries[len(a.deliveries)-1]
++		taken := min(pieces, oldest.pieces)
++		oldest.pieces -= taken
++		pieces -= taken
++		a.left -= taken
++		if oldest.pieces == 0 {
++			a.deliveries = a.deliveries[:len(a.deliveries)-1]
++		}
++	}
++	a.missing = pieces
++}
+diff --git a/report.go b/report.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..409c194e9408546b250d2f6de4166e7f911dda13
+--- /dev/null
++++ b/report.go
+@@ -0,0 +1,75 @@
++package main
++
++import (
++	"cmp"
++	"fmt"
++	"slices"
++	"strings"
++)
++
++func report(moves []move) string {
++	var words names
++	articles := map[string]*article{}
++	for _, m := range moves {
++		if m.kind == "as" {
++			words.add(m.article, m.otherWord)
++			continue
++		}
++		name := m.article
++		if next, there := words.means[name]; there {
++			name = next
++		}
++		a := articles[name]
++		if a == nil {
++			a = &article{name: name, first: m.day}
++			articles[name] = a
++		}
++		empty := false
++		if m.kind == "in" {
++			a.in(m.pieces, m.cents)
++		} else {
++			a.out(m.pieces)
++			empty = a.pieces() == 0
++		}
++		if empty && !a.isEmpty {
++			a.emptySince = m.day
++		}
++		if !empty && a.isEmpty {
++			a.emptyDays += m.day - a.emptySince
++		}
++		a.isEmpty = empty
++	}
++	for _, a := range articles {
++		if a.isEmpty {
++			a.emptyDays += moves[len(moves)-1].day - a.emptySince
++		}
++	}
++	return print(articles)
++}
++
++func print(articles map[string]*article) string {
++	all := []*article{}
++	for _, a := range articles {
++		all = append(all, a)
++	}
++	slices.SortFunc(all, func(a, b *article) int { return strings.Compare(a.name, b.name) })
++	var out strings.Builder
++	for _, a := range all {
++		cents := 0
++		for _, d := range a.deliveries {
++			cents += d.pieces * d.cents
++		}
++		fmt.Fprintf(&out, "%-20s %8d %10d.%02d", a.name, a.pieces(), cents/100, cents%100)
++		if a.missing > 0 {
++			fmt.Fprintf(&out, "  missing %d", a.missing)
++		}
++		out.WriteByte('\n')
++	}
++	slices.SortStableFunc(all, func(a, b *article) int { return cmp.Compare(b.emptyDays, a.emptyDays) })
++	for _, a := range all[:min(3, len(all))] {
++		if a.emptyDays > 0 {
++			fmt.Fprintf(&out, "%s was empty for %d days\n", a.name, a.emptyDays)
++		}
++	}
++	return out.String()
++}
+diff --git a/stock_test.go b/stock_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa1d81c7dbf7ce6ed665fd80efc8cbba56b18181
+--- /dev/null
++++ b/stock_test.go
+@@ -0,0 +1,23 @@
++package main
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++func TestReport(t *testing.T) {
++	file := filepath.Join(t.TempDir(), "moves.txt")
++	text := "2026-01-05 in bolt 5 12\n2026-01-06 as bolt screw\n2026-01-07 out screw 1\n2026-01-09 in washer 1 1\n"
++	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	moves, err := read(file)
++	if err != nil {
++		t.Fatal(err)
++	}
++	want := "bolt                        4          0.48\nwasher                      1          0.01\n"
++	if got := report(moves); got != want {
++		t.Errorf("got\n%swant\n%s", got, want)
++	}
++}

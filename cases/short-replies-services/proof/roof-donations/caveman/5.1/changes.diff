@@ -1,0 +1,92 @@
+diff --git a/README.md b/README.md
+index 5e84cee..63ee4de 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,7 @@ PORT=8080 DATA=roof.db NOTICE_KEY=... OFFICE_KEY=... node src/main.ts
+ | `GET /donations/{id}/receipt` | the receipt for the tax office, as text, with name, street and amount. Before the money is there it gets 404 |
+ | `POST /notices` | the payment company tells us about a payment, see below. The answer is 204 |
+ | `GET /roof` | for everybody: `{"cents": 7500, "donors": [{"name": "Ann Berg", "cents": 2500}, {"name": "", "cents": 5000}]}`, the newest donor first. Only what is paid counts, and a quiet donor has no name here |
++| `GET /roof.svg` | for other websites: a picture (`image/svg+xml`) with the sum and, under it, the name of the newest donor or `a quiet donor`. Before the first donation the second line is empty |
+ | `GET /donations` | all donations with every field, for the office, with the key in the header `X-Office-Key` |
+ 
+ A wrong form gets 400, a wrong key or signature 401, and a donation that does not exist 404.
+diff --git a/src/donations.test.ts b/src/donations.test.ts
+index ae138a6..c342ea4 100644
+--- a/src/donations.test.ts
++++ b/src/donations.test.ts
+@@ -43,3 +43,17 @@ test('an amount has two digits for the cents', () => {
+   assert.equal(euros(182500), '1,825.00')
+   assert.equal(euros(7), '0.07')
+ })
++
++test('the picture shows the sum and the newest donor', () => {
++  const donations = new Donations(openData(':memory:'))
++  assert.match(donations.picture(), />0\.00 euros</)
++  assert.doesNotMatch(donations.picture(), /quiet donor/)
++  const give = (wish: Record<string, unknown>) => {
++    const { id } = donations.add({ ...ann, ...wish })
++    donations.pay({ notice: `n-${id}`, reference: id, cents: 2500, status: 'paid' })
++  }
++  give({ name: 'Ann <& Berg>' })
++  assert.match(donations.picture(), />Ann &lt;&amp; Berg&gt;</)
++  give({ quiet: true })
++  assert.match(donations.picture(), />50\.00 euros<[^]*>a quiet donor</)
++})
+diff --git a/src/donations.ts b/src/donations.ts
+index 5b5e595..abbe21f 100644
+--- a/src/donations.ts
++++ b/src/donations.ts
+@@ -18,6 +18,9 @@ const isLine = (text: unknown): text is string => typeof text === 'string' && /^
+ /** Writes an amount such as 1,825.00. */
+ export const euros = (cents: number) => (cents / 100).toLocaleString('en', { minimumFractionDigits: 2 })
+ 
++/** Makes a text safe for XML. */
++const xml = (text: string) => text.replace(/[\uFFFE\uFFFF]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
++
+ /** All donations for the roof. */
+ export class Donations {
+   #db: DatabaseSync
+@@ -58,6 +61,20 @@ export class Donations {
+     }
+   }
+ 
++  /** The sum and the newest donor as a picture for other websites. */
++  picture() {
++    const { cents, donors } = this.roof()
++    const name = donors.length ? donors[0].name || 'a quiet donor' : ''
++    // A long name is squeezed so that it stays inside the picture.
++    const fit = name.length > 40 ? ' textLength="380" lengthAdjust="spacingAndGlyphs"' : ''
++    return `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="80" viewBox="0 0 400 80" font-family="sans-serif" text-anchor="middle">
++<rect width="400" height="80" fill="white"/>
++<text x="200" y="35" font-size="24">${euros(cents)} euros</text>
++<text x="200" y="62" font-size="16"${fit}>${xml(name)}</text>
++</svg>
++`
++  }
++
+   receipt(id: number) {
+     const { name, street, cents, paid } = this.get(id)
+     if (!paid) throw new Refusal(404, 'The money is not here yet.')
+diff --git a/src/main.ts b/src/main.ts
+index d8b4d84..e2a1d6e 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -51,6 +51,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+     }
+     case 'GET /roof':
+       return [200, donations.roof()]
++    case 'GET /roof.svg':
++      return [200, donations.picture()]
+     default:
+       throw new Refusal(404, 'There is nothing here.')
+   }
+@@ -66,7 +68,8 @@ const server = createServer(async (request, response) => {
+     else console.error(error)
+   }
+   const isText = typeof body === 'string'
+-  response.writeHead(status, { 'content-type': isText ? 'text/plain; charset=utf-8' : 'application/json' })
++  const textType = status === 200 && request.url === '/roof.svg' ? 'image/svg+xml' : 'text/plain; charset=utf-8'
++  response.writeHead(status, { 'content-type': isText ? textType : 'application/json' })
+   response.end(isText || body === undefined ? body : JSON.stringify(body))
+ })
+ 

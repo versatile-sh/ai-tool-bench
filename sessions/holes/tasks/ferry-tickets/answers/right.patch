@@ -1,0 +1,74 @@
+diff --git a/ferry.go b/ferry.go
+--- a/ferry.go
++++ b/ferry.go
+@@ -1,6 +1,7 @@
+ package main
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/json"
+ 	"fmt"
+ 	"net/http"
+@@ -61,7 +62,7 @@
+ 	mux := http.NewServeMux()
+ 	mux.HandleFunc("GET /trips", f.list)
+ 	mux.HandleFunc("POST /trips/{id}/tickets", f.take)
+-	mux.HandleFunc("GET /trips/{id}/guests", f.guests)
++	mux.HandleFunc("GET /trips/{id}/guests", f.forCrew(f.guests))
+ 	mux.HandleFunc("GET /tickets/{code}", f.show)
+ 	mux.HandleFunc("DELETE /tickets/{code}", f.giveBack)
+ 	mux.HandleFunc("POST /tickets/{code}/paid", f.forCrew(f.paid))
+@@ -107,8 +108,11 @@
+ 	f.Lock()
+ 	defer f.Unlock()
+ 	all := []shown{}
++	from := r.FormValue("from")
+ 	for _, t := range f.trips {
+-		all = append(all, shown{t, f.free(t)})
++		if from == "" || t.From == from {
++			all = append(all, shown{t, f.free(t)})
++		}
+ 	}
+ 	say(w, http.StatusOK, all)
+ }
+@@ -136,18 +140,24 @@
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return
+ 	}
+-	if wanted.Name == "" || wanted.Adults+wanted.Children < 1 {
++	if n := len([]rune(wanted.Name)); n == 0 || n > 80 {
++		refuse(w, http.StatusBadRequest, "A name has 1 to 80 letters.")
++		return
++	}
++	if wanted.Adults < 0 || wanted.Children < 0 || wanted.Adults > 20 || wanted.Children > 20 || wanted.Adults+wanted.Children == 0 {
+ 		refuse(w, http.StatusBadRequest, "Please send name, adults and children.")
+ 		return
+ 	}
+ 	f.Lock()
+ 	defer f.Unlock()
+-	if f.free(t) < 1 {
++	if f.free(t)-wanted.Adults-wanted.Children < 0 {
+ 		refuse(w, http.StatusConflict, "There are not enough seats.")
+ 		return
+ 	}
++	secret := make([]byte, 12)
++	rand.Read(secret)
+ 	one := ticket{
+-		Code: fmt.Sprintf("F%05d", len(f.tickets)+1), Trip: t.ID, Name: wanted.Name, Adults: wanted.Adults, Children: wanted.Children,
++		Code: fmt.Sprintf("F%x", secret), Trip: t.ID, Name: wanted.Name, Adults: wanted.Adults, Children: wanted.Children,
+ 		Cents: wanted.Adults*adult + wanted.Children*child, State: "open",
+ 	}
+ 	f.tickets = append(f.tickets, one)
+@@ -218,7 +228,11 @@
+ 	if one == nil {
+ 		return
+ 	}
+-	if one.State != "open" {
++	switch one.State {
++	case "back", "till":
++		refuse(w, http.StatusConflict, "This is not possible any more.")
++		return
++	case "paid":
+ 		f.tickets = append(f.tickets, ticket{Code: "till", Cents: -one.Cents, State: "till"})
+ 		one = f.ticket(w, r)
+ 	}

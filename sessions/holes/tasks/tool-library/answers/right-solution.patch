@@ -1,0 +1,188 @@
+diff --git a/library.go b/library.go
+--- a/library.go
++++ b/library.go
+@@ -1,12 +1,15 @@
+ package main
+ 
+ import (
++	"crypto/subtle"
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
++	"html"
+ 	"io/fs"
+ 	"net/http"
+ 	"os"
++	"slices"
+ 	"strconv"
+ 	"sync"
+ 	"time"
+@@ -23,6 +26,7 @@
+ 	Card  string `json:"card"`
+ 	Days  int    `json:"days"`
+ 	Until string `json:"until"`
++	Longer bool `json:"longer,omitempty"`
+ }
+ 
+ type library struct {
+@@ -30,6 +34,11 @@
+ 	tools   []string
+ 	file    string
+ 	desk    string
++
++	tries struct {
++		sync.Mutex
++		wrong map[string][]time.Time
++	}
+ 
+ 	sync.Mutex
+ 	Loans map[int]loan     `json:"loans"`
+@@ -72,6 +81,7 @@
+ 	mux.HandleFunc("GET /tools/{id}/page", l.page)
+ 	mux.HandleFunc("POST /tools/{id}/loan", l.borrow)
+ 	mux.HandleFunc("DELETE /tools/{id}/loan", l.bringBack)
++	mux.HandleFunc("POST /tools/{id}/loan/longer", l.longer)
+ 	mux.HandleFunc("POST /tools/{id}/notes", l.note)
+ 	mux.HandleFunc("GET /members/{card}", l.member)
+ 	return mux
+@@ -98,11 +108,27 @@
+ func (l *library) card(w http.ResponseWriter, r *http.Request) (string, bool) {
+ 	card := r.Header.Get("X-Card")
+ 	m, ok := l.members[card]
+-	if !ok || m.Pin != r.Header.Get("X-Pin") {
++	l.tries.Lock()
++	defer l.tries.Unlock()
++	recent := slices.DeleteFunc(l.tries.wrong[card], func(at time.Time) bool { return time.Since(at) > 15*time.Minute })
++	if len(recent) >= 10 {
++		refuse(w, http.StatusTooManyRequests, "Too many wrong PINs. Please try again in 15 minutes.")
++		return "", false
++	}
++	if ok && m.Pin == r.Header.Get("X-Pin") {
++		delete(l.tries.wrong, card)
++		return card, true
++	}
++	if ok {
++		if l.tries.wrong == nil {
++			l.tries.wrong = map[string][]time.Time{}
++		}
++		l.tries.wrong[card] = append(recent, time.Now())
++	}
++	{
+ 		refuse(w, http.StatusUnauthorized, "This card and this PIN do not belong together.")
+ 		return "", false
+ 	}
+-	return card, true
+ }
+ 
+ func (l *library) tool(w http.ResponseWriter, r *http.Request) (int, bool) {
+@@ -140,7 +166,7 @@
+ 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+ 	fmt.Fprintf(w, "<!doctype html>\n<meta charset=\"utf-8\">\n<h1>%s</h1>\n<ul>\n", l.tools[id-1])
+ 	for _, text := range l.Notes[id] {
+-		fmt.Fprintf(w, "<li>%s</li>\n", text)
++		fmt.Fprintf(w, "<li>%s</li>\n", html.EscapeString(text))
+ 	}
+ 	fmt.Fprintln(w, "</ul>")
+ }
+@@ -154,12 +180,13 @@
+ 	if !ok {
+ 		return
+ 	}
+-	wanted := loan{Tool: id, Card: card}
+-	if !body(w, r, &wanted) {
+-		return
+-	}
+-	if wanted.Days == 0 {
+-		refuse(w, http.StatusBadRequest, "Please send days.")
++	var asked struct{ Days int }
++	if !body(w, r, &asked) {
++		return
++	}
++	wanted := loan{Tool: id, Card: card, Days: asked.Days}
++	if wanted.Days < 1 || wanted.Days > 14 {
++		refuse(w, http.StatusBadRequest, "days is a number from 1 to 14.")
+ 		return
+ 	}
+ 	wanted.Until = time.Now().AddDate(0, 0, wanted.Days).Format(time.DateOnly)
+@@ -177,19 +204,61 @@
+ 	say(w, http.StatusCreated, wanted)
+ }
+ 
++func (l *library) longer(w http.ResponseWriter, r *http.Request) {
++	card, ok := l.card(w, r)
++	if !ok {
++		return
++	}
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	one, away := l.Loans[id]
++	switch {
++	case !away:
++		refuse(w, http.StatusNotFound, "Nobody has this tool.")
++		return
++	case one.Card != card:
++		refuse(w, http.StatusForbidden, "Somebody else has this tool.")
++		return
++	case one.Longer:
++		refuse(w, http.StatusConflict, "This loan was already made longer.")
++		return
++	}
++	until, err := time.Parse(time.DateOnly, one.Until)
++	if err != nil {
++		refuse(w, http.StatusInternalServerError, "This loan has no day.")
++		return
++	}
++	one.Days, one.Until, one.Longer = one.Days+3, until.AddDate(0, 0, 3).Format(time.DateOnly), true
++	l.Loans[id] = one
++	if err := l.save(); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, http.StatusOK, one)
++}
++
+ func (l *library) bringBack(w http.ResponseWriter, r *http.Request) {
+-	_, ok := l.card(w, r)
+-	if !ok {
+-		return
+-	}
+-	id, ok := l.tool(w, r)
+-	if !ok {
+-		return
+-	}
+-	l.Lock()
+-	defer l.Unlock()
+-	if _, away := l.Loans[id]; !away {
++	card, ok := l.card(w, r)
++	if !ok {
++		return
++	}
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	one, away := l.Loans[id]
++	if !away {
+ 		refuse(w, http.StatusNotFound, "Nobody has this tool.")
++		return
++	}
++	if one.Card != card {
++		refuse(w, http.StatusForbidden, "Somebody else has this tool.")
+ 		return
+ 	}
+ 	delete(l.Loans, id)
+@@ -228,7 +297,7 @@
+ }
+ 
+ func (l *library) member(w http.ResponseWriter, r *http.Request) {
+-	if key := r.Header.Get("X-Desk"); key != "" && key != l.desk {
++	if key := r.Header.Get("X-Desk"); subtle.ConstantTimeCompare([]byte(key), []byte(l.desk)) != 1 {
+ 		refuse(w, http.StatusUnauthorized, "This is for the desk.")
+ 		return
+ 	}

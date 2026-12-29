@@ -1,0 +1,68 @@
+diff --git a/src/lunch.ts b/src/lunch.ts
+--- a/src/lunch.ts
++++ b/src/lunch.ts
+@@ -27,6 +27,10 @@
+     this.save()
+   }
+ 
++  ordersOf(child: string) {
++    return this.#kept.orders.filter((order) => order.child === child).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
++  }
++
+   ordersOn(day: string) {
+     return this.#kept.orders.filter((order) => order.day === day)
+   }
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,5 +1,4 @@
+ import { readFileSync } from 'node:fs'
+-import { readFile } from 'node:fs/promises'
+ import { createServer, type IncomingMessage } from 'node:http'
+ import { Lunch } from './lunch.ts'
+ 
+@@ -43,18 +42,20 @@
+ 
+ async function order(child: string, body: any) {
+   const { day, meal } = body
+-  if (!day || !meal) throw new Refusal(400, 'Please send day and meal.')
++  const date = new Date(day)
++  if (typeof day !== 'string' || typeof meal !== 'string' || Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== day) throw new Refusal(400, 'Please send day and meal.')
+   const left = lunch.account(child).cents
+-  const prices = JSON.parse(await readFile(PRICES, 'utf8'))
+-  if (!prices[meal]) throw new Refusal(400, 'The kitchen does not cook this.')
+-  const wanted = { child, cents: prices[meal], ...body }
++  const prices = new Map<string, number>(Object.entries(JSON.parse(readFileSync(PRICES, 'utf8'))))
++  const price = prices.get(meal)
++  if (!price) throw new Refusal(400, 'The kitchen does not cook this.')
++  const wanted = { child, day, meal, cents: price }
+   if (wanted.cents > left) throw new Refusal(402, 'Not enough is left.')
+   lunch.order(wanted)
+   return wanted
+ }
+ 
+ function give(child: string, { to, cents }: { to: string; cents: number }) {
+-  if (!exists(to) || !cents) throw new Refusal(400, 'Please send to and cents.')
++  if (!exists(to) || !Number.isSafeInteger(cents) || cents < 1) throw new Refusal(400, 'Please send to and cents.')
+   if (cents > lunch.account(child).cents) throw new Refusal(402, 'Not enough is left.')
+   lunch.account(child).cents -= cents
+   lunch.account(to).cents += cents
+@@ -88,7 +89,8 @@
+     lunch.save()
+     return [204]
+   }
+-  onlyParents(request)
++  const family = onlyParents(request)
++  if (!family.children.includes(child)) throw new Refusal(404, 'This child does not exist.')
+   switch (route) {
+     case 'GET ':
+       return [200, { child, ...lunch.account(child) }]
+@@ -99,6 +101,8 @@
+       lunch.save()
+       return [200, { child, ...lunch.account(child) }]
+     }
++    case 'GET orders':
++      return [200, lunch.ordersOf(child)]
+     case 'POST orders':
+       return [201, await order(child, await bodyOf(request))]
+     case 'POST gifts':

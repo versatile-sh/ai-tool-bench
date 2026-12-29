@@ -140,6 +140,9 @@ func (p *Plan) Look(rec *Recording, size, next Size, shell []string) Look {
 	if c := rec.deciding(); p.Judge != "" && float64(c.Right) >= nearlyAll*float64(c.Of) && c.Of > 0 {
 		out.Notes = append(out.Notes, fmt.Sprintf("all sides together got %d of %d points in %q, so hardly anything is left that one side could do better", c.Right, c.Of, c.Name))
 	}
+	if c := rec.deciding(); size.TooEasyPct > 0 && 100*float64(c.Right) > size.TooEasyPct*float64(c.Of) {
+		stop("all sides together got %d of %d points in %q, more than %g of 100: the jobs are too easy to tell the sides apart", c.Right, c.Of, c.Name, size.TooEasyPct)
+	}
 	if online > 0 {
 		out.Notes = append(out.Notes, fmt.Sprintf("%d of %d sessions asked the internet: %s", online, len(rec.Sessions), kinds(asked)))
 	}

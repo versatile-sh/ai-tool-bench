@@ -5,6 +5,7 @@ import { Bold } from '../../kit/marks.tsx'
 import { Phosphor } from '../../kit/phosphor.tsx'
 import { ToolMark, toolName } from '../../kit/tools.tsx'
 import { WITH_CATCH, type Tone } from '../../../src/data/tone.ts'
+import { whyOf } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Tool } from './data.server.ts'
 import { briefOf, Reading } from './reading.tsx'
@@ -97,6 +98,12 @@ function Needle() {
   )
 }
 
+/** The right answers of a tool and of the same jobs without it, where both did equally many. */
+function rightIn(rows: Tool['rows']): { without: number; own: number } | undefined {
+  const [without, own] = rows.find(({ id }) => id === 'right')?.sides ?? []
+  return without && own && without.of === own.of ? { without: without.value, own: own.value } : undefined
+}
+
 type Named = { tool: string; href: string; tone?: Tone; note?: string }
 
 type Grouped = { label: string; names: Named[]; pick: Picking; atZero?: boolean }
@@ -137,14 +144,20 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
   const { language, t, path } = useLanguage()
   const ranked = tools
     .filter(({ tone }) => hasVerdict(tone))
+    .map((one) => Object.assign({ why: whyOf(language, one.answer, rightIn(one.rows)) }, one))
     .toSorted((a, b) => a.answer.change - b.answer.change)
   const rest = tools.filter(({ tone, once }) => !hasVerdict(tone) && !once)
   const [from, to] = endsOf(ranked.map(({ answer }) => answer.change))
   const place = placeIn(from, to)
   const ats = ranked.map(({ answer }) => place(answer.change))
   const widths = ranked.map(
-    ({ tool, answer }) =>
-      Math.max(toolName(tool).length * 8.4 + 22, figureOf(language, answer).length * 7.8 + 18, 110) + 8,
+    ({ tool, answer, why = '' }) =>
+      Math.max(
+        toolName(tool).length * 8.4 + 22,
+        figureOf(language, answer).length * 7.8 + 18,
+        why.length * 6.6,
+        110,
+      ) + 8,
   )
   const spots = placed(ranked.map((_, index) => ({ x: ats[index] ?? 0, width: widths[index] ?? 0 })))
   const under = spots.some(({ side }) => side === 'bottom')
@@ -174,20 +187,20 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
         <ul className="lp-pins">
           <li className="lp-leaders" aria-hidden="true">
             <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" focusable="false">
-              {ranked.map(({ tool, catch: caught }, index) => {
+              {ranked.map(({ tool, why }, index) => {
                 const { label = 0, side = 'top' } = spots[index] ?? {}
                 return (
                   <path
                     key={tool}
                     data-picked={pick.picked === tool || undefined}
-                    d={leader(side, label, ats[index] ?? 0, caught ? 3 : 2)}
+                    d={leader(side, label, ats[index] ?? 0, why ? 3 : 2)}
                     vectorEffect="non-scaling-stroke"
                   />
                 )
               })}
             </svg>
           </li>
-          {ranked.map(({ tool, tone, catch: caught, answer, href, rows }, index) => (
+          {ranked.map(({ tool, tone, catch: caught, answer, href, rows, why }, index) => (
             <li
               key={tool}
               data-side={spots[index]?.side}
@@ -198,7 +211,7 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
                 to={path(href)}
                 data-mark
                 data-picked={pick.picked === tool || undefined}
-                aria-label={`${toolName(tool)}: ${figureOf(language, answer)}. ${verdictWord(language, answer)}.`}
+                aria-label={`${toolName(tool)}: ${[figureOf(language, answer), !caught && why].filter(Boolean).join(', ')}. ${verdictWord(language, answer)}.`}
                 {...pick.on(tool)}
               >
                 <span className="lp-tag">
@@ -212,6 +225,7 @@ export function Board({ tools, waiting, pick }: { tools: Tool[]; waiting: string
                       <Verdict tone="even">{WITH_CATCH[language]}</Verdict>
                     </em>
                   )}
+                  {!caught && why && <em className="lp-why">{why}</em>}
                   <span className="lp-facts">
                     <Bold>{briefOf(language, rows)}</Bold>
                   </span>

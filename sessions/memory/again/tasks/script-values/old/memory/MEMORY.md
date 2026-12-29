@@ -1,0 +1,1 @@
+- [Globals as Go map](compiled-globals-map.md) — tmp_/_raw names private; discussed only, no changes yet

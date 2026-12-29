@@ -70,6 +70,16 @@ describe('partsOfTools', () => {
     })
   })
 
+  describe('when a sentence of the limits has a path with the name of another side', () => {
+    test('keeps the sentence', () => {
+      const limits = 'Two jobs. One of two parts: sessions/caveman/README.md decides.'
+
+      const [rtk] = partsOfTools({ ...recorded, limits }, ['rtk', 'caveman', 'ponytail'])
+
+      expect(rtk).toMatchObject({ limits })
+    })
+  })
+
   describe('when the candidates are one tool', () => {
     test('returns the result as it is', () => {
       expect(partsOfTools(recorded, ['rtk'])).toEqual([recorded])

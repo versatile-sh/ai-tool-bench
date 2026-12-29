@@ -1,0 +1,438 @@
+# Does Claude answer as well from the short output of grep, git grep, rg, git log, git ls-files, grep -l and a line of
+# several commands as from the plain one? 34 projects, 2 sides. new-forms/README.md holds the question and the limit,
+# new-forms/rule.md how everything was picked. Both were written before any session. A pass never means that work gets cheaper.
+
+adapter = "claude-code"
+models = ["claude-sonnet-5-6"]
+agent_inputs = ["claude"]
+agent_version = "claude --version"
+agent_release = "2.1.357"
+agent = '''
+claude -p "$PROMPT" --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch"
+'''
+# A session gets four messages, one for each command, each after the answer to the one before.
+talk = '''
+claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages \
+  --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch"
+'''
+# The real commits of the project come into the branch `upstream`. Git shows an invented name for every author.
+prepare = '''
+for from in /inputs/*/; do
+  [ -d "$from.git" ] && [ "$(git --git-dir="$from.git" rev-parse 'HEAD^{tree}')" = "$(git rev-parse 'HEAD^{tree}')" ] || continue
+  cp -R "$from.git/objects/." .git/objects/
+  [ ! -e "$from.git/shallow" ] || cp "$from.git/shallow" .git/shallow
+  git update-ref refs/heads/upstream "$(git --git-dir="$from.git" rev-parse HEAD)"
+done
+git rev-parse -q --verify upstream
+git log --format='%an%x09%ae%n%cn%x09%ce' upstream | LC_ALL=C sort -u | awk -F'\t' '
+BEGIN {
+  split("Ada Ben Cleo Dan Eve Finn Gail Hugo Iris Jack Kate Liam Mona Nick Olga Paul Rosa Sam Tara Yuri", first, " ")
+  split("Abbot Baker Carver Dyer Ellis Fowler Glover Harper Irving Joiner Keeler Lister Mason Naylor Osler Potter Reeve Sawyer Tanner Weaver", last, " ")
+}
+!($2 in at) { at[$2] = n++ }
+{ i = at[$2]; a = first[i % 20 + 1]; b = last[(i % 20 + int(i / 20)) % 20 + 1]
+  print a " " b " <" tolower(a "." b) "@example.com> " $1 " <" $2 ">" }' >.git/people
+git config mailmap.file /work/repo/.git/people
+'''
+tasks = "new-forms"
+lib = "new-forms-side"
+# Both sides have ripgrep under its usual name. It is the one inside Claude Code.
+path = ["/inputs/new-forms-side/bin"]
+judge = "short-outputs-judge"
+check = "/inputs/judge/judge"
+check_inputs = [
+  "pingora",
+  "graphite",
+  "druid",
+  "switchhosts",
+  "discord_js",
+  "rancher",
+  "squoosh",
+  "omlx",
+  "incubator_seata",
+  "v86",
+  "antlr4",
+  "apprise",
+  "php_parser",
+  "ipython",
+  "evilginx2",
+  "yii2",
+  "dnscrypt_proxy",
+  "tengine",
+  "gopherjs",
+  "quiche",
+  "openlayers",
+  "crawlab",
+  "sfml",
+  "streamlink",
+  "psutil",
+  "numba",
+  "pocket_id",
+  "lnav",
+  "python_prompt_toolkit",
+  "angr",
+  "cfssl",
+  "gperftools",
+  "gonum",
+  "twig",
+  "osrm_backend",
+]
+reach = ["api.anthropic.com:443"]
+# The two sides of one job start together, in a random order that this text fixes and that sessions.json records.
+order_seed = "ai-tool-bench new forms 1"
+max_session_usd = 1.0
+session_timeout = "15m"
+
+# The licence is the default. Claude Code itself prefers a key over a licence when it finds both, so the recorder
+# hands over one variable only, by name: https://code.claude.com/docs/en/authentication#authentication-precedence
+[sign_in]
+licence = "CLAUDE_CODE_OAUTH_TOKEN"
+key = "ANTHROPIC_API_KEY"
+never = ["ANTHROPIC_AUTH_TOKEN"]
+
+[env]
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+DISABLE_AUTOUPDATER = "1"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
+# Claude Code can go on with another model by itself; here it must stop instead.
+CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1"
+CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = "1"
+# Otherwise Claude Code shows the output of git status before the first message, and that is one of the answers.
+CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS = "1"
+
+# Dollars per million tokens, read on 2026-12-23 at https://platform.claude.com/docs/en/about-claude/pricing
+[prices."claude-sonnet-5-6"]
+input = 2.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.10
+output = 10.0
+
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+
+[estimate]
+input = 40
+cache_write_1h = 34_000
+cache_read = 200_000
+output = 2_000
+group_time = "3m"
+source = "the test short-outputs-again: 102 sessions with four outputs cost $13.94, so $0.137 each"
+
+[[arms]]
+name = "no-tool"
+role = "baseline"
+folder = "new-forms-side"
+install = "sh /inputs/new-forms-side/times.sh"
+
+[[arms]]
+name = "new-form"
+role = "tool"
+source = "https://github.com/versatile-sh/setsuzoku"
+folder = "new-forms-side"
+inputs = ["setsuzoku", "search", "history", "paths", "joined"]
+path = ["/work/setsuzoku/bin"]
+install = "sh /inputs/new-forms-side/install.sh"
+version = "setsuzoku --version"
+release = "0.3.0"
+
+[arms.env]
+SETSUZOKU_HOME = "/work/setsuzoku/home"
+
+[sizes.pilot]
+runs = 1
+tasks = [
+  "osrm-backend",
+]
+max_total_usd = 2
+answers = "Does everything run, and what does a session cost? One other project, 2 sessions. They count nowhere."
+
+[sizes.final]
+runs = 1
+tasks = [
+  "pingora",
+  "graphite",
+  "druid",
+  "switchhosts",
+  "discord-js",
+  "rancher",
+  "squoosh",
+  "omlx",
+  "incubator-seata",
+  "v86",
+  "antlr4",
+  "apprise",
+  "php-parser",
+  "ipython",
+  "evilginx2",
+  "yii2",
+  "dnscrypt-proxy",
+  "tengine",
+  "gopherjs",
+  "quiche",
+  "openlayers",
+  "crawlab",
+  "sfml",
+  "streamlink",
+  "psutil",
+  "numba",
+  "pocket-id",
+  "lnav",
+  "python-prompt-toolkit",
+  "angr",
+  "cfssl",
+  "gperftools",
+  "gonum",
+  "twig",
+]
+max_total_usd = 14
+answers = "Whether Claude reads the short output of each kind of command as well as the plain one: 102 answers for each kind and side. The limit is in new-forms/README.md."
+
+[inputs.claude]
+kind = "file"
+url = "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude"
+sha256 = "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
+
+# The next five addresses have no file yet. new-forms/README.md says how the files are built and get into the cache.
+[inputs.setsuzoku]
+kind = "archive"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-linux-x86_64.tar.gz"
+sha256 = "a8f79225449275c778fd047ae4082db79d724aa090f52336bef4c49ad24664bb"
+
+[inputs.search]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-search-linux-x86_64"
+sha256 = "d5bd9338eec4c875fc15c5d9d5217494fdfb532f5b6c6e0f69cdaf6d7e1d6387"
+
+[inputs.history]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-history-linux-x86_64"
+sha256 = "90dcf5eac0b47e5dea5126d4ac9c21fea1da35aaf57fe12ba08bea725275cf8b"
+
+[inputs.paths]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-paths-linux-x86_64"
+sha256 = "5d5db4a865044222d1916129a9f77a64fb7076b16e54d290518d6a937b41f171"
+
+[inputs.joined]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-joined-linux-x86_64"
+sha256 = "651d6b68d3b14d50a1b6104af244688c18644eb8a5a18c2f85ad80b642005e1e"
+
+# The 34 projects of the test and the one of the pilot, in the order of the choice.
+[inputs.pingora]
+kind = "git"
+url = "https://github.com/cloudflare/pingora"
+commit = "cdf55a0f6e9daa73f4814e11e0ca88ea8069b77d"
+depth = 201
+
+[inputs.graphite]
+kind = "git"
+url = "https://github.com/GraphiteEditor/Graphite"
+commit = "33d777b53cbeed4759f491f80348000f3933531f"
+depth = 201
+
+[inputs.druid]
+kind = "git"
+url = "https://github.com/alibaba/druid"
+commit = "fa8dc9912637a2f729eef9f55356621fec18d40e"
+depth = 201
+
+[inputs.switchhosts]
+kind = "git"
+url = "https://github.com/oldj/SwitchHosts"
+commit = "fe7fcf60f28abd70f3c4f0ed85371c461f52606c"
+depth = 201
+
+[inputs.discord_js]
+kind = "git"
+url = "https://github.com/discordjs/discord.js"
+commit = "0dd570ad24d9f03ef2da8952fa3d7ade41d30308"
+depth = 201
+
+[inputs.rancher]
+kind = "git"
+url = "https://github.com/rancher/rancher"
+commit = "3cd44411c21f9a75e9d99e579d4e910a246db7b7"
+depth = 201
+
+[inputs.squoosh]
+kind = "git"
+url = "https://github.com/GoogleChromeLabs/squoosh"
+commit = "e8d35e0fb66eb16eff6fe8fc773eabcbb7128de3"
+depth = 201
+
+[inputs.omlx]
+kind = "git"
+url = "https://github.com/jundot/omlx"
+commit = "2aa6f365e7c83c3632824dbe2afb6b3a1a7e8d77"
+depth = 201
+
+[inputs.incubator_seata]
+kind = "git"
+url = "https://github.com/apache/incubator-seata"
+commit = "30ad972c0cad3e67eb3eda7e1dc979ada93a8952"
+depth = 201
+
+[inputs.v86]
+kind = "git"
+url = "https://github.com/copy/v86"
+commit = "816e46e13d592e1808d6bda8f5b7761cd847431d"
+depth = 201
+
+[inputs.antlr4]
+kind = "git"
+url = "https://github.com/antlr/antlr4"
+commit = "f78555a0a2325036d14bb8c36ad4e78c262b1840"
+depth = 201
+
+[inputs.apprise]
+kind = "git"
+url = "https://github.com/caronc/apprise"
+commit = "d0ab7272150f55e14fc79c6bc9ca2dbc51e2612c"
+depth = 201
+
+[inputs.php_parser]
+kind = "git"
+url = "https://github.com/nikic/PHP-Parser"
+commit = "de4244d3d60edae5f385335541c455da9335fefd"
+depth = 201
+
+[inputs.ipython]
+kind = "git"
+url = "https://github.com/ipython/ipython"
+commit = "a81db90e7595cf7d77569088b7afcf9c1ca3d6a6"
+depth = 201
+
+[inputs.evilginx2]
+kind = "git"
+url = "https://github.com/kgretzky/evilginx2"
+commit = "4c0988a1d9db4d172a185e979a38bfd0efdb5830"
+depth = 201
+
+[inputs.yii2]
+kind = "git"
+url = "https://github.com/yiisoft/yii2"
+commit = "0813af32d011fe1b73031e4a92e74e3e223594d2"
+depth = 201
+
+[inputs.dnscrypt_proxy]
+kind = "git"
+url = "https://github.com/DNSCrypt/dnscrypt-proxy"
+commit = "063e0e57aa4b3f87c4caeab35d19230881141084"
+depth = 201
+
+[inputs.tengine]
+kind = "git"
+url = "https://github.com/alibaba/tengine"
+commit = "791f9c64f3324360c1eb21284b24947c39375b5d"
+depth = 201
+
+[inputs.gopherjs]
+kind = "git"
+url = "https://github.com/gopherjs/gopherjs"
+commit = "c70ca09561b7238dcd075e70118536113ab34acb"
+depth = 201
+
+[inputs.quiche]
+kind = "git"
+url = "https://github.com/cloudflare/quiche"
+commit = "39247d722b59b470723cc4dad51ed2bad9f63d46"
+depth = 201
+
+[inputs.openlayers]
+kind = "git"
+url = "https://github.com/openlayers/openlayers"
+commit = "0dabe71ab5ae5c135b4f3f6df7e8e74311087796"
+depth = 201
+
+[inputs.crawlab]
+kind = "git"
+url = "https://github.com/crawlab-team/crawlab"
+commit = "93106589aabb16a0ed0673533d05a476b4f2563c"
+depth = 201
+
+[inputs.sfml]
+kind = "git"
+url = "https://github.com/SFML/SFML"
+commit = "e4bea241d624a882a7c8fb2886d42e89c78b3a3b"
+depth = 201
+
+[inputs.streamlink]
+kind = "git"
+url = "https://github.com/streamlink/streamlink"
+commit = "ce38c8419c123822da67cd5c13b9f614a146526e"
+depth = 201
+
+[inputs.psutil]
+kind = "git"
+url = "https://github.com/giampaolo/psutil"
+commit = "6cd3813ef66d6f71b7cad24f8d2a731b5a2ee50c"
+depth = 201
+
+[inputs.numba]
+kind = "git"
+url = "https://github.com/numba/numba"
+commit = "89d7314aa5ba1598b404d801870bfd3cd86830a8"
+depth = 201
+
+[inputs.pocket_id]
+kind = "git"
+url = "https://github.com/pocket-id/pocket-id"
+commit = "dfa0452c7405072188c05b2a8bbacec5117a5e5a"
+depth = 201
+
+[inputs.lnav]
+kind = "git"
+url = "https://github.com/tstack/lnav"
+commit = "f323ad4a3a20af800dec7e84d3a27d627bb14c10"
+depth = 201
+
+[inputs.python_prompt_toolkit]
+kind = "git"
+url = "https://github.com/prompt-toolkit/python-prompt-toolkit"
+commit = "6c7fbc1080dd331a031a2be1f96d4ebc0421f7ea"
+depth = 201
+
+[inputs.angr]
+kind = "git"
+url = "https://github.com/angr/angr"
+commit = "c67d37396005d643d275eb525bc4e5be148f1976"
+depth = 201
+
+[inputs.cfssl]
+kind = "git"
+url = "https://github.com/cloudflare/cfssl"
+commit = "e67926cc38c87f38a7c11a2d77d6d46b72163b3b"
+depth = 201
+
+[inputs.gperftools]
+kind = "git"
+url = "https://github.com/gperftools/gperftools"
+commit = "ce512cb00c7cf484235b32771349e2b33ac5c2c5"
+depth = 201
+
+[inputs.gonum]
+kind = "git"
+url = "https://github.com/gonum/gonum"
+commit = "128a8d1c58862d63e60e0e1774fc0171445acb2f"
+depth = 201
+
+[inputs.twig]
+kind = "git"
+url = "https://github.com/twigphp/Twig"
+commit = "97de01a947855d7f2d0a5b6aa171389a231fd71a"
+depth = 201
+
+[inputs.osrm_backend]
+kind = "git"
+url = "https://github.com/Project-OSRM/osrm-backend"
+commit = "979726b4a3e5f0edb10750a1a166da13f98674b5"
+depth = 201

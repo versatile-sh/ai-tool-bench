@@ -19,6 +19,7 @@ const SHORT: Record<string, Words> = {
   'graphify-sessions': words('Questions about large code', 'Perguntas, código grande'),
   'agent-rewrite-comby': words('Change in many places', 'Mudança em muitos lugares'),
   'agent-rewrite-codemod': words('Change in many places', 'Mudança em muitos lugares'),
+  'short-replies-services': words('Finishing a small service', 'Terminar um serviço'),
   'memory-found': words('Claude had found it', 'O Claude já sabia'),
   'vxc-findings': words('Findings, one by one', 'Avisos, um a um'),
   'vxc-lint-edit': words('Again, after one edit', 'Depois de uma edição'),

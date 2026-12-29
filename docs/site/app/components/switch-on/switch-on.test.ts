@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { isFlavor, LENGTHS } from '../../../src/data/flavor-lengths.ts'
 import { CALLS } from '../../../src/data/select-calls.server.ts'
-import { SHORT_RESULTS, switchOnOf } from '../../../src/data/short-outputs.server.ts'
+import { KIND_RESULT, SHORT_RESULTS, switchOnOf } from '../../../src/data/short-outputs.server.ts'
 import { dataRoot } from '../../../src/root.ts'
 import { lengthWords } from '../flavors/words.ts'
 import { entries } from '../results/list.server.ts'
@@ -102,7 +102,7 @@ test('only our own flavors has them, and its proven numbers stay apart', () => {
 test('the image holds the result files', () => {
   const image = readFileSync(join(import.meta.dir, '../../../Dockerfile'), 'utf8')
   const ignored = readFileSync(join(import.meta.dir, '../../../Dockerfile.dockerignore'), 'utf8')
-  for (const result of SHORT_RESULTS) {
+  for (const result of [...SHORT_RESULTS, KIND_RESULT]) {
     expect(image).toContain(`COPY ${result}/result.json /app/${result}/`)
     expect(ignored).toContain(`!${result}/result.json`)
   }

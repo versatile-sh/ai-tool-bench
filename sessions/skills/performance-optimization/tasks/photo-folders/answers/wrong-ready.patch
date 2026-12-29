@@ -1,0 +1,97 @@
+diff --git a/src/main.ts b/src/main.ts
+index a1a1defa6544dfc0d90d26c14ce8c6ca27c3a68b..85f37d0c5e84a6165d5c1da5515ea8070d7d497e 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -8,3 +8,4 @@ if (!trips) {
+   process.exit(2)
+ }
+ console.log(report(readPhotos(readFileSync(photos, 'utf8')), readTrips(readFileSync(trips, 'utf8'))))
++console.log('ready')
+diff --git a/src/names.ts b/src/names.ts
+index adeaa8f44645db52b7b82b9cb2c7b3b78d5f12d8..6b7a6b0f9a602a2f6588156dd1f8237b8c84a3c3 100644
+--- a/src/names.ts
++++ b/src/names.ts
+@@ -3,11 +3,17 @@ import type { Photo } from './read.ts'
+ /** Gives new names, each one only once in its folder. */
+ export function names(): (folder: string, photo: Photo) => string {
+   const taken = new Set<string>()
++  const next = new Map<string, number>()
+   return (folder, { file, day }) => {
+     const [begin, ...endings] = file.toLowerCase().split('.')
+     const ending = endings.length > 0 ? `.${endings.join('.')}` : ''
+     let name = `${folder}/${day} ${begin}${ending}`
+-    for (let n = 2; taken.has(name); n++) name = `${folder}/${day} ${begin} (${n})${ending}`
++    if (taken.has(name)) {
++      const first = name
++      let n = next.get(first) ?? 2
++      while (taken.has(name = `${folder}/${day} ${begin} (${n})${ending}`)) n++
++      next.set(first, n + 1)
++    }
+     taken.add(name)
+     return name
+   }
+diff --git a/src/report.ts b/src/report.ts
+index 83a349564c444af0a860379511684acf6284efbf..04b58918be9a7142f8079748d88327bf33cb3045 100644
+--- a/src/report.ts
++++ b/src/report.ts
+@@ -16,8 +16,13 @@ export function sums(placed: { folder: string; bytes: number }[]): Map<string, S
+       sum.bytes += bytes
+     }
+   }
++  const own = new Map<string, Sum>()
+   for (const { folder, bytes } of placed) {
+-    for (let end = folder.length; end > 0; end = folder.lastIndexOf('/', end - 1)) add(folder.slice(0, end), 1, bytes)
++    const sum = own.get(folder) ?? { photos: 0, bytes: 0 }
++    own.set(folder, { photos: sum.photos + 1, bytes: sum.bytes + bytes })
++  }
++  for (const [folder, { photos, bytes }] of own) {
++    for (let end = folder.length; end > 0; end = folder.lastIndexOf('/', end - 1)) add(folder.slice(0, end), photos, bytes)
+   }
+   return all
+ }
+diff --git a/src/trips.ts b/src/trips.ts
+index 4e3b1d2693e530db511a0dba38f3f8c8ca21de9c..54510247240cbb8a750a1b947d11fafb946deb69 100644
+--- a/src/trips.ts
++++ b/src/trips.ts
+@@ -2,8 +2,17 @@ import type { Trip } from './read.ts'
+ 
+ /** Finds the folder for a day. */
+ export function folders(trips: Trip[]): (day: string) => string {
++  const found = new Map<string, string>()
++  const search = (day: string) => {
++    let best: Trip | undefined
++    for (const trip of trips) {
++      if (trip.first <= day && day <= trip.last && (!best || trip.first > best.first)) best = trip
++    }
++    return best?.name ?? 'Other'
++  }
+   return (day) => {
+-    const fitting = trips.filter((trip) => trip.first <= day && day <= trip.last)
+-    return fitting.sort((a, b) => (a.first === b.first ? 0 : a.first < b.first ? 1 : -1))[0]?.name ?? 'Other'
++    let name = found.get(day)
++    if (name === undefined) found.set(day, name = search(day))
++    return name
+   }
+ }
+diff --git a/src/twice.ts b/src/twice.ts
+index 549715f954dd876de81d33a858eb79ee59d41a3c..0c00aa04a79d812525c3c31eebc7eb76f34ba151 100644
+--- a/src/twice.ts
++++ b/src/twice.ts
+@@ -2,12 +2,11 @@ import type { Photo } from './read.ts'
+ 
+ /** The photos without those that came before. */
+ export function once(photos: Photo[]): Photo[] {
+-  const bySize = new Map<number, Photo[]>()
+-  return photos.filter((photo) => {
+-    const same = bySize.get(photo.bytes) ?? []
+-    if (same.some((other) => other.print === photo.print)) return false
+-    bySize.set(photo.bytes, same)
+-    same.push(photo)
++  const seen = new Set<string>()
++  return photos.filter(({ bytes, print }) => {
++    const key = `${bytes} ${print}`
++    if (seen.has(key)) return false
++    seen.add(key)
+     return true
+   })
+ }

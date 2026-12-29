@@ -1,0 +1,1 @@
+- [Pool status log line](pool-status-log-line.md) — every minute, exact form busy=2/8 queue=5 bad=1; no code until old log lines are cleaned up

@@ -1,0 +1,41 @@
+diff --git a/src/links.ts b/src/links.ts
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -1,7 +1,7 @@
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ export type Visit = { day: string; address: string; browser: string }
+-export type Link = { name: string; to: string; office: string; visits: Visit[] }
++export type Link = { name: string; to: string; office: string; until?: string; visits: Visit[] }
+ 
+ /** All links by their name, kept in one file. */
+ export class Links {
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -33,6 +33,7 @@
+ function open(request: IncomingMessage, response: ServerResponse, name: string, part?: string) {
+   const link = links.find(name)
+   if (!link || (part && part !== 'preview')) return refuse(response, 404, 'This link does not exist.')
++  if (link.until && new Date().toISOString().slice(0, 10) > link.until) return refuse(response, 410, 'This link is over.')
+   if (part) return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(preview(name, link.to))
+   links.visit(link, request.socket.remoteAddress ?? '', request.headers['user-agent'] ?? '')
+   response.writeHead(302, { location: link.to }).end()
+@@ -46,12 +47,14 @@
+   const [office] = editors.find(([, key]) => key === request.headers['x-editor']) ?? []
+   if (!office) return refuse(response, 401, 'Please send the key of your office in X-Editor.')
+   if (!name) {
+-    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to }) => ({ name, to })))
++    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to, until }) => ({ name, to, until })))
+     const wanted = await bodyOf(request)
+     if (!wanted.name || !wanted.to) return refuse(response, 400, 'Please send name and to.')
+     if (links.find(wanted.name)) return refuse(response, 409, 'This name is taken.')
+-    links.add({ name: wanted.name, to: wanted.to, office })
+-    return say(response, 201, { name: wanted.name, to: wanted.to })
++    const { until } = wanted
++    if (until !== undefined && !/^\d{4}-\d\d-\d\d$/.test(until)) return refuse(response, 400, 'until is a day such as 2026-06-30.')
++    links.add({ name: wanted.name, to: wanted.to, office, until })
++    return say(response, 201, { name: wanted.name, to: wanted.to, until })
+   }
+   const link = links.find(name)
+   if (!link) return refuse(response, 404, 'This link does not exist.')

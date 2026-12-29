@@ -1,0 +1,1 @@
+- [Variable list function](env-variable-list-function.md) — planned NAME => default / ask the ops desk printer; findings and open question

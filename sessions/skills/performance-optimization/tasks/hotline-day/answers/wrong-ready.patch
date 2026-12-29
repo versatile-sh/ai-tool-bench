@@ -1,0 +1,92 @@
+diff --git a/src/main.ts b/src/main.ts
+index 1877bea98393e65675a91377e922177ca38851e2..912170a0e603848fdfe8e392e7c4d8de6d7db40f 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -8,3 +8,4 @@ if (!(Number(people) >= 1)) {
+   process.exit(2)
+ }
+ console.log(report(read(readFileSync(file, 'utf8')), Number(people)))
++console.log('ready')
+diff --git a/src/play.ts b/src/play.ts
+index 77bbc6360105dc1fae784bbb86a9dcb209e508b3..ea5f8258c641f7a002e31426c46f0dd7b508e94f 100644
+--- a/src/play.ts
++++ b/src/play.ts
+@@ -1,23 +1,40 @@
+ import type { Call } from './calls.ts'
+ 
++/** The minutes in which people get free, the next one on top. */
++function heap(size: number) {
++  const free = new Array<number>(size).fill(0)
++  return {
++    next: () => free[0],
++    replaceNext(minute: number) {
++      let at = 0
++      for (;;) {
++        let child = 2 * at + 1
++        if (child + 1 < size && free[child + 1] < free[child]) child++
++        if (child >= size || free[child] >= minute) break
++        free[at] = free[child]
++        at = child
++      }
++      free[at] = minute
++    },
++  }
++}
++
+ /** How many minutes each call waited. */
+ export function waits(calls: Call[], people: number): number[] {
+-  const free = new Array<number>(people).fill(0)
++  const free = heap(people)
+   return calls.map((call) => {
+-    const next = free.indexOf(free.reduce((a, b) => Math.min(a, b)))
+-    const start = Math.max(call.at, free[next])
+-    free[next] = start + call.minutes
++    const start = Math.max(call.at, free.next())
++    free.replaceNext(start + call.minutes)
+     return start - call.at
+   })
+ }
+ 
+ export function again(calls: Call[]): number {
+-  const known = new Map<string, number[]>()
++  const last = new Map<string, number>()
+   let count = 0
+   for (const { at, caller } of calls) {
+-    const before = (known.get(caller) ?? []).filter((other) => at - other <= 1440)
+-    if (before.length > 0) count++
+-    known.set(caller, [...before, at])
++    if (at - (last.get(caller) ?? -Infinity) <= 1440) count++
++    last.set(caller, at)
+   }
+   return count
+ }
+diff --git a/src/words.ts b/src/words.ts
+index 6a332497ca0ad0d94ed185eb27d8fe8b18b43483..a6cff4d7e60dae2973cc4f831ac6315479c42ac3 100644
+--- a/src/words.ts
++++ b/src/words.ts
+@@ -3,9 +3,12 @@ export const machines = ['washing machine', 'dryer', 'oven', 'fridge', 'heating'
+ const letters = new Intl.Segmenter('en', { granularity: 'grapheme' })
+ 
+ export function cut(text: string, most: number): string {
+-  let all = [...letters.segment(text)].map(({ segment }) => segment)
+-  while (all.length > most) all = all.slice(0, -1)
+-  return all.join('')
++  let short = ''
++  for (const { segment } of letters.segment(text)) {
++    if (most-- === 0) break
++    short += segment
++  }
++  return short
+ }
+ 
+ /** How often each machine comes up, at most once for each text. */
+@@ -14,8 +17,5 @@ export function mentions(texts: string[]): [string, number][] {
+ }
+ 
+ function speaksOf(text: string, machine: string): boolean {
+-  for (let rest = text; rest !== ''; rest = rest.slice(1)) {
+-    if (rest.toLowerCase().startsWith(machine)) return true
+-  }
+-  return false
++  return text.toLowerCase().includes(machine)
+ }

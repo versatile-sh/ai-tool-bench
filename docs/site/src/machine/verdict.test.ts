@@ -15,6 +15,7 @@ const BEHIND: Partial<Record<Verdict['id'], string[]>> = {
     'too-few',
     'first-part',
     'saves-loses',
+    'saves-work-open',
   ],
   'almost-none': ['almost-no-change'],
 }

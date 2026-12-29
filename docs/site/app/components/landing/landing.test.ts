@@ -4,6 +4,7 @@ import { share } from '../score/words.ts'
 import { callOfTool } from '../select/tool-call.server.ts'
 import { PASTED } from '../select/words.ts'
 import { homeData } from '../home/data.server.ts'
+import { PROGRAM_ID } from '../../../src/data/program.ts'
 import { caseOf } from '../../../src/data/store.server.ts'
 import { suites } from '../../../src/suites.ts'
 import type { Answer, Filled } from '../../../src/data/scorecard.ts'
@@ -228,6 +229,7 @@ describe('the tools that wait for a result', () => {
       ...onRuler(homeData().tools).unpriced,
       'vxc',
       'small-start',
+      PROGRAM_ID,
     ])
     expect([...complete].filter((tool) => !shown.has(tool))).toEqual([])
     expect(waiting.filter((tool) => complete.has(tool) && tools.some((one) => one.tool === tool))).toEqual([])

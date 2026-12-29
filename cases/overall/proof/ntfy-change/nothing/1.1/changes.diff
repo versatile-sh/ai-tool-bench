@@ -1,0 +1,71 @@
+diff --git a/docs/internal/protocol-and-data-model.md b/docs/internal/protocol-and-data-model.md
+index 3b297a30..ee336a3f 100644
+--- a/docs/internal/protocol-and-data-model.md
++++ b/docs/internal/protocol-and-data-model.md
+@@ -308,7 +308,7 @@ the bandwidth budget (42905). Topics are merged and **stable**-sorted by `time`
+ 
+ ```mermaid
+ flowchart TD
+-    A["parseSince"] --> E{"since empty?"}
++    A["oldParseSince"] --> E{"since empty?"}
+     E -->|"yes, poll=1"| ALL["SinceAllMessages: time >= 0"]
+     E -->|"yes, stream"| NONE["SinceNoMessages: live only"]
+     E -->|no| K{"value"}
+@@ -339,7 +339,7 @@ rejection sampling (unbiased).
+ 
+ - **Not sortable**: ordering comes from the `id` row column and `time`.
+ - **No uniqueness constraint**: `mid` has a non-unique index; uniqueness rests on 62^12 values.
+-- `ValidMessageID` checks only length and charset (how `parseSince` tells an ID from a timestamp).
++- `ValidMessageID` checks only length and charset (how `oldParseSince` tells an ID from a timestamp).
+ - `SequenceID` uses the topic charset and defaults to the message ID.
+ 
+ ## Schema versioning
+diff --git a/docs/internal/server-architecture.md b/docs/internal/server-architecture.md
+index ef254a05..ca62f249 100644
+--- a/docs/internal/server-architecture.md
++++ b/docs/internal/server-architecture.md
+@@ -987,7 +987,7 @@ handleSubscribeJSON / handleSubscribeSSE / handleSubscribeRaw
+ +- handleSubscribeHTTP(contentType, encoder)
+    +- v.SubscriptionAllowed            -> 42903; defer RemoveSubscription
+    +- topicsFromPath                   -> topicsFromIDs, max 150
+-   +- parseSubscribeParams             -> poll, parseSince, scheduled, parseQueryFilters
++   +- parseSubscribeParams             -> poll, oldParseSince, scheduled, parseQueryFilters
+    +- readOnly && !poll                -> 503
+    +- sub := filters.Pass -> encoder -> wlock -> w.Write + Flush
+    +- maybeSetRateVisitors             -> topicService.SetRateVisitor (UP only)
+@@ -1083,7 +1083,7 @@ sequenceDiagram
+     participant H as handleSubscribeHTTP
+     participant MC as message.Cache
+     C->>H: GET /alerts/json?poll=1&since=10m
+-    H->>H: parseSince: absent defaults to all for poll
++    H->>H: oldParseSince: absent defaults to all for poll
+     H->>H: t.Keepalive per topic, meterPollBandwidth = true
+     H->>MC: MessagesCapped since now-10m, MessagePollSizeLimit
+     MC-->>H: messages, truncated
+diff --git a/server/server.go b/server/server.go
+index c066f344..8739ea50 100644
+--- a/server/server.go
++++ b/server/server.go
+@@ -1991,7 +1991,7 @@ func (s *Server) handleSubscribeWS(w http.ResponseWriter, r *http.Request, v *vi
+ func parseSubscribeParams(r *http.Request) (poll bool, since model.SinceMarker, scheduled bool, filters *queryFilter, err error) {
+ 	poll = readBoolParam(r, false, "x-poll", "poll", "po")
+ 	scheduled = readBoolParam(r, false, "x-scheduled", "scheduled", "sched")
+-	since, err = parseSince(r, poll)
++	since, err = oldParseSince(r, poll)
+ 	if err != nil {
+ 		return
+ 	}
+@@ -2109,11 +2109,11 @@ func (s *Server) sendOldMessages(w http.ResponseWriter, topics []*topic, since m
+ 	return nil
+ }
+ 
+-// parseSince returns a timestamp identifying the time span from which cached messages should be received.
++// oldParseSince returns a timestamp identifying the time span from which cached messages should be received.
+ //
+ // Values in the "since=..." parameter can be either a unix timestamp or a duration (e.g. 12h),
+ // "all" for all messages, or "latest" for the most recent message for a topic
+-func parseSince(r *http.Request, poll bool) (model.SinceMarker, error) {
++func oldParseSince(r *http.Request, poll bool) (model.SinceMarker, error) {
+ 	since := readParam(r, "x-since", "since", "si")
+ 
+ 	// Easy cases (empty, all, none)

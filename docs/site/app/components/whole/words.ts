@@ -1,0 +1,91 @@
+import { PROGRAM } from '../../../src/data/program.ts'
+import type { Words } from '../../../src/data/status.ts'
+import type { Tone } from '../../../src/data/tone.ts'
+import type { Ending, Moved, WholeId } from './data.server.ts'
+
+/** The colour and the few words of each ending; the number stands beside them. */
+export const ENDINGS: Record<Ending, { tone: Tone; says: Words }> = {
+  cheaper: {
+    tone: 'good',
+    says: { en: 'Cheaper, and the work held up', 'pt-br': 'Mais barato, e o trabalho se manteve' },
+  },
+  risky: {
+    tone: 'even',
+    says: { en: 'Cheaper, but it may make more mistakes', 'pt-br': 'Mais barato, mas pode errar mais' },
+  },
+  open: {
+    tone: 'even',
+    says: { en: 'No saving is proven', 'pt-br': 'Nenhuma economia está provada' },
+  },
+  dearer: { tone: 'bad', says: { en: 'More expensive', 'pt-br': 'Mais caro' } },
+  lost: { tone: 'bad', says: { en: 'Fewer jobs were right', 'pt-br': 'Menos tarefas certas' } },
+}
+
+/** What a price did, after its number. */
+export const MOVED: Record<Moved, Words> = {
+  less: { en: 'cheaper', 'pt-br': 'mais barato' },
+  more: { en: 'more expensive', 'pt-br': 'mais caro' },
+  open: { en: 'no clear difference', 'pt-br': 'sem diferença clara' },
+}
+
+export const TITLES: Record<WholeId, Words> = {
+  overall: {
+    en: `Everything of ${PROGRAM} on, in one number`,
+    'pt-br': `Tudo do ${PROGRAM} ligado, num só número`,
+  },
+  'overall-usual-start': {
+    en: `What we recommend of ${PROGRAM}, in one number`,
+    'pt-br': `O que recomendamos do ${PROGRAM}, num só número`,
+  },
+}
+
+/** What a test is called where the other one has the main place. */
+export const BESIDE: Record<WholeId, Words> = {
+  overall: { en: 'With the smaller start as well', 'pt-br': 'Também com o início menor' },
+  'overall-usual-start': { en: 'With the usual start', 'pt-br': 'Com o início de sempre' },
+}
+
+/** The kinds of jobs of the test. */
+export const KINDS: Record<string, Words> = {
+  page: { en: 'Read a pasted web page', 'pt-br': 'Ler uma página da web colada' },
+  code: { en: 'Find who calls a function', 'pt-br': 'Achar quem chama uma função' },
+  commands: { en: 'History, search, list of files', 'pt-br': 'Histórico, busca, lista de arquivos' },
+  data: { en: 'Read a pasted data file', 'pt-br': 'Ler um arquivo de dados colado' },
+  change: { en: 'Give a function a new name', 'pt-br': 'Dar um novo nome a uma função' },
+  plain: { en: 'Read one file', 'pt-br': 'Ler um arquivo' },
+}
+
+/** What is at work in the jobs that read one file, where the smaller start is on. */
+export const ONLY_START: Words = { en: ': only the smaller start', 'pt-br': ': só o início menor' }
+
+/** The kinds of jobs inside a sentence. */
+export const KINDS_IN: Record<string, Words> = {
+  page: { en: 'pasted web pages', 'pt-br': 'páginas da web coladas' },
+  code: { en: 'finding who calls a function', 'pt-br': 'achar quem chama uma função' },
+  commands: { en: 'history and lists', 'pt-br': 'histórico e listas' },
+  data: { en: 'pasted data', 'pt-br': 'dados colados' },
+  change: { en: 'renames', 'pt-br': 'trocas de nome' },
+  plain: { en: 'plain reading', 'pt-br': 'leitura simples' },
+}
+
+/** What a reader could expect in a test and does not find there. */
+export const NOT_IN: Partial<Record<WholeId, Words>> = {
+  'overall-usual-start': {
+    en: 'Part of it waits until you switch it on. The form for pasted logs is not in this number.',
+    'pt-br': 'Uma parte espera até você ligar. A forma para logs colados não está neste número.',
+  },
+}
+
+/** What was on in each test, with the name of the tool that took the web pages. */
+export const WAS_ON: Record<WholeId, Words> = {
+  overall: {
+    en: 'On was everything that you can switch on and that had lost no answers in our earlier tests. Web pages went through html-to-markdown. The version that we tested did not yet put link addresses back as the page wrote them.',
+    'pt-br':
+      'Estava ligado tudo o que você pode ligar e que não tinha perdido respostas nos nossos testes anteriores. As páginas da web passaram pelo html-to-markdown. A versão que testamos ainda não devolvia os endereços dos links como a página os escreveu.',
+  },
+  'overall-usual-start': {
+    en: 'On was what has earned its place in our tests, but for the smaller start. Part of it waits until you switch it on or say yes to a small loss. Web pages went through html-to-markdown, and pages with form fields through our own form. The form for pasted logs is not in this test, and no job in it pastes a log.',
+    'pt-br':
+      'Estava ligado o que mereceu um lugar nos nossos testes, menos o início menor. Uma parte espera até você ligar ou aceitar uma perda pequena. As páginas da web passaram pelo html-to-markdown, e as páginas com campos de formulário pela nossa forma. A forma para logs colados não está neste teste, e nenhuma tarefa dele cola um log.',
+  },
+}

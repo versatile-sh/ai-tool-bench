@@ -6,7 +6,9 @@ type Result struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	// Short names the jobs of the case in a few words, for a table or a chart that names the tool beside it.
-	Short    string `json:"short,omitempty"`
+	Short string `json:"short,omitempty"`
+	// Note stands beside the number of the case on the front page: whom the number does not hold for, in a few words.
+	Note     string `json:"note,omitempty"`
 	Question string `json:"question"`
 	Limits   string `json:"limits"`
 	// NoSaving says why the change of a case is no saving; such a case is left out of every sum over the benchmark.
@@ -19,6 +21,8 @@ type Result struct {
 	Evidence string `json:"evidence"`
 	// FirstPart is true while a recording has not reached the size that was fixed before it; quality is then never held.
 	FirstPart bool `json:"first_part,omitempty"`
+	// Pages says that every page of a case is of one kind; its losses then count only for that kind.
+	Pages string `json:"pages,omitempty"`
 	// SmallestChange is the share of the value without the tool by which an example must move, up or down, to count as
 	// changed. It is 0 in the cases that were published before this rule.
 	SmallestChange float64 `json:"smallest_change,omitempty"`
@@ -103,6 +107,8 @@ type Arm struct {
 	Pasted string `json:"pasted,omitempty"`
 	// Ours marks a way that the people behind this benchmark made; the rule for a call is stricter with it.
 	Ours bool `json:"ours,omitempty"`
+	// Pages is the one kind of page that this side is asked about: WithFields or WithoutFields. Empty is every page.
+	Pages string `json:"pages,omitempty"`
 	// Waits names what has to come before a way of ours is switched on, whatever its numbers are: ForARecording or ForAPerson.
 	Waits string `json:"waits,omitempty"`
 	// ToolRuns says in how many runs the tool was used at all, when somebody counted it.
@@ -135,6 +141,8 @@ type Metric struct {
 	YesNo  bool   `json:"yes_no,omitempty"`
 	// Question is false for a number that is only shown: it gets no verdict and makes no other question harder.
 	Question *bool `json:"question,omitempty"`
+	// AskedLate is a yes or no that became a question after the recording: it makes the others harder and gets no verdict.
+	AskedLate bool `json:"asked_late,omitempty"`
 }
 
 // Asked says whether the metric is one of the questions of its case.
@@ -294,6 +302,12 @@ const (
 	LostToFirstPart = "the first part of a recording"
 )
 
+// The two kinds of page that a case or a side can be about, told apart by whether a page has form fields.
+const (
+	WithFields    = "with form fields"
+	WithoutFields = "without form fields"
+)
+
 // Totals adds up all values that have a partner on the other side.
 type Totals struct {
 	ReferenceTotal float64 `json:"reference_total"`
@@ -418,6 +432,7 @@ type QualityPairs struct {
 	Questions     int         `json:"questions"`
 	CorrectedP    float64     `json:"corrected_p"`
 	LostTo        string      `json:"lost_to,omitempty"`
+	AskedLate     bool        `json:"asked_late,omitempty"`
 }
 
 // GroupLoss names the group of jobs that lost the largest share of its right answers. Quality can be held although
@@ -526,6 +541,9 @@ type Text struct {
 // NamesPerson is the reason why a text is withheld.
 const NamesPerson = "holds the e-mail address of a person"
 
+// Closed is the reason why the texts of an item with closed_texts are withheld.
+const Closed = "comes from a project without a permissive licence"
+
 // Index lists every case and verdict, with a check over the whole benchmark that never changes a verdict.
 type Index struct {
 	Verdicts int         `json:"verdicts"`
@@ -546,6 +564,7 @@ type IndexCase struct {
 	ID       string `json:"id"`
 	Title    string `json:"title"`
 	Short    string `json:"short,omitempty"`
+	Note     string `json:"note,omitempty"`
 	Question string `json:"question"`
 	NoSaving string `json:"no_saving,omitempty"`
 	Evidence string `json:"evidence"`

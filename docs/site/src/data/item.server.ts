@@ -29,6 +29,7 @@ export type Withheld = { why: Words; reason: Words; command: string; folder: str
 
 const WHY: Record<string, string> = {
   'holds the e-mail address of a person': 'tem o e-mail de uma pessoa',
+  'comes from a project without a permissive licence': 'vem de um projeto sem licença permissiva',
 }
 
 function withheldOf(refs: TextRef[] | undefined, caseId: string): Withheld | undefined {

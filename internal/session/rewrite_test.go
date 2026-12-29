@@ -232,14 +232,16 @@ func TestABusyComputerDoesNotFailARewrite(t *testing.T) {
 
 func TestTheRealClientFindsTheRewriteToolOnItsSideOnly(t *testing.T) {
 	for tool, version := range map[string]string{"comby": "comby 1.9.0", "codemod": "codemod 2.2.1"} {
-		t.Run(tool, func(t *testing.T) { findsTheRewriteTool(t, tool, version) })
+		t.Run(tool, func(t *testing.T) {
+			p := sessionPlan(t, "rewrite-"+tool+".toml")
+			smaller(p, "go-replace-all")
+			findsTheRewriteTool(t, p, tool, version, "use strings.ReplaceAll instead of strings.Replace with -1")
+		})
 	}
 }
 
-func findsTheRewriteTool(t *testing.T, tool, version string) {
+func findsTheRewriteTool(t *testing.T, p *Plan, tool, version, asks string) {
 	t.Helper()
-	p := sessionPlan(t, "rewrite-"+tool+".toml")
-	smaller(p, "go-replace-all")
 	command := "if command -v " + tool + `; then . /inputs/fake/tool.sh; else . /inputs/fake/sed.sh; fi`
 	read := func(kind string) string {
 		raw, err := os.ReadFile("../../sessions/rewrite/rules/" + kind + "/go-replace-all.sh")
@@ -253,12 +255,12 @@ func findsTheRewriteTool(t *testing.T, tool, version string) {
 		{Usage: fakemodel.Usage{Input: 3, Output: 20}, Blocks: []fakemodel.Block{{Type: "text", Text: "All of them use ReplaceAll now."}}},
 	}}, map[string]string{"tool.sh": read(tool), "sed.sh": read("sed")})
 	rec := record(t, o.Recorder)
-	if len(rec.Comparable()) != 3 {
-		t.Fatalf("%d of 3 sessions can be compared: %s", len(rec.Comparable()), o.log.String())
+	if len(rec.Comparable()) != len(p.Arms) {
+		t.Fatalf("%d of %d sessions can be compared: %s", len(rec.Comparable()), len(p.Arms), o.log.String())
 	}
 	for _, row := range rec.Sessions {
 		first := string(o.main(row)[0].Body)
-		if !row.Passed || row.Request.ID != "rough" || !strings.Contains(first, "use strings.ReplaceAll instead of strings.Replace with -1") {
+		if !row.Passed || row.Request.ID != p.Queue[0].Requests[0].ID || !strings.Contains(first, asks) {
 			t.Errorf("%s: %+v", row.Arm, row)
 		}
 		for text, arm := range map[string]string{"program " + version + " is installed": tool, "program file 5.44 is installed": "other-note"} {

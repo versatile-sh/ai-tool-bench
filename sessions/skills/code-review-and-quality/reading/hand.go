@@ -31,7 +31,7 @@ func (b bench) hand(ctx context.Context, out string, lines []line, more func(lin
 	if _, err := os.Stat(out); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%s is there already; name a new folder", out)
 	}
-	plan, err := session.Load(ctx, filepath.Join(b.test, "plan.toml"), b.fetch)
+	plan, err := session.Load(ctx, b.plan, b.fetch)
 	if err != nil {
 		return err
 	}
@@ -46,9 +46,11 @@ func (b bench) hand(ctx context.Context, out string, lines []line, more func(lin
 			continue
 		}
 		jobs++
-		library, err := b.fetch(ctx, task.Repo, plan.Inputs[task.Repo].Pin())
-		if err != nil {
-			return err
+		library := ""
+		if task.Repo != "" {
+			if library, err = b.fetch(ctx, task.Repo, plan.Inputs[task.Repo].Pin()); err != nil {
+				return err
+			}
 		}
 		into := filepath.Join(out, task.ID)
 		if err := fill(ctx, into, library, task.Dir, mine, more); err != nil {
@@ -65,6 +67,12 @@ func (b bench) hand(ctx context.Context, out string, lines []line, more func(lin
 func fill(ctx context.Context, into, library, job string, lines []line, more func(line) string) error {
 	after := filepath.Join(into, "after")
 	for _, copied := range []string{filepath.Join(into, "before"), after} {
+		if err := os.MkdirAll(copied, 0o755); err != nil {
+			return err
+		}
+		if library == "" {
+			continue
+		}
 		if err := os.CopyFS(copied, os.DirFS(library)); err != nil {
 			return err
 		}

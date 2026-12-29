@@ -128,9 +128,9 @@ func decided(better, worse int) bool {
 	return better > worse && stats.SignTest(better, worse) < eachLook
 }
 
-func proven(better, equal float64) (chance float64) {
-	for ties, alike := range draws(changes, equal) {
-		left := changes - ties
+func proven(jobs int, better, equal float64) (chance float64) {
+	for ties, alike := range draws(jobs, equal) {
+		left := jobs - ties
 		for wins, chanceOf := range draws(left, better/(1-equal)) {
 			if decided(wins, left-wins) {
 				chance += alike * chanceOf
@@ -179,15 +179,35 @@ func TestHowOftenAGainWouldBeProven(t *testing.T) {
 		{haiku, half(haiku), fmt.Sprintf("- **Haiku named %.0f of 100.** So the jobs stay as they are, and its recording can begin. A skill that finds half of the rest is proven in [%%.0f of 100]", 100*haiku)},
 		{sonnet, half(sonnet), fmt.Sprintf("- **Sonnet named %.0f of 100.** That is too easy. A skill that finds half of the rest is proven in only [%%.0f of 100]", 100*sonnet)},
 	} {
-		better, equal := 0.0, 0.0
-		with := draws(defectsInFiveReviews, c.skill)
-		for i, a := range draws(defectsInFiveReviews, c.found) {
-			equal += a * with[i]
-			for _, b := range with[i+1:] {
-				better += a * b
-			}
+		if want := fmt.Sprintf(c.says, 100*chance(changes, defectsInFiveReviews, c.found, c.skill)); !strings.Contains(string(page), want) {
+			t.Errorf("the page does not say %q", want)
 		}
-		if want := fmt.Sprintf(c.says, 100*proven(better, equal)); !strings.Contains(string(page), want) {
+	}
+}
+
+func chance(jobs, of int, without, with float64) float64 {
+	better, equal := 0.0, 0.0
+	helped := draws(of, with)
+	for i, a := range draws(of, without) {
+		equal += a * helped[i]
+		for _, b := range helped[i+1:] {
+			better += a * b
+		}
+	}
+	return proven(jobs, better, equal)
+}
+
+func TestHowOftenTheSentencesAboutDefectsWouldBeProven(t *testing.T) {
+	page, err := os.ReadFile("../../../defects/README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const programs, reportsInFiveReviews = 24, 4 * 5
+	for _, want := range []string{
+		fmt.Sprintf("Suppose 86 of 100 reports are right without help and 95 with it, and each review has four reports. Then a test of this size proves it in [%.0f of 100]", 100*chance(programs, reportsInFiveReviews, 0.86, 0.95)),
+		fmt.Sprintf("When Claude is right in 95 of 100 without help, and in 98 with it, that falls to %.0f of 100.", 100*chance(programs, reportsInFiveReviews, 0.95, 0.98)),
+	} {
+		if !strings.Contains(string(page), want) {
 			t.Errorf("the page does not say %q", want)
 		}
 	}

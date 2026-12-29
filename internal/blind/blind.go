@@ -55,6 +55,7 @@ func sessions(file string) (rows []recorded, asked map[string]string, err error)
 	}
 	var held struct {
 		Tasks map[string]struct {
+			Prompt   string                      `json:"prompt"`
 			Requests []struct{ ID, Text string } `json:"requests"`
 		} `json:"tasks"`
 		Sessions []recorded `json:"sessions"`
@@ -64,6 +65,9 @@ func sessions(file string) (rows []recorded, asked map[string]string, err error)
 	}
 	asked = map[string]string{}
 	for id, t := range held.Tasks {
+		if len(t.Requests) == 0 {
+			asked[id+"/"] = strings.TrimSpace(t.Prompt)
+		}
 		for _, r := range t.Requests {
 			asked[id+"/"+r.ID] = strings.TrimSpace(r.Text)
 		}

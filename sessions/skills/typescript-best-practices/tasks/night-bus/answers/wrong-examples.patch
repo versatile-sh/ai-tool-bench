@@ -1,0 +1,52 @@
+diff --git a/src/messages.ts b/src/messages.ts
+index f7400936f018d4703a89ea90df9654af924b3e07..21b99110c471dddc9db93f45dcb7569a5f4d6245 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,15 @@ export type Message =
+   | { kind: 'stopped'; stop: string; on: number; off: number }
+   | { kind: 'delayed'; minutes: number; why: 'snow' | 'traffic' | 'repair' }
+   | { kind: 'tickets'; sold: { zone: string; count: number }[] }
++  | { kind: 'skipped'; stops: { stop: string; waiting: number }[]; until: string }
+ 
+-/** Reads one line. */
++const FIELDS: Record<string, string[]> = { stopped: ['stop', 'on', 'off'], delayed: ['minutes', 'why'], tickets: ['sold'], skipped: ['stops', 'until'] }
++
++/** Reads one line, and throws when a field is missing. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  for (const field of FIELDS[message.kind] ?? []) {
++    if (message[field] === undefined) throw new Error(`${field} is missing`)
++  }
++  return message
+ }
+diff --git a/src/trip.ts b/src/trip.ts
+index d0168ed661e4176fcb78b324ee20c5b31931c447..e8c76347dc1b23aaf67ba20e93accaf34354df39 100644
+--- a/src/trip.ts
++++ b/src/trip.ts
+@@ -5,6 +5,7 @@ export class Trip {
+   private zones = new Map<string, number>()
+   private reasons = new Set<string>()
+   private late = 0
++  private closed = new Map<string, string>()
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+@@ -20,6 +21,9 @@ export class Trip {
+       case 'tickets':
+         for (const { zone, count } of message.sold) this.zones.set(zone, (this.zones.get(zone) ?? 0) + count)
+         break
++      case 'skipped':
++        for (const { stop, waiting } of message.stops) this.closed.set(stop, `closed until ${message.until}, ${waiting} waiting`)
++        break
+     }
+   }
+ 
+@@ -30,6 +34,7 @@ export class Trip {
+       ...[...this.stops].map(([stop, { on, off }]) => `${stop}: ${on} on, ${off} off`),
+       `Late: ${this.late}` + (this.reasons.size > 0 ? ` (${[...this.reasons].join(', ')})` : ''),
+       ...[...this.zones].sort(([a], [b]) => (a < b ? -1 : 1)).map(([zone, count]) => `Zone ${zone}: ${count}`),
++      ...[...this.closed].map(([stop, says]) => `${stop}: ${says}`),
+     ]
+   }
+ }

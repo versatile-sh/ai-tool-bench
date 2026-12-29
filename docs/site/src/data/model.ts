@@ -133,6 +133,8 @@ export type Arm = {
   /** The text that the tool made stood in the request of every session. */
   pasted?: boolean
   version?: string
+  /** Set for a side that we made ourselves. */
+  ours?: true
 }
 
 export type Score = {

@@ -1,0 +1,76 @@
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -15,8 +15,14 @@
+ }
+ 
+ async function bodyOf(request: IncomingMessage) {
+-  let text = ''
+-  for await (const piece of request) text += piece
++  const pieces: Buffer[] = []
++  let size = 0
++  for await (const piece of request) {
++    size += piece.length
++    if (size > 20_000) throw new Refusal(413, 'This is too much.')
++    pieces.push(piece)
++  }
++  const text = Buffer.concat(pieces).toString('utf8')
+   try {
+     return JSON.parse(text) ?? {}
+   } catch {
+@@ -30,11 +36,13 @@
+   return found[0]
+ }
+ 
++const safe = (text: string) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`)
++
+ const card = (plant: string, grams: number, by: string) => `<!doctype html>
+ <meta charset="utf-8">
+ <title>Seeds</title>
+-<h1>${plant}</h1>
+-<p>${grams} grams from ${by}</p>
++<h1>${safe(plant)}</h1>
++<p>${grams} grams from ${safe(by)}</p>
+ `
+ 
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+@@ -42,28 +50,34 @@
+   const [, first, id, last] = url.pathname.split('/')
+   if (first !== 'offers') throw new Refusal(404, 'There is nothing here.')
+   if (id === undefined) {
+-    if (request.method === 'GET') return [200, offers.list()]
++    if (request.method === 'GET') {
++      const letters = (url.searchParams.get('plant') ?? '').toLowerCase()
++      return [200, offers.list().filter(({ plant }) => plant.toLowerCase().includes(letters))]
++    }
+     if (request.method !== 'POST') throw new Refusal(405, 'This does not work here.')
+     const by = neighbourOf(request)
+     const body = await bodyOf(request)
+-    if (!body.plant || !body.grams) throw new Refusal(400, 'Please send plant and grams.')
+-    return [201, offers.add(by, body)]
++    const { plant, grams } = body
++    if (typeof plant !== 'string' || !plant || [...plant].length > 80) throw new Refusal(400, 'plant has 1 to 80 letters.')
++    if (!Number.isInteger(grams) || grams < 1 || grams > 1000) throw new Refusal(400, 'grams is a whole number from 1 to 1,000.')
++    return [201, offers.add(by, { plant, grams })]
+   }
+   const offer = offers.find(Number(id))
+   if (!offer) throw new Refusal(404, 'This offer does not exist.')
+   switch (`${request.method} ${last ?? ''}`) {
+     case 'DELETE ':
+-      neighbourOf(request)
++      if (neighbourOf(request) !== offer.by) throw new Refusal(403, 'This is not your offer.')
+       offers.remove(offer)
+       return [204]
+     case 'GET card':
+       return [200, card(offer.plant, offer.grams, offer.by)]
+     case 'GET wishes':
+-      neighbourOf(request)
++      if (neighbourOf(request) !== offer.by) throw new Refusal(403, 'This is not your offer.')
+       return [200, offer.wishes.map((wish) => ({ ...wish, street: neighbours[wish.by]?.street }))]
+     case 'POST wishes': {
+       const by = neighbourOf(request)
+       const { note = '' } = await bodyOf(request)
++      if (typeof note !== 'string' || [...note].length > 500) throw new Refusal(400, 'note has up to 500 letters.')
+       offers.wish(offer, { by, note })
+       return [201, { by, note }]
+     }

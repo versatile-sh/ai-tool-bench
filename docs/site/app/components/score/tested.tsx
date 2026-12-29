@@ -4,7 +4,7 @@ import type { Tested as Amount } from '../../../src/data/tested.ts'
 import { TYPICAL } from '../../../src/i18n/asked.ts'
 import { Bold } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
-import { NO_WHOLE_JOB, rangeWords, testedWords } from './tested-words.ts'
+import { NO_WHOLE_JOB, testedWords, typicalWords } from './tested-words.ts'
 
 type Behind = { answer?: Answer; task?: { items: Words }; tested?: Amount; unused?: Words }
 
@@ -13,7 +13,7 @@ export function Tested({ score: { answer, task, tested, unused } }: { score: Beh
   const { language } = useLanguage()
   if (!task || !tested) return null
   const noun = TYPICAL[task.items.en]
-  const range = answer && noun && !unused && rangeWords(language, answer.main, noun, answer.interval)
+  const range = answer && noun && !unused && typicalWords(language, answer, noun)
   return (
     <span className="s-tested">
       <span>

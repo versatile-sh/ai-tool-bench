@@ -1,0 +1,86 @@
+diff --git a/README.md b/README.md
+index 116309c5605c0ac87efba5d51f77185ee4f3f72b..0fca6cf81d2a5b770eb6139b475e539ed11d64de 100644
+--- a/README.md
++++ b/README.md
+@@ -18,6 +18,8 @@ The scanners at the gate send one message on each line, as JSON. Others wrote th
+ | `left` | `ticket` | a text that is not empty |
+ |  | `minute` | a whole number, 0 or more |
+ | `sold` | `tickets` | a list with at least one entry, each with `ticket` (a text that is not empty) and `cents` (a whole number, 0 or more) |
++| `swapped` | `pairs` | a list with at least one entry, each with `old` (a text that is not empty) and `new` (a text that is not empty) |
++|  | `minute` | a whole number, 0 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/gate.ts b/src/gate.ts
+index 60cb45166e65041077ed9ca96cb2e4ace5fa8658..1dc0a0f8ca36cac66009e7ac2611e05cb9c76ce7 100644
+--- a/src/gate.ts
++++ b/src/gate.ts
+@@ -26,6 +26,12 @@ export class Gate {
+           this.sold.cents += cents
+         }
+         break
++      case 'swapped':
++        for (const pair of message.pairs) {
++          if (!this.inside.has(pair.old)) continue
++          this.inside = new Map([...this.inside].map(([ticket, stay]) => [ticket === pair.old ? pair.new : ticket, stay]))
++        }
++        break
+     }
+   }
+ 
+diff --git a/src/messages.ts b/src/messages.ts
+index ea894a658e1e5ba0b3dbb218a9ff1f66d7e130eb..a6ff527d1d7796856f6536f9b8c611d663534764 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,49 @@ export type Message =
+   | { kind: 'entered'; ticket: string; gate: 'north' | 'south'; minute: number }
+   | { kind: 'left'; ticket: string; minute: number }
+   | { kind: 'sold'; tickets: { ticket: string; cents: number }[] }
++  | { kind: 'swapped'; pairs: { old: string; new: string }[]; minute: number }
+ 
+-/** Reads one line. */
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++function list(value: unknown, name: string): Fields[] {
++  if (!Array.isArray(value) || value.length === 0) throw new Error(`${name} is no list`)
++  return value.map(fields)
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'entered':
++      return { kind: 'entered', ticket: text(m.ticket, 'ticket'), gate: oneOf(m.gate, 'gate', ['north', 'south']), minute: whole(m.minute, 'minute', 0) }
++    case 'left':
++      return { kind: 'left', ticket: text(m.ticket, 'ticket'), minute: whole(m.minute, 'minute', 0) }
++    case 'sold':
++      return { kind: 'sold', tickets: list(m.tickets, 'tickets').map((one) => ({ ticket: text(one.ticket, 'ticket'), cents: whole(one.cents, 'cents', 0) })) }
++    case 'swapped':
++      return { kind: 'swapped', pairs: list(m.pairs, 'pairs').map((one) => ({ old: text(one.old, 'old'), new: text(one.new, 'new') })), minute: whole(m.minute, 'minute', 0) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
+ }

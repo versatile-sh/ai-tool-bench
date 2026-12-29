@@ -41,7 +41,7 @@ For each function: what rtk saves in a typical project, and what a flag of the p
 | `cat` | [0%](../results/rtk-read.json "comparisons[arm=rtk,against=raw].metrics.tokens.geomean_change_pct") | nothing | rtk hands the file on as it is. Reading only the needed lines would save, but no test here measures it |
 | `diff` | [0%](../results/rtk-diff.json "comparisons[arm=rtk,against=raw].metrics.tokens.geomean_change_pct") | nothing | `diff` already prints only what differs |
 
-For JSON, `jq -c` saves [-19.3%](../results/toon-json.json "comparisons[arm=jq-compact,against=raw].metrics.tokens.geomean_change_pct") and keeps every value. TOON saves [-37.5%](../results/toon-json.json "comparisons[arm=toon,against=raw].metrics.tokens.geomean_change_pct"), but it is not proven that it beats `jq -c`.
+For JSON, `jq -c` saves [-19.3%](../results/toon-json.json "comparisons[arm=jq-compact,against=raw].metrics.tokens.geomean_change_pct") and keeps every value. TOON saves [-37.5%](../results/toon-json.json "comparisons[arm=toon,against=raw].metrics.tokens.geomean_change_pct"), but it is not proven that it beats `jq -c`. Those files are tables. In [the JSON files of 40 projects](../results/json-in-projects.md) TOON is typically [+4.5%](../results/json-in-projects.json "comparisons[arm=toon,against=jq-compact].metrics.tokens.geomean_change_pct") against `jq -c`, which is not proven either, and `flavors` typically [-8.6%](../results/json-in-projects.json "comparisons[arm=flavors,against=jq-compact].metrics.tokens.geomean_change_pct"), which is proven.
 
 Esbuild, ast-grep and html-to-markdown make other files shorter, but with a loss: esbuild drops comments, ast-grep drops bodies, and html-to-markdown drops text. Difftastic prints more than `git diff`. Only yek loses nothing, and it makes a folder just [-1.2%](../results/yek-packer.json "comparisons[arm=yek,against=cat-files].metrics.tokens.geomean_change_pct") shorter.
 
@@ -115,24 +115,24 @@ The counts of each session are in [commands.json](commands.json), made by `go ru
 
 A program can call these ways by itself, after a command ran, and give Claude the shorter text. Ours is called [Setsuzoku](https://github.com/versatile-sh/setsuzoku). Its code is public, and on 24 December 2026 it had no release. Such a program must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
 
-We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->2,531<!-- /count --> sessions with <!-- count: actlines -->5,754<!-- /count --> lines of shell. Only <!-- count: alonelines -->289<!-- /count --> of the lines are one simple command.
+We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->3,474<!-- /count --> sessions with <!-- count: actlines -->7,308<!-- /count --> lines of shell. Only <!-- count: alonelines -->447<!-- /count --> of the lines are one simple command.
 
 <!-- table: acts -->
 | Command | Sessions where it acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |
 |---|---|---|---|---|---|
-| `wc -l FILE` | 0 | 0 | 60 | 9,857 | 10 |
-| `git status` | 0 | 0 | 1 | 15 | 503 |
-| `git show` | 7 | 15,922 | 145 | 221,765 | 10 |
-| `git log` | 0 | 0 | 152 | 85,908 | 174 |
-| `grep -rn WORD FOLDER` (could be luck) | 2 | 409 | 1303 | 2,283,096 | 0 |
-| `find FOLDER -name NAME` | 0 | 0 | 63 | 82,338 | 0 |
-| `ls -R FOLDER` (could be luck) | 0 | 0 | 16 | 6,430 | 0 |
-| `cat FILE.json` | 0 | 0 | 191 | 226,681 | 0 |
-| `git diff` (could be luck) | 39 | 37,204 | 690 | 379,872 | 81 |
+| `wc -l FILE` | 0 | 0 | 64 | 10,809 | 10 |
+| `git status` | 0 | 0 | 1 | 15 | 626 |
+| `git show` | 18 | 24,452 | 191 | 308,041 | 33 |
+| `git log` | 0 | 0 | 251 | 118,875 | 258 |
+| `grep -rn WORD FOLDER` (could be luck) | 2 | 409 | 1651 | 2,745,693 | 0 |
+| `find FOLDER -name NAME` | 0 | 0 | 71 | 84,566 | 0 |
+| `ls -R FOLDER` (could be luck) | 0 | 0 | 17 | 6,724 | 0 |
+| `cat FILE.json` | 0 | 0 | 207 | 244,675 | 0 |
+| `git diff` (could be luck) | 39 | 37,204 | 841 | 401,937 | 95 |
 | `cat FILE.html` (leaves something out) | 0 | 0 | 0 | 0 | 0 |
 <!-- /table -->
 
-- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->832 of 833<!-- /count --> calls, `git log` in <!-- count: shortlog -->191 of 344<!-- /count -->.
+- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->976 of 977<!-- /count --> calls, `git log` in <!-- count: shortlog -->400 of 653<!-- /count -->.
 - **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`git show` in 6 of 60 sessions of `skill-blast-radius`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
 - A way that is not proven on its command got further: <!-- count: bestwaiting -->`git diff` in 35 of 130 sessions of `work-difftastic-repo`<!-- /count -->, in jobs that are made for this command.
 
@@ -167,7 +167,7 @@ With it the price of a job typically changed by [-10.7%](../results/agent-sessio
 
 ## Two add-ons for the whole job
 
-Two more sides of `agent-sessions` change no command. They add a text to every session, and the text asks the agent to work in another way. Each has a line under `choices` in `results/best.json`, judged like the sentence. `caveman` is [off](../results/best.json "choices[side=caveman].state"), and `ponytail` is [off](../results/best.json "choices[side=ponytail].state"), too: no saving against the work without a tool is proven for either of them. [The page of the recording](../results/agent-sessions.md) has the numbers.
+Two more sides of `agent-sessions` change no command. They add a text to every session, and the text asks the agent to work in another way. Each has a line under `choices` in `results/best.json`, judged like the sentence. `caveman` is [off](../results/best.json "choices[test=agent-sessions,side=caveman].state"), and `ponytail` is [off](../results/best.json "choices[side=ponytail].state"), too: no saving against the work without a tool is proven for either of them. [The page of the recording](../results/agent-sessions.md) has the numbers.
 
 | What it asks the agent to do | Add-on |
 |---|---|
@@ -194,13 +194,14 @@ One test with all ways on speaks for all of them together, as a test with rtk do
 
 ## Our own short forms
 
-The flavors are filters of [Setsuzoku](https://github.com/versatile-sh/setsuzoku) that write a text shorter. Those for command output and web pages come with its next version, 0.3.0, and are off until a person switches them on.
+The flavors are filters of [Setsuzoku](https://github.com/versatile-sh/setsuzoku) that write a text shorter. Those for command output, web pages and pasted logs come with its next version, 0.3.0. All of these are off until a person switches them on. The one for [pasted logs](../results/work-pasted-log.md) made whole jobs cheaper and still asks first, because it cuts some clock times, paths, network addresses and name=value pairs in the middle, and Claude has to put them together.
 
 How much shorter each one writes a text, counted over all texts together:
 
 | Flavor | Shorter | Counted | Source |
 |---|---|---|---|
 | JSON | 40% | tokens, 17 data files | [`flavors-json`](../results/flavors-json.md) |
+| pasted log | 32.4% | tokens, 24 logs | [`flavors-log`](../results/flavors-log.md) |
 | `find` | 51% | characters, 34 projects | [the second test with Claude](../sessions/short-outputs-again-result/README.md#characters-and-price) |
 | `ls` | 20% | characters, 34 projects | the same |
 | `git diff` | 32% | characters, 34 projects | the same |
@@ -222,6 +223,7 @@ What of the text is still there, and what each one leaves out on purpose:
 | Flavor | Still there | Left out | Source |
 |---|---|---|---|
 | JSON | 2,912 of 2,912 values | the space between them | [`flavors-json`](../results/flavors-json.md) |
+| pasted log | 8,263 of 10,147 facts | cut in the middle are 1,417 of 1,998 clock times with a part of a second, 387 of 1,013 name=value pairs, 66 of 244 paths and 14 of 129 network addresses. We added these four kinds after the first result was read; without them 6,763 of 6,763 facts are there | [`flavors-log`](../results/flavors-log.md) |
 | `find` | 103,900 of 103,900 paths | nothing | [the count after the test](https://github.com/versatile-sh/setsuzoku/blob/main/flavors/EXAM.md#after-the-test-with-claude-whole-paths-and-last-line-numbers-2026-12-28) |
 | `ls` | 4,605 of 4,605 names | nothing | [the exam of the lists](https://github.com/versatile-sh/setsuzoku/blob/main/flavors/EXAM.md#lists-of-files-where-rtk-leaves-something-out-2026-12-26) |
 | `git diff` | 6,167 of 6,167 changed lines | the unchanged lines around a change | the count after the test, where `git diff` and `git show` stand together |
@@ -238,7 +240,7 @@ What of the text is still there, and what each one leaves out on purpose:
 | `wc -l` | 849 of 849 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
 | several commands | 5,688 of 5,688 facts | nothing | [the count below](#search-history-lists-and-several-commands) |
 
-A program compared each short form with the plain text, and no model took part. For the first five commands these are the counts of the exam of Setsuzoku, on other outputs than those of the table above. That every fact is still there does not say that Claude finds it as well: [the test with Claude](../sessions/short-outputs-again-result/README.md) asked that.
+A program compared each short form with the plain text, and no model took part. For the first five commands these are the counts of the exam of Setsuzoku, on other outputs than those of the table above. That every fact is still there does not say that Claude finds it as well. Two tests with Claude asked that: [one for `find`, `ls`, `git diff` and `git show`](../sessions/short-outputs-again-result/README.md) and [one for searches, commits, paths and joined lines](../sessions/new-forms-result/README.md).
 
 ### In a whole job
 
@@ -285,7 +287,18 @@ Counted on 28 December 2026, without a model, on 26 public projects that nobody 
 - Each of our 763 outputs came back byte for byte, and no output had more tokens than before. 707 got shorter and 56 stayed as they were.
 - For `git log`, `wc -l` and lines of several commands rtk prints less than our forms, and there it leaves facts out.
 - For `git grep`, `git ls-files`, `git log --stat` and a short `git status`, rtk loses nothing and shortens nothing.
-- **Not proven:** that Claude answers as well from any of these forms, and that a whole job costs less. No test has asked. All are off until a person switches them on.
+- **Not proven:** that a whole job costs less. No test has asked. All are off until a person switches them on.
+
+That Claude answers as well was asked afterwards, on 28 December 2026, on 34 other projects, and all four kinds passed [their limit](../sessions/new-forms-result/README.md):
+
+| Kind | Commands | Right from the plain output | Right from the short one |
+|---|---|---:|---:|
+| search | `grep`, `git grep`, `rg` | 102 of 102 | 102 of 102 |
+| history | `git log`, also with `--stat` | 99 of 102 | 99 of 102 |
+| paths | `git ls-files`, `grep -l` | 99 of 102 | 99 of 102 |
+| joined | a line of several commands, half with `git status --short` and half with `wc -l` | 99 of 102 | 99 of 102 |
+
+In one of the 34 projects, `evilginx2`, the safeguards of Claude refused the session on both sides from the second message on. So 9 questions on each side have no answer and count as wrong on both sides. `git status --short` and `wc -l` were not asked alone.
 
 ### A web page
 
@@ -357,7 +370,6 @@ These tests have enough examples for a verdict, but from few projects.
 
 | Function | Tool | Test today | What is missing |
 |---|---|---|---|
-| read a JSON file | toon, jq, yq | `toon-json`: 17 data sets of one collection | JSON as agents meet it: answers of web services, lock files, reports, from 9 projects |
 | read a JavaScript file | esbuild | `esbuild-minify`: 63 files of Express | files of 8 more projects |
 | see what a Python file holds | ast-grep | `ast-grep-outline`: Flask and Django | 7 more projects, and a test for Go and TypeScript |
 | see what changed in a file | difftastic | `difftastic-diff`: 40 commits of 4 projects | 5 more projects |
@@ -367,4 +379,4 @@ These tests have enough examples for a verdict, but from few projects.
 
 Esbuild, ast-grep and html-to-markdown lose information in the tests that exist, difftastic prints more, and yek made whole jobs dearer. More projects cannot turn that into a "yes", so the tests of rtk and of JSON come first. Graphify is [on](../results/best.json "choices[test=graphify-sessions].state"), but only for two of its [three kinds of question](../sessions/graphify.md#the-questions): what breaks when a function changes, and how one function reaches another. For "who calls it" it is [off](../results/best.json "choices[test=graphify-sessions].kinds[name=who calls it].state"), because no saving is proven for these questions alone.
 
-**A text that a person pastes has a list of its own,** because there [the whole job decides](EXACT-RULES.md#text-that-a-person-pastes). Today JSON without spaces is [on](../results/best.json "pasted[test=work-toon,side=compact-json].state") in it, and TOON is [off](../results/best.json "pasted[test=work-toon,side=toon].state") with the reason [simpler-way](../results/best.json "pasted[test=work-toon,side=toon].reason"): it is not proven to be better than JSON without spaces. [A second recording](../results/work-flavors-json.md) of the same jobs has our own `flavors` as well. There TOON and JSON without spaces are both [off](../results/best.json "pasted[test=work-flavors-json,side=compact-json].state"), because neither is proven to be better than the other. Code from esbuild and a web page as Markdown made the jobs cheaper, and quality held on these jobs. But the shorter text leaves something out, so their state is [named_loss](../results/best.json "pasted[test=work-esbuild-paste,side=esbuild].state"). A user can [accept what is missing](EXACT-RULES.md#won-with-a-named-loss).
+**A text that a person pastes has a list of its own,** because there [the whole job decides](EXACT-RULES.md#text-that-a-person-pastes). Today JSON without spaces is [on](../results/best.json "pasted[test=work-toon,side=compact-json].state") in it, and TOON is [off](../results/best.json "pasted[test=work-toon,side=toon].state") with the reason [simpler-way](../results/best.json "pasted[test=work-toon,side=toon].reason"): it is not proven to be better than JSON without spaces. [A second recording](../results/work-flavors-json.md) of the same jobs has our own `flavors` as well. There TOON and JSON without spaces are both [off](../results/best.json "pasted[test=work-flavors-json,side=compact-json].state"), because neither is proven to be better than the other. Code from esbuild, a web page as Markdown and a log in our own short form made the jobs cheaper, and quality held on these jobs. But the shorter text leaves something out, so their state is [named_loss](../results/best.json "pasted[test=work-esbuild-paste,side=esbuild].state"). A user can [accept what is missing](EXACT-RULES.md#won-with-a-named-loss). In [the short log](../results/flavors-log.md) only whole clock times are missing, and Claude can put them together. We chose what to look for there after the form was made. **Still open:** a test on new logs, with the facts to look for fixed before it runs, could let the form be on by itself.

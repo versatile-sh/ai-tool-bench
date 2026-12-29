@@ -1,0 +1,65 @@
+diff --git a/lib/installs.js b/lib/installs.js
+index 773defa..8e97d93 100644
+--- a/lib/installs.js
++++ b/lib/installs.js
+@@ -18,6 +18,7 @@
+ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+ import { join } from "node:path";
+ import { dshHome, toolVersionIn } from "./dependency.js";
++import { compareVersions } from "./pypi.js";
+ 
+ const VERSION_PATTERN = /^\d[0-9A-Za-z.+_-]*$/u;
+ const STATE_VERSION = 1;
+@@ -113,21 +114,7 @@ export function listManagedVersions(root = managedToolchainRoot()) {
+   });
+   return versions
+     .filter((entry) => entry.ready)
+-    .sort((left, right) => compareVersionsDescending(left.version, right.version));
+-}
+-
+-/** Local sort helper — newest first, numeric segments. */
+-function compareVersionsDescending(left, right) {
+-  const leftParts = left.split(/[.+-]/u).map((part) => (/^\d+$/u.test(part) ? Number(part) : part));
+-  const rightParts = right.split(/[.+-]/u).map((part) => (/^\d+$/u.test(part) ? Number(part) : part));
+-  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
+-    const leftPart = leftParts[index] ?? 0;
+-    const rightPart = rightParts[index] ?? 0;
+-    if (leftPart === rightPart) continue;
+-    if (typeof leftPart === "number" && typeof rightPart === "number") return rightPart - leftPart;
+-    return String(rightPart).localeCompare(String(leftPart));
+-  }
+-  return 0;
++    .sort((left, right) => compareVersions(right.version, left.version));
+ }
+ 
+ /** `<home>/dsh-windows-mcp.versions.json` */
+diff --git a/lib/pypi.js b/lib/pypi.js
+index 8b4a9c6..45c8fb6 100644
+--- a/lib/pypi.js
++++ b/lib/pypi.js
+@@ -60,8 +60,9 @@ export function compareVersions(left, right) {
+   // Same numeric core: a bare release beats a pre-release (`0.9.0` > `0.9.0rc1`).
+   const ax = a.rest === "" ? 1 : 0;
+   const bx = b.rest === "" ? 1 : 0;
+-  if (ax === bx) return 0;
+-  return ax < bx ? -1 : 1;
++  if (ax !== bx) return ax < bx ? -1 : 1;
++  // Two pre-releases: digit runs compare as numbers (`rc10` > `rc9`).
++  return Math.sign(a.rest.localeCompare(b.rest, "en", { numeric: true }));
+ }
+ 
+ /** The newest stable version of a list of versions, or null. */
+diff --git a/test/update.test.mjs b/test/update.test.mjs
+index 8967595..7e931a9 100644
+--- a/test/update.test.mjs
++++ b/test/update.test.mjs
+@@ -144,6 +144,9 @@ test("PyPI version maths keeps prereleases out of the stable channel", () => {
+   assert.ok(compareVersions("0.8.8", "0.8.7") > 0);
+   assert.ok(compareVersions("0.10.0", "0.9.9") > 0);
+   assert.equal(compareVersions("0.8.8", "0.8.8"), 0);
++  assert.ok(compareVersions("0.9.0rc10", "0.9.0rc9") > 0);
++  assert.ok(compareVersions("0.9.0rc9", "0.9.0rc10") < 0);
++  assert.ok(compareVersions("0.9.0", "0.9.0rc10") > 0);
+   assert.equal(latestStableVersion(["0.8.7", "0.9.0rc1", "0.8.8"]), "0.8.8");
+   assert.equal(latestStableVersion(["1.0.0rc2", "1.0.0"], ), "1.0.0");
+   assert.equal(latestStableVersion([]), null);

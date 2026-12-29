@@ -194,7 +194,7 @@ func (a *auditor) answersIn(shown *shownVerdict) bool {
 func (c *candidate) wholeJobs(audited []*auditor, ask func(*auditor, *shownVerdict) bool) {
 	for _, a := range audited {
 		model := strings.ToLower(a.result.at("harness", "model").text())
-		if !strings.HasPrefix(model, "claude") {
+		if !strings.HasPrefix(model, "claude") || a.spec.Pages != "" && c.pages() != "" && a.spec.Pages != c.pages() {
 			continue
 		}
 		for _, arm := range a.arms {
@@ -207,6 +207,13 @@ func (c *candidate) wholeJobs(audited []*auditor, ask func(*auditor, *shownVerdi
 			}
 		}
 	}
+}
+
+func (c *candidate) pages() string {
+	if c.arm.Pages == "" && c.arm.Pasted != "" {
+		return c.audited.spec.Pages
+	}
+	return c.arm.Pages
 }
 
 func answered(block node) bool {
@@ -361,7 +368,7 @@ func (c *candidate) compare(report *Report, entry node) {
 	}
 	for field, want := range map[string]string{
 		"function": c.functionName(), "pasted": c.arm.Pasted, "behind": c.behind, "check": c.check, "whole_jobs": c.jobs, "not_counted": tool.NotCounted,
-		"plain": c.arm.Plain, "sentence": c.arm.Sentence, "asks": c.arm.Asks, "waits": c.arm.Waits, "tool": tool.Name, "tool_version": tool.Version, "tool_hash": c.downloadHash(),
+		"plain": c.arm.Plain, "sentence": c.arm.Sentence, "asks": c.arm.Asks, "waits": c.arm.Waits, "pages": c.pages(), "tool": tool.Name, "tool_version": tool.Version, "tool_hash": c.downloadHash(),
 	} {
 		if want != "" || entry.has(field) {
 			report.text(entry.at(field), want)

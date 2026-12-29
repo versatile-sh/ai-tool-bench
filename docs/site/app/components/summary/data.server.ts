@@ -99,6 +99,8 @@ export type Digest = {
   name: string
   /** What a tool that is there to remember answers, in place of the price of each of its tests. */
   plain?: Plain & { tests: Remembered[] }
+  /** What two parts of one test say together, before what each says alone. */
+  together?: Plain & { page: string }
   answers: Said[]
   /** The numbers of each leading test against nothing installed. */
   fives: { id: string; name: Words; five: Five }[]
@@ -318,6 +320,25 @@ const PLAIN: Record<string, Plain> = {
   },
 }
 
+/** A test in two parts, whose plan decides over both; no file of results has the numbers of the two together. */
+const TOGETHER: Record<string, Plain & { page: string }> = {
+  caveman: {
+    title: {
+      en: 'Faster, and nothing is proven about the price: in our newest test a session was typically 17.5% faster.',
+      'pt-br':
+        'Mais rápido, e nada está provado sobre o preço: no nosso teste mais novo uma sessão foi tipicamente 17,5% mais rápida.',
+    },
+    more: [
+      {
+        en: '163 of 192 jobs were right with caveman, and 165 without it. The test has two parts, short replies to questions and short replies while finishing a service. Its plan had not asked for the time over both parts, so that number has no verdict.',
+        'pt-br':
+          '163 de 192 tarefas saíram certas com o caveman, e 165 sem ele. O teste tem duas partes, respostas curtas a perguntas e respostas curtas ao terminar um serviço. O plano não tinha perguntado pelo tempo das duas partes juntas, então esse número não tem veredito.',
+      },
+    ],
+    page: 'sessions/short-replies/README.md',
+  },
+}
+
 /** What a session knew in each test about remembering. */
 const SAYS: Record<string, Words> = {
   'memory-said': {
@@ -404,6 +425,7 @@ export function digestOf(suiteId: string, tool: string): Digest | undefined {
       : []
   })
   const plain = PLAIN[tool]
+  const together = TOGETHER[tool]
   const jobs = tests.filter(({ row }) => row.section === 'jobs')
   const whole = plain ? byQuestion(jobs.map((test) => ({ ...test, id: test.row.id }))) : jobs
   const texts = tests.filter(({ row }) => row.section !== 'jobs')
@@ -417,6 +439,7 @@ export function digestOf(suiteId: string, tool: string): Digest | undefined {
     ...(plain && {
       plain: { ...plain, tests: whole.map((test) => rememberedOf(test, head, suite)) },
     }),
+    ...(together && { together: { ...together, page: `${suite.repository}/blob/main/${together.page}` } }),
     answers: leading.map((test) =>
       saidOf(
         test,

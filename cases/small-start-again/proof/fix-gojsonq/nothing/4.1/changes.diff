@@ -1,0 +1,54 @@
+diff --git a/jsonq.go b/jsonq.go
+index 600d5d1..d1aa8e2 100644
+--- a/jsonq.go
++++ b/jsonq.go
+@@ -510,6 +510,8 @@ func (j *JSONQ) sortBy(property string, asc bool) *JSONQ {
+ 		return j
+ 	}
+ 
++	// sort a copy, the list may belong to the caller or to the root content
++	sortResult = append([]interface{}(nil), sortResult...)
+ 	sm := &sortMap{}
+ 	sm.separator = j.option.separator
+ 	sm.key = property
+diff --git a/jsonq_test.go b/jsonq_test.go
+index 7b75d1b..d0d0979 100644
+--- a/jsonq_test.go
++++ b/jsonq_test.go
+@@ -684,6 +684,36 @@ func TestJSONQ_SortBy_float_ascending_order(t *testing.T) {
+ 	assertJSON(t, out, expected, "sorting array of object by its key (price-float64) in ascending desc")
+ }
+ 
++func TestJSONQ_SortBy_stable_and_does_not_mutate_source(t *testing.T) {
++	testCases := []struct {
++		order    string
++		expected string
++	}{
++		{"asc", `[{"name":"third","rank":0},{"name":"first","rank":1},{"name":"fourth","rank":1},{"name":"second","rank":2}]`},
++		{"desc", `[{"name":"second","rank":2},{"name":"first","rank":1},{"name":"fourth","rank":1},{"name":"third","rank":0}]`},
++	}
++
++	for _, tc := range testCases {
++		source := []interface{}{
++			map[string]interface{}{"rank": float64(1), "name": "first"},
++			map[string]interface{}{"rank": float64(2), "name": "second"},
++			map[string]interface{}{"rank": float64(0), "name": "third"},
++			map[string]interface{}{"rank": float64(1), "name": "fourth"},
++		}
++		original := `[{"name":"first","rank":1},{"name":"second","rank":2},{"name":"third","rank":0},{"name":"fourth","rank":1}]`
++
++		jq := New().FromInterface(source)
++		assertJSON(t, jq.SortBy("rank", tc.order).Get(), tc.expected, tc.order)
++		assertJSON(t, source, original, tc.order+": source slice")
++		assertJSON(t, jq.Reset().Get(), original, tc.order+": after Reset")
++
++		jq = New().FromInterface(map[string]interface{}{"items": source})
++		assertJSON(t, jq.From("items").SortBy("rank", tc.order).Get(), tc.expected, tc.order)
++		assertJSON(t, source, original, tc.order+": nested source slice")
++		assertJSON(t, jq.Reset().From("items").Get(), original, tc.order+": nested after Reset")
++	}
++}
++
+ func TestJSONQ_SortBy_float_descending_order(t *testing.T) {
+ 	jq := New().FromString(jsonStr).
+ 		From("vendor.items").

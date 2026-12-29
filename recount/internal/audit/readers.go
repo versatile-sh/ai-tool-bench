@@ -153,6 +153,9 @@ func (s recordedSession) answer(asked askedTexts) string {
 
 func (s recordedSession) named(asked askedTexts, work string) string {
 	text := ""
+	if len(asked[s.Task].Requests) == 0 {
+		text = strings.TrimSpace(asked[s.Task].Prompt)
+	}
 	for _, one := range asked[s.Task].Requests {
 		if s.Request.ID != "" && one.ID == s.Request.ID {
 			text = strings.TrimSpace(one.Text)

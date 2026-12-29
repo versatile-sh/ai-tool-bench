@@ -914,7 +914,7 @@ func TestTheCountsOfThePagesAreThoseOfTheRepository(t *testing.T) {
 
 func TestTheTablesOfThePagesAreThoseOfTheProgram(t *testing.T) {
 	filled(t, proved, computed, "<!-- table: %s -->\n", "\n<!-- /table -->", map[string]func(*testing.T) string{
-		"acts": actsTable, "direct": directTable, "agents": agents, "balances": balances, "ceiling": ceilingTable, "ceilings": ceilingsTable, "families": families, "follows": follows, "whole": wholeJobs, "outsiders": outsiders, "parts": priceTable, "prices": prices, "startprices": startPrices,
+		"acts": actsTable, "direct": directTable, "agents": agents, "balances": balances, "ceiling": ceilingTable, "ceilings": ceilingsTable, "families": families, "follows": follows, "whole": wholeJobs, "outsiders": outsiders, "parts": priceTable, "prices": prices, "startprices": startPrices(smallTest),
 		"readers": readers, "sizes": sizes, "internet": internet, "remark": remark, "requests": requests, "round": round, "rounds": rounds, "times": times,
 		"signin": signin, "wordings": wordings, "moved": movedByJob, "movedsides": movedBySide,
 	})

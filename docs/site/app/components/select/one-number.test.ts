@@ -1,9 +1,9 @@
 import { expect, setDefaultTimeout, test } from 'bun:test'
-import { leanOf } from '../../../src/data/situation.ts'
 import { homeData } from '../home/data.server.ts'
 import { briefScoreOf } from '../score/data.server.ts'
 import { headlineOf, share } from '../score/words.ts'
 import { shortName } from '../tool/short-names.ts'
+import { leanOf } from '../../../src/data/situation.ts'
 import { select } from './data.server.ts'
 import { verdicts } from './verdicts.server.ts'
 
@@ -56,12 +56,13 @@ test('proven ways for the same pasted text show one test, the better one first',
   expect(rows.some(({ second }) => second)).toBe(true)
 })
 
-test('a question that leans one way has the label of its own test on our own page', () => {
-  const open = never.filter(({ tone, test: from, tool }) => tone === 'even' && from && tool)
-  const leaning = open.flatMap(({ tool = '', badge, test: from }) => {
-    const answer = briefScoreOf(from?.href.split('/').at(-1) ?? '', tool)?.answer
-    return answer && leanOf(answer) ? [[badge.en, headlineOf(answer).en.toLowerCase()]] : []
+test('a question is called probably cheaper or dearer only where its own test leans that way', () => {
+  const said = never.flatMap(({ tone, badge, test: from, tool }) => {
+    const answer = tool && briefScoreOf(from?.href.split('/').at(-1) ?? '', tool)?.answer
+    if (tone !== 'even' || !answer) return []
+    const label = headlineOf(answer).en.toLowerCase()
+    return [[badge.en.startsWith('probably') ? badge.en : '', leanOf(answer) ? label : '']]
   })
-  expect(leaning.length).toBeGreaterThan(0)
-  expect(leaning.map(([badge]) => badge)).toEqual(leaning.map(([, label]) => label))
+  expect(said.length).toBeGreaterThan(0)
+  expect(said.map(([badge]) => badge)).toEqual(said.map(([, label]) => label))
 })

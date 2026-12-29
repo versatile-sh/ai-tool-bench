@@ -209,14 +209,14 @@ func doubts(kind string, task Task, raw []byte) (problems []string, counts []Cou
 
 func TestTheJudgeOfASkillTellsRightFromWrong(t *testing.T) {
 	for name, p := range everySkill(t) {
-		t.Run(name, func(t *testing.T) { proveJudge(t, p) })
+		t.Run(name, func(t *testing.T) { proveJudge(t, p, "plan.toml") })
 	}
 }
 
-func proveJudge(t *testing.T, p *Plan) {
+func proveJudge(t *testing.T, p *Plan, plan string) {
 	t.Helper()
 	r := &Recorder{Plan: p, Engine: Containers, Fetch: inputs.Fetch, temp: t.TempDir(), inputs: map[string]string{}, seeds: map[string]start{}}
-	fields := counted(t, p)
+	fields := counted(t, p, plan)
 	t.Run("tasks", func(t *testing.T) {
 		for _, task := range p.Queue {
 			t.Run(task.ID, func(t *testing.T) {
@@ -264,7 +264,7 @@ func proveJudge(t *testing.T, p *Plan) {
 	})
 }
 
-func counted(t *testing.T, p *Plan) []string {
+func counted(t *testing.T, p *Plan, plan string) []string {
 	t.Helper()
 	parts, row, fields := p.Parts, asJSON(t, Measures{}), []string{}
 	if len(parts) == 0 {
@@ -272,7 +272,7 @@ func counted(t *testing.T, p *Plan) []string {
 	}
 	for _, part := range parts {
 		var c struct{ Metrics []struct{ Field string } }
-		if _, err := toml.DecodeFile(Declared(filepath.Join(p.Dir, "plan.toml"), part.Name), &c); err != nil {
+		if _, err := toml.DecodeFile(Declared(filepath.Join(p.Dir, plan), part.Name), &c); err != nil {
 			t.Fatal(err)
 		}
 		for _, metric := range c.Metrics {

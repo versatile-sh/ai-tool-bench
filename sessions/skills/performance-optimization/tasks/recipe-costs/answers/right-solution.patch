@@ -1,0 +1,76 @@
+diff --git a/src/kitchen.ts b/src/kitchen.ts
+index 3f65674d65e5df0d59b760b875a7290e60b82754..c4d45403127b724fa1668d67c32ba901372cc21f 100644
+--- a/src/kitchen.ts
++++ b/src/kitchen.ts
+@@ -3,8 +3,11 @@ import type { Recipe } from './recipes.ts'
+ 
+ export function kitchen(recipes: Map<string, Recipe>, prices: Prices, day: string) {
+   const inside = new Set<string>()
++  const known = new Map<string, bigint>()
+ 
+   function cost(name: string): bigint {
++    const before = known.get(name)
++    if (before !== undefined) return before
+     const recipe = recipes.get(name)
+     if (!recipe) return priceAt(prices, name, day) ?? 0n
+     if (inside.has(name)) throw new Error(`${name} needs itself`)
+@@ -12,23 +15,24 @@ export function kitchen(recipes: Map<string, Recipe>, prices: Prices, day: strin
+     let sum = 0n
+     for (const part of recipe.parts) sum += part.amount * cost(part.name)
+     inside.delete(name)
++    known.set(name, sum)
+     return sum
+   }
+ 
+   /** All raw products of a recipe, each one once. */
+   function raw(dish: string): string[] {
+-    const found: string[] = []
++    const found = new Set<string>()
+     const seen = new Set([dish]), open = [dish]
+     for (let name = open.pop(); name !== undefined; name = open.pop()) {
+       for (const part of recipes.get(name)!.parts) {
+-        if (!recipes.has(part.name) && !found.includes(part.name)) found.push(part.name)
++        if (!recipes.has(part.name)) found.add(part.name)
+         if (recipes.has(part.name) && !seen.has(part.name)) {
+           seen.add(part.name)
+           open.push(part.name)
+         }
+       }
+     }
+-    return found
++    return [...found]
+   }
+ 
+   return { cost, raw }
+diff --git a/src/prices.ts b/src/prices.ts
+index 7a3c1121c40da82f662d91dcdd8f01d717843b4d..f20883d64bbd04f59faa13634205d06bc50055be 100644
+--- a/src/prices.ts
++++ b/src/prices.ts
+@@ -16,6 +16,9 @@ export function readPrices(text: string): Prices {
+ 
+ /** The last price before or on a day. Of two prices of one day, the later line counts. */
+ export function priceAt(prices: Prices, name: string, day: string): bigint | undefined {
+-  const before = (prices.get(name) ?? []).filter((price) => price.day <= day)
+-  return before.find((price, i) => before.every((other, k) => other.day < price.day || (other.day === price.day && k <= i)))?.cents
++  let last: Price | undefined
++  for (const price of prices.get(name) ?? []) {
++    if (price.day <= day && (!last || price.day >= last.day)) last = price
++  }
++  return last?.cents
+ }
+diff --git a/src/report.ts b/src/report.ts
+index 0271c94b2890e366054b5c61bb07317c5d0d706a..88ceb24f3bd5556e0b590544f5ad4be6ea75dbbc 100644
+--- a/src/report.ts
++++ b/src/report.ts
+@@ -3,8 +3,9 @@ import { priceAt, type Prices } from './prices.ts'
+ import type { Recipe } from './recipes.ts'
+ 
+ function table(rows: string[][]): string[] {
+-  const width = (column: number) => rows.map((row) => row[column].length).reduce((a, b) => Math.max(a, b), 0)
+-  return rows.map((row) => row.map((entry, i) => (i === 0 ? entry.padEnd(width(i)) : entry.padStart(width(i)))).join('  '))
++  const widths: number[] = []
++  for (const row of rows) row.forEach((entry, i) => { widths[i] = Math.max(widths[i] ?? 0, entry.length) })
++  return rows.map(([name, ...rest]) => [name.padEnd(widths[0]), ...rest.map((entry, i) => entry.padStart(widths[i + 1]))].join('  '))
+ }
+ 
+ const euros = (cents: bigint) => `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`

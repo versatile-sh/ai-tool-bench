@@ -187,6 +187,34 @@ func TestANumberThatIsOnlyShownIsNoQuestion(t *testing.T) {
 	}
 }
 
+func TestACheckThatIsAskedLateMakesTheOthersHarderAndGetsNoVerdict(t *testing.T) {
+	t.Parallel()
+	var rows []string
+	for library := range 9 {
+		for _, side := range []string{"raw", "own-tool"} {
+			cost := map[string]string{"raw": "2", "own-tool": "1"}[side]
+			rows = append(rows, fmt.Sprintf(`{"task": "t%d", "side": %q, "kind": "k%d", "n": 1, "usd": %s, "ok": true, "calls": %s}`, library, side, library, cost, cost))
+		}
+	}
+	base := strings.Replace(fmt.Sprintf(head, 9, "t0", "")+listed, `arm_field = "side"`, `arm_field = "side"`+"\nrun_field = \"n\"\nfamily_field = \"kind\"\n", 1) + "\n[[metrics]]\nname = \"calls\"\nfield = \"calls\"\n"
+	base = strings.Replace(base, "independent_items = \"each is another file\"\n", "", 1)
+	late := strings.Replace(base, "yes_no = true", "yes_no = true\nasked_late = true", 1)
+	if late == base {
+		t.Fatal("the case has no yes or no")
+	}
+	for text, want := range map[string][2]string{base: {result.QualityNotProven, result.SavesQualityNotProven}, late: {result.NotAsked, result.SavesQualityNotMeasured}} {
+		r, _, err := Run(t.Context(), load(t, text, map[string]string{"s.json": "[" + strings.Join(rows, ",") + "]"}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := r.Comparisons[0]
+		calls, _ := c.Metrics.Get("calls")
+		if got := [2]string{c.Outcomes[0].Value.Verdict, c.State}; got != want || calls.Settled.Questions != 2 {
+			t.Errorf("got %v and %d questions, want %v and 2", got, calls.Settled.Questions, want)
+		}
+	}
+}
+
 func TestRunsThatCannotBePairedAreRefused(t *testing.T) {
 	t.Parallel()
 	for name, file := range map[string]string{

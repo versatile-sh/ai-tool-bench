@@ -319,6 +319,8 @@ func TestTheReadersDecideAboutAnUnclearChange(t *testing.T) {
 	read := swap(t, oneRow, `"passed": true`, `"unclear": true, "passed": true`)
 	readings := swap(t, twoReadings, `"file": "fix.md"`, `"file": "sessions/readings/changes/fix.md"`)
 	differs(t, "both say right", auditRecording(t, changed, read, readings))
+	fixed := swap(t, changed, `"requests": [{"id": "other", "text": "How?"}, {"id": "one", "text": " Why?\n"}]`, `"prompt": " Why?\n"`)
+	differs(t, "the job has one fixed request", auditRecording(t, fixed, read, readings))
 	differs(t, "nobody learns that it was unclear", auditRecording(t, changed, oneRow, readings), "unclear")
 	wrong := strings.ReplaceAll(readings, `"right": true`, `"right": false`)
 	differs(t, "both say wrong", auditRecording(t, changed, read, wrong), "passed", "correct")

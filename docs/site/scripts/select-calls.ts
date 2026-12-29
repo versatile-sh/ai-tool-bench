@@ -85,7 +85,8 @@ const others = read('tables/today.tsv')
     if (!['sentence', 'tested'].includes(row)) return []
     const [test, side] = measured.split(/\.(.*)/)
     const id = [measured, ...columns].find((column) => ids.has(column)) ?? measured
-    const tool = id === measured ? side : id.split(' ')[0]
+    const [, named = ''] = columns
+    const [tool] = named.split(' ')
     return [[id, { tool: row === 'tested' ? tool : undefined, test, side }]]
   })
 

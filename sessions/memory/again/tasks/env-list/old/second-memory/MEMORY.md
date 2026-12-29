@@ -1,0 +1,1 @@
+- [Env var list function](env-var-list-function.md) — required output format, reason, and what the library already provides

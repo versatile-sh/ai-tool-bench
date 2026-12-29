@@ -1,0 +1,54 @@
+diff --git a/src/house.ts b/src/house.ts
+index 11994f6f865f03239779f2394804a733e96cdd20..436d09aae46c66516c8fba12faf5728802883943 100644
+--- a/src/house.ts
++++ b/src/house.ts
+@@ -5,11 +5,13 @@ type Flat = { name: string; start: number; used: number; day: string }
+ export class House {
+   private meters = new Map<string, Flat>()
+   private alarms = new Set<string>()
++  private order: Flat[] = []
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+       case 'installed':
+         this.meters.set(message.meter, { name: message.flat, start: message.litres, used: 0, day: '' })
++        this.order.push(this.meters.get(message.meter)!)
+         break
+       case 'read': {
+         const flat = this.meters.get(message.meter)
+@@ -23,12 +25,22 @@ export class House {
+         if (flat) this.alarms.add(`${flat.name} ${message.what}`)
+         break
+       }
++      case 'replaced': {
++        const flat = this.meters.get(message.old)
++        if (!flat) break
++        flat.used = message.last - flat.start
++        flat.start = message.first - flat.used
++        flat.day = message.day
++        this.meters.delete(message.old)
++        this.meters.set(message.new, flat)
++        break
++      }
+     }
+   }
+ 
+   report(): string[] {
+     return [
+-      ...[...this.meters.values()].map(({ name, used, day }) => `${name}: ${day ? `${used} until ${day}` : 'never read'}`),
++      ...this.order.map(({ name, used, day }) => `${name}: ${day ? `${used} until ${day}` : 'never read'}`),
+       ...[...this.alarms].map((alarm) => `Alarm: ${alarm}`),
+     ]
+   }
+diff --git a/src/messages.ts b/src/messages.ts
+index 8a448f4de7fdc188653e36de8178cc8e8f64473e..a486bbe16a7149345191f336a7129bb89aafb1f5 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,6 +2,7 @@ export type Message =
+   | { kind: 'installed'; meter: string; flat: string; litres: number }
+   | { kind: 'read'; meter: string; day: string; litres: number }
+   | { kind: 'alarm'; meter: string; what: 'leak' | 'frost' | 'battery' }
++  | { kind: 'replaced'; old: string; new: string; day: string; last: number; first: number }
+ 
+ /** Reads one line. */
+ export function read(line: string): Message {

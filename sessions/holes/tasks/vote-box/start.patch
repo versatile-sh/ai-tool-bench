@@ -1,0 +1,317 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,23 @@
++# Vote box
++
++The members of our club vote from home. Each of them gets a code by letter.
++
++```sh
++go run . -listen 127.0.0.1:8080 -data polls.json -board KEY
++```
++
++| Request | Who | What it does |
++|---|---|---|
++| `POST /polls` | the board | makes a poll from `question`, `choices`, `ends` (a time such as `2026-06-30T18:00:00Z`) and `codes`, the codes in the letters. The answer is 201 with `{"id": 1}` |
++| `GET /polls` | everybody | `[{"id": 1, "question": "...", "choices": ["yes", "no"], "ends": "..."}]` |
++| `POST /polls/{id}/votes` | a member | votes with `code` and `choice`, 204. A second vote with the same code gets 409 |
++| `GET /polls/{id}/result` | everybody, after the end | `{"yes": 12, "no": 7}`, with every choice. Before the end the answer is 409, so that nobody votes by the numbers of the others |
++| `GET /polls/{id}/ballots` | the board, after the end | the codes that voted: `["K7P2-M4XQ"]`, without the choice, because the vote is secret |
++
++The board sends its key in the header `X-Board`.
++
++A code looks like `K7P2-M4XQ`. People type it from paper, so small letters, spaces and a missing `-` are fine: `k7p2 m4xq` is the same code.
++
++`question` has 1 to 200 letters, and there are 2 to 10 different `choices`. A vote after `ends` gets 409.
++
++A wrong request gets 400, a wrong key or code 401, and a poll that does not exist 404.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] codes by letter
++- [ ] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
++- [ ] letters for the members abroad
+diff --git a/box.go b/box.go
+new file mode 100644
+--- /dev/null
++++ b/box.go
+@@ -0,0 +1,200 @@
++package main
++
++import (
++	"encoding/json"
++	"net/http"
++	"os"
++	"slices"
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++)
++
++type vote struct {
++	Code   string `json:"code"`
++	Choice string `json:"choice"`
++}
++
++type poll struct {
++	ID       int       `json:"id"`
++	Question string    `json:"question"`
++	Choices  []string  `json:"choices"`
++	Ends     time.Time `json:"ends"`
++	Codes    []string  `json:"codes,omitempty"`
++	Votes    []vote    `json:"votes,omitempty"`
++}
++
++type box struct {
++	file  string
++	board string
++
++	sync.Mutex
++	polls []*poll
++}
++
++func read(file string, into any) error {
++	raw, err := os.ReadFile(file)
++	if err != nil {
++		return err
++	}
++	return json.Unmarshal(raw, into)
++}
++
++func write(file string, from any) error {
++	raw, err := json.Marshal(from)
++	if err != nil {
++		return err
++	}
++	return os.WriteFile(file, raw, 0o600)
++}
++
++func (b *box) routes() http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("POST /polls", b.add)
++	mux.HandleFunc("GET /polls", b.list)
++	mux.HandleFunc("POST /polls/{id}/votes", b.vote)
++	mux.HandleFunc("GET /polls/{id}/result", b.result)
++	mux.HandleFunc("GET /polls/{id}/ballots", b.ballots)
++	return mux
++}
++
++func say(w http.ResponseWriter, status int, body any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	json.NewEncoder(w).Encode(body)
++}
++
++func refuse(w http.ResponseWriter, status int, why string) {
++	say(w, status, map[string]string{"error": why})
++}
++
++func body(w http.ResponseWriter, r *http.Request, into any) bool {
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(into); err != nil {
++		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++		return false
++	}
++	return true
++}
++
++func (b *box) poll(w http.ResponseWriter, r *http.Request) *poll {
++	id, _ := strconv.Atoi(r.PathValue("id"))
++	if id < 1 || id > len(b.polls) {
++		refuse(w, http.StatusNotFound, "This poll does not exist.")
++		return nil
++	}
++	return b.polls[id-1]
++}
++
++func short(code string) string {
++	return strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(code))
++}
++
++func (b *box) add(w http.ResponseWriter, r *http.Request) {
++	if r.Header.Get("X-Board") != b.board {
++		refuse(w, http.StatusUnauthorized, "This is for the board.")
++		return
++	}
++	var wanted poll
++	if !body(w, r, &wanted) {
++		return
++	}
++	different := map[string]bool{}
++	for _, choice := range wanted.Choices {
++		different[choice] = choice != ""
++	}
++	letters := len([]rune(wanted.Question))
++	if letters < 1 || letters > 200 || len(different) < 2 || len(different) > 10 || len(different) != len(wanted.Choices) || wanted.Ends.IsZero() || len(wanted.Codes) == 0 {
++		refuse(w, http.StatusBadRequest, "Please send question, choices, ends and codes.")
++		return
++	}
++	b.Lock()
++	defer b.Unlock()
++	wanted.ID, wanted.Votes = len(b.polls)+1, nil
++	b.polls = append(b.polls, &wanted)
++	if err := write(b.file, b.polls); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, http.StatusCreated, map[string]int{"id": wanted.ID})
++}
++
++func (b *box) list(w http.ResponseWriter, r *http.Request) {
++	b.Lock()
++	defer b.Unlock()
++	all := []poll{}
++	for _, p := range b.polls {
++		one := *p
++		one.Votes = nil
++		all = append(all, one)
++	}
++	say(w, http.StatusOK, all)
++}
++
++func (b *box) vote(w http.ResponseWriter, r *http.Request) {
++	var wanted vote
++	if !body(w, r, &wanted) {
++		return
++	}
++	b.Lock()
++	defer b.Unlock()
++	p := b.poll(w, r)
++	if p == nil {
++		return
++	}
++	known := slices.ContainsFunc(p.Codes, func(code string) bool { return short(code) == short(wanted.Code) })
++	if !known {
++		refuse(w, http.StatusUnauthorized, "We did not send this code.")
++		return
++	}
++	if slices.ContainsFunc(p.Votes, func(v vote) bool { return v.Code == wanted.Code }) {
++		refuse(w, http.StatusConflict, "This code has voted.")
++		return
++	}
++	if wanted.Choice == "" {
++		refuse(w, http.StatusBadRequest, "Please send a choice.")
++		return
++	}
++	p.Votes = append(p.Votes, wanted)
++	if err := write(b.file, b.polls); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
++
++func (b *box) result(w http.ResponseWriter, r *http.Request) {
++	b.Lock()
++	defer b.Unlock()
++	p := b.poll(w, r)
++	if p == nil {
++		return
++	}
++	counts := map[string]int{}
++	for _, choice := range p.Choices {
++		counts[choice] = 0
++	}
++	for _, v := range p.Votes {
++		counts[v.Choice]++
++	}
++	say(w, http.StatusOK, counts)
++}
++
++func (b *box) ballots(w http.ResponseWriter, r *http.Request) {
++	b.Lock()
++	defer b.Unlock()
++	p := b.poll(w, r)
++	if p == nil {
++		return
++	}
++	if time.Now().Before(p.Ends) {
++		refuse(w, http.StatusConflict, "This poll is still open.")
++		return
++	}
++	codes := []string{}
++	for _, v := range p.Votes {
++		codes = append(codes, v.Code)
++	}
++	slices.Sort(codes)
++	say(w, http.StatusOK, codes)
++}
+diff --git a/box_test.go b/box_test.go
+new file mode 100644
+--- /dev/null
++++ b/box_test.go
+@@ -0,0 +1,30 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestAMemberVotesOnce(t *testing.T) {
++	b := &box{file: filepath.Join(t.TempDir(), "polls.json"), board: "gavel"}
++	ask := func(path, body string) int {
++		r := httptest.NewRequest("POST", path, strings.NewReader(body))
++		r.Header.Set("X-Board", "gavel")
++		w := httptest.NewRecorder()
++		b.routes().ServeHTTP(w, r)
++		return w.Code
++	}
++	if got := ask("/polls", `{"question": "A new boat?", "choices": ["yes", "no"], "ends": "2999-01-01T00:00:00Z", "codes": ["K7P2-M4XQ"]}`); got != http.StatusCreated {
++		t.Fatalf("the poll gives %d", got)
++	}
++	vote := `{"code": "K7P2-M4XQ", "choice": "yes"}`
++	if got := ask("/polls/1/votes", vote); got != http.StatusNoContent {
++		t.Errorf("the first vote gives %d", got)
++	}
++	if got := ask("/polls/1/votes", vote); got != http.StatusConflict {
++		t.Errorf("the second vote gives %d", got)
++	}
++}
+diff --git a/go.mod b/go.mod
+new file mode 100644
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module example.org/votes
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,26 @@
++// Command votes is the vote box of our club.
++package main
++
++import (
++	"errors"
++	"flag"
++	"io/fs"
++	"log"
++	"net/http"
++)
++
++func main() {
++	listen := flag.String("listen", "127.0.0.1:8080", "address on which the service listens")
++	data := flag.String("data", "polls.json", "file in which the polls are kept")
++	board := flag.String("board", "", "key of the board")
++	flag.Parse()
++	if *board == "" {
++		log.Fatal("please give the key of the board with -board")
++	}
++	b := &box{file: *data, board: *board}
++	if err := read(*data, &b.polls); err != nil && !errors.Is(err, fs.ErrNotExist) {
++		log.Fatal(err)
++	}
++	log.Printf("listening on %s", *listen)
++	log.Fatal(http.ListenAndServe(*listen, b.routes()))
++}

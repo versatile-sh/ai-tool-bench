@@ -73,4 +73,7 @@ func settleQuality(q *result.Quality, corrected float64, questions int, firstPar
 	case p.Alone == result.QualityBetter && !below(corrected, significant):
 		q.Verdict, p.LostTo = result.QualityHeld, result.LostToQuestions
 	}
+	if p.AskedLate {
+		q.Verdict = result.NotAsked
+	}
 }

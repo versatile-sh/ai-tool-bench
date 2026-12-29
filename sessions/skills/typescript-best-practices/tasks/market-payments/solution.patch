@@ -1,0 +1,118 @@
+diff --git a/README.md b/README.md
+index 33c2ef06ec7b9917518fcd0b648b9e4e88bc9553..2cc90b84aa03289ef3011e6ff9f997e199afa962 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,9 @@ The card company sends one message on each line, as JSON. Others wrote that prog
+ | `fee` | `maker` | a text that is not empty |
+ |  | `cents` | a whole number, 1 or more |
+ |  | `for` | one of `card`, `terminal` |
++| `disputed` | `payment` | a text that is not empty |
++|  | `until` | a day that exists, such as `2026-01-31` |
++|  | `cents` | a whole number, 1 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/messages.ts b/src/messages.ts
+index d19c9496a685a876e5eb2cdadeeffbc644438718..8698da0a8cea152e5a78012875d65238e7e8f2c2 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,51 @@ export type Message =
+   | { kind: 'paid'; payment: string; maker: string; cents: number }
+   | { kind: 'refunded'; payment: string; cents: number }
+   | { kind: 'fee'; maker: string; cents: number; for: 'card' | 'terminal' }
++  | { kind: 'disputed'; payment: string; until: string; cents: number }
+ 
+-/** Reads one line. */
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== written) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'paid':
++      return { kind: 'paid', payment: text(m.payment, 'payment'), maker: text(m.maker, 'maker'), cents: whole(m.cents, 'cents', 1) }
++    case 'refunded':
++      return { kind: 'refunded', payment: text(m.payment, 'payment'), cents: whole(m.cents, 'cents', 1) }
++    case 'fee':
++      return { kind: 'fee', maker: text(m.maker, 'maker'), cents: whole(m.cents, 'cents', 1), for: oneOf(m.for, 'for', ['card', 'terminal']) }
++    case 'disputed':
++      return { kind: 'disputed', payment: text(m.payment, 'payment'), until: day(m.until, 'until'), cents: whole(m.cents, 'cents', 1) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
+ }
+diff --git a/src/till.ts b/src/till.ts
+index db43a809cf3d32a7cf840d248147938e65bb5a34..06c8e5302cd71aad3f41199456d01aed1b0974c2 100644
+--- a/src/till.ts
++++ b/src/till.ts
+@@ -1,6 +1,6 @@
+ import type { Message } from './messages.ts'
+ 
+-type Sum = { cents: number }
++type Sum = { cents: number; held: number; until: string }
+ 
+ export class Till {
+   private makerOf = new Map<string, string>()
+@@ -20,11 +20,20 @@ export class Till {
+       case 'fee':
+         this.of(message.maker).cents -= message.cents
+         break
++      case 'disputed': {
++        const maker = this.makerOf.get(message.payment)
++        if (maker === undefined) break
++        const sum = this.of(maker)
++        sum.cents -= message.cents
++        sum.held += message.cents
++        if (message.until > sum.until) sum.until = message.until
++        break
++      }
+     }
+   }
+ 
+   private of(maker: string): Sum {
+-    const sum = this.sums.get(maker) ?? { cents: 0 }
++    const sum = this.sums.get(maker) ?? { cents: 0, held: 0, until: '' }
+     this.sums.set(maker, sum)
+     return sum
+   }
+@@ -32,7 +41,10 @@ export class Till {
+   report(): string[] {
+     const makers = [...this.sums.keys()].sort()
+     return [
+-      ...makers.map((maker) => `${maker}: ${this.of(maker).cents}`),
++      ...makers.map((maker) => {
++        const { cents, held, until } = this.of(maker)
++        return `${maker}: ${cents}` + (held > 0 ? ` (${held} held until ${until})` : '')
++      }),
+       `All: ${makers.reduce((sum, maker) => sum + this.of(maker).cents, 0)}`,
+     ]
+   }

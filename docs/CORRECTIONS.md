@@ -201,9 +201,9 @@ That is exactly in the middle between two numbers with four decimals. [Our rule]
 
 | Case | Side | Old | New | Today, with more questions |
 |---|---|---|---|---|
-| [html-to-markdown](../results/html-to-markdown.md) | html2markdown | 0.2813 | 0.2812 | [0.3125](../results/best.json "choices[test=html-to-markdown,side=html2markdown].corrected_p") |
-| [html-to-markdown](../results/html-to-markdown.md) | strip-tags | 0.2813 | 0.2812 | [0.3125](../results/best.json "plain[test=html-to-markdown,side=strip-tags].corrected_p") |
-| [difftastic-diff](../results/difftastic-diff.md) | difft-inline | 0.2813 | 0.2812 | [0.3125](../results/best.json "choices[test=difftastic-diff,side=difft-inline].corrected_p") |
+| [html-to-markdown](../results/html-to-markdown.md) | html2markdown | 0.2813 | 0.2812 | [0.375](../results/best.json "choices[test=html-to-markdown,side=html2markdown].corrected_p") |
+| [html-to-markdown](../results/html-to-markdown.md) | strip-tags | 0.2813 | 0.2812 | [0.375](../results/best.json "plain[test=html-to-markdown,side=strip-tags].corrected_p") |
+| [difftastic-diff](../results/difftastic-diff.md) | difft-inline | 0.2813 | 0.2812 | [0.375](../results/best.json "choices[test=difftastic-diff,side=difft-inline].corrected_p") |
 
 ## 2026-12-24: four marks in the chart of the front page
 

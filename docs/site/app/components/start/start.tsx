@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
 import { PROGRAM } from '../../../src/data/program.ts'
+import { asOftenRight } from '../../../src/data/own.ts'
 import { int } from '../../../src/format.ts'
 import { State } from '../../kit/index.tsx'
 import { share } from '../score/words.ts'
@@ -35,7 +36,7 @@ export function SmallerStart({ of }: { of: SmallStart | undefined }) {
             before={t('as it comes', 'como vem')}
             after={t('four tools', 'quatro ferramentas')}
             left={WHOLE + four.change}
-            tone="good"
+            tone={asOftenRight(without, own) ? 'good' : 'even'}
           />
           <p>
             {t(

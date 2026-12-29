@@ -1,7 +1,7 @@
 import { isSlight } from './duel.ts'
 import type { Answer } from './scorecard.ts'
 import type { Words } from './status.ts'
-import { toneOf } from './tone.ts'
+import { isStrict, toneOf } from './tone.ts'
 
 /** What really stands behind a result. Two results that a reader has to tell apart never share one. */
 export const SITUATIONS = [
@@ -58,7 +58,7 @@ export function situationOf(answer: Answer): Situation {
   const { tone, lossy } = toneOf(answer)
   if (tone === 'bad') return answer.proven && answer.change > 0 ? 'costs more' : 'work got worse'
   if (lossy) return 'saves, loses'
-  if (tone !== 'good') return openOf(answer)
+  if (tone !== 'good' && !isStrict(answer)) return openOf(answer)
   if (answer.doubt) return 'saves, work open'
   return answer.textOnly ? 'shorter, whole job open' : 'saves'
 }
@@ -92,9 +92,9 @@ export const SITUATION_MEANINGS: Record<Situation, Words> = {
     'pt-br': 'A mudança é menor que 1%, pequena demais para importar.',
   },
   'no clear difference': {
-    en: 'It was tested, and the range of a typical example holds both less and more. The difference may be chance.',
+    en: 'It was tested, and the range of a typical example holds both less and more. The difference may be chance. Where an end of the range is within 10% of no change, the page says what is ruled out, such as a large saving.',
     'pt-br':
-      'Foi testado, e a faixa de um exemplo típico tem tanto menos como mais. A diferença pode ser acaso.',
+      'Foi testado, e a faixa de um exemplo típico tem tanto menos como mais. A diferença pode ser acaso. Onde uma ponta da faixa fica a até 10% de nenhuma mudança, a página diz o que está descartado, como uma economia grande.',
   },
   'too few': {
     en: 'It was tested in fewer than 6 independent examples, too few for any word.',

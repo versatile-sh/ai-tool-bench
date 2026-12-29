@@ -1,0 +1,68 @@
+diff --git a/README.md b/README.md
+index 5ca6ed0f2995a8f2d670003e70883e1d84bedc79..590fa6f75046643a9048b4c19345268803e832f5 100644
+--- a/README.md
++++ b/README.md
+@@ -19,6 +19,8 @@ The app for the customers sends one message on each line, as JSON. Others wrote
+ | `collected` | `order` | a text that is not empty |
+ |  | `cents` | a whole number, 0 or more |
+ |  | `with` | one of `cash`, `card` |
++| `added` | `order` | a text that is not empty |
++|  | `items` | a list with at least one entry, each with `bread` (a text that is not empty) and `pieces` (a whole number, 1 or more) |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/messages.ts b/src/messages.ts
+index db201572f792c8293b79ed1354a596fc7a11c56b..7fbb13ba6b86df54907dcb1eaf14b02ecf964a3c 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'ordered'; order: string; name: string; items: { bread: string; pieces: number }[] }
+   | { kind: 'cancelled'; order: string }
+   | { kind: 'collected'; order: string; cents: number; with: 'cash' | 'card' }
++  | { kind: 'added'; order: string; items: { bread: string; pieces: number }[] }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['ordered', { order: isText, name: isText, items: isList({ bread: isText, pieces: isWhole(1) }) }],
++  ['cancelled', { order: isText }],
++  ['collected', { order: isText, cents: isWhole(0), with: isOneOf(['cash', 'card']) }],
++  ['added', { order: isText, items: isList({ bread: isText, pieces: isWhole(1) }) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }
+diff --git a/src/orders.ts b/src/orders.ts
+index 30d3b571b52ac8589b13f2060bf172b69f653bb7..5ba954cf2cd636c9664d2038773ed55e20126410 100644
+--- a/src/orders.ts
++++ b/src/orders.ts
+@@ -17,6 +17,9 @@ export class Orders {
+       case 'collected':
+         if (this.open.delete(message.order)) this.till[message.with] += message.cents
+         break
++      case 'added':
++        this.open.get(message.order)?.items.push(...message.items)
++        break
+     }
+   }
+ 

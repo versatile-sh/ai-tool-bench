@@ -17,6 +17,9 @@ const (
 	commitAuthor = `^[0-9a-f]{7,40}, [A-Z][a-z]+ [A-Z][a-z]+$`
 	yesNo        = `^(?i:yes|no)$`
 	addedRemoved = `^(?i:added|removed)$`
+	oneDay       = `^\d{4}-\d\d-\d\d$`
+	oneLetter    = `^(?i:[AMD])$`
+	codeLine     = `^return a, b\[0\]; // the first$`
 )
 
 var written = []struct{ about, kind, form, answer, given, want string }{
@@ -58,6 +61,18 @@ var written = []struct{ about, kind, form, answer, given, want string }{
 	{"another commit", "fields", commitAuthor, "5ffe341, Ada Baker", "45c82d6, Ada Baker", wrong},
 	{"the author of another commit", "fields", commitAuthor, "5ffe341, Ada Baker", "5ffe341, Ben Baker", wrong},
 	{"added for removed", "fields", addedRemoved, "removed", "added", wrong},
+	{"a line of code", "set", codeLine, "return a, b[0]; // the first", "return a, b[0]; // the first", right},
+	{"a line of code in a code mark", "set", codeLine, "return a, b[0]; // the first", "`return a, b[0]; // the first`", right},
+	{"a line of code with its number", "set", codeLine, "return a, b[0]; // the first", "12: return a, b[0]; // the first", unclear},
+	{"half of a line of code", "set", codeLine, "return a, b[0]; // the first", "return a, b[0];", unclear},
+	{"another line of code", "set", codeLine, "return a, b[0]; // the first", "return b[1]", unclear},
+	{"a day", "fields", oneDay, "2026-04-20", "`2026-04-20`", right},
+	{"the day after", "fields", oneDay, "2026-04-20", "2026-04-21", wrong},
+	{"a day in another form", "fields", oneDay, "2026-04-20", "April 20, 2026", unclear},
+	{"the letter of a change", "fields", oneLetter, "M", "m", right},
+	{"another letter", "fields", oneLetter, "M", "A", wrong},
+	{"the word for the letter", "fields", oneLetter, "M", "modified", unclear},
+	{"a commit with its whole id", "fields", commitAuthor, "5ffe341, Ada Baker", "5ffe341c0123456789012345678901234567890a, Ada Baker", right},
 	{"removed with a dot", "fields", addedRemoved, "removed", "Removed.", right},
 }
 

@@ -7,6 +7,7 @@ import {
   JOBS,
   lostOf,
   NAMES,
+  ruledOutWords,
   TESTED,
   valueOf,
   wordOf,
@@ -53,7 +54,12 @@ function saidOf({ language, say }: Reader, name: string, result: Result): string
   if (findings.skill === 'open' || !main)
     return first
       ? say('No clear difference so far.', 'Até aqui, nenhuma diferença clara.')
-      : say('No clear difference.', 'Nenhuma diferença clara.')
+      : [
+          say('No clear difference.', 'Nenhuma diferença clara.'),
+          main && !easy && ruledOutWords(language, main),
+        ]
+          .filter(Boolean)
+          .join(' ')
   if (easy) return allRightWords(measures)[language]
   if (findings.skill === 'same') return say('It is the same with the skill.', 'Com a skill fica igual.')
   const [without, own] = [main.values.alone, main.values.skill].map((value) =>

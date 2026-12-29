@@ -28,6 +28,10 @@ const SAID = {
     en: ['', '{n}', ' cheaper, with a catch.'],
     'pt-br': ['', '{n}', ' mais barato, com ressalva.'],
   },
+  cheaperFewer: {
+    en: ['', '{n}', ' cheaper, but fewer jobs right.'],
+    'pt-br': ['', '{n}', ' mais barato, mas menos tarefas certas.'],
+  },
   dearer: { en: ['', '{n}', ' more expensive.'], 'pt-br': ['', '{n}', ' mais caro.'] },
   cheaperOpen: {
     en: ['', '{n}', ' cheaper, but may make more mistakes.'],
@@ -90,7 +94,8 @@ const priced = (answer: Answer): Kind => {
   const slight = isSlight(change)
   if (proven && !slight && change < 0) {
     if (situationOf(answer) === 'saves, work open') return 'cheaperOpen'
-    return failed || fewer || lost || simpler || spoiled ? 'cheaperCaught' : 'cheaper'
+    if (failed || fewer) return 'cheaperFewer'
+    return lost || simpler || spoiled ? 'cheaperCaught' : 'cheaper'
   }
   if (proven && !slight) return 'dearer'
   return spoiled ? 'worse' : openKind(answer)

@@ -1,0 +1,161 @@
+diff --git a/docs/migration.md b/docs/migration.md
+index effeeff389..6b907716ab 100644
+--- a/docs/migration.md
++++ b/docs/migration.md
+@@ -13,7 +13,6 @@ Since v1.0.0, Mergo declares its module path as `dario.cat/mergo`. The GitHub re
+ The v1.1.0 line requires Go 1.18 or later. The module path is unchanged. Check your build images and CI before upgrading. The commands below install and verify v1.1.0.
+ 
+ - For partial map updates, review [key preservation](options.md#preserving-missing-map-keys). Existing defaults stay in place. Add `WithPreserveMissingMapKeys` if omitted keys must survive.
+-- If you use `WithOverride` to clear non-empty slices in maps with an empty source slice, add [`WithOverrideEmptySlice`](options.md#empty-slices). This also applies to a typed nil slice inside a non-nil interface. Direct nil map values still overwrite as before.
+ - Check [transformers for slices in maps](transformers.md#slices-in-map-entries). A matching transformer can now run before the built-in slice options.
+ - Check errors from `Map` and `Merge`. Typed nil top-level pointers return `ErrNilArguments`. When mapping between structs with override enabled, a non-map source field targeting a settable map field returns `ErrDifferentArgumentsTypes`. When mapping a map into a struct, a field kind mismatch such as an integer supplied for a map field returns a formatted type mismatch error. That error does not wrap this sentinel, so `errors.Is` will not match it.
+ - Mergo tracks the underlying source and destination maps and their respective types. Repeated visits to the same pair with the same types skip traversal. Views through different defined map types count as distinct pairs, so `WithAppendSlice` can append twice through those views.
+diff --git a/docs/options.md b/docs/options.md
+index 46d9b933da..5cbe012281 100644
+--- a/docs/options.md
++++ b/docs/options.md
+@@ -128,29 +128,7 @@ func ExampleMerge_emptySlice() {
+ }
+ ```
+ 
+-This also distinguishes an allocated empty slice from a nil slice, which can matter when encoding JSON. `WithOverwriteWithEmptyValue` already allows empty-slice assignment and clearing.
+-
+-In v1.1.0, `WithOverride` alone preserves a non-empty slice in a map when the source has an allocated empty slice at the same key. Add `WithOverrideEmptySlice` to clear it explicitly.
+-
+-```go
+-func ExampleMerge_mapEmptySlice() {
+-	dst := map[string][]int{"ports": {80}}
+-	src := map[string][]int{"ports": {}}
+-	if err := mergo.Merge(&dst, src, mergo.WithOverride); err != nil {
+-		panic(err)
+-	}
+-	fmt.Println(dst["ports"])
+-	if err := mergo.Merge(&dst, src, mergo.WithOverride, mergo.WithOverrideEmptySlice); err != nil {
+-		panic(err)
+-	}
+-	fmt.Println(dst["ports"])
+-	// Output:
+-	// [80]
+-	// []
+-}
+-```
+-
+-A direct nil map value still replaces the destination under `WithOverride`. This includes `nil` in a `map[string][]int` or a nil interface in a `map[string]any`. A non-nil interface holding `[]int(nil)` follows the empty-slice rule. `WithTypeCheck` still reports incompatible slice types before deciding whether to preserve the destination.
++This also distinguishes an allocated empty slice from a nil slice, which can matter when encoding JSON. `WithOverwriteWithEmptyValue` already allows empty-slice assignment and clearing. These descriptions apply to top-level slices and slice fields. Map-held slices follow the map branch's rules: `WithOverride` alone can replace them with empty source slices. Check the behavior for your map's concrete value types rather than treating the struct-field rule as universal.
+ 
+ ## Append slices
+ 
+diff --git a/docs_example_test.go b/docs_example_test.go
+index 737296efc3..5dafe20133 100644
+--- a/docs_example_test.go
++++ b/docs_example_test.go
+@@ -334,19 +334,3 @@ func ExampleMap_preserveMissingMapKeys() {
+ 	fmt.Println(dst.Labels["keep"], dst.Labels["count"])
+ 	// Output: 1 0
+ }
+-
+-func ExampleMerge_mapEmptySlice() {
+-	dst := map[string][]int{"ports": {80}}
+-	src := map[string][]int{"ports": {}}
+-	if err := mergo.Merge(&dst, src, mergo.WithOverride); err != nil {
+-		panic(err)
+-	}
+-	fmt.Println(dst["ports"])
+-	if err := mergo.Merge(&dst, src, mergo.WithOverride, mergo.WithOverrideEmptySlice); err != nil {
+-		panic(err)
+-	}
+-	fmt.Println(dst["ports"])
+-	// Output:
+-	// [80]
+-	// []
+-}
+diff --git a/issue327_test.go b/issue327_test.go
+deleted file mode 100644
+index 774a89e49a..0000000000
+--- a/issue327_test.go
++++ /dev/null
+@@ -1,68 +0,0 @@
+-package mergo_test
+-
+-import (
+-	"reflect"
+-	"testing"
+-
+-	"dario.cat/mergo"
+-)
+-
+-func TestIssue327MapSliceOverride(t *testing.T) {
+-	for _, tc := range []struct {
+-		name      string
+-		src, want []int
+-		opts      []func(*mergo.Config)
+-	}{
+-		{"override", []int{}, []int{1}, []func(*mergo.Config){mergo.WithOverride}},
+-		{"nonempty", []int{2}, []int{2}, []func(*mergo.Config){mergo.WithOverride}},
+-		{"direct nil", nil, nil, []func(*mergo.Config){mergo.WithOverride}},
+-		{"explicit empty slice", []int{}, []int{}, []func(*mergo.Config){mergo.WithOverride, mergo.WithOverrideEmptySlice}},
+-		{"all empty values", []int{}, []int{}, []func(*mergo.Config){mergo.WithOverwriteWithEmptyValue}},
+-		{"append", []int{}, []int{1}, []func(*mergo.Config){mergo.WithOverride, mergo.WithAppendSlice}},
+-		{"element merge", []int{}, []int{1}, []func(*mergo.Config){mergo.WithSliceDeepCopy}},
+-	} {
+-		t.Run(tc.name, func(t *testing.T) {
+-			dst := map[string][]int{"s": {1}}
+-			if err := mergo.Merge(&dst, map[string][]int{"s": tc.src}, tc.opts...); err != nil {
+-				t.Fatal(err)
+-			}
+-			if got, ok := dst["s"]; !ok || !reflect.DeepEqual(got, tc.want) {
+-				t.Fatalf("got %#v, want key s with %#v", dst, tc.want)
+-			}
+-		})
+-	}
+-}
+-
+-func TestIssue327InterfaceMap(t *testing.T) {
+-	dst := map[string]any{"empty": []int{1}, "typedNil": []int{2}, "nil": []int{3}, "scalar": false}
+-	src := map[string]any{"empty": []int{}, "typedNil": []int(nil), "nil": nil, "scalar": []int{}, "new": []int{}}
+-	if err := mergo.Merge(&dst, src, mergo.WithOverride); err != nil {
+-		t.Fatal(err)
+-	}
+-	want := map[string]any{"empty": []int{1}, "typedNil": []int{2}, "nil": nil, "scalar": []int{}, "new": []int{}}
+-	if !reflect.DeepEqual(dst, want) {
+-		t.Fatalf("got %#v, want %#v", dst, want)
+-	}
+-}
+-
+-func TestIssue327TypeCheck(t *testing.T) {
+-	for _, original := range [][]int{{}, {1}} {
+-		dst := map[string]any{"s": original}
+-		src := map[string]any{"s": []string{}}
+-		if err := mergo.Merge(&dst, src, mergo.WithOverride, mergo.WithTypeCheck); err == nil || !reflect.DeepEqual(dst["s"], original) {
+-			t.Fatalf("expected type error and unchanged %#v, got %#v and %v", original, dst, err)
+-		}
+-	}
+-}
+-
+-func TestIssue327WithoutDereference(t *testing.T) {
+-	for _, original := range []any{false, 0, ""} {
+-		dst := map[string]any{"s": original}
+-		if err := mergo.Merge(&dst, map[string]any{"s": []int{1}}, mergo.WithoutDereference); err != nil {
+-			t.Fatal(err)
+-		}
+-		if dst["s"] != original {
+-			t.Fatalf("got %#v, want %#v", dst["s"], original)
+-		}
+-	}
+-}
+diff --git a/merge.go b/merge.go
+index 1cfc2148c8..0893fa2994 100644
+--- a/merge.go
++++ b/merge.go
+@@ -288,11 +288,6 @@ func deepMergeValue(dst, src reflect.Value, visited *mergeVisits, depth int, con
+ 						if typeCheck && srcSlice.Type() != dstSlice.Type() {
+ 							return fmt.Errorf("cannot override two slices with different type (%s, %s)", srcSlice.Type(), dstSlice.Type())
+ 						}
+-						// Skip both map assignments when an empty source would discard elements.
+-						if srcSlice.Len() == 0 && dstSlice.Kind() == reflect.Slice && dstSlice.Len() > 0 &&
+-							!overwriteWithEmptySrc && !overwriteSliceWithEmptySrc {
+-							continue
+-						}
+ 						dstSlice = srcSlice
+ 					} else if config.AppendSlice {
+ 						if srcSlice.Type() != dstSlice.Type() {

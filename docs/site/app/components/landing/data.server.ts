@@ -16,6 +16,7 @@ import { select, type CallRow, type PastedRow } from '../select/data.server.ts'
 import { verdicts } from '../select/verdicts.server.ts'
 import { PASTED, type Said } from '../select/words.ts'
 import { howOf } from '../summary/data.server.ts'
+import { wholes } from '../whole/data.server.ts'
 
 /** The one use in which a tool without a green answer makes a job cheaper although the text loses something. */
 export type Once = { change: number }
@@ -134,6 +135,7 @@ function collect() {
     pasted: pastedOf(found?.pasted ?? []),
     verdicts: verdicts(),
     start: smallStart(),
+    whole: wholes(),
   }
 }
 

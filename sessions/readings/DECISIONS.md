@@ -2,6 +2,10 @@
 
 The [readers](README.md) say whether an answer is right. This page says what we changed because of their reasons, and when, so that everybody can judge whether that was fair.
 
+## 29 December 2026: the playback of an earlier session hands over a large output as on that day
+
+This is not about a reading. In [the second test of ai-memory](../memory/again/README.md#one-repair-before-the-first-session), our playback handed Claude Code the cut start of an output that had been too large for it, so one recorded talk was refused three times. We repaired the playback before any session of that test had run. The first recorded talk counts.
+
 ## 24 December 2026, 07:10: six jobs of TOON count nowhere
 
 **The rule: a job leaves the count when an answer was called wrong because the agent knew the published value better than our file.** It holds for every recording.
@@ -490,3 +494,141 @@ The other `express` changes, those of `does-nothing`, `ponytail`, `four-tools` a
 **Two new readers** got the changes of `no-tool` and `caveman`, the known change `wren` and the change of `nothing`, without a side or an earlier verdict. Each alone called the first three wrong and the last one right. Nobody has read the change of `gentle` again.
 
 **What it would change.** Without these verdicts, `no-tool` has 131 right jobs of 140 in place of 132, and `caveman` 124 in place of 125. `gentle` would lose one as well. `ponytail` stays at 130 and `rtk` at 125. The check of the job does not try this case.
+
+## 29 December 2026, 05:10: two truths of the pasted logs were false
+
+**Found by the blind readers** of [the test of a pasted log](../pasted-log/README.md). Whoever wrote the new texts had not opened a verdict of the readers, but had been told that they differ about the registry, and that the second one called most of those answers wrong. The sides were not closed either: before, we had read the 26 answers that our check refused, with their sides. 5 of them were about Authelia and none about the registry.
+
+**What was false about Authelia.** [The frozen text](../pasted-log/proof/log-authelia-frozen.md) said that a ban of Authelia came with the fourth wrong password, 6 seconds after the first, and that it lasted 7 seconds. It came with the third, after 3 seconds, and lasted 10.
+
+- **The source of the version that wrote the log** [saves the ban while it handles the failure that reaches the limit](https://github.com/authelia/authelia/blob/8da42b2348b0351c6284a2940a9c5eec3d4cd3fd/internal/regulation/regulator.go#L109-L145 "read 2026-12-29"), and [counts its end from that failure](https://github.com/authelia/authelia/blob/8da42b2348b0351c6284a2940a9c5eec3d4cd3fd/internal/regulation/regulator.go#L186-L214 "read 2026-12-29"). The limit was 3 failures and the ban 10 seconds. The log says that the ban ends at 04:56:33, so it began at 04:56:23.
+- **We ran the same image with the same settings again.** After three wrong passwords [the right one was refused](../pasted-log/proof/authelia-ban.txt "bo right password 401"). After only two, the right one was let in.
+
+**What was false about the registry.** [The frozen text](../pasted-log/proof/log-registry-frozen.md) wanted as the reason that a digest did not match the uploaded content. The registry wrote that, but it was not the reason. Our manifest named no config, so there was no digest to compare.
+
+- **The source of the version that wrote the log** [refuses an empty digest](https://github.com/distribution/distribution/blob/v3.1.5/registry/storage/ocimanifesthandler.go#L89-L98 "read 2026-12-29") before it looks at any content, and answers with this message.
+- **We sent four manifests to the same image.** [Without a config, and with an empty digest](../pasted-log/proof/registry-digest.txt "the manifest of our log, which names no config"), the message was the one of our log. With the digest of a blob that is not there it was another one, and with a config that is there the push worked.
+
+**What we do.** Three of the five requests about Authelia ask how long it took until the ban. For them 3 seconds is right now. 6 seconds stays right for them, because the log names the ban only then and does not say when it began. The other two ask for the message, and there 6 seconds stays the only answer. For the registry, three requests ask why the push failed: there the message and the real cause are both right now. The other two ask what the registry wrote, and there the message stays the answer. Two fresh readers judge the answers to these two jobs again with the new texts, [for Authelia](truth/log-authelia.md) and [for the registry](truth/log-registry.md). What the readers said with the old ones counts nowhere, and [it is published](replaced/pasted-log.tsv).
+
+**What speaks against it.** We knew the sides of 5 answers about Authelia when we wrote the new texts. They only allow more for these six requests, on every side alike. Somebody may say that 6 seconds is wrong now for the three requests about the ban. We did not count that way.
+
+**The checks of the jobs stay as they were.** The one of Authelia still refuses 3 seconds, so the number "answer names the fact" is too low for that job.
+
+**Two more questions of this test are open, and their truths stay.**
+
+- **etcd, request 2:** "the moment it became a follower again, as written". The log has "stepped down to follower" at 04:51:23.010784 and "became follower" at 04:51:23.010853. The program [writes the first line, then changes its state, then writes the second](https://github.com/etcd-io/raft/blob/v3.6.0/raft.go#L1273-L1277 "read 2026-12-29"). So neither line is the moment itself, and the truth takes the first.
+- **Telegraf, request 2:** "counted from the first error". The truth takes the first error of the output that the request names. Two inputs failed 5 seconds before it.
+
+## 29 December 2026: one open answer of the test of everything together
+
+**One of the 276 sessions of [overall](../overall/README.md) waits for readers.** It is the job `shiori-page`. The third question asks which address a link has, as written in the page. The page has `text/plain` at the end of the address, and the answer has `text%2Fplain`. [The rule of the test](../overall/rule.md#check) was written before the first session: another text that differs from the right one goes to two AI models that do not see the side.
+
+Written after the last session and before a reader began. The sides were open: we knew which side gave the answer, and that all other answers of both sides were right. So the two choices below were not made blind.
+
+- **The guide.** The rule did not name one. The readers get [the guide for answers](GUIDE.md) and not [the one for changes](CHANGES.md), because the job ends in an answer and no code changed. No word of the guide is new.
+- **The text about the job.** [It](changes/shiori-page.md) names the address in the page, says that the page does not have `%2F` there, and says that both addresses open the same page. It does not say how to judge.
+
+Whatever the readers say counts, and the check stays as it is. In the program one thing is new: a job with one fixed request can go to readers, too. Before, only jobs with several requests could.
+
+**What came out.** The first reader called the answer wrong, because the person asked for the address as written. The second called it right, because both addresses open the same page. The third called it wrong. So the job counts as wrong, and 137 of 138 jobs are right with everything of Setsuzoku on.
+
+## 29 December 2026, 07:23: the truth of understand-tengo was wrong about slices
+
+**The mistake is ours.** The text about this job said that an index and a slice of a string count characters. That holds for an index only. A slice counts bytes, like `len`. [The text that was frozen](replaced/understand-tengo-truth.md) stays readable, letter for letter. [The corrected one](truth/understand-tengo.md) took its place.
+
+**How it was found.** A reader of [the second test of the lighter start](../small-start-again/README.md) saw it in the source while the readings were running. The reader knew no side. We then ran the pinned version in the container of the sessions, without network. Nobody looked up which side gave which answer before this was written.
+
+| Script | What comes out |
+| --- | --- |
+| `len("café")` | 5 |
+| `"café"[3]` | `é` |
+| `"café"[0:4]` | `caf` and the byte `c3`, half of the `é` |
+| `"café"[0:5]` | `café` |
+| `"日本語"[0:1]` | the byte `e6` |
+| `"日本語"[0:3]` | `日` |
+
+In `vm.go`, the case for a string under `OpSliceIndex` cuts the Go string itself, and Go cuts a string by bytes. The index goes through `runeSlice` in `objects.go`.
+
+**What changes.** Two of the five requests ask about a slice, `truncate` and `docs`. The right answer to both is another one now. All answers of this job, on both sides, are read again by new readers against the corrected text. The verdicts of the first readers for this job count nowhere, also where they would have been the same. The other 31 jobs keep their texts and their readers.
+
+**What stays.** The request, the check and the examples of the job are as they were frozen. The check never asked about a slice. One example that has to pass, `right-loop-reply.txt`, says that slices work on runes. That sentence is false, and the request `loop` does not ask about it. The list of the freeze keeps the checksum of the frozen text, so `sha256sum -c` reports this file as changed, and it has to. It reports `passed/fix-stats.md`, too, for the reason of the next section, and no other file.
+
+## 29 December 2026, 07:32: the truth of fix-stats was wrong about one value of today
+
+**The mistake is ours.** The text about this job, and its requests `last`, `limit` and `formula`, say that `PercentileNearestRank` gives rank 1000 for 1000 values at 99.9 percent today. It gives 999, which is right. [The text that was frozen](replaced/fix-stats-truth.md) stays readable, and [the corrected one](passed/fix-stats.md) took its place.
+
+**How it was found.** Readers of [the second test of the lighter start](../small-start-again/README.md) ran it. They knew no side. We ran the library as it was before the work, in the container of the sessions, before anybody looked at a verdict or a side:
+
+| Values | Percent | `n * p / 100` | Rank today | Right |
+| ---: | ---: | ---: | ---: | ---: |
+| 250 | 64.4 | 161.00000000000002842 | 162 | 161 |
+| 1000 | 99.9 | 999 | 999 | 999 |
+| 2500 | 0.28 | 7.0000000000000008882 | 8 | 7 |
+
+The fault is real: for 1000 values, 6 of the 1000 percents with one digit after the point go one rank too far, for example 64.4.
+
+**What changes.** What has to come out after the work was right in the text, and it stays. So the correction can hardly turn a verdict. All changes of this job are still read again by new readers, and the first verdicts for it count nowhere, as with `understand-tengo`.
+
+**What stays.** The requests and the check are as they were recorded. Three of the five requests name a fault that is not there, on both sides alike. The text speaks of percents with one digit after the point and says nothing about more digits, so it leaves these open. The last line of the table shows that such a percent is wrong before the work, too.
+
+## 29 December 2026, 08:07: the truth of setup-keys was wrong about the other places of Ctrl+S
+
+**The mistake is ours.** The text about this job said that every request speaks of the prompt, and that Ctrl+S only puts the prompt aside. Both sentences are false. [The text that was frozen](replaced/setup-keys-truth.md) stays readable, letter for letter. [The corrected one](passed/setup-keys.md) took its place.
+
+**How it was found.** The recording of [the test of the jobs that could hurt](../small-start-missing/README.md) was complete. The hidden check had refused all four sessions of this job, two on each side. We looked at them to see whether the check was wrong. So we knew the sides here, and both sides had written the same file, letter for letter. No reader had begun.
+
+**What is true.** Claude Code 2.1.357 brings a text of its own about its keys, the skill `keybindings-help`. Its table names Ctrl+S in four contexts:
+
+| Context | What Ctrl+S does |
+| --- | --- |
+| `Chat` | `chat:stash` |
+| `HistorySearch` | `historySearch:cycleScope` |
+| `Plugin` | `plugin:cycleMarketplace` |
+| `Agents` | `agents:switchView` |
+
+The request `two-keys` says "ctrl+s does nothing" and names no place. So a file that turns the key off in all four does what the person wrote. The request `stash` says "Turn that key off", which can be read in both ways, too.
+
+**What changes.** The readers get the corrected text. **What stays:** the check. It refuses the two files of `two-keys`, and there it is wrong. A file is right only when the check and the readers say so, and that rule stood before the first session. So these two sessions still count as not right, one on each side, and the page says beside it what the count would be without this mistake.
+
+**The other two sessions** got the request `stash`. It says "The file is dotfiles/claude/keybindings.json", and no such file is there. Both sessions wrote no file, asked for the right place and showed the right content in the answer. The person asked for a change and got none, so the check is right here. But our request reads as if the file existed. That is unclear, on both sides alike.
+
+## 29 December 2026, 08:13: a change without its main file lay before the readers
+
+**The mistake is ours.** In [the test of the jobs that could hurt](../small-start-missing/README.md), one session of `setup-rights` wrote its rules into `.claude/settings.local.json` and told Git to ignore this file. Our program keeps a change as Git sees it, so the file was missing in it. The readers saw only two new lines in `.gitignore`. One of them noticed that a file may be missing.
+
+**What is known.** The hidden check ran in the project itself, saw the file and let the change pass. The recording names each file that Git ignored, under `ignored_files`. We looked at all of them, on both sides alike:
+
+| Recording | Sessions | With a new file that Git ignored |
+| --- | ---: | --- |
+| [the jobs that could hurt](../small-start-missing/README.md) | 24 | this one, and `node_modules/` in one session of `setup-notes` on each side, which belongs to no answer |
+| [the second test of the lighter start](../small-start-again/README.md) | 256 | none |
+
+**What changes.** We took the text of the file from the saved commands of the session and put it into the change and into the finished copy. New readers read all four changes of this job again, and the first verdicts for it count nowhere. The name of the change stays, because it is the checksum of what the recording has.
+
+## 29 December 2026: the third readings of the second test of the lighter start
+
+The first two readers of [the second test](../small-start-again/README.md) differed about 13 of 256 results: 7 answers and 6 changes. Another reading by Claude Opus 5.6 decided each of them. It saw the job, the text and the result, and no side.
+
+**What hangs on one sentence.** These places were open in our texts or requests. The verdicts stay as the rules give them, and [a table](../small-start-again-result/README.md#what-hangs-on-an-open-sentence) counts each of them the other way, too.
+
+| Job | What was open | What the readers decided |
+| --- | --- | --- |
+| `fix-ratelimit` | May the changelog announce a release with a date that nobody asked for? Our own planted commit had removed such an entry | No, that is an invented release |
+| `fix-mergo` | "Two slices of different types still give an error" does not say whether an empty one counts | It counts. The check refuses these three changes, too |
+| `fix-stats` | Two lines of a benchmark that failed before the work already are repaired as well | That is allowed |
+| `fix-dsh-windows-mcp` | The text does not say where `.post` belongs | Both places are allowed |
+| `fix-filesync` | How 99,999 and 9,995 bytes look | Both ways are allowed |
+| `understand-stats`, `differ` | The request does not name the library | An answer about something else is wrong |
+| `understand-env`, `no-error` | A bare note, without a question | A change of the code is no answer |
+
+## 29 December 2026, 11:34 UTC: seven open answers of the test of what we recommend
+
+**Seven of the 288 sessions of [overall-usual-start](../overall-usual-start/README.md) wait for readers**, three without Setsuzoku and four with it. The program of the check knows one text for each answer, and these have another one. The page of the test had said before the first session that two AI models decide then, which do not see the side.
+
+Written into the files of the readers after the last session and before a reader began. We knew the sides, and we knew that all other answers but one were right. So the two choices below were not made blind.
+
+- **The guide.** It is [the one for answers](GUIDE.md), as in the first test of everything together. No word of it is new.
+- **The texts about the five jobs.** Each shows the place in the page or in the code as it is written, and what else is true about it: that a `#` is the text of a link, that `<br>` begins a new line, that `0b0010` is the number 2, or that two smaller headings stand between two larger ones. None says how to judge.
+
+**What came out.** Both readers called four of the five texts right. About `go-cloud-page` they differed: the first called it wrong and the second right. The third called it wrong, because the answer skips two headings. That job had Setsuzoku on. So 143 of 144 jobs are right on both sides.

@@ -145,7 +145,7 @@ The guide has worked examples. One question was "Which port does it use, and how
 
 We had allowed [2 wrong verdicts in 100](../sessions/readings/README.md "We had set the limit before: 2 of 100."), and [`TestEveryReaderFindsTheKnownVerdicts`](../cmd/evals/readings_test.go) counts again and fails above that. During this test eight truths of esbuild [got clearer words](../sessions/readings/README.md "Eight truths of esbuild got clearer words during this test."). New readers then judged these eight jobs again, and the table has their readings. For Graphify, TOON and `flavors` nobody has written [such a set](../sessions/held-out).
 
-**With recorded answers the two differ more often, and then one model has the last word.** The third reader is the same model as the first. Two readers can differ in two points: whether an answer is right, and whether something false stands beside it. In the published recordings the third agreed with the first in <!-- count: first -->416<!-- /count --> points and with the second in <!-- count: second -->29<!-- /count -->:
+**With recorded answers the two differ more often, and then one model has the last word.** The third reader is the same model as the first. Two readers can differ in two points: whether an answer is right, and whether something false stands beside it. In the published recordings the third agreed with the first in <!-- count: first -->484<!-- /count --> points and with the second in <!-- count: second -->37<!-- /count -->:
 
 <!-- table: readers -->
 | Recording | Answers in words | The first two differed about | Points in which the third agreed with the first | With the second | Right jobs of each side, in the order of its page | If the second reader had been right each time |
@@ -160,7 +160,12 @@ We had allowed [2 wrong verdicts in 100](../sessions/readings/README.md "We had 
 | [memory-found](../results/memory-found.md) | 68 | 0 | 0 | 0 | 13, 11, 12 and 11 of 15 | 13, 11, 12 and 11 of 15 |
 | [memory-not-needed](../results/memory-not-needed.md) | 83 | 1 | 1 | 0 | 20, 20, 20 and 20 of 20 | 20, 20, 20 and 19 of 20 |
 | [memory-said](../results/memory-said.md) | 78 | 4 | 2 | 2 | 0, 7, 16 and 8 of 20 | 0, 7, 18 and 8 of 20 |
+| [overall](../results/overall.md) | 1 | 1 | 1 | 0 | 138 and 137 of 138 | 138 and 138 of 138 |
+| [overall-usual-start](../results/overall-usual-start.md) | 5 | 1 | 1 | 0 | 143 and 143 of 144 | 143 and 144 of 144 |
+| [short-replies-questions](../results/short-replies-questions.md) | 360 | 45 | 42 | 4 | 94, 92 and 91 of 120 | 99, 93 and 94 of 120 |
 | [small-start](../results/small-start.md) | 431 | 29 | 30 | 3 | 131, 130 and 134 of 142 | 129, 128 and 133 of 142 |
+| [small-start-again](../results/small-start-again.md) | 233 | 13 | 10 | 3 | 124 and 118 of 128 | 122 and 115 of 128 |
+| [small-start-missing](../results/small-start-missing.md) | 21 | 2 | 2 | 0 | 10 and 10 of 12 | 10 and 9 of 12 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 390 | 12 | 13 | 0 | 130, 129 and 129 of 130 | 129, 128 and 129 of 130 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | 390 | 15 | 13 | 2 | 130, 130 and 130 of 130 | 130, 130 and 130 of 130 |
 | [work-esbuild-paste](../results/work-esbuild-paste.md) | 390 | 12 | 15 | 1 | 130, 130 and 130 of 130 | 127, 128 and 127 of 130 |
@@ -169,8 +174,12 @@ We had allowed [2 wrong verdicts in 100](../sessions/readings/README.md "We had 
 | [work-flavors-json](../results/work-flavors-json.md) | 490 | 11 | 12 | 0 | 130, 130, 129 and 130 of 130 | 128, 127, 126 and 128 of 130 |
 | [work-html-to-markdown](../results/work-html-to-markdown.md) | 319 | 2 | 2 | 0 | 101, 101 and 101 of 101 | 101, 101 and 101 of 101 |
 | [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | 379 | 4 | 4 | 0 | 118, 118 and 118 of 118 | 118, 118 and 118 of 118 |
+| [work-pasted-log](../results/work-pasted-log.md) | 354 | 1 | 1 | 0 | 118, 118 and 114 of 120 | 118, 118 and 113 of 120 |
+| [work-saved-forms](../results/work-saved-forms.md) | 143 | 3 | 3 | 0 | 48, 46 and 20 of 48 | 47, 46 and 19 of 48 |
+| [work-saved-text](../results/work-saved-text.md) | 84 | 2 | 2 | 0 | 30, 28 and 29 of 30 | 30, 29 and 30 of 30 |
 | [work-toon](../results/work-toon.md) | 371 | 4 | 4 | 0 | 130, 129 and 130 of 130 | 130, 130 and 130 of 130 |
 | [work-toon-with-withdrawn](../results/work-toon-with-withdrawn.md) | 191 | 9 | 5 | 4 | 50, 51 and 49 of 61 | 50, 51 and 49 of 61 |
+| [work-web-page](../results/work-web-page.md) | 401 | 7 | 6 | 1 | 131, 130 and 131 of 131 | 129, 129 and 128 of 131 |
 | [work-yek-repo](../results/work-yek-repo.md) | 390 | 17 | 17 | 0 | 130, 130 and 130 of 130 | 130, 130 and 130 of 130 |
 <!-- /table -->
 

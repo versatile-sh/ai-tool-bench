@@ -91,6 +91,11 @@ export const PASTED: Record<string, Record<'name' | 'inside' | 'one', Words>> = 
     inside: { en: 'pasted JSON data', 'pt-br': 'JSON colado' },
     one: { en: 'pasted JSON', 'pt-br': 'JSON colado' },
   },
+  'read a log, pasted': {
+    name: { en: 'Log', 'pt-br': 'Log' },
+    inside: { en: 'pasted logs', 'pt-br': 'logs colados' },
+    one: { en: 'pasted log', 'pt-br': 'log colado' },
+  },
   'read a web page, pasted': {
     name: { en: 'Web page', 'pt-br': 'Página web' },
     inside: { en: 'pasted web pages', 'pt-br': 'páginas web coladas' },

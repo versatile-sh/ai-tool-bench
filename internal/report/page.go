@@ -432,8 +432,8 @@ func (p *page) items(r result.Result) {
 	if texts {
 		p.WriteString("\nEach number links to the exact text that was measured, published in full. The JSON file holds its SHA-256.\n")
 	}
-	if slices.ContainsFunc(r.Items, isWithheld) {
-		p.WriteString("\nA number without a link belongs to a text that " + result.NamesPerson + ", so the text is not published. " + whereWithheld(r.ID) + "\n")
+	if why := reasons(r.Items); len(why) > 0 {
+		p.WriteString("\nA number without a link belongs to a text that " + strings.Join(why, ", or that ") + ", so the text is not published. " + whereWithheld(r.ID) + "\n")
 	}
 	if len(commands) > 0 {
 		p.section("Exact commands", table(append([]string{"Item"}, names...), commands))
@@ -508,10 +508,17 @@ func measured(id string, i result.Item, values result.Ordered[*float64], arm str
 	return number(*v)
 }
 
-func isWithheld(i result.Item) bool {
-	return slices.ContainsFunc(i.Texts, func(side result.Entry[[]result.Text]) bool {
-		return slices.ContainsFunc(side.Value, func(t result.Text) bool { return t.Withheld != "" })
-	})
+func reasons(items []result.Item) (why []string) {
+	for _, i := range items {
+		for _, side := range i.Texts {
+			for _, t := range side.Value {
+				if t.Withheld != "" && !slices.Contains(why, t.Withheld) {
+					why = append(why, t.Withheld)
+				}
+			}
+		}
+	}
+	return why
 }
 
 func withheld(id string, t result.Text) string {

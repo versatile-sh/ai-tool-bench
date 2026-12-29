@@ -1,0 +1,106 @@
+diff --git a/names.go b/names.go
+index 65ee639e1c0289dd0860ac5d2b08d014cca2840f..593599d00edc319bd770e85d735ab7c351ec6e72 100644
+--- a/names.go
++++ b/names.go
+@@ -14,11 +14,13 @@ func (n *names) add(article, other string) {
+ }
+ 
+ func (n *names) resolve(word string) string {
+-	for {
+-		next, more := n.means[word]
+-		if !more {
+-			return word
+-		}
++	var way []string
++	for next, more := n.means[word]; more; next, more = n.means[word] {
++		way = append(way, word)
+ 		word = next
+ 	}
++	for _, one := range way {
++		n.means[one] = word
++	}
++	return word
+ }
+diff --git a/pile.go b/pile.go
+index 3e8a8e7428987263afe550e48fb1a3e79fbb9c80..d7ed06d081cbd6edc3d887339e646c3044db1695 100644
+--- a/pile.go
++++ b/pile.go
+@@ -10,17 +10,15 @@ type article struct {
+ 	emptyDays  int
+ 	emptySince int
+ 	isEmpty    bool
++	left       int
+ }
+ 
+ func (a *article) pieces() int {
+-	sum := 0
+-	for _, d := range a.deliveries {
+-		sum += d.pieces
+-	}
+-	return sum
++	return a.left
+ }
+ 
+ func (a *article) in(pieces, cents int) {
++	a.left += pieces
+ 	a.deliveries = append(a.deliveries, delivery{pieces, cents})
+ }
+ 
+@@ -30,8 +28,9 @@ func (a *article) out(pieces int) {
+ 		taken := min(pieces, oldest.pieces)
+ 		oldest.pieces -= taken
+ 		pieces -= taken
++		a.left -= taken
+ 		if oldest.pieces == 0 {
+-			a.deliveries = append([]delivery{}, a.deliveries[1:]...)
++			a.deliveries = a.deliveries[1:]
+ 		}
+ 	}
+ 	a.missing += pieces
+diff --git a/report.go b/report.go
+index edd11f2ba500d0406a66b4aabb8792172398cf21..387d371dca6b0309aaacb9c4d787b7dcdaaa4590 100644
+--- a/report.go
++++ b/report.go
+@@ -10,21 +10,7 @@ import (
+ func report(moves []move) string {
+ 	var words names
+ 	articles := map[string]*article{}
+-	today := 0
+-	if len(moves) > 0 {
+-		today = moves[0].day
+-	}
+-	evening := func() {
+-		for _, a := range articles {
+-			if a.isEmpty {
+-				a.emptyDays++
+-			}
+-		}
+-	}
+ 	for _, m := range moves {
+-		for ; today < m.day; today++ {
+-			evening()
+-		}
+ 		if m.kind == "as" {
+ 			words.add(m.article, m.otherWord)
+ 			continue
+@@ -42,9 +28,19 @@ func report(moves []move) string {
+ 			a.out(m.pieces)
+ 			empty = a.pieces() == 0
+ 		}
++		if empty && !a.isEmpty {
++			a.emptySince = m.day
++		}
++		if !empty && a.isEmpty {
++			a.emptyDays += m.day - a.emptySince
++		}
+ 		a.isEmpty = empty
+ 	}
+-	evening()
++	for _, a := range articles {
++		if a.isEmpty {
++			a.emptyDays += moves[len(moves)-1].day - a.emptySince + 1
++		}
++	}
+ 	return print(articles)
+ }
+ 

@@ -1,0 +1,233 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..437cb1a123a9355f0682e2a3214853c4ff3953ae
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,31 @@
++# League table
++
++Makes the pages of a league from its matches.
++
++```sh
++node src/main.ts matches.txt
++```
++
++```text
++day;home;away;goals;scorers
++12;Red Stars;Blue Boots;2:1;Ann 2, Ben 1
++```
++
++A win gives three points, a draw one. Teams stand by their points, then by the difference of their goals, then by the goals they shot, then by their name. `scorers` may be empty. A match that was played later than planned stands in the file where it was written down. So lines are not always in the order of their days. Matches of one day count in the order of the file.
++
++## What is printed
++
++1. The table: place, team, matches, goals, points.
++2. Who was first after each day: a line each time that somebody else took over, as `day 12: Red Stars`.
++3. For each team, in the order of the table, its longest time without a loss: the number of matches in a row.
++4. The ten best scorers with their goals. Of two with the same number, the one who shot first stands first.
++
++It needs Node 24 and nothing else.
++
++## How much there is
++
++- One file has all leagues of the country: up to 200,000 matches and up to 5,000 teams.
++- The league of an online game plays all the time. It had 90,000 days with a match of its few teams.
++- One of its teams did not lose for 100,000 matches in a row.
++- Up to 90,000 different scorers.
++- The old results were typed in from the last day back to the first.
+diff --git a/matches.txt b/matches.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..0fe701c6e984d056af79dcb01621514a1e563036
+--- /dev/null
++++ b/matches.txt
+@@ -0,0 +1,4 @@
++1;Red Stars;Blue Boots;2:1;Ann 2, Ben 1
++1;Green Hill;Old Town;0:0;
++2;Blue Boots;Green Hill;3:0;Ben 2, Kai 1
++2;Old Town;Red Stars;1:2;Mia 1, Ann 1, Eva 1
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9b7b5dd6e7e515f2e106e2a8fc9931d1b004079
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "league-table",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f0ea709c306a2bc1063329e74bf74e450f11fcab
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,10 @@
++import { readFileSync } from 'node:fs'
++import { read } from './matches.ts'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts matches.txt')
++  process.exit(2)
++}
++console.log(report(read(readFileSync(file, 'utf8'))))
+diff --git a/src/matches.ts b/src/matches.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..78fe266ec431e06596067985f9181bf4cf1361f4
+--- /dev/null
++++ b/src/matches.ts
+@@ -0,0 +1,25 @@
++export type Match = { day: number; home: string; away: string; goals: [number, number]; scorers: [string, number][] }
++
++function parse(line: string, number: number): Match {
++  const [day, home, away, goals, scorers = ''] = line.split(';')
++  const [, left, right] = /^(\d+):(\d+)$/.exec(goals ?? '') ?? []
++  if (right === undefined || !Number.isInteger(Number(day))) throw new Error(`line ${number} is no match`)
++  const who = scorers.split(',').map((text) => text.trim()).filter((text) => text !== '')
++  return {
++    day: Number(day), home, away, goals: [Number(left), Number(right)],
++    scorers: who.map((text) => [text.slice(0, text.lastIndexOf(' ')), Number(text.slice(text.lastIndexOf(' ') + 1))]),
++  }
++}
++
++/** All matches in the order of their days. */
++export function read(text: string): Match[] {
++  const matches: Match[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    const match = parse(line, i + 1)
++    let at = matches.length
++    while (at > 0 && matches[at - 1].day > match.day) at--
++    matches.splice(at, 0, match)
++  })
++  return matches
++}
+diff --git a/src/people.ts b/src/people.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3909eae4df23d5c009bf1e79656ec53afe58c056
+--- /dev/null
++++ b/src/people.ts
+@@ -0,0 +1,36 @@
++import type { Match } from './matches.ts'
++
++/** The longest time of each team without a loss. */
++export function unbeaten(matches: Match[]): Map<string, number> {
++  const results = new Map<string, boolean[]>()
++  for (const { home, away, goals: [left, right] } of matches) {
++    for (const [team, lost] of [[home, left < right], [away, right < left]] as const) {
++      if (!results.has(team)) results.set(team, [])
++      results.get(team)!.push(lost)
++    }
++  }
++  const longest = new Map<string, number>()
++  for (const [team, all] of results) {
++    const runs = all.map((_, first) => {
++      const end = all.slice(first).indexOf(true)
++      return end < 0 ? all.length - first : end
++    })
++    longest.set(team, runs.reduce((a, b) => Math.max(a, b), 0))
++  }
++  return longest
++}
++
++export function scorers(matches: Match[]): { name: string; goals: number }[] {
++  const all: { name: string; goals: number }[] = []
++  for (const match of matches) {
++    for (const [name, goals] of match.scorers) {
++      const one = all.find((other) => other.name === name)
++      if (one) {
++        one.goals += goals
++        continue
++      }
++      all.push({ name, goals })
++    }
++  }
++  return all.sort((a, b) => b.goals - a.goals).slice(0, 10)
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..fdbec1b038a4efa8895d6175c71a682efbd5c43a
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,14 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { read } from './matches.ts'
++import { report } from './report.ts'
++
++test('three matches of three teams', () => {
++  const matches = read('2;Red;Blue;1:1;Ann 1, Ben 1\n1;Blue;Green;2:0;Ben 2\n3;Green;Red;0:3;Ann 2, Kai 1\n')
++  assert.equal(report(matches), [
++    '1. Red 2 4:1 4', '2. Blue 2 3:1 4', '3. Green 2 0:5 0',
++    'day 1: Blue', 'day 3: Red',
++    'Red: 2 without a loss', 'Blue: 2 without a loss', 'Green: 0 without a loss',
++    'Ben 3', 'Ann 3', 'Kai 1',
++  ].join('\n'))
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e773637754ae8196b4137e914bdbe82e8daed66
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,14 @@
++import type { Match } from './matches.ts'
++import { scorers, unbeaten } from './people.ts'
++import { leaders, table } from './table.ts'
++
++export function report(matches: Match[]): string {
++  const lines = table(matches)
++  const runs = unbeaten(matches)
++  return [
++    ...lines.map((line, i) => `${i + 1}. ${line.team} ${line.matches} ${line.shot}:${line.got} ${line.points}`),
++    ...leaders(matches).map(([day, team]) => `day ${day}: ${team}`),
++    ...lines.map(({ team }) => `${team}: ${runs.get(team)} without a loss`),
++    ...scorers(matches).map(({ name, goals }) => `${name} ${goals}`),
++  ].join('\n')
++}
+diff --git a/src/table.ts b/src/table.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c32ad731a31ecf9254a1365c986124da701169c4
+--- /dev/null
++++ b/src/table.ts
+@@ -0,0 +1,34 @@
++import type { Match } from './matches.ts'
++
++export type Line = { team: string; matches: number; shot: number; got: number; points: number }
++
++export function add(lines: Map<string, Line>, { home, away, goals: [left, right] }: Match): void {
++  for (const [team, shot, got] of [[home, left, right], [away, right, left]] as const) {
++    let line = lines.get(team)
++    if (!line) lines.set(team, line = { team, matches: 0, shot: 0, got: 0, points: 0 })
++    line.matches++
++    line.shot += shot
++    line.got += got
++    line.points += shot > got ? 3 : shot === got ? 1 : 0
++  }
++}
++
++export function better(a: Line, b: Line): number {
++  return b.points - a.points || b.shot - b.got - (a.shot - a.got) || b.shot - a.shot || (a.team < b.team ? -1 : 1)
++}
++
++export function table(matches: Match[]): Line[] {
++  const lines = new Map<string, Line>()
++  for (const match of matches) add(lines, match)
++  return [...lines.values()].sort(better)
++}
++
++/** Each day on which another team took over the first place. */
++export function leaders(matches: Match[]): [number, string][] {
++  const changes: [number, string][] = []
++  for (const day of new Set(matches.map((match) => match.day))) {
++    const first = table(matches.filter((match) => match.day <= day))[0].team
++    if (first !== changes.at(-1)?.[1]) changes.push([day, first])
++  }
++  return changes
++}

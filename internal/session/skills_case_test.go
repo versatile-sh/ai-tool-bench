@@ -45,7 +45,12 @@ func withCounts(t *testing.T, p *Plan, size Size, declared string) *Recording {
 
 func publishMadeUp(t *testing.T, p *Plan, size Size, prepare func(*Publication, *Recording)) (manifest.Case, result.Result) {
 	t.Helper()
-	declared, cases := Declared(filepath.Join(p.Dir, "plan.toml"), p.Part), t.TempDir()
+	return publishFrom(t, p, "plan.toml", size, prepare)
+}
+
+func publishFrom(t *testing.T, p *Plan, file string, size Size, prepare func(*Publication, *Recording)) (manifest.Case, result.Result) {
+	t.Helper()
+	declared, cases := Declared(filepath.Join(p.Dir, file), p.Part), t.TempDir()
 	publication, rec := Publication{Plan: p, Size: size, Declared: declared, Cases: cases}, withCounts(t, p, size, declared)
 	prepare(&publication, rec)
 	id, err := publication.Write(rec)

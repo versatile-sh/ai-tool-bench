@@ -13,6 +13,8 @@
 | `four-tools` | 134 of 142 | $0.1135 | $0.0934 | 21.6 s | 4.6 |
 <!-- /table -->
 
+**A second test with new jobs came on 29 December 2026.** [It](../small-start-again-result/README.md) repeats `gentle` with 32 jobs in 16 other projects. A session on its own and one right after another were cheaper again. Fewer jobs were right again, and there a loss of 10 points or more is not excluded. With the whole start in the cache already, nothing was saved. So for `gentle` we claim only the lower price of the first two cases, and no longer that quality held. `four-tools` was not repeated.
+
 **What a person gives up with `four-tools`.** Claude cannot start a helper agent or a workflow, cannot watch a log line by line, and takes no skill by itself. A skill that a person types still works. It cannot search the web or open a web page either. [Both were off](../small-start.toml "WebFetch,WebSearch") on all three sides of this recording, so the list below does not name them. Claude Code then describes every tool of an MCP server at the start, so with many of them this side can cost more than `nothing`. [The whole list](#what-is-gone) stands below. These jobs needed none of it, so they cannot show how much somebody misses it.
 
 **How far this goes.** It is one recording: 41 jobs in 16 small libraries, with one model. Whoever starts one session after another saves less. Within an hour of the last session, `four-tools` typically changed the price by [-17.9%](../../results/small-start.json "comparisons[arm=four-tools,against=nothing].metrics.cost right after another session in dollars.geomean_change_pct") and not by [-33.6%](../../results/small-start.json "comparisons[arm=four-tools,against=nothing].metrics.cost in dollars.geomean_change_pct").
@@ -24,7 +26,7 @@ The time of a whole job cannot be compared here. In some jobs Claude fetched pac
 **Our program switches neither of them on by itself:**
 
 <!-- table: switch -->
-- `gentle` is off in [our list](../../results/best.json). It is our own, and of 142 whole jobs 130 were right with it and 131 without it. For a way of our own that is not enough.
+- `gentle` is off in [our list](../../results/best.json). 23.5% less than nothing in 16 independent examples, and nothing is lost. But of 128 whole jobs with Claude 118 were right with it and 124 without it, and that does not exclude a loss.
 - `four-tools` is off in [our list](../../results/best.json). It is our own, and its plan leaves it to a person, whatever the numbers are.
 <!-- /table -->
 

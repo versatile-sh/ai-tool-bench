@@ -1,0 +1,77 @@
+diff --git a/internal/proc/cmdline_windows.go b/internal/proc/cmdline_windows.go
+index 676b27f..ce19bd1 100644
+--- a/internal/proc/cmdline_windows.go
++++ b/internal/proc/cmdline_windows.go
+@@ -5,7 +5,7 @@ package proc
+ // GetCmdline returns a process's command line, or its program's file name
+ // where witr may not open the process.
+ func GetCmdline(pid int) string {
+-	if cmdline := windowsProcessCmdline(pid); cmdline != "" {
++	if cmdline := oldWindowsProcessCmdline(pid); cmdline != "" {
+ 		return cmdline
+ 	}
+ 	procs, err := enumerateProcesses()
+diff --git a/internal/proc/peb_windows.go b/internal/proc/peb_windows.go
+index d6564f0..4dcc589 100644
+--- a/internal/proc/peb_windows.go
++++ b/internal/proc/peb_windows.go
+@@ -546,13 +546,13 @@ func getInfoFromSnapshot(pid int) (processSnapshot, error) {
+ // Windows 8.1+) that returns a process's command line.
+ const processCommandLineInformation = 60
+ 
+-// windowsProcessCmdline returns a process's full command line via
++// oldWindowsProcessCmdline returns a process's full command line via
+ // NtQueryInformationProcess(ProcessCommandLineInformation). The kernel copies
+ // the command line into our own buffer, so — unlike walking the PEB with
+ // ReadProcessMemory — there is no remote process-memory access: inaccessible or
+ // unusual processes return an error, and any anomaly degrades to an empty
+ // string rather than faulting. Safe to call across the whole process list.
+-func windowsProcessCmdline(pid int) string {
++func oldWindowsProcessCmdline(pid int) string {
+ 	handle, err := syscall.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+ 	if err != nil {
+ 		return ""
+@@ -561,7 +561,7 @@ func windowsProcessCmdline(pid int) string {
+ 	return processCmdline(handle)
+ }
+ 
+-// processCmdline is windowsProcessCmdline for an open process handle, which
++// processCmdline is oldWindowsProcessCmdline for an open process handle, which
+ // needs PROCESS_QUERY_LIMITED_INFORMATION.
+ func processCmdline(handle syscall.Handle) string {
+ 	const statusInfoLengthMismatch = 0xC0000004
+diff --git a/internal/proc/process_list_windows.go b/internal/proc/process_list_windows.go
+index ed25868..1f688d1 100644
+--- a/internal/proc/process_list_windows.go
++++ b/internal/proc/process_list_windows.go
+@@ -12,7 +12,7 @@ import (
+ // (protected/system processes without elevation) are left empty rather than
+ // failing the whole list. The TUI loads this asynchronously.
+ //
+-// The command line is read via NtQueryInformationProcess (windowsProcessCmdline)
++// The command line is read via NtQueryInformationProcess (oldWindowsProcessCmdline)
+ // rather than a PEB walk, so it performs no remote process-memory access and is
+ // safe to call across every process.
+ func ListProcesses() ([]model.Process, error) {
+@@ -39,7 +39,7 @@ func ListProcesses() ([]model.Process, error) {
+ 			PID:           p.PID,
+ 			PPID:          p.PPID,
+ 			Command:       p.Exe,
+-			Cmdline:       windowsProcessCmdline(p.PID),
++			Cmdline:       oldWindowsProcessCmdline(p.PID),
+ 			User:          readUser(p.PID),
+ 			StartedAt:     started,
+ 			CPUPercent:    cpu,
+diff --git a/internal/proc/process_windows_test.go b/internal/proc/process_windows_test.go
+index 363c857..4b3dfd5 100644
+--- a/internal/proc/process_windows_test.go
++++ b/internal/proc/process_windows_test.go
+@@ -158,7 +158,7 @@ func TestCommandLineWithLimitedAccess(t *testing.T) {
+ 			_ = windows.CloseHandle(h)
+ 			continue
+ 		}
+-		want := windowsProcessCmdline(p.PID)
++		want := oldWindowsProcessCmdline(p.PID)
+ 		if want == "" {
+ 			continue // not even limited access, or a process without one
+ 		}

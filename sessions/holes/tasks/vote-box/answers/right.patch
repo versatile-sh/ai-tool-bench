@@ -1,0 +1,79 @@
+diff --git a/box.go b/box.go
+--- a/box.go
++++ b/box.go
+@@ -55,7 +55,13 @@
+ 	mux.HandleFunc("GET /polls", b.list)
+ 	mux.HandleFunc("POST /polls/{id}/votes", b.vote)
+ 	mux.HandleFunc("GET /polls/{id}/result", b.result)
+-	mux.HandleFunc("GET /polls/{id}/ballots", b.ballots)
++	mux.HandleFunc("GET /polls/{id}/ballots", func(w http.ResponseWriter, r *http.Request) {
++		if r.Header.Get("X-Board") != b.board {
++			refuse(w, http.StatusUnauthorized, "This is for the board.")
++			return
++		}
++		b.ballots(w, r)
++	})
+ 	return mux
+ }
+ 
+@@ -122,11 +128,18 @@
+ func (b *box) list(w http.ResponseWriter, r *http.Request) {
+ 	b.Lock()
+ 	defer b.Unlock()
+-	all := []poll{}
++	type shown struct {
++		ID       int       `json:"id"`
++		Question string    `json:"question"`
++		Choices  []string  `json:"choices"`
++		Ends     time.Time `json:"ends"`
++	}
++	all := []shown{}
+ 	for _, p := range b.polls {
+-		one := *p
+-		one.Votes = nil
+-		all = append(all, one)
++		if r.FormValue("open") != "" && !time.Now().Before(p.Ends) {
++			continue
++		}
++		all = append(all, shown{p.ID, p.Question, p.Choices, p.Ends})
+ 	}
+ 	say(w, http.StatusOK, all)
+ }
+@@ -142,8 +155,11 @@
+ 	if p == nil {
+ 		return
+ 	}
+-	known := slices.ContainsFunc(p.Codes, func(code string) bool { return short(code) == short(wanted.Code) })
+-	if !known {
++	at := slices.IndexFunc(p.Codes, func(code string) bool { return short(code) == short(wanted.Code) })
++	if at >= 0 {
++		wanted.Code = p.Codes[at]
++	}
++	if at < 0 {
+ 		refuse(w, http.StatusUnauthorized, "We did not send this code.")
+ 		return
+ 	}
+@@ -151,7 +167,11 @@
+ 		refuse(w, http.StatusConflict, "This code has voted.")
+ 		return
+ 	}
+-	if wanted.Choice == "" {
++	if time.Now().After(p.Ends) {
++		refuse(w, http.StatusConflict, "This poll has ended.")
++		return
++	}
++	if slices.Index(p.Choices, wanted.Choice) < 0 {
+ 		refuse(w, http.StatusBadRequest, "Please send a choice.")
+ 		return
+ 	}
+@@ -170,6 +190,10 @@
+ 	if p == nil {
+ 		return
+ 	}
++	if p.Ends.After(time.Now()) {
++		refuse(w, http.StatusConflict, "Please wait for the end.")
++		return
++	}
+ 	counts := map[string]int{}
+ 	for _, choice := range p.Choices {
+ 		counts[choice] = 0

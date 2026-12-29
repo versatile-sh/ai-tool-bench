@@ -1,0 +1,107 @@
+diff --git a/docs/options.md b/docs/options.md
+index 5cbe012..d02f6e6 100644
+--- a/docs/options.md
++++ b/docs/options.md
+@@ -128,7 +128,7 @@ func ExampleMerge_emptySlice() {
+ }
+ ```
+ 
+-This also distinguishes an allocated empty slice from a nil slice, which can matter when encoding JSON. `WithOverwriteWithEmptyValue` already allows empty-slice assignment and clearing. These descriptions apply to top-level slices and slice fields. Map-held slices follow the map branch's rules: `WithOverride` alone can replace them with empty source slices. Check the behavior for your map's concrete value types rather than treating the struct-field rule as universal.
++This also distinguishes an allocated empty slice from a nil slice, which can matter when encoding JSON. `WithOverwriteWithEmptyValue` already allows empty-slice assignment and clearing. These descriptions apply to top-level slices and slice fields. Map-held slices follow the map branch's rules: `WithOverride` alone does not replace an existing entry with an empty slice, but a nil entry in a typed map such as `map[string][]string` is still assigned. Check the behavior for your map's concrete value types rather than treating the struct-field rule as universal.
+ 
+ ## Append slices
+ 
+diff --git a/map_empty_slice_test.go b/map_empty_slice_test.go
+new file mode 100644
+index 0000000..68421c9
+--- /dev/null
++++ b/map_empty_slice_test.go
+@@ -0,0 +1,54 @@
++package mergo_test
++
++import (
++	"reflect"
++	"testing"
++
++	"dario.cat/mergo"
++)
++
++func TestWithOverrideSkipsEmptyListsInMaps(t *testing.T) {
++	type option = func(*mergo.Config)
++	for name, c := range map[string]struct{ dst, src any }{
++		"empty":          {[]string{"a"}, []string{}},
++		"nil":            {[]string{"a"}, []string(nil)},
++		"empty any":      {[]any{"a"}, []any{}},
++		"different type": {[]string{"a"}, []any{}},
++		"non-list dst":   {"a", []any{}},
++		"zero non-list":  {0, []any{}},
++	} {
++		for _, opts := range [][]option{
++			{mergo.WithOverride},
++			{mergo.WithOverride, mergo.WithTypeCheck},
++			{mergo.WithSliceDeepCopy},
++		} {
++			dst := map[string]any{"k": c.dst}
++			if err := mergo.Merge(&dst, map[string]any{"k": c.src}, opts...); err != nil {
++				t.Fatalf("%s: %v", name, err)
++			}
++			if !reflect.DeepEqual(dst["k"], c.dst) {
++				t.Errorf("%s: got %#v, want %#v", name, dst["k"], c.dst)
++			}
++		}
++	}
++
++	for _, empty := range [][]string{{}} {
++		dst := map[string][]string{"k": {"a"}}
++		if err := mergo.Merge(&dst, map[string][]string{"k": empty}, mergo.WithOverride); err != nil {
++			t.Fatal(err)
++		}
++		if !reflect.DeepEqual(dst["k"], []string{"a"}) {
++			t.Errorf("typed map: got %#v", dst["k"])
++		}
++
++		for _, opt := range []option{mergo.WithOverrideEmptySlice, mergo.WithOverwriteWithEmptyValue} {
++			dst = map[string][]string{"k": {"a"}}
++			if err := mergo.Merge(&dst, map[string][]string{"k": empty}, mergo.WithOverride, opt); err != nil {
++				t.Fatal(err)
++			}
++			if len(dst["k"]) != 0 {
++				t.Errorf("opt-in: got %#v", dst["k"])
++			}
++		}
++	}
++}
+diff --git a/merge.go b/merge.go
+index 0893fa2..f1e52ea 100644
+--- a/merge.go
++++ b/merge.go
+@@ -230,6 +230,8 @@ func deepMergeValue(dst, src reflect.Value, visited *mergeVisits, depth int, con
+ 				continue
+ 			}
+ 			dstElement := dst.MapIndex(key)
++			// Unless asked to, an empty list must not replace an existing entry.
++			keepOnEmptyList := overwrite && !overwriteWithEmptySrc && !overwriteSliceWithEmptySrc && dstElement.IsValid()
+ 			switch srcElement.Kind() {
+ 			case reflect.Chan, reflect.Func, reflect.Map, reflect.Interface, reflect.Slice:
+ 				if srcElement.IsNil() {
+@@ -284,6 +286,11 @@ func deepMergeValue(dst, src reflect.Value, visited *mergeVisits, depth int, con
+ 						}
+ 					}
+ 
++					// AppendSlice carries on so that mismatched types are still reported.
++					if keepOnEmptyList && srcSlice.Len() == 0 && !config.AppendSlice {
++						continue
++					}
++
+ 					if (!isEmptyValue(src, !config.ShouldNotDereference) || overwriteWithEmptySrc || overwriteSliceWithEmptySrc) && (overwrite || isEmptyValue(dst, !config.ShouldNotDereference)) && !config.AppendSlice && !sliceDeepCopy {
+ 						if typeCheck && srcSlice.Type() != dstSlice.Type() {
+ 							return fmt.Errorf("cannot override two slices with different type (%s, %s)", srcSlice.Type(), dstSlice.Type())
+@@ -463,6 +470,8 @@ func WithTransformers(transformers Transformers) func(*Config) {
+ }
+ 
+ // WithOverride will make merge override non-empty dst attributes with non-empty src attributes values.
++// Empty slices in src do not replace existing map entries. A nil entry in a
++// typed map, such as map[string][]int, is still assigned.
+ func WithOverride(config *Config) {
+ 	config.Overwrite = true
+ }

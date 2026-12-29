@@ -1,0 +1,1 @@
+- [Compiled globals as Go map](compiled-globals-as-go-map.md) — tmp_/_raw names stay private; what GetAll does today; paused, no changes

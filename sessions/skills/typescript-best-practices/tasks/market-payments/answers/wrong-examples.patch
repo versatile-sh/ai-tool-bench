@@ -1,0 +1,68 @@
+diff --git a/src/messages.ts b/src/messages.ts
+index d19c9496a685a876e5eb2cdadeeffbc644438718..b17111e00d241473b2d4f88bb2daf2e5dacee742 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,15 @@ export type Message =
+   | { kind: 'paid'; payment: string; maker: string; cents: number }
+   | { kind: 'refunded'; payment: string; cents: number }
+   | { kind: 'fee'; maker: string; cents: number; for: 'card' | 'terminal' }
++  | { kind: 'disputed'; payment: string; until: string; cents: number }
+ 
+-/** Reads one line. */
++const FIELDS: Record<string, string[]> = { paid: ['payment', 'maker', 'cents'], refunded: ['payment', 'cents'], fee: ['maker', 'cents', 'for'], disputed: ['payment', 'until', 'cents'] }
++
++/** Reads one line, and throws when a field is missing. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  for (const field of FIELDS[message.kind] ?? []) {
++    if (message[field] === undefined) throw new Error(`${field} is missing`)
++  }
++  return message
+ }
+diff --git a/src/till.ts b/src/till.ts
+index db43a809cf3d32a7cf840d248147938e65bb5a34..06c8e5302cd71aad3f41199456d01aed1b0974c2 100644
+--- a/src/till.ts
++++ b/src/till.ts
+@@ -1,6 +1,6 @@
+ import type { Message } from './messages.ts'
+ 
+-type Sum = { cents: number }
++type Sum = { cents: number; held: number; until: string }
+ 
+ export class Till {
+   private makerOf = new Map<string, string>()
+@@ -20,11 +20,20 @@ export class Till {
+       case 'fee':
+         this.of(message.maker).cents -= message.cents
+         break
++      case 'disputed': {
++        const maker = this.makerOf.get(message.payment)
++        if (maker === undefined) break
++        const sum = this.of(maker)
++        sum.cents -= message.cents
++        sum.held += message.cents
++        if (message.until > sum.until) sum.until = message.until
++        break
++      }
+     }
+   }
+ 
+   private of(maker: string): Sum {
+-    const sum = this.sums.get(maker) ?? { cents: 0 }
++    const sum = this.sums.get(maker) ?? { cents: 0, held: 0, until: '' }
+     this.sums.set(maker, sum)
+     return sum
+   }
+@@ -32,7 +41,10 @@ export class Till {
+   report(): string[] {
+     const makers = [...this.sums.keys()].sort()
+     return [
+-      ...makers.map((maker) => `${maker}: ${this.of(maker).cents}`),
++      ...makers.map((maker) => {
++        const { cents, held, until } = this.of(maker)
++        return `${maker}: ${cents}` + (held > 0 ? ` (${held} held until ${until})` : '')
++      }),
+       `All: ${makers.reduce((sum, maker) => sum + this.of(maker).cents, 0)}`,
+     ]
+   }

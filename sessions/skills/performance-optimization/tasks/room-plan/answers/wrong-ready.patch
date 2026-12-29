@@ -1,0 +1,113 @@
+diff --git a/main.go b/main.go
+index 6a53e0aad9af2cd492d1ed00326a2d955f3818b6..0c1bd0c2e2d899540d682b8f50602ab00ce2cffb 100644
+--- a/main.go
++++ b/main.go
+@@ -16,4 +16,5 @@ func main() {
+ 		os.Exit(1)
+ 	}
+ 	fmt.Print(report(all))
++	fmt.Println("ready")
+ }
+diff --git a/report.go b/report.go
+index 7f481170a6dcdc988a0d5dea5146b2b0f0b94b9c..cd54f91712914572853aa70896abb7b93cf4c72e 100644
+--- a/report.go
++++ b/report.go
+@@ -15,11 +15,13 @@ type need struct {
+ 
+ func needed(all []booking) []need {
+ 	var needs []need
++	at := map[string]int{}
+ 	for _, b := range all {
+ 		for _, name := range b.needs {
+-			i := slices.IndexFunc(needs, func(n need) bool { return n.name == name })
+-			if i < 0 {
++			i, known := at[name]
++			if !known {
+ 				i = len(needs)
++				at[name] = i
+ 				needs = append(needs, need{name: name})
+ 			}
+ 			needs[i].count++
+diff --git a/rooms.go b/rooms.go
+index 1377dcec06aba0cd42bc20a8c9df984c445b6156..df2fe07e75f7d7b91aad28de384b24195ceb95ae 100644
+--- a/rooms.go
++++ b/rooms.go
+@@ -12,19 +12,13 @@ type room struct {
+ }
+ 
+ func byRoom(all []booking) []room {
+-	known := map[string]bool{}
++	found := map[string][]booking{}
+ 	for _, b := range all {
+-		known[b.room] = true
++		found[b.room] = append(found[b.room], b)
+ 	}
+ 	var rooms []room
+-	for _, name := range slices.Sorted(maps.Keys(known)) {
+-		one := room{name: name}
+-		for _, b := range all {
+-			if b.room == name {
+-				one.bookings = append(one.bookings, b)
+-			}
+-		}
+-		rooms = append(rooms, one)
++	for _, name := range slices.Sorted(maps.Keys(found)) {
++		rooms = append(rooms, room{name, found[name]})
+ 	}
+ 	return rooms
+ }
+@@ -51,30 +45,40 @@ func (r room) booked() (minutes int) {
+ 
+ func (r room) twice() (over []booking) {
+ 	sorted := inOrder(r.bookings)
++	end := 0
+ 	for i, b := range sorted {
+-		for _, earlier := range sorted[:i] {
+-			if earlier.to > b.from {
+-				over = append(over, b)
+-				break
+-			}
++		if i > 0 && b.from < end {
++			over = append(over, b)
++		}
++		if i == 0 || b.to > end {
++			end = b.to
+ 		}
+ 	}
+ 	return over
+ }
+ 
+ func most(all []booking) (rooms int) {
+-	count := map[int]int{}
++	type change struct{ at, by int }
++	var changes []change
+ 	for _, r := range byRoom(all) {
+-		busy := map[int]bool{}
+-		for _, b := range r.bookings {
+-			for at := b.from; at < b.to; at++ {
+-				busy[at] = true
++		end := 0
++		for i, b := range inOrder(r.bookings) {
++			if i == 0 || b.from > end {
++				if i > 0 {
++					changes = append(changes, change{end, -1})
++				}
++				changes = append(changes, change{b.from, 1})
++				end = b.to
+ 			}
++			end = max(end, b.to)
+ 		}
+-		for at := range busy {
+-			count[at]++
+-			rooms = max(rooms, count[at])
+-		}
++		changes = append(changes, change{end, -1})
++	}
++	slices.SortFunc(changes, func(a, b change) int { return cmp.Or(cmp.Compare(a.at, b.at), cmp.Compare(a.by, b.by)) })
++	now := 0
++	for _, c := range changes {
++		now += c.by
++		rooms = max(rooms, now)
+ 	}
+ 	return rooms
+ }

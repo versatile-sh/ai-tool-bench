@@ -37,6 +37,8 @@ sessions/skills/<skill>/
       wrong*         at least two
 ```
 
+Two tests have the plan and the case in `work.toml` and `work-case.toml`, [performance-optimization](performance-optimization/README.md) and [typescript-best-practices](typescript-best-practices/README.md). One judge serves both.
+
 ## The judge
 
 A judge is a function that looks at the workspace and returns counts and checks, started by `judge.Main`. [internal/judge](../../internal/judge) has what judges share.

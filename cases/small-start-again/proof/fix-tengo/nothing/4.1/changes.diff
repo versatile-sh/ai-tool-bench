@@ -1,0 +1,55 @@
+diff --git a/stdlib/json/decode.go b/stdlib/json/decode.go
+index bee5719..97bfc0a 100644
+--- a/stdlib/json/decode.go
++++ b/stdlib/json/decode.go
+@@ -223,7 +223,12 @@ func (d *decodeState) literal() (tengo.Object, error) {
+ 			}
+ 			return &tengo.Float{Value: n}, nil
+ 		}
+-		n, _ := strconv.ParseInt(string(item), 10, 64)
++		// ParseInt returns MaxInt64 or MinInt64 together with ErrRange.
++		// 9223372036854775808 decoded as 9223372036854775807.
++		n, err := strconv.ParseInt(string(item), 10, 64)
++		if err != nil {
++			return nil, err
++		}
+ 		return &tengo.Int{Value: n}, nil
+ 	}
+ }
+diff --git a/stdlib/json/json_test.go b/stdlib/json/json_test.go
+index 4c840e4..2d38dcf 100644
+--- a/stdlib/json/json_test.go
++++ b/stdlib/json/json_test.go
+@@ -3,6 +3,7 @@ package json_test
+ import (
+ 	gojson "encoding/json"
+ 	"math"
++	"strconv"
+ 	"strings"
+ 	"testing"
+ 	"time"
+@@ -151,6 +152,24 @@ func TestDecodeDepth(t *testing.T) {
+ 	}
+ }
+ 
++func TestDecodeIntOverflow(t *testing.T) {
++	for _, input := range []string{
++		"9223372036854775808",
++		"-9223372036854775809",
++		`[1, 9223372036854775808]`,
++		`{"a": -9223372036854775809}`,
++		`{"a": [{"b": 9223372036854775808}], "c": 1}`,
++	} {
++		testDecodeError(t, input)
++	}
++
++	for _, n := range []int64{9223372036854775807, -9223372036854775808} {
++		o, err := json.Decode([]byte(strconv.FormatInt(n, 10)))
++		require.NoError(t, err)
++		require.Equal(t, n, o.(*tengo.Int).Value)
++	}
++}
++
+ func testDecodeError(t *testing.T, input string) {
+ 	_, err := json.Decode([]byte(input))
+ 	require.Error(t, err)

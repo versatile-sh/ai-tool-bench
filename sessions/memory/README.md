@@ -8,6 +8,8 @@ Everything on this page but [the result](#the-result) was written before the fir
 
 Written on 25 December 2026, after the complete recording. The pages of the four groups: [`said`](../../results/memory-said.md), [`found`](../../results/memory-found.md), [`changed`](../../results/memory-changed.md) and [`nothing`](../../results/memory-not-needed.md).
 
+**A second test with twelve new jobs [is planned and not recorded yet](again/README.md).**
+
 **It is not proven that more work is right with ai-memory than with the memory of Claude Code.** That holds for both ways to count the 20 jobs of the group `said`:
 
 | Right jobs in `said`, of 20 | `ai-memory` | `own-memory` |

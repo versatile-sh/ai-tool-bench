@@ -25,7 +25,12 @@ type task struct {
 
 func tasks(t *testing.T) []task {
 	t.Helper()
-	files, err := filepath.Glob("../tasks/*/check/facts.toml")
+	return append(tasksIn(t, "../tasks"), tasksIn(t, "../again/tasks")...)
+}
+
+func tasksIn(t *testing.T, folder string) []task {
+	t.Helper()
+	files, err := filepath.Glob(folder + "/*/check/facts.toml")
 	if err != nil || len(files) == 0 {
 		t.Fatal("there are no tasks", err)
 	}
@@ -99,28 +104,30 @@ func TestEveryAnswerGetsWhatItDeserves(t *testing.T) {
 }
 
 func TestTheTableOfTheReadmeHasTheNumbersOfTheJobs(t *testing.T) {
-	readme, err := os.ReadFile("../README.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	all := tasks(t)
-	if rows := strings.Count(string(readme), "\n| `"); rows != len(all) {
-		t.Errorf("the table has %d rows, and there are %d jobs", rows, len(all))
-	}
-	for _, k := range all {
-		s, err := grade(k.texts, k.before, k.before)
+	for page, folder := range map[string]string{"../README.md": "../tasks", "../again/README.md": "../again/tasks"} {
+		readme, err := os.ReadFile(page)
 		if err != nil {
-			t.Fatal(k.id, err)
+			t.Fatal(err)
 		}
-		words := 0
-		for _, one := range k.texts {
-			words += len(strings.Fields(document(t, one.File, k.before[one.File]).raw))
+		all := tasksIn(t, folder)
+		if rows := strings.Count(string(readme), "\n| `"); rows != len(all) {
+			t.Errorf("%s: the table has %d rows, and there are %d jobs", page, rows, len(all))
 		}
-		_, row, _ := strings.Cut(string(readme), "\n| `"+k.id+"` | ")
-		row, _, _ = strings.Cut(row, "\n")
-		_, row, _ = strings.Cut(row, " | ")
-		if want := fmt.Sprintf("%d | %s | %d | %d |", len(k.texts), grouped(words), s.facts, s.marks); row != want {
-			t.Errorf("%s: the table has %q, and the job has %q", k.id, row, want)
+		for _, k := range all {
+			s, err := grade(k.texts, k.before, k.before)
+			if err != nil {
+				t.Fatal(k.id, err)
+			}
+			words := 0
+			for _, one := range k.texts {
+				words += len(strings.Fields(document(t, one.File, k.before[one.File]).raw))
+			}
+			_, row, _ := strings.Cut(string(readme), "\n| `"+k.id+"` | ")
+			row, _, _ = strings.Cut(row, "\n")
+			_, row, _ = strings.Cut(row, " | ")
+			if want := fmt.Sprintf("%d | %s | %d | %d |", len(k.texts), grouped(words), s.facts, s.marks); row != want {
+				t.Errorf("%s: the table has %q, and the job has %q", k.id, row, want)
+			}
 		}
 	}
 }

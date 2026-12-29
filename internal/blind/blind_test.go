@@ -212,3 +212,16 @@ func TestOnlyUnclearChangesOfARecordingAreRead(t *testing.T) {
 		t.Errorf("a change is read without its request: %+v", got)
 	}
 }
+
+func TestAJobWithOneFixedRequestCanWaitForItsReaders(t *testing.T) {
+	folder := t.TempDir()
+	file := filepath.Join(folder, "sessions.json")
+	held := `{"tasks": {"page": {"prompt": " which address? \n"}}, "sessions": [{"task": "page", "unclear": "/a%2Fb"}, {"task": "page"}]}`
+	if err := errors.Join(os.WriteFile(file, []byte(held), 0o600), os.WriteFile(filepath.Join(folder, "page.md"), []byte("it is /a/b"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Changes(file, folder)
+	if err != nil || len(got) != 1 || got[0].Asked != "which address?" || got[0].Text != "/a%2Fb" {
+		t.Errorf("%+v, %v", got, err)
+	}
+}

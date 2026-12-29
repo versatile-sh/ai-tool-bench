@@ -9,6 +9,8 @@ import { Gains } from '../components/select/gains.tsx'
 import { Hero } from '../components/select/hero.tsx'
 import { PartsCard } from '../components/select/parts-card.tsx'
 import { DOES, ELSE, PARTS } from '../components/select/words.ts'
+import { wholes } from '../components/whole/data.server.ts'
+import { WholeRow } from '../components/whole/whole.tsx'
 import '../styles/select.css'
 import type { Route } from './+types/select'
 
@@ -18,7 +20,7 @@ export function loader({ params }: { params: { part?: string } }) {
   const [, ...named] = PARTS
   const part = named.find((id) => id === params.part)
   if (!found || (params.part && !part)) throw data(null, { status: 404 })
-  return { ...found, gains: gains(), part }
+  return { ...found, gains: gains(), whole: wholes(), part }
 }
 
 /** Localized title of our own tool. */
@@ -29,10 +31,11 @@ export const meta = ({ location }: Route.MetaArgs) => {
 
 /** Our own program on two screens: where each tool wins or loses and what it does there, and one card that explains the rest. */
 export default function SelectPage({ loaderData }: Route.ComponentProps) {
-  const { gains: of, ...found } = loaderData
+  const { gains: of, whole: all, ...found } = loaderData
   return (
     <div className="p-page p-cards ren">
       <Hero {...SOURCE} />
+      <WholeRow of={all} />
       {of && <Gains of={of} all={found.counts.all} />}
       <PartsCard {...SOURCE} {...found} />
     </div>

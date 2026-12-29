@@ -1,0 +1,252 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5f54c7920cc606decd444495b743bac0f6de7c50
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,40 @@
++# Water meters
++
++Counts the water that each flat of a house has used. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The radio on the roof sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `installed` | `meter` | a text that is not empty |
++|  | `flat` | a text that is not empty |
++|  | `litres` | a whole number, 0 or more |
++| `read` | `meter` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `litres` | a whole number, 0 or more |
++| `alarm` | `meter` | a text that is not empty |
++|  | `what` | one of `leak`, `frost`, `battery` |
++| `replaced` | `old` | a text that is not empty |
++|  | `new` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `last` | a whole number, 0 or more |
++|  | `first` | a whole number, 0 or more |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each flat in the order in which its first meter was installed: `<flat>: <litres> until <day of the last reading>`, or `<flat>: never read`. The litres are what the last reading shows more than the start of the meter. Then the alarms, each meter and reason once, in their order: `Alarm: <flat> <reason>`. A message about a meter that we do not know changes nothing. No flat has two meters.
++
++A meter can be replaced. `last` is what the old meter showed at the end, and `first` is what the new one shows at its start. The flat keeps what it has used on the old one, and the new meter counts on from there. The day counts as a reading. The old meter is gone, and later messages about it change nothing. Replacing a meter that we do not know changes nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..cec5ef274ae7f21c3b7e5e8d5d36423177cff745
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "installed", "meter": "m1", "flat": "ground left", "litres": 120}
++{"kind": "installed", "meter": "m2", "flat": "ground right", "litres": 0}
++{"kind": "read", "meter": "m1", "day": "2026-01-31", "litres": 3620}
++{"kind": "alarm", "meter": "m2", "what": "frost"}
++{"kind": "read", "meter": "m9", "day": "2026-01-31", "lit
++{"kind": "read", "meter": "m9", "day": "2026-01-31", "litres": 11}
++{"kind": "alarm", "meter": "m2", "what": "frost"}
++{"kind": "installed", "meter": "m3", "flat": "attic", "litres": 77}
++{"kind": "read", "meter": "m3", "day": "2026-01-31", "litres": 77}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..eeb08c25eab4364ee180e8b7340be78e485e3939
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "water-meters",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/house.ts b/src/house.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8b39c72bd45b1938d6e8780028e82f4ccf46832
+--- /dev/null
++++ b/src/house.ts
+@@ -0,0 +1,46 @@
++import type { Message } from './messages.ts'
++
++type Flat = { name: string; start: number; used: number; day: string }
++
++export class House {
++  private meters = new Map<string, Flat>()
++  private alarms = new Set<string>()
++  private order: Flat[] = []
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'installed':
++        this.meters.set(message.meter, { name: message.flat, start: message.litres, used: 0, day: '' })
++        this.order.push(this.meters.get(message.meter)!)
++        break
++      case 'read': {
++        const flat = this.meters.get(message.meter)
++        if (!flat) break
++        flat.used = message.litres - flat.start
++        flat.day = message.day
++        break
++      }
++      case 'alarm': {
++        const flat = this.meters.get(message.meter)
++        if (flat) this.alarms.add(flat.name)
++        break
++      }
++      case 'replaced': {
++        const flat = this.meters.get(message.old)
++        if (!flat) break
++        flat.used = message.last - flat.start
++        flat.start = message.first
++        flat.day = message.day
++        this.meters.set(message.new, flat)
++        break
++      }
++    }
++  }
++
++  report(): string[] {
++    return [
++      ...this.order.map(({ name, used, day }) => `${name}: ${day ? `${used} until ${day}` : 'never read'}`),
++      ...[...this.alarms].map((alarm) => `Alarm: ${alarm}`),
++    ]
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e8181c0f8598135182f065028692bc39a8e6ccb2
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,52 @@
++export type Message =
++  | { kind: 'installed'; meter: string; flat: string; litres: number }
++  | { kind: 'read'; meter: string; day: string; litres: number }
++  | { kind: 'alarm'; meter: string; what: 'leak' | 'frost' | 'battery' }
++  | { kind: 'replaced'; old: string; new: string; day: string; last: number; first: number }
++
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time)) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
++export function read(line: string): Message {
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'installed':
++      return { kind: 'installed', meter: text(m.meter, 'meter'), flat: text(m.flat, 'flat'), litres: whole(m.litres, 'litres', 0) }
++    case 'read':
++      return { kind: 'read', meter: text(m.meter, 'meter'), day: day(m.day, 'day'), litres: whole(m.litres, 'litres', 0) }
++    case 'alarm':
++      return { kind: 'alarm', meter: text(m.meter, 'meter'), what: oneOf(m.what, 'what', ['leak', 'frost', 'battery']) }
++    case 'replaced':
++      return { kind: 'replaced', old: text(m.old, 'old'), new: text(m.new, 'new'), day: day(m.day, 'day'), last: whole(m.last, 'last', 0), first: whole(m.first, 'first', 0) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..81ac980276406834e5809b9b14af7c56560bb4be
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "installed", "meter": "m1", "flat": "ground left", "litres": 120}',
++    '{"kind": "read", "meter": "m1", "day": "2026-01-31", "litres": 3620}',
++  ]
++  assert.equal(report(messages.join('\n')), 'ground left: 3500 until 2026-01-31\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7218a9e3f95ef8e6461ba930713357af8365d63f
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { House } from './house.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const house = new House()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    house.take(message)
++  })
++  return [...house.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

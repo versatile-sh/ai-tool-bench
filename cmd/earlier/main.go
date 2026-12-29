@@ -82,7 +82,7 @@ func run(ctx context.Context, args []string, out io.Writer, r *recorder) (err er
 			}
 		}
 	}
-	fmt.Fprintf(out, "%d of %d jobs wait for their earlier talk. One talk may cost $%.2f at most, and a job gets at most %d.\n", len(missing), len(r.plan.Queue), 2*r.plan.MaxSessionUSD, mostTries)
+	fmt.Fprintf(out, "%d of %d jobs wait for their earlier talk. One talk may cost $%.2f at most, and a job gets at most %d.\n", len(missing), len(r.plan.Queue), r.mostUSD(), mostTries)
 	switch {
 	case len(missing) == 0:
 		return nil

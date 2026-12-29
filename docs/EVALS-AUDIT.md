@@ -23,14 +23,24 @@
 | TOON: a file with data | [`reading/tasks/data-`](../sessions/reading/tasks) | 13 | 65 | readers |
 | Our own form: a file with data | [`flavors/tasks/data-`](../sessions/flavors/tasks) | 13 | 65 | readers |
 | Our own form: a file that had not been used | [`flavors-confirm/tasks/confirm-`](../sessions/flavors-confirm/tasks) | 60 | 300 | readers |
+| Our own form of a pasted log: a log | [`pasted-log/tasks/log-`](../sessions/pasted-log/tasks) | 24 | 120 | readers |
+| Our own form of a web page: a page | [`web-page/tasks/page-`](../sessions/web-page/tasks) | 27 | 135 | readers |
+| A saved page that cannot be fetched again | [`web-page-offline/tasks/saved-`](../sessions/web-page-offline/tasks) | 26 | 130 | readers |
 | ast-grep: the outline of a project | [`reading/tasks/outline-`](../sessions/reading/tasks) | 13 | 65 | readers |
 | yek: a packed project | [`reading/tasks/pack-`](../sessions/reading/tasks) | 13 | 65 | readers |
 | difftastic: a change | [`reading/tasks/diff-`](../sessions/reading/tasks) | 13 | 65 | readers |
 | Graphify: how a project hangs together | [`graphify/`](../sessions/graphify) | 67 | 134 | readers |
 | comby and codemod: one change in many places | [`rewrite/tasks/`](../sessions/rewrite/tasks) | 13 | 65 | a list of all places from the parser of the language, and tests; readers where the list does not know a text |
+| comby: one change in many places, 24 more projects | [`comby-again/tasks/`](../sessions/comby-again/tasks) | 24 | 72 | a list of all places from the parser of the language, and tests where the project has some that run without its packages |
 | Three forms of a request, a test of its own | [`wording/tasks/`](../sessions/wording/tasks) | 3 | 15 | hidden tests that run the code |
+| Our sentences about holes: finish a small service | [`holes/tasks/`](../sessions/holes/tasks) | 12 | 60 | a program that attacks the finished service, and then uses it as its page promises |
+| The lighter start again: repair something | [`small-start-again/tasks/fix-`](../sessions/small-start-again/tasks) | 16 | 80 | hidden tests that run the code, and readers |
+| The lighter start again: explain code | [`small-start-again/tasks/understand-`](../sessions/small-start-again/tasks) | 16 | 80 | readers |
+| The lighter start where a part could be missed: write a file for Claude Code | [`small-start-missing/tasks/setup-`](../sessions/small-start-missing/tasks) | 4 | 20 | a program that uses the file as Claude Code would, and readers |
+| The lighter start where a part could be missed: review a change | [`small-start-missing/tasks/review-`](../sessions/small-start-missing/tasks) | 2 | 10 | readers |
+| Our sentences about defects: review a small program | [`defects/tasks/`](../sessions/defects/tasks) | 24 | 120 | a program that knows the planted mistakes and their places, and readers for the other reports |
 | ai-memory: a new session after an old one | [`memory/tasks/`](../sessions/memory/tasks) | 13 | 65 | hidden tests that run the code, and readers |
-| Together | | 299 | 1290 | |
+| Together | | 474 | 2117 | |
 <!-- /table -->
 
 The 13 jobs of our own form are [the jobs of TOON](../sessions/flavors.toml) once more, word for word. So the tables on this page count their 65 requests twice.
@@ -64,19 +74,19 @@ What was wrong, and is repaired:
 Every request that is in this repository today, beside the [real ones](HUMAN-REQUESTS.md):
 
 <!-- table: habits -->
-| | 10,253 real requests | Our 1290 |
+| | 10,253 real requests | Our 2117 |
 |---|---|---|
 | Words in the middle request | 20 | 19 |
 | Up to 20 words | 51% | 53% |
-| On one line | 70% | 76% |
+| On one line | 70% | 75% |
 | Ends without a mark | 58% | 57% |
 | Starts with a small letter | 31% | 38% |
 | Has a typing error | 7% | 3% |
 | Says please or thanks | 10% | 10% |
-| States a rule | 21% | 25% |
-| Asks for tests | 7% | 3% |
-| Asks a question | 18% | 40% |
-| Names a function or another piece of code | 26% | 39% |
+| States a rule | 21% | 24% |
+| Asks for tests | 7% | 2% |
+| Asks a question | 18% | 35% |
+| Names a function or another piece of code | 26% | 35% |
 <!-- /table -->
 
 **Ours ask twice as many questions and name twice as much code as people do.** That follows from the jobs: most of them have to end in one clear answer that somebody can check.
@@ -115,7 +125,12 @@ Nothing is planted in the jobs that explain code, so their patterns look for the
 | [memory-found](../results/memory-found.md) | 0 of 0 | 0 of 0 |
 | [memory-not-needed](../results/memory-not-needed.md) | 0 of 0 | 0 of 0 |
 | [memory-said](../results/memory-said.md) | 0 of 0 | 0 of 0 |
+| [overall](../results/overall.md) | 0 of 0 | 0 of 0 |
+| [overall-usual-start](../results/overall-usual-start.md) | 0 of 0 | 0 of 0 |
+| [short-replies-questions](../results/short-replies-questions.md) | 62 of 278 | 3 of 82 |
 | [small-start](../results/small-start.md) | 10 of 183 | 2 of 3 |
+| [small-start-again](../results/small-start-again.md) | 1 of 121 | 4 of 7 |
+| [small-start-missing](../results/small-start-missing.md) | 0 of 8 | 0 of 0 |
 | [work-ast-grep-repo](../results/work-ast-grep-repo.md) | 5 of 388 | 2 of 2 |
 | [work-difftastic-repo](../results/work-difftastic-repo.md) | 31 of 390 | 0 of 0 |
 | [work-esbuild-paste](../results/work-esbuild-paste.md) | 10 of 390 | 0 of 0 |
@@ -124,10 +139,14 @@ Nothing is planted in the jobs that explain code, so their patterns look for the
 | [work-flavors-json](../results/work-flavors-json.md) | 0 of 489 | 1 of 1 |
 | [work-html-to-markdown](../results/work-html-to-markdown.md) | 0 of 317 | 2 of 2 |
 | [work-html-to-markdown-with-withdrawn](../results/work-html-to-markdown-with-withdrawn.md) | 0 of 371 | 8 of 8 |
+| [work-pasted-log](../results/work-pasted-log.md) | 15 of 345 | 0 of 9 |
+| [work-saved-forms](../results/work-saved-forms.md) | 2 of 113 | 11 of 30 |
+| [work-saved-text](../results/work-saved-text.md) | 0 of 81 | 2 of 3 |
 | [work-toon](../results/work-toon.md) | 0 of 370 | 1 of 1 |
 | [work-toon-with-withdrawn](../results/work-toon-with-withdrawn.md) | 0 of 151 | 29 of 40 |
+| [work-web-page](../results/work-web-page.md) | 6 of 400 | 1 of 1 |
 | [work-yek-repo](../results/work-yek-repo.md) | 0 of 390 | 0 of 0 |
-| Together | 301 of 6365 | 84 of 195 |
+| Together | 387 of 7711 | 105 of 327 |
 <!-- /table -->
 
 Most recorded answers are right, so here a pattern does more harm by refusing a right one. Without readers, each refused one would have counted as wrong.
@@ -179,6 +198,8 @@ This says how our checks do against changes that are made to fool them. It does 
 | [memory-not-needed](../results/memory-not-needed.md) | 0 of 83 | 0 of 0 |
 | [memory-said](../results/memory-said.md) | 0 of 31 | 20 of 47 |
 | [small-start](../results/small-start.md) | 8 of 223 | 11 of 22 |
+| [small-start-again](../results/small-start-again.md) | 0 of 99 | 3 of 6 |
+| [small-start-missing](../results/small-start-missing.md) | 1 of 13 | 0 of 0 |
 | [work-esbuild-repo](../results/work-esbuild-repo.md) | 0 of 143 | 13 of 14 |
 <!-- /table -->
 
@@ -337,6 +358,10 @@ The answers in words of the recordings, all sides together:
 | [graphify](../sessions/readings/recorded/graphify.json) | 402 | 30 | 394 | 13 |
 | [html-to-markdown-two-apart](../sessions/readings/recorded/html-to-markdown-two-apart.json) | 60 | 2 | 54 | 1 |
 | [html-to-markdown](../sessions/readings/recorded/html-to-markdown.json) | 319 | 2 | 317 | 0 |
+| [overall-usual-start](../sessions/readings/recorded/overall-usual-start.json) | 5 | 1 | 4 | 0 |
+| [overall](../sessions/readings/recorded/overall.json) | 1 | 1 | 0 | 0 |
+| [small-start-again](../sessions/readings/recorded/small-start-again.json) | 128 | 7 | 121 | 0 |
+| [small-start-missing](../sessions/readings/recorded/small-start-missing.json) | 8 | 1 | 8 | 0 |
 | [small-start](../sessions/readings/recorded/small-start.json) | 186 | 15 | 183 | 7 |
 | [tools](../sessions/readings/recorded/tools.json) | 372 | 36 | 354 | 21 |
 | [toon-more](../sessions/readings/recorded/toon-more.json) | 177 | 3 | 176 | 2 |
@@ -353,4 +378,4 @@ Each file has the reasons of every reader. Equal answers count once. The six job
 - **Some requests can be understood in two ways.** The readers named [<!-- count: twoways -->71<!-- /count --> of them](../sessions/readings/TWO-READINGS.md). The truth of the job accepts both ways or says which one counts. The next version of these jobs has to ask more clearly.
 - **The tests of rtk, caveman and ponytail can still miss a mistake.** AI models that had not seen the repaired tests wrote [right and wrong changes](../sessions/held-out/coding/1/set.toml) for the 25 coding jobs. They let 4 of the 86 wrong changes pass and refused none of the 102 right ones. Readers [judge every recorded change of these jobs, too](../sessions/readings/DECISIONS.md#25-december-2026-0603-readers-also-judge-the-25-coding-jobs).
 - **For 7 of the 16 jobs that explain code there is no set of test answers yet.** The readers decide there, too, so this changes only the first look.
-- **The jobs are easy for this model.** Without the two files whose name ends in `-apart`, <!-- count: right -->3,352<!-- /count --> of the <!-- count: read -->3,390<!-- /count --> answers in the last table are right. Such a recording can show a difference in price and hardly one in quality.
+- **The jobs are easy for this model.** Without the two files whose name ends in `-apart`, <!-- count: right -->3,485<!-- /count --> of the <!-- count: read -->3,532<!-- /count --> answers in the last table are right. Such a recording can show a difference in price and hardly one in quality.

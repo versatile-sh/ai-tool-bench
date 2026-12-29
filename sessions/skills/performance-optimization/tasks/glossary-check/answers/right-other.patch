@@ -1,0 +1,87 @@
+diff --git a/src/brackets.ts b/src/brackets.ts
+index 53c0c74f33ccb596a7675b82fea4752bb8e448d9..5fcc0dbc123f1e0522d6cf6d6fb7f7f9bd39536d 100644
+--- a/src/brackets.ts
++++ b/src/brackets.ts
+@@ -1,13 +1,9 @@
+ /** The places of all brackets that never close. */
+ export function open(text: string): number[] {
+-  const never: number[] = []
+-  for (let at = text.indexOf('('); at >= 0; at = text.indexOf('(', at + 1)) {
+-    let depth = 1
+-    for (let next = at + 1; next < text.length && depth > 0; next++) {
+-      if (text[next] === '(') depth++
+-      if (text[next] === ')') depth--
+-    }
+-    if (depth > 0) never.push(at)
++  const waiting: number[] = []
++  for (let at = 0; at < text.length; at++) {
++    if (text[at] === '(') waiting.push(at)
++    if (text[at] === ')') waiting.pop()
+   }
+-  return never
++  return waiting
+ }
+diff --git a/src/terms.ts b/src/terms.ts
+index a23a5a6ea6c28efb12f5bcfae35e5803204e3e75..b8e510992e850ed8460bb8ad9ebb705744203842 100644
+--- a/src/terms.ts
++++ b/src/terms.ts
+@@ -4,20 +4,32 @@ import { words } from './words.ts'
+ export type Use = { term: string; count: number; first: number }
+ 
+ export function uses(terms: string[], all: Word[]): Use[] {
+-  return terms.map((term) => {
++  const found = terms.map((term) => ({ term, count: 0, first: -1 }))
++  const begins = new Map<string, { use: Use; parts: string[] }[]>()
++  terms.forEach((term, i) => {
+     const parts = words(term).map((word) => word.text)
+-    const hits = parts.length === 0 ? [] : all.filter((_, i) => parts.every((part, k) => all[i + k]?.text === part))
+-    return { term, count: hits.length, first: hits[0]?.at ?? -1 }
++    if (parts.length === 0) return
++    if (!begins.has(parts[0])) begins.set(parts[0], [])
++    begins.get(parts[0])!.push({ use: found[i], parts })
+   })
++  all.forEach((word, i) => {
++    for (const { use, parts } of begins.get(word.text) ?? []) {
++      if (!parts.every((part, k) => all[i + k]?.text === part)) continue
++      if (use.count++ === 0) use.first = word.at
++    }
++  })
++  return found
+ }
+ 
+ /** Words that look like a term and are none. */
+ export function strangers(terms: string[], all: Word[], isFirst: (word: Word) => boolean): Word[] {
+   const known = new Set(terms.flatMap((term) => words(term).map((word) => word.text)))
++  const seen = new Set<string>()
+   const found: Word[] = []
+   for (const word of all) {
+     if (!/^\p{Lu}/u.test(word.text) || known.has(word.text) || isFirst(word)) continue
+-    if (found.some((other) => other.text === word.text)) continue
++    if (seen.has(word.text)) continue
++    seen.add(word.text)
+     found.push(word)
+   }
+   return found
+diff --git a/src/words.ts b/src/words.ts
+index f863714f84dbb22bf0bdf6ae8b206637486caace..5363a9f636f8be1f59f283abdbb7d7c9644a0c1a 100644
+--- a/src/words.ts
++++ b/src/words.ts
+@@ -6,8 +6,16 @@ export function words(text: string): Word[] {
+ 
+ /** Tells the line and the column of a place in the text. */
+ export function places(text: string): (at: number) => { line: number; column: number } {
++  const begins = [0]
++  for (let at = text.indexOf('\n'); at >= 0; at = text.indexOf('\n', at + 1)) begins.push(at + 1)
+   return (at) => {
+-    const before = text.slice(0, at).split('\n')
+-    return { line: before.length, column: before[before.length - 1].length + 1 }
++    let low = 0
++    let high = begins.length
++    while (high - low > 1) {
++      const middle = (low + high) >> 1
++      if (begins[middle] <= at) low = middle
++      else high = middle
++    }
++    return { line: low + 1, column: at - begins[low] + 1 }
+   }
+ }

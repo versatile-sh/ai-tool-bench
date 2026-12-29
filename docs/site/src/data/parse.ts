@@ -251,6 +251,7 @@ export function armOf(value: unknown): Arm | undefined {
         toolRuns: toolRuns(raw['tool_runs']),
         ...(text(raw['pasted']) && { pasted: true }),
         version: text(obj(raw['tool'])['version']),
+        ...(raw['ours'] === true && { ours: true as const }),
       }
     : undefined
 }

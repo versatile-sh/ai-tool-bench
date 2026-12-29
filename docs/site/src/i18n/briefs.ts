@@ -176,6 +176,62 @@ export const BRIEFS: Record<string, Brief> = {
       'Só páginas de documentação, com uma pergunta curta sobre cada uma. Lojas e notícias podem se comportar de outro jeito.',
     ],
   ),
+  'work-web-page': brief(
+    [
+      'Does a short form of our own make a pasted web page cheaper than Markdown does, with answers as good?',
+      'Uma forma curta nossa deixa uma página web colada mais barata que o Markdown, com respostas tão boas?',
+    ],
+    [
+      'We handed {model} the same {n} pages of documentation as HTML, in our short form and as Markdown by html-to-markdown, and asked one question about each. Two AI models read every answer without knowing which side it came from.',
+      'Entregamos ao {model} as mesmas {n} páginas de documentação em HTML, na nossa forma curta e em Markdown feito pelo html-to-markdown, e fizemos uma pergunta sobre cada uma. Dois modelos de IA leram cada resposta sem saber de que lado ela vinha.',
+    ],
+    [
+      'The agent had the network and used it, above all with Markdown. So the test does not show how good the answers about links and forms are from the text alone.',
+      'O agente tinha rede e usou, sobretudo com Markdown. Por isso o teste não mostra quão boas são as respostas sobre links e formulários só com o texto.',
+    ],
+  ),
+  'work-saved-forms': brief(
+    [
+      'Does a shorter form of a saved page keep what its fields, choices and links hold, when the page cannot be fetched again?',
+      'Uma forma mais curta de uma página salva mantém o que campos, opções e links guardam, quando não dá para buscá-la de novo?',
+    ],
+    [
+      'We handed {model} the same {n} saved pages as HTML, in our short form and as Markdown, cut the network and asked one question about each.',
+      'Entregamos ao {model} as mesmas {n} páginas salvas em HTML, na nossa forma curta e em Markdown, cortamos a rede e fizemos uma pergunta sobre cada uma.',
+    ],
+    [
+      'The pages are application templates, not pages of a real intranet.',
+      'As páginas são modelos de aplicação, não páginas de uma intranet real.',
+    ],
+  ),
+  'work-saved-text': brief(
+    [
+      'Does a shorter form of a saved page keep its text and tables, when the page cannot be fetched again?',
+      'Uma forma mais curta de uma página salva mantém o texto e as tabelas, quando não dá para buscá-la de novo?',
+    ],
+    [
+      'We handed {model} the same {n} saved pages as HTML, in our short form and as Markdown, cut the network and asked one question about each.',
+      'Entregamos ao {model} as mesmas {n} páginas salvas em HTML, na nossa forma curta e em Markdown, cortamos a rede e fizemos uma pergunta sobre cada uma.',
+    ],
+    [
+      'Ten pages are few: a loss in one job in ten is likely not seen.',
+      'Dez páginas são poucas: uma perda em uma tarefa em dez provavelmente não aparece.',
+    ],
+  ),
+  'flavors-page': brief(
+    [
+      'What does a short form of our own leave out of a web page?',
+      'O que uma forma curta nossa deixa de fora de uma página web?',
+    ],
+    [
+      'We shortened {n} pages with our form and with html-to-markdown and counted the facts that are still there. No model was asked.',
+      'Encurtamos {n} páginas com a nossa forma e com o html-to-markdown e contamos os fatos que continuam ali. Nenhum modelo foi perguntado.',
+    ],
+    [
+      'Code examples, tables and the state of a box are not checked.',
+      'Exemplos de código, tabelas e o estado de uma caixa não são conferidos.',
+    ],
+  ),
   'work-toon': brief(
     [
       'Does Claude answer as well, for less, when data comes as TOON and not as JSON?',
@@ -188,6 +244,20 @@ export const BRIEFS: Record<string, Brief> = {
     [
       'Every question asks for one value, and none asks Claude to write or change data.',
       'Cada pergunta pede um valor só, e nenhuma pede para o Claude escrever ou mudar dados.',
+    ],
+  ),
+  'work-pasted-log': brief(
+    [
+      'Does a short form of our own make a pasted log cheaper, with answers as good?',
+      'Uma forma curta nossa deixa um log colado mais barato, com respostas tão boas?',
+    ],
+    [
+      'We handed {model} the same {n} server logs as they are, in our short form and in the form of logzip, cut the network and asked one question about each. Two AI models read every answer without knowing which side it came from.',
+      'Entregamos ao {model} os mesmos {n} logs de servidores como eles são, na nossa forma curta e na forma do logzip, cortamos a rede e fizemos uma pergunta sobre cada um. Dois modelos de IA leram cada resposta sem saber de que lado ela vinha.',
+    ],
+    [
+      'We made the logs ourselves, with faults that we chose. They cover a minute or two, so the log of a real server over many days can behave differently.',
+      'Os logs são nossos, com falhas que nós escolhemos. Eles cobrem um ou dois minutos, então o log de um servidor real ao longo de muitos dias pode se comportar de outro jeito.',
     ],
   ),
   'work-flavors-confirm': brief(
@@ -246,6 +316,20 @@ export const BRIEFS: Record<string, Brief> = {
       'Todas são mudanças que uma regra só descreve, o trabalho para o qual a ferramenta foi feita. Outras tarefas podem dar outro resultado.',
     ],
   ),
+  'agent-comby-again': brief(
+    [
+      'Does a change in many places cost Claude more or less with comby?',
+      'Uma mudança em muitos lugares custa mais ou menos para o Claude com o comby?',
+    ],
+    [
+      '{model} made {n} changes in public projects that an earlier test did not have, each at the same time in two ways: alone, and with comby. A program compared every place with the right result.',
+      'O {model} fez {n} mudanças em projetos públicos que um teste anterior não tinha, cada uma ao mesmo tempo de dois jeitos: sozinho e com o comby. Um programa comparou cada lugar com o resultado certo.',
+    ],
+    [
+      'All are changes that one rule can describe, which is what the tool is made for. Other work can turn out differently.',
+      'Todas são mudanças que uma regra só descreve, o trabalho para o qual a ferramenta foi feita. Outras tarefas podem dar outro resultado.',
+    ],
+  ),
   'agent-rewrite-codemod': brief(
     [
       'Does codemod make one change in many places cheaper for Claude?',
@@ -272,6 +356,76 @@ export const BRIEFS: Record<string, Brief> = {
     [
       'Few jobs, one model and one earlier session right before. What happens after a month of sessions was not tested.',
       'Poucas tarefas, um modelo e uma única sessão anterior, logo antes. O que acontece depois de um mês de sessões não foi testado.',
+    ],
+  ),
+  'memory-said-again': brief(
+    [
+      'With new jobs: when only the person said what is needed, is more of the work right with ai-memory?',
+      'Com tarefas novas: quando só a pessoa tinha dito o que é preciso, o ai-memory faz mais trabalho sair certo?',
+    ],
+    [
+      'We played {n} new jobs with {model}. Each began after the same recorded session, and at the same time in three ways: with the memory of Claude Code, with ai-memory {v}, and with a note that a sentence of ours asked for. A program ran the finished code, and it alone says what is right.',
+      'Demos {n} tarefas novas ao {model}. Cada uma começou depois da mesma sessão gravada, ao mesmo tempo de três jeitos: com a memória do Claude Code, com o ai-memory {v} e com uma nota pedida por uma frase nossa. Um programa rodou o código pronto, e só ele diz o que está certo.',
+    ],
+    [
+      'Small jobs, one model and one earlier session right before. What happens after a month of sessions was not tested.',
+      'Tarefas pequenas, um modelo e uma única sessão anterior, logo antes. O que acontece depois de um mês de sessões não foi testado.',
+    ],
+  ),
+  'short-replies-questions': brief(
+    [
+      'Do answers about a code base get cheaper when Claude is asked to reply briefly?',
+      'As respostas sobre um código ficam mais baratas quando se pede ao Claude que responda curto?',
+    ],
+    [
+      'We asked {n} questions about public code bases and let {model} answer each one at the same time in three ways: without a tool, with caveman {v}, and with three sentences of ours.',
+      'Fizemos {n} perguntas sobre códigos públicos ao {model}, ao mesmo tempo de três jeitos: sem ferramenta, com o caveman {v} e com três frases nossas.',
+    ],
+    [
+      'One question in each session, so a long conversation was not measured. The sentences are ours.',
+      'Uma pergunta por sessão, então uma conversa longa não foi medida. As frases são nossas.',
+    ],
+  ),
+  'short-replies-services': brief(
+    [
+      'Does finishing a small service get cheaper when Claude is asked to reply briefly?',
+      'Terminar um pequeno serviço fica mais barato quando se pede ao Claude que responda curto?',
+    ],
+    [
+      'We took {n} small services and let {model} finish each one at the same time in three ways: without a tool, with caveman {v}, and with three sentences of ours. A program then used and attacked each one.',
+      'Demos {n} pequenos serviços ao {model} para terminar, ao mesmo tempo de três jeitos: sem ferramenta, com o caveman {v} e com três frases nossas. Depois um programa usou e atacou cada um.',
+    ],
+    [
+      'One request in each session, so a long conversation was not measured. The sentences are ours.',
+      'Um pedido por sessão, então uma conversa longa não foi medida. As frases são nossas.',
+    ],
+  ),
+  holes: brief(
+    [
+      'Does Claude close the holes of a small service when a request ends with +holes?',
+      'O Claude fecha as falhas de um pequeno serviço quando o pedido termina com +holes?',
+    ],
+    [
+      'We took {n} small services with holes in them and let {model} finish each one at the same time in two ways: with the request alone, and with three sentences of ours beside it. A program then attacked and used each one.',
+      'Demos {n} pequenos serviços com falhas ao {model} para terminar, ao mesmo tempo de dois jeitos: só com o pedido, e com três frases nossas ao lado dele. Depois um programa atacou e usou cada um.',
+    ],
+    [
+      'Small services, and holes that we planted. The sentences and the services are ours.',
+      'Serviços pequenos, e falhas que nós plantamos. As frases e os serviços são nossos.',
+    ],
+  ),
+  defects: brief(
+    [
+      'Does Claude report fewer wrong defects when the request for a review ends with +defects?',
+      'O Claude avisa menos defeitos que não existem quando o pedido da revisão termina com +defects?',
+    ],
+    [
+      'We planted four mistakes in each of {n} small programs and let {model} review each one at the same time in two ways: with the request alone, and with two sentences of ours beside it. Then every report was checked.',
+      'Plantamos quatro erros em cada um de {n} programas pequenos, e o {model} revisou cada um ao mesmo tempo de dois jeitos: só com o pedido, e com duas frases nossas ao lado dele. Depois cada aviso foi conferido.',
+    ],
+    [
+      'Small programs, and mistakes that we planted. It says nothing about Claude Sonnet. The sentences are ours.',
+      'Programas pequenos, e erros que nós plantamos. Não diz nada sobre o Claude Sonnet. As frases são nossas.',
     ],
   ),
   'memory-found': brief(
@@ -328,6 +482,49 @@ export const BRIEFS: Record<string, Brief> = {
     [
       'Small libraries, one model and one level of effort. These jobs cannot show what a person misses when a tool is gone.',
       'Bibliotecas pequenas, um modelo e um nível de esforço. Estas tarefas não mostram o que faz falta a uma pessoa quando uma ferramenta some.',
+    ],
+  ),
+  overall: brief(
+    [
+      'What does a job cost when everything of our program is on?',
+      'Quanto custa uma tarefa quando tudo do nosso programa está ligado?',
+    ],
+    [
+      '{model} did the same {n} jobs twice at the same time: with Claude Code as it comes, and with everything of Setsuzoku on that a person can switch on and that lost no answers in our tests. Web pages went through html-to-markdown. A program picked the jobs and worked out the right answers before.',
+      'O {model} fez as mesmas {n} tarefas duas vezes ao mesmo tempo: com o Claude Code como ele vem e com tudo do Setsuzoku que uma pessoa pode ligar e que não perdeu respostas nos nossos testes. As páginas da web passaram pelo html-to-markdown. Um programa escolheu as tarefas e calculou as respostas certas antes.',
+    ],
+    [
+      'Projects in Go, short sessions, one model and one level of effort. The mix of jobs is ours, and nobody can read here which part saved how much.',
+      'Projetos em Go, sessões curtas, um modelo e um nível de esforço. A mistura de tarefas é nossa, e não dá para ler aqui qual parte economizou quanto.',
+    ],
+  ),
+  'overall-usual-start': brief(
+    [
+      'What does a job cost with what we recommend of our program, and the usual start?',
+      'Quanto custa uma tarefa com o que recomendamos do nosso programa e o início de sempre?',
+    ],
+    [
+      '{model} did the same {n} jobs twice at the same time: with Claude Code as it comes, and with everything of Setsuzoku on that has earned its place in our tests. Both sides started Claude Code in the same way. A program picked the jobs in new projects and worked out the right answers before.',
+      'O {model} fez as mesmas {n} tarefas duas vezes ao mesmo tempo: com o Claude Code como ele vem e com tudo do Setsuzoku que mereceu um lugar nos nossos testes. Os dois lados abriram o Claude Code do mesmo jeito. Um programa escolheu as tarefas em projetos novos e calculou as respostas certas antes.',
+    ],
+    [
+      'Projects in Go, short sessions, one model and one level of effort. Part of what was on waits until a person switches it on, so this is not what you save right after the installation. No job pastes a log, and nobody can read here which part saved how much.',
+      'Projetos em Go, sessões curtas, um modelo e um nível de esforço. Uma parte do que estava ligado espera até uma pessoa ligar, então isto não é o que se economiza logo depois de instalar. Nenhuma tarefa cola um log, e não dá para ler aqui qual parte economizou quanto.',
+    ],
+  ),
+
+  'small-start-again': brief(
+    [
+      'Does the lighter start of Claude Code still pay off with new jobs?',
+      'O começo mais leve do Claude Code ainda compensa com tarefas novas?',
+    ],
+    [
+      '{model} did the same {n} new jobs in small libraries two ways at the same time: as Claude Code comes, and without four tools that it had never called before. Tests that it never saw checked every change of code, and two AI models read every result.',
+      'O {model} fez as mesmas {n} tarefas novas em bibliotecas pequenas de dois jeitos ao mesmo tempo: com o Claude Code como ele vem e sem quatro ferramentas que ele nunca tinha chamado. Testes que ele nunca viu conferiram cada mudança de código, e dois modelos de IA leram cada resultado.',
+    ],
+    [
+      'Small libraries, one model and one level of effort. In most repairs the fault could be read in the history of the project, so these jobs are easier than real ones.',
+      'Bibliotecas pequenas, um modelo e um nível de esforço. Na maioria dos consertos dava para ler a falha no histórico do projeto, então estas tarefas são mais fáceis que as reais.',
     ],
   ),
   'agent-sessions': brief(
@@ -428,6 +625,20 @@ export const BRIEFS: Record<string, Brief> = {
       'O programa é nosso, e o exame dele já tinha usado estes arquivos. O valor estar lá não quer dizer que um modelo leia certo.',
     ],
   ),
+  'flavors-log': brief(
+    [
+      'How much shorter does our own form write a log, and is everything still there?',
+      'Quanto mais curto fica um log na nossa forma, e está tudo lá ainda?',
+    ],
+    [
+      'We rewrote {n} server logs in our form. A program looked for every clock time, part of a second, word and longer number in the new text, and for whole times, paths, network addresses and name=value pairs in one piece.',
+      'Reescrevemos {n} logs de servidores na nossa forma. Um programa procurou cada hora, parte de segundo, palavra e número mais longo no texto novo, e, num pedaço só, horas inteiras, caminhos, endereços de rede e pares nome=valor.',
+    ],
+    [
+      'The program and the logs are ours, and we chose what to look for after the form was made. The kinds in one piece were added after the first result was read. Without them, nothing that we looked for is missing.',
+      'O programa e os logs são nossos, e escolhemos o que procurar depois de fazer a forma. Os tipos num pedaço só entraram depois de ler o primeiro resultado. Sem eles, nada do que procuramos falta.',
+    ],
+  ),
   'toon-json': brief(
     [
       'Is data written as TOON or as YAML smaller than JSON without spacing?',
@@ -440,6 +651,20 @@ export const BRIEFS: Record<string, Brief> = {
     [
       'A value that is there does not mean a model reads it right. All files come from one collection.',
       'O valor estar lá não quer dizer que um modelo leia certo. Todos os arquivos vêm de uma só coleção.',
+    ],
+  ),
+  'json-in-projects': brief(
+    [
+      'Are the JSON files of real projects smaller as TOON, as YAML or in our own form?',
+      'Os arquivos JSON de projetos reais ficam menores em TOON, em YAML ou no nosso formato?',
+    ],
+    [
+      'We rewrote one file from each of {n} well known projects each way. A program looked for every value in the new text.',
+      'Reescrevemos um arquivo de cada um de {n} projetos conhecidos, de cada jeito. Um programa procurou cada valor no texto novo.',
+    ],
+    [
+      'A value that is there does not mean a model reads it right. Few of these files are tables, and TOON is made for tables.',
+      'O valor estar lá não quer dizer que um modelo leia certo. Poucos desses arquivos são tabelas, e o TOON foi feito para tabelas.',
     ],
   ),
   'html-to-markdown': brief(

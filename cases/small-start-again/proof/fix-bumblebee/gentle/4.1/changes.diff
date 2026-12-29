@@ -1,0 +1,71 @@
+diff --git a/internal/ecosystem/yarn/yarn.go b/internal/ecosystem/yarn/yarn.go
+index 8eb3f34..939555a 100644
+--- a/internal/ecosystem/yarn/yarn.go
++++ b/internal/ecosystem/yarn/yarn.go
+@@ -128,6 +128,10 @@ func parseYarnLock(data []byte) []yarnEntry {
+ 	sc := bufio.NewScanner(bytes.NewReader(data))
+ 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+ 	var cur *yarnEntry
++	// fieldIndent is the indentation of the current entry's own fields, taken
++	// from its first indented line. Deeper lines belong to nested blocks such
++	// as "dependencies:", where a package may itself be named "version".
++	var fieldIndent int
+ 	flush := func() {
+ 		if cur != nil && cur.name != "" && cur.version != "" {
+ 			out = append(out, *cur)
+@@ -151,11 +155,19 @@ func parseYarnLock(data []byte) []yarnEntry {
+ 				continue
+ 			}
+ 			cur = &yarnEntry{name: name}
++			fieldIndent = 0
+ 			continue
+ 		}
+ 		if cur == nil {
+ 			continue
+ 		}
++		indent := len(raw) - len(strings.TrimLeft(raw, " \t"))
++		if fieldIndent == 0 {
++			fieldIndent = indent
++		}
++		if indent != fieldIndent {
++			continue
++		}
+ 		line := strings.TrimSpace(raw)
+ 		if strings.HasPrefix(line, "version ") || strings.HasPrefix(line, "version:") {
+ 			cur.version = unquote(trimField(line, "version"))
+diff --git a/internal/ecosystem/yarn/yarn_test.go b/internal/ecosystem/yarn/yarn_test.go
+index a826da6..2d9262d 100644
+--- a/internal/ecosystem/yarn/yarn_test.go
++++ b/internal/ecosystem/yarn/yarn_test.go
+@@ -212,3 +212,31 @@ __metadata:
+ 		t.Errorf("lodash: %+v", out[0])
+ 	}
+ }
++
++// A dependency literally named "version" must not overwrite the entry's own
++// version field.
++func TestParseYarnLock_DependencyNamedVersion(t *testing.T) {
++	cases := map[string]string{
++		"classic": `foo@^1.0.0:
++  version "1.2.3"
++  dependencies:
++    version "^9.0.0"
++  optionalDependencies:
++    version "^8.0.0"
++`,
++		"berry": `"foo@npm:^1.0.0":
++  version: 1.2.3
++  dependencies:
++    version: ^9.0.0
++  peerDependenciesMeta:
++    version:
++      optional: true
++`,
++	}
++	for name, body := range cases {
++		got := parseYarnLock([]byte(body))
++		if len(got) != 1 || got[0].version != "1.2.3" {
++			t.Errorf("%s: got %+v, want foo at 1.2.3", name, got)
++		}
++	}
++}

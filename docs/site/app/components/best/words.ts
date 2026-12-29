@@ -76,6 +76,7 @@ export const JOB_WORDS: Record<string, JobWords> = {
   'find who calls a function': job('code', 'Find who calls a function', 'Achar quem chama uma função'),
   'read a web page': job('web', 'Read a web page', 'Ler uma página web'),
   'read a JSON file': job('data', 'Read a JSON file', 'Ler um arquivo JSON'),
+  'read a log': job('data', 'Read a log', 'Ler um log'),
 }
 
 const NO_TAGS: Words = { en: 'Text without tags', 'pt-br': 'Texto sem tags' }
@@ -187,6 +188,7 @@ export const jobWords = (id: string): JobWords => JOB_WORDS[id] ?? job('other', 
 /** The jobs whose own name has more than four words, as a list calls them. */
 const LISTED: Record<string, Words> = {
   'read a JSON file, pasted': { en: 'Pasted JSON', 'pt-br': 'JSON colado' },
+  'read a log, pasted': { en: 'Pasted log', 'pt-br': 'Log colado' },
   'see what changed': { en: 'See what changed', 'pt-br': 'Ver o que mudou' },
   'read the history of a project': { en: 'Read the history', 'pt-br': 'Ler o histórico' },
   'see which files are changed': { en: 'See changed files', 'pt-br': 'Ver arquivos mudados' },

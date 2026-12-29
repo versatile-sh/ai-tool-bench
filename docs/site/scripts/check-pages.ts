@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { readCases } from '../src/data/store.server.ts'
 import { DATA } from '../src/machine/address.ts'
+import { bareColoursIn } from '../src/machine/bare-colours.ts'
 import { nameFinder } from '../src/machine/names.ts'
 import { full } from '../src/machine/origin.ts'
 import { createHandler } from '../src/main.ts'
@@ -129,6 +130,8 @@ async function visit(page: string): Promise<void> {
   }
   const label = explains(page) ? undefined : oldLabelIn(readable(html))
   if (label) failures.push(`${page} says “${label}” and not what the test found`)
+  for (const { tone, number, row } of await bareColoursIn(html))
+    failures.push(`${page} shows “${number}” as ${tone} without the reason: ${row.slice(0, 120)}`)
   ids.set(page, new Set([...html.matchAll(/\sid="([^"]+)"/g)].flatMap((match) => match[1] ?? [])))
   for (const [, href] of html.matchAll(/<(?:a|link|script|img|source)\b[^>]*?\s(?:href|src)="([^"]+)"/g))
     if (href && !/^(mailto|data):/.test(href)) follow(href, page)

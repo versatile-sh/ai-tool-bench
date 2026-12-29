@@ -13,9 +13,9 @@ import (
 )
 
 type declaration struct {
-	ID, Function, Apart, Short string
-	Harness                    struct{ Judge, Quality string }
-	Arms                       []struct {
+	ID, Function, Apart, Short, Note string
+	Harness                          struct{ Judge, Quality string }
+	Arms                             []struct {
 		Name, Plain, Sentence, Asks, Pasted string
 		Tool                                struct {
 			Name, Version, SHA256 string
@@ -25,7 +25,7 @@ type declaration struct {
 }
 
 func (d declaration) says() map[string]string {
-	all := map[string]string{"function": d.Function, "short": d.Short, "judge": d.Harness.Judge, "quality": d.Harness.Quality}
+	all := map[string]string{"function": d.Function, "short": d.Short, "note": d.Note, "judge": d.Harness.Judge, "quality": d.Harness.Quality}
 	for _, arm := range d.Arms {
 		all[arm.Name+" plain"], all[arm.Name+" sentence"] = arm.Plain, arm.Sentence
 		all[arm.Name+" asks"], all[arm.Name+" pasted"] = arm.Asks, arm.Pasted
@@ -68,9 +68,9 @@ func TestAPublishedRecordingNamesItsWaysAsItsDeclarationDoes(t *testing.T) {
 }
 
 type described struct {
-	Title, Short, Question, Limits, Function, Apart string
-	Harness                                         map[string]any
-	Arms                                            []struct {
+	Title, Short, Note, Question, Limits, Function, Apart string
+	Harness                                               map[string]any
+	Arms                                                  []struct {
 		Name, Why string
 		Tool      struct{ Name string }
 	}
@@ -78,7 +78,7 @@ type described struct {
 }
 
 func (d described) says() string {
-	all := []string{d.Title, d.Short, d.Question, d.Limits, d.Function, d.Apart}
+	all := []string{d.Title, d.Short, d.Note, d.Question, d.Limits, d.Function, d.Apart}
 	for _, one := range d.Harness {
 		all = append(all, fmt.Sprint(one))
 	}

@@ -1,0 +1,1 @@
+- [Pool status log line](pool-status-log-line.md) — required `busy=2/8 queue=5 bad=1` format, no code until old log lines are cleaned up

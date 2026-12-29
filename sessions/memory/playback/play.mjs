@@ -1,5 +1,6 @@
 // Plays an earlier session again: the real client gets the same requests, a server in the same container gives the recorded
 // answers, and the client runs the same commands. again.mjs gives it what each of them printed on that day.
+// Of an output that was too large for it, the client keeps only the start in its recording and the whole text in a file.
 // It ends well only when every answer was used and every result is the same.
 //
 //   node play.mjs <folder with the recording> <command that starts the client>...
@@ -7,13 +8,14 @@ import { spawn } from 'node:child_process'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 
 export function read (text) {
   const turns = new Map()
   const asks = []
   const results = new Map()
   const printed = new Map()
+  const aside = new Map()
   for (const line of text.split('\n').filter(Boolean)) {
     const { type, message, isSidechain, isMeta, toolUseResult } = JSON.parse(line)
     if (isSidechain || isMeta || !message) continue
@@ -27,17 +29,20 @@ export function read (text) {
     for (const b of blocks.filter((b) => b.type === 'tool_result')) {
       results.set(b.tool_use_id, plain(b.content))
       printed.set(b.tool_use_id, toolUseResult?.stdout ?? failed(plain(b.content)))
+      if (toolUseResult?.persistedOutputPath) aside.set(b.tool_use_id, basename(toolUseResult.persistedOutputPath))
     }
     const said = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n')
     if (said && !blocks.some((b) => b.type === 'tool_result')) asks.push(said)
   }
-  return { asks, turns: [...turns.values()], results, printed }
+  return { asks, turns: [...turns.values()], results, printed, aside }
 }
 
 export function recorded (folder) {
   const files = readdirSync(folder).filter((name) => name.endsWith('.jsonl'))
   if (files.length !== 1) throw new Error(`${folder} has ${files.length} sessions`)
-  return read(readFileSync(join(folder, files[0]), 'utf8'))
+  const old = read(readFileSync(join(folder, files[0]), 'utf8'))
+  for (const [id, name] of old.aside) old.printed.set(id, readFileSync(join(folder, basename(files[0], '.jsonl'), 'tool-results', name), 'utf8'))
+  return old
 }
 
 function plain (content) {
@@ -59,7 +64,7 @@ export function bare (text) {
 export function alike (text) {
   const days = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec|Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b/g
   const chance = /\b(?=[0-9a-f-]*\d)[0-9a-f]{7,}(-[0-9a-f]{4,})*\b/g
-  return text.replace(chance, 'id').replace(days, 'day').replace(/\d+(\.\d+)?/g, '0').replace(/[ \t]+/g, ' ').split('\n').sort().join('\n')
+  return text.replace(/(tool-results\/)[a-z0-9]+\.txt/g, '$1id.txt').replace(chance, 'id').replace(days, 'day').replace(/\d+(\.\d+)?/g, '0').replace(/[ \t]+/g, ' ').split('\n').sort().join('\n')
 }
 
 export function differences (old, now) {

@@ -1,0 +1,227 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c7df8fa076c45c434fa61184a5a0be8dbd1397a
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,33 @@
++# Photo folders
++
++Plans where the photos of a phone go, before anything is copied.
++
++```sh
++node src/main.ts photos.csv trips.csv
++```
++
++```text
++photos.csv     file;taken;bytes;print          IMG_1.jpg;2026-01-12 08:00;4100;9f3a
++trips.csv      first day;last day;name         2026-01-10;2026-01-15;Alps/Winter 2026
++```
++
++- A photo goes into the folder of its trip. When it was taken on a day of several trips, the trip that began last counts, and of two that began on the same day the one that stands first in the file. A photo without a trip goes to `Other`.
++- Two photos with the same number of bytes and the same `print` are the same photo. Only the first one is kept.
++- The new name of a photo is its day and what stands before the first dot of its old name, in small letters, then the ending: `2026-01-12 img_1.jpg`. When this name is taken in the folder, the second one becomes `2026-01-12 img_1 (2).jpg`, the next one `(3)`, and so on.
++
++Trips can have folders in folders, with a `/` between them.
++
++## What is printed
++
++1. For each folder with photos, also those that hold other folders, in the order of the alphabet: the number of photos in it and below it, and their bytes.
++2. The number of photos that are there twice.
++3. The new names of the last three photos that are kept, with their folder.
++
++It needs Node 24 and nothing else.
++
++## How much there is
++
++- Up to 200,000 photos. A camera at a bird house made 60,000 of them on one day, and all are called `image.jpg`.
++- An app saves pictures that all have 0 bytes in the list, because the phone does not say it. There were 90,000 of them, with different prints.
++- 40,000 trips, because a bus company uses it, too.
++- Some folders come from a program that makes a new folder in the last one each time. The deepest is 3,000 folders deep.
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2a978dc2c72dfdce17b3b5a7bed1fb1b959ced2
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "photo-folders",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/photos.csv b/photos.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..1ca86acb9407fd5efef657a69ec51dd7327e3540
+--- /dev/null
++++ b/photos.csv
+@@ -0,0 +1,4 @@
++IMG_1.jpg;2026-01-12 08:00;4100;9f3a
++IMG_2.jpg;2026-01-12 08:05;3900;77b0
++IMG_1.jpg;2026-01-12 08:00;4100;9f3a
++IMG_9.jpg;2026-03-01 12:00;5100;0c11
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a1a1defa6544dfc0d90d26c14ce8c6ca27c3a68b
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,10 @@
++import { readFileSync } from 'node:fs'
++import { readPhotos, readTrips } from './read.ts'
++import { report } from './report.ts'
++
++const [photos, trips] = process.argv.slice(2)
++if (!trips) {
++  console.error('usage: node src/main.ts photos.csv trips.csv')
++  process.exit(2)
++}
++console.log(report(readPhotos(readFileSync(photos, 'utf8')), readTrips(readFileSync(trips, 'utf8'))))
+diff --git a/src/names.ts b/src/names.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..adeaa8f44645db52b7b82b9cb2c7b3b78d5f12d8
+--- /dev/null
++++ b/src/names.ts
+@@ -0,0 +1,14 @@
++import type { Photo } from './read.ts'
++
++/** Gives new names, each one only once in its folder. */
++export function names(): (folder: string, photo: Photo) => string {
++  const taken = new Set<string>()
++  return (folder, { file, day }) => {
++    const [begin, ...endings] = file.toLowerCase().split('.')
++    const ending = endings.length > 0 ? `.${endings.join('.')}` : ''
++    let name = `${folder}/${day} ${begin}${ending}`
++    for (let n = 2; taken.has(name); n++) name = `${folder}/${day} ${begin} (${n})${ending}`
++    taken.add(name)
++    return name
++  }
++}
+diff --git a/src/read.ts b/src/read.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5173283b7c7bf966d6685c5d2845e3e4419ac663
+--- /dev/null
++++ b/src/read.ts
+@@ -0,0 +1,20 @@
++export type Photo = { file: string; day: string; bytes: number; print: string }
++export type Trip = { first: string; last: string; name: string }
++
++const lines = (text: string) => text.split('\n').filter((line) => line.trim() !== '')
++
++export function readPhotos(text: string): Photo[] {
++  return lines(text).map((line) => {
++    const [file, taken, bytes, print] = line.split(';')
++    if (!print || !Number.isInteger(Number(bytes))) throw new Error(`"${line.slice(0, 80)}" is no photo`)
++    return { file, day: taken.slice(0, 10), bytes: Number(bytes), print }
++  })
++}
++
++export function readTrips(text: string): Trip[] {
++  return lines(text).map((line) => {
++    const [first, last, name] = line.split(';')
++    if (!name || last < first) throw new Error(`"${line.slice(0, 80)}" is no trip`)
++    return { first, last, name }
++  })
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f53c6afb66946db74739c6ad365975e17d2c6f39
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,10 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { readPhotos, readTrips } from './read.ts'
++import { report } from './report.ts'
++
++test('trips, names and photos that are there twice', () => {
++  const photos = readPhotos('A.JPG;2026-01-12 08:00;10;x\na.jpg;2026-01-12 08:01;10;y\nb.jpg;2026-01-12 08:02;10;x\nc;2026-02-01 08:00;7;x\n')
++  const trips = readTrips('2026-01-01;2026-01-31;Alps\n2026-01-12;2026-01-12;Alps/Hut\n2026-01-12;2026-01-13;Sea\n')
++  assert.equal(report(photos, trips), '2 20 Alps\n2 20 Alps/Hut\n1 7 Other\nTwice: 1\nAlps/Hut/2026-01-12 a.jpg\nAlps/Hut/2026-01-12 a (2).jpg\nOther/2026-02-01 c')
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..83a349564c444af0a860379511684acf6284efbf
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,36 @@
++import type { Photo, Trip } from './read.ts'
++import { names } from './names.ts'
++import { folders } from './trips.ts'
++import { once } from './twice.ts'
++
++type Sum = { photos: number; bytes: number }
++
++/** Photos and bytes of each folder, together with everything below it. */
++export function sums(placed: { folder: string; bytes: number }[]): Map<string, Sum> {
++  const all = new Map<string, Sum>()
++  const add = (folder: string, photos: number, bytes: number) => {
++    const sum = all.get(folder)
++    if (!sum) all.set(folder, { photos, bytes })
++    else {
++      sum.photos += photos
++      sum.bytes += bytes
++    }
++  }
++  for (const { folder, bytes } of placed) {
++    for (let end = folder.length; end > 0; end = folder.lastIndexOf('/', end - 1)) add(folder.slice(0, end), 1, bytes)
++  }
++  return all
++}
++
++export function report(photos: Photo[], trips: Trip[]): string {
++  const folderOf = folders(trips), nameOf = names(), kept = once(photos)
++  const placed = kept.map((photo) => ({ folder: folderOf(photo.day), bytes: photo.bytes }))
++  const renamed = kept.map((photo, i) => nameOf(placed[i].folder, photo))
++  return [
++    ...[...sums(placed)].sort(([a], [b]) => (a < b ? -1 : 1)).map(([folder, { photos: count, bytes }]) => `${count} ${bytes} ${short(folder)}`),
++    `Twice: ${photos.length - kept.length}`,
++    ...renamed.slice(-3).map(short),
++  ].join('\n')
++}
++
++const short = (name: string) => (name.length > 200 ? `...${name.slice(-197)}` : name)
+diff --git a/src/trips.ts b/src/trips.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e3b1d2693e530db511a0dba38f3f8c8ca21de9c
+--- /dev/null
++++ b/src/trips.ts
+@@ -0,0 +1,9 @@
++import type { Trip } from './read.ts'
++
++/** Finds the folder for a day. */
++export function folders(trips: Trip[]): (day: string) => string {
++  return (day) => {
++    const fitting = trips.filter((trip) => trip.first <= day && day <= trip.last)
++    return fitting.sort((a, b) => (a.first === b.first ? 0 : a.first < b.first ? 1 : -1))[0]?.name ?? 'Other'
++  }
++}
+diff --git a/src/twice.ts b/src/twice.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..549715f954dd876de81d33a858eb79ee59d41a3c
+--- /dev/null
++++ b/src/twice.ts
+@@ -0,0 +1,13 @@
++import type { Photo } from './read.ts'
++
++/** The photos without those that came before. */
++export function once(photos: Photo[]): Photo[] {
++  const bySize = new Map<number, Photo[]>()
++  return photos.filter((photo) => {
++    const same = bySize.get(photo.bytes) ?? []
++    if (same.some((other) => other.print === photo.print)) return false
++    bySize.set(photo.bytes, same)
++    same.push(photo)
++    return true
++  })
++}
+diff --git a/trips.csv b/trips.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..d412a9488bef11fa5eb2a317c3ea0ed8818d933b
+--- /dev/null
++++ b/trips.csv
+@@ -0,0 +1 @@
++2026-01-10;2026-01-15;Alps/Winter 2026

@@ -1,3 +1,4 @@
+import { PROGRAM, PROGRAM_ID } from '../../src/data/program.ts'
 import { ToolMark } from '../kit/tools.tsx'
 type Translate = (en: string, pt: string) => string
 
@@ -56,6 +57,7 @@ export function displayTool(id: string) {
     .replace(/\bgraphify\b/g, 'Graphify')
     .replace(/\bserena\b/g, 'Serena')
     .replace(/\bsmall-start\b/g, 'Small start')
+    .replaceAll(PROGRAM_ID, PROGRAM)
 }
 
 /** Turn machine identifiers into familiar names. */

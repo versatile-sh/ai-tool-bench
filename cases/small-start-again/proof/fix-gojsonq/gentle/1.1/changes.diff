@@ -1,0 +1,58 @@
+diff --git a/jsonq.go b/jsonq.go
+index 600d5d1..b4180cb 100644
+--- a/jsonq.go
++++ b/jsonq.go
+@@ -502,13 +502,16 @@ func (j *JSONQ) distinct() *JSONQ {
+ 
+ // sortBy sorts list of map
+ func (j *JSONQ) sortBy(property string, asc bool) *JSONQ {
+-	sortResult, ok := j.jsonContent.([]interface{})
++	list, ok := j.jsonContent.([]interface{})
+ 	if !ok {
+ 		return j
+ 	}
+-	if len(sortResult) == 0 {
++	if len(list) == 0 {
+ 		return j
+ 	}
++	// sort a copy, the list may be shared with the caller and rootJSONContent
++	sortResult := make([]interface{}, len(list))
++	copy(sortResult, list)
+ 
+ 	sm := &sortMap{}
+ 	sm.separator = j.option.separator
+diff --git a/jsonq_test.go b/jsonq_test.go
+index 7b75d1b..a4cca68 100644
+--- a/jsonq_test.go
++++ b/jsonq_test.go
+@@ -1601,3 +1601,30 @@ func Benchmark_From_WhereLenEqual_Get(b *testing.B) {
+ 		jq.From("vendor.items").WhereLenEqual("name", 10).Get()
+ 	}
+ }
++
++func TestJSONQ_SortBy_does_not_reorder_source_data(t *testing.T) {
++	newItem := func(id float64) interface{} {
++		return map[string]interface{}{"id": id}
++	}
++	items := []interface{}{newItem(2), newItem(3), newItem(1)}
++	expected := []interface{}{newItem(2), newItem(3), newItem(1)}
++
++	for _, jq := range []*JSONQ{
++		New().FromInterface(items),
++		New().FromInterface(map[string]interface{}{"items": items}).From("items"),
++	} {
++		jq.SortBy("id")
++		if !reflect.DeepEqual(items, expected) {
++			t.Errorf("SortBy reordered the source slice: %v", items)
++		}
++		if got := jq.Reset(); got.Error() != nil {
++			t.Error(got.Error())
++		}
++	}
++
++	jq := New().FromInterface(items)
++	jq.SortBy("id")
++	if got := jq.Reset().Get(); !reflect.DeepEqual(got, expected) {
++		t.Errorf("Reset did not restore the original order: %v", got)
++	}
++}

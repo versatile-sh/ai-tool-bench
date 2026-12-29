@@ -1,6 +1,6 @@
 import { Navigate, redirect, useOutletContext } from 'react-router'
 import { testPath } from '../../src/data/paths.ts'
-import { switchOnOf } from '../../src/data/short-outputs.server.ts'
+import { kindsAsked, switchOnOf } from '../../src/data/short-outputs.server.ts'
 import { languageOf } from '../../src/languages.ts'
 import { ToolCall } from '../components/select/call.tsx'
 import { callOfTool } from '../components/select/tool-call.server.ts'
@@ -24,12 +24,18 @@ export function loader(args: Route.LoaderArgs) {
   const digest = digestOf(suite, tool)
   if (digest) {
     const switchOn = switchOnOf(tool)
+    const kinds = switchOn && kindsAsked()
     return {
       digest,
       ours: callOfTool(tool),
       examples: examplesOf(suite, tool),
       sessions: sessionsOf(suite, tool),
-      flavors: switchOn && { rows: flavorRows(digest, switchOn), asked: switchOn.tests },
+      flavors: switchOn &&
+        kinds && {
+          rows: flavorRows(digest, switchOn, kinds),
+          asked: [...switchOn.tests, kinds.test],
+          refusal: kinds.refusal,
+        },
     }
   }
   const test = leadTest(suite, tool)

@@ -93,7 +93,7 @@ func Settle(c manifest.Case, stored result.Result, texts Evidence) (result.Resul
 		bench.average(&stored.Items[i])
 	}
 	for i := range stored.Exhibits {
-		if _, _, err := texts.read(&stored.Exhibits[i].Text); err != nil {
+		if _, _, err := texts.read(&stored.Exhibits[i].Text, false); err != nil {
 			return result.Result{}, fmt.Errorf("%s: %w", c.ID, err)
 		}
 	}
@@ -110,7 +110,7 @@ func (r *Bench) recount(items []result.Item, texts Evidence) error {
 		if at < 0 {
 			return fmt.Errorf("%s was not measured; run the case again", asked.ID)
 		}
-		out := row{Item: items[at]}
+		out := row{Item: items[at], closed: asked.Closed}
 		out.Family, out.Group = asked.Family, asked.Group
 		if !sameAnswers(asked.Answers, out.Answers) || !sameAnswers(asked.Neutral, out.Neutral) {
 			return fmt.Errorf("%s: its right answers changed; run the case again", asked.ID)
@@ -123,7 +123,7 @@ func (r *Bench) recount(items []result.Item, texts Evidence) error {
 			}
 			files, _ := out.Texts.Get(arm.Name)
 			for i := range files {
-				text, known, err := texts.read(&files[i])
+				text, known, err := texts.read(&files[i], asked.Closed)
 				if err != nil {
 					return fmt.Errorf("%s: %w", asked.ID, err)
 				}
@@ -162,7 +162,7 @@ func (r *Bench) countAgain(asked manifest.Item, out *row) error {
 func unexplained(arms []result.Arm) []result.Arm {
 	arms = slices.Clone(arms)
 	for i := range arms {
-		arms[i].Why, arms[i].ToolRuns, arms[i].Tool, arms[i].Plain, arms[i].Sentence, arms[i].Asks, arms[i].Pasted, arms[i].Ours, arms[i].Waits = "", nil, nil, "", "", "", "", false, ""
+		arms[i].Why, arms[i].ToolRuns, arms[i].Tool, arms[i].Plain, arms[i].Sentence, arms[i].Asks, arms[i].Pasted, arms[i].Ours, arms[i].Waits, arms[i].Pages = "", nil, nil, "", "", "", "", false, "", ""
 	}
 	return arms
 }
@@ -181,7 +181,7 @@ func (r *Bench) settle(stored result.Result) (result.Result, error) {
 		return result.Result{}, err
 	}
 	out := result.Result{
-		ID: c.ID, Title: c.Title, Short: c.Short, Question: c.Question, Limits: c.Limits, NoSaving: c.NoSaving, Apart: c.Apart, Function: c.Function, Order: c.Order, Evidence: c.Source.Evidence, FirstPart: c.Source.FirstPart, SmallestChange: c.SmallestChange,
+		ID: c.ID, Title: c.Title, Short: c.Short, Note: c.Note, Question: c.Question, Limits: c.Limits, NoSaving: c.NoSaving, Apart: c.Apart, Function: c.Function, Order: c.Order, Pages: c.Pages, Evidence: c.Source.Evidence, FirstPart: c.Source.FirstPart, SmallestChange: c.SmallestChange,
 		Harness: c.Harness, IndependentItems: c.Independent, Warnings: r.warnings(items), Exhibits: stored.Exhibits, Arms: c.Arms, MetricSpecs: c.Metrics, AnswerChecks: c.Answers, Inputs: c.Inputs, Made: stored.Made,
 		Standings: r.standings(items), Comparisons: comparisons,
 		Overhead: stored.Overhead, Claims: claims, Promises: r.promised(items), Items: items,

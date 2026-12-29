@@ -1,0 +1,56 @@
+diff --git a/pool.go b/pool.go
+index e3b7798..830af00 100644
+--- a/pool.go
++++ b/pool.go
+@@ -331,7 +331,10 @@ func (p *pool) subpoolWorker(task any) func() (output any, err error) {
+ }
+ 
+ func (p *pool) Go(task func()) error {
+-	return p.submit(task, p.nonBlocking)
++	// Skip the task if the pool context is canceled while it waits in the queue
++	wrappedTask := wrapTask[struct{}, func(error)](task, func(error) {}, p.ctx, p.panicRecovery)
++
++	return p.submit(wrappedTask, p.nonBlocking)
+ }
+ 
+ func (p *pool) Submit(task func()) Task {
+diff --git a/pool_test.go b/pool_test.go
+index 19ccecc..bf8414d 100644
+--- a/pool_test.go
++++ b/pool_test.go
+@@ -958,3 +958,35 @@ func TestPoolWaitingTasksUnderLoad(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestPoolGoSkipsQueuedTaskAfterContextCanceled(t *testing.T) {
++	for _, subpool := range []bool{false, true} {
++		ctx, cancel := context.WithCancel(context.Background())
++		pool := NewPool(1, WithContext(ctx))
++		if subpool {
++			pool = pool.NewSubpool(1)
++		}
++
++		started := make(chan struct{})
++		release := make(chan struct{})
++		var executed atomic.Bool
++
++		assert.Equal(t, nil, pool.Go(func() {
++			close(started)
++			<-release
++		}))
++		<-started
++		assert.Equal(t, nil, pool.Go(func() {
++			executed.Store(true)
++		}))
++
++		cancel()
++		close(release)
++		pool.StopAndWait()
++
++		assert.Equal(t, false, executed.Load())
++		assert.Equal(t, uint64(1), pool.CanceledTasks())
++		assert.Equal(t, uint64(1), pool.SuccessfulTasks())
++		assert.Equal(t, uint64(0), pool.FailedTasks())
++	}
++}

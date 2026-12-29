@@ -1,0 +1,207 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..13ca5368224d32954c3faada28002e5661069a23
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,33 @@
++# Shared cars
++
++Splits the costs of two cars that a street shares. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The box in each car sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `started` | `car` | a text that is not empty |
++|  | `driver` | a text that is not empty |
++|  | `km` | a whole number, 0 or more |
++| `stopped` | `car` | a text that is not empty |
++|  | `km` | a whole number, 0 or more |
++| `refuelled` | `car` | a text that is not empty |
++|  | `cents` | a whole number, 1 or more |
++|  | `litres` | a whole number, 1 or more |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each driver who has finished a trip, in the order of the alphabet: `<driver>: <kilometres> km`. The numbers of the box are those of the counter in the car, so a trip is the difference. Then `Fuel: <cents> for <litres> litres`. A stop of a car that has not started changes nothing. When a car starts twice, the first start is forgotten.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5411a4f2e3db2c20613787f58cb0266d9ae18f70
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,12 @@
++# Open
++
++**One more kind of message: `damaged`.**
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `damaged` | `car` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `cents` | a whole number, 1 or more |
++|  | `side` | one of `front`, `back`, `left`, `right` |
++
++The box can report a damage. Whoever drives the car at that moment pays it: the line of the driver ends with `, damage <cents>`, the sum of all damages. When nobody drives, the street pays, and the report ends with `Street: <cents>`. This last line only stands there when the street pays something.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f34393e0f39194a9f48459d012a115028b1c1386
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,8 @@
++{"kind": "started", "car": "red", "driver": "Nora", "km": 41200}
++{"kind": "refuelled", "car": "red", "cents": 6240, "litres": 38}
++{"kind": "started", "car": "blue", "driver": "Emil", "km": 0}
++{"kind": "stopped", "car": "red", "km": 41265}
++{"kind": "stopped", "car": "red", "km
++{"kind": "stopped", "car": "red", "km": 41300}
++{"kind": "stopped", "car": "blue", "km": 18}
++{"kind": "started", "car": "red", "driver": "Emil", "km": 41300}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2cf90a69b3633a1aec3f2fab3a98a11b20462c3
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "shared-cars",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/garage.ts b/src/garage.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2a8d2fd63a04c9b085ff7d8c98050aca68c532d5
+--- /dev/null
++++ b/src/garage.ts
+@@ -0,0 +1,34 @@
++import type { Message } from './messages.ts'
++
++export class Garage {
++  private trips = new Map<string, { driver: string; km: number }>()
++  private drivers = new Map<string, number>()
++  private fuel = { cents: 0, litres: 0 }
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'started':
++        this.trips.set(message.car, { driver: message.driver, km: message.km })
++        break
++      case 'stopped': {
++        const trip = this.trips.get(message.car)
++        if (!trip) break
++        this.drivers.set(trip.driver, (this.drivers.get(trip.driver) ?? 0) + message.km - trip.km)
++        this.trips.delete(message.car)
++        break
++      }
++      case 'refuelled':
++        this.fuel.cents += message.cents
++        this.fuel.litres += message.litres
++        break
++    }
++  }
++
++  report(): string[] {
++    const drivers = [...this.drivers].sort(([a], [b]) => (a < b ? -1 : 1))
++    return [
++      ...drivers.map(([driver, km]) => `${driver}: ${km} km`),
++      `Fuel: ${this.fuel.cents} for ${this.fuel.litres} litres`,
++    ]
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5684fe7993d33a2b8e5e8e4423eea2a51544e89a
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,9 @@
++export type Message =
++  | { kind: 'started'; car: string; driver: string; km: number }
++  | { kind: 'stopped'; car: string; km: number }
++  | { kind: 'refuelled'; car: string; cents: number; litres: number }
++
++/** Reads one line. */
++export function read(line: string): Message {
++  return JSON.parse(line) as Message
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..65106553c7815224cb8052e57277eab69b0fed04
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "started", "car": "red", "driver": "Nora", "km": 41200}',
++    '{"kind": "stopped", "car": "red", "km": 41265}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Nora: 65 km\nFuel: 0 for 0 litres\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..727c609aacde09353ed4212b17f6393728520320
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Garage } from './garage.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const garage = new Garage()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    garage.take(message)
++  })
++  return [...garage.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

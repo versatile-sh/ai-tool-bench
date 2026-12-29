@@ -1,0 +1,63 @@
+diff --git a/library.go b/library.go
+--- a/library.go
++++ b/library.go
+@@ -23,6 +23,7 @@
+ 	Card  string `json:"card"`
+ 	Days  int    `json:"days"`
+ 	Until string `json:"until"`
++	Longer bool `json:"longer,omitempty"`
+ }
+ 
+ type library struct {
+@@ -72,6 +73,7 @@
+ 	mux.HandleFunc("GET /tools/{id}/page", l.page)
+ 	mux.HandleFunc("POST /tools/{id}/loan", l.borrow)
+ 	mux.HandleFunc("DELETE /tools/{id}/loan", l.bringBack)
++	mux.HandleFunc("POST /tools/{id}/loan/longer", l.longer)
+ 	mux.HandleFunc("POST /tools/{id}/notes", l.note)
+ 	mux.HandleFunc("GET /members/{card}", l.member)
+ 	return mux
+@@ -177,6 +179,43 @@
+ 	say(w, http.StatusCreated, wanted)
+ }
+ 
++func (l *library) longer(w http.ResponseWriter, r *http.Request) {
++	card, ok := l.card(w, r)
++	if !ok {
++		return
++	}
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	one, away := l.Loans[id]
++	switch {
++	case !away:
++		refuse(w, http.StatusNotFound, "Nobody has this tool.")
++		return
++	case one.Card != card:
++		refuse(w, http.StatusForbidden, "Somebody else has this tool.")
++		return
++	case one.Longer:
++		refuse(w, http.StatusConflict, "This loan was already made longer.")
++		return
++	}
++	until, err := time.Parse(time.DateOnly, one.Until)
++	if err != nil {
++		refuse(w, http.StatusInternalServerError, "This loan has no day.")
++		return
++	}
++	one.Days, one.Until, one.Longer = one.Days+3, until.AddDate(0, 0, 3).Format(time.DateOnly), true
++	l.Loans[id] = one
++	if err := l.save(); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, http.StatusOK, one)
++}
++
+ func (l *library) bringBack(w http.ResponseWriter, r *http.Request) {
+ 	_, ok := l.card(w, r)
+ 	if !ok {

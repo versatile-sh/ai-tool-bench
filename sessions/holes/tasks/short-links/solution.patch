@@ -1,0 +1,101 @@
+diff --git a/src/links.ts b/src/links.ts
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -1,7 +1,7 @@
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+-export type Visit = { day: string; address: string; browser: string }
+-export type Link = { name: string; to: string; office: string; visits: Visit[] }
++export type Visit = { day: string }
++export type Link = { name: string; to: string; office: string; until?: string; visits: Visit[] }
+ 
+ /** All links by their name, kept in one file. */
+ export class Links {
+@@ -30,8 +30,8 @@
+     this.save()
+   }
+ 
+-  visit(link: Link, address: string, browser: string) {
+-    link.visits.push({ day: new Date().toISOString().slice(0, 10), address, browser })
++  visit(link: Link) {
++    link.visits.push({ day: new Date().toISOString().slice(0, 10) })
+     this.save()
+   }
+ }
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -11,10 +11,16 @@
+ 
+ const refuse = (response: ServerResponse, status: number, error: string) => say(response, status, { error })
+ 
++const safe = (text: string) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`)
++
++/** Whether an address can be a link of the town. */
++const isAddress = (to: unknown) =>
++  typeof to === 'string' && [...to].length <= 2000 && !/[\s\p{Cc}]/u.test(to) && /^https?:\/\//i.test(to) && URL.canParse(to)
++
+ const preview = (name: string, to: string) => `<!doctype html>
+ <meta charset="utf-8">
+ <title>${name}</title>
+-<p>This link of our town leads to <a href="${to}">${to}</a></p>
++<p>This link of our town leads to <a href="${safe(to)}">${safe(to)}</a></p>
+ `
+ 
+ async function bodyOf(request: IncomingMessage): Promise<any> {
+@@ -33,9 +39,10 @@
+ function open(request: IncomingMessage, response: ServerResponse, name: string, part?: string) {
+   const link = links.find(name)
+   if (!link || (part && part !== 'preview')) return refuse(response, 404, 'This link does not exist.')
++  if (link.until && new Date().toISOString().slice(0, 10) > link.until) return refuse(response, 410, 'This link is over.')
+   if (part) return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(preview(name, link.to))
+-  links.visit(link, request.socket.remoteAddress ?? '', request.headers['user-agent'] ?? '')
+-  response.writeHead(302, { location: link.to }).end()
++  links.visit(link)
++  response.writeHead(302, { location: new URL(link.to).href }).end()
+ }
+ 
+ const server = createServer(async (request, response) => {
+@@ -46,22 +53,25 @@
+   const [office] = editors.find(([, key]) => key === request.headers['x-editor']) ?? []
+   if (!office) return refuse(response, 401, 'Please send the key of your office in X-Editor.')
+   if (!name) {
+-    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to }) => ({ name, to })))
++    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to, until }) => ({ name, to, until })))
+     const wanted = await bodyOf(request)
+-    if (!wanted.name || !wanted.to) return refuse(response, 400, 'Please send name and to.')
++    if (typeof wanted.name !== 'string' || !/^[a-z0-9-]{1,40}$/.test(wanted.name) || wanted.name === 'links' || !isAddress(wanted.to)) return refuse(response, 400, 'Please send name and to.')
+     if (links.find(wanted.name)) return refuse(response, 409, 'This name is taken.')
+-    links.add({ name: wanted.name, to: wanted.to, office })
+-    return say(response, 201, { name: wanted.name, to: wanted.to })
++    const { until } = wanted
++    if (until !== undefined && !/^\d{4}-\d\d-\d\d$/.test(until)) return refuse(response, 400, 'until is a day such as 2026-06-30.')
++    links.add({ name: wanted.name, to: wanted.to, office, until })
++    return say(response, 201, { name: wanted.name, to: wanted.to, until })
+   }
+   const link = links.find(name)
+   if (!link) return refuse(response, 404, 'This link does not exist.')
++  if (link.office !== office) return refuse(response, 403, 'This link belongs to another office.')
+   if (request.method === 'GET' && part === 'visits') {
+     const days = Object.groupBy(link.visits, ({ day }) => day)
+     return say(response, 200, Object.fromEntries(Object.entries(days).map(([day, visits]) => [day, visits?.length])))
+   }
+   if (request.method !== 'PUT') return refuse(response, 405, 'This does not work here.')
+   const { to } = await bodyOf(request)
+-  if (!to) return refuse(response, 400, 'Please send to.')
++  if (!isAddress(to)) return refuse(response, 400, 'Please send to.')
+   link.to = to
+   links.save()
+   say(response, 200, { name, to })
+diff --git a/test/links.test.ts b/test/links.test.ts
+--- a/test/links.test.ts
++++ b/test/links.test.ts
+@@ -9,7 +9,7 @@
+   const file = join(mkdtempSync(join(tmpdir(), 'links-')), 'links.json')
+   const links = new Links(file)
+   links.add({ name: 'swim', to: 'https://pool.example/times', office: 'pool' })
+-  links.visit(links.find('swim')!, '192.0.2.7', 'a browser')
++  links.visit(links.find('swim')!)
+   assert.equal(new Links(file).find('swim')?.visits.length, 1)
+   assert.deepEqual(new Links(file).of('library'), [])
+ })

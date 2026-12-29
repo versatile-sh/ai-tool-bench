@@ -1,0 +1,85 @@
+diff --git a/pool.go b/pool.go
+index e3b7798..db128f7 100644
+--- a/pool.go
++++ b/pool.go
+@@ -139,6 +139,7 @@ type pool struct {
+ 	mutex               sync.Mutex
+ 	parent              *pool
+ 	ctx                 context.Context
++	hasContext          bool // Set if this pool or one of its parents was given a context
+ 	cancel              context.CancelCauseFunc
+ 	nonBlocking         bool
+ 	panicRecovery       bool
+@@ -331,6 +332,11 @@ func (p *pool) subpoolWorker(task any) func() (output any, err error) {
+ }
+ 
+ func (p *pool) Go(task func()) error {
++	if p.hasContext {
++		// Skip the task if the context is canceled while it waits in the queue
++		return p.submit(wrapTask[struct{}, func(error)](task, func(error) {}, p.ctx, p.panicRecovery), p.nonBlocking)
++	}
++
+ 	return p.submit(task, p.nonBlocking)
+ }
+ 
+@@ -600,6 +606,7 @@ func newPool(maxConcurrency int, parent *pool, options ...Option) *pool {
+ 	if parent != nil {
+ 		pool.parent = parent
+ 		pool.ctx = parent.Context()
++		pool.hasContext = parent.hasContext
+ 		pool.queueSize = parent.queueSize
+ 		pool.nonBlocking = parent.nonBlocking
+ 		pool.panicRecovery = parent.panicRecovery
+diff --git a/pool_test.go b/pool_test.go
+index 19ccecc..7c4d415 100644
+--- a/pool_test.go
++++ b/pool_test.go
+@@ -958,3 +958,36 @@ func TestPoolWaitingTasksUnderLoad(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestPoolGoSkipsQueuedTaskWhenContextCanceled(t *testing.T) {
++	ctx, cancel := context.WithCancel(context.Background())
++	pool := NewPool(1, WithContext(ctx))
++	subpool := NewPool(1, WithContext(ctx)).NewSubpool(1)
++
++	for _, p := range []Pool{pool, subpool} {
++		started := make(chan struct{})
++		release := make(chan struct{})
++
++		assert.Equal(t, nil, p.Go(func() {
++			close(started)
++			<-release
++		}))
++		<-started
++
++		var executed atomic.Bool
++		assert.Equal(t, nil, p.Go(func() {
++			executed.Store(true)
++		}))
++
++		defer func(p Pool) {
++			close(release)
++			p.StopAndWait()
++
++			assert.Equal(t, false, executed.Load())
++			assert.Equal(t, uint64(1), p.CanceledTasks())
++			assert.Equal(t, uint64(1), p.SuccessfulTasks())
++		}(p)
++	}
++
++	cancel()
++}
+diff --git a/pooloptions.go b/pooloptions.go
+index f3f0412..a882432 100644
+--- a/pooloptions.go
++++ b/pooloptions.go
+@@ -10,6 +10,7 @@ type Option func(*pool)
+ func WithContext(ctx context.Context) Option {
+ 	return func(p *pool) {
+ 		p.ctx = ctx
++		p.hasContext = true
+ 	}
+ }
+ 

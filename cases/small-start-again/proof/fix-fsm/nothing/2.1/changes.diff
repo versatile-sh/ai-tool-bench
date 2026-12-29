@@ -1,0 +1,79 @@
+diff --git a/fsm.go b/fsm.go
+index f3af5f2..7624179 100644
+--- a/fsm.go
++++ b/fsm.go
+@@ -350,6 +350,11 @@ func (f *FSM) Event(ctx context.Context, event string, args ...interface{}) erro
+ 				if e.Err == nil {
+ 					e.Err = ctx.Err()
+ 				}
++				// discard the cancelled transition so that it does not
++				// block later events
++				f.stateMu.Lock()
++				f.transition = nil
++				f.stateMu.Unlock()
+ 				return
+ 			}
+ 
+diff --git a/fsm_test.go b/fsm_test.go
+index 6a8dadf..7c31cad 100644
+--- a/fsm_test.go
++++ b/fsm_test.go
+@@ -1066,3 +1066,58 @@ func TestEventAndCanInGoroutines(t *testing.T) {
+ 	}
+ 	wg.Wait()
+ }
++
++func TestEventAfterCancelledContext(t *testing.T) {
++	fsm := NewFSM(
++		"start",
++		Events{{Name: "run", Src: []string{"start"}, Dst: "end"}},
++		Callbacks{},
++	)
++	ctx, cancel := context.WithCancel(context.Background())
++	cancel()
++	if err := fsm.Event(ctx, "run"); !errors.Is(err, context.Canceled) {
++		t.Errorf("expected context canceled, got %v", err)
++	}
++	if fsm.Current() != "start" {
++		t.Errorf("expected state to be 'start', got %q", fsm.Current())
++	}
++	if !fsm.Can("run") {
++		t.Error("expected 'run' to be possible")
++	}
++	if err := fsm.Event(context.Background(), "run"); err != nil {
++		t.Errorf("expected no error, got %v", err)
++	}
++	if fsm.Current() != "end" {
++		t.Errorf("expected state to be 'end', got %q", fsm.Current())
++	}
++}
++
++func TestCancelledAsyncTransitionIsDiscardedByTransition(t *testing.T) {
++	fsm := NewFSM(
++		"start",
++		Events{{Name: "run", Src: []string{"start"}, Dst: "end"}},
++		Callbacks{
++			"leave_start": func(_ context.Context, e *Event) { e.Async() },
++		},
++	)
++	err := fsm.Event(context.Background(), "run")
++	asyncError, ok := err.(AsyncError)
++	if !ok {
++		t.Fatalf("expected AsyncError, got %v", err)
++	}
++	asyncError.CancelTransition()
++
++	// Still pending until Transition is called.
++	if _, ok := fsm.Event(context.Background(), "run").(InTransitionError); !ok {
++		t.Error("expected InTransitionError before Transition")
++	}
++	if err := fsm.Transition(); err != nil {
++		t.Errorf("expected no error, got %v", err)
++	}
++	if fsm.Current() != "start" {
++		t.Errorf("expected state to be 'start', got %q", fsm.Current())
++	}
++	if !fsm.Can("run") {
++		t.Error("expected 'run' to be possible after Transition")
++	}
++}

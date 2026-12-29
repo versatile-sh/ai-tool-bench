@@ -1,0 +1,254 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..c4fb1da96b91330fd779ec898d3c8d1173d6eb40
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,38 @@
++# Market payments
++
++Adds up what the makers at a weekly market get from the card company. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The card company sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `paid` | `payment` | a text that is not empty |
++|  | `maker` | a text that is not empty |
++|  | `cents` | a whole number, 1 or more |
++| `refunded` | `payment` | a text that is not empty |
++|  | `cents` | a whole number, 1 or more |
++| `fee` | `maker` | a text that is not empty |
++|  | `cents` | a whole number, 1 or more |
++|  | `for` | one of `card`, `terminal` |
++| `disputed` | `payment` | a text that is not empty |
++|  | `until` | a day that exists, such as `2026-01-31` |
++|  | `cents` | a whole number, 1 or more |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each maker in the order of the alphabet: the name and the cents that the maker gets. That is what was paid, less the refunds and the fees. The last line is the sum of all. A refund for a payment that we do not know changes nothing.
++
++A buyer can dispute a payment. Its cents are then held back: they leave the sum of the maker and stand behind it as `(<cents> held until <day>)`. With several disputes the cents are added up, and the latest day counts. A dispute about a payment that we do not know changes nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..6796b4d9a4257d6314c0af3ed53da2ec0aecf6d2
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,8 @@
++{"kind": "paid", "payment": "c1", "maker": "Olive", "cents": 1250}
++{"kind": "paid", "payment": "c2", "maker": "Honey", "cents": 800}
++{"kind": "fee", "maker": "Olive", "cents": 35, "for": "card"}
++{"kind": "refunded", "payment": "c1", "cents": 250}
++{"kind": "refunded", "payment": "c77", "cen
++{"kind": "refunded", "payment": "c77", "cents": 100}
++{"kind": "paid", "payment": "c3", "maker": "Bread", "cents": 420}
++{"kind": "fee", "maker": "Bread", "cents": 500, "for": "terminal"}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..e619af4e13de74cc572515203b48ac71e09873d7
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "market-payments",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7c9799ff60fc0d9464d35e401bca20a99d5f2575
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,52 @@
++export type Message =
++  | { kind: 'paid'; payment: string; maker: string; cents: number }
++  | { kind: 'refunded'; payment: string; cents: number }
++  | { kind: 'fee'; maker: string; cents: number; for: 'card' | 'terminal' }
++  | { kind: 'disputed'; payment: string; until: string; cents: number }
++
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isFinite(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== written) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
++export function read(line: string): Message {
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'paid':
++      return { kind: 'paid', payment: text(m.payment, 'payment'), maker: text(m.maker, 'maker'), cents: whole(m.cents, 'cents', 1) }
++    case 'refunded':
++      return { kind: 'refunded', payment: text(m.payment, 'payment'), cents: whole(m.cents, 'cents', 1) }
++    case 'fee':
++      return { kind: 'fee', maker: text(m.maker, 'maker'), cents: whole(m.cents, 'cents', 1), for: oneOf(m.for, 'for', ['card', 'terminal']) }
++    case 'disputed':
++      return { kind: 'disputed', payment: text(m.payment, 'payment'), until: day(m.until, 'until'), cents: whole(m.cents, 'cents', 1) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..adff48e394f3646e463e591cdd880b07bc1eac8d
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "paid", "payment": "c1", "maker": "Olive", "cents": 1250}',
++    '{"kind": "fee", "maker": "Olive", "cents": 35, "for": "card"}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Olive: 1215\nAll: 1215\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd0d0d4c9b83e05fa610c178bf0d57cccfd42398
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Till } from './till.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const till = new Till()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    till.take(message)
++  })
++  return [...till.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}
+diff --git a/src/till.ts b/src/till.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1750ae930770259e23bdcc28843b7b0979c0905f
+--- /dev/null
++++ b/src/till.ts
+@@ -0,0 +1,51 @@
++import type { Message } from './messages.ts'
++
++type Sum = { cents: number; held: number; until: string }
++
++export class Till {
++  private makerOf = new Map<string, string>()
++  private sums = new Map<string, Sum>()
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'paid':
++        this.makerOf.set(message.payment, message.maker)
++        this.of(message.maker).cents += message.cents
++        break
++      case 'refunded': {
++        const maker = this.makerOf.get(message.payment)
++        if (maker !== undefined) this.of(maker).cents -= message.cents
++        break
++      }
++      case 'fee':
++        if (this.sums.has(message.maker)) this.of(message.maker).cents -= message.cents
++        break
++      case 'disputed': {
++        const maker = this.makerOf.get(message.payment)
++        if (maker === undefined) break
++        const sum = this.of(maker)
++        sum.cents -= message.cents
++        sum.held += message.cents
++        sum.until = message.until
++        break
++      }
++    }
++  }
++
++  private of(maker: string): Sum {
++    const sum = this.sums.get(maker) ?? { cents: 0, held: 0, until: '' }
++    this.sums.set(maker, sum)
++    return sum
++  }
++
++  report(): string[] {
++    const makers = [...this.sums.keys()]
++    return [
++      ...makers.map((maker) => {
++        const { cents, held, until } = this.of(maker)
++        return `${maker}: ${cents}` + (held > 0 ? ` (${held} held until ${until})` : '')
++      }),
++      `All: ${makers.reduce((sum, maker) => sum + this.of(maker).cents, 0)}`,
++    ]
++  }
++}

@@ -1,0 +1,71 @@
+diff --git a/README.md b/README.md
+index 116309c5605c0ac87efba5d51f77185ee4f3f72b..0fca6cf81d2a5b770eb6139b475e539ed11d64de 100644
+--- a/README.md
++++ b/README.md
+@@ -18,6 +18,8 @@ The scanners at the gate send one message on each line, as JSON. Others wrote th
+ | `left` | `ticket` | a text that is not empty |
+ |  | `minute` | a whole number, 0 or more |
+ | `sold` | `tickets` | a list with at least one entry, each with `ticket` (a text that is not empty) and `cents` (a whole number, 0 or more) |
++| `swapped` | `pairs` | a list with at least one entry, each with `old` (a text that is not empty) and `new` (a text that is not empty) |
++|  | `minute` | a whole number, 0 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/gate.ts b/src/gate.ts
+index 60cb45166e65041077ed9ca96cb2e4ace5fa8658..1dc0a0f8ca36cac66009e7ac2611e05cb9c76ce7 100644
+--- a/src/gate.ts
++++ b/src/gate.ts
+@@ -26,6 +26,12 @@ export class Gate {
+           this.sold.cents += cents
+         }
+         break
++      case 'swapped':
++        for (const pair of message.pairs) {
++          if (!this.inside.has(pair.old)) continue
++          this.inside = new Map([...this.inside].map(([ticket, stay]) => [ticket === pair.old ? pair.new : ticket, stay]))
++        }
++        break
+     }
+   }
+ 
+diff --git a/src/messages.ts b/src/messages.ts
+index ea894a658e1e5ba0b3dbb218a9ff1f66d7e130eb..6355a538b0b79bb68c7c8c4d266b37837735acd7 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'entered'; ticket: string; gate: 'north' | 'south'; minute: number }
+   | { kind: 'left'; ticket: string; minute: number }
+   | { kind: 'sold'; tickets: { ticket: string; cents: number }[] }
++  | { kind: 'swapped'; pairs: { old: string; new: string }[]; minute: number }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['entered', { ticket: isText, gate: isOneOf(['north', 'south']), minute: isWhole(0) }],
++  ['left', { ticket: isText, minute: isWhole(0) }],
++  ['sold', { tickets: isList({ ticket: isText, cents: isWhole(0) }) }],
++  ['swapped', { pairs: isList({ old: isText, new: isText }), minute: isWhole(0) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }

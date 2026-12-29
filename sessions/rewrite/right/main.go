@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -44,8 +45,12 @@ func (s source) list(args []ast.Expr, order ...int) string {
 type finder func(s source, node ast.Node) (from ast.Node, text string, free bool)
 
 var jobs = map[string]finder{
-	"any":            emptyInterface,
-	"replace-all":    replaceAll,
+	"any":         emptyInterface,
+	"replace-all": replaceAll,
+	"all-replace-all": func(s source, node ast.Node) (from ast.Node, text string, free bool) {
+		from, text, _ = replaceAll(s, node)
+		return from, text, false
+	},
 	"ioutil":         ioutil,
 	"ioutil-imports": ioutilImports,
 	"test-first":     moved("DoTestCase", 2, 0, 1),
@@ -123,30 +128,66 @@ func moved(name string, order ...int) finder {
 	return func(s source, node ast.Node) (from ast.Node, text string, free bool) {
 		switch at := node.(type) {
 		case *ast.CallExpr:
-			if fun := s.cut(at.Fun); fun == name || strings.HasSuffix(fun, "."+name) {
-				return at, fun + "(" + s.list(at.Args, order...) + ")", false
+			fun := s.cut(at.Fun)
+			if len(at.Args) >= len(order) && (fun == name || strings.HasSuffix(fun, "."+name)) {
+				spread := ""
+				if at.Ellipsis.IsValid() {
+					spread = "..."
+				}
+				return at, fun + "(" + s.list(at.Args, whole(order, len(at.Args))...) + spread + ")", false
 			}
 		case *ast.FuncDecl:
-			if at.Name.Name == name {
-				params := []string{}
-				for _, field := range at.Type.Params.List {
-					for _, one := range field.Names {
-						params = append(params, one.Name+" "+s.cut(field.Type))
-					}
-				}
-				parts := []string{}
-				for _, i := range order {
-					parts = append(parts, params[i])
-				}
-				return at.Type.Params, "(" + strings.Join(parts, ", ") + ")", false
+			if at.Name.Name == name && at.Type.Params.NumFields() >= len(order) {
+				return at.Type.Params, "(" + s.parameters(at.Type.Params, order) + ")", false
 			}
 		}
 		return nil, "", false
 	}
 }
 
+func whole(order []int, size int) []int {
+	out := slices.Clone(order)
+	for i := len(order); i < size; i++ {
+		out = append(out, i)
+	}
+	return out
+}
+
+const orShorter = "\x00"
+
+func (s source) parameters(list *ast.FieldList, order []int) string {
+	names, kinds := []string{}, []string{}
+	for _, field := range list.List {
+		for _, one := range field.Names {
+			names, kinds = append(names, one.Name), append(kinds, s.cut(field.Type))
+		}
+	}
+	order = whole(order, len(names))
+	long, short := []string{}, []string{}
+	for at, i := range order {
+		long = append(long, names[i]+" "+kinds[i])
+		if at+1 < len(order) && kinds[order[at+1]] == kinds[i] {
+			short = append(short, names[i])
+		} else {
+			short = append(short, names[i]+" "+kinds[i])
+		}
+	}
+	if slices.Equal(long, short) {
+		return strings.Join(long, ", ")
+	}
+	return strings.Join(long, ", ") + orShorter + strings.Join(short, ", ")
+}
+
 func main() {
 	root := os.Args[2]
+	if name, order, ok := strings.Cut(os.Args[1], ":"); ok {
+		places := []int{}
+		if err := json.Unmarshal([]byte("["+order+"]"), &places); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		jobs[os.Args[1]] = moved(name, places...)
+	}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		switch {
 		case err != nil || entry.IsDir():
@@ -207,11 +248,9 @@ func places(job, root, path string) error {
 	return err
 }
 
-var shorter = strings.NewReplacer("expected string, contents string", "expected, contents string", "url string, method string", "url, method string")
-
 func spellings(text string) []string {
-	if short := shorter.Replace(text); short != text {
-		return []string{text, short}
+	if long, short, both := strings.Cut(text, orShorter); both {
+		return []string{long + ")", "(" + short}
 	}
 	return []string{text}
 }

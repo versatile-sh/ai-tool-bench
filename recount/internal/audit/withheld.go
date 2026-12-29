@@ -10,7 +10,8 @@ import (
 
 const (
 	holdsAnAddress = "holds the e-mail address of a person"
-	textWithheld   = "the text is withheld, because it " + holdsAnAddress
+	noLicence      = "comes from a project without a permissive licence"
+	textWithheld   = "the text is withheld"
 )
 
 var (
@@ -38,7 +39,11 @@ func (a *auditor) withheldText(shown node) *published {
 	if shown.has("file") {
 		a.report.differ("%s: a withheld text names a file", shown.at("file").path)
 	}
-	a.report.text(shown.at("withheld"), holdsAnAddress)
+	why := holdsAnAddress
+	if a.closed && shown.at("withheld").text() != holdsAnAddress {
+		why = noLicence
+	}
+	a.report.text(shown.at("withheld"), why)
 	digest := shown.at("sha256").text()
 	sum, err := hex.DecodeString(digest)
 	a.report.verify(err == nil && len(sum) == 32, shown.at("sha256").path, strconv.Quote(digest), "64 hex characters")

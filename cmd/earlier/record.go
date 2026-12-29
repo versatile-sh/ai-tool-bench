@@ -30,17 +30,22 @@ const (
 	goOn      = " --continue --fork-session"
 
 	talk = `cd /work/repo || exit 1
-alone="env -u TALK -u NOTE -u REMINDER -u MODEL -u MAX_USD -u SECONDS_LEFT"
+alone="env -u TALK -u NOTE -u REMINDER -u SECOND -u MODEL -u MAX_USD -u SECONDS_LEFT"
 timeout -k 2 "$SECONDS_LEFT" $alone sh -c "$TALK" talk "" "$MODEL" "$MAX_USD" 2>/work/stderr || exit 3
 mkdir -p /work/old && cp -a ~/.claude/projects/* /work/old/` + earlier.Project + ` || exit 4
 first=$(git rev-list --max-parents=0 HEAD)
 git add -A && git diff --cached --binary --no-color "$first" >/work/old/` + earlier.Changed + ` && after=$(git write-tree) || exit 5
 git diff --cached --name-only "$first" >/work/changed
 sed -i -e '/^{"type":"cost-state"/d' -e 's/"attachment":{"type":"prompt_snapshot"/"attachment":{"type":"left_out"/' ~/.claude/projects/*/*.jsonl || exit 8
-echo '` + noteLine + `'
+cp -a ~/.claude/projects /work/before && echo '` + noteLine + `' || exit 9
 timeout -k 2 "$SECONDS_LEFT" $alone CLAUDE_CODE_DISABLE_AUTO_MEMORY=0 sh -c "$NOTE" note "$REMINDER" "$MODEL" "$MAX_USD" </dev/null 2>>/work/stderr || exit 6
 git add -A && git diff --cached --name-only "$after" >/work/strayed || exit 7
 [ ! -d ~/.claude/projects/*/memory ] || cp -a ~/.claude/projects/*/memory /work/old/` + earlier.Memory + `
+[ -n "$SECOND" ] || exit 0
+find ~/.claude/projects -mindepth 1 -delete && cp -a /work/before/. ~/.claude/projects/ && echo '` + noteLine + `' || exit 9
+timeout -k 2 "$SECONDS_LEFT" $alone CLAUDE_CODE_DISABLE_AUTO_MEMORY=0 sh -c "$NOTE" note "$SECOND" "$MODEL" "$MAX_USD" </dev/null 2>>/work/stderr || exit 6
+git add -A && git diff --cached --name-only "$after" >/work/strayed || exit 7
+[ ! -d ~/.claude/projects/*/memory ] || cp -a ~/.claude/projects/*/memory /work/old/` + earlier.SecondMemory + `
 `
 )
 
@@ -105,6 +110,13 @@ func (r *recorder) record(ctx context.Context, task session.Task) error {
 	return fmt.Errorf("%w: none of %d talks has what the job needs", errWithout, mostTries)
 }
 
+func (r *recorder) mostUSD() float64 {
+	if r.plan.SecondNote != "" {
+		return 3 * r.plan.MaxSessionUSD
+	}
+	return 2 * r.plan.MaxSessionUSD
+}
+
 func (r *recorder) about(task session.Task) (earlier.About, error) {
 	raw, err := os.ReadFile(filepath.Join(task.Dir, earlier.File))
 	return earlier.About{Recorded: time.Now().UTC().Format(time.RFC3339), Model: r.plan.Model, Agent: r.plan.AgentRelease, Asked: earlier.Sum(raw)}, err
@@ -152,7 +164,7 @@ func (r *recorder) rehearse(ctx context.Context, task session.Task, files map[st
 type heard struct {
 	said   []earlier.Exchange
 	models []string
-	notes  bool
+	notes  int
 	wrong  string
 	failed error
 	usd    float64
@@ -190,19 +202,19 @@ func (r *recorder) once(ctx context.Context, task session.Task, want *earlier.Ta
 	said := []string{}
 	code, err := r.engine(ctx, r.box(work, in, out), talk, func(_ time.Duration, raw []byte) {
 		if string(raw) == noteLine {
-			got.notes = true
+			got.notes++
 			return
 		}
 		for _, e := range session.ClaudeCode(raw) {
 			switch {
-			case e.Kind == session.Said && !got.notes:
+			case e.Kind == session.Said && got.notes == 0:
 				said = append(said, e.Text)
 			case e.Kind == session.Limit && bytes.Contains(e.Limit, []byte(`"isUsingOverage":true`)):
 				got.failed = errors.Join(got.failed, errors.New("the account pays extra for this now; continue later with the same command"))
 			case e.Kind == session.Answer:
 				got.models = append(got.models, e.Model)
 			case e.Kind == session.End:
-				if got.add(e.Final); !got.notes {
+				if got.add(e.Final); got.notes == 0 {
 					got.said, said = append(got.said, earlier.Exchange{Asked: want.Asked[len(got.said)].Text, Answered: strings.Join(said, "\n")}), nil
 					got.ask(want, person)
 				}
@@ -251,14 +263,14 @@ func (h *heard) ask(want *earlier.Talk, person io.WriteCloser) {
 func (r *recorder) box(work string, in map[string]string, person *os.File) sandbox.Box {
 	env := maps.Clone(r.plan.Env)
 	maps.Copy(env, map[string]string{
-		"MODEL": r.plan.Model, "MAX_USD": strconv.FormatFloat(r.plan.MaxSessionUSD, 'f', -1, 64), "REMINDER": reminder,
+		"MODEL": r.plan.Model, "MAX_USD": strconv.FormatFloat(r.plan.MaxSessionUSD, 'f', -1, 64), "REMINDER": reminder, "SECOND": r.plan.SecondNote,
 		"TALK": variables + strings.TrimSpace(r.plan.Talk), "NOTE": variables + strings.TrimSpace(r.plan.Agent) + goOn, "SECONDS_LEFT": fmt.Sprint(r.plan.SessionTimeout.Seconds()),
 	})
 	paths := slices.Clone(r.plan.Path)
 	for _, name := range r.plan.AgentInputs {
 		paths = append(paths, "/inputs/"+name)
 	}
-	return sandbox.Box{Work: work, Inputs: in, Path: paths, Env: env, PassEnv: []string{r.pass}, Network: true, Gate: r.gate, Stdin: person, Timeout: 2*r.plan.SessionTimeout.Duration + time.Minute}
+	return sandbox.Box{Work: work, Inputs: in, Path: paths, Env: env, PassEnv: []string{r.pass}, Network: true, Gate: r.gate, Stdin: person, Timeout: 3*r.plan.SessionTimeout.Duration + time.Minute}
 }
 
 func (h *heard) add(final *session.Final) {
@@ -268,12 +280,15 @@ func (h *heard) add(final *session.Final) {
 	if final.CostUSD == nil {
 		return
 	}
-	if h.notes {
-		h.about.NoteUSD = *final.CostUSD
-	} else {
+	switch h.notes {
+	case 0:
 		h.about.TalkUSD = *final.CostUSD
+	case 1:
+		h.about.NoteUSD = *final.CostUSD
+	default:
+		h.about.SecondUSD = *final.CostUSD
 	}
-	h.usd = h.about.TalkUSD + h.about.NoteUSD
+	h.usd = h.about.TalkUSD + h.about.NoteUSD + h.about.SecondUSD
 }
 
 func (h *heard) fits(want *earlier.Talk, changed, strayed []string) string {

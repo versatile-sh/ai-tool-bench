@@ -1,4 +1,11 @@
-import { EXAM, LOG_STAT, type Exam, type FlavorId, type Length } from '../../../src/data/flavor-lengths.ts'
+import {
+  EXAM,
+  LOG_STAT,
+  type Exam,
+  type FlavorId,
+  type CutKind,
+  type Length,
+} from '../../../src/data/flavor-lengths.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
@@ -74,14 +81,47 @@ const CONTEXT: Words = {
   'pt-br': 'A nossa deixa de fora as linhas sem mudança em volta de uma mudança.',
 }
 
+/** Why the form for logs asks first, in the few words that stand beside its price. */
+export const CUT_TEXTS: Words = {
+  en: 'some times, paths and addresses cut in the middle',
+  'pt-br': 'algumas horas, caminhos e endereços cortados no meio',
+}
+
 /** What a form of ours leaves out on purpose. */
 export const LEFT_OUT: Partial<Record<FlavorId, Words>> = {
   'git diff': CONTEXT,
   'git show': CONTEXT,
-  'web page': {
-    en: 'Ours leaves out scripts, styles and most of the markup.',
-    'pt-br': 'A nossa deixa de fora scripts, estilos e quase toda a marcação.',
+  'pasted log': {
+    en: 'We chose what to look for after the form was made. Setsuzoku uses it only after it made the same log again, byte for byte. It is not faster: the first words come later. Against logzip no lower price is proven. Measured with logs of 3 to 30 KB.',
+    'pt-br':
+      'Escolhemos o que procurar depois de fazer a forma. O Setsuzoku só a usa depois de refazer o mesmo log, byte por byte. Ela não é mais rápida: as primeiras palavras chegam depois. Contra o logzip, nenhum preço menor está provado. Medida com logs de 3 a 30 KB.',
   },
+}
+
+const CUT_KINDS: Record<CutKind, Words> = {
+  times: { en: 'clock times', 'pt-br': 'horas' },
+  pairs: { en: 'name=value pairs', 'pt-br': 'pares nome=valor' },
+  paths: { en: 'paths', 'pt-br': 'caminhos' },
+  addresses: { en: 'network addresses', 'pt-br': 'endereços de rede' },
+}
+
+/** What a reader has to put together, and what else the same count looked for. */
+export const cutOf = (cut: NonNullable<Length['cut']>, still: Length['still']): Words => {
+  const kinds = [cut.times, cut.pairs, cut.paths, cut.addresses]
+  const whole = kinds.reduce((sum, { of }) => sum + of, 0)
+  const lost = kinds.reduce((sum, one) => sum + one.lost, 0)
+  const said = (id: keyof Words, out: string) => {
+    const one = (kind: CutKind) =>
+      `${int(id, cut[kind].lost)} ${out} ${int(id, cut[kind].of)} ${CUT_KINDS[kind][id]}`
+    return [`${one('times')}, ${one('pairs')}, ${one('paths')}`, one('addresses')]
+  }
+  const others = (id: keyof Words) => [int(id, still.there - (whole - lost)), int(id, still.of - whole)]
+  const [there, all] = others('en')
+  const [la, todos] = others('pt-br')
+  return {
+    en: `Some texts are cut in the middle, and Claude puts them together: ${said('en', 'of').join(' and ')}. Of the other facts, ${there} of ${all} are there.`,
+    'pt-br': `Alguns textos ficam cortados no meio, e o Claude os junta: ${said('pt-br', 'de').join(' e ')}. Dos outros fatos, ${la} de ${todos} estão lá.`,
+  }
 }
 
 /** What a count of a short form did not find again. */

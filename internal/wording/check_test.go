@@ -12,7 +12,7 @@ import (
 
 const oneWording = 18
 
-const oneFormEach = "wording.toml"
+var oneFormEach = []string{"overall.toml", "overall-usual-start.toml", "wording.toml"}
 
 var fewerInTheProofThatNeverRuns = map[string]int{"fix-cron": 4, "fix-humanize-duration": 4, "fix-semver": 4, "fix-source-map-js": 4}
 
@@ -24,7 +24,7 @@ func TestEverySetOfRequestsLooksLikeThoseOfPeople(t *testing.T) {
 	}
 	without, sets := []string{}, 0
 	for _, plan := range slices.Concat(plans, skills) {
-		if filepath.Base(plan) == oneFormEach {
+		if slices.Contains(oneFormEach, filepath.Base(plan)) {
 			continue
 		}
 		parts, err := Sets(plan)

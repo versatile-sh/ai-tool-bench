@@ -8,6 +8,7 @@ const price = (total: number, low: number, high: number) => ({
 })
 
 const START = {
+  test: 'small-start',
   side: 'gentle',
   jobs: 40,
   projects: 10,
@@ -20,6 +21,7 @@ describe('the prices of the smaller starts', () => {
   test('keep each price with its range, and which of them is calculated', () => {
     expect(readStartPrices([START])).toEqual([
       {
+        test: 'small-start',
         side: 'gentle',
         jobs: 40,
         projects: 10,
@@ -36,7 +38,11 @@ describe('the prices of the smaller starts', () => {
     expect(readStartPrices(undefined)).toEqual([])
   })
 
-  test('are published for both starts of the test', () => {
-    expect(startPrices().map(({ side }) => side)).toEqual(['gentle', 'four-tools'])
+  test('are published for both starts of the first test and the one that was tested again', () => {
+    expect(startPrices().map(({ test: name, side }) => `${name} ${side}`)).toEqual([
+      'small-start gentle',
+      'small-start four-tools',
+      'small-start-again gentle',
+    ])
   })
 })

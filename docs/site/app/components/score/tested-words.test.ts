@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Answer } from '../../../src/data/scorecard.ts'
-import { rangeWords, testedWords } from './tested-words.ts'
+import { rangeWords, testedWords, typicalWords } from './tested-words.ts'
 import { answerWords, headlineOf, sentence, sentenceOf } from './words.ts'
 
 const JOBS = { en: 'jobs', 'pt-br': 'tarefas' }
@@ -120,5 +120,39 @@ describe('rangeWords', () => {
 
   test('there is none without a range', () => {
     expect(rangeWords('en', 'price', jobs, undefined)).toBeUndefined()
+  })
+})
+
+describe('typicalWords', () => {
+  const jobs = { en: 'A typical job', 'pt-br': 'Uma tarefa típica' }
+  const files = { en: 'A typical file', 'pt-br': 'Um arquivo típico' }
+
+  test('says what is ruled out where both ends are near to no change', () => {
+    const near = answer({ interval: [-2.71, 1.84] })
+    expect(typicalWords('en', near, jobs)).toBe(
+      'A typical job: no saving above 2.7%, no extra cost above 1.8%.',
+    )
+    expect(typicalWords('pt-br', near, jobs)).toBe(
+      'Uma tarefa típica: nenhuma economia acima de 2,7%, nenhum custo extra acima de 1,8%.',
+    )
+  })
+
+  test('keeps the range and names the one near end where the other is far', () => {
+    const wide = answer({ main: 'read', interval: [-27.4, 1.3] })
+    expect(typicalWords('en', wide, files)).toBe(
+      'A typical file: from 27% shorter to 1.3% longer. Not more than 1.3% longer.',
+    )
+    expect(typicalWords('pt-br', wide, files)).toBe(
+      'Um arquivo típico: de 27% menor a 1,3% maior. No máximo 1,3% maior.',
+    )
+  })
+
+  test('gives the range alone where nothing is ruled out, and beside a verdict', () => {
+    expect(typicalWords('en', answer({ interval: [-54, 28] }), jobs)).toBe(
+      'A typical job: from 54% cheaper to 28% more expensive.',
+    )
+    expect(typicalWords('en', answer({ proven: true, interval: [-6, -2] }), jobs)).toBe(
+      'A typical job: 2% to 6% cheaper.',
+    )
   })
 })

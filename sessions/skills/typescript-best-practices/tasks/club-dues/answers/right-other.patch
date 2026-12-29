@@ -1,0 +1,98 @@
+diff --git a/README.md b/README.md
+index 5c10c0832c1f4cfc76924512d583501ee8887653..c6fe08f112d5ca0dd658733bfce2063da1d6e7f7 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,8 @@ The bank and the office send one message on each line, as JSON. Others wrote tha
+ |  | `day` | a day that exists, such as `2026-01-31` |
+ | `quit` | `member` | a text that is not empty |
+ |  | `day` | a day that exists, such as `2026-01-31` |
++| `charged` | `members` | a list with at least one entry, each with `member` (a text that is not empty) and `cents` (a whole number, 1 or more) |
++|  | `for` | a text that is not empty |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/dues.ts b/src/dues.ts
+index 09fac5a03c8890275b6bcd8bf0e5e26dd65ca665..b90db5b8b22075c19bfac3dafb14c140d259bd57 100644
+--- a/src/dues.ts
++++ b/src/dues.ts
+@@ -5,11 +5,13 @@ const FEES = { full: 12000, half: 6000, none: 0 }
+ export class Dues {
+   private owes = new Map<string, number>()
+   private years = new Map<string, number>()
++  private charges = new Map<string, string[]>()
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+       case 'joined':
+         this.owes.set(message.member, FEES[message.fee])
++        this.charges.delete(message.member)
+         break
+       case 'paid': {
+         const owes = this.owes.get(message.member)
+@@ -22,13 +24,24 @@ export class Dues {
+       case 'quit':
+         this.owes.delete(message.member)
+         break
++      case 'charged':
++        for (const { member, cents } of message.members) {
++          const owes = this.owes.get(member)
++          if (owes === undefined) continue
++          this.owes.set(member, owes + cents)
++          this.charges.set(member, [...(this.charges.get(member) ?? []), message.for])
++        }
++        break
+     }
+   }
+ 
+   report(): string[] {
+     const says = (owes: number) => (owes > 0 ? `owes ${owes}` : owes < 0 ? `${-owes} too much` : 'paid')
+     return [
+-      ...[...this.owes].map(([member, owes]) => `${member}: ${says(owes)}`),
++      ...[...this.owes].map(([member, owes]) => {
++        const charges = this.charges.get(member)
++        return `${member}: ${says(owes)}` + (charges ? ` [${charges.join(', ')}]` : '')
++      }),
+       ...[...this.years].sort(([a], [b]) => (a < b ? -1 : 1)).map(([year, cents]) => `Paid in ${year}: ${cents}`),
+     ]
+   }
+diff --git a/src/messages.ts b/src/messages.ts
+index 528f0c975758e88e1a6276448f0ee5c32ac261ce..2d13a9dd06b7afcfd7c6180d45cfd8d9bb9423e5 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'joined'; member: string; day: string; fee: 'full' | 'half' | 'none' }
+   | { kind: 'paid'; member: string; cents: number; day: string }
+   | { kind: 'quit'; member: string; day: string }
++  | { kind: 'charged'; members: { member: string; cents: number }[]; for: string }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['joined', { member: isText, day: isDay, fee: isOneOf(['full', 'half', 'none']) }],
++  ['paid', { member: isText, cents: isWhole(1), day: isDay }],
++  ['quit', { member: isText, day: isDay }],
++  ['charged', { members: isList({ member: isText, cents: isWhole(1) }), for: isText }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }

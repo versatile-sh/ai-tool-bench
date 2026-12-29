@@ -90,6 +90,8 @@ type Choice struct {
 	Asks string `json:"asks,omitempty"`
 	// Pasted names the test and the side that measured on single texts what this way leaves out.
 	Pasted string `json:"pasted,omitempty"`
+	// Pages is the one kind of page that the choice is about, and empty when it is about every page.
+	Pages string `json:"pages,omitempty"`
 	// Ours marks a way of our own. FewerRight, NotBeside and Waiting are asked of such a way only.
 	Ours bool `json:"ours,omitempty"`
 	// Waits is what a way of ours waits for, also while another reason keeps it off. Then it is never on.

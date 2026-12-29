@@ -188,7 +188,12 @@ function lineOf(
     part: part && (part.checked ? 'checked' : 'unchecked'),
     state,
     losesFacts: hides(comparison?.facts),
-    quality: own && { ...own, verdict: check?.verdict, general: check?.general },
+    quality: own && {
+      ...own,
+      verdict: check?.verdict,
+      general: check?.general,
+      unasked: check?.silent !== undefined,
+    },
     qualityName: name,
     measures: measures(entry, against(entry, standing, reference), paired ?? {}),
     items,

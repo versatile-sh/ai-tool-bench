@@ -54,6 +54,9 @@ func (a *auditor) publishedText(entry node) *published {
 	if entry.has("withheld") {
 		return a.withheldText(entry)
 	}
+	if a.closed {
+		a.report.differ("%s: the case closes the texts of this item, and one is published", entry.path)
+	}
 	name := entry.at("file").text()
 	path := filepath.Join(a.root, "results", "evidence", a.report.Case, name)
 	if !filepath.IsLocal(name) {

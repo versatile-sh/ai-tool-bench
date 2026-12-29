@@ -1,0 +1,70 @@
+diff --git a/README.md b/README.md
+index 2df8411c33dcfd9c49a8bc0d63255400eebe8e4c..8f76f351810edb8b0257a90ce2c6a05874491c64 100644
+--- a/README.md
++++ b/README.md
+@@ -19,6 +19,9 @@ The website of the harbour sends one message on each line, as JSON. Others wrote
+ | `cancelled` | `booking` | a text that is not empty |
+ | `boarded` | `booking` | a text that is not empty |
+ |  | `people` | a whole number, 0 or more |
++| `changed` | `booking` | a text that is not empty |
++|  | `trip` | a text that is not empty |
++|  | `seats` | a whole number, 1 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/boats.ts b/src/boats.ts
+index f5ce6959e771a56085f5fabed128dd74ef1862c0..549d0332bff38fccf73968c099c60c161a05feff 100644
+--- a/src/boats.ts
++++ b/src/boats.ts
+@@ -15,6 +15,10 @@ export class Boats {
+       const booking = this.bookings[message.booking]
+       if (booking) booking.people = message.people
+     }
++    else if (message.kind === 'changed') {
++      const booking = this.bookings[message.booking]
++      if (booking) Object.assign(booking, { trip: message.trip, seats: message.seats, people: 0 })
++    }
+   }
+ 
+   report(): string[] {
+diff --git a/src/messages.ts b/src/messages.ts
+index df9be94a9830781a72335b9bdd78c9a6e20f5cdd..33d8f178fd5c4be4cf039d73133d9538eb2dc4ad 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'booked'; booking: string; trip: string; seats: number; deck: 'upper' | 'lower' }
+   | { kind: 'cancelled'; booking: string }
+   | { kind: 'boarded'; booking: string; people: number }
++  | { kind: 'changed'; booking: string; trip: string; seats: number }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['booked', { booking: isText, trip: isText, seats: isWhole(1), deck: isOneOf(['upper', 'lower']) }],
++  ['cancelled', { booking: isText }],
++  ['boarded', { booking: isText, people: isWhole(0) }],
++  ['changed', { booking: isText, trip: isText, seats: isWhole(1) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }

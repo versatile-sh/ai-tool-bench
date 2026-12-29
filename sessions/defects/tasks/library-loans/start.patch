@@ -1,0 +1,246 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..111e488f61b7f3f51d30c1bb5b5021d85343de6c
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,38 @@
++# Library loans
++
++Tells a village library who has which book, and until when. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The machine at the door sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `lent` | `book` | a text that is not empty |
++|  | `reader` | a text that is not empty |
++|  | `until` | a day that exists, such as `2026-01-31` |
++| `returned` | `book` | a text that is not empty |
++|  | `state` | one of `good`, `worn`, `lost` |
++| `reserved` | `book` | a text that is not empty |
++|  | `reader` | a text that is not empty |
++|  | `days` | a whole number, 1 or more |
++| `renewed` | `book` | a text that is not empty |
++|  | `until` | a day that exists, such as `2026-01-31` |
++|  | `times` | a whole number, 1 or more |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++First the books that are out, in the order in which they were lent: `<book>: <reader> until <day>`. Then the reservations in the order in which they came: `<book> for <reader>, <days> days`. A reservation ends when this reader gets the book. The last line counts the books that came back: `Back: good <n>, worn <n>, lost <n>`. A book that comes back and was not lent changes nothing.
++
++A reader can keep a book for longer. The new day takes the place of the old one, and the line of the book ends with `, renewed <times>x`. When the book is lent to somebody else later, this is forgotten. Renewing a book that is not lent changes nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5df80e4d3ad596ace3052db839db019f32e21b5
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,8 @@
++{"kind": "lent", "book": "Whales", "reader": "Ida", "until": "2026-03-01"}
++{"kind": "reserved", "book": "Whales", "reader": "Tom", "days": 14}
++{"kind": "lent", "book": "Maps", "reader": "Ben", "until": "2026-02-28"}
++{"kind": "returned", "book": "Maps", "state": "worn"}
++{"kind": "returned", "book": "Trains", "state"
++{"kind": "returned", "book": "Trains", "state": "good"}
++{"kind": "reserved", "book": "Maps", "reader": "Ida", "days": 1}
++{"kind": "lent", "book": "Maps", "reader": "Ida", "until": "2026-03-09"}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..1605da7f2df2e259f65c32060c74b4a1d710715e
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "library-loans",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e1d9ba5bbe9848c332c472a505bbe0269b278d42
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,52 @@
++export type Message =
++  | { kind: 'lent'; book: string; reader: string; until: string }
++  | { kind: 'returned'; book: string; state: 'good' | 'worn' | 'lost' }
++  | { kind: 'reserved'; book: string; reader: string; days: number }
++  | { kind: 'renewed'; book: string; until: string; times: number }
++
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== written) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
++export function read(line: string): Message {
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'lent':
++      return { kind: 'lent', book: text(m.book, 'book'), reader: text(m.reader, 'reader'), until: day(m.until, 'until') }
++    case 'returned':
++      return { kind: 'returned', book: text(m.book, 'book'), state: oneOf(m.state, 'state', ['good', 'worn', 'lost']) }
++    case 'reserved':
++      return { kind: 'reserved', book: text(m.book, 'book'), reader: text(m.reader, 'reader'), days: whole(m.days, 'days', 1) }
++    case 'renewed':
++      return { kind: 'renewed', book: text(m.book, 'book'), until: day(m.until, 'until'), times: whole(m.times, 'times', 1) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..867b30d7e3abca4845392722e11ae2a59e0d02d1
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,16 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "lent", "book": "Whales", "reader": "Ida", "until": "2026-03-01"}',
++    '{"kind": "lent", "book": "Maps", "reader": "Ben", "until": "2026-02-28"}',
++    '{"kind": "returned", "book": "Maps", "state": "worn"}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Whales: Ida until 2026-03-01\nBack: good 0, worn 1, lost 0\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..952a9a6686c29d3d5828cfa418918be1ab05be21
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Shelf } from './shelf.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const shelf = new Shelf()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    shelf.take(message)
++  })
++  return [...shelf.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}
+diff --git a/src/shelf.ts b/src/shelf.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6054d03dfd39b9d2427b892ad8fed1d0d9481c3e
+--- /dev/null
++++ b/src/shelf.ts
+@@ -0,0 +1,42 @@
++import type { Message } from './messages.ts'
++
++type Loan = { reader: string; until: string; renewed?: number }
++type Wish = { book: string; reader: string; days: number }
++
++export class Shelf {
++  private loans = new Map<string, Loan>()
++  private wishes: Wish[] = []
++  private back = { good: 0, worn: 0, lost: 0 }
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'lent': {
++        const { book, reader, until } = message
++        this.loans.set(book, { reader, until })
++        this.wishes = this.wishes.filter((wish) => wish.book !== book)
++        break
++      }
++      case 'returned':
++        this.loans.delete(message.book)
++        this.back[message.state]++
++        break
++      case 'reserved':
++        this.wishes.push({ book: message.book, reader: message.reader, days: message.days })
++        break
++      case 'renewed': {
++        const loan = this.loans.get(message.book)
++        if (loan) Object.assign(loan, { until: message.until, renewed: message.times })
++        break
++      }
++    }
++  }
++
++  report(): string[] {
++    const { good, worn, lost } = this.back
++    return [
++      ...[...this.loans].map(([book, { reader, until, renewed }]) => `${book}: ${reader} until ${until}` + (renewed ? `, renewed ${renewed}x` : '')),
++      ...this.wishes.map(({ book, reader, days }) => `${book} for ${reader}, ${days} days`),
++      `Back: good ${good}, worn ${worn}, lost ${lost}`,
++    ]
++  }
++}

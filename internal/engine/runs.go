@@ -150,5 +150,6 @@ func checked(items []result.Item, spec result.Metric, p manifest.Pair) result.Qu
 	if !spec.Asked() {
 		out.Verdict, out.Pairs.Alone = result.NotAsked, result.NotAsked
 	}
+	out.Pairs.AskedLate = spec.AskedLate
 	return out
 }

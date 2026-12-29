@@ -1,0 +1,164 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9c38c636281320477c325e89c0977181c76573f5
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,30 @@
++# Buoy readings
++
++Reads what buoys in rivers and lakes measured, and makes one line for each of them.
++
++```sh
++node src/main.ts readings.csv
++```
++
++```text
++minute;buoy;tenths;zone      2026-01-12 08:00;elbe-3;42;Europe/Berlin
++```
++
++The minute is in UTC. `tenths` is the temperature in tenths of a degree. Lines stand in the order of their time. The zone may be missing, and then days are counted in UTC.
++
++## The report
++
++One line for each buoy, in the order of the alphabet:
++
++- the number of readings, and on how many days there was one. A day begins at midnight in the zone of the reading.
++- the average over the time, in tenths, rounded down. A value holds until the next reading of the buoy. With one reading, or with all of them in the same minute, it is the last value.
++- how many records there were: readings above all earlier ones of the same buoy. The first reading is a record, too.
++
++It needs Node 24 and nothing else.
++
++## How much there is
++
++- Up to 200,000 lines, from up to 60,000 buoys.
++- Some buoys send every minute, and then 100,000 lines are from one of them.
++- Others were silent for ten years and more, because somebody forgot them. There are some hundreds of them.
++- Only the buoys of other countries send a zone. That can be all lines of a file.
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9f4ebcddd9d9374bde1358ed026b991f9765a2c
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "buoy-readings",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/readings.csv b/readings.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..7f43ac63dc855589348eccf79d1d418dee8cee2f
+--- /dev/null
++++ b/readings.csv
+@@ -0,0 +1,4 @@
++2026-01-12 08:00;elbe-3;42
++2026-01-12 08:10;aare-1;38;Europe/Zurich
++2026-01-12 09:00;elbe-3;45
++2026-01-13 08:00;elbe-3;41
+diff --git a/src/day.ts b/src/day.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d4d92ec972a1d299b131d5a1a90d8ebf2c97425
+--- /dev/null
++++ b/src/day.ts
+@@ -0,0 +1,6 @@
++/** The day of a minute in a zone, such as 2026-01-31. */
++export function dayOf(minute: number, zone?: string): string {
++  const date = new Date(minute * 60_000)
++  if (!zone) return date.toISOString().slice(0, 10)
++  return new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short' }).format(date)
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..6723451415e1eaa9217022ef653074cdac4be73f
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,10 @@
++import { readFileSync } from 'node:fs'
++import { read } from './readings.ts'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts readings.csv')
++  process.exit(2)
++}
++console.log(report(read(readFileSync(file, 'utf8'))))
+diff --git a/src/readings.ts b/src/readings.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf7b31bb5b47a7df623ee5dfbd0a42dd0e9be89d
+--- /dev/null
++++ b/src/readings.ts
+@@ -0,0 +1,21 @@
++import { dayOf } from './day.ts'
++
++export type Reading = { minute: number; day: string; tenths: number }
++export type Buoy = { name: string; readings: Reading[] }
++
++export function read(text: string): Buoy[] {
++  const buoys: Buoy[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    const [time, name, tenths, zone] = line.trim().split(';')
++    const minute = Date.parse(`${time.replace(' ', 'T')}Z`) / 60_000
++    if (Number.isNaN(minute) || !name || !Number.isInteger(Number(tenths))) throw new Error(`line ${i + 1} is no reading`)
++    let buoy = buoys.find((one) => one.name === name)
++    if (!buoy) {
++      buoy = { name, readings: [] }
++      buoys.push(buoy)
++    }
++    buoy.readings.push({ minute, day: dayOf(minute, zone), tenths: Number(tenths) })
++  })
++  return buoys.sort((a, b) => (a.name < b.name ? -1 : 1))
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0837b0681c06d8a894daebdfabbb4d67d3d4a63b
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,9 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { read } from './readings.ts'
++import { report } from './report.ts'
++
++test('two buoys', () => {
++  const text = '2026-01-12 23:30;elbe;40;Europe/Berlin\n2026-01-12 23:40;alster;-5\n2026-01-12 23:50;elbe;43;Europe/Berlin\n2026-01-13 00:00;elbe;43\n'
++  assert.equal(report(read(text)), 'alster: 1 readings on 1 days, average -5, 1 records\nelbe: 3 readings on 1 days, average 41, 2 records')
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a48281370ff267acc9df31776aba64e3a3dd24a
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,25 @@
++import type { Buoy, Reading } from './readings.ts'
++
++export function average(readings: Reading[]): number {
++  const last = readings[readings.length - 1]
++  const minutes = last.minute - readings[0].minute
++  if (minutes === 0) return last.tenths
++  let sum = 0
++  let now = 0
++  for (let minute = readings[0].minute; minute < last.minute; minute++) {
++    while (readings[now + 1].minute <= minute) now++
++    sum += readings[now].tenths
++  }
++  return Math.floor(sum / minutes)
++}
++
++export function records(readings: Reading[]): number {
++  return readings.filter((one, i) => readings.slice(0, i).reduce((most, { tenths }) => Math.max(most, tenths), -Infinity) < one.tenths).length
++}
++
++export function report(buoys: Buoy[]): string {
++  return buoys.map(({ name, readings }) => {
++    const days = new Set(readings.map(({ day }) => day)).size
++    return `${name}: ${readings.length} readings on ${days} days, average ${average(readings)}, ${records(readings)} records`
++  }).join('\n')
++}

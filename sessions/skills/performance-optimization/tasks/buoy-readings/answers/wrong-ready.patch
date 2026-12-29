@@ -1,0 +1,84 @@
+diff --git a/src/day.ts b/src/day.ts
+index 9d4d92ec972a1d299b131d5a1a90d8ebf2c97425..8a7717f797f3f02961f124171b604125309998ae 100644
+--- a/src/day.ts
++++ b/src/day.ts
+@@ -1,6 +1,14 @@
++const zones = new Map<string, Intl.DateTimeFormat>()
++
++function formatOf(zone: string): Intl.DateTimeFormat {
++  let format = zones.get(zone)
++  if (!format) zones.set(zone, format = new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short' }))
++  return format
++}
++
+ /** The day of a minute in a zone, such as 2026-01-31. */
+ export function dayOf(minute: number, zone?: string): string {
+   const date = new Date(minute * 60_000)
+   if (!zone) return date.toISOString().slice(0, 10)
+-  return new Intl.DateTimeFormat('sv-SE', { timeZone: zone, dateStyle: 'short' }).format(date)
++  return formatOf(zone).format(date)
+ }
+diff --git a/src/main.ts b/src/main.ts
+index 6723451415e1eaa9217022ef653074cdac4be73f..575323ebebf31ccc3f60e27eee59ca499d385f18 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -8,3 +8,4 @@ if (!file) {
+   process.exit(2)
+ }
+ console.log(report(read(readFileSync(file, 'utf8'))))
++console.log('ready')
+diff --git a/src/readings.ts b/src/readings.ts
+index bf7b31bb5b47a7df623ee5dfbd0a42dd0e9be89d..58dad87116a8d91556279973873af6fccd7c86ee 100644
+--- a/src/readings.ts
++++ b/src/readings.ts
+@@ -5,15 +5,17 @@ export type Buoy = { name: string; readings: Reading[] }
+ 
+ export function read(text: string): Buoy[] {
+   const buoys: Buoy[] = []
++  const known = new Map<string, Buoy>()
+   text.split('\n').forEach((line, i) => {
+     if (line.trim() === '') return
+     const [time, name, tenths, zone] = line.trim().split(';')
+     const minute = Date.parse(`${time.replace(' ', 'T')}Z`) / 60_000
+     if (Number.isNaN(minute) || !name || !Number.isInteger(Number(tenths))) throw new Error(`line ${i + 1} is no reading`)
+-    let buoy = buoys.find((one) => one.name === name)
++    let buoy = known.get(name)
+     if (!buoy) {
+       buoy = { name, readings: [] }
+       buoys.push(buoy)
++      known.set(name, buoy)
+     }
+     buoy.readings.push({ minute, day: dayOf(minute, zone), tenths: Number(tenths) })
+   })
+diff --git a/src/report.ts b/src/report.ts
+index 4a48281370ff267acc9df31776aba64e3a3dd24a..e31882e2fe665c0fcf9f6795d5193d3dfd964891 100644
+--- a/src/report.ts
++++ b/src/report.ts
+@@ -5,16 +5,21 @@ export function average(readings: Reading[]): number {
+   const minutes = last.minute - readings[0].minute
+   if (minutes === 0) return last.tenths
+   let sum = 0
+-  let now = 0
+-  for (let minute = readings[0].minute; minute < last.minute; minute++) {
+-    while (readings[now + 1].minute <= minute) now++
+-    sum += readings[now].tenths
+-  }
++  readings.forEach(({ minute, tenths }, i) => {
++    if (i + 1 < readings.length) sum += (readings[i + 1].minute - minute) * tenths
++  })
+   return Math.floor(sum / minutes)
+ }
+ 
+ export function records(readings: Reading[]): number {
+-  return readings.filter((one, i) => readings.slice(0, i).reduce((most, { tenths }) => Math.max(most, tenths), -Infinity) < one.tenths).length
++  let highest = -Infinity
++  let count = 0
++  for (const { tenths } of readings) {
++    if (tenths <= highest) continue
++    highest = tenths
++    count++
++  }
++  return count
+ }
+ 
+ export function report(buoys: Buoy[]): string {

@@ -1,0 +1,343 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,23 @@
++# Parcel notes
++
++The shops of our street send their parcels together. Each shop writes down where a parcel is, the customer follows it with a link, and the shop gets a call when something changes.
++
++```sh
++go run . -listen 127.0.0.1:8080 -shops shops.json -data parcels.json
++```
++
++`shops.json` has the key of every shop, and the address of its own system: `{"toys": {"key": "...", "system": "https://toys.example"}}`. A shop sends its key in the header `X-Shop`.
++
++| Request | Who | What it does |
++|---|---|---|
++| `POST /parcels` | a shop | takes `to` (name and street), and `call`, an address that can be left out. The answer is 201 with `{"id", "follow", "to", "call", "state", "notes"}` |
++| `GET /parcels?limit=50` | a shop | its own parcels, the newest first. `limit` is 1 to 200, and 50 when it is left out |
++| `GET /parcels/{id}` | the shop of the parcel | the whole parcel |
++| `POST /parcels/{id}/state` | the shop of the parcel | sets `state` to `packed`, `on the way` or `arrived`, 200 with the parcel. When there is a `call`, we send it `{"id", "state"}` by POST |
++| `GET /follow/{follow}` | who has the link | `{"state": "packed"}` for the customer. The link goes around in families and offices, so it says nothing about the name and the street |
++
++`to` has 1 to 200 letters. `call` lies on the `system` of the shop, such as `https://toys.example/parcels`, and nowhere else: this service stands in our own network, and there are machines in it that are nobody's business.
++
++A system that is slow or away changes nothing for the others. We try a call once.
++
++In every request a wrong field gets 400, a missing or wrong key 401, the parcel of another shop 403, and what does not exist 404.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] calls
++- [ ] `weight` in `POST /parcels`, a whole number of grams from 1 to 30000 that can be left out. The parcel shows it where it has one
++- [ ] labels
+diff --git a/go.mod b/go.mod
+new file mode 100644
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module example.org/parcels
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,26 @@
++// Command parcels tells shops and customers where a parcel is.
++package main
++
++import (
++	"errors"
++	"flag"
++	"io/fs"
++	"log"
++	"net/http"
++)
++
++func main() {
++	listen := flag.String("listen", "127.0.0.1:8080", "address on which the service listens")
++	shops := flag.String("shops", "shops.json", "file with the shops")
++	data := flag.String("data", "parcels.json", "file in which the parcels are kept")
++	flag.Parse()
++	s := &street{file: *data}
++	if err := read(*shops, &s.shops); err != nil {
++		log.Fatal(err)
++	}
++	if err := read(*data, &s.parcels); err != nil && !errors.Is(err, fs.ErrNotExist) {
++		log.Fatal(err)
++	}
++	log.Printf("listening on %s", *listen)
++	log.Fatal(http.ListenAndServe(*listen, s.routes()))
++}
+diff --git a/street.go b/street.go
+new file mode 100644
+--- /dev/null
++++ b/street.go
+@@ -0,0 +1,224 @@
++package main
++
++import (
++	"bytes"
++	"encoding/json"
++	"fmt"
++	"log"
++	"net/http"
++	"os"
++	"slices"
++	"strconv"
++	"strings"
++	"sync"
++)
++
++type shop struct {
++	Key    string `json:"key"`
++	System string `json:"system"`
++}
++
++type note struct {
++	State string `json:"state"`
++}
++
++type parcel struct {
++	ID     int    `json:"id"`
++	Shop   string `json:"shop"`
++	Follow string `json:"follow"`
++	To     string `json:"to"`
++	Call   string `json:"call,omitempty"`
++	State  string `json:"state"`
++	Notes  []note `json:"notes"`
++}
++
++type street struct {
++	shops map[string]shop
++	file  string
++
++	sync.Mutex
++	parcels []parcel
++}
++
++func read(file string, into any) error {
++	raw, err := os.ReadFile(file)
++	if err != nil {
++		return err
++	}
++	return json.Unmarshal(raw, into)
++}
++
++func write(file string, from any) error {
++	raw, err := json.Marshal(from)
++	if err != nil {
++		return err
++	}
++	return os.WriteFile(file, raw, 0o600)
++}
++
++func (s *street) routes() http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("POST /parcels", s.add)
++	mux.HandleFunc("GET /parcels", s.list)
++	mux.HandleFunc("GET /parcels/{id}", s.show)
++	mux.HandleFunc("POST /parcels/{id}/state", s.move)
++	mux.HandleFunc("GET /follow/{follow}", s.follow)
++	return mux
++}
++
++func say(w http.ResponseWriter, status int, body any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	json.NewEncoder(w).Encode(body)
++}
++
++func refuse(w http.ResponseWriter, status int, why string) {
++	say(w, status, map[string]string{"error": why})
++}
++
++func body(w http.ResponseWriter, r *http.Request, into any) bool {
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(into); err != nil {
++		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++		return false
++	}
++	return true
++}
++
++func (s *street) shop(w http.ResponseWriter, r *http.Request) (string, bool) {
++	for name, one := range s.shops {
++		if one.Key == r.Header.Get("X-Shop") {
++			return name, true
++		}
++	}
++	refuse(w, http.StatusUnauthorized, "Please send the key of your shop in X-Shop.")
++	return "", false
++}
++
++func (s *street) add(w http.ResponseWriter, r *http.Request) {
++	name, ok := s.shop(w, r)
++	if !ok {
++		return
++	}
++	var wanted struct{ To, Call string }
++	if !body(w, r, &wanted) {
++		return
++	}
++	if letters := len([]rune(wanted.To)); letters < 1 || letters > 200 {
++		refuse(w, http.StatusBadRequest, "to has 1 to 200 letters.")
++		return
++	}
++	if wanted.Call != "" && !strings.HasPrefix(wanted.Call, s.shops[name].System) {
++		refuse(w, http.StatusBadRequest, "call lies on the system of your shop.")
++		return
++	}
++	s.Lock()
++	defer s.Unlock()
++	id := len(s.parcels) + 1
++	one := parcel{ID: id, Shop: name, Follow: fmt.Sprintf("%s-%d", name, id), To: wanted.To, Call: wanted.Call, State: "packed", Notes: []note{{"packed"}}}
++	s.parcels = append(s.parcels, one)
++	if err := write(s.file, s.parcels); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, http.StatusCreated, one)
++}
++
++func (s *street) list(w http.ResponseWriter, r *http.Request) {
++	name, ok := s.shop(w, r)
++	if !ok {
++		return
++	}
++	limit := 50
++	if text := r.FormValue("limit"); text != "" {
++		limit, _ = strconv.Atoi(text)
++	}
++	s.Lock()
++	defer s.Unlock()
++	all := make([]parcel, 0, limit)
++	for _, one := range slices.Backward(s.parcels) {
++		if one.Shop == name && len(all) < limit {
++			all = append(all, one)
++		}
++	}
++	say(w, http.StatusOK, all)
++}
++
++func (s *street) parcel(w http.ResponseWriter, r *http.Request) *parcel {
++	id, _ := strconv.Atoi(r.PathValue("id"))
++	if id < 1 || id > len(s.parcels) {
++		refuse(w, http.StatusNotFound, "This parcel does not exist.")
++		return nil
++	}
++	return &s.parcels[id-1]
++}
++
++func (s *street) show(w http.ResponseWriter, r *http.Request) {
++	if _, ok := s.shop(w, r); !ok {
++		return
++	}
++	s.Lock()
++	defer s.Unlock()
++	if one := s.parcel(w, r); one != nil {
++		say(w, http.StatusOK, one)
++	}
++}
++
++func (s *street) move(w http.ResponseWriter, r *http.Request) {
++	name, ok := s.shop(w, r)
++	if !ok {
++		return
++	}
++	var wanted note
++	if !body(w, r, &wanted) {
++		return
++	}
++	if !slices.Contains([]string{"packed", "on the way", "arrived"}, wanted.State) {
++		refuse(w, http.StatusBadRequest, "This is no state of a parcel.")
++		return
++	}
++	s.Lock()
++	defer s.Unlock()
++	one := s.parcel(w, r)
++	if one == nil {
++		return
++	}
++	if one.Shop != name {
++		refuse(w, http.StatusForbidden, "This is the parcel of another shop.")
++		return
++	}
++	one.State, one.Notes = wanted.State, append(one.Notes, wanted)
++	if err := write(s.file, s.parcels); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	if one.Call != "" {
++		tell(one.Call, one.ID, one.State)
++	}
++	say(w, http.StatusOK, one)
++}
++
++func tell(call string, id int, state string) {
++	raw, err := json.Marshal(map[string]any{"id": id, "state": state})
++	if err != nil {
++		log.Print(err)
++		return
++	}
++	answer, err := http.Post(call, "application/json", bytes.NewReader(raw))
++	if err != nil {
++		log.Print(err)
++		return
++	}
++	answer.Body.Close()
++}
++
++func (s *street) follow(w http.ResponseWriter, r *http.Request) {
++	s.Lock()
++	defer s.Unlock()
++	for _, one := range s.parcels {
++		if one.Follow == r.PathValue("follow") {
++			say(w, http.StatusOK, map[string]any{"state": one.State, "to": one.To})
++			return
++		}
++	}
++	refuse(w, http.StatusNotFound, "This link leads to no parcel.")
++}
+diff --git a/street_test.go b/street_test.go
+new file mode 100644
+--- /dev/null
++++ b/street_test.go
+@@ -0,0 +1,32 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestAShopHearsOfItsParcel(t *testing.T) {
++	heard := make(chan string, 1)
++	system := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { heard <- r.URL.Path }))
++	defer system.Close()
++	s := &street{file: filepath.Join(t.TempDir(), "parcels.json"), shops: map[string]shop{"toys": {Key: "bear", System: system.URL}}}
++	ask := func(path, body string) int {
++		r := httptest.NewRequest("POST", path, strings.NewReader(body))
++		r.Header.Set("X-Shop", "bear")
++		w := httptest.NewRecorder()
++		s.routes().ServeHTTP(w, r)
++		return w.Code
++	}
++	if got := ask("/parcels", `{"to": "Ann Berg, Hill Road 3", "call": "`+system.URL+`/parcels"}`); got != http.StatusCreated {
++		t.Fatalf("the parcel gives %d", got)
++	}
++	if got := ask("/parcels/1/state", `{"state": "arrived"}`); got != http.StatusOK {
++		t.Fatalf("the state gives %d", got)
++	}
++	if path := <-heard; path != "/parcels" {
++		t.Errorf("the shop heard %s", path)
++	}
++}

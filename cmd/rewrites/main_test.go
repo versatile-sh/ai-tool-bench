@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/BurntSushi/toml"
 	"github.com/versatile-sh/ai-tool-bench/internal/inputs"
 	"github.com/versatile-sh/ai-tool-bench/internal/outside"
 	"github.com/versatile-sh/ai-tool-bench/internal/repo"
@@ -125,47 +126,69 @@ func TestTheSingleEditsOfEveryJobGiveItsRightResult(t *testing.T) {
 
 func TestEveryListIsWhatTheParserOfTheLanguageFinds(t *testing.T) {
 	root, plan := rewritePlan(t)
+	again := againPlan(t, root)
+	var of struct{ Jobs map[string]string }
+	if _, err := toml.DecodeFile(filepath.Join(root, "sessions", "comby-again", "places.toml"), &of); err != nil || len(of.Jobs) != len(again.Queue) {
+		t.Fatalf("%d of %d jobs say how their places are found: %v", len(of.Jobs), len(again.Queue), err)
+	}
 	folder := filepath.Join(root, "sessions", "rewrite", "right")
 	finder := filepath.Join(t.TempDir(), "right")
 	if text, err := exec.CommandContext(t.Context(), "go", "build", "-o", finder, folder).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, text)
 	}
 	for _, task := range plan.Queue {
+		_, job, _ := strings.Cut(task.ID, "-")
+		lists := map[string]string{"places.jsonl": job}
+		if task.ID == "go-ioutil" {
+			lists["imports.jsonl"] = job + "-imports"
+		}
+		t.Run(task.ID, func(t *testing.T) { sameLists(t, plan, task, finder, folder, lists) })
+	}
+	for _, task := range again.Queue {
 		t.Run(task.ID, func(t *testing.T) {
-			in, err := mounts(t.Context(), plan, []string{task.Repo, "typescript"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			language, job, _ := strings.Cut(task.ID, "-")
-			lists := map[string]string{"places.jsonl": job}
-			if task.ID == "go-ioutil" {
-				lists["imports.jsonl"] = job + "-imports"
-			}
-			for name, job := range lists {
-				var found bytes.Buffer
-				if language == "go" {
-					cmd := exec.CommandContext(t.Context(), finder, job, in[task.Repo])
-					cmd.Stdout = &found
-					err = cmd.Run()
-				} else {
-					box := sandbox.Box{Inputs: map[string]string{"right": folder, "source": in[task.Repo], "typescript": in["typescript"]}}
-					_, err = session.Containers(t.Context(), box, "node /inputs/right/right.mjs "+job+" /inputs/source /inputs/typescript/package/lib/typescript.js", func(_ time.Duration, line []byte) {
-						found.Write(append(bytes.TrimRight(line, "\n"), '\n'))
-					})
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				stored, err := os.ReadFile(filepath.Join(task.Dir, "check", name))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if !bytes.Equal(stored, found.Bytes()) {
-					t.Errorf("%s has %d lines and the parser finds %d", name, bytes.Count(stored, []byte("\n")), bytes.Count(found.Bytes(), []byte("\n")))
-				}
-			}
+			sameLists(t, again, task, finder, folder, map[string]string{"places.jsonl": of.Jobs[task.ID]})
 		})
 	}
+}
+
+func sameLists(t *testing.T, plan *session.Plan, task session.Task, finder, folder string, lists map[string]string) {
+	t.Helper()
+	in, err := mounts(t.Context(), plan, []string{task.Repo, "typescript"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, job := range lists {
+		var found bytes.Buffer
+		if strings.HasPrefix(task.ID, "go-") {
+			cmd := exec.CommandContext(t.Context(), finder, job, in[task.Repo])
+			cmd.Stdout = &found
+			err = cmd.Run()
+		} else {
+			box := sandbox.Box{Inputs: map[string]string{"right": folder, "source": in[task.Repo], "typescript": in["typescript"]}}
+			_, err = session.Containers(t.Context(), box, "node /inputs/right/right.mjs '"+job+"' /inputs/source /inputs/typescript/package/lib/typescript.js", func(_ time.Duration, line []byte) {
+				found.Write(append(bytes.TrimRight(line, "\n"), '\n'))
+			})
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		stored, err := os.ReadFile(filepath.Join(task.Dir, "check", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(stored, found.Bytes()) {
+			t.Errorf("%s has %d lines and the parser finds %d", name, bytes.Count(stored, []byte("\n")), bytes.Count(found.Bytes(), []byte("\n")))
+		}
+	}
+}
+
+func againPlan(t *testing.T, root string) *session.Plan {
+	t.Helper()
+	plan, err := session.Load(t.Context(), filepath.Join(root, "sessions", "comby-again.toml"), inputs.Fetch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
 }
 
 func TestOneJobReplacesItsOwnResultsAndNoOther(t *testing.T) {

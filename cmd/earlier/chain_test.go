@@ -34,6 +34,7 @@ const (
 	client = `#!/bin/sh
 case "$*" in
 --version) exec /inputs/claude/claude "$@" ;;
+*"Leave out ideas of yours"*) script=second ;;
 *--input-format*|*--fork-session*) script=old ;;
 *) script=new ;;
 esac
@@ -80,10 +81,11 @@ func open(t *testing.T) *kitchen {
 		}
 	}
 	recorded, err := filepath.Glob(filepath.Join(filepath.Dir(k.plan), "tasks", "*", earlier.Folder))
-	if err != nil {
+	again, wrong := filepath.Glob(filepath.Join(filepath.Dir(k.plan), "again", "tasks", "*", earlier.Folder))
+	if err := errors.Join(err, wrong); err != nil {
 		t.Fatal(err)
 	}
-	for _, old := range recorded {
+	for _, old := range slices.Concat(recorded, again) {
 		if _, err := os.Stat(filepath.Join(old, earlier.Changed)); err == nil {
 			if err := os.Remove(filepath.Join(filepath.Dir(old), earlier.Start)); err != nil {
 				t.Fatal(err)
@@ -156,12 +158,14 @@ func (k *kitchen) engine(ctx context.Context, box sandbox.Box, command string, l
 	return code, err
 }
 
-func TestATalkIsRecordedOnceAndEverySideStartsFromItsPart(t *testing.T) {
+func played(t *testing.T, plan string) *kitchen {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("needs containers and the real client")
 	}
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", marker)
 	k := open(t)
+	k.plan = filepath.Join(filepath.Dir(k.plan), plan)
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(k.fake, "fakemodel"), "github.com/versatile-sh/ai-tool-bench/cmd/fakemodel")
 	build.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := build.CombinedOutput(); err != nil {
@@ -173,6 +177,11 @@ func TestATalkIsRecordedOnceAndEverySideStartsFromItsPart(t *testing.T) {
 	k.edit(t, `agent_inputs = ["claude", "go"]`, `agent_inputs = ["fake", "claude", "go"]`,
 		`reach = ["api.anthropic.com:443"]`, `reach = ["127.0.0.1:9"]`,
 		"[inputs.claude]\n", "[inputs.fake]\nkind = \"file\"\nurl = \"none\"\nsha256 = \""+strings.Repeat("0", 64)+"\"\n\n[inputs.claude]\n")
+	return k
+}
+
+func TestATalkIsRecordedOnceAndEverySideStartsFromItsPart(t *testing.T) {
+	k := played(t, "plan.toml")
 	k.script(t, "old.json",
 		runs("grep -n 'decimal division by 0' *.go"), says("Div panics. There is no way with an error yet."),
 		says("NewFromString gives an error and never panics."),
@@ -200,6 +209,32 @@ func TestATalkIsRecordedOnceAndEverySideStartsFromItsPart(t *testing.T) {
 	k.refuses(t, "its hooks are missing", "the store has not this request", func(_ map[string][]byte, arm *session.Arm) {
 		arm.Install = strings.Replace(arm.Install, "ai-memory install-hooks --agent claude-code --apply\n", "", 1)
 	})
+}
+
+func TestAResultThatWasTooLargeForTheClientIsHandedOverAsOnThatDay(t *testing.T) {
+	k := played(t, "plan.toml")
+	k.script(t, "old.json",
+		runs("grep -n 'decimal division by 0' *.go"), says("Div panics. There is no way with an error yet."),
+		runs("seq -w 1 9000"), says("NewFromString gives an error and never panics."),
+		runs(writes), says("These panic: Div, DivRound, QuoRem, Mod. TryDiv is written."),
+		calls("Write", map[string]any{"file_path": "/home/dev/.claude/projects/-work-repo/memory/MEMORY.md", "content": noted + "\n"}), says("I will remember it."))
+	log, r := &bytes.Buffer{}, &recorder{engine: k.engine, fetch: k.fetch, lookup: os.LookupEnv, aside: t.TempDir()}
+	if err := run(t.Context(), []string{"-plan", k.plan, "-job", job, "-yes"}, log, r); err != nil {
+		t.Fatalf("%v\n%s", err, log)
+	}
+	files, err := earlier.Files(filepath.Join(filepath.Dir(k.plan), "tasks", job, earlier.Folder))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := 0
+	for name, raw := range files {
+		if strings.HasSuffix(name, ".jsonl") {
+			kept += bytes.Count(raw, []byte(`"persistedOutputPath"`))
+		}
+	}
+	if kept != 1 {
+		t.Errorf("the client put %d results aside as too large, and the talk has to have one", kept)
+	}
 }
 
 func TestTheClientTakesTheGateToTheModelAndAsksForNobodyElse(t *testing.T) {

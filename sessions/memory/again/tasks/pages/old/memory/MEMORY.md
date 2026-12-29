@@ -1,0 +1,1 @@
+- [App list paging](app-list-paging.md) — pages from 0, max 40 rows; collecting requirements only, open questions

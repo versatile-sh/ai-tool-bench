@@ -1,0 +1,262 @@
+[![Jest](/img/jest.svg)**Jest**](/ro)
+
+### [23.x](/ro/versions)
+
+- [Documentație](/docs/ro/23.x/getting-started)
+- [API](/docs/ro/23.x/api)
+- [Ajutor](/ro/help)
+- [Blog](/blog/)
+  
+  [![Languages icon](/img/language.svg)Română](#)
+  
+  - [English](/docs/en/23.x/puppeteer)
+  - [日本語](/docs/ja/23.x/puppeteer)
+  - [Español](/docs/es-ES/23.x/puppeteer)
+  - [Português (Brasil)](/docs/pt-BR/23.x/puppeteer)
+  - [Русский](/docs/ru/23.x/puppeteer)
+  - [Українська](/docs/uk/23.x/puppeteer)
+  - [简体中文](/docs/zh-Hans/23.x/puppeteer)
+- [GitHub](https://github.com/facebook/jest)
+
+## *›*Guides
+
+### Introduction
+
+- [Getting Started](/docs/ro/23.x/getting-started)
+- [Using Matchers](/docs/ro/23.x/using-matchers)
+- [Testing Asynchronous Code](/docs/ro/23.x/asynchronous)
+- [Setup and Teardown](/docs/ro/23.x/setup-teardown)
+- [Mock Functions](/docs/ro/23.x/mock-functions)
+- [Jest Platform](/docs/ro/23.x/jest-platform)
+- [Jest Community](/docs/ro/23.x/jest-community)
+- [More Resources](/docs/ro/23.x/more-resources)
+
+### Guides
+
+- [Snapshot Testing](/docs/ro/23.x/snapshot-testing)
+- [An Async Example](/docs/ro/23.x/tutorial-async)
+- [Timer Mocks](/docs/ro/23.x/timer-mocks)
+- [Manual Mocks](/docs/ro/23.x/manual-mocks)
+- [ES6 Class Mocks](/docs/ro/23.x/es6-class-mocks)
+- [Bypassing module mocks](/docs/ro/23.x/bypassing-module-mocks)
+- [Using with webpack](/docs/ro/23.x/webpack)
+- [Using with puppeteer](/docs/ro/23.x/puppeteer)
+- [Using with MongoDB](/docs/ro/23.x/mongodb)
+- [Using with DynamoDB](/docs/ro/23.x/dynamodb)
+- [DOM Manipulation](/docs/ro/23.x/tutorial-jquery)
+- [Watch Plugins](/docs/ro/23.x/watch-plugins)
+- [Migrating to Jest](/docs/ro/23.x/migration-guide)
+- [Troubleshooting](/docs/ro/23.x/troubleshooting)
+- [Architecture](/docs/ro/23.x/architecture)
+
+### Framework Guides
+
+- [Testing React Apps](/docs/ro/23.x/tutorial-react)
+- [Testing React Native Apps](/docs/ro/23.x/tutorial-react-native)
+- [Testing Web Frameworks](/docs/ro/23.x/testing-frameworks)
+
+### API Reference
+
+- [Globals](/docs/ro/23.x/api)
+- [Expect](/docs/ro/23.x/expect)
+- [Mock Functions](/docs/ro/23.x/mock-function-api)
+- [The Jest Object](/docs/ro/23.x/jest-object)
+- [Configuring Jest](/docs/ro/23.x/configuration)
+- [Jest CLI Options](/docs/ro/23.x/cli)
+- [Environment Variables](/docs/ro/23.x/environment-variables)
+
+[Edit](https://github.com/facebook/jest/edit/master/docs/Puppeteer.md)
+
+# Using with puppeteer
+
+With the [Global Setup/Teardown](/docs/ro/23.x/configuration#globalsetup-string) and [Async Test Environment](/docs/ro/23.x/configuration#testenvironment-string) APIs, Jest can work smoothly with [puppeteer](https://github.com/GoogleChrome/puppeteer).
+
+> Generating code coverage for test files using Puppeteer is currently not possible if your test uses `page.$eval`, `page.$$eval` or `page.evaluate` as the passed function is executed outside of Jest's scope. Check out [issue #7962](https://github.com/facebook/jest/issues/7962#issuecomment-495272339) on GitHub for a workaround.
+
+## []()[](#use-jest-puppeteer-preset)Use jest-puppeteer Preset
+
+[Jest Puppeteer](https://github.com/smooth-code/jest-puppeteer) provides all required configuration to run your tests using Puppeteer.
+
+1. First, install `jest-puppeteer`
+   
+   yarn add --dev jest-puppeteer
+
+<!--THE END-->
+
+1. Specify preset in your Jest configuration:
+
+```json
+{
+  "preset": "jest-puppeteer"
+}
+```
+
+1. Write your test
+
+```js
+describe('Google', () => {
+  beforeAll(async () => {
+    await page.goto('https://google.com');
+  });
+
+  it('should be titled "Google"', async () => {
+    await expect(page.title()).resolves.toMatch('Google');
+  });
+});
+```
+
+There's no need to load any dependencies. Puppeteer's `page` and `browser` classes will automatically be exposed
+
+See [documentation](https://github.com/smooth-code/jest-puppeteer).
+
+## []()[](#custom-example-without-jest-puppeteer-preset)Custom example without jest-puppeteer preset
+
+You can also hook up puppeteer from scratch. The basic idea is to:
+
+1. launch & file the websocket endpoint of puppeteer with Global Setup
+2. connect to puppeteer from each Test Environment
+3. close puppeteer with Global Teardown
+
+Here's an example of the GlobalSetup script
+
+```js
+// setup.js
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const mkdirp = require('mkdirp');
+const puppeteer = require('puppeteer');
+
+const DIR = path.join(os.tmpdir(), 'jest_puppeteer_global_setup');
+
+module.exports = async function () {
+  const browser = await puppeteer.launch();
+  // store the browser instance so we can teardown it later
+  // this global is only available in the teardown but not in TestEnvironments
+  global.__BROWSER_GLOBAL__ = browser;
+
+  // use the file system to expose the wsEndpoint for TestEnvironments
+  mkdirp.sync(DIR);
+  fs.writeFileSync(path.join(DIR, 'wsEndpoint'), browser.wsEndpoint());
+};
+```
+
+Then we need a custom Test Environment for puppeteer
+
+```js
+// puppeteer_environment.js
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const puppeteer = require('puppeteer');
+const NodeEnvironment = require('jest-environment-node');
+
+const DIR = path.join(os.tmpdir(), 'jest_puppeteer_global_setup');
+
+class PuppeteerEnvironment extends NodeEnvironment {
+  constructor(config) {
+    super(config);
+  }
+
+  async setup() {
+    await super.setup();
+    // get the wsEndpoint
+    const wsEndpoint = fs.readFileSync(path.join(DIR, 'wsEndpoint'), 'utf8');
+    if (!wsEndpoint) {
+      throw new Error('wsEndpoint not found');
+    }
+
+    // connect to puppeteer
+    this.global.__BROWSER__ = await puppeteer.connect({
+      browserWSEndpoint: wsEndpoint,
+    });
+  }
+
+  async teardown() {
+    await super.teardown();
+  }
+
+  runScript(script) {
+    return super.runScript(script);
+  }
+}
+
+module.exports = PuppeteerEnvironment;
+```
+
+Finally, we can close the puppeteer instance and clean-up the file
+
+```js
+// teardown.js
+const os = require('os');
+const path = require('path');
+const rimraf = require('rimraf');
+
+const DIR = path.join(os.tmpdir(), 'jest_puppeteer_global_setup');
+module.exports = async function () {
+  // close the browser instance
+  await global.__BROWSER_GLOBAL__.close();
+
+  // clean-up the wsEndpoint file
+  rimraf.sync(DIR);
+};
+```
+
+With all the things set up, we can now write our tests like this:
+
+```js
+// test.js
+const timeout = 5000;
+
+describe(
+  '/ (Home Page)',
+  () => {
+    let page;
+    beforeAll(async () => {
+      page = await global.__BROWSER__.newPage();
+      await page.goto('https://google.com');
+    }, timeout);
+
+    it('should load without error', async () => {
+      const text = await page.evaluate(() => document.body.textContent);
+      expect(text).toContain('google');
+    });
+  },
+  timeout,
+);
+```
+
+Finally, set `jest.config.js` to read from these files. (The `jest-puppeteer` preset does something like this under the hood.)
+
+```js
+module.exports = {
+  globalSetup: './setup.js',
+  globalTeardown: './teardown.js',
+  testEnvironment: './puppeteer_environment.js',
+};
+```
+
+Here's the code of [full working example](https://github.com/xfumihiro/jest-puppeteer-example).
+
+[← Using with webpack](/docs/ro/23.x/webpack)[Using with MongoDB →](/docs/ro/23.x/mongodb)
+
+- [Use jest-puppeteer Preset](#use-jest-puppeteer-preset)
+- [Custom example without jest-puppeteer preset](#custom-example-without-jest-puppeteer-preset)
+
+[![Jest](/img/jest-outline.svg)](/)
+
+##### Docs
+
+[Getting Started](/docs/ro/getting-started.html)[Guides](/docs/ro/snapshot-testing.html)[API Reference](/docs/ro/api.html)
+
+##### Community
+
+[Stack Overflow](https://stackoverflow.com/questions/tagged/jestjs)[Reactiflux](https://discord.gg/j6FKKQQrW9)[Twitter](https://twitter.com/fbjest)
+
+##### More
+
+[Blog](/blog)[GitHub](https://github.com/facebook/jest)[Star](https://github.com/facebook/jest)
+
+[![Facebook Open Source](/img/oss_logo.png)](https://code.facebook.com/projects/)
+
+Copyright © 2021 Facebook Inc.

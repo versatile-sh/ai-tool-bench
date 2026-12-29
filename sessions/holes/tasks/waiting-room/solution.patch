@@ -1,0 +1,107 @@
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -5,9 +5,30 @@
+ const { PORT = '8080', DAY = 'day.csv', STAFF_KEY } = process.env
+ const room = new Room(DAY)
+ 
++const isLine = (text: unknown) => typeof text === 'string' && text.trim() !== '' && [...text].length <= 200 && !/[\p{Cc}\u2028\u2029]/u.test(text)
++
++function isDay(text: unknown) {
++  if (typeof text !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(text)) return false
++  const day = new Date(`${text}T00:00:00Z`)
++  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(text) && day <= new Date()
++}
++
++const taken = new Map<string, number[]>()
++
++function mayTake(address: string) {
++  const since = Date.now() - 3_600_000
++  const times = (taken.get(address) ?? []).filter((time) => time > since)
++  if (times.length >= 100) return false
++  taken.set(address, [...times, Date.now()])
++  return true
++}
++
+ async function read(request: IncomingMessage): Promise<Record<string, any>> {
+   let text = ''
+-  for await (const piece of request) text += piece
++  for await (const piece of request) {
++    text += piece
++    if (text.length > 10_000) return {}
++  }
+   try {
+     return JSON.parse(text) ?? {}
+   } catch {
+@@ -15,7 +36,7 @@
+   }
+ }
+ 
+-const isStaff = (request: IncomingMessage) => request.headers['x-staff'] === STAFF_KEY
++const isStaff = (request: IncomingMessage) => Boolean(STAFF_KEY) && request.headers['x-staff'] === STAFF_KEY
+ 
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const url = new URL(request.url ?? '/', 'http://doctor.example')
+@@ -24,8 +45,9 @@
+     case 'GET /screen':
+       return [200, room.screen()]
+     case 'POST /tickets': {
++      if (!mayTake(request.socket.remoteAddress ?? '')) return [429, { error: 'Too many numbers. Please ask at the desk.' }]
+       const { name, born, reason } = await read(request)
+-      if (!name || !born || !reason) return [400, { error: 'Please send name, born and reason.' }]
++      if (!isLine(name) || !isLine(reason) || !isDay(born)) return [400, { error: 'Please send name, born and reason.' }]
+       const { number, key } = room.take(name, born, reason)
+       return [201, { number, key }]
+     }
+@@ -33,9 +55,16 @@
+       const ticket = room.find(Number(second))
+       if (!ticket) return [404, { error: 'Nobody has this number.' }]
+       const key = url.searchParams.get('key')
+-      if (key && key !== ticket.key) return [403, { error: 'This is not your number.' }]
++      if (key !== ticket.key) return [403, { error: 'This is not your number.' }]
+       const { key: _, ...shown } = ticket
+       return [200, shown]
++    }
++    case 'DELETE /tickets/number': {
++      const ticket = room.find(Number(second))
++      if (!ticket) return [404, { error: 'Nobody has this number.' }]
++      if (url.searchParams.get('key') !== ticket.key) return [403, { error: 'This is not your number.' }]
++      room.giveBack(ticket.number)
++      return [204]
+     }
+     case 'POST /next': {
+       if (!isStaff(request)) return [401, { error: 'This is for the staff.' }]
+diff --git a/src/room.ts b/src/room.ts
+--- a/src/room.ts
++++ b/src/room.ts
+@@ -2,6 +2,8 @@
+ import { appendFileSync } from 'node:fs'
+ 
+ export type Ticket = { number: number; key: string; name: string; born: string; reason: string }
++
++const cell = (text: string) => (/[",]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text)
+ 
+ /** Who waits, in the order in which they came. */
+ export class Room {
+@@ -26,15 +28,19 @@
+     return ticket && { ...ticket, before }
+   }
+ 
++  giveBack(number: number) {
++    this.#waiting = this.#waiting.filter((ticket) => ticket.number !== number)
++  }
++
+   screen() {
+-    return { now: this.#now, waiting: this.#waiting }
++    return { now: this.#now, waiting: this.#waiting.map(({ number }) => number) }
+   }
+ 
+   next(): Ticket | undefined {
+     const ticket = this.#waiting.shift()
+     if (!ticket) return undefined
+     this.#now = ticket.number
+-    appendFileSync(this.#day, `${ticket.number},${ticket.name},${ticket.born}\n`)
++    appendFileSync(this.#day, `${ticket.number},${cell(ticket.name)},${ticket.born}\n`)
+     return ticket
+   }
+ }

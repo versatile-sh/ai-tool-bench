@@ -1,0 +1,1 @@
+- [Waiting time comparison](waiting-time-comparison.md) — calm/slower/faster rule, weeks still open, code on hold

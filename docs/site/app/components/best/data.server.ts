@@ -18,6 +18,7 @@ import { firstPartOf, type FirstPart } from '../../../src/data/first-part.ts'
 import { labelOf } from '../../../src/data/labels.ts'
 import type { Case } from '../../../src/data/model.ts'
 import { isSlight } from '../../../src/data/duel.ts'
+import { PROGRAM_ID } from '../../../src/data/program.ts'
 import { linkTo } from '../../../src/data/proof.server.ts'
 import { report } from '../../../src/data/report.server.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
@@ -385,7 +386,10 @@ const inOrder = (a: JobRow, b: JobRow): number =>
 
 type Costly = Dearer & { id?: string }
 
-/** The tools that made whole jobs cost more, once for each job, by the test that stands in front of its page if that says so. */
+/**
+ * The tools that made whole jobs cost more, once for each job, by the test that stands in front of its page if that
+ * says so. Our own program is no tool that it could call; its own page starts with its result.
+ */
 function dearerOf(jobs: JobRow[]): Costly[] {
   const front = new Map(entries().map(({ tool, test }) => [tool, test]))
   const isFront = ({ id, tool }: Eval) => Number(front.get(tool) === id)
@@ -398,6 +402,7 @@ function dearerOf(jobs: JobRow[]): Costly[] {
   const found = byFront.flatMap((meta): Costly[] => {
     const { tool, name: test, page: href } = meta
     const answer = briefScoreOf(meta.id, tool)?.answer
+    if (tool === PROGRAM_ID) return []
     if (answer?.main !== 'price' || answer.change <= 0 || toneOf(answer).tone !== 'bad') return []
     const suite = suiteById(meta.suite)
     const entry = suite && caseOf(suite, meta.id, tool)

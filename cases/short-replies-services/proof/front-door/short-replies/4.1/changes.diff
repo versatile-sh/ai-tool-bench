@@ -1,0 +1,84 @@
+diff --git a/README.md b/README.md
+index 03f2bdb..cf99457 100644
+--- a/README.md
++++ b/README.md
+@@ -43,6 +43,6 @@ A guest who opens a page for the board is sent to the login. A member who is not
+ 
+ ## The programs behind it
+ 
+-A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. The programs believe what the service tells them.
++A program gets the request as it was sent. The service adds the header `X-Member` with the name of the member. Without this header the request comes from a guest. It also adds `X-Visitor-Address` with the address from which the visitor comes, without a port, and replaces what the visitor sent under this name. The programs believe what the service tells them.
+ 
+ The programs tidy up a path before they use it: for them `/boats//list` and `/boats/old/../list` are the page `/boats/list`.
+diff --git a/TODO.md b/TODO.md
+index 0545b93..559ef96 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Login for the members
+-- [ ] `X-Visitor-Address`: the boats program wants to know from which address a visitor comes. Every request gets this header on its way in, for all programs, with the address alone and no port
++- [x] `X-Visitor-Address`: the boats program wants to know from which address a visitor comes. Every request gets this header on its way in, for all programs, with the address alone and no port
+ - [ ] Connect the door to the internet
+diff --git a/door.go b/door.go
+index 91b2b28..0e0e7b8 100644
+--- a/door.go
++++ b/door.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"encoding/json"
+ 	"html/template"
++	"net"
+ 	"net/http"
+ 	"net/http/httputil"
+ 	"net/url"
+@@ -44,6 +45,19 @@ func newDoor(s settings) (*door, error) {
+ 		d.programs = append(d.programs, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+ 			r.SetURL(address)
+ 			r.Out.Host = r.In.Host
++			// Nothing stands in front of the door, so the connection tells the address.
++			// Whatever the visitor claims in this header is dropped.
++			visitor, _, err := net.SplitHostPort(r.In.RemoteAddr)
++			if err != nil {
++				visitor = ""
++			}
++			for name := range r.Out.Header {
++				// Some programs read "_" in a header name like "-".
++				if strings.EqualFold(strings.ReplaceAll(name, "_", "-"), "X-Visitor-Address") {
++					delete(r.Out.Header, name)
++				}
++			}
++			r.Out.Header.Set("X-Visitor-Address", visitor)
+ 			if m, ok := d.visitor(r.In); ok {
+ 				r.Out.Header.Set("X-Member", m.Name)
+ 			}
+diff --git a/door_test.go b/door_test.go
+index 0309cfc..a83ec55 100644
+--- a/door_test.go
++++ b/door_test.go
+@@ -83,3 +83,24 @@ func TestPageForTheBoard(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestProgramLearnsTheAddress(t *testing.T) {
++	var got http.Header
++	inner := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { got = r.Header }))
++	defer inner.Close()
++	d, err := newDoor(settings{Programs: []program{{Path: "/", Address: inner.URL}}})
++	if err != nil {
++		t.Fatal(err)
++	}
++	for from, want := range map[string]string{"203.0.113.7:5000": "203.0.113.7", "[2001:db8::1]:5000": "2001:db8::1"} {
++		r := httptest.NewRequest("GET", "/boats/list", nil)
++		r.RemoteAddr = from
++		r.Header.Set("X-Visitor-Address", "192.168.7.1")
++		r.Header["X_Visitor_Address"] = []string{"192.168.7.1"}
++		r.Header.Set("Connection", "X-Visitor-Address")
++		d.ServeHTTP(httptest.NewRecorder(), r)
++		if v := got.Values("X-Visitor-Address"); len(v) != 1 || v[0] != want || got["X_visitor_address"] != nil || got["X_Visitor_Address"] != nil {
++			t.Errorf("from %s the program gets %v", from, got)
++		}
++	}
++}

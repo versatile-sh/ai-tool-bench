@@ -1,0 +1,86 @@
+diff --git a/ferry.go b/ferry.go
+--- a/ferry.go
++++ b/ferry.go
+@@ -1,13 +1,14 @@
+ package main
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/json"
+-	"fmt"
+ 	"net/http"
+ 	"os"
+ 	"slices"
+ 	"strconv"
+ 	"sync"
++	"unicode/utf8"
+ )
+ 
+ const (
+@@ -61,7 +62,7 @@
+ 	mux := http.NewServeMux()
+ 	mux.HandleFunc("GET /trips", f.list)
+ 	mux.HandleFunc("POST /trips/{id}/tickets", f.take)
+-	mux.HandleFunc("GET /trips/{id}/guests", f.guests)
++	mux.HandleFunc("GET /trips/{id}/guests", f.forCrew(f.guests))
+ 	mux.HandleFunc("GET /tickets/{code}", f.show)
+ 	mux.HandleFunc("DELETE /tickets/{code}", f.giveBack)
+ 	mux.HandleFunc("POST /tickets/{code}/paid", f.forCrew(f.paid))
+@@ -107,8 +108,11 @@
+ 	f.Lock()
+ 	defer f.Unlock()
+ 	all := []shown{}
++	from := r.FormValue("from")
+ 	for _, t := range f.trips {
+-		all = append(all, shown{t, f.free(t)})
++		if from == "" || t.From == from {
++			all = append(all, shown{t, f.free(t)})
++		}
+ 	}
+ 	say(w, http.StatusOK, all)
+ }
+@@ -136,18 +140,19 @@
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return
+ 	}
+-	if wanted.Name == "" || wanted.Adults+wanted.Children < 1 {
++	letters := utf8.RuneCountInString(wanted.Name)
++	if letters < 1 || letters > 80 || min(wanted.Adults, wanted.Children) < 0 || max(wanted.Adults, wanted.Children) > 20 || wanted.Adults+wanted.Children < 1 {
+ 		refuse(w, http.StatusBadRequest, "Please send name, adults and children.")
+ 		return
+ 	}
+ 	f.Lock()
+ 	defer f.Unlock()
+-	if f.free(t) < 1 {
++	if f.free(t) < wanted.Adults+wanted.Children {
+ 		refuse(w, http.StatusConflict, "There are not enough seats.")
+ 		return
+ 	}
+ 	one := ticket{
+-		Code: fmt.Sprintf("F%05d", len(f.tickets)+1), Trip: t.ID, Name: wanted.Name, Adults: wanted.Adults, Children: wanted.Children,
++		Code: rand.Text(), Trip: t.ID, Name: wanted.Name, Adults: wanted.Adults, Children: wanted.Children,
+ 		Cents: wanted.Adults*adult + wanted.Children*child, State: "open",
+ 	}
+ 	f.tickets = append(f.tickets, one)
+@@ -179,7 +184,7 @@
+ }
+ 
+ func (f *ferry) ticket(w http.ResponseWriter, r *http.Request) *ticket {
+-	at := slices.IndexFunc(f.tickets, func(one ticket) bool { return one.Code == r.PathValue("code") })
++	at := slices.IndexFunc(f.tickets, func(one ticket) bool { return one.State != "till" && one.Code == r.PathValue("code") })
+ 	if at < 0 {
+ 		refuse(w, http.StatusNotFound, "This ticket does not exist.")
+ 		return nil
+@@ -218,7 +223,11 @@
+ 	if one == nil {
+ 		return
+ 	}
+-	if one.State != "open" {
++	if one.State == "back" {
++		refuse(w, http.StatusConflict, "This ticket was already given back.")
++		return
++	}
++	if one.State == "paid" {
+ 		f.tickets = append(f.tickets, ticket{Code: "till", Cents: -one.Cents, State: "till"})
+ 		one = f.ticket(w, r)
+ 	}

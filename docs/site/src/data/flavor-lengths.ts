@@ -3,7 +3,7 @@ export type Length = {
   shorter: number
   counted: 'characters' | 'tokens'
   over: number
-  of: 'files' | 'projects' | 'pages'
+  of: 'files' | 'projects' | 'pages' | 'logs'
   /** What a program still found in the short form, out of all that the plain text had. */
   still: {
     there: number
@@ -12,9 +12,14 @@ export type Length = {
   }
   /** What the same count did not find again, out of everything else that it looked for. */
   gone?: { lost: number; of: number }
+  /** What the form cuts in the middle, out of all texts of that kind. They are part of `still`. */
+  cut?: Record<CutKind, { lost: number; of: number }>
   /** Set where one count ran this form and rtk on the same outputs, before any test with Claude. */
   exam?: Exam
 }
+
+/** The kinds of text that a form can cut in the middle. */
+export type CutKind = 'times' | 'pairs' | 'paths' | 'addresses'
 
 /** What the exam of search, history, paths and joined lines holds beside the length of our form. */
 export type Exam = {
@@ -48,6 +53,19 @@ export const LENGTHS = {
     over: 17,
     of: 'files',
     still: { there: 2912, of: 2912, what: 'values' },
+  },
+  'pasted log': {
+    shorter: 32.4,
+    counted: 'tokens',
+    over: 24,
+    of: 'logs',
+    still: { there: 8263, of: 10147, what: 'facts' },
+    cut: {
+      times: { lost: 1417, of: 1998 },
+      pairs: { lost: 387, of: 1013 },
+      paths: { lost: 66, of: 244 },
+      addresses: { lost: 14, of: 129 },
+    },
   },
   find: {
     shorter: 51,

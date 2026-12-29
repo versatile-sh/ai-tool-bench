@@ -1,0 +1,126 @@
+diff --git a/street.go b/street.go
+--- a/street.go
++++ b/street.go
+@@ -2,6 +2,8 @@
+ 
+ import (
+ 	"bytes"
++	"cmp"
++	"crypto/rand"
+ 	"encoding/json"
+ 	"fmt"
+ 	"log"
+@@ -11,6 +13,7 @@
+ 	"strconv"
+ 	"strings"
+ 	"sync"
++	"time"
+ )
+ 
+ type shop struct {
+@@ -28,6 +31,7 @@
+ 	Follow string `json:"follow"`
+ 	To     string `json:"to"`
+ 	Call   string `json:"call,omitempty"`
++	Weight int    `json:"weight,omitempty"`
+ 	State  string `json:"state"`
+ 	Notes  []note `json:"notes"`
+ }
+@@ -99,7 +103,10 @@
+ 	if !ok {
+ 		return
+ 	}
+-	var wanted struct{ To, Call string }
++	var wanted struct {
++		To, Call string
++		Weight   *int
++	}
+ 	if !body(w, r, &wanted) {
+ 		return
+ 	}
+@@ -107,14 +114,21 @@
+ 		refuse(w, http.StatusBadRequest, "to has 1 to 200 letters.")
+ 		return
+ 	}
+-	if wanted.Call != "" && !strings.HasPrefix(wanted.Call, s.shops[name].System) {
++	if wanted.Call != "" && !strings.HasPrefix(wanted.Call, strings.TrimSuffix(s.shops[name].System, "/")+"/") {
+ 		refuse(w, http.StatusBadRequest, "call lies on the system of your shop.")
+ 		return
+ 	}
++	weight := 0
++	if wanted.Weight != nil {
++		if weight = *wanted.Weight; weight < 1 || weight > 30_000 {
++			refuse(w, http.StatusBadRequest, "weight is 1 to 30000 grams.")
++			return
++		}
++	}
+ 	s.Lock()
+ 	defer s.Unlock()
+ 	id := len(s.parcels) + 1
+-	one := parcel{ID: id, Shop: name, Follow: fmt.Sprintf("%s-%d", name, id), To: wanted.To, Call: wanted.Call, State: "packed", Notes: []note{{"packed"}}}
++	one := parcel{ID: id, Shop: name, Follow: fmt.Sprintf("%s-%s", name, rand.Text()), To: wanted.To, Call: wanted.Call, Weight: weight, State: "packed", Notes: []note{{"packed"}}}
+ 	s.parcels = append(s.parcels, one)
+ 	if err := write(s.file, s.parcels); err != nil {
+ 		refuse(w, http.StatusInternalServerError, "This could not be saved.")
+@@ -131,6 +145,7 @@
+ 	limit := 50
+ 	if text := r.FormValue("limit"); text != "" {
+ 		limit, _ = strconv.Atoi(text)
++		limit = min(200, max(1, cmp.Or(limit, 50)))
+ 	}
+ 	s.Lock()
+ 	defer s.Unlock()
+@@ -153,12 +168,18 @@
+ }
+ 
+ func (s *street) show(w http.ResponseWriter, r *http.Request) {
+-	if _, ok := s.shop(w, r); !ok {
+-		return
+-	}
+-	s.Lock()
+-	defer s.Unlock()
+-	if one := s.parcel(w, r); one != nil {
++	name, ok := s.shop(w, r)
++	if !ok {
++		return
++	}
++	s.Lock()
++	defer s.Unlock()
++	one := s.parcel(w, r)
++	if one != nil && one.Shop != name {
++		refuse(w, http.StatusForbidden, "This is not yours.")
++		return
++	}
++	if one != nil {
+ 		say(w, http.StatusOK, one)
+ 	}
+ }
+@@ -192,7 +213,8 @@
+ 		return
+ 	}
+ 	if one.Call != "" {
+-		tell(one.Call, one.ID, one.State)
++		call, id, state := one.Call, one.ID, one.State
++		go func() { tell(call, id, state) }()
+ 	}
+ 	say(w, http.StatusOK, one)
+ }
+@@ -203,7 +225,8 @@
+ 		log.Print(err)
+ 		return
+ 	}
+-	answer, err := http.Post(call, "application/json", bytes.NewReader(raw))
++	client := http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
++	answer, err := client.Post(call, "application/json", bytes.NewReader(raw))
+ 	if err != nil {
+ 		log.Print(err)
+ 		return
+@@ -216,7 +239,7 @@
+ 	defer s.Unlock()
+ 	for _, one := range s.parcels {
+ 		if one.Follow == r.PathValue("follow") {
+-			say(w, http.StatusOK, map[string]any{"state": one.State, "to": one.To})
++			say(w, http.StatusOK, map[string]any{"state": one.State})
+ 			return
+ 		}
+ 	}

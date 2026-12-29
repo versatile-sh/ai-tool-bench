@@ -1,6 +1,11 @@
 import { startPrices } from '../../../src/data/choices.server.ts'
 import { TABLE } from '../../../src/data/select-calls.server.ts'
-import { switchOnOf, type ShortTest } from '../../../src/data/short-outputs.server.ts'
+import {
+  kindsAsked,
+  switchOnOf,
+  type KindTest,
+  type ShortTest,
+} from '../../../src/data/short-outputs.server.ts'
 import type { StartPrices } from '../../../src/data/start-prices.ts'
 import type { Words } from '../../../src/data/status.ts'
 import type { Tone } from '../../../src/data/tone.ts'
@@ -8,13 +13,15 @@ import type { LanguageId } from '../../../src/languages.ts'
 import { choiceRows, type Row } from '../best/data.server.ts'
 import { displayTool } from '../bench.tsx'
 import { jobWords } from '../best/words.ts'
-import { COUNTS, EXAM_AT, flavorRows, JSON_TEST, type FlavorRow } from '../flavors/rows.ts'
-import { lengthWords } from '../flavors/words.ts'
-import { smallStart, type SmallStart } from '../start/data.server.ts'
+import { COUNTS, EXAM_AT, flavorRows, JSON_TEST, toneOfSaving, type FlavorRow } from '../flavors/rows.ts'
+import { kindWords, lengthWords, refusedWords } from '../flavors/words.ts'
+import { AGAIN, smallStart, TEST, type SmallStart } from '../start/data.server.ts'
 import { digestOf } from '../summary/data.server.ts'
 import { losesOf, moreWords, select, type CallRow } from './data.server.ts'
 import {
   ANSWERS,
+  cutOf,
+  CUT_TEXTS,
   cheaperJob,
   COUNTED_AT,
   EXAM_MORE,
@@ -37,6 +44,7 @@ import {
   UNTESTED,
   workOf,
 } from './gain-words.ts'
+import { webPageCall } from './web-page.ts'
 import { rightWords, toneFor } from './words.ts'
 import { calledOf, textOf, verdicts, type Part, type Verdict, type Verdicts } from './verdicts.server.ts'
 
@@ -70,11 +78,21 @@ export type LightStart = {
   when: When
   way: string
   four?: { prices: StartPrices; right: SmallStart['four']['right']; when: When }
+  /** The second test of the same start, with new jobs. */
+  again?: { prices: StartPrices; right: SmallStart['four']['right']; href: string }
   href: string
   gone: string
 }
 
-export type Gains = { called: Called[]; own: Own[]; alone: Called[]; further: Called[]; start?: LightStart }
+export type Gains = {
+  called: Called[]
+  own: Own[]
+  alone: Called[]
+  further: Called[]
+  start?: LightStart
+  /** Why some answers of our own forms are not full. */
+  refused?: Words
+}
 
 const both = (say: (language: LanguageId) => string): Words => ({ en: say('en'), 'pt-br': say('pt-br') })
 
@@ -95,10 +113,10 @@ export const whenOf = ({ standing, next }: Pick<CallRow, 'standing' | 'next'>): 
 })
 
 const PASTED_JSON = 'read a JSON file, pasted'
-const PASTED_PAGE = 'read a web page, pasted'
+const PASTED_LOG = 'read a log, pasted'
 
 /** The job of the benchmark that a form of ours does, where no command names it. */
-const JOBS_OF: Partial<Record<string, string>> = { json: PASTED_JSON, 'web page': PASTED_PAGE }
+const JOBS_OF: Partial<Record<string, string>> = { json: PASTED_JSON, 'pasted log': PASTED_LOG }
 
 /** What another tool does with the text of a command: shorter, and something is gone. */
 const losing = (row: Row): Side => ({
@@ -147,6 +165,17 @@ function examined({ shorter: ours, exam }: FlavorRow): Side[] {
   ]
 }
 
+/** What the other tools of the same recording did in whole jobs. */
+const rivals = ({ beside }: FlavorRow): Side[] =>
+  (beside?.tools ?? []).map(({ tool, change, right }) => ({
+    name: both(() => displayTool(tool)),
+    tool,
+    tone: 'even',
+    badge: cheaperJob(change),
+    part: { of: 'price', is: WHOLE + change },
+    notes: [ofAll(JOBS, right.passed, right.total)],
+  }))
+
 /** The tools that somebody would use for the same work, each with the result of its own test. */
 function othersOf({ id }: FlavorRow, rows: CallRow[], chosen: Map<string, Row>): Row[] {
   const job = JOBS_OF[id]
@@ -163,26 +192,32 @@ function othersOf({ id }: FlavorRow, rows: CallRow[], chosen: Map<string, Row>):
   })
 }
 
-function ownSide({ shorter, still, right, job }: FlavorRow): Side {
+function ownSide(row: FlavorRow): Side {
+  const { id, shorter, still, right, kind, job } = row
   const kept = stillThere(still)
   if (job.is === 'cheaper')
     return {
-      tone: 'good',
+      tone: toneOfSaving(row),
       badge: cheaperJob(job.change),
       part: { of: 'price', is: WHOLE + job.change },
-      notes: [kept, ...(right ? [ofAll(JOBS, right.short, right.of)] : [])],
+      notes: [kept, ...(job.asks ? [CUT_TEXTS] : []), ...(right ? [ofAll(JOBS, right.short, right.of)] : [])],
     }
   return {
     tone: 'even',
     badge: shorterText(-shorter),
     part: textOf({ kept: still.there, of: still.of }),
-    notes: [kept, right ? ofAll(ANSWERS, right.short, right.of) : UNASKED, UNTESTED],
+    notes: [
+      kept,
+      right ? ofAll(ANSWERS, right.short, right.of) : UNASKED,
+      ...(kind ? [both((language) => kindWords(language, kind, id))] : []),
+      UNTESTED,
+    ],
   }
 }
 
 /** Everything behind a click: what the others did, what ours leaves out, how Claude answered, and what nobody tested. */
-function saidOf(row: FlavorRow, others: Row[]): Words[] {
-  const { id, right, job, exam } = row
+function saidOf(row: FlavorRow, others: Row[], kinds: KindTest): Words[] {
+  const { id, right, kind, job, exam } = row
   const length = both((language) => {
     const { short, counted } = lengthWords(language, row)
     return language === 'en' ? `Ours: ${short} (${counted}).` : `A nossa: ${short} (${counted}).`
@@ -191,6 +226,10 @@ function saidOf(row: FlavorRow, others: Row[]): Words[] {
     right && job.is === 'cheaper'
       ? both((language) => rightWords(language, { with: right.short, without: right.plain, of: right.of }))
       : right && RIGHT_ANSWERS(right)
+  const refused =
+    kind && kinds.refusal.kinds.includes(kind)
+      ? both((language) => refusedWords(language, kinds.refusal))
+      : undefined
   return [
     ...others.map(({ why, choice, way }) =>
       both((language) => `${way?.[language] ?? displayTool(choice.tool)}: ${why[language]}`),
@@ -198,10 +237,12 @@ function saidOf(row: FlavorRow, others: Row[]): Words[] {
     length,
     exam && EXAM_MORE[id],
     exam && exam.rtk.lost > 0 ? LOST_MEANS : undefined,
-    exam ? EXAMINED : others.length > 0 && id !== 'json' && id !== 'web page' ? TWO_TESTS : undefined,
+    exam ? EXAMINED : others.length > 0 && id !== 'json' ? TWO_TESTS : undefined,
+    row.cut && cutOf(row.cut, row.still),
     LEFT_OUT[id],
     row.gone && goneOf(row.gone),
     answers,
+    refused,
     right && right.short > right.plain ? TOLD_APART : undefined,
   ].flatMap((one) => one ?? [])
 }
@@ -212,6 +253,7 @@ export function ownGains(
   rows: CallRow[],
   chosen: Map<string, Row>,
   tests: ShortTest[] = [],
+  kinds: KindTest = kindsAsked(),
 ): Own[] {
   return flavors.flatMap((flavor): Own[] => {
     const call = rows.find((row) => row.id === flavor.way)
@@ -232,11 +274,16 @@ export function ownGains(
         id: flavor.id,
         name: workOf(flavor.id, known),
         typed: pasted || flavor.id === 'several commands' ? undefined : flavor.id,
-        others: exam ? examined(flavor) : others.map(pasted ? pastedWay : losing),
+        others: exam
+          ? examined(flavor)
+          : flavor.beside
+            ? rivals(flavor)
+            : others.map(pasted ? pastedWay : losing),
         own: ownSide(flavor),
         when,
-        said: saidOf(flavor, others),
+        said: saidOf(flavor, others, kinds),
         links: [
+          ...(flavor.beside ? [flavor.beside.test] : []),
           ...pages.map(({ name, href }) => ({ name, href })),
           ...(asked ? [{ name: COUNTED_AT.answers, href: asked.href }] : []),
           ...(exam ? [{ name: COUNTED_AT.exam, href: EXAM_AT }] : []),
@@ -282,17 +329,21 @@ function furtherOf(rows: CallRow[], shown: string[]): Called[] {
 
 function lightStart(rows: CallRow[]): LightStart | undefined {
   const [found, prices] = [smallStart(), startPrices()]
+  const pricesOf = (test: string, side: string) =>
+    prices.find((one) => one.test === test && one.side === side)
   const partOf = (side: string) => {
     const call = rows.find(({ id }) => id === `claude-short.${side}`)
-    const price = prices.find((one) => one.side === side)
+    const price = pricesOf(TEST, side)
     return call && price && { prices: price, when: whenOf(call), way: call.id }
   }
   const [gentle, four] = [partOf('gentle'), partOf('four-tools')]
   if (!found?.gentle || !gentle) return undefined
+  const again = pricesOf(AGAIN, 'gentle')
   return {
     ...gentle,
     right: found.gentle.right,
     four: four && { ...four, right: found.four.right },
+    again: again && found.again && { prices: again, ...found.again },
     href: found.href,
     gone: found.gone,
   }
@@ -320,6 +371,10 @@ export function gains(): Gains | undefined {
   const switchOn = switchOnOf('flavors')
   if (!switchOn) return undefined
   const { rows } = found
-  const own = ownGains(flavorRows(digest, switchOn), rows, choiceRows(), switchOn.tests)
-  return { ...gainsOf(rows, sorted, own), start: lightStart(rows) }
+  const kinds = kindsAsked()
+  const tests = [...switchOn.tests, kinds.test]
+  const own = ownGains(flavorRows(digest, switchOn, kinds), rows, choiceRows(), tests, kinds)
+  const refused = both((language) => refusedWords(language, kinds.refusal))
+  const all = gainsOf(rows, sorted, own)
+  return { ...all, called: all.called.map(webPageCall), start: lightStart(rows), refused }
 }

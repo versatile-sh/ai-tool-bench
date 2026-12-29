@@ -26,10 +26,15 @@ const TONES: Record<QualityVerdict, Tone> = {
   'not proven': 'even',
 }
 
-const toneOf = ({ after }: Check): Tone => (after ? TONES[after.verdict ?? 'not proven'] : 'none')
+const toneOf = ({ after }: Check): Tone =>
+  after && !after.unasked ? TONES[after.verdict ?? 'not proven'] : 'none'
 
 const verdictOf = (check: Check, { t }: Language): string =>
-  check.after ? t(...VERDICTS[check.after.verdict ?? 'not proven']) : t('Not checked', 'Não conferida')
+  check.after?.unasked
+    ? t('Only counted', 'Só contado')
+    : check.after
+      ? t(...VERDICTS[check.after.verdict ?? 'not proven'])
+      : t('Not checked', 'Não conferida')
 
 function triesOf(side: PassRate | undefined, { t, language }: Language): string | undefined {
   if (side?.passed === undefined || side.total === undefined) return undefined

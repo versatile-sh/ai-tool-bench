@@ -1,0 +1,31 @@
+diff --git a/truststore_nss.go b/truststore_nss.go
+index ad8d662..603369b 100644
+--- a/truststore_nss.go
++++ b/truststore_nss.go
+@@ -18,7 +18,9 @@ var (
+ 	hasNSS       bool
+ 	hasCertutil  bool
+ 	certutilPath string
+-	nssDBs       = []string{
++	// skippedProfiles records locked profiles already warned about.
++	skippedProfiles = map[string]bool{}
++	nssDBs          = []string{
+ 		filepath.Join(os.Getenv("HOME"), ".pki/nssdb"),
+ 		filepath.Join(os.Getenv("HOME"), "snap/chromium/current/.pki/nssdb"), // Snapcraft
+ 		"/etc/pki/nssdb", // CentOS 7
+@@ -139,6 +141,15 @@ func (m *mkcert) forEachNSSProfile(f func(profile string)) (found int) {
+ 		if stat, err := os.Stat(profile); err != nil || !stat.IsDir() {
+ 			continue
+ 		}
++		// Firefox keeps a "lock" symlink in a profile while it is open, and
++		// leaves it behind after a crash. It usually dangles, so use Lstat.
++		if _, err := os.Lstat(filepath.Join(profile, "lock")); err == nil {
++			if !skippedProfiles[profile] {
++				log.Printf("Warning: skipping locked profile %s", profile)
++				skippedProfiles[profile] = true
++			}
++			continue
++		}
+ 		if pathExists(filepath.Join(profile, "cert9.db")) {
+ 			f("sql:" + profile)
+ 			found++

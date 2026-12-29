@@ -85,9 +85,13 @@ func rejoined(line, next string) []string {
 	return out
 }
 
-func (e Evidence) add(name, text string) result.Text {
+func (e Evidence) add(name, text string, closed bool) result.Text {
 	delete(e, name)
 	out := described(text)
+	if closed {
+		e[Withheld+name], out.Withheld = text, result.Closed
+		return out
+	}
 	if NamesPerson(text) {
 		e[Withheld+name], out.Withheld = text, result.NamesPerson
 		return out
@@ -101,7 +105,7 @@ func described(text string) result.Text {
 	return result.Text{Characters: utf8.RuneCountInString(text), SHA256: hex.EncodeToString(sum[:])}
 }
 
-func (e Evidence) read(stored *result.Text) (text string, known bool, err error) {
+func (e Evidence) read(stored *result.Text, closed bool) (text string, known bool, err error) {
 	if stored.Withheld != "" {
 		if stored.File != "" || stored.Characters == 0 || !checksum.MatchString(stored.SHA256) {
 			return "", false, errors.New("a withheld text needs its size and its SHA-256, and no file; run the case again")
@@ -115,6 +119,6 @@ func (e Evidence) read(stored *result.Text) (text string, known bool, err error)
 	if described(text).SHA256 != stored.SHA256 {
 		return "", false, fmt.Errorf("the text %s is not the one that was measured; run the case again", name)
 	}
-	*stored = e.add(name, text)
+	*stored = e.add(name, text, closed)
 	return text, true, nil
 }

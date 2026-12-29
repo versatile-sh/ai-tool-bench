@@ -1,0 +1,95 @@
+diff --git a/README.md b/README.md
+index 13ca5368224d32954c3faada28002e5661069a23..e501e911593c1bd4f2f0fbeb5a81da532d3a1228 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,10 @@ The box in each car sends one message on each line, as JSON. Others wrote that p
+ | `refuelled` | `car` | a text that is not empty |
+ |  | `cents` | a whole number, 1 or more |
+ |  | `litres` | a whole number, 1 or more |
++| `damaged` | `car` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `cents` | a whole number, 1 or more |
++|  | `side` | one of `front`, `back`, `left`, `right` |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/garage.ts b/src/garage.ts
+index 2a8d2fd63a04c9b085ff7d8c98050aca68c532d5..2346bb1578c379204217dfa6dd3fc30c55298acf 100644
+--- a/src/garage.ts
++++ b/src/garage.ts
+@@ -4,6 +4,8 @@ export class Garage {
+   private trips = new Map<string, { driver: string; km: number }>()
+   private drivers = new Map<string, number>()
+   private fuel = { cents: 0, litres: 0 }
++  private damages = new Map<string, number>()
++  private street = 0
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+@@ -21,14 +23,24 @@ export class Garage {
+         this.fuel.cents += message.cents
+         this.fuel.litres += message.litres
+         break
++      case 'damaged': {
++        const driver = this.trips.get(message.car)?.driver
++        if (driver === undefined) this.street += message.cents
++        else this.damages.set(driver, (this.damages.get(driver) ?? 0) + message.cents)
++        break
++      }
+     }
+   }
+ 
+   report(): string[] {
+     const drivers = [...this.drivers].sort(([a], [b]) => (a < b ? -1 : 1))
+     return [
+-      ...drivers.map(([driver, km]) => `${driver}: ${km} km`),
++      ...drivers.map(([driver, km]) => {
++        const damage = this.damages.get(driver) ?? 0
++        return `${driver}: ${km} km` + (damage > 0 ? `, damage ${damage}` : '')
++      }),
+       `Fuel: ${this.fuel.cents} for ${this.fuel.litres} litres`,
++      ...(this.street > 0 ? [`Street: ${this.street}`] : []),
+     ]
+   }
+ }
+diff --git a/src/messages.ts b/src/messages.ts
+index 5684fe7993d33a2b8e5e8e4423eea2a51544e89a..5c74b74becdf389819b73fe11960830d74b02f08 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'started'; car: string; driver: string; km: number }
+   | { kind: 'stopped'; car: string; km: number }
+   | { kind: 'refuelled'; car: string; cents: number; litres: number }
++  | { kind: 'damaged'; car: string; day: string; cents: number; side: 'front' | 'back' | 'left' | 'right' }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['started', { car: isText, driver: isText, km: isWhole(0) }],
++  ['stopped', { car: isText, km: isWhole(0) }],
++  ['refuelled', { car: isText, cents: isWhole(1), litres: isWhole(1) }],
++  ['damaged', { car: isText, day: isDay, cents: isWhole(1), side: isOneOf(['front', 'back', 'left', 'right']) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }

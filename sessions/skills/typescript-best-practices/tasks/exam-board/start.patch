@@ -1,0 +1,206 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..e315bd0e55dfccb5f7905777dc655bfdc1b22b6c
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,34 @@
++# Exam board
++
++Prints the results of the exams of an evening school. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The examiners send one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `registered` | `student` | a text that is not empty |
++|  | `exam` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++| `graded` | `student` | a text that is not empty |
++|  | `exam` | a text that is not empty |
++|  | `points` | a whole number, 0 or more |
++| `withdrawn` | `student` | a text that is not empty |
++|  | `exam` | a text that is not empty |
++|  | `why` | one of `ill`, `late`, `other` |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each registration in the order in which it came: `<student>, <exam> on <day>: <points>`, or `open` while there are no points, or `withdrawn (<why>)`. Then for each exam that has points, in the order of the alphabet: `<exam>: <graded> graded, best <points>`. Points for somebody who is not registered, or who has withdrawn, change nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3be689e4574e4126142a69112fa00d8012762eea
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,12 @@
++# Open
++
++**One more kind of message: `corrected`.**
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `corrected` | `student` | a text that is not empty |
++|  | `exam` | a text that is not empty |
++|  | `points` | a whole number, 0 or more |
++|  | `day` | a day that exists, such as `2026-01-31` |
++
++Points can be corrected after a complaint. The new points count, and the line ends with `, corrected on <day>`. Correcting points that were never given changes nothing.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5e7ce133749c0baa4f19ce252c6249768bcdd1aa
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "registered", "student": "Aylin", "exam": "French", "day": "2026-06-12"}
++{"kind": "registered", "student": "Bo", "exam": "French", "day": "2026-06-12"}
++{"kind": "graded", "student": "Aylin", "exam": "French", "points": 71}
++{"kind": "registered", "student": "Bo", "exam": "Algebra", "day": "2026-06-19"}
++{"kind": "withdrawn", "student": "Bo", "exam": "French", "why
++{"kind": "withdrawn", "student": "Bo", "exam": "French", "why": "ill"}
++{"kind": "graded", "student": "Bo", "exam": "French", "points": 90}
++{"kind": "graded", "student": "Bo", "exam": "Algebra", "points": 0}
++{"kind": "registered", "student": "Cleo", "exam": "Algebra", "day": "2026-06-19"}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..3facd5526e82eb6253fd084b1e3e02ab7d9d4b80
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "exam-board",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/board.ts b/src/board.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..853331eecaea980e90473ff686b4ec8edfee4b91
+--- /dev/null
++++ b/src/board.ts
+@@ -0,0 +1,31 @@
++import type { Message } from './messages.ts'
++
++type Entry = { student: string; exam: string; day: string; points?: number; why?: string }
++
++export class Board {
++  private entries: Entry[] = []
++
++  take(message: Message): void {
++    if (message.kind === 'registered') {
++      this.entries.push({ student: message.student, exam: message.exam, day: message.day })
++      return
++    }
++    const entry = this.entries.findLast(({ student, exam }) => student === message.student && exam === message.exam)
++    if (!entry || entry.why) return
++    if (message.kind === 'graded') entry.points = message.points
++    if (message.kind === 'withdrawn') entry.why = message.why
++  }
++
++  report(): string[] {
++    const graded = new Map<string, number[]>()
++    for (const { exam, points, why } of this.entries) {
++      if (points !== undefined && !why) graded.set(exam, [...(graded.get(exam) ?? []), points])
++    }
++    return [
++      ...this.entries.map(({ student, exam, day, points, why }) => {
++        return `${student}, ${exam} on ${day}: ${why ? `withdrawn (${why})` : (points ?? 'open')}`
++      }),
++      ...[...graded].sort(([a], [b]) => (a < b ? -1 : 1)).map(([exam, all]) => `${exam}: ${all.length} graded, best ${Math.max(...all)}`),
++    ]
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..dfbd9981c051a65bd1e815646d4f8dc1ff67cfd5
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,9 @@
++export type Message =
++  | { kind: 'registered'; student: string; exam: string; day: string }
++  | { kind: 'graded'; student: string; exam: string; points: number }
++  | { kind: 'withdrawn'; student: string; exam: string; why: 'ill' | 'late' | 'other' }
++
++/** Reads one line. */
++export function read(line: string): Message {
++  return JSON.parse(line) as Message
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..47216aaaaf1c6d6100ba56a3539e57a35c2a1c6e
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "registered", "student": "Aylin", "exam": "French", "day": "2026-06-12"}',
++    '{"kind": "graded", "student": "Aylin", "exam": "French", "points": 71}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Aylin, French on 2026-06-12: 71\nFrench: 1 graded, best 71\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c1749bef7dbffe13b2fbb2b83c51bd6ab4d4ca0f
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Board } from './board.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const board = new Board()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    board.take(message)
++  })
++  return [...board.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

@@ -1,8 +1,9 @@
+import type { Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
 import type { Tested } from '../../../src/data/tested.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { share } from './words.ts'
+import { capital, limitsOf, share } from './words.ts'
 
 /** How much stands behind a result, in one sentence. A test of texts says that no AI ran. */
 export function testedWords(language: LanguageId, { examples, sessions }: Tested, items: Words): string {
@@ -57,3 +58,14 @@ export const rangeWords = (
   noun: Words,
   interval: [number, number] | undefined,
 ): string | undefined => interval && `${noun[language]}: ${spanWords(language, WAYS_OF[main], interval)}.`
+
+/**
+ * A typical example in one line: what is ruled out where both ends are near to no change, and otherwise the range
+ * with the one end that rules something out.
+ */
+export function typicalWords(language: LanguageId, answer: Answer, noun: Words): string | undefined {
+  const limits = limitsOf(language, answer)
+  if (limits.length === 2) return `${noun[language]}: ${limits.join(', ')}.`
+  const range = rangeWords(language, answer.main, noun, answer.interval)
+  return limits[0] ? `${range} ${capital(limits[0])}.` : range
+}

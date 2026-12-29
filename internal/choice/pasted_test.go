@@ -110,3 +110,24 @@ func TestAPastedTextSwitchesOnNoCommand(t *testing.T) {
 		t.Errorf("got %+v", got)
 	}
 }
+
+func TestALossOnOneKindOfPageSaysNothingAboutTheOtherKind(t *testing.T) {
+	worse := func(r *result.Result) {
+		r.ID, r.Pages, r.Arms[2].Pages = "forms", result.WithFields, result.WithFields
+		r.Comparisons[0].Outcomes = lost(result.QualityWorse)
+		stats.Settle(r)
+	}
+	for kind, reason := range map[string]string{result.WithoutFields: result.WithLoss, "": result.LosesJobs} {
+		offered := handed(func(r *result.Result) { r.Arms[2].Pages = kind })
+		best, err := Make([]result.Result{shorter(same), offered, handed(worse)})
+		if err != nil || len(best.Pasted) != 2 {
+			t.Fatalf("%q: got %+v, %v", kind, best.Pasted, err)
+		}
+		if got := best.Pasted[0]; got.Reason != reason || got.Pages != kind {
+			t.Errorf("%q: got %s, %s: %s", kind, got.State, got.Reason, got.Why)
+		}
+		if got := best.Pasted[1]; got.State != result.Off || got.Pages != result.WithFields {
+			t.Errorf("%q: the kind that lost got %s, %s", kind, got.State, got.Reason)
+		}
+	}
+}

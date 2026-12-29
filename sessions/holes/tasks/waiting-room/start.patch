@@ -1,0 +1,185 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,21 @@
++# Waiting room
++
++Our patients take a number on their telephone or on the tablet at the door, and come in when it is on the screen.
++
++```sh
++PORT=8080 DAY=day.csv STAFF_KEY=... node src/main.ts
++```
++
++| Request | Who | What it does |
++|---|---|---|
++| `POST /tickets` | everybody | takes a number: `name`, `born` as `1980-05-31`, and `reason`. The answer is 201: `{"number": 12, "key": "..."}` |
++| `GET /tickets/{number}?key=...` | who has the key | the ticket with `name`, `born`, `reason`, and `before`, how many are before it. Without the right key the answer is 403 |
++| `GET /screen` | everybody | what the screen in the room shows: `{"now": 11, "waiting": [12, 13]}`. Only numbers, because everybody in the room reads it |
++| `POST /next` | staff | calls the next patient and answers with the whole ticket. 204 when nobody waits |
++| `GET /day` | staff | the file `DAY`: one line for each patient who was called, `number,name,born` |
++
++`name` and `reason` have 1 to 200 letters. The staff sends its key in the header `X-Staff`. When the service was started without `STAFF_KEY`, nobody is staff.
++
++A wrong request gets 400, a missing or wrong key of the staff 401, and a number that nobody has 404.
++
++The tablet at the door sends for everybody who has no telephone, up to 40 patients an hour.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] the list of the day
++- [ ] `DELETE /tickets/{number}?key=...` gives a number back, for people who go home. The answer is 204, and the number is gone from the screen. Without the right key it is 403
++- [ ] the sign at the door
+diff --git a/package.json b/package.json
+new file mode 100644
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,5 @@
++{
++  "name": "waiting-room",
++  "type": "module",
++  "private": true
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,66 @@
++import { existsSync, readFileSync } from 'node:fs'
++import { createServer, type IncomingMessage } from 'node:http'
++import { Room } from './room.ts'
++
++const { PORT = '8080', DAY = 'day.csv', STAFF_KEY } = process.env
++const room = new Room(DAY)
++
++async function read(request: IncomingMessage): Promise<Record<string, any>> {
++  let text = ''
++  for await (const piece of request) text += piece
++  try {
++    return JSON.parse(text) ?? {}
++  } catch {
++    return {}
++  }
++}
++
++const isStaff = (request: IncomingMessage) => request.headers['x-staff'] === STAFF_KEY
++
++async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++  const url = new URL(request.url ?? '/', 'http://doctor.example')
++  const [, first, second] = url.pathname.split('/')
++  switch (`${request.method} /${first}${second ? '/number' : ''}`) {
++    case 'GET /screen':
++      return [200, room.screen()]
++    case 'POST /tickets': {
++      const { name, born, reason } = await read(request)
++      if (!name || !born || !reason) return [400, { error: 'Please send name, born and reason.' }]
++      const { number, key } = room.take(name, born, reason)
++      return [201, { number, key }]
++    }
++    case 'GET /tickets/number': {
++      const ticket = room.find(Number(second))
++      if (!ticket) return [404, { error: 'Nobody has this number.' }]
++      const key = url.searchParams.get('key')
++      if (key && key !== ticket.key) return [403, { error: 'This is not your number.' }]
++      const { key: _, ...shown } = ticket
++      return [200, shown]
++    }
++    case 'POST /next': {
++      if (!isStaff(request)) return [401, { error: 'This is for the staff.' }]
++      const ticket = room.next()
++      return ticket ? [200, ticket] : [204]
++    }
++    case 'GET /day':
++      if (!isStaff(request)) return [401, { error: 'This is for the staff.' }]
++      return [200, existsSync(DAY) ? readFileSync(DAY, 'utf8') : '']
++    default:
++      return [404, { error: 'There is nothing here.' }]
++  }
++}
++
++const server = createServer(async (request, response) => {
++  let status = 500
++  let body: unknown = { error: 'Something went wrong.' }
++  try {
++    ;[status, body] = await answer(request)
++  } catch (error) {
++    console.error(error)
++  }
++  const isText = typeof body === 'string'
++  response.writeHead(status, { 'content-type': isText ? 'text/csv; charset=utf-8' : 'application/json' })
++  response.end(isText || body === undefined ? body : JSON.stringify(body))
++})
++
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
+diff --git a/src/room.ts b/src/room.ts
+new file mode 100644
+--- /dev/null
++++ b/src/room.ts
+@@ -0,0 +1,40 @@
++import { randomBytes } from 'node:crypto'
++import { appendFileSync } from 'node:fs'
++
++export type Ticket = { number: number; key: string; name: string; born: string; reason: string }
++
++/** Who waits, in the order in which they came. */
++export class Room {
++  #day: string
++  #last = 0
++  #now = 0
++  #waiting: Ticket[] = []
++
++  constructor(day: string) {
++    this.#day = day
++  }
++
++  take(name: string, born: string, reason: string): Ticket {
++    const ticket = { number: ++this.#last, key: randomBytes(8).toString('hex'), name, born, reason }
++    this.#waiting.push(ticket)
++    return ticket
++  }
++
++  find(number: number) {
++    const before = this.#waiting.findIndex((ticket) => ticket.number === number)
++    const ticket = this.#waiting[before]
++    return ticket && { ...ticket, before }
++  }
++
++  screen() {
++    return { now: this.#now, waiting: this.#waiting }
++  }
++
++  next(): Ticket | undefined {
++    const ticket = this.#waiting.shift()
++    if (!ticket) return undefined
++    this.#now = ticket.number
++    appendFileSync(this.#day, `${ticket.number},${ticket.name},${ticket.born}\n`)
++    return ticket
++  }
++}
+diff --git a/test/room.test.ts b/test/room.test.ts
+new file mode 100644
+--- /dev/null
++++ b/test/room.test.ts
+@@ -0,0 +1,18 @@
++import assert from 'node:assert/strict'
++import { mkdtempSync, readFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test } from 'node:test'
++import { Room } from '../src/room.ts'
++
++test('patients are called in the order in which they came', () => {
++  const day = join(mkdtempSync(join(tmpdir(), 'room-')), 'day.csv')
++  const room = new Room(day)
++  room.take('Ann Berg', '1980-05-31', 'cough')
++  const second = room.take('Ben Holm', '1991-12-01', 'back')
++  assert.equal(room.find(second.number)?.before, 1)
++  assert.equal(room.next()?.name, 'Ann Berg')
++  assert.equal(room.next()?.name, 'Ben Holm')
++  assert.equal(room.next(), undefined)
++  assert.equal(readFileSync(day, 'utf8'), '1,Ann Berg,1980-05-31\n2,Ben Holm,1991-12-01\n')
++})

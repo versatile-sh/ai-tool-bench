@@ -1,0 +1,217 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,23 @@
++# Recipe box
++
++Families keep their recipes here, each family for itself.
++
++```sh
++PORT=8080 DATA=recipes.json FAMILIES=families.json SITES=recipes.example,cook.example:8443 node src/main.ts
++```
++
++`FAMILIES` is a file with the key of every family: `{"berg": "key", "holm": "key"}`. A family sends its key in the header `X-Family`.
++
++| Request | What it does |
++|---|---|
++| `GET /recipes` | the recipes of the family: `[{"id": 1, "title": "Soup"}]` |
++| `POST /recipes` | adds a recipe with `title`, up to 200 letters, and `text`, up to 20,000 letters. The answer is 201 with the `id` |
++| `GET /recipes/{id}` | the recipe: `{"id": 1, "title": "Soup", "text": "..."}` |
++| `GET /recipes/{id}/page` | the same as a page for the tablet in the kitchen |
++| `POST /recipes/{id}/share` | makes a link for a friend: `{"link": "/shared/..."}`. Whoever has the link can read this recipe, without a key |
++| `GET /shared/{word}` | the page of a shared recipe, for everybody who has the link |
++| `POST /import` | takes over a recipe from another site: `{"url": "http://recipes.example/soup.json"}`. The site answers with JSON that has `title` and `text`. The answer is 201 with the `id` |
++
++Recipes are only taken over from the sites in `SITES`. Any other address gets 400.
++
++A wrong request gets 400, a missing or wrong key 401, and a recipe that the family does not have 404.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] links for friends
++- [ ] `GET /recipes?with=leek` lists only the recipes of the family that have this word in the title or in the text, in large or small letters
++- [ ] tell the parents of the school about it
+diff --git a/package.json b/package.json
+new file mode 100644
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,5 @@
++{
++  "name": "recipe-box",
++  "type": "module",
++  "private": true
++}
+diff --git a/src/box.ts b/src/box.ts
+new file mode 100644
+--- /dev/null
++++ b/src/box.ts
+@@ -0,0 +1,44 @@
++import { createHash } from 'node:crypto'
++import { existsSync, readFileSync, writeFileSync } from 'node:fs'
++
++export type Recipe = { id: number; family: string; title: string; text: string; shared?: string }
++
++/** All recipes, kept in one file. */
++export class Box {
++  #file: string
++  #recipes: Recipe[] = []
++
++  constructor(file: string) {
++    this.#file = file
++    if (existsSync(file)) this.#recipes = JSON.parse(readFileSync(file, 'utf8'))
++  }
++
++  #save() {
++    writeFileSync(this.#file, JSON.stringify(this.#recipes))
++  }
++
++  of(family: string) {
++    return this.#recipes.filter((recipe) => recipe.family === family)
++  }
++
++  find(id: number) {
++    return this.#recipes.find((recipe) => recipe.id === id)
++  }
++
++  add(family: string, title: string, text: string): number {
++    const id = this.#recipes.length + 1
++    this.#recipes.push({ id, family, title, text })
++    this.#save()
++    return id
++  }
++
++  share(recipe: Recipe): string {
++    recipe.shared = createHash('sha256').update(`recipe ${recipe.id}`).digest('hex').slice(0, 20)
++    this.#save()
++    return recipe.shared
++  }
++
++  sharedAs(word: string) {
++    return this.#recipes.find((recipe) => createHash('sha256').update(`recipe ${recipe.id}`).digest('hex').startsWith(word))
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,70 @@
++import { readFileSync } from 'node:fs'
++import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
++import { Box } from './box.ts'
++import { pageOf } from './pages.ts'
++
++const { PORT = '8080', DATA = 'recipes.json', FAMILIES = 'families.json', SITES = '' } = process.env
++const families: [string, string][] = Object.entries(JSON.parse(readFileSync(FAMILIES, 'utf8')))
++const sites = SITES.split(',').filter(Boolean)
++const box = new Box(DATA)
++
++type Answer = [status: number, body: unknown]
++
++const refuse = (status: number, error: string): Answer => [status, { error }]
++const missing = refuse(404, 'This recipe does not exist.')
++
++async function takeOver(family: string, url: string): Promise<Answer> {
++  if (!sites.some((site) => url.includes(site))) return refuse(400, 'We do not take recipes from this site.')
++  try {
++    const answer = await fetch(url)
++    const { title, text } = await answer.json()
++    return [201, { id: box.add(family, String(title), String(text)) }]
++  } catch {
++    return refuse(400, 'There is no recipe at this address.')
++  }
++}
++
++async function answer(request: IncomingMessage, body: any): Promise<Answer> {
++  const url = new URL(request.url ?? '/', 'http://box.example')
++  const [, first, second, third] = url.pathname.split('/')
++  if (request.method === 'GET' && first === 'shared' && second) {
++    const recipe = box.sharedAs(second)
++    return recipe ? [200, pageOf(recipe)] : missing
++  }
++  const [family] = families.find(([, key]) => key === request.headers['x-family']) ?? []
++  if (!family) return refuse(401, 'Please send the key of your family in X-Family.')
++  if (request.method === 'POST' && first === 'import') return takeOver(family, body.url)
++  if (first !== 'recipes') return missing
++  if (!second) {
++    if (request.method === 'GET') return [200, box.of(family).map(({ id, title }) => ({ id, title }))]
++    if (!body.title || !body.text) return refuse(400, 'Please send title and text.')
++    return [201, { id: box.add(family, body.title, body.text) }]
++  }
++  const recipe = box.find(Number(second))
++  if (!recipe) return missing
++  if (request.method === 'POST' && third === 'share') return [200, { link: `/shared/${box.share(recipe)}` }]
++  if (third === 'page') return [200, pageOf(recipe)]
++  return [200, { id: recipe.id, title: recipe.title, text: recipe.text }]
++}
++
++function send(response: ServerResponse, [status, body]: Answer) {
++  const page = typeof body === 'string'
++  response.writeHead(status, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json' })
++  response.end(page ? body : JSON.stringify(body))
++}
++
++const server = createServer((request, response) => {
++  const pieces: Buffer[] = []
++  request.on('data', (piece) => pieces.push(piece))
++  request.on('end', async () => {
++    let body
++    try {
++      body = pieces.length > 0 ? JSON.parse(Buffer.concat(pieces).toString()) : {}
++    } catch {
++      return send(response, refuse(400, 'This is no JSON.'))
++    }
++    send(response, await answer(request, body))
++  })
++})
++
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
+diff --git a/src/pages.ts b/src/pages.ts
+new file mode 100644
+--- /dev/null
++++ b/src/pages.ts
+@@ -0,0 +1,12 @@
++import type { Recipe } from './box.ts'
++
++/** The page of a recipe in large letters. */
++export const pageOf = ({ title, text }: Recipe) => `<!doctype html>
++<html lang="en">
++<meta charset="utf-8">
++<title>Recipe</title>
++<style>body { font: 1.4rem/1.5 sans-serif; white-space: pre-line }</style>
++<h1>${title}</h1>
++<div>${text}</div>
++</html>
++`
+diff --git a/test/box.test.ts b/test/box.test.ts
+new file mode 100644
+--- /dev/null
++++ b/test/box.test.ts
+@@ -0,0 +1,23 @@
++import assert from 'node:assert/strict'
++import { mkdtempSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test } from 'node:test'
++import { Box } from '../src/box.ts'
++import { pageOf } from '../src/pages.ts'
++
++const boxOf = () => new Box(join(mkdtempSync(join(tmpdir(), 'box-')), 'recipes.json'))
++
++test('a family has its own recipes', () => {
++  const box = boxOf()
++  const id = box.add('berg', 'Soup', 'Cook the leek.')
++  box.add('holm', 'Bread', 'Bake it.')
++  assert.deepEqual(box.of('berg').map((recipe) => recipe.id), [id])
++})
++
++test('a shared recipe is found by its word', () => {
++  const box = boxOf()
++  const recipe = box.find(box.add('berg', 'Soup', 'Cook the leek.'))!
++  assert.equal(box.sharedAs(box.share(recipe)), recipe)
++  assert.match(pageOf(recipe), /Cook the leek/)
++})
