@@ -9,11 +9,13 @@ export type Source = { repository: string; released: boolean }
 
 export const SOURCE: Source = { repository: REPOSITORY, released: RELEASED }
 
-const RAW = 'https://raw.githubusercontent.com/'
+/** The address of its own: a terminal gets the installer there, and a browser the page. */
+export const INSTALL_HOST = 'setsuzoku.versatile.sh'
+export const installScript = (repository: string): string =>
+  `${repository.replace('https://github.com/', 'https://raw.githubusercontent.com/')}/main/install.sh`
 
-/** What one types to install it, made from its address alone: the script in its repository. */
-export const installLine = (repository: string): string =>
-  `curl -fsSL ${repository.replace('https://github.com/', RAW)}/main/install.sh | sh`
+/** What one types to install it. */
+export const INSTALL_LINE = `curl -fsSL https://${INSTALL_HOST} | sh`
 
 /** Where a call stands today: it is on, it asks a person first, it lacks the last proof, or it is off. */
 export type Standing = 'on' | 'asks' | 'waits' | 'off'

@@ -5,6 +5,7 @@ import { csp, EDGE_CACHE, edgeForever, immutableCache, revalidateCache, security
 import { dataOf, inMarkdown, markdownPath, pageOfMarkdown, wantsMarkdown } from './machine/address.ts'
 import { toMarkdown } from './machine/markdown.ts'
 import { full as wholeAddress } from './machine/origin.ts'
+import { atInstallHost } from './install-host.ts'
 import { dayOf } from './next.ts'
 import { pageCache, type Stored } from './page-cache.ts'
 
@@ -163,6 +164,8 @@ export async function createHandler(): Promise<(request: Request) => Promise<Res
     }
     if (path === '/up')
       return new Response('ok', { headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } })
+    const elsewhere = atInstallHost(request, url.hostname)
+    if (elsewhere) return elsewhere
     if (request.method !== 'GET' && request.method !== 'HEAD')
       return new Response('Method not allowed', { status: 405, headers: securityHeaders })
     if (path.length > 1 && path.endsWith('/')) return Response.redirect(withoutLastSlash(url, path), 301)

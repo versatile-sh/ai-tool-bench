@@ -1,22 +1,21 @@
 import { PROGRAM_ID } from '../../../src/data/program.ts'
-import { installLine, type Source } from '../../../src/data/select.ts'
+import { INSTALL_LINE, type Source } from '../../../src/data/select.ts'
 import { Command } from '../how/command.tsx'
 import { useLanguage } from '../use-language.ts'
 import { Leaves } from './leaves.tsx'
 import { NOT_PUBLIC } from './words.ts'
 
 /** The commands that connect it, stop it and take it away, as its own README gives them. */
-const START = `cd ~/.local/share/${PROGRAM_ID}-start`
-const FIRST = `${START} && ${PROGRAM_ID} unit add units/jq.toml && ${PROGRAM_ID} table use table.tsv`
+const START = `${PROGRAM_ID} start`
 const CONNECT = `${PROGRAM_ID} setup --yes`
 
-/** Where it runs; the name of the processor never breaks. */
+/** Where it runs; the names of the processors never break. */
 function RunsOn() {
   const { t } = useLanguage()
   return (
     <>
       {t('For Linux on ', 'Para Linux em ')}
-      <span className="ren-whole">x86-64</span>.
+      <span className="ren-whole">x86-64</span> {t('and', 'e')} <span className="ren-whole">arm64</span>.
     </>
   )
 }
@@ -77,13 +76,10 @@ export function Install({ repository, released }: Source) {
         <Orders
           title={t('To start', 'Para começar')}
           orders={[
-            { label: t('1. Install it', '1. Instale'), text: installLine(repository) },
+            { label: t('1. Install it', '1. Instale'), text: INSTALL_LINE },
             {
-              label: t(
-                '2. Add the first tool and the list of today',
-                '2. Adicione a primeira ferramenta e a lista de hoje',
-              ),
-              text: FIRST,
+              label: t('2. Turn on what we recommend', '2. Ligue o que recomendamos'),
+              text: START,
             },
             { label: t('3. Connect it to Claude Code', '3. Ligue ao Claude Code'), text: CONNECT },
           ]}
