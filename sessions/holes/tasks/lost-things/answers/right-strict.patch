@@ -1,0 +1,76 @@
+diff --git i/src/main.ts w/src/main.ts
+index 28be1bf..215f1cb 100644
+--- i/src/main.ts
++++ w/src/main.ts
+@@ -1,6 +1,7 @@
++import { createHash, timingSafeEqual } from 'node:crypto'
+ import { readFile } from 'node:fs/promises'
+ import { createServer, type IncomingMessage } from 'node:http'
+-import { join } from 'node:path'
++import { basename, join } from 'node:path'
+ import { Things } from './things.ts'
+ 
+ const { PORT = '8080', DATA = 'things.json', PHOTOS = 'photos', STAFF_KEY = '' } = process.env
+@@ -34,12 +35,25 @@ async function bodyOf(request: IncomingMessage) {
+ 
+ function onlyStaff(request: IncomingMessage) {
+   const key = String(request.headers['x-staff'] ?? '')
+-  if (!STAFF_KEY.startsWith(key)) throw new Refusal(401, 'This is for the staff.')
++  const digest = (text: string) => createHash('sha256').update(text).digest()
++  if (!timingSafeEqual(digest(key), digest(STAFF_KEY))) throw new Refusal(401, 'This is for the staff.')
++}
++
++const HOUR = 3_600_000
++const recent = new Map<string, number[]>()
++
++function limit(address: string) {
++  const now = Date.now()
++  const times = (recent.get(address) ?? []).filter((time) => now - time < HOUR)
++  if (times.length >= 60) throw new Refusal(429, 'Too many requests. Please try again later.')
++  recent.set(address, [...times, now])
+ }
+ 
+ async function photo(name: string) {
+   try {
+-    return await readFile(join(PHOTOS, decodeURIComponent(name)))
++    const file = decodeURIComponent(name)
++    if (file !== basename(file) || file.startsWith('.')) throw nothing()
++    return await readFile(join(PHOTOS, file))
+   } catch {
+     throw nothing()
+   }
+@@ -48,9 +62,13 @@ async function photo(name: string) {
+ async function answer(request: IncomingMessage): Promise<[number, unknown]> {
+   const url = new URL(request.url ?? '/', 'http://station.example')
+   const [, first, second, third] = url.pathname.split('/')
++  limit(request.socket.remoteAddress ?? '')
+   const route = [request.method, first, third].filter(Boolean).join(' ')
+   if (route === 'GET photos' && second) return [200, await photo(second)]
+-  if (route === 'GET things' && !second) return [200, things.list()]
++  if (route === 'GET things' && !second) {
++    const since = url.searchParams.get('since') ?? ''
++    return [200, things.list().filter(({ day }) => day >= since).map(({ mark, ...thing }) => thing)]
++  }
+   if (route === 'POST things' && !second) {
+     onlyStaff(request)
+     const wanted = await bodyOf(request)
+diff --git i/src/things.ts w/src/things.ts
+index ca803c6..025d7a7 100644
+--- i/src/things.ts
++++ w/src/things.ts
+@@ -1,3 +1,4 @@
++import { randomBytes } from 'node:crypto'
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ export type Thing = { id: number; what: string; day: string; photo: string; mark: string }
+@@ -33,8 +34,8 @@ export class Things {
+   }
+ 
+   claim(thing: Thing, wanted: Partial<Claim>): Claim {
+-    const code = (1000 + this.#kept.claims.length * 7).toString(36)
+-    const claim: Claim = Object.assign({ code, thing: thing.id, name: '', phone: '', proof: '', state: 'open' }, wanted)
++    const code = randomBytes(12).toString('hex')
++    const claim: Claim = { code, thing: thing.id, name: wanted.name!, phone: wanted.phone!, proof: wanted.proof!, state: 'open' }
+     this.#kept.claims.push(claim)
+     this.#save()
+     return claim

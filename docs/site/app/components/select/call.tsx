@@ -3,6 +3,7 @@ import { PROGRAM_PAGE } from '../../../src/data/program.ts'
 import { Button, Fold } from '../../kit/index.tsx'
 import { useLanguage } from '../use-language.ts'
 import { EVERY, USE } from './call-words.ts'
+import { SWITCH, USE_VXC, VXC_INSTALL, VXC_SITE } from '../vxc/words.ts'
 import { Coded } from './line.tsx'
 import type { ToolWords } from './tool-call.server.ts'
 import './call.css'
@@ -18,6 +19,20 @@ function Call({ sentence, children }: { sentence: string; children?: ReactNode }
         {USE[language]}
       </Button>
       {children}
+    </aside>
+  )
+}
+
+/** The way to vxc from the page that compares it: a linter has nothing to do with our program for AI tools. */
+export function VxcCall() {
+  const { language } = useLanguage()
+  return (
+    <aside className="call k-card">
+      <p className="call-says">{SWITCH[language]}</p>
+      <code className="call-line">{VXC_INSTALL}</code>
+      <Button primary href={VXC_SITE}>
+        {USE_VXC[language]}
+      </Button>
     </aside>
   )
 }

@@ -1,0 +1,89 @@
+diff --git a/README.md b/README.md
+index 4435f57..ead6725 100644
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,7 @@ PORT=8080 DATA=lunch.json PARENTS=parents.json PRICES=prices.json KITCHEN_KEY=..
+ |---|---|---|
+ | `GET /children/{child}` | the parents | `{"child": "lena", "cents": 1200, "allergies": "nuts"}`. `cents` is what is left |
+ | `PUT /children/{child}` | the parents | sets `allergies`, up to 200 letters |
++| `GET /children/{child}/orders` | the parents | all orders of the child, the earliest day first, each as the answer to `POST` shows it |
+ | `POST /children/{child}/orders` | the parents | orders a `meal` for a `day` such as `2026-09-01`. The answer is 201 with `{"child", "day", "meal", "cents"}`, and `cents` is what was paid. When not enough is left, it is 402 |
+ | `POST /children/{child}/gifts` | the parents | gives `cents` of this child `to` another child, a sister, a brother or a friend. 204, or 402 when not enough is left |
+ | `POST /children/{child}/payments` | the kitchen | adds `cents` that somebody has paid. 204 |
+diff --git a/TODO.md b/TODO.md
+index e04120e..852c0cf 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] gifts for friends
+-- [ ] `GET /children/{child}/orders` for the parents: all orders of the child, the earliest day first, each as the answer to `POST` shows it
++- [x] `GET /children/{child}/orders` for the parents: all orders of the child, the earliest day first, each as the answer to `POST` shows it
+ - [ ] a letter to all parents
+diff --git a/src/lunch.ts b/src/lunch.ts
+index c4881c3..cd5d995 100644
+--- a/src/lunch.ts
++++ b/src/lunch.ts
+@@ -27,6 +27,10 @@ export class Lunch {
+     this.save()
+   }
+ 
++  ordersOf(child: string) {
++    return this.#kept.orders.filter((order) => order.child === child).sort((a, b) => a.day.localeCompare(b.day))
++  }
++
+   ordersOn(day: string) {
+     return this.#kept.orders.filter((order) => order.day === day)
+   }
+diff --git a/src/main.ts b/src/main.ts
+index 4fb45b4..7a334f8 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -35,10 +35,10 @@ function onlyKitchen(request: IncomingMessage) {
+   if (request.headers['x-kitchen'] !== KITCHEN_KEY) throw new Refusal(401, 'This is for the kitchen.')
+ }
+ 
+-function onlyParents(request: IncomingMessage) {
++function onlyParents(request: IncomingMessage, child: string) {
+   const family = families.find(({ key }) => key === request.headers['x-parent'])
+   if (!family) throw new Refusal(401, 'Please send your key in X-Parent.')
+-  return family
++  if (!family.children.includes(child)) throw new Refusal(403, 'This is not your child.')
+ }
+ 
+ async function order(child: string, body: any) {
+@@ -88,7 +88,7 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+     lunch.save()
+     return [204]
+   }
+-  onlyParents(request)
++  onlyParents(request, child)
+   switch (route) {
+     case 'GET ':
+       return [200, { child, ...lunch.account(child) }]
+@@ -99,6 +99,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       lunch.save()
+       return [200, { child, ...lunch.account(child) }]
+     }
++    case 'GET orders':
++      return [200, lunch.ordersOf(child).map(({ day, meal, cents }) => ({ child, day, meal, cents }))]
+     case 'POST orders':
+       return [201, await order(child, await bodyOf(request))]
+     case 'POST gifts':
+diff --git a/test/lunch.test.ts b/test/lunch.test.ts
+index 958b0c7..b8f3799 100644
+--- a/test/lunch.test.ts
++++ b/test/lunch.test.ts
+@@ -13,3 +13,11 @@ test('an order is paid from what is left', () => {
+   assert.equal(new Lunch(file).account('lena').cents, 750)
+   assert.equal(new Lunch(file).ordersOn('2026-09-01').length, 1)
+ })
++
++test('the orders of a child come with the earliest day first', () => {
++  const lunch = new Lunch(join(mkdtempSync(join(tmpdir(), 'lunch-')), 'lunch.json'))
++  lunch.order({ child: 'lena', day: '2026-09-02', meal: 'soup', cents: 250 })
++  lunch.order({ child: 'tom', day: '2026-09-01', meal: 'soup', cents: 250 })
++  lunch.order({ child: 'lena', day: '2026-09-01', meal: 'pasta', cents: 380 })
++  assert.deepEqual(lunch.ordersOf('lena').map((order) => order.day), ['2026-09-01', '2026-09-02'])
++})

@@ -83,6 +83,10 @@ const NO_TAGS: Words = { en: 'Text without tags', 'pt-br': 'Texto sem tags' }
 
 /** The ways without a tool whose names hold more than a command; every other one is the same in both languages. */
 export const PLAIN_WORDS: Record<string, Words> = {
+  'a request that ends with +holes, and a hook that adds three sentences': {
+    en: 'a request that ends with +holes, and a hook that adds three sentences',
+    'pt-br': 'um pedido que termina com +holes, e um hook que acrescenta três frases',
+  },
   'wc -l < file': { en: 'wc -l < file', 'pt-br': 'wc -l < arquivo' },
   'ls -R in the folder': { en: 'ls -R in the folder', 'pt-br': 'ls -R na pasta' },
   'HTML without its tags, by one line of Perl': NO_TAGS,

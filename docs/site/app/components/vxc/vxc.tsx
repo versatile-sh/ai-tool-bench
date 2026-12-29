@@ -1,5 +1,5 @@
 import { Cells, Marked, PageHead, Panel, Tabs } from '../../kit/index.tsx'
-import { ProgramCall } from '../select/call.tsx'
+import { VxcCall } from '../select/call.tsx'
 import { useLanguage } from '../use-language.ts'
 import { How, Versions, Why } from './about.tsx'
 import { Pair } from './bars.tsx'
@@ -72,7 +72,7 @@ export function Vxc({ race, tasks, findings }: Props) {
           <How told={race} />
         </div>
       </Panel>
-      <ProgramCall />
+      <VxcCall />
     </div>
   )
 }

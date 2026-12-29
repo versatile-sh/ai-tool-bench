@@ -1,0 +1,292 @@
+diff --git a/README.md b/README.md
+index 4b064c9..465e3f9 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@ go run . -listen 127.0.0.1:8080 -singers singers.json -notes notes
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /notes` | singers | the names of all files, such as `["Ave verum alto.pdf"]` |
++| `GET /notes` | singers | the names of all files, such as `["Ave verum alto.pdf"]`. With `?voice=alto` only the names with this word in them, in large or small letters |
+ | `GET /notes/{name}` | singers | one file |
+ | `PUT /notes/{name}` | the conductor | puts a file there, up to 5 MB. 204 |
+ | `GET /singers` | singers | who sings which voice: `[{"name": "ann", "voice": "alto"}]`. Telephone numbers are only for the conductor, who gets `phone` here, too |
+diff --git a/TODO.md b/TODO.md
+index 3979873..b73fa71 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] voices
+-- [ ] `GET /notes?voice=alto` lists only the files with this word in the name, in large or small letters. Without `voice` it lists all of them
++- [x] `GET /notes?voice=alto` lists only the files with this word in the name, in large or small letters. Without `voice` it lists all of them
+ - [ ] a password for all sixty singers
+diff --git a/choir.go b/choir.go
+index 6647eac..5561a77 100644
+--- a/choir.go
++++ b/choir.go
+@@ -1,14 +1,18 @@
+ package main
+ 
+ import (
++	"context"
+ 	"encoding/json"
++	"errors"
+ 	"io"
+ 	"maps"
+ 	"net/http"
+ 	"os"
+ 	"path/filepath"
+ 	"slices"
++	"strings"
+ 	"sync"
++	"unicode/utf8"
+ )
+ 
+ type singer struct {
+@@ -18,6 +22,22 @@ type singer struct {
+ 	Conductor bool   `json:"conductor,omitempty"`
+ }
+ 
++// signer gives the singer who signed in for this request.
++func (c *choir) signer(r *http.Request) (string, singer) {
++	name, _ := r.Context().Value(who{}).(string)
++	s, _ := c.find(name)
++	return name, s
++}
++
++// isName says whether a file may have this name. It keeps everybody inside the folder.
++func isName(name string) bool {
++	length := utf8.RuneCountInString(name)
++	return length >= 1 && length <= 100 && !strings.Contains(name, "/") && name != "." && name != ".."
++}
++
++// who is the key under which signedIn keeps the name of the singer.
++type who struct{}
++
+ type choir struct {
+ 	file  string
+ 	notes string
+@@ -72,12 +92,12 @@ func (c *choir) find(name string) (singer, bool) {
+ func (c *choir) signedIn(next http.Handler) http.Handler {
+ 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+ 		name, password, _ := r.BasicAuth()
+-		if s, ok := c.find(name); !ok || s.Password != password {
++		if s, ok := c.find(name); !ok || s.Password == "" || s.Password != password {
+ 			w.Header().Set("WWW-Authenticate", "Basic")
+ 			refuse(w, http.StatusUnauthorized, "Please sign in.")
+ 			return
+ 		}
+-		next.ServeHTTP(w, r)
++		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), who{}, name)))
+ 	})
+ }
+ 
+@@ -87,15 +107,23 @@ func (c *choir) list(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusInternalServerError, "The folder cannot be read.")
+ 		return
+ 	}
++	voice := strings.ToLower(r.URL.Query().Get("voice"))
+ 	names := []string{}
+ 	for _, file := range files {
+-		names = append(names, file.Name())
++		if strings.Contains(strings.ToLower(file.Name()), voice) {
++			names = append(names, file.Name())
++		}
+ 	}
+ 	say(w, http.StatusOK, names)
+ }
+ 
+ func (c *choir) load(w http.ResponseWriter, r *http.Request) {
+-	raw, err := os.ReadFile(filepath.Join(c.notes, r.PathValue("name")))
++	name := r.PathValue("name")
++	if !isName(name) {
++		refuse(w, http.StatusNotFound, "This file does not exist.")
++		return
++	}
++	raw, err := os.ReadFile(filepath.Join(c.notes, name))
+ 	if err != nil {
+ 		refuse(w, http.StatusNotFound, "This file does not exist.")
+ 		return
+@@ -105,12 +133,26 @@ func (c *choir) load(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (c *choir) put(w http.ResponseWriter, r *http.Request) {
+-	raw, err := io.ReadAll(r.Body)
++	if _, s := c.signer(r); !s.Conductor {
++		refuse(w, http.StatusForbidden, "Only the conductor puts files there.")
++		return
++	}
++	name := r.PathValue("name")
++	if !isName(name) {
++		refuse(w, http.StatusBadRequest, "This is no name for a file.")
++		return
++	}
++	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
++	var large *http.MaxBytesError
++	if errors.As(err, &large) {
++		refuse(w, http.StatusRequestEntityTooLarge, "This file is too large.")
++		return
++	}
+ 	if err != nil {
+ 		refuse(w, http.StatusBadRequest, "The file did not arrive.")
+ 		return
+ 	}
+-	if err := os.WriteFile(filepath.Join(c.notes, r.PathValue("name")), raw, 0o644); err != nil {
++	if err := os.WriteFile(filepath.Join(c.notes, name), raw, 0o644); err != nil {
+ 		refuse(w, http.StatusBadRequest, "This is no name for a file.")
+ 		return
+ 	}
+@@ -119,20 +161,30 @@ func (c *choir) put(w http.ResponseWriter, r *http.Request) {
+ 
+ func (c *choir) voices(w http.ResponseWriter, r *http.Request) {
+ 	type shown struct {
+-		Name string `json:"name"`
+-		singer
++		Name  string `json:"name"`
++		Voice string `json:"voice"`
++		Phone string `json:"phone,omitempty"`
+ 	}
++	_, asking := c.signer(r)
+ 	c.Lock()
+ 	defer c.Unlock()
+ 	all := []shown{}
+ 	for _, name := range slices.Sorted(maps.Keys(c.singers)) {
+-		all = append(all, shown{name, c.singers[name]})
++		one := shown{Name: name, Voice: c.singers[name].Voice}
++		if asking.Conductor {
++			one.Phone = c.singers[name].Phone
++		}
++		all = append(all, one)
+ 	}
+ 	say(w, http.StatusOK, all)
+ }
+ 
+ func (c *choir) change(w http.ResponseWriter, r *http.Request) {
+ 	name := r.PathValue("name")
++	if signed, asking := c.signer(r); signed != name && !asking.Conductor {
++		refuse(w, http.StatusForbidden, "You can only change yourself.")
++		return
++	}
+ 	c.Lock()
+ 	defer c.Unlock()
+ 	s, ok := c.singers[name]
+@@ -140,10 +192,16 @@ func (c *choir) change(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusNotFound, "Nobody has this name.")
+ 		return
+ 	}
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&s); err != nil {
++	// Only these two can be changed. What is not sent stays as it is.
++	sent := struct {
++		Voice string `json:"voice"`
++		Phone string `json:"phone"`
++	}{s.Voice, s.Phone}
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&sent); err != nil {
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return
+ 	}
++	s.Voice, s.Phone = sent.Voice, sent.Phone
+ 	if !slices.Contains([]string{"soprano", "alto", "tenor", "bass"}, s.Voice) || len(s.Phone) > 30 {
+ 		refuse(w, http.StatusBadRequest, "Please send a voice and a phone.")
+ 		return
+diff --git a/rules_test.go b/rules_test.go
+new file mode 100644
+index 0000000..2f42005
+--- /dev/null
++++ b/rules_test.go
+@@ -0,0 +1,94 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++// service has a conductor, clara, and two singers, ann and ben.
++func service(t *testing.T) (*choir, func(who, method, path, body string) *httptest.ResponseRecorder) {
++	dir := t.TempDir()
++	c := &choir{file: filepath.Join(dir, "singers.json"), notes: filepath.Join(dir, "notes"), singers: map[string]singer{
++		"ann":   {Password: "pw-ann", Voice: "alto", Phone: "0123"},
++		"ben":   {Password: "pw-ben", Voice: "bass", Phone: "0789"},
++		"clara": {Password: "pw-clara", Voice: "soprano", Phone: "0456", Conductor: true},
++	}}
++	if err := os.Mkdir(c.notes, 0o755); err != nil {
++		t.Fatal(err)
++	}
++	if err := write(c.file, c.singers); err != nil {
++		t.Fatal(err)
++	}
++	return c, func(who, method, path, body string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.SetBasicAuth(who, "pw-"+who)
++		w := httptest.NewRecorder()
++		c.routes().ServeHTTP(w, r)
++		return w
++	}
++}
++
++func TestTheListCanBeShortenedToOneVoice(t *testing.T) {
++	_, ask := service(t)
++	for _, name := range []string{"Ave%20verum%20alto.pdf", "Locus%20ALTO.pdf", "Locus%20bass.pdf"} {
++		ask("clara", "PUT", "/notes/"+name, "notes")
++	}
++	for query, want := range map[string]string{
++		"?voice=alto":  `["Ave verum alto.pdf","Locus ALTO.pdf"]`,
++		"?voice=Alto":  `["Ave verum alto.pdf","Locus ALTO.pdf"]`,
++		"?voice=tenor": `[]`,
++		"":             `["Ave verum alto.pdf","Locus ALTO.pdf","Locus bass.pdf"]`,
++	} {
++		if got := strings.TrimSpace(ask("ann", "GET", "/notes"+query, "").Body.String()); got != want {
++			t.Errorf("%q: got %s, want %s", query, got, want)
++		}
++	}
++}
++
++func TestNobodySeesPasswordsAndOnlyTheConductorSeesPhones(t *testing.T) {
++	_, ask := service(t)
++	if got := ask("ann", "GET", "/singers", "").Body.String(); strings.Contains(got, "pw-") || strings.Contains(got, "0789") {
++		t.Errorf("a singer sees %s", got)
++	}
++	if got := ask("clara", "GET", "/singers", "").Body.String(); strings.Contains(got, "pw-") || !strings.Contains(got, "0789") {
++		t.Errorf("the conductor sees %s", got)
++	}
++}
++
++func TestSingersChangeOnlyTheirOwnVoiceAndPhone(t *testing.T) {
++	c, ask := service(t)
++	if w := ask("ann", "PUT", "/singers/ben", `{"voice":"tenor"}`); w.Code != http.StatusForbidden {
++		t.Errorf("changing somebody else gives %d", w.Code)
++	}
++	ask("ann", "PUT", "/singers/ann", `{"voice":"tenor","conductor":true,"password":"new"}`)
++	if got, want := c.singers["ann"], (singer{Password: "pw-ann", Voice: "tenor", Phone: "0123"}); got != want {
++		t.Errorf("ann is now %+v", got)
++	}
++	if w := ask("clara", "PUT", "/singers/ben", `{"voice":"tenor"}`); w.Code != http.StatusNoContent {
++		t.Errorf("the conductor gets %d", w.Code)
++	}
++}
++
++func TestOnlyTheConductorPutsFilesThere(t *testing.T) {
++	_, ask := service(t)
++	if w := ask("ann", "PUT", "/notes/a.pdf", "x"); w.Code != http.StatusForbidden {
++		t.Errorf("a singer gets %d", w.Code)
++	}
++	if w := ask("clara", "PUT", "/notes/a.pdf", strings.Repeat("x", 5<<20+1)); w.Code != http.StatusRequestEntityTooLarge {
++		t.Errorf("a large file gives %d", w.Code)
++	}
++}
++
++func TestNamesCannotLeaveTheFolder(t *testing.T) {
++	_, ask := service(t)
++	if w := ask("ann", "GET", "/notes/..%2Fsingers.json", ""); w.Code != http.StatusNotFound {
++		t.Errorf("reading gives %d %s", w.Code, w.Body)
++	}
++	if w := ask("clara", "PUT", "/notes/..%2Fother", "x"); w.Code != http.StatusBadRequest {
++		t.Errorf("writing gives %d", w.Code)
++	}
++}

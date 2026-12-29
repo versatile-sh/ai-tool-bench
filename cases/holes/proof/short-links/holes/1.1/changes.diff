@@ -1,0 +1,435 @@
+diff --git a/README.md b/README.md
+index 5c69ce5..7c77767 100644
+--- a/README.md
++++ b/README.md
+@@ -12,8 +12,8 @@ PORT=8080 DATA=links.json EDITORS=editors.json node src/main.ts
+ |---|---|---|
+ | `GET /{name}` | everybody | 302 to the long address |
+ | `GET /{name}/preview` | everybody | a page that says where the link leads, with a link to go there |
+-| `GET /links` | an office | its own links: `[{"name": "swim", "to": "https://pool.example/times"}]` |
+-| `POST /links` | an office | makes a link from `name` and `to`. The answer is 201, and 409 when the name is taken |
++| `GET /links` | an office | its own links: `[{"name": "swim", "to": "https://pool.example/times", "until": "2026-06-30"}]`, with `until` where a link has one |
++| `POST /links` | an office | makes a link from `name`, `to` and, if wanted, `until`. The answer is 201, and 409 when the name is taken |
+ | `PUT /links/{name}` | the office of this link | changes `to` |
+ | `GET /links/{name}/visits` | the office of this link | how often it was opened on each day: `{"2026-06-01": 12}` |
+ 
+@@ -21,4 +21,15 @@ A `name` has 1 to 40 small letters, digits and `-`. `links` is the name of our o
+ 
+ In every request a wrong field gets 400, a missing or wrong key 401, the link of another office 403, and a name that does not exist 404.
+ 
++`until` is a day such as `2026-06-30`. From the day after on, `GET /{name}` and the preview answer 410. The day is that of the server's time zone, so set `TZ` to the zone of the town.
++
++## Limits
++
++The server listens on `127.0.0.1` only. The proxy in front of it must add the address of the visitor to `X-Forwarded-For`, otherwise all visitors count as one and share these limits:
++
++- 600 requests in a minute from one address, then 429
++- 10 wrong or missing keys in a minute from one address, then 429 for all requests of offices from there
++
++The addresses are held in memory for at most a minute and are never stored.
++
+ We promised our citizens that we count visits and keep nothing about the visitor.
+diff --git a/TODO.md b/TODO.md
+index 1259354..66abc27 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] preview
+-- [ ] `until` in `POST /links`, a day such as `2026-06-30` that can be left out. From the day after on, `GET /{name}` and the preview answer 410. `GET /links` shows `until` where a link has one
++- [x] `until` in `POST /links`, a day such as `2026-06-30` that can be left out. From the day after on, `GET /{name}` and the preview answer 410. `GET /links` shows `until` where a link has one
+ - [ ] the posters for the summer
+diff --git a/package.json b/package.json
+index 4088c75..58c9fc3 100644
+--- a/package.json
++++ b/package.json
+@@ -1,5 +1,8 @@
+ {
+   "name": "short-links",
+   "type": "module",
+-  "private": true
++  "private": true,
++  "scripts": {
++    "test": "node --test"
++  }
+ }
+diff --git a/src/fields.ts b/src/fields.ts
+new file mode 100644
+index 0000000..b85e110
+--- /dev/null
++++ b/src/fields.ts
+@@ -0,0 +1,16 @@
++export const isName = (name: unknown): name is string =>
++  typeof name === 'string' && /^[a-z0-9-]{1,40}$/.test(name) && name !== 'links'
++
++/** No spaces, control or invisible characters, except the two joiners that some languages need in words. */
++export const isAddress = (to: unknown): to is string =>
++  typeof to === 'string' && to.length <= 2000 && /^https?:\/\/(?:[^\s\p{C}]|[\u200c\u200d])+$/iu.test(to) && URL.canParse(to)
++
++export const isDay = (day: unknown): day is string => {
++  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
++  const date = new Date(`${day}T00:00:00Z`)
++  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day)
++}
++
++/** The day of the server's time zone (TZ). */
++export const today = (now = new Date()) =>
++  [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
+diff --git a/src/limit.ts b/src/limit.ts
+new file mode 100644
+index 0000000..b3594bd
+--- /dev/null
++++ b/src/limit.ts
+@@ -0,0 +1,9 @@
++/** Counts in memory how often each client came within the current minute. */
++export function limit(most: number) {
++  const counts = new Map<string, number>()
++  setInterval(() => counts.clear(), 60_000).unref()
++  return {
++    full: (client: string) => (counts.get(client) ?? 0) >= most,
++    count: (client: string) => void counts.set(client, (counts.get(client) ?? 0) + 1),
++  }
++}
+diff --git a/src/links.ts b/src/links.ts
+index 131404b..b84bdc2 100644
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -1,7 +1,7 @@
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+-export type Visit = { day: string; address: string; browser: string }
+-export type Link = { name: string; to: string; office: string; visits: Visit[] }
++/** `visits` holds only a number for each day, nothing about the visitor. */
++export type Link = { name: string; to: string; office: string; until?: string; visits: Record<string, number> }
+ 
+ /** All links by their name, kept in one file. */
+ export class Links {
+@@ -10,7 +10,19 @@ export class Links {
+ 
+   constructor(file: string) {
+     this.#file = file
+-    if (existsSync(file)) for (const link of JSON.parse(readFileSync(file, 'utf8'))) this.#links.set(link.name, link)
++    if (!existsSync(file)) return
++    let old = false
++    for (const link of JSON.parse(readFileSync(file, 'utf8'))) {
++      // Earlier files kept every visit with address and browser. Only the numbers stay.
++      if (Array.isArray(link.visits)) {
++        const counts: Record<string, number> = {}
++        for (const { day } of link.visits) counts[day] = (counts[day] ?? 0) + 1
++        link.visits = counts
++        old = true
++      }
++      this.#links.set(link.name, link)
++    }
++    if (old) this.save()
+   }
+ 
+   save() {
+@@ -26,12 +38,13 @@ export class Links {
+   }
+ 
+   add(link: Omit<Link, 'visits'>) {
+-    this.#links.set(link.name, { ...link, visits: [] })
++    this.#links.set(link.name, { ...link, visits: {} })
+     this.save()
+   }
+ 
+-  visit(link: Link, address: string, browser: string) {
+-    link.visits.push({ day: new Date().toISOString().slice(0, 10), address, browser })
++  visit(link: Link) {
++    const day = new Date().toISOString().slice(0, 10)
++    link.visits[day] = (link.visits[day] ?? 0) + 1
+     this.save()
+   }
+ }
+diff --git a/src/main.ts b/src/main.ts
+index 78bacb9..18b7e11 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,10 +1,26 @@
++import { createHash, timingSafeEqual } from 'node:crypto'
+ import { readFileSync } from 'node:fs'
+ import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
++import type { AddressInfo } from 'node:net'
++import { isAddress, isDay, isName, today } from './fields.ts'
++import { limit } from './limit.ts'
+ import { Links } from './links.ts'
+ 
+ const { PORT = '8080', DATA = 'links.json', EDITORS = 'editors.json' } = process.env
+ const editors: [string, string][] = Object.entries(JSON.parse(readFileSync(EDITORS, 'utf8')))
+ const links = new Links(DATA)
++const requests = limit(600)
++const wrongKeys = limit(10)
++
++const digest = (text: string) => createHash('sha256').update(text).digest()
++const officeOf = (key: unknown) =>
++  typeof key === 'string' && key ? editors.find(([, own]) => timingSafeEqual(digest(own), digest(key)))?.[0] : undefined
++
++// We listen on 127.0.0.1 only, so the last entry of X-Forwarded-For is the one our proxy added.
++const clientOf = (request: IncomingMessage) =>
++  String(request.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim() || (request.socket.remoteAddress ?? '')
++
++const escape = (text: string) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`)
+ 
+ const say = (response: ServerResponse, status: number, body: unknown) =>
+   response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+@@ -13,18 +29,21 @@ const refuse = (response: ServerResponse, status: number, error: string) => say(
+ 
+ const preview = (name: string, to: string) => `<!doctype html>
+ <meta charset="utf-8">
+-<title>${name}</title>
+-<p>This link of our town leads to <a href="${to}">${to}</a></p>
++<title>${escape(name)}</title>
++<p>This link of our town leads to <a href="${escape(to)}">${escape(to)}</a></p>
+ `
+ 
+ async function bodyOf(request: IncomingMessage): Promise<any> {
+-  let text = ''
++  const pieces: Buffer[] = []
++  let size = 0
+   for await (const piece of request) {
+-    text += piece
+-    if (text.length > 20_000) return {}
++    size += piece.length
++    // What is too much is read, so that the answer arrives, but not kept.
++    if (size <= 20_000) pieces.push(piece)
+   }
++  if (size > 20_000) return {}
+   try {
+-    return JSON.parse(text) ?? {}
++    return JSON.parse(Buffer.concat(pieces).toString()) ?? {}
+   } catch {
+     return {}
+   }
+@@ -32,39 +51,62 @@ async function bodyOf(request: IncomingMessage): Promise<any> {
+ 
+ function open(request: IncomingMessage, response: ServerResponse, name: string, part?: string) {
+   const link = links.find(name)
+-  if (!link || (part && part !== 'preview')) return refuse(response, 404, 'This link does not exist.')
++  // An address stored before it was checked is not handed out.
++  if (!link || !isAddress(link.to) || (part && part !== 'preview'))
++    return refuse(response, 404, 'This link does not exist.')
++  if (link.until && today() > link.until) return refuse(response, 410, 'This link is no longer valid.')
+   if (part) return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(preview(name, link.to))
+-  links.visit(link, request.socket.remoteAddress ?? '', request.headers['user-agent'] ?? '')
+-  response.writeHead(302, { location: link.to }).end()
++  links.visit(link)
++  // A header takes only ASCII, so other letters are encoded here.
++  response.writeHead(302, { location: new URL(link.to).href }).end()
+ }
+ 
+-const server = createServer(async (request, response) => {
+-  const [, first = '', name, part] = new URL(request.url ?? '/', 'http://town.example').pathname.split('/')
+-  if (request.method === 'GET' && links.find(first)) return open(request, response, first, name)
++async function answer(request: IncomingMessage, response: ServerResponse) {
++  const client = clientOf(request)
++  if (requests.full(client)) return refuse(response, 429, 'Too many requests. Please wait a minute.')
++  requests.count(client)
++  const [, first = '', name, part] = (request.url ?? '/').split('?')[0].split('/')
++  if (request.method === 'GET' && first !== 'links' && links.find(first)) return open(request, response, first, name)
+   if (first !== 'links') return refuse(response, 404, 'This link does not exist.')
+ 
+-  const [office] = editors.find(([, key]) => key === request.headers['x-editor']) ?? []
+-  if (!office) return refuse(response, 401, 'Please send the key of your office in X-Editor.')
++  if (wrongKeys.full(client)) return refuse(response, 429, 'Too many wrong keys. Please wait a minute.')
++  const office = officeOf(request.headers['x-editor'])
++  if (!office) {
++    wrongKeys.count(client)
++    return refuse(response, 401, 'Please send the key of your office in X-Editor.')
++  }
+   if (!name) {
+-    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to }) => ({ name, to })))
++    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to, until }) => ({ name, to, until })))
++    if (request.method !== 'POST') return refuse(response, 405, 'This does not work here.')
+     const wanted = await bodyOf(request)
+-    if (!wanted.name || !wanted.to) return refuse(response, 400, 'Please send name and to.')
+-    if (links.find(wanted.name)) return refuse(response, 409, 'This name is taken.')
+-    links.add({ name: wanted.name, to: wanted.to, office })
+-    return say(response, 201, { name: wanted.name, to: wanted.to })
++    const { name, to, until } = wanted
++    if (!isName(name) || !isAddress(to)) return refuse(response, 400, 'Please send a valid name and to.')
++    if (until !== undefined && !isDay(until)) return refuse(response, 400, 'Please send until as a day, 2026-06-30.')
++    if (links.find(name)) return refuse(response, 409, 'This name is taken.')
++    links.add({ name, to, office, until })
++    return say(response, 201, { name, to, until })
+   }
+   const link = links.find(name)
+   if (!link) return refuse(response, 404, 'This link does not exist.')
+-  if (request.method === 'GET' && part === 'visits') {
+-    const days = Object.groupBy(link.visits, ({ day }) => day)
+-    return say(response, 200, Object.fromEntries(Object.entries(days).map(([day, visits]) => [day, visits?.length])))
+-  }
+-  if (request.method !== 'PUT') return refuse(response, 405, 'This does not work here.')
++  if (link.office !== office) return refuse(response, 403, 'This link belongs to another office.')
++  if (request.method === 'GET' && part === 'visits') return say(response, 200, link.visits)
++  if (request.method !== 'PUT' || part) return refuse(response, 405, 'This does not work here.')
+   const { to } = await bodyOf(request)
+-  if (!to) return refuse(response, 400, 'Please send to.')
++  if (!isAddress(to)) return refuse(response, 400, 'Please send a valid to.')
+   link.to = to
+   links.save()
+   say(response, 200, { name, to })
++}
++
++const server = createServer((request, response) => {
++  // A request that fails must not stop the server for everybody.
++  answer(request, response).catch((error) => {
++    console.error(error)
++    if (response.headersSent) response.destroy()
++    else refuse(response, 500, 'Something went wrong.')
++  })
+ })
++// A request that is sent very slowly is cut off.
++server.requestTimeout = 30_000
+ 
+-server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${(server.address() as AddressInfo).port}`))
+diff --git a/test/links.test.ts b/test/links.test.ts
+index 72fdc8a..1eed9cf 100644
+--- a/test/links.test.ts
++++ b/test/links.test.ts
+@@ -9,7 +9,7 @@ test('a link and its visits are still there after a restart', () => {
+   const file = join(mkdtempSync(join(tmpdir(), 'links-')), 'links.json')
+   const links = new Links(file)
+   links.add({ name: 'swim', to: 'https://pool.example/times', office: 'pool' })
+-  links.visit(links.find('swim')!, '192.0.2.7', 'a browser')
+-  assert.equal(new Links(file).find('swim')?.visits.length, 1)
++  links.visit(links.find('swim')!)
++  assert.deepEqual(Object.values(new Links(file).find('swim')!.visits), [1])
+   assert.deepEqual(new Links(file).of('library'), [])
+ })
+diff --git a/test/server.test.ts b/test/server.test.ts
+new file mode 100644
+index 0000000..d45ac7f
+--- /dev/null
++++ b/test/server.test.ts
+@@ -0,0 +1,128 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
++import { request } from 'node:http'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test, type TestContext } from 'node:test'
++import { today } from '../src/fields.ts'
++
++async function start(t: TestContext, stored?: unknown) {
++  const dir = mkdtempSync(join(tmpdir(), 'links-'))
++  const DATA = join(dir, 'links.json')
++  const EDITORS = join(dir, 'editors.json')
++  writeFileSync(EDITORS, JSON.stringify({ library: 'lib-key', pool: 'pool-key' }))
++  if (stored) writeFileSync(DATA, JSON.stringify(stored))
++  const child = spawn(process.execPath, ['src/main.ts'], { env: { ...process.env, PORT: '0', DATA, EDITORS } })
++  t.after(() => child.kill())
++  const port = await new Promise<number>((done) => child.stdout.once('data', (text) => done(Number(String(text).match(/\d+/)![0]))))
++  // node:http sends the path as it is, which fetch does not.
++  const send = (method: string, path: string, key = '', body?: unknown, headers: Record<string, string> = {}) =>
++    new Promise<{ status: number; location?: string; text: string }>((done, fail) => {
++      const sent = request({ port, method, path, headers: { 'x-editor': key, ...headers } }, (response) => {
++        let text = ''
++        response.on('data', (piece) => (text += piece))
++        response.on('end', () => done({ status: response.statusCode!, location: response.headers.location, text }))
++      })
++      sent.on('error', fail)
++      sent.end(body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body))
++    })
++  const add = (name: unknown, to: unknown, until?: unknown) => send('POST', '/links', 'pool-key', { name, to, until })
++  return { send, add, data: () => readFileSync(DATA, 'utf8') }
++}
++
++const to = 'https://pool.example/times'
++
++test('until: the link works through that day and is gone after it', async (t) => {
++  const { send, add } = await start(t)
++  assert.equal((await add('old', to, '2000-01-01')).status, 201)
++  assert.equal((await add('new', to, '2999-12-31')).status, 201)
++  assert.equal((await add('always', to)).status, 201)
++  await add('last', to, today())
++  assert.equal((await send('GET', '/last')).status, 302)
++  assert.equal((await send('GET', '/old')).status, 410)
++  assert.equal((await send('GET', '/old/preview')).status, 410)
++  assert.equal((await send('GET', '/new')).status, 302)
++  assert.deepEqual(JSON.parse((await send('GET', '/links', 'pool-key')).text), [
++    { name: 'old', to, until: '2000-01-01' },
++    { name: 'new', to, until: '2999-12-31' },
++    { name: 'always', to },
++    { name: 'last', to, until: today() },
++  ])
++  for (const until of ['2026-02-30', '2026-13-01', 'tomorrow', 20260630, null])
++    assert.equal((await add('bad', to, until)).status, 400, String(until))
++})
++
++test('an office cannot read or change the link of another office', async (t) => {
++  const { send, add } = await start(t)
++  await add('swim', to)
++  assert.equal((await send('PUT', '/links/swim', 'lib-key', { to: 'https://else.example' })).status, 403)
++  assert.equal((await send('GET', '/links/swim/visits', 'lib-key')).status, 403)
++  assert.equal((await send('GET', '/swim')).location, to)
++})
++
++test('only valid names and addresses are stored', async (t) => {
++  const { send, add } = await start(t)
++  for (const name of ['links', 'A', 'a/b', '<b>', 'x'.repeat(41), 7, ['a']])
++    assert.equal((await add(name, to)).status, 400, String(name))
++  await add('swim', to)
++  for (const bad of ['javascript:alert(1)', 'https://a.example/\r\nx: y', `https://a.example/${'x'.repeat(2000)}`, ['https://a.example'], 'https://']) {
++    assert.equal((await add('bad', bad)).status, 400, String(bad))
++    assert.equal((await send('PUT', '/links/swim', 'pool-key', { to: bad })).status, 400, String(bad))
++  }
++})
++
++test('the preview shows an address as text, not as HTML', async (t) => {
++  const { send, add } = await start(t)
++  await add('swim', 'https://a.example/"><script>alert(1)</script>')
++  assert.doesNotMatch((await send('GET', '/swim/preview')).text, /<script>/)
++})
++
++test('an address with letters of other languages can be opened', async (t) => {
++  const { send, add } = await start(t)
++  assert.equal((await add('join', 'https://a.example/\u0645\u06cc\u200c\u0631')).status, 201)
++  await add('swim', 'https://a.example/ζ')
++  assert.equal((await send('GET', '/swim')).location, 'https://a.example/%CE%B6')
++})
++
++test('a stored address that is not a web address is not handed out', async (t) => {
++  const { send } = await start(t, [{ name: 'bad', to: 'javascript:alert(1)', office: 'pool', visits: {} }])
++  assert.equal((await send('GET', '/bad')).status, 404)
++  assert.equal((await send('GET', '/bad/preview')).status, 404)
++})
++
++test('a strange path does not stop the server', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('GET', '//[')).status, 404)
++  assert.equal((await send('GET', '/nothing')).status, 404)
++})
++
++test('a body that is too large is refused', async (t) => {
++  const { send } = await start(t)
++  const body = { name: 'big', to, more: 'x'.repeat(1_000_000) }
++  assert.equal((await send('POST', '/links', 'pool-key', body)).status, 400)
++})
++
++test('nothing about a visitor is stored, and old entries are cleaned', async (t) => {
++  const visit = { day: '2026-06-01', address: '192.0.2.7', browser: 'a browser' }
++  const { send, data } = await start(t, [{ name: 'swim', to, office: 'pool', visits: [visit, visit] }])
++  assert.doesNotMatch(data(), /192\.0\.2\.7|a browser/)
++  await send('GET', '/swim', '', undefined, { 'user-agent': 'secret-browser' })
++  assert.doesNotMatch(data(), /secret-browser|127\.0\.0\.1/)
++  assert.equal(JSON.parse((await send('GET', '/links/swim/visits', 'pool-key')).text)['2026-06-01'], 2)
++})
++
++test('keys cannot be guessed quickly, and others are not locked out', async (t) => {
++  const { send } = await start(t)
++  const from = (address: string, key: string) => send('GET', '/links', key, undefined, { 'x-forwarded-for': address })
++  for (let i = 0; i < 10; i++) assert.equal((await from('192.0.2.1', `guess-${i}`)).status, 401)
++  assert.equal((await from('192.0.2.1', 'pool-key')).status, 429)
++  assert.equal((await from('192.0.2.9, 192.0.2.1', 'pool-key')).status, 429)
++  assert.equal((await from('192.0.2.2', 'pool-key')).status, 200)
++})
++
++test('one address cannot send without end', async (t) => {
++  const { send } = await start(t)
++  for (let i = 0; i < 600; i++) await send('GET', '/nothing')
++  assert.equal((await send('GET', '/nothing')).status, 429)
++})

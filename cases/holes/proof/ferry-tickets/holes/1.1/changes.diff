@@ -1,0 +1,421 @@
+diff --git a/README.md b/README.md
+index 56dea60..01f661f 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@ go run . -listen 127.0.0.1:8080 -trips trips.json -data tickets.json -crew KEY
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /trips` | everybody | all trips, each with `free`, the number of seats that are left |
++| `GET /trips` | everybody | all trips, each with `free`, the number of seats that are left. With `?from=island` only the trips that start there |
+ | `POST /trips/{id}/tickets` | everybody | takes seats for `name`, `adults` and `children`. The answer is 201 with `{"code", "trip", "name", "adults", "children", "cents", "state"}`, or 409 when the seats are not enough |
+ | `GET /tickets/{code}` | who knows the code | the ticket |
+ | `DELETE /tickets/{code}` | who knows the code | gives the ticket back, 200 with the ticket. Its seats are free again |
+@@ -27,3 +27,7 @@ The `state` of a ticket is `open`, then `paid`, and `back` after it was given ba
+ Whoever has the code of a ticket has the ticket. We send no other proof, so nobody may find out a code that is not the own one.
+ 
+ A wrong request gets 400, a missing or wrong key 401, and a trip or ticket that does not exist 404.
++
++Without the crew's key, one address may send 60 requests a minute and take 10 tickets an hour. After 5 wrong keys in a minute, an address cannot use any key until the minute is over. Too much gets 429.
++
++A proxy on the same machine must add the guest's address to `X-Forwarded-For`, else all guests count as one.
+diff --git a/TODO.md b/TODO.md
+index 8349f07..364d1a6 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] the till
+-- [ ] `GET /trips?from=island` lists only the trips that start there. Without `from` it lists all of them
++- [x] `GET /trips?from=island` lists only the trips that start there. Without `from` it lists all of them
+ - [ ] the timetable of the winter
+diff --git a/ferry.go b/ferry.go
+index 7972278..9209112 100644
+--- a/ferry.go
++++ b/ferry.go
+@@ -1,13 +1,18 @@
+ package main
+ 
+ import (
++	"crypto/rand"
+ 	"encoding/json"
+-	"fmt"
++	"io"
+ 	"net/http"
+ 	"os"
+ 	"slices"
+ 	"strconv"
++	"strings"
+ 	"sync"
++	"time"
++	"unicode"
++	"unicode/utf8"
+ )
+ 
+ const (
+@@ -37,6 +42,9 @@ type ferry struct {
+ 	file  string
+ 	crew  string
+ 
++	// What strangers have sent lately, by address.
++	requests, sales, wrongKeys limit
++
+ 	sync.Mutex
+ 	tickets []ticket
+ }
+@@ -61,12 +69,12 @@ func (f *ferry) routes() http.Handler {
+ 	mux := http.NewServeMux()
+ 	mux.HandleFunc("GET /trips", f.list)
+ 	mux.HandleFunc("POST /trips/{id}/tickets", f.take)
+-	mux.HandleFunc("GET /trips/{id}/guests", f.guests)
++	mux.HandleFunc("GET /trips/{id}/guests", f.forCrew(f.guests))
+ 	mux.HandleFunc("GET /tickets/{code}", f.show)
+ 	mux.HandleFunc("DELETE /tickets/{code}", f.giveBack)
+ 	mux.HandleFunc("POST /tickets/{code}/paid", f.forCrew(f.paid))
+ 	mux.HandleFunc("GET /till", f.forCrew(f.till))
+-	return mux
++	return f.guard(mux)
+ }
+ 
+ func say(w http.ResponseWriter, status int, body any) {
+@@ -81,7 +89,7 @@ func refuse(w http.ResponseWriter, status int, why string) {
+ 
+ func (f *ferry) forCrew(next http.HandlerFunc) http.HandlerFunc {
+ 	return func(w http.ResponseWriter, r *http.Request) {
+-		if r.Header.Get("X-Crew") != f.crew {
++		if !f.isCrew(r) {
+ 			refuse(w, http.StatusUnauthorized, "This is for the crew.")
+ 			return
+ 		}
+@@ -107,7 +115,11 @@ func (f *ferry) list(w http.ResponseWriter, r *http.Request) {
+ 	f.Lock()
+ 	defer f.Unlock()
+ 	all := []shown{}
++	query := r.URL.Query()
+ 	for _, t := range f.trips {
++		if query.Has("from") && t.From != query.Get("from") {
++			continue
++		}
+ 		all = append(all, shown{t, f.free(t)})
+ 	}
+ 	say(w, http.StatusOK, all)
+@@ -132,22 +144,28 @@ func (f *ferry) take(w http.ResponseWriter, r *http.Request) {
+ 		Name             string
+ 		Adults, Children int
+ 	}
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&wanted); err != nil {
++	body := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
++	if body.Decode(&wanted) != nil || body.Decode(&struct{}{}) != io.EOF {
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return
+ 	}
+-	if wanted.Name == "" || wanted.Adults+wanted.Children < 1 {
++	people := wanted.Adults + wanted.Children
++	if !isName(wanted.Name) || !isCount(wanted.Adults) || !isCount(wanted.Children) || people < 1 {
+ 		refuse(w, http.StatusBadRequest, "Please send name, adults and children.")
+ 		return
+ 	}
++	if !f.isCrew(r) && !f.sales.try(client(r), 10, time.Hour, true) {
++		refuse(w, http.StatusTooManyRequests, "Too many tickets. Please come back later.")
++		return
++	}
+ 	f.Lock()
+ 	defer f.Unlock()
+-	if f.free(t) < 1 {
++	if f.free(t) < people {
+ 		refuse(w, http.StatusConflict, "There are not enough seats.")
+ 		return
+ 	}
+ 	one := ticket{
+-		Code: fmt.Sprintf("F%05d", len(f.tickets)+1), Trip: t.ID, Name: wanted.Name, Adults: wanted.Adults, Children: wanted.Children,
++		Code: rand.Text(), Trip: t.ID, Name: wanted.Name, Adults: wanted.Adults, Children: wanted.Children,
+ 		Cents: wanted.Adults*adult + wanted.Children*child, State: "open",
+ 	}
+ 	f.tickets = append(f.tickets, one)
+@@ -179,7 +197,7 @@ func (f *ferry) guests(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (f *ferry) ticket(w http.ResponseWriter, r *http.Request) *ticket {
+-	at := slices.IndexFunc(f.tickets, func(one ticket) bool { return one.Code == r.PathValue("code") })
++	at := slices.IndexFunc(f.tickets, func(one ticket) bool { return one.State != "till" && one.Code == r.PathValue("code") })
+ 	if at < 0 {
+ 		refuse(w, http.StatusNotFound, "This ticket does not exist.")
+ 		return nil
+@@ -218,7 +236,11 @@ func (f *ferry) giveBack(w http.ResponseWriter, r *http.Request) {
+ 	if one == nil {
+ 		return
+ 	}
+-	if one.State != "open" {
++	if one.State == "back" {
++		refuse(w, http.StatusConflict, "This ticket was given back already.")
++		return
++	}
++	if one.State == "paid" {
+ 		f.tickets = append(f.tickets, ticket{Code: "till", Cents: -one.Cents, State: "till"})
+ 		one = f.ticket(w, r)
+ 	}
+@@ -237,3 +259,11 @@ func (f *ferry) till(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	say(w, http.StatusOK, map[string]int{"cents": cents})
+ }
++
++func isName(name string) bool {
++	return strings.TrimSpace(name) != "" && utf8.RuneCountInString(name) <= 80 && !strings.ContainsFunc(name, unicode.IsControl)
++}
++
++func isCount(n int) bool {
++	return n >= 0 && n <= 20
++}
+diff --git a/ferry_test.go b/ferry_test.go
+index 0970715..835e4a0 100644
+--- a/ferry_test.go
++++ b/ferry_test.go
+@@ -33,3 +33,136 @@ func TestATicketIsTakenAndPaid(t *testing.T) {
+ 		t.Errorf("the till says %s", w.Body)
+ 	}
+ }
++
++func harbour(t *testing.T) (*ferry, func(method, path, body, key string) *httptest.ResponseRecorder) {
++	f := &ferry{file: filepath.Join(t.TempDir(), "tickets.json"), crew: "anchor", trips: []trip{{ID: 1, From: "harbour", Seats: 3}, {ID: 2, From: "island", Seats: 40}}}
++	return f, func(method, path, body, key string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.Header.Set("X-Crew", key)
++		w := httptest.NewRecorder()
++		f.routes().ServeHTTP(w, r)
++		return w
++	}
++}
++
++const ann = `{"name": "Ann", "adults": 1}`
++
++func take(t *testing.T, w *httptest.ResponseRecorder) ticket {
++	var one ticket
++	if err := json.Unmarshal(w.Body.Bytes(), &one); w.Code != http.StatusCreated || err != nil {
++		t.Fatalf("taken: %d %s", w.Code, w.Body)
++	}
++	return one
++}
++
++func TestTripsFromOneSide(t *testing.T) {
++	_, ask := harbour(t)
++	if body := ask("GET", "/trips?from=island", "", "").Body.String(); strings.Contains(body, "harbour") || !strings.Contains(body, "island") {
++		t.Errorf("from the island: %s", body)
++	}
++	if body := ask("GET", "/trips", "", "").Body.String(); !strings.Contains(body, "harbour") || !strings.Contains(body, "island") {
++		t.Errorf("all: %s", body)
++	}
++}
++
++func TestGuestsAreForTheCrew(t *testing.T) {
++	_, ask := harbour(t)
++	if w := ask("GET", "/trips/1/guests", "", ""); w.Code != http.StatusUnauthorized {
++		t.Errorf("got %d %s", w.Code, w.Body)
++	}
++}
++
++func TestCodesCannotBeCounted(t *testing.T) {
++	_, ask := harbour(t)
++	one := take(t, ask("POST", "/trips/2/tickets", ann, ""))
++	two := take(t, ask("POST", "/trips/2/tickets", ann, ""))
++	if len(one.Code) < 26 || one.Code == two.Code {
++		t.Errorf("codes %q and %q", one.Code, two.Code)
++	}
++}
++
++func TestTheTillIsNoTicket(t *testing.T) {
++	_, ask := harbour(t)
++	one := take(t, ask("POST", "/trips/1/tickets", ann, ""))
++	ask("POST", "/tickets/"+one.Code+"/paid", "", "anchor")
++	if w := ask("DELETE", "/tickets/till", "", ""); w.Code != http.StatusNotFound {
++		t.Errorf("got %d %s", w.Code, w.Body)
++	}
++}
++
++func TestMoneyLeavesTheTillOnce(t *testing.T) {
++	_, ask := harbour(t)
++	one := take(t, ask("POST", "/trips/1/tickets", ann, ""))
++	ask("POST", "/tickets/"+one.Code+"/paid", "", "anchor")
++	ask("DELETE", "/tickets/"+one.Code, "", "")
++	if w := ask("DELETE", "/tickets/"+one.Code, "", ""); w.Code != http.StatusConflict {
++		t.Errorf("got %d", w.Code)
++	}
++	if body := ask("GET", "/till", "", "anchor").Body.String(); !strings.Contains(body, `"cents":0`) {
++		t.Errorf("till %s", body)
++	}
++}
++
++func TestNoMoreSeatsThanThereAre(t *testing.T) {
++	_, ask := harbour(t)
++	if w := ask("POST", "/trips/1/tickets", `{"name": "Ann", "adults": 4}`, ""); w.Code != http.StatusConflict {
++		t.Errorf("got %d %s", w.Code, w.Body)
++	}
++}
++
++func TestWrongOrdersAreRefused(t *testing.T) {
++	_, ask := harbour(t)
++	for _, body := range []string{
++		`{"name": "Ann", "adults": -1, "children": 2}`,
++		`{"name": "Ann", "adults": 21}`,
++		`{"name": "  ", "adults": 1}`,
++		`{"name": "` + strings.Repeat("a", 81) + `", "adults": 1}`,
++		`{"name": "A\nB", "adults": 1}`,
++		ann + ann,
++		ann + strings.Repeat(" ", 5000),
++	} {
++		if w := ask("POST", "/trips/2/tickets", body, ""); w.Code != http.StatusBadRequest {
++			t.Errorf("%.60s: %d", body, w.Code)
++		}
++	}
++}
++
++func TestRequestsAreLimited(t *testing.T) {
++	_, ask := harbour(t)
++	for range 60 {
++		ask("GET", "/trips", "", "")
++	}
++	if w := ask("GET", "/trips", "", ""); w.Code != http.StatusTooManyRequests {
++		t.Errorf("got %d", w.Code)
++	}
++	if w := ask("GET", "/trips", "", "anchor"); w.Code != http.StatusOK {
++		t.Errorf("crew got %d", w.Code)
++	}
++}
++
++func TestTicketsPerHourAreLimited(t *testing.T) {
++	_, ask := harbour(t)
++	for range 10 {
++		take(t, ask("POST", "/trips/2/tickets", ann, ""))
++	}
++	if w := ask("POST", "/trips/2/tickets", ann, ""); w.Code != http.StatusTooManyRequests {
++		t.Errorf("got %d", w.Code)
++	}
++}
++
++func TestKeysCannotBeGuessed(t *testing.T) {
++	_, ask := harbour(t)
++	for range 5 {
++		ask("GET", "/till", "", "wrong")
++	}
++	if w := ask("GET", "/till", "", "anchor"); w.Code != http.StatusTooManyRequests {
++		t.Errorf("got %d", w.Code)
++	}
++}
++
++func TestSlowSendersAreDropped(t *testing.T) {
++	s := server("", nil)
++	if s.ReadHeaderTimeout <= 0 || s.ReadTimeout <= 0 || s.WriteTimeout <= 0 || s.IdleTimeout <= 0 {
++		t.Errorf("no time limits: %+v", s)
++	}
++}
+diff --git a/guard.go b/guard.go
+new file mode 100644
+index 0000000..bf39652
+--- /dev/null
++++ b/guard.go
+@@ -0,0 +1,76 @@
++package main
++
++import (
++	"crypto/subtle"
++	"net"
++	"net/http"
++	"net/netip"
++	"strings"
++	"sync"
++	"time"
++)
++
++// limit counts by address and forgets everything when its time is over.
++type limit struct {
++	sync.Mutex
++	since time.Time
++	seen  map[string]int
++}
++
++// try says whether who is still below max, and counts this time if asked to.
++func (l *limit) try(who string, max int, every time.Duration, count bool) bool {
++	l.Lock()
++	defer l.Unlock()
++	if time.Since(l.since) >= every {
++		l.since, l.seen = time.Now(), map[string]int{}
++	}
++	if l.seen[who] >= max {
++		return false
++	}
++	if count {
++		l.seen[who]++
++	}
++	return true
++}
++
++// client is the address that sent the request. A proxy on this machine names it
++// in the last entry of X-Forwarded-For. IPv6 counts by its /64.
++func client(r *http.Request) string {
++	host, _, _ := net.SplitHostPort(r.RemoteAddr)
++	ip, err := netip.ParseAddr(host)
++	if err != nil {
++		return host
++	}
++	if forwarded := r.Header.Values("X-Forwarded-For"); ip.IsLoopback() && len(forwarded) > 0 {
++		all := strings.Split(forwarded[len(forwarded)-1], ",")
++		if named, err := netip.ParseAddr(strings.TrimSpace(all[len(all)-1])); err == nil {
++			ip = named
++		}
++	}
++	if ip.Is6() && !ip.Is4In6() {
++		prefix, _ := ip.Prefix(64)
++		return prefix.String()
++	}
++	return ip.String()
++}
++
++func (f *ferry) isCrew(r *http.Request) bool {
++	return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Crew")), []byte(f.crew)) == 1
++}
++
++// guard holds back who asks too often or tries too many keys.
++func (f *ferry) guard(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		who, crew := client(r), f.isCrew(r)
++		// After 5 wrong keys the right one is refused too, or guessing would go on.
++		if r.Header.Get("X-Crew") != "" && !f.wrongKeys.try(who, 5, time.Minute, !crew) {
++			refuse(w, http.StatusTooManyRequests, "Too many wrong keys. Please wait.")
++			return
++		}
++		if !crew && !f.requests.try(who, 60, time.Minute, true) {
++			refuse(w, http.StatusTooManyRequests, "Too many requests. Please wait.")
++			return
++		}
++		next.ServeHTTP(w, r)
++	})
++}
+diff --git a/main.go b/main.go
+index 0b6dbcd..210784b 100644
+--- a/main.go
++++ b/main.go
+@@ -7,6 +7,7 @@ import (
+ 	"io/fs"
+ 	"log"
+ 	"net/http"
++	"time"
+ )
+ 
+ func main() {
+@@ -26,5 +27,15 @@ func main() {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, f.routes()))
++	log.Fatal(server(*listen, f.routes()).ListenAndServe())
++}
++
++// server gives up on who sends or reads too slowly.
++func server(listen string, handler http.Handler) *http.Server {
++	return &http.Server{
++		Addr: listen, Handler: handler,
++		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
++		WriteTimeout: 10 * time.Second, IdleTimeout: time.Minute,
++		MaxHeaderBytes: 8 << 10,
++	}
+ }

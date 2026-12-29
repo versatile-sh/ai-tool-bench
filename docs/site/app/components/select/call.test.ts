@@ -9,7 +9,8 @@ import type { Standing } from '../../../src/data/select.ts'
 import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { displayTool } from '../bench.tsx'
 import { EVERY, USE } from './call-words.ts'
-import { ProgramCall, ToolCall } from './call.tsx'
+import { SWITCH, USE_VXC, VXC_INSTALL, VXC_SITE } from '../vxc/words.ts'
+import { ProgramCall, ToolCall, VxcCall } from './call.tsx'
 import { selectOf, type Select } from './data.server.ts'
 import { callOf } from './tool-call.server.ts'
 
@@ -262,6 +263,19 @@ describe('the call for every tool of the published list', () => {
         expect([tool, (under ?? '').length <= 240]).toEqual([tool, true])
       }
   })
+})
+
+test('the page about vxc leads to vxc, not to our program for AI tools', () => {
+  for (const [page, language] of [
+    ['/vxc', 'en'],
+    ['/pt-br/vxc', 'pt-br'],
+  ] as const) {
+    const text = read(page, createElement(VxcCall))
+    expect(text).toContain(SWITCH[language])
+    expect(text).toContain(VXC_INSTALL)
+    expect(text).toContain(`[${USE_VXC[language]}](${VXC_SITE})`)
+    expect(text).not.toContain(PROGRAM)
+  }
 })
 
 test('our own program never speaks of calling itself', () => {

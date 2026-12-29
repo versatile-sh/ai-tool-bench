@@ -1,0 +1,379 @@
+diff --git a/compile.go b/compile.go
+index f9fbf57..f80b8b3 100644
+--- a/compile.go
++++ b/compile.go
+@@ -188,7 +188,7 @@ func (cd *codeStore) Add(inst uint32, line int) {
+ 	cd.pc++
+ }
+ 
+-func (cd *codeStore) AddABC(op int, a int, b int, c int, line int) {
++func (cd *codeStore) AddABC(line int, op int, a int, b int, c int) {
+ 	cd.Add(opCreateABC(op, a, b, c), line)
+ }
+ 
+@@ -242,7 +242,7 @@ func (cd *codeStore) AddLoadNil(a, b, line int) {
+ 	// generated invalid code; so the merging functionality has been removed.
+ 	// It is safe to merge the LOADNIL instructions under certain conditions,
+ 	// but additional logic / complexity would be needed here.
+-	cd.AddABC(OP_LOADNIL, a, b, 0, line)
++	cd.AddABC(line, OP_LOADNIL, a, b, 0)
+ }
+ 
+ func (cd *codeStore) SetOpCode(pc int, v int) {
+@@ -579,7 +579,7 @@ func (fc *funcContext) CloseUpvalues() int {
+ 	n := -1
+ 	if fc.Block.RefUpvalue {
+ 		n = fc.Block.Parent.LocalVars.LastIndex()
+-		fc.Code.AddABC(OP_CLOSE, n, 0, 0, fc.Block.LastLine)
++		fc.Code.AddABC(fc.Block.LastLine, OP_CLOSE, n, 0, 0)
+ 	}
+ 	return n
+ }
+@@ -791,21 +791,21 @@ func compileAssignStmt(context *funcContext, stmt *ast.AssignStmt) { // {{{
+ 		switch acs[i].ec.ctype {
+ 		case ecLocal:
+ 			if acs[i].needmove {
+-				code.AddABC(OP_MOVE, context.FindLocalVar(ex.(*ast.IdentExpr).Value), reg, 0, sline(ex))
++				code.AddABC(sline(ex), OP_MOVE, context.FindLocalVar(ex.(*ast.IdentExpr).Value), reg, 0)
+ 				reg -= 1
+ 			}
+ 		case ecGlobal:
+ 			code.AddABx(OP_SETGLOBAL, reg, context.ConstIndex(LString(ex.(*ast.IdentExpr).Value)), sline(ex))
+ 			reg -= 1
+ 		case ecUpvalue:
+-			code.AddABC(OP_SETUPVAL, reg, context.Upvalues.RegisterUnique(ex.(*ast.IdentExpr).Value), 0, sline(ex))
++			code.AddABC(sline(ex), OP_SETUPVAL, reg, context.Upvalues.RegisterUnique(ex.(*ast.IdentExpr).Value), 0)
+ 			reg -= 1
+ 		case ecTable:
+ 			opcode := OP_SETTABLE
+ 			if acs[i].keyks {
+ 				opcode = OP_SETTABLEKS
+ 			}
+-			code.AddABC(opcode, acs[i].ec.reg, acs[i].keyrk, acs[i].valuerk, sline(ex))
++			code.AddABC(sline(ex), opcode, acs[i].ec.reg, acs[i].keyrk, acs[i].valuerk)
+ 			if !opIsK(acs[i].valuerk) {
+ 				reg -= 1
+ 			}
+@@ -880,7 +880,7 @@ func compileReturnStmt(context *funcContext, stmt *ast.ReturnStmt) { // {{{
+ 		switch ex := stmt.Exprs[0].(type) {
+ 		case *ast.IdentExpr:
+ 			if idx := context.FindLocalVar(ex.Value); idx > -1 {
+-				code.AddABC(OP_RETURN, idx, 2, 0, sline(stmt))
++				code.AddABC(sline(stmt), OP_RETURN, idx, 2, 0)
+ 				return
+ 			}
+ 		case *ast.FuncCallExpr:
+@@ -890,7 +890,7 @@ func compileReturnStmt(context *funcContext, stmt *ast.ReturnStmt) { // {{{
+ 				reg += compileExpr(context, reg, ex, ecnone(-2))
+ 				code.SetOpCode(code.LastPC(), OP_TAILCALL)
+ 			}
+-			code.AddABC(OP_RETURN, a, 0, 0, sline(stmt))
++			code.AddABC(sline(stmt), OP_RETURN, a, 0, 0)
+ 			return
+ 		}
+ 	}
+@@ -907,7 +907,7 @@ func compileReturnStmt(context *funcContext, stmt *ast.ReturnStmt) { // {{{
+ 	if lastisvaarg {
+ 		count = 0
+ 	}
+-	context.Code.AddABC(OP_RETURN, a, count, 0, sline(stmt))
++	context.Code.AddABC(sline(stmt), OP_RETURN, a, count, 0)
+ } // }}}
+ 
+ func compileIfStmt(context *funcContext, stmt *ast.IfStmt) { // {{{
+@@ -973,7 +973,7 @@ func compileBranchCondition(context *funcContext, reg int, expr ast.Expr, thenla
+ 
+ 	a := reg
+ 	compileExprWithMVPropagation(context, expr, &reg, &a)
+-	code.AddABC(OP_TEST, a, 0, 0^flip, sline(expr))
++	code.AddABC(sline(expr), OP_TEST, a, 0, 0^flip)
+ 	code.AddASbx(OP_JMP, 0, jumplabel, sline(expr))
+ } // }}}
+ 
+@@ -1011,7 +1011,7 @@ func compileRepeatStmt(context *funcContext, stmt *ast.RepeatStmt) { // {{{
+ 		label := context.NewLabel()
+ 		context.Code.AddASbx(OP_JMP, 0, label, eline(stmt))
+ 		context.SetLabelPc(elselabel, context.Code.LastPC())
+-		context.Code.AddABC(OP_CLOSE, n, 0, 0, eline(stmt))
++		context.Code.AddABC(eline(stmt), OP_CLOSE, n, 0, 0)
+ 		context.Code.AddASbx(OP_JMP, 0, initlabel, eline(stmt))
+ 		context.SetLabelPc(label, context.Code.LastPC())
+ 	}
+@@ -1022,7 +1022,7 @@ func compileBreakStmt(context *funcContext, stmt *ast.BreakStmt) { // {{{
+ 	for block := context.Block; block != nil; block = block.Parent {
+ 		if label := block.BreakLabel; label != labelNoJump {
+ 			if block.RefUpvalue {
+-				context.Code.AddABC(OP_CLOSE, block.Parent.LocalVars.LastIndex(), 0, 0, sline(stmt))
++				context.Code.AddABC(sline(stmt), OP_CLOSE, block.Parent.LocalVars.LastIndex(), 0, 0)
+ 			}
+ 			context.Code.AddASbx(OP_JMP, 0, label, sline(stmt))
+ 			return
+@@ -1038,7 +1038,7 @@ func compileFuncDefStmt(context *funcContext, stmt *ast.FuncDefStmt) { // {{{
+ 		compileExprWithKMVPropagation(context, stmt.Name.Receiver, &reg, &treg)
+ 		kreg = loadRk(context, &reg, stmt.Func, LString(stmt.Name.Method))
+ 		compileExpr(context, reg, stmt.Func, ecfuncdef)
+-		context.Code.AddABC(OP_SETTABLE, treg, kreg, reg, sline(stmt.Name.Receiver))
++		context.Code.AddABC(sline(stmt.Name.Receiver), OP_SETTABLE, treg, kreg, reg)
+ 	} else {
+ 		astmt := &ast.AssignStmt{Lhs: []ast.Expr{stmt.Name.Func}, Rhs: []ast.Expr{stmt.Func}}
+ 		astmt.SetLine(sline(stmt.Func))
+@@ -1115,7 +1115,7 @@ func compileGenericForStmt(context *funcContext, stmt *ast.GenericForStmt) { //
+ 	context.LeaveBlock()
+ 
+ 	context.SetLabelPc(fllabel, code.LastPC())
+-	code.AddABC(OP_TFORLOOP, rgen, 0, nnames, sline(stmt))
++	code.AddABC(sline(stmt), OP_TFORLOOP, rgen, 0, nnames)
+ 	code.AddASbx(OP_JMP, 0, bodylabel, sline(stmt))
+ 
+ 	context.SetLabelPc(endlabel, code.LastPC())
+@@ -1132,7 +1132,7 @@ func compileLabelStmt(context *funcContext, stmt *ast.LabelStmt, isLastStmt bool
+ } // }}}
+ 
+ func compileGotoStmt(context *funcContext, stmt *ast.GotoStmt) { // {{{
+-	context.Code.AddABC(OP_CLOSE, 0, 0, 0, sline(stmt))
++	context.Code.AddABC(sline(stmt), OP_CLOSE, 0, 0, 0)
+ 	context.Code.AddASbx(OP_JMP, 0, labelNoJump, sline(stmt))
+ 	label := newLabelDesc(-1, stmt.Label, context.Code.LastPC(), sline(stmt), context.BlockLocalVarsCount())
+ 	context.AddUnresolvedGoto(label)
+@@ -1165,20 +1165,20 @@ func compileExpr(context *funcContext, reg int, expr ast.Expr, ec *expcontext) i
+ 		code.AddLoadNil(sreg, sreg, sline(ex))
+ 		return sused
+ 	case *ast.FalseExpr:
+-		code.AddABC(OP_LOADBOOL, sreg, 0, 0, sline(ex))
++		code.AddABC(sline(ex), OP_LOADBOOL, sreg, 0, 0)
+ 		return sused
+ 	case *ast.TrueExpr:
+-		code.AddABC(OP_LOADBOOL, sreg, 1, 0, sline(ex))
++		code.AddABC(sline(ex), OP_LOADBOOL, sreg, 1, 0)
+ 		return sused
+ 	case *ast.IdentExpr:
+ 		switch getIdentRefType(context, context, ex) {
+ 		case ecGlobal:
+ 			code.AddABx(OP_GETGLOBAL, sreg, context.ConstIndex(LString(ex.Value)), sline(ex))
+ 		case ecUpvalue:
+-			code.AddABC(OP_GETUPVAL, sreg, context.Upvalues.RegisterUnique(ex.Value), 0, sline(ex))
++			code.AddABC(sline(ex), OP_GETUPVAL, sreg, context.Upvalues.RegisterUnique(ex.Value), 0)
+ 		case ecLocal:
+ 			b := context.FindLocalVar(ex.Value)
+-			code.AddABC(OP_MOVE, sreg, b, 0, sline(ex))
++			code.AddABC(sline(ex), OP_MOVE, sreg, b, 0)
+ 		}
+ 		return sused
+ 	case *ast.Comma3Expr:
+@@ -1186,7 +1186,7 @@ func compileExpr(context *funcContext, reg int, expr ast.Expr, ec *expcontext) i
+ 			raiseCompileError(context, sline(ex), "cannot use '...' outside a vararg function")
+ 		}
+ 		context.Proto.IsVarArg &= ^VarArgNeedsArg
+-		code.AddABC(OP_VARARG, sreg, 2+ec.varargopt, 0, sline(ex))
++		code.AddABC(sline(ex), OP_VARARG, sreg, 2+ec.varargopt, 0)
+ 		if context.RegTop() > (sreg+2+ec.varargopt) || ec.varargopt < -1 {
+ 			return 0
+ 		}
+@@ -1201,7 +1201,7 @@ func compileExpr(context *funcContext, reg int, expr ast.Expr, ec *expcontext) i
+ 		if _, ok := ex.Key.(*ast.StringExpr); ok {
+ 			opcode = OP_GETTABLEKS
+ 		}
+-		code.AddABC(opcode, a, b, c, sline(ex))
++		code.AddABC(sline(ex), opcode, a, b, c)
+ 		return sused
+ 	case *ast.TableExpr:
+ 		compileTableExpr(context, reg, ex, ec)
+@@ -1232,14 +1232,14 @@ func compileExpr(context *funcContext, reg int, expr ast.Expr, ec *expcontext) i
+ 		for _, upvalue := range childcontext.Upvalues.List() {
+ 			localidx, block := context.FindLocalVarAndBlock(upvalue.Name)
+ 			if localidx > -1 {
+-				code.AddABC(OP_MOVE, 0, localidx, 0, sline(ex))
++				code.AddABC(sline(ex), OP_MOVE, 0, localidx, 0)
+ 				block.RefUpvalue = true
+ 			} else {
+ 				upvalueidx := context.Upvalues.Find(upvalue.Name)
+ 				if upvalueidx < 0 {
+ 					upvalueidx = context.Upvalues.RegisterUnique(upvalue.Name)
+ 				}
+-				code.AddABC(OP_GETUPVAL, 0, upvalueidx, 0, sline(ex))
++				code.AddABC(sline(ex), OP_GETUPVAL, 0, upvalueidx, 0)
+ 			}
+ 		}
+ 		return sused
+@@ -1330,7 +1330,7 @@ func compileFunctionExpr(context *funcContext, funcexpr *ast.FunctionExpr, ec *e
+ 
+ 	compileChunk(context, funcexpr.Stmts, false)
+ 
+-	context.Code.AddABC(OP_RETURN, 0, 1, 0, eline(funcexpr))
++	context.Code.AddABC(eline(funcexpr), OP_RETURN, 0, 1, 0)
+ 	context.EndScope()
+ 	context.CheckUnresolvedGoto()
+ 	context.Proto.Code = context.Code.List()
+@@ -1357,7 +1357,7 @@ func compileTableExpr(context *funcContext, reg int, ex *ast.TableExpr, ec *expc
+ 	*/
+ 	tablereg := reg
+ 	reg++
+-	code.AddABC(OP_NEWTABLE, tablereg, 0, 0, sline(ex))
++	code.AddABC(sline(ex), OP_NEWTABLE, tablereg, 0, 0)
+ 	tablepc := code.LastPC()
+ 	regbase := reg
+ 
+@@ -1383,7 +1383,7 @@ func compileTableExpr(context *funcContext, reg int, ex *ast.TableExpr, ec *expc
+ 			if _, ok := field.Key.(*ast.StringExpr); ok {
+ 				opcode = OP_SETTABLEKS
+ 			}
+-			code.AddABC(opcode, tablereg, b, c, sline(ex))
++			code.AddABC(sline(ex), opcode, tablereg, b, c)
+ 			reg = regorg
+ 		}
+ 		flush := arraycount % FieldsPerFlush
+@@ -1405,7 +1405,7 @@ func compileTableExpr(context *funcContext, reg int, ex *ast.TableExpr, ec *expc
+ 			if c > 511 {
+ 				c = 0
+ 			}
+-			code.AddABC(OP_SETLIST, tablereg, b, c, sline(line))
++			code.AddABC(sline(line), OP_SETLIST, tablereg, b, c)
+ 			if c == 0 {
+ 				code.Add(uint32(c), sline(line))
+ 			}
+@@ -1414,7 +1414,7 @@ func compileTableExpr(context *funcContext, reg int, ex *ast.TableExpr, ec *expc
+ 	code.SetB(tablepc, int2Fb(arraycount))
+ 	code.SetC(tablepc, int2Fb(len(ex.Fields)-arraycount))
+ 	if shouldmove(ec, tablereg) {
+-		code.AddABC(OP_MOVE, ec.reg, tablereg, 0, sline(ex))
++		code.AddABC(sline(ex), OP_MOVE, ec.reg, tablereg, 0)
+ 	}
+ } // }}}
+ 
+@@ -1447,7 +1447,7 @@ func compileArithmeticOpExpr(context *funcContext, reg int, expr *ast.Arithmetic
+ 	case "^":
+ 		op = OP_POW
+ 	}
+-	context.Code.AddABC(op, a, b, c, sline(expr))
++	context.Code.AddABC(sline(expr), op, a, b, c)
+ } // }}}
+ 
+ func compileStringConcatOpExpr(context *funcContext, reg int, expr *ast.StringConcatOpExpr, ec *expcontext) { // {{{
+@@ -1468,7 +1468,7 @@ func compileStringConcatOpExpr(context *funcContext, reg int, expr *ast.StringCo
+ 	for pc := code.LastPC(); pc != 0 && opGetOpCode(code.At(pc)) == OP_CONCAT; pc-- {
+ 		code.Pop()
+ 	}
+-	code.AddABC(OP_CONCAT, a, basereg, basereg+crange, sline(expr))
++	code.AddABC(sline(expr), OP_CONCAT, a, basereg, basereg+crange)
+ } // }}}
+ 
+ func compileUnaryOpExpr(context *funcContext, reg int, expr ast.Expr, ec *expcontext) { // {{{
+@@ -1489,10 +1489,10 @@ func compileUnaryOpExpr(context *funcContext, reg int, expr ast.Expr, ec *expcon
+ 	case *ast.UnaryNotOpExpr:
+ 		switch ex.Expr.(type) {
+ 		case *ast.TrueExpr:
+-			code.AddABC(OP_LOADBOOL, savereg(ec, reg), 0, 0, sline(expr))
++			code.AddABC(sline(expr), OP_LOADBOOL, savereg(ec, reg), 0, 0)
+ 			return
+ 		case *ast.FalseExpr, *ast.NilExpr:
+-			code.AddABC(OP_LOADBOOL, savereg(ec, reg), 1, 0, sline(expr))
++			code.AddABC(sline(expr), OP_LOADBOOL, savereg(ec, reg), 1, 0)
+ 			return
+ 		default:
+ 			opcode = OP_NOT
+@@ -1506,7 +1506,7 @@ func compileUnaryOpExpr(context *funcContext, reg int, expr ast.Expr, ec *expcon
+ 	a := savereg(ec, reg)
+ 	b := reg
+ 	compileExprWithMVPropagation(context, operandexpr, &reg, &b)
+-	code.AddABC(opcode, a, b, 0, sline(expr))
++	code.AddABC(sline(expr), opcode, a, b, 0)
+ } // }}}
+ 
+ func compileRelationalOpExprAux(context *funcContext, reg int, expr *ast.RelationalOpExpr, flip int, label int) { // {{{
+@@ -1517,17 +1517,17 @@ func compileRelationalOpExprAux(context *funcContext, reg int, expr *ast.Relatio
+ 	compileExprWithKMVPropagation(context, expr.Rhs, &reg, &c)
+ 	switch expr.Operator {
+ 	case "<":
+-		code.AddABC(OP_LT, 0^flip, b, c, sline(expr))
++		code.AddABC(sline(expr), OP_LT, 0^flip, b, c)
+ 	case ">":
+-		code.AddABC(OP_LT, 0^flip, c, b, sline(expr))
++		code.AddABC(sline(expr), OP_LT, 0^flip, c, b)
+ 	case "<=":
+-		code.AddABC(OP_LE, 0^flip, b, c, sline(expr))
++		code.AddABC(sline(expr), OP_LE, 0^flip, b, c)
+ 	case ">=":
+-		code.AddABC(OP_LE, 0^flip, c, b, sline(expr))
++		code.AddABC(sline(expr), OP_LE, 0^flip, c, b)
+ 	case "==":
+-		code.AddABC(OP_EQ, 0^flip, b, c, sline(expr))
++		code.AddABC(sline(expr), OP_EQ, 0^flip, b, c)
+ 	case "~=":
+-		code.AddABC(OP_EQ, 1^flip, b, c, sline(expr))
++		code.AddABC(sline(expr), OP_EQ, 1^flip, b, c)
+ 	}
+ 	code.AddASbx(OP_JMP, 0, label, sline(expr))
+ } // }}}
+@@ -1537,9 +1537,9 @@ func compileRelationalOpExpr(context *funcContext, reg int, expr *ast.Relational
+ 	code := context.Code
+ 	jumplabel := context.NewLabel()
+ 	compileRelationalOpExprAux(context, reg, expr, 1, jumplabel)
+-	code.AddABC(OP_LOADBOOL, a, 0, 1, sline(expr))
++	code.AddABC(sline(expr), OP_LOADBOOL, a, 0, 1)
+ 	context.SetLabelPc(jumplabel, code.LastPC())
+-	code.AddABC(OP_LOADBOOL, a, 1, 0, sline(expr))
++	code.AddABC(sline(expr), OP_LOADBOOL, a, 1, 0)
+ } // }}}
+ 
+ func compileLogicalOpExpr(context *funcContext, reg int, expr *ast.LogicalOpExpr, ec *expcontext) { // {{{
+@@ -1560,9 +1560,9 @@ func compileLogicalOpExpr(context *funcContext, reg int, expr *ast.LogicalOpExpr
+ 
+ 	if lb.b {
+ 		context.SetLabelPc(lb.f, code.LastPC())
+-		code.AddABC(OP_LOADBOOL, a, 0, 1, sline(expr))
++		code.AddABC(sline(expr), OP_LOADBOOL, a, 0, 1)
+ 		context.SetLabelPc(lb.t, code.LastPC())
+-		code.AddABC(OP_LOADBOOL, a, 1, 0, sline(expr))
++		code.AddABC(sline(expr), OP_LOADBOOL, a, 1, 0)
+ 	}
+ 
+ 	lastinst := code.Last()
+@@ -1657,21 +1657,21 @@ func compileLogicalOpExprAux(context *funcContext, reg int, expr ast.Expr, ec *e
+ 		if sreg == b {
+ 			op = OP_TEST
+ 		}
+-		code.AddABC(op, sreg, b, 0^flip, sline(expr))
++		code.AddABC(sline(expr), op, sreg, b, 0^flip)
+ 	} else if !hasnextcond && thenlabel == elselabel {
+ 		reg += compileExpr(context, reg, expr, &expcontext{ec.ctype, intMax(a, sreg), ec.varargopt})
+ 		last := context.Code.Last()
+ 		if opGetOpCode(last) == OP_MOVE && opGetArgA(last) == a {
+ 			context.Code.SetA(context.Code.LastPC(), sreg)
+ 		} else {
+-			context.Code.AddABC(OP_MOVE, sreg, a, 0, sline(expr))
++			context.Code.AddABC(sline(expr), OP_MOVE, sreg, a, 0)
+ 		}
+ 	} else {
+ 		reg += compileExpr(context, reg, expr, ecnone(0))
+ 		if !hasnextcond {
+-			code.AddABC(OP_TEST, a, 0, 0^flip, sline(expr))
++			code.AddABC(sline(expr), OP_TEST, a, 0, 0^flip)
+ 		} else {
+-			code.AddABC(OP_TESTSET, sreg, a, 0^flip, sline(expr))
++			code.AddABC(sline(expr), OP_TESTSET, sreg, a, 0^flip)
+ 		}
+ 	}
+ 	code.AddASbx(OP_JMP, 0, jumplabel, sline(expr))
+@@ -1694,7 +1694,7 @@ func compileFuncCallExpr(context *funcContext, reg int, expr *ast.FuncCallExpr,
+ 		b := reg
+ 		compileExprWithMVPropagation(context, expr.Receiver, &reg, &b)
+ 		c := loadRk(context, &reg, expr, LString(expr.Method))
+-		context.Code.AddABC(OP_SELF, funcreg, b, c, sline(expr))
++		context.Code.AddABC(sline(expr), OP_SELF, funcreg, b, c)
+ 		// increments a register for an implicit "self"
+ 		reg = b + 1
+ 		reg2 := funcreg + 2
+@@ -1717,11 +1717,11 @@ func compileFuncCallExpr(context *funcContext, reg int, expr *ast.FuncCallExpr,
+ 	if islastvararg {
+ 		b = 0
+ 	}
+-	context.Code.AddABC(OP_CALL, funcreg, b, ec.varargopt+2, sline(expr))
++	context.Code.AddABC(sline(expr), OP_CALL, funcreg, b, ec.varargopt+2)
+ 	context.Proto.DbgCalls = append(context.Proto.DbgCalls, DbgCall{Pc: context.Code.LastPC(), Name: name})
+ 
+ 	if ec.varargopt == 0 && shouldmove(ec, funcreg) {
+-		context.Code.AddABC(OP_MOVE, ec.reg, funcreg, 0, sline(expr))
++		context.Code.AddABC(sline(expr), OP_MOVE, ec.reg, funcreg, 0)
+ 		return 1
+ 	}
+ 	if context.RegTop() > (funcreg+2+ec.varargopt) || ec.varargopt < -1 {

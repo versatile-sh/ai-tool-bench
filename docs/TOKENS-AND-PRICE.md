@@ -74,7 +74,7 @@ Look at the column "Read again". Each request finds exactly what the request bef
 26354 + 1403 = 27757
 ```
 
-**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->24,569<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
+**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->25,877<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
 
 The price, with 2, 4, 0.10 and 10 dollars for a million:
 
@@ -140,7 +140,7 @@ We record with a subscription. So the published price has the store of one hour,
 | [Asking about a folder that yek packed into one text](../results/work-yek-repo.md) | `yek` | +82.1% | +75.2% |
 <!-- /table -->
 
-The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->100<!-- /count --> of the <!-- count: published -->11,231<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
+The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->100<!-- /count --> of the <!-- count: published -->11,639<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
 
 **Nobody got a bill for these amounts.** With a subscription a person uses up a limit. We found no page of the maker that says how this limit weighs the kinds of tokens.
 

@@ -20,7 +20,7 @@ An agent gets a text that sounds like a machine and rewrites it. Does the skill 
 
 This page was written on 2026-12-24, before the first session. The result above, what it says about [the readers](#how-often-the-program-was-wrong) and [the one case](#what-counts-as-proven) in which it asks for more than the program came later. The question, the number that decides, the second number and the plain sentence are one day older. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
 
-[A second test with 24 new texts](again/README.md) asks only whether the skill costs more than the plain sentence. It is ready and not recorded.
+[A second test with 24 new texts](again/README.md) asks only whether the skill costs more than the plain sentence. It does: [the result](again/README.md#the-result).
 
 ## What is tested
 

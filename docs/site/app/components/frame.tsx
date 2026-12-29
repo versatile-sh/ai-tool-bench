@@ -60,6 +60,9 @@ function ThemeToggle() {
 /** An entry of the menu; a phone shows the short form of its name. The one that is our `own` tool stands apart. */
 export type Entry = { to: string; label: string; short?: string; own?: boolean }
 
+/** Our own tool on the site that it has for itself. */
+export type Outside = { href: string; label: string }
+
 function Way({ to, label, short, own }: Entry) {
   const { path } = useLanguage()
   return (
@@ -77,8 +80,11 @@ function Way({ to, label, short, own }: Entry) {
   )
 }
 
-/** The name leads home, the menu names the parts of the site, and the controls end with our own tool. */
-export function Header({ links }: { links: Entry[] }) {
+/**
+ * The name leads home, the menu names the parts of the site, and the controls end with our own tool.
+ * A page about another tool of ours puts that one there, with `outside`.
+ */
+export function Header({ links, outside }: { links: Entry[]; outside?: Outside }) {
   const { copy, path } = useLanguage()
   const ways = (own: boolean) =>
     links.filter((link) => Boolean(link.own) === own).map((link) => <Way key={link.to} {...link} />)
@@ -102,7 +108,14 @@ export function Header({ links }: { links: Entry[] }) {
           >
             <Phosphor name="github-logo" />
           </a>
-          {ways(true)}
+          {outside ? (
+            <a className="hd-control own-link" href={outside.href}>
+              {outside.label}
+              <Phosphor name="arrow-right" />
+            </a>
+          ) : (
+            ways(true)
+          )}
         </div>
       </div>
     </header>

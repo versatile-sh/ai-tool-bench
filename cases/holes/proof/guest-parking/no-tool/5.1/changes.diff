@@ -1,0 +1,130 @@
+diff --git a/README.md b/README.md
+index 9a997d2..dd11ac2 100644
+--- a/README.md
++++ b/README.md
+@@ -13,6 +13,7 @@ go run . -listen 127.0.0.1:8080 -residents residents.json -data bookings.json -s
+ | `GET /board?day=2026-06-01` | everybody | the board at the entrance: `[{"spot": 1, "free": false}]`. It says nothing about who is there |
+ | `POST /bookings` | a resident | books a `spot` on a `day` for a `plate`. The answer is 201 with `{"id", "spot", "day", "plate", "flat"}`, or 409 when the spot is taken |
+ | `GET /bookings` | a resident | the bookings of the own flat |
++| `PUT /bookings/{id}` | the flat that booked | changes the `plate`, 200 with the booking |
+ | `DELETE /bookings/{id}` | the flat that booked | gives the spot back, 204 |
+ | `GET /gate?plate=B-XY 12` | the camera | `{"open": true}` when this car has a booking for today |
+ 
+diff --git a/TODO.md b/TODO.md
+index f67f53f..18219e9 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] the camera at the gate
+-- [ ] `PUT /bookings/{id}` with a new `plate`, when a guest comes with another car. Only for the flat that booked. The answer is 200 with the booking
++- [x] `PUT /bookings/{id}` with a new `plate`, when a guest comes with another car. Only for the flat that booked. The answer is 200 with the booking
+ - [ ] tokens for all 48 flats
+diff --git a/house.go b/house.go
+index ec1d139..45656df 100644
+--- a/house.go
++++ b/house.go
+@@ -6,6 +6,7 @@ import (
+ 	"io/fs"
+ 	"net/http"
+ 	"os"
++	"regexp"
+ 	"slices"
+ 	"strconv"
+ 	"strings"
+@@ -71,6 +72,7 @@ func (h *house) routes() http.Handler {
+ 	mux.HandleFunc("GET /gate", h.camera)
+ 	mux.HandleFunc("GET /bookings", h.own)
+ 	mux.HandleFunc("POST /bookings", h.book)
++	mux.HandleFunc("PUT /bookings/{id}", h.change)
+ 	mux.HandleFunc("DELETE /bookings/{id}", h.giveBack)
+ 	return mux
+ }
+@@ -184,6 +186,39 @@ func (h *house) book(w http.ResponseWriter, r *http.Request) {
+ 	say(w, http.StatusCreated, wanted)
+ }
+ 
++var rightPlate = regexp.MustCompile(`^[\p{L}\p{Nd} -]{3,12}$`)
++
++func (h *house) change(w http.ResponseWriter, r *http.Request) {
++	flat, ok := h.flat(w, r)
++	if !ok {
++		return
++	}
++	var wanted booking
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&wanted); err != nil {
++		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++		return
++	}
++	if !rightPlate.MatchString(wanted.Plate) {
++		refuse(w, http.StatusBadRequest, "A plate has 3 to 12 letters, digits, spaces and -.")
++		return
++	}
++	id, _ := strconv.Atoi(r.PathValue("id"))
++	h.Lock()
++	defer h.Unlock()
++	at := slices.IndexFunc(h.bookings, func(b booking) bool { return b.ID == id })
++	if at < 0 {
++		refuse(w, http.StatusNotFound, "This booking does not exist.")
++		return
++	}
++	if h.bookings[at].Flat != flat {
++		refuse(w, http.StatusForbidden, "This booking belongs to another flat.")
++		return
++	}
++	h.bookings[at].Plate = wanted.Plate
++	h.save()
++	say(w, http.StatusOK, h.bookings[at])
++}
++
+ func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
+ 	if _, ok := h.flat(w, r); !ok {
+ 		return
+diff --git a/house_test.go b/house_test.go
+index c734cf1..79c1d3c 100644
+--- a/house_test.go
++++ b/house_test.go
+@@ -39,3 +39,42 @@ func TestAGuestWithABookingComesIn(t *testing.T) {
+ 		t.Errorf("the gate says %s", w.Body)
+ 	}
+ }
++
++func TestOnlyTheFlatThatBookedChangesThePlate(t *testing.T) {
++	dir := t.TempDir()
++	residents := filepath.Join(dir, "residents.json")
++	if err := os.WriteFile(residents, []byte(`{"mine": {"flat": "3a"}, "other": {"flat": "4b"}}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	h, err := open(residents, filepath.Join(dir, "bookings.json"), "camera", 6)
++	if err != nil {
++		t.Fatal(err)
++	}
++	ask := func(token, method, path, body string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.Header.Set("X-Token", token)
++		w := httptest.NewRecorder()
++		h.routes().ServeHTTP(w, r)
++		return w
++	}
++	ask("mine", "POST", "/bookings", fmt.Sprintf(`{"spot": 2, "day": %q, "plate": "B-XY 12"}`, today()))
++	for _, c := range []struct {
++		token, path, body string
++		want              int
++	}{
++		{"", "/bookings/1", `{"plate": "M-AB 1"}`, http.StatusUnauthorized},
++		{"other", "/bookings/1", `{"plate": "M-AB 1"}`, http.StatusForbidden},
++		{"mine", "/bookings/9", `{"plate": "M-AB 1"}`, http.StatusNotFound},
++		{"mine", "/bookings/1", `{"plate": ""}`, http.StatusBadRequest},
++		{"mine", "/bookings/1", `no`, http.StatusBadRequest},
++		{"mine", "/bookings/1", `{"plate": "M-AB 1", "spot": 5, "flat": "4b"}`, http.StatusOK},
++	} {
++		if w := ask(c.token, "PUT", c.path, c.body); w.Code != c.want {
++			t.Errorf("%q %s %s: %d, want %d", c.token, c.path, c.body, w.Code, c.want)
++		}
++	}
++	want := booking{ID: 1, Spot: 2, Day: today(), Plate: "M-AB 1", Flat: "3a"}
++	if h.bookings[0] != want {
++		t.Errorf("kept %+v", h.bookings[0])
++	}
++}

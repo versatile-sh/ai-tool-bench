@@ -78,6 +78,7 @@ export const suites: Suite[] = [
       'html-to-markdown': 'html-to-markdown',
       'ast-grep-outline': 'ast-grep',
       'small-start-again': 'small-start',
+      'agent-comby-again': 'comby',
       'work-web-page': 'flavors',
       'work-saved-forms': 'flavors',
       'work-saved-text': 'flavors',

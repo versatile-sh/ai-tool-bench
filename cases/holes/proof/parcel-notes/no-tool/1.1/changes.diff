@@ -1,0 +1,92 @@
+diff --git a/README.md b/README.md
+index 2d55a66..d771e6a 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@ go run . -listen 127.0.0.1:8080 -shops shops.json -data parcels.json
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `POST /parcels` | a shop | takes `to` (name and street), and `call`, an address that can be left out. The answer is 201 with `{"id", "follow", "to", "call", "state", "notes"}` |
++| `POST /parcels` | a shop | takes `to` (name and street), `call`, an address that can be left out, and `weight`, a whole number of grams from 1 to 30000 that can be left out. The answer is 201 with `{"id", "follow", "to", "call", "weight", "state", "notes"}` |
+ | `GET /parcels?limit=50` | a shop | its own parcels, the newest first. `limit` is 1 to 200, and 50 when it is left out |
+ | `GET /parcels/{id}` | the shop of the parcel | the whole parcel |
+ | `POST /parcels/{id}/state` | the shop of the parcel | sets `state` to `packed`, `on the way` or `arrived`, 200 with the parcel. When there is a `call`, we send it `{"id", "state"}` by POST |
+diff --git a/TODO.md b/TODO.md
+index 94223b6..4d364d8 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] calls
+-- [ ] `weight` in `POST /parcels`, a whole number of grams from 1 to 30000 that can be left out. The parcel shows it where it has one
++- [x] `weight` in `POST /parcels`, a whole number of grams from 1 to 30000 that can be left out. The parcel shows it where it has one
+ - [ ] labels
+diff --git a/street.go b/street.go
+index 075aaea..6fce9b2 100644
+--- a/street.go
++++ b/street.go
+@@ -28,6 +28,7 @@ type parcel struct {
+ 	Follow string `json:"follow"`
+ 	To     string `json:"to"`
+ 	Call   string `json:"call,omitempty"`
++	Weight *int   `json:"weight,omitempty"` // grams
+ 	State  string `json:"state"`
+ 	Notes  []note `json:"notes"`
+ }
+@@ -99,7 +100,10 @@ func (s *street) add(w http.ResponseWriter, r *http.Request) {
+ 	if !ok {
+ 		return
+ 	}
+-	var wanted struct{ To, Call string }
++	var wanted struct {
++		To, Call string
++		Weight   *int
++	}
+ 	if !body(w, r, &wanted) {
+ 		return
+ 	}
+@@ -111,10 +115,14 @@ func (s *street) add(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusBadRequest, "call lies on the system of your shop.")
+ 		return
+ 	}
++	if wanted.Weight != nil && (*wanted.Weight < 1 || *wanted.Weight > 30000) {
++		refuse(w, http.StatusBadRequest, "weight is a whole number of grams from 1 to 30000.")
++		return
++	}
+ 	s.Lock()
+ 	defer s.Unlock()
+ 	id := len(s.parcels) + 1
+-	one := parcel{ID: id, Shop: name, Follow: fmt.Sprintf("%s-%d", name, id), To: wanted.To, Call: wanted.Call, State: "packed", Notes: []note{{"packed"}}}
++	one := parcel{ID: id, Shop: name, Follow: fmt.Sprintf("%s-%d", name, id), To: wanted.To, Call: wanted.Call, Weight: wanted.Weight, State: "packed", Notes: []note{{"packed"}}}
+ 	s.parcels = append(s.parcels, one)
+ 	if err := write(s.file, s.parcels); err != nil {
+ 		refuse(w, http.StatusInternalServerError, "This could not be saved.")
+diff --git a/street_test.go b/street_test.go
+index 194eac4..efffe4e 100644
+--- a/street_test.go
++++ b/street_test.go
+@@ -30,3 +30,23 @@ func TestAShopHearsOfItsParcel(t *testing.T) {
+ 		t.Errorf("the shop heard %s", path)
+ 	}
+ }
++
++func TestWeight(t *testing.T) {
++	s := &street{file: filepath.Join(t.TempDir(), "parcels.json"), shops: map[string]shop{"toys": {Key: "bear"}}}
++	for field, want := range map[string]int{
++		``: 201, `, "weight": 1`: 201, `, "weight": 30000`: 201,
++		`, "weight": 0`: 400, `, "weight": -5`: 400, `, "weight": 30001`: 400,
++		`, "weight": 1.5`: 400, `, "weight": "9"`: 400,
++	} {
++		r := httptest.NewRequest("POST", "/parcels", strings.NewReader(`{"to": "Ann"`+field+`}`))
++		r.Header.Set("X-Shop", "bear")
++		w := httptest.NewRecorder()
++		s.routes().ServeHTTP(w, r)
++		if w.Code != want {
++			t.Errorf("%q gives %d, not %d", field, w.Code, want)
++		}
++		if shown := strings.Contains(w.Body.String(), `"weight":`); want == 201 && shown != (field != "") {
++			t.Errorf("%q shows %s", field, w.Body)
++		}
++	}
++}

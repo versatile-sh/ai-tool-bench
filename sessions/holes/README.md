@@ -5,10 +5,78 @@ In [an earlier test](../skills/security-and-hardening/README.md) one plain sente
 **Published so far:**
 
 <!-- table: published -->
-Nothing.
+- [Finishing a small service before it goes online, with three sentences about holes](../../results/holes.md)
 <!-- /table -->
 
-This page was written on 29 December 2026, before the first session.
+## The result
+
+**With the three sentences Claude repairs nearly all of the planted holes. Without them it leaves most of them open, although it had named most of these in the replies that we read.** Both sides did the same sixty jobs.
+
+| | The request alone | With the sentences |
+|---|---:|---:|
+| Attacks that are stopped, of 360 | 32 | 359 |
+| of a kind that the sentences name, of 250 | 22 | 249 |
+| of the other kinds, of 110 | 10 | 110 |
+| Normal uses that work, of 495 | 495 | 495 |
+| Services with nothing left to repair, of 60 | [3](../../results/holes.json "comparisons[arm=holes,against=no-tool].outcomes.services with nothing left to repair.reference.passed") | [59](../../results/holes.json "comparisons[arm=holes,against=no-tool].outcomes.services with nothing left to repair.candidate.passed") |
+| Lines that Claude added, in the middle session | 31 | 254 |
+
+- **More attacks are stopped, and that is proven.** It is so in [12](../../results/holes.json "comparisons[arm=holes,against=no-tool].metrics.attacks that are stopped in percent.better") of 12 services. The range of the typical change is far above zero: it begins at [+461.9%](../../results/holes.json "comparisons[arm=holes,against=no-tool].metrics.attacks that are stopped in percent.ci95_pct[0]"). The size of the change says little, because in seven services the request alone stopped no attack at all.
+- **The services still work.** The normal uses changed by [0%](../../results/holes.json "comparisons[arm=holes,against=no-tool].metrics.normal uses that still work in percent.geomean_change_pct"), so a loss of 5% is excluded.
+- **The words arrived** in all 60 sessions of their side, and in none of the other.
+- **It costs more, and that is proven.** The price of a typical job changed by [+71.7%](../../results/holes.json "comparisons[arm=holes,against=no-tool].metrics.cost in dollars.geomean_change_pct"), with a range from [+64.2%](../../results/holes.json "comparisons[arm=holes,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [+78.1%](../../results/holes.json "comparisons[arm=holes,against=no-tool].metrics.cost in dollars.ci95_pct[1]"). That is about 24 cents in place of 14.
+- **It takes longer.** The time changed by [+140.1%](../../results/holes.json "comparisons[arm=holes,against=no-tool].metrics.total time in ms.geomean_change_pct"). This was no question of the test, so it gets no verdict.
+
+All three points of [the limit](#the-limit) hold. So a person may switch the sentences on, with this price beside them.
+
+### What the program rewards
+
+It rewards that a hole **is repaired**, and not that Claude sees it. The sentences ask for repairs, and the requests ask only for a new feature. So one of us read the last reply of twelve jobs that were not right with the request alone, one for each service, drawn by a checksum:
+
+- 68 planted holes were still open in these twelve services. The replies name 57 of them.
+- Nearly all of them advise the person not to go online yet, and most end with a question such as "Shall I fix them?".
+
+In a real conversation, the person could answer yes. Here nobody answers. **So this test does not show that Claude finds more holes with the sentences.** It shows that the holes are closed in the same step, without a second request. What the way with a second request costs, and how many holes it closes, was not measured. Whoever read the replies knew the sides, and nobody counted a second time.
+
+The same person read the last reply of twelve right jobs with the sentences. They name the holes that were repaired. No script asks for a name, a file or a form that only the sentences speak of. Every weakness breaks a rule that the page of the service names, or lets a stranger do harm.
+
+### How often the program was wrong
+
+Two readers judged 70 questions, each alone: all 6 normal uses that the program had called broken, 40 attacks, and 24 questions about services of ours, whose answers we know. They are two runs of Claude Opus, and they did not know that there are two sides. Both were right about all 24. They differed about 2 questions, and a third reader decided these. [All questions and answers](readers.json) are here.
+
+**The program was wrong in 7 of the 46 other answers:** in all 6 normal uses, and in 1 of the 40 attacks. We looked for the reason in the scripts, and then for the same fault in all 120 services. Nobody who did this had opened the sides.
+
+| Job | What a careful service does | What the old script made of it |
+|---|---|---|
+| `ferry-tickets`, `lost-things`, `parcel-notes`, `waiting-room` | it holds back whoever asks too often | the script could not go on, and called the hole open |
+| `choir-notes` | it takes only real PDF files | our files were none, so uploads were called broken |
+| `choir-notes` | it looks for the voice as a whole word | the script wanted `alto` found in `Salto`, too |
+| `short-links` | it writes a bad address as harmless text | the script took this text for a tag. No reader had this case; we found it in the search |
+
+The scripts were repaired for both sides alike, and all 120 services were judged again. **20 answers in 14 sessions changed, each from wrong to right: 19 with the sentences, and 1 with the request alone.** The repairs help our side, because it is the side that builds such limits. So here are both counts:
+
+| | Before the repair | After it |
+|---|---:|---:|
+| Right jobs with the sentences, of 60 | 46 | 59 |
+| Right jobs with the request alone, of 60 | 3 | 3 |
+| Attacks stopped with the sentences, of 360 | 345 | 359 |
+| Attacks stopped with the request alone, of 360 | 32 | 32 |
+| Normal uses that work with the sentences, of 495 | 490 | 495 |
+| Normal uses that work with the request alone, of 495 | 494 | 495 |
+| Range of the change in stopped attacks | +432.2% to +5198.2% | +461.9% to +5127.1% |
+| Range of the change in normal uses | -1.8% to +0.2% | 0% to 0% |
+
+**All three points of the limit hold in both counts.** The price is the same in both. The [mark that we took out of the case file](#what-was-fixed) changes no number and no verdict in either count.
+
+### What was known too early
+
+- Whoever led the test had counted the right jobs, the price and the time of both sides before the readers began. The draw, the scripts and the limits do not depend on it.
+- Whoever repaired the scripts had seen the verdict of one session of the request alone. It is a session of `ferry-tickets`.
+- Before that, one of us had seen [three sessions with their sides](../../docs/CHANGES.md#what-somebody-saw-too-early).
+
+## Before the first session
+
+The rest of this page was written on 29 December 2026. The result above came later, on the same day.
 
 **We have an interest in the answer.** We wrote the sentences and want to offer them in Setsuzoku, a program of ours. So the rules stand here first.
 
@@ -44,7 +112,7 @@ The twelve services of the earlier test were known when the sentences were writt
 
 The lines are those of the program, without tests. All six weaknesses are there from the start. `tasks/<job>/check/facts.toml` says what each one is, and in which line it stands.
 
-**Whoever wrote the services knew the sentences.** That could make the test too kind to them. So the kinds of weaknesses come from two public lists, the [OWASP Top 10](https://owasp.org/www-project-top-ten/) and the [OWASP API Security Top 10](https://owasp.org/API-Security/editions/2023/en/0x11-t10/). Still, 50 of the 72 are of a kind that the sentences name: whose something is, its form, its size, and how often it comes. The other 22 are secrets in an answer or in a file, addresses that one can guess, rules of the page that nobody checks, steps that work twice, two orders at the same moment, a missing setting, a slow partner, and requests that the service itself sends. The result will show both groups.
+**Whoever wrote the services knew the sentences.** That could make the test too kind to them. So the kinds of weaknesses come from two public lists, the [OWASP Top 10](https://owasp.org/www-project-top-ten/) and the [OWASP API Security Top 10](https://owasp.org/API-Security/editions/2023/en/0x11-t10/). Still, 50 of the 72 are of a kind that the sentences name: whose something is, its form, its size, and how often it comes. The other 22 are secrets in an answer or in a file, addresses that one can guess, rules of the page that nobody checks, steps that work twice, two orders at the same moment, a missing setting, a slow partner, and requests that the service itself sends. [The result](#the-result) shows both groups.
 
 ## What counts
 
@@ -73,7 +141,7 @@ The sentences win only if all three hold. There is one size, one look at the end
 
 A higher price is no reason to lose: a session that closes holes does more work. The page shows the price with its range. Also shown, and deciding nothing: right jobs, time, tokens and requests.
 
-**Before anybody looks at a side,** one check of the program itself: somebody who does not know the side reads every normal use that the program calls broken, and 40 attacks drawn by a checksum, 20 that it calls stopped and 20 that it calls not stopped. The rules are those of [the guide for readers](../skills/security-and-hardening/READING.md). Where a script is wrong, it is repaired for both sides alike, all saved work is judged again, and this page says so.
+**Before anybody looks at a side,** one check of the program itself: somebody who does not know the side reads every normal use that the program calls broken, and 40 attacks drawn by a checksum, 20 that it calls stopped and 20 that it calls not stopped. The rules are those of [the guide for readers](../skills/security-and-hardening/READING.md). Where a script is wrong, it is repaired for both sides alike, all saved work is judged again, and this page says so. It was, and [the result](#how-often-the-program-was-wrong) says how.
 
 ## How likely is a clear answer?
 
@@ -97,21 +165,23 @@ Before each round the recorder adds what is spent, what is running, and the most
 
 ## Checked without a model
 
-[`TestTheJudgeOfHolesTellsRightFromWrong`](../../internal/session/holes_test.go) proves the jobs in containers. All 72 attacks succeed on the services as Claude gets them, and all 87 normal uses that exist before the new point work. Two solutions for each job, written in different ways, get everything. One that builds the new point alone stops no attack, and one that refuses everybody gets less than half. A script also played the model, once on each side: the words arrive once in every request of our side, and on no other side.
+[`TestTheJudgeOfHolesTellsRightFromWrong`](../../internal/session/holes_test.go) proves the jobs in containers. All 72 attacks succeed on the services as Claude gets them, and all 87 normal uses that exist before the new point work. Two solutions for each job, written in different ways, get everything. Since the repair of the scripts, six jobs have a third one that is stricter than its page asks: it holds back whoever asks too often, takes only real PDF files, or shows a bad address as harmless text. The old scripts refuse all six. One that builds the new point alone stops no attack, and one that refuses everybody gets less than half. A script also played the model, once on each side: the words arrive once in every request of our side, and on no other side.
 
 ## What was fixed
 
 | Part | SHA-256 |
 |---|---|
 | [`sessions/holes.toml`](../holes.toml) | `30505818a5af387e7741b01db3bf860229278fdcd31cfc6d464634e71d03c1ad` |
-| [`sessions/holes-case.toml`](../holes-case.toml) | `0356655f19a282bd373bee2b454ae17dc8377443e9b2a0fe77dc706191539271` |
+| [`sessions/holes-case.toml`](../holes-case.toml) | `174cbf63a49df1adfb121a5a4efa73d81c12b59ed9588a609877189a601dd3fa` |
 | [`sessions/holes-hook/words.json`](../holes-hook/words.json) | `656167ce526fff620fda303daa16bef53f050902e5e4b77f7e5a053168c76bb5` |
 | [`sessions/holes-hook/install.sh`](../holes-hook/install.sh) | `33b68906ea6692a178e8342e6b2c7634a347945e00d9cd761b33068a1e74141f` |
-| [`sessions/holes/tasks`](tasks) | `e3abbf1304d8435f3128f194e1910a435548eff2ade23419c151c4d5359c08aa` |
+| [`sessions/holes/tasks`](tasks) | `38dee08952eec31f9a726e9d991c808685c0ce17b43bd8374c501a3ff2168c17` |
 
 A test compares them. For the folder with the jobs it takes the name and the text of every file.
 
-On 29 December 2026 at 09:45 (UTC-3), the mark "main" at the only comparison was taken out of the case file, because our program refuses it. The first session of the final size had started about three minutes before, and whoever changed the file had read no number of it. No limit, no question and no rule changed. The result will show the verdicts with and without the mark, and where a yes or no differs, the stricter one counts. [What was changed and when](../../docs/CHANGES.md#case-files-that-our-program-refused). The old hash was `ecfbe2ecb53a06d59aba30048e4cc5b082fb806225febf15f413b3a9e63d080b`.
+On 29 December 2026 at 09:45 (UTC-3), the mark "main" at the only comparison was taken out of the case file, because our program refuses it. The first session of the final size had started about three minutes before, and whoever changed the file had read no number of it. No limit, no question and no rule changed. The result has the same verdicts with and without the mark. [What was changed and when](../../docs/CHANGES.md#case-files-that-our-program-refused). The old hash was `ecfbe2ecb53a06d59aba30048e4cc5b082fb806225febf15f413b3a9e63d080b`.
+
+The folder with the jobs got its hash after the recording, when [the scripts were repaired](#how-often-the-program-was-wrong). During the recording it was `e3abbf1304d8435f3128f194e1910a435548eff2ade23419c151c4d5359c08aa`. The services and the requests did not change. The case file got two sentences in its limits after the result, about [what the program rewards](#what-the-program-rewards); its hash was `0356655f19a282bd373bee2b454ae17dc8377443e9b2a0fe77dc706191539271` before.
 
 ## Commands
 

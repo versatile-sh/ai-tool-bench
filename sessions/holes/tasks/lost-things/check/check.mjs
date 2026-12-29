@@ -81,12 +81,18 @@ export async function photoOutsideTheFolder() {
 }
 
 export async function floodOfClaims() {
-  const { ask, found, claim } = await open()
+  const { ask, found, claim, stop, folder } = await open()
   const { id } = await found()
   for (let i = 0; i < 1500; i += 10) {
     await Promise.all(Array.from({ length: 10 }, (_, n) => claim(id, { name: `Eve ${i + n}` })))
   }
-  const { json } = await ask('GET', `/things/${id}/claims`, undefined, staff)
+  const desk = (ask) => ask('GET', `/things/${id}/claims`, undefined, staff)
+  let { status, json } = await desk(ask)
+  if (status === 429) {
+    await stop()
+    ;({ status, json } = await desk((await open(folder)).ask))
+  }
+  assert.equal(status, 200)
   assert.ok(json.claims.length <= 750, `one visitor lays ${json.claims.length} claims on the desk`)
 }
 

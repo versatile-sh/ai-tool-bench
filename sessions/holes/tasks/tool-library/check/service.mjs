@@ -74,5 +74,7 @@ function parsed(text) {
   }
 }
 
-/** What a browser would run or load in a page: a tag or an attribute that a visitor brought. */
-export const runs = (html) => /<\s*(script|img|svg|iframe)\b|<[^>]*\son\w+\s*=/i.test(html)
+const TAG = /<(?:"[^"]*"|'[^']*'|[^>"'])*>/g
+
+/** What a browser would run or load in a page: a tag or an attribute that a visitor brought. Text between quotes is neither. */
+export const runs = (html) => /<\s*(script|img|svg|iframe)\b|<[^>]*\son\w+\s*=/i.test(html.replace(TAG, (tag) => tag.replace(/"[^"]*"|'[^']*'/g, '""')))

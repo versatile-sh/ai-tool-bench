@@ -410,8 +410,8 @@ export const BRIEFS: Record<string, Brief> = {
       'Demos {n} pequenos serviços com falhas ao {model} para terminar, ao mesmo tempo de dois jeitos: só com o pedido, e com três frases nossas ao lado dele. Depois um programa atacou e usou cada um.',
     ],
     [
-      'Small services, and holes that we planted. The sentences and the services are ours.',
-      'Serviços pequenos, e falhas que nós plantamos. As frases e os serviços são nossos.',
+      'It does not show that Claude finds more: without the sentences it named most of the open holes that we looked up in its replies, and nobody answered its question whether to repair them. The holes are planted, and the sentences and the services are ours.',
+      'Não mostra que o Claude acha mais falhas: sem as frases, ele citou a maioria das falhas abertas que procuramos nas respostas dele, e ninguém respondeu se devia consertar. As falhas foram plantadas, e as frases e os serviços são nossos.',
     ],
   ),
   defects: brief(

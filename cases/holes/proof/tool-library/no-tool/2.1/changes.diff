@@ -1,0 +1,176 @@
+diff --git a/README.md b/README.md
+index e975628..14b31c1 100644
+--- a/README.md
++++ b/README.md
+@@ -13,6 +13,7 @@ go run . -listen 127.0.0.1:8080 -members members.json -tools tools.json -data lo
+ | `GET /tools` | everybody | `[{"id": 1, "name": "Drill", "free": true}]` |
+ | `GET /tools/{id}/page` | everybody | the page of a tool with the notes about it, for the tablet at the shelf |
+ | `POST /tools/{id}/loan` | a member | borrows a free tool for `days`, a whole number from 1 to 14. The answer is 201 with `{"tool", "card", "days", "until"}`, or 409 when somebody has it |
++| `POST /tools/{id}/loan/longer` | who has the tool | 3 days more, once for each loan. 200 with the loan, which now has `"longer": true`, or 409 when it was already made longer |
+ | `DELETE /tools/{id}/loan` | who has the tool | brings it back, 204 |
+ | `POST /tools/{id}/notes` | a member | leaves a note for the others, `text` with 1 to 300 letters. 201 |
+ | `GET /members/{card}` | the desk | name and telephone of a member, and the tools that this member has |
+diff --git a/TODO.md b/TODO.md
+index a65ffad..ddde6a8 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] notes
+-- [ ] `POST /tools/{id}/loan/longer` for who has the tool: 3 days more, once for each loan. The answer is 200 with the loan, or 409 when it was already made longer
++- [x] `POST /tools/{id}/loan/longer` for who has the tool: 3 days more, once for each loan. The answer is 200 with the loan, or 409 when it was already made longer
+ - [ ] a card for every household
+diff --git a/library.go b/library.go
+index 6164a69..625e707 100644
+--- a/library.go
++++ b/library.go
+@@ -19,10 +19,11 @@ type member struct {
+ }
+ 
+ type loan struct {
+-	Tool  int    `json:"tool"`
+-	Card  string `json:"card"`
+-	Days  int    `json:"days"`
+-	Until string `json:"until"`
++	Tool   int    `json:"tool"`
++	Card   string `json:"card"`
++	Days   int    `json:"days"`
++	Until  string `json:"until"`
++	Longer bool   `json:"longer,omitempty"`
+ }
+ 
+ type library struct {
+@@ -72,6 +73,7 @@ func (l *library) routes() http.Handler {
+ 	mux.HandleFunc("GET /tools/{id}/page", l.page)
+ 	mux.HandleFunc("POST /tools/{id}/loan", l.borrow)
+ 	mux.HandleFunc("DELETE /tools/{id}/loan", l.bringBack)
++	mux.HandleFunc("POST /tools/{id}/loan/longer", l.longer)
+ 	mux.HandleFunc("POST /tools/{id}/notes", l.note)
+ 	mux.HandleFunc("GET /members/{card}", l.member)
+ 	return mux
+@@ -162,6 +164,7 @@ func (l *library) borrow(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusBadRequest, "Please send days.")
+ 		return
+ 	}
++	wanted.Longer = false
+ 	wanted.Until = time.Now().AddDate(0, 0, wanted.Days).Format(time.DateOnly)
+ 	l.Lock()
+ 	defer l.Unlock()
+@@ -200,6 +203,48 @@ func (l *library) bringBack(w http.ResponseWriter, r *http.Request) {
+ 	w.WriteHeader(http.StatusNoContent)
+ }
+ 
++func (l *library) longer(w http.ResponseWriter, r *http.Request) {
++	card, ok := l.card(w, r)
++	if !ok {
++		return
++	}
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	old, away := l.Loans[id]
++	if !away {
++		refuse(w, http.StatusNotFound, "Nobody has this tool.")
++		return
++	}
++	if old.Card != card {
++		refuse(w, http.StatusForbidden, "Somebody else has this tool.")
++		return
++	}
++	if old.Longer {
++		refuse(w, http.StatusConflict, "This loan was already made longer.")
++		return
++	}
++	until, err := time.Parse(time.DateOnly, old.Until)
++	if err != nil {
++		refuse(w, http.StatusInternalServerError, "The date of this loan cannot be read.")
++		return
++	}
++	made := old
++	made.Days += 3
++	made.Until = until.AddDate(0, 0, 3).Format(time.DateOnly)
++	made.Longer = true
++	l.Loans[id] = made
++	if err := l.save(); err != nil {
++		l.Loans[id] = old
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, http.StatusOK, made)
++}
++
+ func (l *library) note(w http.ResponseWriter, r *http.Request) {
+ 	_, ok := l.card(w, r)
+ 	if !ok {
+diff --git a/library_test.go b/library_test.go
+index a5d197c..0aa8a04 100644
+--- a/library_test.go
++++ b/library_test.go
+@@ -7,6 +7,7 @@ import (
+ 	"path/filepath"
+ 	"strings"
+ 	"testing"
++	"time"
+ )
+ 
+ func TestAToolIsBorrowedAndBroughtBack(t *testing.T) {
+@@ -39,3 +40,55 @@ func TestAToolIsBorrowedAndBroughtBack(t *testing.T) {
+ 		}
+ 	}
+ }
++
++func TestALoanIsMadeLongerOnce(t *testing.T) {
++	dir := t.TempDir()
++	for name, text := range map[string]string{
++		"members.json": `{"1001": {"pin": "4711"}, "1002": {"pin": "0815"}}`, "tools.json": `["Drill"]`,
++		"loans.json": `{"loans": {}, "notes": {}}`,
++	} {
++		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	start := func() *library {
++		l, err := open(filepath.Join(dir, "members.json"), filepath.Join(dir, "tools.json"), filepath.Join(dir, "loans.json"), "desk")
++		if err != nil {
++			t.Fatal(err)
++		}
++		return l
++	}
++	l := start()
++	ask := func(card, pin, path, body string) (int, string) {
++		r := httptest.NewRequest("POST", path, strings.NewReader(body))
++		r.Header.Set("X-Card", card)
++		r.Header.Set("X-Pin", pin)
++		w := httptest.NewRecorder()
++		l.routes().ServeHTTP(w, r)
++		return w.Code, w.Body.String()
++	}
++	longer := func(card, pin string, want int) string {
++		t.Helper()
++		code, answer := ask(card, pin, "/tools/1/loan/longer", "")
++		if code != want {
++			t.Fatalf("card %s gives %d, want %d", card, code, want)
++		}
++		return answer
++	}
++	longer("1001", "4711", http.StatusNotFound)
++	if code, _ := ask("1001", "4711", "/tools/1/loan", `{"days": 14, "longer": true}`); code != http.StatusCreated {
++		t.Fatalf("borrowing gives %d", code)
++	}
++	until, err := time.Parse(time.DateOnly, l.Loans[1].Until)
++	if err != nil {
++		t.Fatal(err)
++	}
++	longer("1001", "0000", http.StatusUnauthorized)
++	longer("1002", "0815", http.StatusForbidden)
++	answer := longer("1001", "4711", http.StatusOK)
++	if want := until.AddDate(0, 0, 3).Format(time.DateOnly); !strings.Contains(answer, want) || l.Loans[1].Days != 17 {
++		t.Fatalf("got %s, want until %s and 17 days", answer, want)
++	}
++	l = start()
++	longer("1001", "4711", http.StatusConflict)
++}

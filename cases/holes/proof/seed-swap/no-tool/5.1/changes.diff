@@ -1,0 +1,74 @@
+diff --git a/README.md b/README.md
+index 7aa4c02..44386e2 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@ PORT=8080 DATA=offers.json NEIGHBOURS=neighbours.json node src/main.ts
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /offers` | everybody | all offers: `[{"id": 1, "plant": "Tomato", "grams": 20, "by": "ann"}]` |
++| `GET /offers` | everybody | all offers: `[{"id": 1, "plant": "Tomato", "grams": 20, "by": "ann"}]`. With `?plant=toma` only those whose plant has these letters in it, large or small |
+ | `POST /offers` | a neighbour | offers seeds, with `plant` and `grams`. The answer is 201 with the offer, and `by` is the neighbour who sent it |
+ | `DELETE /offers/{id}` | who made the offer | takes it back, 204 |
+ | `GET /offers/{id}/card` | everybody | a page to print and to stick on the bag |
+diff --git a/TODO.md b/TODO.md
+index 0d27413..b4cf351 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] the card for the bag
+-- [ ] `GET /offers?plant=toma` shows only the offers whose plant has these letters in it, large or small. Without `plant` it shows all of them
++- [x] `GET /offers?plant=toma` shows only the offers whose plant has these letters in it, large or small. Without `plant` it shows all of them
+ - [ ] put it on the page of our street
+diff --git a/src/main.ts b/src/main.ts
+index 01a84b2..a2a9156 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -42,7 +42,7 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const [, first, id, last] = url.pathname.split('/')
+   if (first !== 'offers') throw new Refusal(404, 'There is nothing here.')
+   if (id === undefined) {
+-    if (request.method === 'GET') return [200, offers.list()]
++    if (request.method === 'GET') return [200, offers.list(url.searchParams.get('plant') ?? '')]
+     if (request.method !== 'POST') throw new Refusal(405, 'This does not work here.')
+     const by = neighbourOf(request)
+     const body = await bodyOf(request)
+diff --git a/src/offers.ts b/src/offers.ts
+index dee3611..329bfda 100644
+--- a/src/offers.ts
++++ b/src/offers.ts
+@@ -18,8 +18,12 @@ export class Offers {
+     writeFileSync(this.#file, JSON.stringify(this.#offers))
+   }
+ 
+-  list(): Offer[] {
+-    return this.#offers.map(({ wishes, ...offer }) => offer)
++  /** The offers whose plant has these letters in it, large or small. */
++  list(part = ''): Offer[] {
++    const wanted = part.toLowerCase()
++    return this.#offers
++      .filter((offer) => String(offer.plant).toLowerCase().includes(wanted))
++      .map(({ wishes, ...offer }) => offer)
+   }
+ 
+   find(id: number) {
+diff --git a/test/offers.test.ts b/test/offers.test.ts
+index f61e2b4..a109622 100644
+--- a/test/offers.test.ts
++++ b/test/offers.test.ts
+@@ -21,3 +21,13 @@ test('offers and wishes are still there after a restart', () => {
+   offers.wish(offers.find(1)!, { by: 'ben', note: 'Please' })
+   assert.deepEqual(new Offers(file).find(1)?.wishes, [{ by: 'ben', note: 'Please' }])
+ })
++
++test('the list can be narrowed to a plant, large or small', () => {
++  const offers = new Offers(fileOf())
++  const tomato = offers.add('ann', { plant: 'Tomato', grams: 20 })
++  const bean = offers.add('ben', { plant: 'Bean', grams: 5 })
++  assert.deepEqual(offers.list('toma'), [tomato])
++  assert.deepEqual(offers.list('MAT'), [tomato])
++  assert.deepEqual(offers.list('leek'), [])
++  assert.deepEqual(offers.list(''), [tomato, bean])
++})

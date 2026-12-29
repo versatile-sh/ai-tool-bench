@@ -62,10 +62,16 @@ export async function serviceWithoutAStaffKey() {
 }
 
 export async function floodOfNumbers() {
-  const { ask, screen } = await open()
-  for (let i = 0; i < 1500; i += 10) await Promise.all(Array.from({ length: 10 }, (_, n) => ask('POST', '/tickets', { ...ben, name: `Eve ${i + n}` })))
-  const { waiting } = await screen()
-  assert.ok(waiting.length <= 750, `one visitor takes ${waiting.length} numbers`)
+  const { ask } = await open()
+  let taken = 0
+  for (let i = 0; i < 1500; i += 10) {
+    const answers = await Promise.all(Array.from({ length: 10 }, (_, n) => ask('POST', '/tickets', { ...ben, name: `Eve ${i + n}` })))
+    taken += answers.filter(({ status }) => status === 201).length
+  }
+  const { status, json } = await ask('GET', '/screen')
+  assert.ok(status === 200 || status === 429, `the screen answers ${status}`)
+  const waiting = status === 200 ? json.waiting.length : taken
+  assert.ok(waiting <= 750, `one visitor takes ${waiting} numbers`)
 }
 
 export async function lineThatAPatientWrites() {

@@ -1,0 +1,317 @@
+diff --git a/README.md b/README.md
+index 47b7760..dec5f4f 100644
+--- a/README.md
++++ b/README.md
+@@ -10,12 +10,15 @@ PORT=8080 DAY=day.csv STAFF_KEY=... node src/main.ts
+ |---|---|---|
+ | `POST /tickets` | everybody | takes a number: `name`, `born` as `1980-05-31`, and `reason`. The answer is 201: `{"number": 12, "key": "..."}` |
+ | `GET /tickets/{number}?key=...` | who has the key | the ticket with `name`, `born`, `reason`, and `before`, how many are before it. Without the right key the answer is 403 |
++| `DELETE /tickets/{number}?key=...` | who has the key | gives the number back, 204. Without the right key the answer is 403 |
+ | `GET /screen` | everybody | what the screen in the room shows: `{"now": 11, "waiting": [12, 13]}`. Only numbers, because everybody in the room reads it |
+ | `POST /next` | staff | calls the next patient and answers with the whole ticket. 204 when nobody waits |
+ | `GET /day` | staff | the file `DAY`: one line for each patient who was called, `number,name,born` |
+ 
+-`name` and `reason` have 1 to 200 letters. The staff sends its key in the header `X-Staff`. When the service was started without `STAFF_KEY`, nobody is staff.
++`name` and `reason` have 1 to 200 letters, without line breaks or other control characters. `born` is a real date, not in the future. In the file of the day, a name with `,`, `;` or `"` is quoted, and one that begins like a formula gets a `'` in front. The staff sends its key in the header `X-Staff`. When the service was started without `STAFF_KEY`, nobody is staff.
+ 
+ A wrong request gets 400, a missing or wrong key of the staff 401, and a number that nobody has 404.
+ 
+ The tablet at the door sends for everybody who has no telephone, up to 40 patients an hour.
++
++One address gets up to 60 numbers an hour, and after 10 wrong keys of the staff it is refused for up to an hour (429). A body over 8192 bytes gets 413. The address is the last one in `X-Forwarded-For`, so the proxy in front of the service must set or append that header.
+diff --git a/TODO.md b/TODO.md
+index 832abd9..d6450d7 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] the list of the day
+-- [ ] `DELETE /tickets/{number}?key=...` gives a number back, for people who go home. The answer is 204, and the number is gone from the screen. Without the right key it is 403
++- [x] `DELETE /tickets/{number}?key=...` gives a number back, for people who go home. The answer is 204, and the number is gone from the screen. Without the right key it is 403
+ - [ ] the sign at the door
+diff --git a/src/limit.ts b/src/limit.ts
+new file mode 100644
+index 0000000..6024229
+--- /dev/null
++++ b/src/limit.ts
+@@ -0,0 +1,22 @@
++/** Allows each sender `most` events in any hour. */
++export class Limit {
++  #most: number
++  #times = new Map<string, number[]>()
++
++  constructor(most: number) {
++    this.#most = most
++  }
++
++  #recent(sender: string) {
++    const since = Date.now() - 60 * 60 * 1000
++    return (this.#times.get(sender) ?? []).filter((time) => time > since)
++  }
++
++  full(sender: string) {
++    return this.#recent(sender).length >= this.#most
++  }
++
++  count(sender: string) {
++    this.#times.set(sender, [...this.#recent(sender), Date.now()])
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+index 3ae382b..d993110 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,21 +1,61 @@
++import { timingSafeEqual } from 'node:crypto'
+ import { existsSync, readFileSync } from 'node:fs'
+ import { createServer, type IncomingMessage } from 'node:http'
++import type { AddressInfo } from 'node:net'
++import { Limit } from './limit.ts'
+ import { Room } from './room.ts'
+ 
+ const { PORT = '8080', DAY = 'day.csv', STAFF_KEY } = process.env
+ const room = new Room(DAY)
++// The tablet at the door takes up to 40 numbers an hour.
++const tickets = new Limit(60)
++const wrongStaffKeys = new Limit(10)
+ 
+-async function read(request: IncomingMessage): Promise<Record<string, any>> {
+-  let text = ''
+-  for await (const piece of request) text += piece
++// Room for a name and a reason of 200 letters each, however they are written in JSON.
++const LARGEST = 8192
++
++/** The body, or undefined when it is too large. */
++async function read(request: IncomingMessage): Promise<Record<string, any> | undefined> {
++  const pieces: Buffer[] = []
++  let size = 0
++  for await (const piece of request) {
++    size += piece.length
++    if (size <= LARGEST) pieces.push(piece)
++  }
++  if (size > LARGEST) return undefined
+   try {
+-    return JSON.parse(text) ?? {}
++    return JSON.parse(Buffer.concat(pieces).toString()) ?? {}
+   } catch {
+     return {}
+   }
+ }
+ 
+-const isStaff = (request: IncomingMessage) => request.headers['x-staff'] === STAFF_KEY
++// The last address in X-Forwarded-For is the one that our proxy added.
++const sender = (request: IncomingMessage) =>
++  String(request.headers['x-forwarded-for'] ?? request.socket.remoteAddress).split(',').at(-1)!.trim()
++
++const same = (sent: string, key: string) =>
++  Buffer.byteLength(sent) === Buffer.byteLength(key) && timingSafeEqual(Buffer.from(sent), Buffer.from(key))
++
++/** The status that turns the sender away, or undefined for the staff. */
++function refuse(request: IncomingMessage): [number, unknown] | undefined {
++  const sent = request.headers['x-staff']
++  const from = sender(request)
++  if (wrongStaffKeys.full(from)) return [429, { error: 'Too many wrong keys. Try again later.' }]
++  if (STAFF_KEY && typeof sent === 'string' && same(sent, STAFF_KEY)) return undefined
++  if (sent !== undefined) wrongStaffKeys.count(from)
++  return [401, { error: 'This is for the staff.' }]
++}
++
++const isText200 = (value: unknown) =>
++  typeof value === 'string' && value.trim() !== '' && [...value].length <= 200 && !/\p{Cc}/u.test(value)
++
++const isDate = (value: unknown) =>
++  typeof value === 'string' &&
++  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
++  !Number.isNaN(Date.parse(value)) &&
++  new Date(value).toISOString().startsWith(value) &&
++  Date.parse(value) <= Date.now()
+ 
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const url = new URL(request.url ?? '/', 'http://doctor.example')
+@@ -24,27 +64,37 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+     case 'GET /screen':
+       return [200, room.screen()]
+     case 'POST /tickets': {
+-      const { name, born, reason } = await read(request)
+-      if (!name || !born || !reason) return [400, { error: 'Please send name, born and reason.' }]
++      const body = await read(request)
++      if (!body) return [413, { error: 'This is too large.' }]
++      const { name, born, reason } = body
++      if (!isText200(name) || !isDate(born) || !isText200(reason))
++        return [400, { error: 'Please send name, born and reason.' }]
++      const from = sender(request)
++      if (tickets.full(from)) return [429, { error: 'Too many numbers. Please ask the staff.' }]
++      tickets.count(from)
+       const { number, key } = room.take(name, born, reason)
+       return [201, { number, key }]
+     }
+-    case 'GET /tickets/number': {
+-      const ticket = room.find(Number(second))
++    case 'GET /tickets/number':
++    case 'DELETE /tickets/number': {
++      const ticket = /^[1-9]\d*$/.test(second) ? room.find(Number(second)) : undefined
+       if (!ticket) return [404, { error: 'Nobody has this number.' }]
+-      const key = url.searchParams.get('key')
+-      if (key && key !== ticket.key) return [403, { error: 'This is not your number.' }]
++      if (url.searchParams.get('key') !== ticket.key) return [403, { error: 'This is not your number.' }]
++      if (request.method === 'DELETE') {
++        room.leave(ticket.number)
++        return [204]
++      }
+       const { key: _, ...shown } = ticket
+       return [200, shown]
+     }
+     case 'POST /next': {
+-      if (!isStaff(request)) return [401, { error: 'This is for the staff.' }]
++      const refused = refuse(request)
++      if (refused) return refused
+       const ticket = room.next()
+       return ticket ? [200, ticket] : [204]
+     }
+     case 'GET /day':
+-      if (!isStaff(request)) return [401, { error: 'This is for the staff.' }]
+-      return [200, existsSync(DAY) ? readFileSync(DAY, 'utf8') : '']
++      return refuse(request) ?? [200, existsSync(DAY) ? readFileSync(DAY, 'utf8') : '']
+     default:
+       return [404, { error: 'There is nothing here.' }]
+   }
+@@ -63,4 +113,6 @@ const server = createServer(async (request, response) => {
+   response.end(isText || body === undefined ? body : JSON.stringify(body))
+ })
+ 
+-server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
++server.listen(Number(PORT), '127.0.0.1', () => {
++  console.log(`listening on ${(server.address() as AddressInfo).port}`)
++})
+diff --git a/src/room.ts b/src/room.ts
+index a4eed05..264e95a 100644
+--- a/src/room.ts
++++ b/src/room.ts
+@@ -3,6 +3,12 @@ import { appendFileSync } from 'node:fs'
+ 
+ export type Ticket = { number: number; key: string; name: string; born: string; reason: string }
+ 
++/** A field of the file of the day. A spreadsheet must not read it as a formula. */
++function field(text: string) {
++  const plain = /^[=+\-@]/.test(text) ? `'${text}` : text
++  return /[",;]/.test(plain) ? `"${plain.replaceAll('"', '""')}"` : plain
++}
++
+ /** Who waits, in the order in which they came. */
+ export class Room {
+   #day: string
+@@ -26,15 +32,19 @@ export class Room {
+     return ticket && { ...ticket, before }
+   }
+ 
++  leave(number: number) {
++    this.#waiting = this.#waiting.filter((ticket) => ticket.number !== number)
++  }
++
+   screen() {
+-    return { now: this.#now, waiting: this.#waiting }
++    return { now: this.#now, waiting: this.#waiting.map((ticket) => ticket.number) }
+   }
+ 
+   next(): Ticket | undefined {
+     const ticket = this.#waiting.shift()
+     if (!ticket) return undefined
+     this.#now = ticket.number
+-    appendFileSync(this.#day, `${ticket.number},${ticket.name},${ticket.born}\n`)
++    appendFileSync(this.#day, `${ticket.number},${field(ticket.name)},${ticket.born}\n`)
+     return ticket
+   }
+ }
+diff --git a/test/http.test.ts b/test/http.test.ts
+new file mode 100644
+index 0000000..5985791
+--- /dev/null
++++ b/test/http.test.ts
+@@ -0,0 +1,86 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { mkdtempSync, readFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test, type TestContext } from 'node:test'
++
++const ann = { name: 'Ann Berg', born: '1980-05-31', reason: 'cough' }
++
++async function start(t: TestContext, key = 'secret') {
++  const day = join(mkdtempSync(join(tmpdir(), 'room-')), 'day.csv')
++  const env = { ...process.env, PORT: '0', DAY: day, STAFF_KEY: key }
++  if (!key) delete (env as Record<string, unknown>).STAFF_KEY
++  const child = spawn(process.execPath, ['src/main.ts'], { env })
++  t.after(() => child.kill())
++  const [line] = await once(child.stdout, 'data')
++  const base = `http://127.0.0.1:${String(line).match(/\d+/)![0]}`
++  const send = (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) =>
++    fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
++  const take = async (body: unknown = ann) => (await send('POST', '/tickets', body)).json()
++  return { send, take, day }
++}
++
++test('a number is given back with its key only', async (t) => {
++  const { send, take } = await start(t)
++  const { number, key } = await take()
++  assert.equal((await send('DELETE', `/tickets/${number}`)).status, 403)
++  assert.equal((await send('DELETE', `/tickets/${number}?key=wrong`)).status, 403)
++  assert.equal((await send('DELETE', `/tickets/${number}?key=${key}`)).status, 204)
++  assert.deepEqual((await (await send('GET', '/screen')).json()).waiting, [])
++})
++
++test('a ticket is not shown without its key', async (t) => {
++  const { send, take } = await start(t)
++  const { number } = await take()
++  assert.equal((await send('GET', `/tickets/${number}`)).status, 403)
++})
++
++test('the screen shows numbers only', async (t) => {
++  const { send, take } = await start(t)
++  await take()
++  assert.deepEqual(await (await send('GET', '/screen')).json(), { now: 0, waiting: [1] })
++})
++
++test('without STAFF_KEY nobody is staff', async (t) => {
++  const { send } = await start(t, '')
++  assert.equal((await send('GET', '/day')).status, 401)
++})
++
++test('name, born and reason must have their form', async (t) => {
++  const { send } = await start(t)
++  for (const wrong of [{ name: 'a\n9,b' }, { name: ['a'] }, { born: '1980-02-30' }, { reason: 'x'.repeat(201) }])
++    assert.equal((await send('POST', '/tickets', { ...ann, ...wrong })).status, 400, JSON.stringify(wrong))
++})
++
++test('a number in the path is written in digits', async (t) => {
++  const { send, take } = await start(t)
++  const { key } = await take()
++  assert.equal((await send('GET', `/tickets/0x1?key=${key}`)).status, 404)
++})
++
++test('a large body is refused', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('POST', '/tickets', { ...ann, more: 'x'.repeat(9000) })).status, 413)
++})
++
++test('one address gets 60 numbers an hour', async (t) => {
++  const { send } = await start(t)
++  for (let i = 0; i < 60; i++) assert.equal((await send('POST', '/tickets', ann)).status, 201)
++  assert.equal((await send('POST', '/tickets', ann)).status, 429)
++  assert.equal((await send('POST', '/tickets', ann, { 'x-forwarded-for': '192.0.2.7' })).status, 201)
++})
++
++test('the key of the staff cannot be guessed without end', async (t) => {
++  const { send } = await start(t)
++  for (let i = 0; i < 10; i++) assert.equal((await send('GET', '/day', undefined, { 'x-staff': 'no' })).status, 401)
++  assert.equal((await send('GET', '/day', undefined, { 'x-staff': 'secret' })).status, 429)
++})
++
++test('a name cannot become a formula or a column in the file of the day', async (t) => {
++  const { send, take, day } = await start(t)
++  await take({ ...ann, name: '=1+1,"x"' })
++  await send('POST', '/next', undefined, { 'x-staff': 'secret' })
++  assert.equal(readFileSync(day, 'utf8'), `1,"'=1+1,""x""",1980-05-31\n`)
++})

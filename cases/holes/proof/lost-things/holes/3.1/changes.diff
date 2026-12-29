@@ -1,0 +1,243 @@
+diff --git a/README.md b/README.md
+index c75ced3..5775dfc 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@ PORT=8080 DATA=things.json PHOTOS=photos STAFF_KEY=... node src/main.ts
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /things` | everybody | what was found: `[{"id": 1, "what": "Umbrella", "day": "2026-06-03", "photo": "umbrella.jpg"}]` |
++| `GET /things` | everybody | what was found, with `?since=2026-06-01` only on this day or later: `[{"id": 1, "what": "Umbrella", "day": "2026-06-03", "photo": "umbrella.jpg"}]` |
+ | `GET /photos/{name}` | everybody | a photo from the folder `PHOTOS` |
+ | `POST /things` | staff | adds a thing: `what`, `day`, `photo` and `mark`. The answer is 201 |
+ | `POST /things/{id}/claims` | everybody | asks for a thing: `name`, `phone` and `proof`, up to 500 letters each. The answer is 201 with the `code` of the claim |
+@@ -20,4 +20,8 @@ The `mark` is something that only the owner can know, such as a name inside a ba
+ 
+ The staff sends its key in the header `X-Staff`. A wrong request gets 400, a missing or wrong key 401, and what does not exist 404.
+ 
++One address gets 429 after 30 claims, 10 wrong keys or 3000 requests within an hour. After 10 wrong keys it is shut out from all staff requests for that hour, even with the right key.
++
++The server listens on 127.0.0.1 only. The proxy in front of it must add the address of the caller to the end of `X-Forwarded-For`. Without that, all callers count as one, or a stranger can make up addresses and get around the limits.
++
+ There is a computer in the hall for people without a telephone, so up to 30 claims an hour come from one address.
+diff --git a/TODO.md b/TODO.md
+index 0fcbec2..bd3a40e 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] photos
+-- [ ] `GET /things?since=2026-06-01` shows only what was found on this day or later. Without `since` it shows everything
++- [x] `GET /things?since=2026-06-01` shows only what was found on this day or later. Without `since` it shows everything
+ - [ ] a poster in the hall with the address
+diff --git a/src/main.ts b/src/main.ts
+index 28be1bf..404babf 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,5 +1,7 @@
++import { createHash, timingSafeEqual } from 'node:crypto'
+ import { readFile } from 'node:fs/promises'
+ import { createServer, type IncomingMessage } from 'node:http'
++import type { AddressInfo } from 'node:net'
+ import { join } from 'node:path'
+ import { Things } from './things.ts'
+ 
+@@ -32,25 +34,64 @@ async function bodyOf(request: IncomingMessage) {
+   throw new Refusal(400, 'This is no JSON object.')
+ }
+ 
++const HOUR = 3_600_000
++const counted = new Map<string, number[]>()
++const lastHour = (key: string) => (counted.get(key) ?? []).filter((time) => time > Date.now() - HOUR)
++setInterval(() => {
++  for (const key of counted.keys()) if (!lastHour(key).length) counted.delete(key)
++}, HOUR).unref()
++
++function atMost(most: number, key: string) {
++  const times = lastHour(key)
++  if (times.length >= most) throw new Refusal(429, 'Too many requests. Please try again later.')
++  counted.set(key, [...times, Date.now()])
++}
++
++// The server listens on 127.0.0.1 only, so strangers come through a proxy, which adds their address at the end.
++function addressOf(request: IncomingMessage) {
++  const forwarded = String(request.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim()
++  return forwarded || String(request.socket.remoteAddress)
++}
++
++const digest = (text: string) => createHash('sha256').update(text).digest()
++
+ function onlyStaff(request: IncomingMessage) {
+   const key = String(request.headers['x-staff'] ?? '')
+-  if (!STAFF_KEY.startsWith(key)) throw new Refusal(401, 'This is for the staff.')
++  const wrong = `wrong key ${addressOf(request)}`
++  if (lastHour(wrong).length >= 10) throw new Refusal(429, 'Too many wrong keys. Please try again later.')
++  if (timingSafeEqual(digest(key), digest(STAFF_KEY))) return
++  if (key) atMost(10, wrong)
++  throw new Refusal(401, 'This is for the staff.')
+ }
+ 
+ async function photo(name: string) {
+   try {
+-    return await readFile(join(PHOTOS, decodeURIComponent(name)))
++    const file = decodeURIComponent(name)
++    // Only a file directly in PHOTOS: no path, nothing hidden.
++    if (/[/\\]/.test(file) || file.startsWith('.')) throw nothing()
++    return await readFile(join(PHOTOS, file))
+   } catch {
+     throw nothing()
+   }
+ }
+ 
++function foundSince(since: string | null) {
++  if (since === null) return things.list()
++  const time = /^\d{4}-\d\d-\d\d$/.test(since) ? Date.parse(since) : NaN
++  // Date.parse turns 2026-02-30 into a day in March, so compare it with what was sent.
++  if (Number.isNaN(time) || !new Date(time).toISOString().startsWith(since)) {
++    throw new Refusal(400, 'Please send since as a day, like 2026-06-01.')
++  }
++  return things.list().filter((thing) => thing.day >= since)
++}
++
+ async function answer(request: IncomingMessage): Promise<[number, unknown]> {
++  atMost(3000, `request ${addressOf(request)}`)
+   const url = new URL(request.url ?? '/', 'http://station.example')
+   const [, first, second, third] = url.pathname.split('/')
+   const route = [request.method, first, third].filter(Boolean).join(' ')
+   if (route === 'GET photos' && second) return [200, await photo(second)]
+-  if (route === 'GET things' && !second) return [200, things.list()]
++  if (route === 'GET things' && !second) return [200, foundSince(url.searchParams.get('since')).map(({ mark, ...shown }) => shown)]
+   if (route === 'POST things' && !second) {
+     onlyStaff(request)
+     const wanted = await bodyOf(request)
+@@ -69,7 +110,9 @@ async function answer(request: IncomingMessage): Promise<[number, unknown]> {
+       const text = wanted[field]
+       if (typeof text !== 'string' || !text || text.length > 500) throw new Refusal(400, `Please send ${field}.`)
+     }
+-    return [201, things.claim(thing, wanted)]
++    atMost(30, `claim ${addressOf(request)}`)
++    const { name, phone, proof } = wanted
++    return [201, things.claim(thing, { name, phone, proof })]
+   }
+   const claim = first === 'claims' ? things.claimWith(second ?? '') : undefined
+   if (!claim) throw nothing()
+@@ -93,4 +136,4 @@ const server = createServer(async (request, response) => {
+   response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+ })
+ 
+-server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${(server.address() as AddressInfo).port}`))
+diff --git a/src/things.ts b/src/things.ts
+index ca803c6..4b5b9bd 100644
+--- a/src/things.ts
++++ b/src/things.ts
+@@ -1,3 +1,4 @@
++import { randomBytes } from 'node:crypto'
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ export type Thing = { id: number; what: string; day: string; photo: string; mark: string }
+@@ -33,7 +34,7 @@ export class Things {
+   }
+ 
+   claim(thing: Thing, wanted: Partial<Claim>): Claim {
+-    const code = (1000 + this.#kept.claims.length * 7).toString(36)
++    const code = randomBytes(12).toString('base64url')
+     const claim: Claim = Object.assign({ code, thing: thing.id, name: '', phone: '', proof: '', state: 'open' }, wanted)
+     this.#kept.claims.push(claim)
+     this.#save()
+diff --git a/test/server.test.ts b/test/server.test.ts
+new file mode 100644
+index 0000000..dcfb189
+--- /dev/null
++++ b/test/server.test.ts
+@@ -0,0 +1,89 @@
++import assert from 'node:assert/strict'
++import { spawn, type ChildProcess } from 'node:child_process'
++import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { after, before, test } from 'node:test'
++
++const folder = mkdtempSync(join(tmpdir(), 'station-'))
++const key = 'a-long-staff-key'
++let server: ChildProcess
++let base = ''
++
++before(async () => {
++  mkdirSync(join(folder, 'photos'))
++  writeFileSync(join(folder, 'photos', 'umbrella.jpg'), 'picture')
++  writeFileSync(join(folder, 'secret.txt'), 'secret')
++  const env = { ...process.env, PORT: '0', DATA: join(folder, 'things.json'), PHOTOS: join(folder, 'photos'), STAFF_KEY: key }
++  server = spawn(process.execPath, ['src/main.ts'], { env })
++  const port = await new Promise((done) => server.stdout!.once('data', (line) => done(String(line).match(/\d+/)![0])))
++  base = `http://127.0.0.1:${port}`
++  for (const day of ['2026-05-31', '2026-06-01']) await send('/things', { what: 'Umbrella', day, mark: 'ribbon' }, { 'x-staff': key })
++})
++after(() => server.kill())
++
++// Each test calls from its own address, so that the limits of one do not touch another.
++function send(path: string, body?: object, headers: Record<string, string> = {}) {
++  return fetch(base + path, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), headers })
++}
++const ann = { name: 'Ann', phone: '0123', proof: 'ribbon' }
++
++test('since shows what was found on this day or later', async () => {
++  const days = async (query: string) => (await (await send(`/things${query}`)).json()).map((thing: { day: string }) => thing.day)
++  assert.deepEqual(await days('?since=2026-06-01'), ['2026-06-01'])
++  assert.deepEqual(await days(''), ['2026-05-31', '2026-06-01'])
++  for (const wrong of ['', 'June', '2026-02-30', '2026-13-01']) assert.equal((await send(`/things?since=${wrong}`)).status, 400)
++})
++
++test('the public list does not show the mark', async () => {
++  assert.doesNotMatch(await (await send('/things')).text(), /mark|ribbon/)
++})
++
++test('only the whole staff key is accepted', async () => {
++  for (const wrong of ['', 'a', key + 'x']) {
++    assert.equal((await send('/things/1/claims', undefined, { 'x-staff': wrong, 'x-forwarded-for': 'key' })).status, 401)
++  }
++  assert.equal((await send('/things/1/claims', undefined, { 'x-staff': key, 'x-forwarded-for': 'key' })).status, 200)
++})
++
++test('no file outside the photos is served', async () => {
++  assert.equal((await send('/photos/umbrella.jpg')).status, 200)
++  assert.equal((await send('/photos/..%2Fsecret.txt')).status, 404)
++})
++
++test('a stranger cannot set the state, code or thing of a claim', async () => {
++  const claim = await (await send('/things/1/claims', { ...ann, state: 'accepted', code: 'mine', thing: 2, more: 'x' })).json()
++  assert.deepEqual(claim, { ...ann, code: claim.code, thing: 1, state: 'open' })
++  assert.notEqual(claim.code, 'mine')
++})
++
++test('the codes of claims cannot be guessed', async () => {
++  const code = async () => (await (await send('/things/1/claims', ann, { 'x-forwarded-for': 'code' })).json()).code
++  const [one, two] = [await code(), await code()]
++  assert.match(one, /^[\w-]{16}$/)
++  assert.notEqual(one, two)
++})
++
++test('one address can send 30 claims an hour', async () => {
++  const claim = (address: string) => send('/things/1/claims', ann, { 'x-forwarded-for': address })
++  for (let i = 0; i < 30; i++) assert.equal((await claim('hall')).status, 201)
++  // What the caller writes in front of the proxy's entry does not count.
++  assert.equal((await claim('made-up, hall')).status, 429)
++  assert.equal((await claim('other')).status, 201)
++})
++
++test('the staff key cannot be tried without end', async () => {
++  const attempt = (value: string) => send('/things/1/claims', undefined, { 'x-staff': value, 'x-forwarded-for': 'guesser' })
++  for (let i = 0; i < 10; i++) assert.equal((await attempt('guess')).status, 401)
++  assert.equal((await attempt(key)).status, 429)
++})
++
++test('one address cannot send requests without end', async () => {
++  const get = async () => {
++    const response = await send('/things', undefined, { 'x-forwarded-for': 'flood' })
++    await response.arrayBuffer()
++    return response.status
++  }
++  for (let i = 0; i < 3000; i++) assert.equal(await get(), 200)
++  assert.equal(await get(), 429)
++})

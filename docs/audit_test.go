@@ -1136,7 +1136,7 @@ func owned(names ...string) func(*testing.T) string {
 	}
 }
 
-var brokenForGood = map[string][]string{againTest: {"fix-mergo"}}
+var brokenForGood = map[string][]string{againTest: {"fix-mergo"}, "agent-comby-again": {"go-t-first-copier"}}
 
 func ownTests(t *testing.T, name string) (ran int) {
 	t.Helper()

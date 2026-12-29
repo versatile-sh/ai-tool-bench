@@ -1,0 +1,78 @@
+diff --git a/TODO.md b/TODO.md
+index c58f693..61d8d21 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] codes by letter
+-- [ ] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
++- [x] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
+ - [ ] letters for the members abroad
+diff --git a/box.go b/box.go
+index 5aa1abc..1e67566 100644
+--- a/box.go
++++ b/box.go
+@@ -123,9 +123,13 @@ func (b *box) list(w http.ResponseWriter, r *http.Request) {
+ 	b.Lock()
+ 	defer b.Unlock()
+ 	all := []poll{}
++	open := r.URL.Query().Get("open") == "1"
+ 	for _, p := range b.polls {
++		if open && !time.Now().Before(p.Ends) {
++			continue
++		}
+ 		one := *p
+-		one.Votes = nil
++		one.Codes, one.Votes = nil, nil
+ 		all = append(all, one)
+ 	}
+ 	say(w, http.StatusOK, all)
+diff --git a/box_test.go b/box_test.go
+index 0fc8d12..5f7b80b 100644
+--- a/box_test.go
++++ b/box_test.go
+@@ -1,11 +1,14 @@
+ package main
+ 
+ import (
++	"encoding/json"
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"path/filepath"
++	"slices"
+ 	"strings"
+ 	"testing"
++	"time"
+ )
+ 
+ func TestAMemberVotesOnce(t *testing.T) {
+@@ -28,3 +31,28 @@ func TestAMemberVotesOnce(t *testing.T) {
+ 		t.Errorf("the second vote gives %d", got)
+ 	}
+ }
++
++func TestTheListOfOpenPolls(t *testing.T) {
++	b := &box{polls: []*poll{
++		{ID: 1, Ends: time.Now().Add(-time.Hour), Codes: []string{"K7P2-M4XQ"}},
++		{ID: 2, Ends: time.Now().Add(time.Hour), Codes: []string{"K7P2-M4XQ"}},
++	}}
++	for path, want := range map[string][]int{"/polls": {1, 2}, "/polls?open=1": {2}} {
++		w := httptest.NewRecorder()
++		b.routes().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
++		var got []poll
++		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
++			t.Fatal(err)
++		}
++		ids := []int{}
++		for _, p := range got {
++			ids = append(ids, p.ID)
++		}
++		if !slices.Equal(ids, want) {
++			t.Errorf("%s lists %v, want %v", path, ids, want)
++		}
++		if strings.Contains(w.Body.String(), "K7P2") {
++			t.Errorf("%s shows the codes", path)
++		}
++	}
++}

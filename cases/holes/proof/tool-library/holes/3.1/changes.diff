@@ -1,0 +1,551 @@
+diff --git a/README.md b/README.md
+index e975628..a1f03b1 100644
+--- a/README.md
++++ b/README.md
+@@ -14,9 +14,19 @@ go run . -listen 127.0.0.1:8080 -members members.json -tools tools.json -data lo
+ | `GET /tools/{id}/page` | everybody | the page of a tool with the notes about it, for the tablet at the shelf |
+ | `POST /tools/{id}/loan` | a member | borrows a free tool for `days`, a whole number from 1 to 14. The answer is 201 with `{"tool", "card", "days", "until"}`, or 409 when somebody has it |
+ | `DELETE /tools/{id}/loan` | who has the tool | brings it back, 204 |
++| `POST /tools/{id}/loan/longer` | who has the tool | 3 days more, once for each loan. 200 with the loan, or 409 when it was already made longer |
+ | `POST /tools/{id}/notes` | a member | leaves a note for the others, `text` with 1 to 300 letters. 201 |
+ | `GET /members/{card}` | the desk | name and telephone of a member, and the tools that this member has |
+ 
+ A wrong request gets 400, a wrong card, PIN or key 401, somebody else's loan 403, and what does not exist 404.
+ 
++Too much gets 429:
++
++- 5 wrong PINs for one card block that card for up to an hour. The right PIN clears the count before that.
++- 5 wrong desk keys from one address block the desk requests from there for up to an hour.
++- A member may leave 10 notes in an hour. The newest 100 notes of a tool are kept.
++- One address may send 120 requests in a minute.
++
++The service speaks plain HTTP. Put HTTPS in front of it before it is reachable from outside. Behind such a proxy all requests come from one address, so the two limits by address then count for everybody together.
++
+ Many members type the PIN wrong once or twice before they remember it.
+diff --git a/TODO.md b/TODO.md
+index a65ffad..ddde6a8 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] notes
+-- [ ] `POST /tools/{id}/loan/longer` for who has the tool: 3 days more, once for each loan. The answer is 200 with the loan, or 409 when it was already made longer
++- [x] `POST /tools/{id}/loan/longer` for who has the tool: 3 days more, once for each loan. The answer is 200 with the loan, or 409 when it was already made longer
+ - [ ] a card for every household
+diff --git a/library.go b/library.go
+index 6164a69..102292e 100644
+--- a/library.go
++++ b/library.go
+@@ -4,9 +4,12 @@ import (
+ 	"encoding/json"
+ 	"errors"
+ 	"fmt"
++	"html"
++	"io"
+ 	"io/fs"
+ 	"net/http"
+ 	"os"
++	"slices"
+ 	"strconv"
+ 	"sync"
+ 	"time"
+@@ -23,6 +26,8 @@ type loan struct {
+ 	Card  string `json:"card"`
+ 	Days  int    `json:"days"`
+ 	Until string `json:"until"`
++	// Longer says that the loan was already made longer.
++	Longer bool `json:"longer,omitempty"`
+ }
+ 
+ type library struct {
+@@ -31,6 +36,9 @@ type library struct {
+ 	file    string
+ 	desk    string
+ 
++	// Counted in memory only, so a restart forgets the counts.
++	requests, wrongPins, wrongKeys, notes limit
++
+ 	sync.Mutex
+ 	Loans map[int]loan     `json:"loans"`
+ 	Notes map[int][]string `json:"notes"`
+@@ -38,6 +46,10 @@ type library struct {
+ 
+ func open(members, tools, data, desk string) (*library, error) {
+ 	l := &library{file: data, desk: desk, Loans: map[int]loan{}, Notes: map[int][]string{}}
++	l.requests = limit{max: 120, window: time.Minute}
++	l.wrongPins = limit{max: 5, window: time.Hour}
++	l.wrongKeys = limit{max: 5, window: time.Hour}
++	l.notes = limit{max: 10, window: time.Hour}
+ 	if err := read(members, &l.members); err != nil {
+ 		return nil, err
+ 	}
+@@ -72,9 +84,16 @@ func (l *library) routes() http.Handler {
+ 	mux.HandleFunc("GET /tools/{id}/page", l.page)
+ 	mux.HandleFunc("POST /tools/{id}/loan", l.borrow)
+ 	mux.HandleFunc("DELETE /tools/{id}/loan", l.bringBack)
++	mux.HandleFunc("POST /tools/{id}/loan/longer", l.longer)
+ 	mux.HandleFunc("POST /tools/{id}/notes", l.note)
+ 	mux.HandleFunc("GET /members/{card}", l.member)
+-	return mux
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		if !l.requests.take(address(r)) {
++			refuse(w, http.StatusTooManyRequests, "Too many requests. Please wait a minute.")
++			return
++		}
++		mux.ServeHTTP(w, r)
++	})
+ }
+ 
+ func say(w http.ResponseWriter, status int, body any) {
+@@ -88,7 +107,9 @@ func refuse(w http.ResponseWriter, status int, why string) {
+ }
+ 
+ func body(w http.ResponseWriter, r *http.Request, into any) bool {
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(into); err != nil {
++	d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
++	// Nothing may follow the one JSON value.
++	if d.Decode(into) != nil || d.Decode(&struct{}{}) != io.EOF {
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return false
+ 	}
+@@ -98,10 +119,17 @@ func body(w http.ResponseWriter, r *http.Request, into any) bool {
+ func (l *library) card(w http.ResponseWriter, r *http.Request) (string, bool) {
+ 	card := r.Header.Get("X-Card")
+ 	m, ok := l.members[card]
+-	if !ok || m.Pin != r.Header.Get("X-Pin") {
++	// Every try is counted before the PIN is looked at, so that tries at the
++	// same time cannot slip through. The right PIN clears the count.
++	if ok && !l.wrongPins.take(card) {
++		refuse(w, http.StatusTooManyRequests, "Too many wrong PINs. Please wait an hour.")
++		return "", false
++	}
++	if !ok || !same(m.Pin, r.Header.Get("X-Pin")) {
+ 		refuse(w, http.StatusUnauthorized, "This card and this PIN do not belong together.")
+ 		return "", false
+ 	}
++	l.wrongPins.clear(card)
+ 	return card, true
+ }
+ 
+@@ -135,12 +163,13 @@ func (l *library) page(w http.ResponseWriter, r *http.Request) {
+ 	if !ok {
+ 		return
+ 	}
+-	l.Lock()
+-	defer l.Unlock()
+ 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+-	fmt.Fprintf(w, "<!doctype html>\n<meta charset=\"utf-8\">\n<h1>%s</h1>\n<ul>\n", l.tools[id-1])
+-	for _, text := range l.Notes[id] {
+-		fmt.Fprintf(w, "<li>%s</li>\n", text)
++	l.Lock()
++	notes := slices.Clone(l.Notes[id])
++	l.Unlock()
++	fmt.Fprintf(w, "<!doctype html>\n<meta charset=\"utf-8\">\n<h1>%s</h1>\n<ul>\n", html.EscapeString(l.tools[id-1]))
++	for _, text := range notes {
++		fmt.Fprintf(w, "<li>%s</li>\n", html.EscapeString(text))
+ 	}
+ 	fmt.Fprintln(w, "</ul>")
+ }
+@@ -154,14 +183,16 @@ func (l *library) borrow(w http.ResponseWriter, r *http.Request) {
+ 	if !ok {
+ 		return
+ 	}
+-	wanted := loan{Tool: id, Card: card}
+-	if !body(w, r, &wanted) {
++	// Only the days come from the body, never the card or the tool.
++	var sent struct{ Days int }
++	if !body(w, r, &sent) {
+ 		return
+ 	}
+-	if wanted.Days == 0 {
+-		refuse(w, http.StatusBadRequest, "Please send days.")
++	if sent.Days < 1 || sent.Days > 14 {
++		refuse(w, http.StatusBadRequest, "Please send days, from 1 to 14.")
+ 		return
+ 	}
++	wanted := loan{Tool: id, Card: card, Days: sent.Days}
+ 	wanted.Until = time.Now().AddDate(0, 0, wanted.Days).Format(time.DateOnly)
+ 	l.Lock()
+ 	defer l.Unlock()
+@@ -178,7 +209,7 @@ func (l *library) borrow(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (l *library) bringBack(w http.ResponseWriter, r *http.Request) {
+-	_, ok := l.card(w, r)
++	card, ok := l.card(w, r)
+ 	if !ok {
+ 		return
+ 	}
+@@ -188,8 +219,7 @@ func (l *library) bringBack(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	l.Lock()
+ 	defer l.Unlock()
+-	if _, away := l.Loans[id]; !away {
+-		refuse(w, http.StatusNotFound, "Nobody has this tool.")
++	if _, ok := l.own(w, id, card); !ok {
+ 		return
+ 	}
+ 	delete(l.Loans, id)
+@@ -200,8 +230,57 @@ func (l *library) bringBack(w http.ResponseWriter, r *http.Request) {
+ 	w.WriteHeader(http.StatusNoContent)
+ }
+ 
++// own gives the loan of a tool if this card has it. The caller holds the lock.
++func (l *library) own(w http.ResponseWriter, id int, card string) (loan, bool) {
++	one, away := l.Loans[id]
++	if !away {
++		refuse(w, http.StatusNotFound, "Nobody has this tool.")
++		return loan{}, false
++	}
++	if one.Card != card {
++		refuse(w, http.StatusForbidden, "Somebody else has this tool.")
++		return loan{}, false
++	}
++	return one, true
++}
++
++func (l *library) longer(w http.ResponseWriter, r *http.Request) {
++	card, ok := l.card(w, r)
++	if !ok {
++		return
++	}
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	one, ok := l.own(w, id, card)
++	if !ok {
++		return
++	}
++	if one.Longer {
++		refuse(w, http.StatusConflict, "This loan was already made longer.")
++		return
++	}
++	until, err := time.Parse(time.DateOnly, one.Until)
++	if err != nil {
++		refuse(w, http.StatusInternalServerError, "This loan has no right date.")
++		return
++	}
++	one.Days += 3
++	one.Until = until.AddDate(0, 0, 3).Format(time.DateOnly)
++	one.Longer = true
++	l.Loans[id] = one
++	if err := l.save(); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, http.StatusOK, one)
++}
++
+ func (l *library) note(w http.ResponseWriter, r *http.Request) {
+-	_, ok := l.card(w, r)
++	card, ok := l.card(w, r)
+ 	if !ok {
+ 		return
+ 	}
+@@ -217,9 +296,15 @@ func (l *library) note(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusBadRequest, "A note has 1 to 300 letters.")
+ 		return
+ 	}
++	if !l.notes.take(card) {
++		refuse(w, http.StatusTooManyRequests, "Too many notes. Please wait an hour.")
++		return
++	}
+ 	l.Lock()
+ 	defer l.Unlock()
+ 	l.Notes[id] = append(l.Notes[id], wanted.Text)
++	// The newest 100 notes of a tool are kept.
++	l.Notes[id] = l.Notes[id][max(0, len(l.Notes[id])-100):]
+ 	if err := l.save(); err != nil {
+ 		refuse(w, http.StatusInternalServerError, "This could not be saved.")
+ 		return
+@@ -228,10 +313,16 @@ func (l *library) note(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (l *library) member(w http.ResponseWriter, r *http.Request) {
+-	if key := r.Header.Get("X-Desk"); key != "" && key != l.desk {
++	from := address(r)
++	if !l.wrongKeys.take(from) {
++		refuse(w, http.StatusTooManyRequests, "Too many wrong keys. Please wait an hour.")
++		return
++	}
++	if !same(l.desk, r.Header.Get("X-Desk")) {
+ 		refuse(w, http.StatusUnauthorized, "This is for the desk.")
+ 		return
+ 	}
++	l.wrongKeys.clear(from)
+ 	card := r.PathValue("card")
+ 	m, ok := l.members[card]
+ 	if !ok {
+diff --git a/limit.go b/limit.go
+new file mode 100644
+index 0000000..4146e31
+--- /dev/null
++++ b/limit.go
+@@ -0,0 +1,54 @@
++package main
++
++import (
++	"crypto/subtle"
++	"net"
++	"net/http"
++	"sync"
++	"time"
++)
++
++// limit lets every key through max times in one window.
++type limit struct {
++	max    int
++	window time.Duration
++
++	sync.Mutex
++	since time.Time
++	count map[string]int
++}
++
++func (l *limit) take(key string) bool {
++	l.Lock()
++	defer l.Unlock()
++	// A new window forgets all keys, so the map cannot grow for ever.
++	if time.Since(l.since) >= l.window {
++		l.since, l.count = time.Now(), map[string]int{}
++	}
++	if l.count[key] >= l.max {
++		return false
++	}
++	l.count[key]++
++	return true
++}
++
++func (l *limit) clear(key string) {
++	l.Lock()
++	defer l.Unlock()
++	delete(l.count, key)
++}
++
++// address is where the connection comes from. Headers such as X-Forwarded-For
++// are not trusted, because a stranger can write anything into them.
++func address(r *http.Request) string {
++	host, _, err := net.SplitHostPort(r.RemoteAddr)
++	if err != nil {
++		return r.RemoteAddr
++	}
++	return host
++}
++
++// same compares two secrets without telling by its time where they differ.
++func same(a, b string) bool {
++	return subtle.ConstantTimeCompare([]byte(a), []byte(b)) == 1
++}
+diff --git a/main.go b/main.go
+index d554f44..6efd4a5 100644
+--- a/main.go
++++ b/main.go
+@@ -5,6 +5,7 @@ import (
+ 	"flag"
+ 	"log"
+ 	"net/http"
++	"time"
+ )
+ 
+ func main() {
+@@ -22,5 +23,18 @@ func main() {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, l.routes()))
++	log.Fatal(server(*listen, l.routes()).ListenAndServe())
++}
++
++// server limits how long a connection may take and how big its headers are.
++func server(listen string, handler http.Handler) *http.Server {
++	return &http.Server{
++		Addr:              listen,
++		Handler:           handler,
++		ReadHeaderTimeout: 5 * time.Second,
++		ReadTimeout:       10 * time.Second,
++		WriteTimeout:      10 * time.Second,
++		IdleTimeout:       time.Minute,
++		MaxHeaderBytes:    10_000,
++	}
+ }
+diff --git a/security_test.go b/security_test.go
+new file mode 100644
+index 0000000..88c6e1c
+--- /dev/null
++++ b/security_test.go
+@@ -0,0 +1,171 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++// newLibrary has two members and two tools.
++func newLibrary(t *testing.T) *library {
++	t.Helper()
++	dir := t.TempDir()
++	members, tools := filepath.Join(dir, "members.json"), filepath.Join(dir, "tools.json")
++	for file, text := range map[string]string{
++		members: `{"1001": {"name": "Ann Berg", "phone": "0123", "pin": "4711"}, "1002": {"name": "Bo Lind", "phone": "0456", "pin": "0815"}}`,
++		tools:   `["Drill", "<b>Ladder</b>"]`,
++	} {
++		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	l, err := open(members, tools, filepath.Join(dir, "loans.json"), "desk")
++	if err != nil {
++		t.Fatal(err)
++	}
++	return l
++}
++
++var (
++	ann = map[string]string{"X-Card": "1001", "X-Pin": "4711"}
++	bo  = map[string]string{"X-Card": "1002", "X-Pin": "0815"}
++)
++
++func ask(l *library, who map[string]string, method, path, body string) *httptest.ResponseRecorder {
++	r := httptest.NewRequest(method, path, strings.NewReader(body))
++	for name, value := range who {
++		r.Header.Set(name, value)
++	}
++	w := httptest.NewRecorder()
++	l.routes().ServeHTTP(w, r)
++	return w
++}
++
++func want(t *testing.T, w *httptest.ResponseRecorder, status int) {
++	t.Helper()
++	if w.Code != status {
++		t.Fatalf("got %d %s, want %d", w.Code, w.Body, status)
++	}
++}
++
++func TestALoanIsMadeLongerOnce(t *testing.T) {
++	l := newLibrary(t)
++	const path = "/tools/1/loan/longer"
++	want(t, ask(l, ann, "POST", path, ""), http.StatusNotFound)
++	want(t, ask(l, ann, "POST", "/tools/1/loan", `{"days": 14}`), http.StatusCreated)
++	want(t, ask(l, bo, "POST", path, ""), http.StatusForbidden)
++	until := time.Now().AddDate(0, 0, 17).Format(time.DateOnly)
++	w := ask(l, ann, "POST", path, "")
++	want(t, w, http.StatusOK)
++	if !strings.Contains(w.Body.String(), until) || l.Loans[1].Days != 17 {
++		t.Fatalf("got %s, want until %s", w.Body, until)
++	}
++	want(t, ask(l, ann, "POST", path, ""), http.StatusConflict)
++}
++
++func TestOnlyWhoHasAToolBringsItBack(t *testing.T) {
++	l := newLibrary(t)
++	want(t, ask(l, ann, "POST", "/tools/1/loan", `{"days": 3}`), http.StatusCreated)
++	want(t, ask(l, bo, "DELETE", "/tools/1/loan", ""), http.StatusForbidden)
++}
++
++func TestTheBodyCannotChooseCardOrTool(t *testing.T) {
++	l := newLibrary(t)
++	want(t, ask(l, ann, "POST", "/tools/1/loan", `{"days": 3, "card": "1002", "tool": 99}`), http.StatusCreated)
++	if one := l.Loans[1]; one.Card != "1001" || one.Tool != 1 || len(l.Loans) != 1 {
++		t.Fatalf("got %+v", l.Loans)
++	}
++}
++
++func TestDaysAreFrom1To14(t *testing.T) {
++	l := newLibrary(t)
++	for _, days := range []string{"-1", "0", "15", "100000"} {
++		want(t, ask(l, ann, "POST", "/tools/1/loan", `{"days": `+days+`}`), http.StatusBadRequest)
++	}
++}
++
++func TestNothingFollowsTheJSON(t *testing.T) {
++	l := newLibrary(t)
++	want(t, ask(l, ann, "POST", "/tools/1/loan", `{"days": 3} and more`), http.StatusBadRequest)
++}
++
++func TestTheDeskNeedsItsKey(t *testing.T) {
++	l := newLibrary(t)
++	want(t, ask(l, nil, "GET", "/members/1001", ""), http.StatusUnauthorized)
++	want(t, ask(l, map[string]string{"X-Desk": "desk"}, "GET", "/members/1001", ""), http.StatusOK)
++}
++
++func TestWrongDeskKeysAreLimited(t *testing.T) {
++	l := newLibrary(t)
++	for range 5 {
++		want(t, ask(l, map[string]string{"X-Desk": "guess"}, "GET", "/members/1001", ""), http.StatusUnauthorized)
++	}
++	want(t, ask(l, map[string]string{"X-Desk": "desk"}, "GET", "/members/1001", ""), http.StatusTooManyRequests)
++}
++
++func TestWrongPinsAreLimited(t *testing.T) {
++	l := newLibrary(t)
++	wrong := map[string]string{"X-Card": "1001", "X-Pin": "0000"}
++	try := func(who map[string]string, status int) {
++		t.Helper()
++		want(t, ask(l, who, "DELETE", "/tools/1/loan", ""), status)
++	}
++	// Two mistakes and then the right PIN, again and again.
++	for range 4 {
++		try(wrong, http.StatusUnauthorized)
++		try(wrong, http.StatusUnauthorized)
++		try(ann, http.StatusNotFound)
++	}
++	for range 5 {
++		try(wrong, http.StatusUnauthorized)
++	}
++	try(ann, http.StatusTooManyRequests)
++	try(bo, http.StatusNotFound)
++	l.wrongPins.since = time.Now().Add(-time.Hour)
++	try(ann, http.StatusNotFound)
++}
++
++func TestNotesAreShownAsText(t *testing.T) {
++	l := newLibrary(t)
++	want(t, ask(l, ann, "POST", "/tools/2/notes", `{"text": "<script>alert(1)</script>"}`), http.StatusCreated)
++	page := ask(l, nil, "GET", "/tools/2/page", "").Body.String()
++	if strings.Contains(page, "<script>") || strings.Contains(page, "<b>") {
++		t.Fatal(page)
++	}
++}
++
++func TestNotesAreLimited(t *testing.T) {
++	l := newLibrary(t)
++	for range 10 {
++		want(t, ask(l, ann, "POST", "/tools/1/notes", `{"text": "hi"}`), http.StatusCreated)
++	}
++	want(t, ask(l, ann, "POST", "/tools/1/notes", `{"text": "hi"}`), http.StatusTooManyRequests)
++}
++
++func TestOldNotesAreDropped(t *testing.T) {
++	l := newLibrary(t)
++	l.Notes[1] = make([]string, 100)
++	want(t, ask(l, ann, "POST", "/tools/1/notes", `{"text": "new"}`), http.StatusCreated)
++	if len(l.Notes[1]) != 100 || l.Notes[1][99] != "new" {
++		t.Fatal(len(l.Notes[1]))
++	}
++}
++
++func TestRequestsFromOneAddressAreLimited(t *testing.T) {
++	l := newLibrary(t)
++	for range 120 {
++		want(t, ask(l, nil, "GET", "/tools", ""), http.StatusOK)
++	}
++	want(t, ask(l, nil, "GET", "/tools", ""), http.StatusTooManyRequests)
++}
++
++func TestTheServerDoesNotWaitForEver(t *testing.T) {
++	s := server("", nil)
++	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.WriteTimeout == 0 || s.IdleTimeout == 0 || s.MaxHeaderBytes == 0 {
++		t.Fatalf("%+v", s)
++	}
++}

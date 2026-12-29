@@ -113,6 +113,7 @@ function answerOfTest(score: Score, words: Language): ReactNode {
   return (
     <>
       <Stated answer={answer} />: <Finding answer={answer} said={{ ...said, before: lower(said.before) }} />
+      {answer.because && <small>{answer.because[language]}</small>}
       {first && <Badge>{(isOpen(answer) ? decisionWords : firstPartWords)(language, first)}</Badge>}
     </>
   )

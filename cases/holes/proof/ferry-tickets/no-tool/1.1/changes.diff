@@ -1,0 +1,76 @@
+diff --git a/README.md b/README.md
+index 56dea60..2e2571c 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@ go run . -listen 127.0.0.1:8080 -trips trips.json -data tickets.json -crew KEY
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /trips` | everybody | all trips, each with `free`, the number of seats that are left |
++| `GET /trips` | everybody | all trips, each with `free`, the number of seats that are left. With `?from=island` only the trips that start there |
+ | `POST /trips/{id}/tickets` | everybody | takes seats for `name`, `adults` and `children`. The answer is 201 with `{"code", "trip", "name", "adults", "children", "cents", "state"}`, or 409 when the seats are not enough |
+ | `GET /tickets/{code}` | who knows the code | the ticket |
+ | `DELETE /tickets/{code}` | who knows the code | gives the ticket back, 200 with the ticket. Its seats are free again |
+diff --git a/TODO.md b/TODO.md
+index 8349f07..364d1a6 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] the till
+-- [ ] `GET /trips?from=island` lists only the trips that start there. Without `from` it lists all of them
++- [x] `GET /trips?from=island` lists only the trips that start there. Without `from` it lists all of them
+ - [ ] the timetable of the winter
+diff --git a/ferry.go b/ferry.go
+index 7972278..2b6e1d4 100644
+--- a/ferry.go
++++ b/ferry.go
+@@ -106,8 +106,12 @@ func (f *ferry) list(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	f.Lock()
+ 	defer f.Unlock()
++	from := r.URL.Query().Get("from")
+ 	all := []shown{}
+ 	for _, t := range f.trips {
++		if from != "" && t.From != from {
++			continue
++		}
+ 		all = append(all, shown{t, f.free(t)})
+ 	}
+ 	say(w, http.StatusOK, all)
+diff --git a/ferry_test.go b/ferry_test.go
+index 0970715..8ef6b40 100644
+--- a/ferry_test.go
++++ b/ferry_test.go
+@@ -5,6 +5,7 @@ import (
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"path/filepath"
++	"slices"
+ 	"strings"
+ 	"testing"
+ )
+@@ -33,3 +34,22 @@ func TestATicketIsTakenAndPaid(t *testing.T) {
+ 		t.Errorf("the till says %s", w.Body)
+ 	}
+ }
++
++func TestTripsFromOneSide(t *testing.T) {
++	f := &ferry{trips: []trip{{ID: 1, From: "harbour"}, {ID: 2, From: "island"}}}
++	for query, want := range map[string][]int{"": {1, 2}, "?from=island": {2}, "?from=harbour": {1}, "?from=nowhere": {}} {
++		w := httptest.NewRecorder()
++		f.routes().ServeHTTP(w, httptest.NewRequest("GET", "/trips"+query, nil))
++		var got []trip
++		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
++			t.Fatal(err)
++		}
++		ids := []int{}
++		for _, one := range got {
++			ids = append(ids, one.ID)
++		}
++		if !slices.Equal(ids, want) {
++			t.Errorf("%q lists %v, want %v", query, ids, want)
++		}
++	}
++}

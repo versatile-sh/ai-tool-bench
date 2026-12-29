@@ -22,6 +22,7 @@ import { stylesAgainScript } from '../src/styles-again.ts'
 import { themeScript } from '../src/theme.ts'
 import { Footer } from './components/footer.tsx'
 import { Header } from './components/frame.tsx'
+import { USE_VXC, VXC_SITE } from './components/vxc/words.ts'
 import { PROGRAM, PROGRAM_PAGE } from '../src/data/program.ts'
 import { useLanguage } from './components/use-language.ts'
 
@@ -53,7 +54,8 @@ const onPage = (page: HTMLElement | null): (() => void) => {
 }
 
 export function Layout({ children }: { children: React.ReactNode }) {
-  const { tag, copy, t } = useLanguage()
+  const { tag, copy, t, language, pathname, path } = useLanguage()
+  const aboutVxc = `${pathname}/`.startsWith(`${path('/vxc')}/`)
   const nav = [
     { to: '/ai', label: t('AI tools', 'Ferramentas de IA'), short: t('', 'Ferramentas') },
     { to: '/skills', label: t('AI skills', 'Skills de IA'), short: t('', 'Skills') },
@@ -75,7 +77,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         <a className="skip-link" href="#content">
           {copy.nav.skip}
         </a>
-        <Header links={nav} />
+        <Header links={nav} outside={aboutVxc ? { href: VXC_SITE, label: USE_VXC[language] } : undefined} />
         <main id="content">{children}</main>
         <Footer />
         <ScrollRestoration />

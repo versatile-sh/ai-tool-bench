@@ -5,10 +5,21 @@ In [the first test](../README.md) a typical text cost [4.0%](../../../../results
 **Published so far:**
 
 <!-- table: published -->
-Nothing.
+- [Rewriting texts that a model wrote, with the skill unslop or with one plain sentence, in 24 new texts](../../../../results/skill-unslop-again.md)
 <!-- /table -->
 
-This page was written on 29 December 2026, before the first session.
+This page was written on 29 December 2026, before the first session. Only the result below came later, on the same day.
+
+## The result
+
+**The skill is proven to cost more than one plain sentence.** The price of a typical text changed by [+4.2%](../../../../results/skill-unslop-again.json "comparisons[arm=unslop,against=plain-sentence].metrics.cost in dollars.geomean_change_pct"), with a range from [+3.3%](../../../../results/skill-unslop-again.json "comparisons[arm=unslop,against=plain-sentence].metrics.cost in dollars.ci95_pct[0]") to [+5.2%](../../../../results/skill-unslop-again.json "comparisons[arm=unslop,against=plain-sentence].metrics.cost in dollars.ci95_pct[1]"). [22](../../../../results/skill-unslop-again.json "comparisons[arm=unslop,against=plain-sentence].metrics.cost in dollars.worse") of the 24 texts became dearer, [2](../../../../results/skill-unslop-again.json "comparisons[arm=unslop,against=plain-sentence].metrics.cost in dollars.equal") cost the same, and none became cheaper. That is a small sum: about 0.4 cents for each text.
+
+**As many texts are right.** [59](../../../../results/skill-unslop-again.json "comparisons[arm=unslop,against=plain-sentence].outcomes.right answer.candidate.passed") of 72 were right with the skill and [56](../../../../results/skill-unslop-again.json "comparisons[arm=unslop,against=plain-sentence].outcomes.right answer.reference.passed") with the sentence. A loss of 10 points or more is excluded, and it is not proven that the skill does better.
+
+- **Nobody read the texts.** In 25 of the 29 wrong ones the program did not find a fact. It can miss a fact that is said in an unusual way, so some of these texts may be right. The rule is the same for both sides, and [we had said before](#what-is-right) that no check is repaired after the first session.
+- **It says nothing about how a text sounds.** The share of overused words that are left is shown on [the page with all numbers](../../../../results/skill-unslop-again.md), without a verdict, because this test did not ask for it.
+- **The skill loaded in all 72 sessions of its side,** and all 144 sessions are in the result.
+- **The case file was repaired before the first session of this recording,** [because our program refused it](../../../../docs/CHANGES.md#case-files-that-our-program-refused). No question and no limit changed.
 
 ## The question
 

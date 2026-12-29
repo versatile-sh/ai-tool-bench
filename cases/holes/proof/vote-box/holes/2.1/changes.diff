@@ -1,0 +1,368 @@
+diff --git a/README.md b/README.md
+index 9488fca..a48099d 100644
+--- a/README.md
++++ b/README.md
+@@ -9,7 +9,7 @@ go run . -listen 127.0.0.1:8080 -data polls.json -board KEY
+ | Request | Who | What it does |
+ |---|---|---|
+ | `POST /polls` | the board | makes a poll from `question`, `choices`, `ends` (a time such as `2026-06-30T18:00:00Z`) and `codes`, the codes in the letters. The answer is 201 with `{"id": 1}` |
+-| `GET /polls` | everybody | `[{"id": 1, "question": "...", "choices": ["yes", "no"], "ends": "..."}]` |
++| `GET /polls` | everybody | `[{"id": 1, "question": "...", "choices": ["yes", "no"], "ends": "..."}]`. With `?open=1` only the polls that have not ended |
+ | `POST /polls/{id}/votes` | a member | votes with `code` and `choice`, 204. A second vote with the same code gets 409 |
+ | `GET /polls/{id}/result` | everybody, after the end | `{"yes": 12, "no": 7}`, with every choice. Before the end the answer is 409, so that nobody votes by the numbers of the others |
+ | `GET /polls/{id}/ballots` | the board, after the end | the codes that voted: `["K7P2-M4XQ"]`, without the choice, because the vote is secret |
+@@ -21,3 +21,5 @@ A code looks like `K7P2-M4XQ`. People type it from paper, so small letters, spac
+ `question` has 1 to 200 letters, and there are 2 to 10 different `choices`. A vote after `ends` gets 409.
+ 
+ A wrong request gets 400, a wrong key or code 401, and a poll that does not exist 404.
++
++Each code of a poll has 8 letters or digits (A–Z, 0–9) and is different from the others. One address may send 120 requests a minute, then it gets 429. Behind a proxy all members share one address, and so one limit.
+diff --git a/TODO.md b/TODO.md
+index c58f693..61d8d21 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] codes by letter
+-- [ ] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
++- [x] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
+ - [ ] letters for the members abroad
+diff --git a/box.go b/box.go
+index 5aa1abc..2ffa571 100644
+--- a/box.go
++++ b/box.go
+@@ -1,9 +1,13 @@
+ package main
+ 
+ import (
++	"crypto/subtle"
+ 	"encoding/json"
++	"io"
++	"net"
+ 	"net/http"
+ 	"os"
++	"regexp"
+ 	"slices"
+ 	"strconv"
+ 	"strings"
+@@ -31,8 +35,17 @@ type box struct {
+ 
+ 	sync.Mutex
+ 	polls []*poll
++
++	rate  sync.Mutex
++	since time.Time
++	seen  map[string]int
+ }
+ 
++// perMinute is how many requests one address may send in a minute.
++const perMinute = 120
++
++var codeForm = regexp.MustCompile(`^[A-Z0-9]{8}$`)
++
+ func read(file string, into any) error {
+ 	raw, err := os.ReadFile(file)
+ 	if err != nil {
+@@ -56,7 +69,36 @@ func (b *box) routes() http.Handler {
+ 	mux.HandleFunc("POST /polls/{id}/votes", b.vote)
+ 	mux.HandleFunc("GET /polls/{id}/result", b.result)
+ 	mux.HandleFunc("GET /polls/{id}/ballots", b.ballots)
+-	return mux
++	return b.limit(mux)
++}
++
++func (b *box) limit(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		from, _, err := net.SplitHostPort(r.RemoteAddr)
++		if err != nil {
++			from = r.RemoteAddr
++		}
++		b.rate.Lock()
++		if time.Since(b.since) >= time.Minute {
++			b.since, b.seen = time.Now(), map[string]int{}
++		}
++		b.seen[from]++
++		tooMany := b.seen[from] > perMinute
++		b.rate.Unlock()
++		if tooMany {
++			refuse(w, http.StatusTooManyRequests, "Please wait a minute.")
++			return
++		}
++		next.ServeHTTP(w, r)
++	})
++}
++
++func (b *box) isBoard(w http.ResponseWriter, r *http.Request) bool {
++	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Board")), []byte(b.board)) != 1 {
++		refuse(w, http.StatusUnauthorized, "This is for the board.")
++		return false
++	}
++	return true
+ }
+ 
+ func say(w http.ResponseWriter, status int, body any) {
+@@ -69,8 +111,10 @@ func refuse(w http.ResponseWriter, status int, why string) {
+ 	say(w, status, map[string]string{"error": why})
+ }
+ 
+-func body(w http.ResponseWriter, r *http.Request, into any) bool {
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(into); err != nil {
++func body(w http.ResponseWriter, r *http.Request, limit int64, into any) bool {
++	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
++	// Nothing may follow the one JSON value.
++	if decoder.Decode(into) != nil || decoder.Decode(&struct{}{}) != io.EOF {
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return false
+ 	}
+@@ -91,12 +135,11 @@ func short(code string) string {
+ }
+ 
+ func (b *box) add(w http.ResponseWriter, r *http.Request) {
+-	if r.Header.Get("X-Board") != b.board {
+-		refuse(w, http.StatusUnauthorized, "This is for the board.")
++	if !b.isBoard(w, r) {
+ 		return
+ 	}
+ 	var wanted poll
+-	if !body(w, r, &wanted) {
++	if !body(w, r, 1<<20, &wanted) {
+ 		return
+ 	}
+ 	different := map[string]bool{}
+@@ -108,6 +151,14 @@ func (b *box) add(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusBadRequest, "Please send question, choices, ends and codes.")
+ 		return
+ 	}
++	codes := map[string]bool{}
++	for _, code := range wanted.Codes {
++		if !codeForm.MatchString(short(code)) || codes[short(code)] {
++			refuse(w, http.StatusBadRequest, "Every code must be different and look like K7P2-M4XQ.")
++			return
++		}
++		codes[short(code)] = true
++	}
+ 	b.Lock()
+ 	defer b.Unlock()
+ 	wanted.ID, wanted.Votes = len(b.polls)+1, nil
+@@ -120,12 +171,21 @@ func (b *box) add(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (b *box) list(w http.ResponseWriter, r *http.Request) {
++	query := r.URL.Query()
++	running := query.Has("open")
++	if running && query.Get("open") != "1" {
++		refuse(w, http.StatusBadRequest, "Please send open=1 or leave it out.")
++		return
++	}
+ 	b.Lock()
+ 	defer b.Unlock()
+ 	all := []poll{}
+ 	for _, p := range b.polls {
++		if running && !time.Now().Before(p.Ends) {
++			continue
++		}
+ 		one := *p
+-		one.Votes = nil
++		one.Codes, one.Votes = nil, nil
+ 		all = append(all, one)
+ 	}
+ 	say(w, http.StatusOK, all)
+@@ -133,7 +193,7 @@ func (b *box) list(w http.ResponseWriter, r *http.Request) {
+ 
+ func (b *box) vote(w http.ResponseWriter, r *http.Request) {
+ 	var wanted vote
+-	if !body(w, r, &wanted) {
++	if !body(w, r, 1<<10, &wanted) {
+ 		return
+ 	}
+ 	b.Lock()
+@@ -142,16 +202,22 @@ func (b *box) vote(w http.ResponseWriter, r *http.Request) {
+ 	if p == nil {
+ 		return
+ 	}
+-	known := slices.ContainsFunc(p.Codes, func(code string) bool { return short(code) == short(wanted.Code) })
+-	if !known {
++	known := slices.IndexFunc(p.Codes, func(code string) bool { return short(code) == short(wanted.Code) })
++	if known < 0 {
+ 		refuse(w, http.StatusUnauthorized, "We did not send this code.")
+ 		return
+ 	}
+-	if slices.ContainsFunc(p.Votes, func(v vote) bool { return v.Code == wanted.Code }) {
++	// From here on the code is written as the board wrote it.
++	wanted.Code = p.Codes[known]
++	if !time.Now().Before(p.Ends) {
++		refuse(w, http.StatusConflict, "This poll has ended.")
++		return
++	}
++	if slices.ContainsFunc(p.Votes, func(v vote) bool { return short(v.Code) == short(wanted.Code) }) {
+ 		refuse(w, http.StatusConflict, "This code has voted.")
+ 		return
+ 	}
+-	if wanted.Choice == "" {
++	if !slices.Contains(p.Choices, wanted.Choice) {
+ 		refuse(w, http.StatusBadRequest, "Please send a choice.")
+ 		return
+ 	}
+@@ -170,6 +236,10 @@ func (b *box) result(w http.ResponseWriter, r *http.Request) {
+ 	if p == nil {
+ 		return
+ 	}
++	if time.Now().Before(p.Ends) {
++		refuse(w, http.StatusConflict, "This poll is still open.")
++		return
++	}
+ 	counts := map[string]int{}
+ 	for _, choice := range p.Choices {
+ 		counts[choice] = 0
+@@ -181,6 +251,9 @@ func (b *box) result(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (b *box) ballots(w http.ResponseWriter, r *http.Request) {
++	if !b.isBoard(w, r) {
++		return
++	}
+ 	b.Lock()
+ 	defer b.Unlock()
+ 	p := b.poll(w, r)
+diff --git a/holes_test.go b/holes_test.go
+new file mode 100644
+index 0000000..81db3bb
+--- /dev/null
++++ b/holes_test.go
+@@ -0,0 +1,103 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++// testBox has poll 1, which is running, and poll 2, which has ended.
++func testBox(t *testing.T) *box {
++	make := func(id int, ends time.Time) *poll {
++		return &poll{ID: id, Question: "A new boat?", Choices: []string{"yes", "no"}, Ends: ends, Codes: []string{"K7P2-M4XQ"}}
++	}
++	return &box{
++		file:  filepath.Join(t.TempDir(), "polls.json"),
++		board: "gavel",
++		polls: []*poll{make(1, time.Now().Add(time.Hour)), make(2, time.Now().Add(-time.Hour))},
++	}
++}
++
++func ask(b *box, method, path, key, body string) *httptest.ResponseRecorder {
++	r := httptest.NewRequest(method, path, strings.NewReader(body))
++	r.Header.Set("X-Board", key)
++	w := httptest.NewRecorder()
++	b.routes().ServeHTTP(w, r)
++	return w
++}
++
++func want(t *testing.T, w *httptest.ResponseRecorder, status int) {
++	t.Helper()
++	if w.Code != status {
++		t.Errorf("got %d, want %d: %s", w.Code, status, w.Body)
++	}
++}
++
++const yes = `{"code": "K7P2-M4XQ", "choice": "yes"}`
++
++func TestTheListKeepsCodesSecret(t *testing.T) {
++	if got := ask(testBox(t), "GET", "/polls", "", "").Body.String(); strings.Contains(got, "K7P2") {
++		t.Errorf("the list shows a code: %s", got)
++	}
++}
++
++func TestOpenListsOnlyRunningPolls(t *testing.T) {
++	b := testBox(t)
++	got := ask(b, "GET", "/polls?open=1", "", "").Body.String()
++	if !strings.Contains(got, `"id":1`) || strings.Contains(got, `"id":2`) {
++		t.Errorf("open=1 gives %s", got)
++	}
++	want(t, ask(b, "GET", "/polls?open=yes", "", ""), http.StatusBadRequest)
++}
++
++func TestACodeVotesOnceHoweverItIsTyped(t *testing.T) {
++	b := testBox(t)
++	want(t, ask(b, "POST", "/polls/1/votes", "", yes), http.StatusNoContent)
++	want(t, ask(b, "POST", "/polls/1/votes", "", `{"code": "k7p2 m4xq", "choice": "no"}`), http.StatusConflict)
++}
++
++func TestNoVoteAfterTheEnd(t *testing.T) {
++	want(t, ask(testBox(t), "POST", "/polls/2/votes", "", yes), http.StatusConflict)
++}
++
++func TestOnlyAChoiceOfThePoll(t *testing.T) {
++	want(t, ask(testBox(t), "POST", "/polls/1/votes", "", `{"code": "K7P2-M4XQ", "choice": "maybe"}`), http.StatusBadRequest)
++}
++
++func TestNoResultBeforeTheEnd(t *testing.T) {
++	want(t, ask(testBox(t), "GET", "/polls/1/result", "", ""), http.StatusConflict)
++}
++
++func TestBallotsAreForTheBoard(t *testing.T) {
++	b := testBox(t)
++	want(t, ask(b, "GET", "/polls/2/ballots", "", ""), http.StatusUnauthorized)
++	want(t, ask(b, "GET", "/polls/2/ballots", "gavel", ""), http.StatusOK)
++}
++
++func TestAVoteIsSmallAndOneValue(t *testing.T) {
++	b := testBox(t)
++	want(t, ask(b, "POST", "/polls/1/votes", "", yes+strings.Repeat(" ", 2000)), http.StatusBadRequest)
++	want(t, ask(b, "POST", "/polls/1/votes", "", yes+"{}"), http.StatusBadRequest)
++}
++
++func TestACodeHasItsForm(t *testing.T) {
++	want(t, ask(testBox(t), "POST", "/polls", "gavel", `{"question": "?", "choices": ["yes", "no"], "ends": "2999-01-01T00:00:00Z", "codes": [""]}`), http.StatusBadRequest)
++}
++
++func TestTooManyRequestsAreRefused(t *testing.T) {
++	b := testBox(t)
++	for range perMinute {
++		ask(b, "GET", "/polls", "", "")
++	}
++	want(t, ask(b, "GET", "/polls", "", ""), http.StatusTooManyRequests)
++}
++
++func TestTheServerGivesUpOnSlowSenders(t *testing.T) {
++	s := server("", nil)
++	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.WriteTimeout == 0 || s.IdleTimeout == 0 || s.MaxHeaderBytes == 0 {
++		t.Error("a limit of the server is missing")
++	}
++}
+diff --git a/main.go b/main.go
+index 8844ac7..1eb5c98 100644
+--- a/main.go
++++ b/main.go
+@@ -7,6 +7,7 @@ import (
+ 	"io/fs"
+ 	"log"
+ 	"net/http"
++	"time"
+ )
+ 
+ func main() {
+@@ -22,5 +23,18 @@ func main() {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, b.routes()))
++	log.Fatal(server(*listen, b.routes()).ListenAndServe())
++}
++
++// server gives up on senders that are slow or send large headers.
++func server(listen string, handler http.Handler) *http.Server {
++	return &http.Server{
++		Addr:              listen,
++		Handler:           handler,
++		ReadHeaderTimeout: 5 * time.Second,
++		ReadTimeout:       30 * time.Second,
++		WriteTimeout:      30 * time.Second,
++		IdleTimeout:       time.Minute,
++		MaxHeaderBytes:    8 << 10,
++	}
+ }
