@@ -24,6 +24,7 @@ const WHOLE = 100
 
 const HOW: Record<Whose['how'], Words> = {
   on: { en: 'On by itself', 'pt-br': 'Liga sozinho' },
+  start: { en: `\`${PROGRAM_ID} start\` turns it on`, 'pt-br': `O \`${PROGRAM_ID} start\` liga` },
   asks: { en: 'Asks you first: loses some', 'pt-br': 'Pergunta antes: perde algo' },
   switch: { en: 'You switch it on', 'pt-br': 'Você liga' },
 }
@@ -68,7 +69,9 @@ function When({ of: { how, version, out } }: { of: Whose }) {
   const { t, language } = useLanguage()
   return (
     <span className="gn-when">
-      <b>{HOW[how][language]}</b>{' '}
+      <b>
+        <Coded>{HOW[how][language]}</Coded>
+      </b>{' '}
       <small>
         {out
           ? t(`${version}, out now`, `${version}, já disponível`)

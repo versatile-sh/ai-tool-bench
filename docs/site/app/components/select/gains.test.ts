@@ -44,7 +44,7 @@ const rowOf = (id: string): Own => {
 const saidIn = (words: Words[]): string[] => words.map(({ en }) => en)
 
 const read = (file: string): string => readFileSync(join(dataRoot(), file), 'utf8')
-const at = (standing: CallRow['standing'], next?: boolean) => whenOf({ standing, next })
+const at = (standing: CallRow['standing'], next?: boolean, id = 'none') => whenOf({ id, standing, next })
 const counted = (text: string): number => Number(text.replaceAll(',', ''))
 
 describe('a tool that wins', () => {
@@ -58,11 +58,11 @@ describe('a tool that wins', () => {
     }
   })
 
-  test('is green only when it is on by itself', () => {
+  test('is green only when it never asks first', () => {
     const colours = found.called.map(({ tone, when }) => [when?.how, tone])
     expect(colours).toEqual([
-      ['on', 'good'],
-      ['on', 'good'],
+      ['start', 'good'],
+      ['start', 'good'],
       ['asks', 'even'],
       ['asks', 'even'],
     ])
@@ -125,7 +125,12 @@ describe('a form of our own', () => {
     ])
     for (const id of said) {
       const { own, when, way, links } = rowOf(id)
-      expect([own.tone, when.how, when.version, when.out]).toEqual(['even', 'switch', '0.3.0', true])
+      expect([own.tone, when.how, when.version, when.out]).toEqual([
+        'even',
+        TABLE.start.includes(way!) ? 'start' : 'switch',
+        '0.3.1',
+        true,
+      ])
       expect(way).toBeDefined()
       expect(saidIn(own.notes).join()).toMatch(/\d+ of 102 answers right/)
       expect(saidIn(own.notes)).toContain('whole job not tested')
@@ -253,7 +258,8 @@ describe('a form of our own', () => {
   })
 
   test('has the command that switches it on, unless it is on by itself', () => {
-    for (const { when, way } of found.own) expect(way === undefined).toBe(when.how !== 'switch')
+    for (const { when, way } of found.own)
+      expect(way === undefined).toBe(!['switch', 'start'].includes(when.how))
     expect(english).toContain(`${PROGRAM_ID} switch lists.find on`)
   })
 })
@@ -327,15 +333,17 @@ describe('the version of a way', () => {
     expect(at('on')).toEqual({ how: 'on', version: TABLE.released.slice(1), out: true })
     expect(at('asks', true)).toEqual({ how: 'asks', version: TABLE.upcoming.slice(1), out: false })
     expect([at('waits').how, at('off').how]).toEqual(['switch', 'switch'])
+    expect(at('waits', undefined, 'search.grep').how).toBe('start')
+    expect(at('asks', undefined, 'page.pasted-page').how).toBe('asks')
   })
 
   test('is said to be out once the released version has it', () => {
-    for (const { when } of found.own) expect([when.version, when.out]).toEqual(['0.3.0', true])
+    for (const { when } of found.own) expect([when.version, when.out]).toEqual(['0.3.1', true])
     expect(found.called.map(({ tool, when }) => [tool, when?.version, when?.how])).toEqual([
-      ['jq', '0.3.0', 'on'],
-      ['graphify', '0.3.0', 'on'],
-      ['html-to-markdown', '0.3.0', 'asks'],
-      ['esbuild', '0.3.0', 'asks'],
+      ['jq', '0.3.1', 'start'],
+      ['graphify', '0.3.1', 'start'],
+      ['html-to-markdown', '0.3.1', 'asks'],
+      ['esbuild', '0.3.1', 'asks'],
     ])
   })
 })
@@ -348,8 +356,8 @@ describe('the lighter start', () => {
   })
 
   test('is the choice of the person, and says what speaks against it', () => {
-    expect(start.when).toEqual({ how: 'switch', version: '0.3.0', out: true })
-    expect(start.four?.when).toEqual({ how: 'asks', version: '0.3.0', out: true })
+    expect(start.when).toEqual({ how: 'switch', version: '0.3.1', out: true })
+    expect(start.four?.when).toEqual({ how: 'asks', version: '0.3.1', out: true })
     for (const words of [
       'Right jobs: 130 of 142, against 131 without it.',
       'Claude may miss a skill.',

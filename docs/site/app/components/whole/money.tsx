@@ -1,6 +1,7 @@
 import { decimal, int } from '../../../src/format.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Cents, Whole } from './data.server.ts'
+import { Coded } from '../select/line.tsx'
 import { KINDS, ONLY_START, WAS_ON } from './words.ts'
 import './whole.css'
 
@@ -66,7 +67,9 @@ export function WholeMoney({ of: { id, money, moneySoon } }: { of: Whole }) {
           </tr>
         </tbody>
       </table>
-      <p>{WAS_ON[id][language]}</p>
+      <p>
+        <Coded>{WAS_ON[id][language]}</Coded>
+      </p>
       {money.start && (
         <p>
           {t(

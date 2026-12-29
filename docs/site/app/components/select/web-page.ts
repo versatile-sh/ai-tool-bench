@@ -35,9 +35,9 @@ export const WEB_PAGE_SAID: Words[] = [
       'O que ele deixa de fora: os campos dos formulários, alguns endereços de links, scripts, estilos e quase toda a marcação.',
   },
   {
-    en: 'We tried a short form of our own: between it and html-to-markdown, no difference in price is proven. The next version of Setsuzoku, 0.3.0, offers it for a pasted page with form fields. It is measured only for pasted pages and not offered as a command yet.',
+    en: 'We tried a short form of our own: between it and html-to-markdown, no difference in price is proven. Setsuzoku offers it for a pasted page with form fields. It is measured only for pasted pages and not offered as a command yet.',
     'pt-br':
-      'Testamos uma forma curta nossa: entre ela e o html-to-markdown, nenhuma diferença de preço está provada. A próxima versão do Setsuzoku, a 0.3.0, a oferece para uma página colada com campos de formulário. Ela foi medida só em páginas coladas e ainda não é oferecida como comando.',
+      'Testamos uma forma curta nossa: entre ela e o html-to-markdown, nenhuma diferença de preço está provada. O Setsuzoku a oferece para uma página colada com campos de formulário. Ela foi medida só em páginas coladas e ainda não é oferecida como comando.',
   },
   {
     en: `The agent could use the internet and did, in ${WEB_PAGE.network.markdown} of ${WEB_PAGE.network.of} sessions with Markdown, ${WEB_PAGE.network.ours} with our form and ${WEB_PAGE.network.html} with HTML: with Markdown it fetched live pages.`,

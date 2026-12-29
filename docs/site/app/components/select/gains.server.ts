@@ -49,7 +49,7 @@ import { rightWords, toneFor } from './words.ts'
 import { calledOf, textOf, verdicts, type Part, type Verdict, type Verdicts } from './verdicts.server.ts'
 
 /** Who starts a way, and the version that has it. */
-export type When = { how: 'on' | 'asks' | 'switch'; version: string; out: boolean }
+export type When = { how: 'on' | 'start' | 'asks' | 'switch'; version: string; out: boolean }
 
 /** What one way did: its result, the picture of it, and a few quiet words. */
 export type Side = { name?: Words; tool?: string; tone: Tone; badge: Words; part?: Part; notes: Words[] }
@@ -106,8 +106,8 @@ const HOW: Record<CallRow['standing'], When['how']> = {
 }
 
 /** Who starts a call, and the first version that does it like that. */
-export const whenOf = ({ standing, next }: Pick<CallRow, 'standing' | 'next'>): When => ({
-  how: HOW[standing],
+export const whenOf = ({ id, standing, next }: Pick<CallRow, 'id' | 'standing' | 'next'>): When => ({
+  how: HOW[standing] !== 'asks' && TABLE.start.includes(id) ? 'start' : HOW[standing],
   version: (next ? TABLE.upcoming : TABLE.released).slice(1),
   out: !next,
 })
@@ -289,7 +289,7 @@ export function ownGains(
           ...(exam ? [{ name: COUNTED_AT.exam, href: EXAM_AT }] : []),
           { name: COUNTED_AT.lengths, href: `${COUNTS}#our-own-short-forms` },
         ],
-        way: when.how === 'switch' ? flavor.way : undefined,
+        way: when.how === 'switch' || when.how === 'start' ? flavor.way : undefined,
       },
     ]
   })
@@ -300,7 +300,10 @@ function calledGains(rows: CallRow[], beside: string[]): Called[] {
   return (['on', 'asks'] as const).flatMap((how) =>
     calledOf(rows, how)
       .filter(({ tool, ours }) => tool && !ours && !beside.includes(tool))
-      .map((one) => Object.assign({}, one, { when: whenOf({ standing: how, next: one.next }) })),
+      .map((one) => {
+        const { id } = rows.find(({ tool, standing }) => tool === one.tool && standing === how) ?? one
+        return Object.assign({}, one, { when: whenOf({ id, standing: how, next: one.next }) })
+      }),
   )
 }
 

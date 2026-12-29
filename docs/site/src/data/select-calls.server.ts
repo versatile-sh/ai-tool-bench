@@ -52,6 +52,8 @@ export type Table = {
   upcoming: string
   /** The calls that this version adds or turns on, by their ids: people get them with the next release. */
   next: string[]
+  /** The calls that `setsuzoku start` sets up, by their ids; it asks before the ones that lose something. */
+  start: string[]
   today: {
     from: string
     /** The day of the newest recording, such as 2026-12-24. */

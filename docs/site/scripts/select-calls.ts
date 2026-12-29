@@ -90,8 +90,21 @@ const others = read('tables/today.tsv')
     return [[id, { tool: row === 'tested' ? tool : undefined, test, side }]]
   })
 
+/** The ways that one command of the program turns on or asks about. */
+const start = read('tables/start.tsv')
+  .split('\n')
+  .flatMap((line) => (line.startsWith('way\t') ? line.split('\t').slice(1) : []))
+
 const upcoming = `v${text(obj(obj(parse(read('Cargo.toml')))['package'])['version'])}`
 
-const copy = { commit, released, upcoming, next, today, facts: Object.fromEntries([...functions, ...others]) }
+const copy = {
+  commit,
+  released,
+  upcoming,
+  next,
+  start,
+  today,
+  facts: Object.fromEntries([...functions, ...others]),
+}
 writeFileSync(COPY, `${JSON.stringify(copy, null, 2)}\n`)
 console.log(`${COPY} is the table of ${from}. Now run: bun test src/data/select.test.ts`)
