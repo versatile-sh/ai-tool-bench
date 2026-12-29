@@ -139,7 +139,7 @@ describe('the number for all of our program', () => {
     const page = drawn({ kinds: { page: [0.12, 0.07], plain: [0.08, 0.05], all: [0.1, 0.06] } })
 
     expect(page).toMatch(
-      /class="whole-big"><strong>40% cheaper<\/strong><\/p><p>By our estimate, about 3 of the 4 cents saved come from the smaller start, which stays off by default\.</u,
+      /class="whole-big"><strong>40% cheaper<\/strong>.*<\/div><p>By our estimate, about 3 of the 4 cents saved come from the smaller start, which stays off by default\.</u,
     )
     expect(page).toContain('On short jobs of about 10 cents.')
     expect(page).toContain('<td>12.0</td><td>7.0</td><td>5.0</td>')
@@ -205,14 +205,21 @@ describe('the number for all of our program', () => {
     const main = readWhole(played({ kinds }), '/usual', 'overall-usual-start')
     const page = shown([main])
 
-    expect(main?.money?.same.toSorted()).toEqual(['change', 'plain'])
-    expect(page).toContain('It saves nothing on plain reading and renames: none of its ways helps there.')
+    expect(main?.gains.map(({ kind }) => kind)).toEqual(['page', 'plain', 'change'])
+    expect(page.match(/no gain/gu)?.length).toBeGreaterThanOrEqual(2)
+    expect(page).toContain('Read a pasted web page')
     expect(page.split('<details')[0]).toContain('The form for pasted logs is not in this number.')
     expect(page).not.toContain('only the smaller start')
     expect(page).not.toContain('-0.0')
-    expect(shown([main], '/pt-br')).toContain(
-      'Não economiza nada em leitura simples e trocas de nome: ali nenhum dos caminhos dele ajuda.',
-    )
+    expect(shown([main], '/pt-br')).toContain('sem ganho')
+  })
+
+  test('puts the price soon after another session beside the first one, each with its own name', () => {
+    const page = drawn({})
+
+    expect(page).toContain('First session <small>nothing stored yet</small>')
+    expect(page).toContain('Soon after another <small>less than an hour later</small>')
+    expect(page).toContain('<strong>30% cheaper</strong>')
   })
 
   test('claims no saving in words where none is proven', () => {

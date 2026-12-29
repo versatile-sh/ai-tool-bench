@@ -1,19 +1,16 @@
 import { Link } from 'react-router'
-import { PROGRAM } from '../../../src/data/program.ts'
 import { int } from '../../../src/format.ts'
 import { State } from '../../kit/index.tsx'
 import { Fold } from '../../kit/motion.tsx'
 import { OwnRule } from '../score/own-rule.tsx'
 import { share } from '../score/words.ts'
-import { TwoBars } from '../two-bars.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Whole } from './data.server.ts'
+import { WholeGains, WholeMoments } from './gains.tsx'
 import { WholeMoney, WholeSize } from './money.tsx'
 import { WholeStart } from './start.tsx'
-import { BESIDE, ENDINGS, KINDS_IN, MOVED, NOT_IN, TITLES, WAS_ON } from './words.ts'
+import { BESIDE, ENDINGS, MOVED, NOT_IN, TITLES, WAS_ON } from './words.ts'
 import './whole.css'
-
-const WHOLE = 100
 
 type Language = ReturnType<typeof useLanguage>
 
@@ -43,23 +40,11 @@ function Source({ of: { money } }: { of: Whole }) {
   )
 }
 
-/** Where nothing was saved, and what is not in the number, so that nobody expects it there. */
-function Limits({ of: { id, money } }: { of: Whole }) {
-  const { t, language } = useLanguage()
+/** What is not in the number, so that nobody expects it there. */
+function Limits({ of: { id } }: { of: Whole }) {
+  const { language } = useLanguage()
   const missing = NOT_IN[id]?.[language]
-  const same = (money?.same ?? []).map((kind) => KINDS_IN[kind]?.[language] ?? kind)
-  const kinds = new Intl.ListFormat(language, { type: 'conjunction' }).format(same.toSorted())
-  if (!missing) return null
-  return (
-    <p>
-      {same.length > 0 &&
-        `${t(
-          `It saves nothing on ${kinds}: none of its ways helps there.`,
-          `Não economiza nada em ${kinds}: ali nenhum dos caminhos dele ajuda.`,
-        )} `}
-      {missing}
-    </p>
-  )
+  return missing ? <p className="whole-note">{missing}</p> : null
 }
 
 /** Everything else about one test, closed until somebody asks for it. */
@@ -124,34 +109,21 @@ function Beside({ of }: { of: Whole }) {
 /** The price of the same jobs without our program and with it, whichever way it went: the facts first, the rest closed. */
 export function WholeRow({ of: [main, ...others] }: { of: Whole[] }) {
   const words = useLanguage()
-  const { t, language } = words
+  const { language } = words
   if (!main) return null
   const { tone, says } = ENDINGS[main.ending]
-  const left = WHOLE + main.price.change
   return (
     <section className="whole k-card" aria-labelledby="whole">
       <h2 id="whole">{TITLES[main.id][language]}</h2>
       <p>
         <State is={tone}>{says[language]}</State>
       </p>
-      <p className="whole-big">
-        <strong>{saidOf(main.price, words)}</strong>
-      </p>
+      <WholeMoments of={main} tone={tone} />
       <Source of={main} />
-      <TwoBars
-        before={t('Claude Code as it comes', 'Claude Code como vem')}
-        after={
-          main.id === 'overall'
-            ? t(`with all of ${PROGRAM}`, `com todo o ${PROGRAM}`)
-            : t(`with ${PROGRAM}`, `com o ${PROGRAM}`)
-        }
-        left={left}
-        tone={tone}
-        most={Math.max(WHOLE, left)}
-      />
       <p>
         {rightOf(main, words)} {main.strict && <OwnRule />}
       </p>
+      <WholeGains of={main} />
       <Limits of={main} />
       <Details of={main} />
       {others.map((one) => (

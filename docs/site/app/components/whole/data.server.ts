@@ -20,8 +20,6 @@ const START_SIDE = 'gentle'
 const START_TOOL = 'small-start'
 
 const PLAIN = 'plain'
-/** A change of less than this many percent, and not proven, counts as no saving. */
-const SAME = 1
 const CENTS = 100
 const PRICE = 'cost in dollars'
 const SOON = 'cost right after another session in dollars'
@@ -40,8 +38,6 @@ export type Cents = { without: number; own: number; saved: number }
 type Money = {
   all: Cents
   kinds: (Cents & { kind: string })[]
-  /** The kinds in which the price stayed the same: nothing of our program made them cheaper. */
-  same: string[]
   /** What the jobs save in which only the smaller start is at work; it stands for the start in every job. */
   start?: Cents & { kind: string }
 }
@@ -58,12 +54,17 @@ export type StartAlone = {
   href: string
 }
 
+/** What one kind of job costs less in a first session, and soon after another one. */
+export type Gain = { kind: string; price: Price; soon?: Price }
+
 export type Whole = {
   id: WholeId
   ending: Ending
   price: Price
   /** Less than an hour after another session. */
   soon?: Price
+  /** The change of each kind of job, the largest saving first. */
+  gains: Gain[]
   money?: Money
   /** The same money less than an hour after another session. */
   moneySoon?: Money
@@ -78,10 +79,16 @@ export type Whole = {
 
 const MOVES: Partial<Record<Paired['verdict'], Moved>> = { improves: 'less', worsens: 'more' }
 
-const priceOf = (paired: Paired | undefined): Price | undefined =>
-  paired?.totalChange === undefined
-    ? undefined
-    : { change: paired.totalChange, moved: MOVES[paired.verdict] ?? 'open' }
+/** From the totals where they are known, so that a change is not rounded a second time. */
+const priceOf = (paired: Paired | undefined): Price | undefined => {
+  if (paired?.totalChange === undefined) return undefined
+  const { totalChange, referenceTotal, candidateTotal, verdict } = paired
+  const change =
+    referenceTotal && candidateTotal !== undefined
+      ? CENTS * (candidateTotal / referenceTotal - 1)
+      : totalChange
+  return { change, moved: MOVES[verdict] ?? 'open' }
+}
 
 function centsOf(paired: Paired | undefined): Cents | undefined {
   if (!paired?.n || paired.referenceTotal === undefined || paired.candidateTotal === undefined)
@@ -100,16 +107,20 @@ function moneyOf(own: Comparison | undefined, metric: string, smaller: boolean):
       return cents ? [Object.assign({ kind }, cents)] : []
     })
     .toSorted((a, b) => b.saved - a.saved)
-  const same = kinds.flatMap(({ kind }) => {
-    const price = priceOf(own.groups.find(({ name }) => name === kind)?.metrics[metric])
-    return price?.moved === 'open' && Math.abs(price.change) < SAME ? [kind] : []
-  })
   const plain =
     smaller && own.metrics[metric]?.verdict === 'improves'
       ? kinds.find(({ kind }) => kind === PLAIN)
       : undefined
-  return { all, kinds, same, start: plain && plain.saved > 0 && plain.saved < all.saved ? plain : undefined }
+  return { all, kinds, start: plain && plain.saved > 0 && plain.saved < all.saved ? plain : undefined }
 }
+
+const gainsOf = (own: Comparison | undefined): Gain[] =>
+  (own?.groups ?? [])
+    .flatMap(({ name: kind, metrics }) => {
+      const price = priceOf(metrics[PRICE])
+      return price ? [{ kind, price, soon: priceOf(metrics[SOON]) }] : []
+    })
+    .toSorted((a, b) => a.price.change - b.price.change)
 
 /** The numbers of a finished recording with all parts of our program on, whatever came out; a first part says nothing. */
 export function readWhole(
@@ -134,6 +145,7 @@ export function readWhole(
     ending: ending(),
     price,
     soon: priceOf(own?.metrics[SOON]),
+    gains: gainsOf(own),
     money: moneyOf(own, PRICE, smaller),
     moneySoon: moneyOf(own, SOON, smaller),
     right: [right.reference, right.candidate],
