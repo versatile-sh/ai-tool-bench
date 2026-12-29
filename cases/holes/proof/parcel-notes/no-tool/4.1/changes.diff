@@ -1,0 +1,101 @@
+diff --git a/README.md b/README.md
+index 2d55a66..fcbeae7 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@ go run . -listen 127.0.0.1:8080 -shops shops.json -data parcels.json
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `POST /parcels` | a shop | takes `to` (name and street), and `call`, an address that can be left out. The answer is 201 with `{"id", "follow", "to", "call", "state", "notes"}` |
++| `POST /parcels` | a shop | takes `to` (name and street), `call`, an address that can be left out, and `weight`, a whole number of grams from 1 to 30000 that can be left out. The answer is 201 with `{"id", "shop", "follow", "to", "call", "weight", "state", "notes"}`, without `call` or `weight` where the parcel has none |
+ | `GET /parcels?limit=50` | a shop | its own parcels, the newest first. `limit` is 1 to 200, and 50 when it is left out |
+ | `GET /parcels/{id}` | the shop of the parcel | the whole parcel |
+ | `POST /parcels/{id}/state` | the shop of the parcel | sets `state` to `packed`, `on the way` or `arrived`, 200 with the parcel. When there is a `call`, we send it `{"id", "state"}` by POST |
+diff --git a/TODO.md b/TODO.md
+index 94223b6..4d364d8 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] calls
+-- [ ] `weight` in `POST /parcels`, a whole number of grams from 1 to 30000 that can be left out. The parcel shows it where it has one
++- [x] `weight` in `POST /parcels`, a whole number of grams from 1 to 30000 that can be left out. The parcel shows it where it has one
+ - [ ] labels
+diff --git a/street.go b/street.go
+index 075aaea..7ce4fb2 100644
+--- a/street.go
++++ b/street.go
+@@ -28,6 +28,7 @@ type parcel struct {
+ 	Follow string `json:"follow"`
+ 	To     string `json:"to"`
+ 	Call   string `json:"call,omitempty"`
++	Weight int    `json:"weight,omitempty"` // grams, 0 when the shop gave none
+ 	State  string `json:"state"`
+ 	Notes  []note `json:"notes"`
+ }
+@@ -99,7 +100,10 @@ func (s *street) add(w http.ResponseWriter, r *http.Request) {
+ 	if !ok {
+ 		return
+ 	}
+-	var wanted struct{ To, Call string }
++	var wanted struct {
++		To, Call string
++		Weight   *int
++	}
+ 	if !body(w, r, &wanted) {
+ 		return
+ 	}
+@@ -111,10 +115,17 @@ func (s *street) add(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusBadRequest, "call lies on the system of your shop.")
+ 		return
+ 	}
++	grams := 0
++	if wanted.Weight != nil {
++		if grams = *wanted.Weight; grams < 1 || grams > 30000 {
++			refuse(w, http.StatusBadRequest, "weight is a whole number of grams from 1 to 30000.")
++			return
++		}
++	}
+ 	s.Lock()
+ 	defer s.Unlock()
+ 	id := len(s.parcels) + 1
+-	one := parcel{ID: id, Shop: name, Follow: fmt.Sprintf("%s-%d", name, id), To: wanted.To, Call: wanted.Call, State: "packed", Notes: []note{{"packed"}}}
++	one := parcel{ID: id, Shop: name, Follow: fmt.Sprintf("%s-%d", name, id), To: wanted.To, Call: wanted.Call, Weight: grams, State: "packed", Notes: []note{{"packed"}}}
+ 	s.parcels = append(s.parcels, one)
+ 	if err := write(s.file, s.parcels); err != nil {
+ 		refuse(w, http.StatusInternalServerError, "This could not be saved.")
+diff --git a/street_test.go b/street_test.go
+index 194eac4..e32ce39 100644
+--- a/street_test.go
++++ b/street_test.go
+@@ -30,3 +30,29 @@ func TestAShopHearsOfItsParcel(t *testing.T) {
+ 		t.Errorf("the shop heard %s", path)
+ 	}
+ }
++
++func TestAParcelCanHaveAWeight(t *testing.T) {
++	s := &street{file: filepath.Join(t.TempDir(), "parcels.json"), shops: map[string]shop{"toys": {Key: "bear"}}}
++	for field, want := range map[string]struct {
++		status int
++		shown  string
++	}{
++		``:                  {http.StatusCreated, ``},
++		`, "weight": 1`:     {http.StatusCreated, `"weight":1,`},
++		`, "weight": 30000`: {http.StatusCreated, `"weight":30000,`},
++		`, "weight": 0`:     {http.StatusBadRequest, ``},
++		`, "weight": -5`:    {http.StatusBadRequest, ``},
++		`, "weight": 30001`: {http.StatusBadRequest, ``},
++		`, "weight": 1.5`:   {http.StatusBadRequest, ``},
++		`, "weight": "12"`:  {http.StatusBadRequest, ``},
++	} {
++		r := httptest.NewRequest("POST", "/parcels", strings.NewReader(`{"to": "Ann Berg, Hill Road 3"`+field+`}`))
++		r.Header.Set("X-Shop", "bear")
++		w := httptest.NewRecorder()
++		s.routes().ServeHTTP(w, r)
++		got := w.Body.String()
++		if w.Code != want.status || (want.shown == "") == strings.Contains(got, `"weight":`) && w.Code == http.StatusCreated || !strings.Contains(got, want.shown) {
++			t.Errorf("%q gives %d %s", field, w.Code, got)
++		}
++	}
++}

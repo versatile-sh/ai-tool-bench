@@ -36,6 +36,8 @@ type Place = { id: string; name: Words; href: string }
 /** What one test answers, in the words that its own page uses. */
 export type Said = Place & {
   answer?: Answer
+  /** Said in place of the price, where the test asks for better work. */
+  sought?: Plain
   /** What was asked of it and how much was tested, for the line under the answer. */
   task?: { items: Words }
   tested?: Tested
@@ -152,6 +154,7 @@ function saidOf(test: Test, tool: string, side?: Side): Said {
   return {
     ...place,
     answer: score?.answer,
+    sought: SOUGHT[row.id],
     task: score?.task && { items: score.task.items },
     tested: score?.tested,
     kept: score?.task?.kept ?? FACTS,
@@ -339,6 +342,28 @@ const TOGETHER: Record<string, Plain & { page: string }> = {
   },
 }
 
+/** The answer of a test that asks for better work and not for a saving, where a higher price is no reason against the tool. */
+const SOUGHT: Record<string, Plain> = {
+  holes: {
+    title: {
+      en: 'Repairs planted holes without a second request: 59 of 60 services had none left, against 3 of 60 without it.',
+      'pt-br':
+        'Conserta falhas plantadas sem um segundo pedido: 59 de 60 serviços ficaram sem nenhuma, contra 3 de 60 sem ele.',
+    },
+    more: [
+      {
+        en: 'It does not show that Claude finds more. Without our sentences it named most of the open holes in the replies that we read, and asked whether to repair them. Nobody answered.',
+        'pt-br':
+          'Isto não mostra que o Claude acha mais falhas. Sem as nossas frases, ele citou a maioria das falhas abertas nas respostas que lemos e perguntou se devia consertar. Ninguém respondeu.',
+      },
+      {
+        en: 'Each job is 72% more expensive, which is proven, and takes longer.',
+        'pt-br': 'Cada tarefa fica 72% mais cara, com prova, e demora mais.',
+      },
+    ],
+  },
+}
+
 /** What a session knew in each test about remembering. */
 const SAYS: Record<string, Words> = {
   'memory-said': {
@@ -388,7 +413,7 @@ function factsOf(tests: Test[], sides: Side[], tool: string): Fact[] {
   const { of, only } = chosen(tool)
   return tests.flatMap(({ row }): Fact[] => {
     const { answer } = row
-    if (!answer || row.unused) return []
+    if (!answer || row.unused || SOUGHT[row.id]) return []
     const whole = row.section === 'jobs'
     const choice = of(row.id)
     const list = sides.find(({ id }) => id === row.id)
@@ -426,7 +451,9 @@ export function digestOf(suiteId: string, tool: string): Digest | undefined {
   })
   const plain = PLAIN[tool]
   const together = TOGETHER[tool]
-  const jobs = tests.filter(({ row }) => row.section === 'jobs')
+  const jobs = tests
+    .filter(({ row }) => row.section === 'jobs')
+    .toSorted((a, b) => Number(a.row.id in SOUGHT) - Number(b.row.id in SOUGHT))
   const whole = plain ? byQuestion(jobs.map((test) => ({ ...test, id: test.row.id }))) : jobs
   const texts = tests.filter(({ row }) => row.section !== 'jobs')
   const leading = whole.length > 0 ? whole : texts.slice(0, 1)

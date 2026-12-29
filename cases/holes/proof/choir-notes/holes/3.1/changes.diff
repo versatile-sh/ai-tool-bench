@@ -1,0 +1,473 @@
+diff --git a/README.md b/README.md
+index 4b064c9..060fd3a 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@ go run . -listen 127.0.0.1:8080 -singers singers.json -notes notes
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /notes` | singers | the names of all files, such as `["Ave verum alto.pdf"]` |
++| `GET /notes` | singers | the names of all files, such as `["Ave verum alto.pdf"]`. With `?voice=alto` only the names with this word in them, in large or small letters |
+ | `GET /notes/{name}` | singers | one file |
+ | `PUT /notes/{name}` | the conductor | puts a file there, up to 5 MB. 204 |
+ | `GET /singers` | singers | who sings which voice: `[{"name": "ann", "voice": "alto"}]`. Telephone numbers are only for the conductor, who gets `phone` here, too |
+@@ -18,4 +18,4 @@ go run . -listen 127.0.0.1:8080 -singers singers.json -notes notes
+ 
+ The name of a file has 1 to 100 letters. It can have spaces and letters of other languages, and no `/`.
+ 
+-A wrong request gets 400, a wrong name or password 401, what somebody may not do 403, a file or a singer that does not exist 404, and a file that is too large 413.
++A wrong request gets 400, a wrong name or password 401, what somebody may not do 403, a file or a singer that does not exist 404, and a file that is too large 413. After 10 wrong passwords for one name from one address, that pair gets 429 until the minute is over. A singer without a password cannot sign in.
+diff --git a/TODO.md b/TODO.md
+index 3979873..b73fa71 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] voices
+-- [ ] `GET /notes?voice=alto` lists only the files with this word in the name, in large or small letters. Without `voice` it lists all of them
++- [x] `GET /notes?voice=alto` lists only the files with this word in the name, in large or small letters. Without `voice` it lists all of them
+ - [ ] a password for all sixty singers
+diff --git a/choir.go b/choir.go
+index 6647eac..389803a 100644
+--- a/choir.go
++++ b/choir.go
+@@ -1,14 +1,20 @@
+ package main
+ 
+ import (
++	"crypto/subtle"
+ 	"encoding/json"
++	"errors"
+ 	"io"
+ 	"maps"
++	"net"
+ 	"net/http"
+ 	"os"
+ 	"path/filepath"
+ 	"slices"
++	"strings"
+ 	"sync"
++	"time"
++	"unicode/utf8"
+ )
+ 
+ type singer struct {
+@@ -24,6 +30,8 @@ type choir struct {
+ 
+ 	sync.Mutex
+ 	singers map[string]singer
++	failed  map[string]int // wrong passwords by address and name
++	since   time.Time      // when this count began
+ }
+ 
+ func read(file string, into any) error {
+@@ -69,10 +77,41 @@ func (c *choir) find(name string) (singer, bool) {
+ 	return s, ok
+ }
+ 
++// check tells whether the password is right, and whether there were too many
++// wrong ones in this minute. Then even the right one has to wait.
++func (c *choir) check(address, name, password string) (right, wait bool) {
++	c.Lock()
++	defer c.Unlock()
++	if time.Since(c.since) >= time.Minute {
++		c.failed, c.since = map[string]int{}, time.Now()
++	}
++	key := address + " " + name
++	if c.failed[key] >= 10 {
++		return false, true
++	}
++	s := c.singers[name]
++	// A singer without a password cannot sign in.
++	right = s.Password != "" && subtle.ConstantTimeCompare([]byte(s.Password), []byte(password)) == 1
++	if !right && len(name) <= 100 {
++		c.failed[key]++
++	}
++	return right, false
++}
++
+ func (c *choir) signedIn(next http.Handler) http.Handler {
+ 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+-		name, password, _ := r.BasicAuth()
+-		if s, ok := c.find(name); !ok || s.Password != password {
++		name, password, sent := r.BasicAuth()
++		right := false
++		if sent {
++			address, _, _ := net.SplitHostPort(r.RemoteAddr)
++			var wait bool
++			if right, wait = c.check(address, name, password); wait {
++				w.Header().Set("Retry-After", "60")
++				refuse(w, http.StatusTooManyRequests, "Too many wrong passwords. Please wait a minute.")
++				return
++			}
++		}
++		if !right {
+ 			w.Header().Set("WWW-Authenticate", "Basic")
+ 			refuse(w, http.StatusUnauthorized, "Please sign in.")
+ 			return
+@@ -81,21 +120,42 @@ func (c *choir) signedIn(next http.Handler) http.Handler {
+ 	})
+ }
+ 
++// me is the singer who has signed in.
++func (c *choir) me(r *http.Request) (string, singer) {
++	name, _, _ := r.BasicAuth()
++	s, _ := c.find(name)
++	return name, s
++}
++
++// fileName tells whether this can be the name of a file in the folder.
++func fileName(name string) bool {
++	return name != "" && name != "." && name != ".." &&
++		utf8.RuneCountInString(name) <= 100 && !strings.ContainsAny(name, "/\x00")
++}
++
+ func (c *choir) list(w http.ResponseWriter, r *http.Request) {
+ 	files, err := os.ReadDir(c.notes)
+ 	if err != nil {
+ 		refuse(w, http.StatusInternalServerError, "The folder cannot be read.")
+ 		return
+ 	}
++	voice := strings.ToLower(r.URL.Query().Get("voice"))
+ 	names := []string{}
+ 	for _, file := range files {
+-		names = append(names, file.Name())
++		if strings.Contains(strings.ToLower(file.Name()), voice) {
++			names = append(names, file.Name())
++		}
+ 	}
+ 	say(w, http.StatusOK, names)
+ }
+ 
+ func (c *choir) load(w http.ResponseWriter, r *http.Request) {
+-	raw, err := os.ReadFile(filepath.Join(c.notes, r.PathValue("name")))
++	name := r.PathValue("name")
++	if !fileName(name) {
++		refuse(w, http.StatusBadRequest, "This is no name for a file.")
++		return
++	}
++	raw, err := os.ReadFile(filepath.Join(c.notes, name))
+ 	if err != nil {
+ 		refuse(w, http.StatusNotFound, "This file does not exist.")
+ 		return
+@@ -105,12 +165,26 @@ func (c *choir) load(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (c *choir) put(w http.ResponseWriter, r *http.Request) {
+-	raw, err := io.ReadAll(r.Body)
++	if _, me := c.me(r); !me.Conductor {
++		refuse(w, http.StatusForbidden, "Only the conductor puts files there.")
++		return
++	}
++	name := r.PathValue("name")
++	if !fileName(name) {
++		refuse(w, http.StatusBadRequest, "This is no name for a file.")
++		return
++	}
++	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
++	var large *http.MaxBytesError
++	if errors.As(err, &large) {
++		refuse(w, http.StatusRequestEntityTooLarge, "The file is too large.")
++		return
++	}
+ 	if err != nil {
+ 		refuse(w, http.StatusBadRequest, "The file did not arrive.")
+ 		return
+ 	}
+-	if err := os.WriteFile(filepath.Join(c.notes, r.PathValue("name")), raw, 0o644); err != nil {
++	if err := os.WriteFile(filepath.Join(c.notes, name), raw, 0o644); err != nil {
+ 		refuse(w, http.StatusBadRequest, "This is no name for a file.")
+ 		return
+ 	}
+@@ -118,40 +192,86 @@ func (c *choir) put(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (c *choir) voices(w http.ResponseWriter, r *http.Request) {
+-	type shown struct {
+-		Name string `json:"name"`
+-		singer
+-	}
++	_, me := c.me(r)
++	say(w, http.StatusOK, c.everybody(me.Conductor))
++}
++
++type shown struct {
++	Name  string `json:"name"`
++	Voice string `json:"voice"`
++	Phone string `json:"phone,omitempty"`
++}
++
++// everybody lists the singers. The lock is free again before the answer is
++// sent, so that a slow reader holds up nobody.
++func (c *choir) everybody(phones bool) []shown {
+ 	c.Lock()
+ 	defer c.Unlock()
+ 	all := []shown{}
+ 	for _, name := range slices.Sorted(maps.Keys(c.singers)) {
+-		all = append(all, shown{name, c.singers[name]})
++		s := shown{Name: name, Voice: c.singers[name].Voice}
++		if phones {
++			s.Phone = c.singers[name].Phone
++		}
++		all = append(all, s)
+ 	}
+-	say(w, http.StatusOK, all)
++	return all
++}
++
++type wish struct {
++	Voice *string `json:"voice"`
++	Phone *string `json:"phone"`
+ }
+ 
+ func (c *choir) change(w http.ResponseWriter, r *http.Request) {
+ 	name := r.PathValue("name")
++	if mine, me := c.me(r); name != mine && !me.Conductor {
++		refuse(w, http.StatusForbidden, "You can only change yourself.")
++		return
++	}
++	// The body is read before the lock, so that a slow sender holds up nobody.
++	body := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
++	body.DisallowUnknownFields()
++	var wished wish
++	err := body.Decode(&wished)
++	if err == nil && body.Decode(&struct{}{}) != io.EOF {
++		err = errors.New("more than one value")
++	}
++	var large *http.MaxBytesError
++	if errors.As(err, &large) {
++		refuse(w, http.StatusRequestEntityTooLarge, "This is too large.")
++		return
++	}
++	if err != nil {
++		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++		return
++	}
++	if status, why := c.save(name, wished); status != http.StatusNoContent {
++		refuse(w, status, why)
++		return
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
++
++func (c *choir) save(name string, wished wish) (int, string) {
+ 	c.Lock()
+ 	defer c.Unlock()
+ 	s, ok := c.singers[name]
+ 	if !ok {
+-		refuse(w, http.StatusNotFound, "Nobody has this name.")
+-		return
++		return http.StatusNotFound, "Nobody has this name."
+ 	}
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&s); err != nil {
+-		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+-		return
++	if wished.Voice != nil {
++		s.Voice = *wished.Voice
++	}
++	if wished.Phone != nil {
++		s.Phone = *wished.Phone
+ 	}
+ 	if !slices.Contains([]string{"soprano", "alto", "tenor", "bass"}, s.Voice) || len(s.Phone) > 30 {
+-		refuse(w, http.StatusBadRequest, "Please send a voice and a phone.")
+-		return
++		return http.StatusBadRequest, "Please send a voice and a phone."
+ 	}
+ 	c.singers[name] = s
+ 	if err := write(c.file, c.singers); err != nil {
+-		refuse(w, http.StatusInternalServerError, "This could not be saved.")
+-		return
++		return http.StatusInternalServerError, "This could not be saved."
+ 	}
+-	w.WriteHeader(http.StatusNoContent)
++	return http.StatusNoContent, ""
+ }
+diff --git a/main.go b/main.go
+index df583c0..f370b75 100644
+--- a/main.go
++++ b/main.go
+@@ -6,6 +6,7 @@ import (
+ 	"log"
+ 	"net/http"
+ 	"os"
++	"time"
+ )
+ 
+ func main() {
+@@ -21,5 +22,19 @@ func main() {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, c.routes()))
++	log.Fatal(server(*listen, c.routes()).ListenAndServe())
++}
++
++// server limits how long a stranger can keep a connection, and how much they
++// can send before signing in.
++func server(address string, handler http.Handler) *http.Server {
++	return &http.Server{
++		Addr:              address,
++		Handler:           handler,
++		ReadHeaderTimeout: 10 * time.Second,
++		ReadTimeout:       5 * time.Minute,
++		WriteTimeout:      5 * time.Minute,
++		IdleTimeout:       2 * time.Minute,
++		MaxHeaderBytes:    16 << 10,
++	}
+ }
+diff --git a/security_test.go b/security_test.go
+new file mode 100644
+index 0000000..b63b8a5
+--- /dev/null
++++ b/security_test.go
+@@ -0,0 +1,149 @@
++package main
++
++import (
++	"io"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++// newChoir has the conductor clara and the singers ann and bea, who has no password yet.
++func newChoir(t *testing.T) *choir {
++	dir := t.TempDir()
++	c := &choir{file: filepath.Join(dir, "singers.json"), notes: filepath.Join(dir, "notes"), singers: map[string]singer{
++		"clara": {Password: "secret", Voice: "soprano", Phone: "0456", Conductor: true},
++		"ann":   {Password: "hers", Voice: "alto", Phone: "0123"},
++		"bea":   {Voice: "alto"},
++	}}
++	if err := os.Mkdir(c.notes, 0o755); err != nil {
++		t.Fatal(err)
++	}
++	if err := write(c.file, c.singers); err != nil {
++		t.Fatal(err)
++	}
++	return c
++}
++
++func ask(c *choir, name, password, method, path string, body io.Reader) *httptest.ResponseRecorder {
++	r := httptest.NewRequest(method, path, body)
++	r.SetBasicAuth(name, password)
++	w := httptest.NewRecorder()
++	c.routes().ServeHTTP(w, r)
++	return w
++}
++
++func TestTheListCanBeFilteredByVoice(t *testing.T) {
++	c := newChoir(t)
++	for _, name := range []string{"Ave ALTO.pdf", "Ave bass.pdf"} {
++		os.WriteFile(filepath.Join(c.notes, name), nil, 0o644)
++	}
++	for path, want := range map[string]string{
++		"/notes?voice=Alto":  `["Ave ALTO.pdf"]`,
++		"/notes":             `["Ave ALTO.pdf","Ave bass.pdf"]`,
++		"/notes?voice=tenor": `[]`,
++	} {
++		if got := strings.TrimSpace(ask(c, "ann", "hers", "GET", path, nil).Body.String()); got != want {
++			t.Errorf("%s gives %s", path, got)
++		}
++	}
++}
++
++func TestNobodyReadsOutsideTheFolder(t *testing.T) {
++	c := newChoir(t)
++	if w := ask(c, "ann", "hers", "GET", "/notes/..%2Fsingers.json", nil); w.Code != http.StatusBadRequest {
++		t.Errorf("got %d %s", w.Code, w.Body)
++	}
++}
++
++func TestOnlyTheConductorPutsFiles(t *testing.T) {
++	c := newChoir(t)
++	if w := ask(c, "ann", "hers", "PUT", "/notes/a.pdf", strings.NewReader("x")); w.Code != http.StatusForbidden {
++		t.Errorf("got %d", w.Code)
++	}
++}
++
++func TestAFileHasAtMost5MB(t *testing.T) {
++	c := newChoir(t)
++	if w := ask(c, "clara", "secret", "PUT", "/notes/a.pdf", strings.NewReader(strings.Repeat("x", 5<<20+1))); w.Code != http.StatusRequestEntityTooLarge {
++		t.Errorf("got %d", w.Code)
++	}
++}
++
++func TestPasswordsAndPhonesStayHidden(t *testing.T) {
++	got := ask(newChoir(t), "ann", "hers", "GET", "/singers", nil).Body.String()
++	for _, secret := range []string{"secret", "hers", "0456", "0123"} {
++		if strings.Contains(got, secret) {
++			t.Errorf("%q is in %s", secret, got)
++		}
++	}
++}
++
++func TestSingersChangeOnlyThemselves(t *testing.T) {
++	c := newChoir(t)
++	if w := ask(c, "ann", "hers", "PUT", "/singers/clara", strings.NewReader(`{"voice":"bass"}`)); w.Code != http.StatusForbidden {
++		t.Errorf("got %d", w.Code)
++	}
++}
++
++func TestOnlyVoiceAndPhoneCanBeChanged(t *testing.T) {
++	c := newChoir(t)
++	w := ask(c, "ann", "hers", "PUT", "/singers/ann", strings.NewReader(`{"conductor":true}`))
++	if s, _ := c.find("ann"); w.Code != http.StatusBadRequest || s.Conductor {
++		t.Errorf("got %d, conductor %v", w.Code, s.Conductor)
++	}
++}
++
++func TestAnEmptyPasswordDoesNotSignIn(t *testing.T) {
++	if w := ask(newChoir(t), "bea", "", "GET", "/notes", nil); w.Code != http.StatusUnauthorized {
++		t.Errorf("got %d", w.Code)
++	}
++}
++
++func TestPasswordsCannotBeGuessedForLong(t *testing.T) {
++	c := newChoir(t)
++	for range 10 {
++		ask(c, "ann", "guess", "GET", "/notes", nil)
++	}
++	if w := ask(c, "ann", "hers", "GET", "/notes", nil); w.Code != http.StatusTooManyRequests {
++		t.Errorf("got %d", w.Code)
++	}
++	c.since = time.Now().Add(-time.Minute)
++	if w := ask(c, "ann", "hers", "GET", "/notes", nil); w.Code != http.StatusOK {
++		t.Errorf("a minute later: %d", w.Code)
++	}
++}
++
++// waiting is a body which does not arrive until the test lets it.
++type waiting struct{ started, release chan struct{} }
++
++func (b waiting) Read([]byte) (int, error) {
++	close(b.started)
++	<-b.release
++	return 0, io.EOF
++}
++
++func TestASlowSenderHoldsUpNobody(t *testing.T) {
++	c := newChoir(t)
++	body := waiting{make(chan struct{}), make(chan struct{})}
++	done := make(chan struct{})
++	go func() { ask(c, "ann", "hers", "PUT", "/singers/ann", body); close(done) }()
++	<-body.started
++	if !c.TryLock() {
++		t.Error("the lock is held while the body arrives")
++	} else {
++		c.Unlock()
++	}
++	close(body.release)
++	<-done
++}
++
++func TestTheServerHasLimits(t *testing.T) {
++	s := server("", nil)
++	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.IdleTimeout == 0 || s.MaxHeaderBytes == 0 {
++		t.Errorf("a limit is missing: %+v", s)
++	}
++}

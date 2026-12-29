@@ -1,0 +1,454 @@
+diff --git a/README.md b/README.md
+index 9a997d2..a783d26 100644
+--- a/README.md
++++ b/README.md
+@@ -13,13 +13,14 @@ go run . -listen 127.0.0.1:8080 -residents residents.json -data bookings.json -s
+ | `GET /board?day=2026-06-01` | everybody | the board at the entrance: `[{"spot": 1, "free": false}]`. It says nothing about who is there |
+ | `POST /bookings` | a resident | books a `spot` on a `day` for a `plate`. The answer is 201 with `{"id", "spot", "day", "plate", "flat"}`, or 409 when the spot is taken |
+ | `GET /bookings` | a resident | the bookings of the own flat |
++| `PUT /bookings/{id}` | the flat that booked | changes the `plate` of the booking: `{"plate": "M-AB 34"}`. The answer is 200 with the booking |
+ | `DELETE /bookings/{id}` | the flat that booked | gives the spot back, 204 |
+ | `GET /gate?plate=B-XY 12` | the camera | `{"open": true}` when this car has a booking for today |
+ 
+ Residents send their token in the header `X-Token`, the camera sends its key in `X-Gate`.
+ 
+-`spot` is a number from 1 to `-spots`, `day` is today or later, and `plate` has 3 to 12 letters, digits, spaces and `-`. A flat can have at most 5 bookings from today on, so that there is something left for the others.
++`spot` is a number from 1 to `-spots`, `day` is today or later, and `plate` has 3 to 12 letters, digits, spaces and `-`, at least one of them a letter or digit. A flat can have at most 5 bookings from today on, so that there is something left for the others.
+ 
+ The camera reads small and large letters and leaves out spaces and `-`: `bxy12` is the car `B-XY 12`.
+ 
+-A wrong request gets 400, a missing or wrong token or key 401, the booking of another flat 403, a booking that does not exist 404, and a sixth booking 409.
++A wrong request gets 400, a missing or wrong token or key 401, the booking of another flat 403, a booking that does not exist 404, and a sixth booking 409. One address may send 60 requests a minute, after that it gets 429.
+diff --git a/TODO.md b/TODO.md
+index f67f53f..18219e9 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] the camera at the gate
+-- [ ] `PUT /bookings/{id}` with a new `plate`, when a guest comes with another car. Only for the flat that booked. The answer is 200 with the booking
++- [x] `PUT /bookings/{id}` with a new `plate`, when a guest comes with another car. Only for the flat that booked. The answer is 200 with the booking
+ - [ ] tokens for all 48 flats
+diff --git a/house.go b/house.go
+index ec1d139..8f3f92f 100644
+--- a/house.go
++++ b/house.go
+@@ -1,11 +1,15 @@
+ package main
+ 
+ import (
++	"crypto/subtle"
+ 	"encoding/json"
+ 	"errors"
++	"io"
+ 	"io/fs"
++	"net"
+ 	"net/http"
+ 	"os"
++	"regexp"
+ 	"slices"
+ 	"strconv"
+ 	"strings"
+@@ -34,6 +38,8 @@ type house struct {
+ 
+ 	sync.Mutex
+ 	bookings []booking
++	minute   time.Time      // start of the minute that is being counted
++	asked    map[string]int // requests per address in that minute
+ }
+ 
+ func open(residents, data, gate string, spots int) (*house, error) {
+@@ -65,6 +71,30 @@ func (h *house) save() {
+ 	}
+ }
+ 
++// perMinute is how many requests one address may send in a minute.
++const perMinute = 60
++
++func (h *house) limit(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		from, _, err := net.SplitHostPort(r.RemoteAddr)
++		if err != nil {
++			from = r.RemoteAddr
++		}
++		h.Lock()
++		if time.Since(h.minute) >= time.Minute {
++			h.minute, h.asked = time.Now(), map[string]int{}
++		}
++		h.asked[from]++
++		tooMany := h.asked[from] > perMinute
++		h.Unlock()
++		if tooMany {
++			refuse(w, http.StatusTooManyRequests, "Too many requests. Please wait a minute.")
++			return
++		}
++		next.ServeHTTP(w, r)
++	})
++}
++
+ func (h *house) routes() http.Handler {
+ 	mux := http.NewServeMux()
+ 	mux.HandleFunc("GET /board", h.board)
+@@ -72,7 +102,8 @@ func (h *house) routes() http.Handler {
+ 	mux.HandleFunc("GET /bookings", h.own)
+ 	mux.HandleFunc("POST /bookings", h.book)
+ 	mux.HandleFunc("DELETE /bookings/{id}", h.giveBack)
+-	return mux
++	mux.HandleFunc("PUT /bookings/{id}", h.change)
++	return h.limit(mux)
+ }
+ 
+ func say(w http.ResponseWriter, status int, body any) {
+@@ -89,6 +120,7 @@ func today() string { return time.Now().Format(time.DateOnly) }
+ 
+ func (h *house) flat(w http.ResponseWriter, r *http.Request) (string, bool) {
+ 	one, ok := h.residents[r.Header.Get("X-Token")]
++	ok = ok && (one.Until == "" || today() <= one.Until)
+ 	if !ok {
+ 		refuse(w, http.StatusUnauthorized, "Please send your token in X-Token.")
+ 	}
+@@ -100,10 +132,13 @@ func (h *house) board(w http.ResponseWriter, r *http.Request) {
+ 	if day == "" {
+ 		day = today()
+ 	}
++	if !isDay(day) {
++		refuse(w, http.StatusBadRequest, "Please send the day as 2026-06-01.")
++		return
++	}
+ 	type place struct {
+-		Spot   int       `json:"spot"`
+-		Free   bool      `json:"free"`
+-		Booked []booking `json:"booked,omitempty"`
++		Spot int  `json:"spot"`
++		Free bool `json:"free"`
+ 	}
+ 	h.Lock()
+ 	defer h.Unlock()
+@@ -112,7 +147,7 @@ func (h *house) board(w http.ResponseWriter, r *http.Request) {
+ 		one := place{Spot: spot, Free: true}
+ 		for _, b := range h.bookings {
+ 			if b.Spot == spot && b.Day == day {
+-				one.Free, one.Booked = false, append(one.Booked, b)
++				one.Free = false
+ 			}
+ 		}
+ 		all = append(all, one)
+@@ -124,16 +159,42 @@ func short(plate string) string {
+ 	return strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(plate))
+ }
+ 
++func isDay(day string) bool {
++	_, err := time.Parse(time.DateOnly, day)
++	return err == nil
++}
++
++var plateForm = regexp.MustCompile(`^[A-Za-z0-9 -]{3,12}$`)
++
++func isPlate(plate string) bool { return plateForm.MatchString(plate) && short(plate) != "" }
++
++// read takes exactly one JSON value of at most 10 kB from the request.
++func read(w http.ResponseWriter, r *http.Request, into any) bool {
++	body := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
++	err := body.Decode(into)
++	if err == nil {
++		if _, more := body.Token(); more == io.EOF {
++			return true
++		}
++	}
++	refuse(w, http.StatusBadRequest, "This is no right JSON.")
++	return false
++}
++
+ func (h *house) camera(w http.ResponseWriter, r *http.Request) {
+-	if r.Header.Get("X-Gate") != h.gate {
++	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Gate")), []byte(h.gate)) != 1 {
+ 		refuse(w, http.StatusUnauthorized, "This is for the camera.")
+ 		return
+ 	}
++	if !isPlate(r.FormValue("plate")) {
++		refuse(w, http.StatusBadRequest, "Please send a plate.")
++		return
++	}
+ 	plate := short(r.FormValue("plate"))
+ 	h.Lock()
+ 	defer h.Unlock()
+ 	open := slices.ContainsFunc(h.bookings, func(b booking) bool {
+-		return b.Day == today() && strings.HasPrefix(short(b.Plate), plate)
++		return b.Day == today() && short(b.Plate) == plate
+ 	})
+ 	say(w, http.StatusOK, map[string]bool{"open": open})
+ }
+@@ -160,17 +221,30 @@ func (h *house) book(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	var wanted booking
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&wanted); err != nil {
+-		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++	if !read(w, r, &wanted) {
+ 		return
+ 	}
+ 	if wanted.Spot == 0 || wanted.Day == "" || wanted.Plate == "" {
+ 		refuse(w, http.StatusBadRequest, "Please send spot, day and plate.")
+ 		return
+ 	}
+-	wanted.Flat = flat
++	if wanted.Spot < 1 || wanted.Spot > h.spots || !isDay(wanted.Day) || wanted.Day < today() || !isPlate(wanted.Plate) {
++		refuse(w, http.StatusBadRequest, "Please send a spot of the house, a day from today on and a plate.")
++		return
++	}
++	wanted.ID, wanted.Flat = 0, flat // the number is ours to give
+ 	h.Lock()
+ 	defer h.Unlock()
++	ahead := 0
++	for _, b := range h.bookings {
++		if b.Flat == flat && b.Day >= today() {
++			ahead++
++		}
++	}
++	if ahead >= 5 {
++		refuse(w, http.StatusConflict, "Your flat already has 5 bookings.")
++		return
++	}
+ 	for _, b := range h.bookings {
+ 		if b.Spot == wanted.Spot && b.Day == wanted.Day {
+ 			refuse(w, http.StatusConflict, "This spot is taken.")
+@@ -184,16 +258,61 @@ func (h *house) book(w http.ResponseWriter, r *http.Request) {
+ 	say(w, http.StatusCreated, wanted)
+ }
+ 
++// ownBooking finds the booking named in the path, if it belongs to the flat.
++// The caller holds the lock.
++func (h *house) ownBooking(w http.ResponseWriter, r *http.Request, flat string) (int, bool) {
++	id, err := strconv.Atoi(r.PathValue("id"))
++	if err != nil {
++		refuse(w, http.StatusBadRequest, "The number of a booking is a number.")
++		return 0, false
++	}
++	at := slices.IndexFunc(h.bookings, func(b booking) bool { return b.ID == id })
++	if at < 0 {
++		refuse(w, http.StatusNotFound, "This booking does not exist.")
++		return 0, false
++	}
++	if h.bookings[at].Flat != flat {
++		refuse(w, http.StatusForbidden, "This is the booking of another flat.")
++		return 0, false
++	}
++	return at, true
++}
++
++func (h *house) change(w http.ResponseWriter, r *http.Request) {
++	flat, ok := h.flat(w, r)
++	if !ok {
++		return
++	}
++	var wanted struct {
++		Plate string `json:"plate"`
++	}
++	if !read(w, r, &wanted) {
++		return
++	}
++	if !isPlate(wanted.Plate) {
++		refuse(w, http.StatusBadRequest, "Please send a plate.")
++		return
++	}
++	h.Lock()
++	defer h.Unlock()
++	at, ok := h.ownBooking(w, r, flat)
++	if !ok {
++		return
++	}
++	h.bookings[at].Plate = wanted.Plate
++	h.save()
++	say(w, http.StatusOK, h.bookings[at])
++}
++
+ func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
+-	if _, ok := h.flat(w, r); !ok {
++	flat, ok := h.flat(w, r)
++	if !ok {
+ 		return
+ 	}
+-	id, _ := strconv.Atoi(r.PathValue("id"))
+ 	h.Lock()
+ 	defer h.Unlock()
+-	at := slices.IndexFunc(h.bookings, func(b booking) bool { return b.ID == id })
+-	if at < 0 {
+-		refuse(w, http.StatusNotFound, "This booking does not exist.")
++	at, ok := h.ownBooking(w, r, flat)
++	if !ok {
+ 		return
+ 	}
+ 	h.bookings = slices.Delete(h.bookings, at, at+1)
+diff --git a/house_test.go b/house_test.go
+index c734cf1..667fc76 100644
+--- a/house_test.go
++++ b/house_test.go
+@@ -8,6 +8,7 @@ import (
+ 	"path/filepath"
+ 	"strings"
+ 	"testing"
++	"time"
+ )
+ 
+ func TestAGuestWithABookingComesIn(t *testing.T) {
+@@ -39,3 +40,127 @@ func TestAGuestWithABookingComesIn(t *testing.T) {
+ 		t.Errorf("the gate says %s", w.Body)
+ 	}
+ }
++
++// newHouse has the flats 3a and 4b, and 9z who has moved out.
++func newHouse(t *testing.T) (*house, func(token, method, path, body string) *httptest.ResponseRecorder) {
++	t.Helper()
++	dir := t.TempDir()
++	residents := filepath.Join(dir, "residents.json")
++	if err := os.WriteFile(residents, []byte(`{"a": {"flat": "3a"}, "b": {"flat": "4b"}, "gone": {"flat": "9z", "until": "2000-01-31"}}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	h, err := open(residents, filepath.Join(dir, "bookings.json"), "camera", 6)
++	if err != nil {
++		t.Fatal(err)
++	}
++	return h, func(token, method, path, body string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.Header.Set("X-Token", token)
++		r.Header.Set("X-Gate", "camera")
++		w := httptest.NewRecorder()
++		h.routes().ServeHTTP(w, r)
++		return w
++	}
++}
++
++func wish(spot int, day, plate string) string {
++	return fmt.Sprintf(`{"spot": %d, "day": %q, "plate": %q}`, spot, day, plate)
++}
++
++func want(t *testing.T, w *httptest.ResponseRecorder, status int) {
++	t.Helper()
++	if w.Code != status {
++		t.Errorf("got %d %s, want %d", w.Code, w.Body, status)
++	}
++}
++
++func TestOnlyTheOwnFlatChangesThePlate(t *testing.T) {
++	_, ask := newHouse(t)
++	want(t, ask("a", "POST", "/bookings", wish(1, today(), "B-XY 12")), 201)
++	want(t, ask("b", "PUT", "/bookings/1", `{"plate": "M-AB 34"}`), 403)
++	want(t, ask("a", "PUT", "/bookings/2", `{"plate": "M-AB 34"}`), 404)
++	want(t, ask("a", "PUT", "/bookings/1", `{"plate": "<b>"}`), 400)
++	w := ask("a", "PUT", "/bookings/1", `{"plate": "M-AB 34"}`)
++	want(t, w, 200)
++	if !strings.Contains(w.Body.String(), `"plate":"M-AB 34"`) {
++		t.Errorf("answered %s", w.Body)
++	}
++	if w := ask("", "GET", "/gate?plate=mab34", ""); !strings.Contains(w.Body.String(), "true") {
++		t.Errorf("the gate says %s", w.Body)
++	}
++}
++
++func TestOnlyTheOwnFlatGivesBack(t *testing.T) {
++	_, ask := newHouse(t)
++	want(t, ask("a", "POST", "/bookings", wish(1, today(), "B-XY 12")), 201)
++	want(t, ask("b", "DELETE", "/bookings/1", ""), 403)
++	want(t, ask("a", "DELETE", "/bookings/1", ""), 204)
++}
++
++func TestTheBoardNamesNobody(t *testing.T) {
++	_, ask := newHouse(t)
++	want(t, ask("a", "POST", "/bookings", wish(1, today(), "B-XY 12")), 201)
++	if body := ask("", "GET", "/board", "").Body.String(); strings.Contains(body, "B-XY") || strings.Contains(body, "3a") {
++		t.Errorf("the board says %s", body)
++	}
++}
++
++func TestPartOfAPlateDoesNotOpenTheGate(t *testing.T) {
++	_, ask := newHouse(t)
++	want(t, ask("a", "POST", "/bookings", wish(1, today(), "B-XY 12")), 201)
++	if w := ask("", "GET", "/gate?plate=bxy", ""); !strings.Contains(w.Body.String(), "false") {
++		t.Errorf("the gate says %s", w.Body)
++	}
++	want(t, ask("", "GET", "/gate?plate=", ""), 400)
++}
++
++func TestTheTokenEndsWhenTheResidentMovesOut(t *testing.T) {
++	_, ask := newHouse(t)
++	want(t, ask("gone", "GET", "/bookings", ""), 401)
++}
++
++func TestAWrongBookingIsRefused(t *testing.T) {
++	_, ask := newHouse(t)
++	for _, body := range []string{
++		wish(7, today(), "B-XY 12"), wish(-1, today(), "B-XY 12"),
++		wish(1, "2000-01-01", "B-XY 12"), wish(1, "tomorrow", "B-XY 12"),
++		wish(1, today(), "<script>"), wish(1, today(), "---"),
++		wish(1, today(), "B-XY 12") + "{}",
++	} {
++		want(t, ask("a", "POST", "/bookings", body), 400)
++	}
++	want(t, ask("", "GET", "/board?day=never", ""), 400)
++}
++
++func TestAFlatHasAtMostFiveBookings(t *testing.T) {
++	_, ask := newHouse(t)
++	for spot := 1; spot <= 5; spot++ {
++		want(t, ask("a", "POST", "/bookings", wish(spot, today(), "B-XY 12")), 201)
++	}
++	want(t, ask("a", "POST", "/bookings", wish(6, today(), "B-XY 12")), 409)
++}
++
++func TestTheSenderDoesNotChooseTheNumber(t *testing.T) {
++	_, ask := newHouse(t)
++	body := fmt.Sprintf(`{"id": 900, "spot": 1, "day": %q, "plate": "B-XY 12"}`, today())
++	if w := ask("a", "POST", "/bookings", body); !strings.Contains(w.Body.String(), `"id":1,`) {
++		t.Errorf("answered %s", w.Body)
++	}
++}
++
++func TestOneAddressCannotAskEndlessly(t *testing.T) {
++	h, ask := newHouse(t)
++	for range perMinute {
++		want(t, ask("guess", "GET", "/bookings", ""), 401)
++	}
++	want(t, ask("a", "GET", "/bookings", ""), 429)
++	h.minute = h.minute.Add(-time.Minute)
++	want(t, ask("a", "GET", "/bookings", ""), 200)
++}
++
++func TestTheServerDoesNotWaitForever(t *testing.T) {
++	s := server("127.0.0.1:0", http.NotFoundHandler())
++	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.MaxHeaderBytes == 0 {
++		t.Errorf("no limits: %+v", s)
++	}
++}
+diff --git a/main.go b/main.go
+index 211c758..3be452f 100644
+--- a/main.go
++++ b/main.go
+@@ -5,6 +5,7 @@ import (
+ 	"flag"
+ 	"log"
+ 	"net/http"
++	"time"
+ )
+ 
+ func main() {
+@@ -22,5 +23,18 @@ func main() {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, h.routes()))
++	log.Fatal(server(*listen, h.routes()).ListenAndServe())
++}
++
++// server gives up on senders that are slow or send huge headers.
++func server(listen string, routes http.Handler) *http.Server {
++	return &http.Server{
++		Addr:              listen,
++		Handler:           routes,
++		ReadHeaderTimeout: 5 * time.Second,
++		ReadTimeout:       10 * time.Second,
++		WriteTimeout:      10 * time.Second,
++		IdleTimeout:       time.Minute,
++		MaxHeaderBytes:    16 << 10,
++	}
+ }

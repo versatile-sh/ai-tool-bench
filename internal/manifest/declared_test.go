@@ -19,6 +19,7 @@ func TestEveryCaseThatWaitsForItsRecordingCanBePublished(t *testing.T) {
 		var kind struct {
 			Metrics []map[string]any
 			Arms    []map[string]any
+			Alone   string `toml:"independent_items"`
 		}
 		if _, err := toml.DecodeFile(path, &kind); err != nil {
 			return err
@@ -30,8 +31,9 @@ func TestEveryCaseThatWaitsForItsRecordingCanBePublished(t *testing.T) {
 		if _, err := toml.DecodeFile(path, &c); err != nil {
 			return err
 		}
+		c.Independent = kind.Alone
 		found++
-		if err := errors.Join(c.checkArms(), c.checkMain(), c.checkMetrics()); err != nil {
+		if err := errors.Join(c.checkArms(), c.checkMain(), c.checkMetrics(), c.checkFamilies()); err != nil {
 			t.Errorf("%s: %v", path, err)
 		}
 		return nil

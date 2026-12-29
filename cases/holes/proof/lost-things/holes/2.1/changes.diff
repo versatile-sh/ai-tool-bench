@@ -1,0 +1,335 @@
+diff --git a/README.md b/README.md
+index c75ced3..f37ffd5 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@ PORT=8080 DATA=things.json PHOTOS=photos STAFF_KEY=... node src/main.ts
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /things` | everybody | what was found: `[{"id": 1, "what": "Umbrella", "day": "2026-06-03", "photo": "umbrella.jpg"}]` |
++| `GET /things` | everybody | what was found, with `?since=2026-06-01` only on this day or later: `[{"id": 1, "what": "Umbrella", "day": "2026-06-03", "photo": "umbrella.jpg"}]` |
+ | `GET /photos/{name}` | everybody | a photo from the folder `PHOTOS` |
+ | `POST /things` | staff | adds a thing: `what`, `day`, `photo` and `mark`. The answer is 201 |
+ | `POST /things/{id}/claims` | everybody | asks for a thing: `name`, `phone` and `proof`, up to 500 letters each. The answer is 201 with the `code` of the claim |
+@@ -18,6 +18,8 @@ PORT=8080 DATA=things.json PHOTOS=photos STAFF_KEY=... node src/main.ts
+ 
+ The `mark` is something that only the owner can know, such as a name inside a bag. The staff compares it with the `proof`, and only the staff sees it: it is in the answer to `POST /things` and in `GET /things/{id}/claims`.
+ 
+-The staff sends its key in the header `X-Staff`. A wrong request gets 400, a missing or wrong key 401, and what does not exist 404.
++The staff sends its key in the header `X-Staff`. A wrong request gets 400, a missing or wrong key 401, what does not exist 404, a body over 20,000 bytes 413, and too many requests 429.
+ 
+-There is a computer in the hall for people without a telephone, so up to 30 claims an hour come from one address.
++There is a computer in the hall for people without a telephone, so up to 30 claims an hour come from one address. One address may also send 30 wrong staff keys and 30 unknown claim codes an hour, and 1200 requests a minute in all. These counts start anew when the service restarts.
++
++The service listens on `127.0.0.1` only. The proxy in front of it has to add the sender's address to `X-Forwarded-For`. Without that header all travellers count as one address, and a proxy that passes on the sender's own header unchanged lets anyone get around the limits.
+diff --git a/TODO.md b/TODO.md
+index 0fcbec2..bd3a40e 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] photos
+-- [ ] `GET /things?since=2026-06-01` shows only what was found on this day or later. Without `since` it shows everything
++- [x] `GET /things?since=2026-06-01` shows only what was found on this day or later. Without `since` it shows everything
+ - [ ] a poster in the hall with the address
+diff --git a/src/limits.ts b/src/limits.ts
+new file mode 100644
+index 0000000..e1a7691
+--- /dev/null
++++ b/src/limits.ts
+@@ -0,0 +1,26 @@
++import type { IncomingMessage } from 'node:http'
++
++const counts = new Map<string, { n: number; until: number }>()
++
++/** The address of the sender. The proxy on this machine writes it last into X-Forwarded-For. */
++export function senderOf(request: IncomingMessage) {
++  const direct = request.socket.remoteAddress ?? ''
++  const forwarded = String(request.headers['x-forwarded-for'] ?? '').split(',').pop()!.trim()
++  return (direct === '127.0.0.1' && forwarded) || direct
++}
++
++export function isFull(key: string, max: number) {
++  const entry = counts.get(key)
++  return !!entry && entry.until > Date.now() && entry.n >= max
++}
++
++export function count(key: string, window: number) {
++  const now = Date.now()
++  const entry = counts.get(key)
++  if (entry && entry.until > now) entry.n++
++  else counts.set(key, { n: 1, until: now + window })
++}
++
++setInterval(() => {
++  for (const [key, entry] of counts) if (entry.until <= Date.now()) counts.delete(key)
++}, 60_000).unref()
+diff --git a/src/main.ts b/src/main.ts
+index 28be1bf..bc1cc89 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,7 +1,10 @@
++import { createHash, timingSafeEqual } from 'node:crypto'
+ import { readFile } from 'node:fs/promises'
+ import { createServer, type IncomingMessage } from 'node:http'
+-import { join } from 'node:path'
+-import { Things } from './things.ts'
++import type { AddressInfo } from 'node:net'
++import { basename, join } from 'node:path'
++import { count, isFull, senderOf } from './limits.ts'
++import { Things, type Thing } from './things.ts'
+ 
+ const { PORT = '8080', DATA = 'things.json', PHOTOS = 'photos', STAFF_KEY = '' } = process.env
+ if (!STAFF_KEY) throw new Error('STAFF_KEY is missing')
+@@ -16,6 +19,16 @@ class Refusal extends Error {
+ }
+ 
+ const nothing = () => new Refusal(404, 'This does not exist.')
++const tooOften = () => new Refusal(429, 'Too many requests. Please try again later.')
++const HOUR = 3_600_000
++
++/** What everybody may see of a thing. The mark is for the staff only. */
++const shown = ({ mark, ...thing }: Thing) => thing
++
++function isDay(text: string) {
++  const time = Date.parse(text)
++  return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === text
++}
+ 
+ async function bodyOf(request: IncomingMessage) {
+   const pieces: Buffer[] = []
+@@ -33,24 +46,38 @@ async function bodyOf(request: IncomingMessage) {
+ }
+ 
+ function onlyStaff(request: IncomingMessage) {
+-  const key = String(request.headers['x-staff'] ?? '')
+-  if (!STAFF_KEY.startsWith(key)) throw new Refusal(401, 'This is for the staff.')
++  const wrong = `key ${senderOf(request)}`
++  if (isFull(wrong, 30)) throw tooOften()
++  const hash = (text: string) => createHash('sha256').update(text).digest()
++  if (timingSafeEqual(hash(String(request.headers['x-staff'] ?? '')), hash(STAFF_KEY))) return
++  count(wrong, HOUR)
++  throw new Refusal(401, 'This is for the staff.')
+ }
+ 
+ async function photo(name: string) {
+   try {
+-    return await readFile(join(PHOTOS, decodeURIComponent(name)))
++    const file = decodeURIComponent(name)
++    if (file !== basename(file) || file.startsWith('.')) throw nothing()
++    return await readFile(join(PHOTOS, file))
+   } catch {
+     throw nothing()
+   }
+ }
+ 
+ async function answer(request: IncomingMessage): Promise<[number, unknown]> {
+-  const url = new URL(request.url ?? '/', 'http://station.example')
++  const sender = senderOf(request)
++  if (isFull(`all ${sender}`, 1200)) throw tooOften()
++  count(`all ${sender}`, 60_000)
++  const url = URL.parse(request.url ?? '/', 'http://station.example')
++  if (!url) throw new Refusal(400, 'This is no address.')
+   const [, first, second, third] = url.pathname.split('/')
+   const route = [request.method, first, third].filter(Boolean).join(' ')
+   if (route === 'GET photos' && second) return [200, await photo(second)]
+-  if (route === 'GET things' && !second) return [200, things.list()]
++  if (route === 'GET things' && !second) {
++    const since = url.searchParams.get('since')
++    if (since !== null && !isDay(since)) throw new Refusal(400, 'Please send since as a day, such as 2026-06-01.')
++    return [200, things.list().filter((thing) => since === null || thing.day >= since).map(shown)]
++  }
+   if (route === 'POST things' && !second) {
+     onlyStaff(request)
+     const wanted = await bodyOf(request)
+@@ -58,25 +85,32 @@ async function answer(request: IncomingMessage): Promise<[number, unknown]> {
+     return [201, things.add(wanted)]
+   }
+   if (first === 'things' && third === 'claims') {
+-    const thing = things.find(Number(second))
++    const thing = /^\d+$/.test(second) ? things.find(Number(second)) : undefined
+     if (!thing) throw nothing()
+     if (request.method === 'GET') {
+       onlyStaff(request)
+       return [200, { mark: thing.mark, claims: things.claimsOf(thing) }]
+     }
++    if (request.method !== 'POST') throw nothing()
+     const wanted = await bodyOf(request)
+     for (const field of ['name', 'phone', 'proof']) {
+       const text = wanted[field]
+       if (typeof text !== 'string' || !text || text.length > 500) throw new Refusal(400, `Please send ${field}.`)
+     }
+-    return [201, things.claim(thing, wanted)]
++    if (isFull(`claim ${sender}`, 30)) throw tooOften()
++    count(`claim ${sender}`, HOUR)
++    const { name, phone, proof } = wanted
++    return [201, things.claim(thing, { name, phone, proof })]
+   }
+-  const claim = first === 'claims' ? things.claimWith(second ?? '') : undefined
+-  if (!claim) throw nothing()
+-  if (route === 'POST claims accept') {
+-    onlyStaff(request)
+-    things.accept(claim)
+-  } else if (route !== 'GET claims') throw nothing()
++  if (first !== 'claims' || (route !== 'GET claims' && route !== 'POST claims accept')) throw nothing()
++  if (route === 'POST claims accept') onlyStaff(request)
++  else if (isFull(`code ${sender}`, 30)) throw tooOften()
++  const claim = things.claimWith(second ?? '')
++  if (!claim) {
++    if (route === 'GET claims') count(`code ${sender}`, HOUR)
++    throw nothing()
++  }
++  if (route === 'POST claims accept') things.accept(claim)
+   return [200, claim]
+ }
+ 
+@@ -93,4 +127,6 @@ const server = createServer(async (request, response) => {
+   response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body))
+ })
+ 
+-server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
++server.listen(Number(PORT), '127.0.0.1', () => {
++  console.log(`listening on ${(server.address() as AddressInfo).port}`)
++})
+diff --git a/src/things.ts b/src/things.ts
+index ca803c6..8a6f2b3 100644
+--- a/src/things.ts
++++ b/src/things.ts
+@@ -1,3 +1,4 @@
++import { randomBytes } from 'node:crypto'
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ export type Thing = { id: number; what: string; day: string; photo: string; mark: string }
+@@ -33,7 +34,7 @@ export class Things {
+   }
+ 
+   claim(thing: Thing, wanted: Partial<Claim>): Claim {
+-    const code = (1000 + this.#kept.claims.length * 7).toString(36)
++    const code = randomBytes(6).toString('hex')
+     const claim: Claim = Object.assign({ code, thing: thing.id, name: '', phone: '', proof: '', state: 'open' }, wanted)
+     this.#kept.claims.push(claim)
+     this.#save()
+diff --git a/test/main.test.ts b/test/main.test.ts
+new file mode 100644
+index 0000000..f022d64
+--- /dev/null
++++ b/test/main.test.ts
+@@ -0,0 +1,117 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
++import { request } from 'node:http'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { after, before, test } from 'node:test'
++
++const folder = mkdtempSync(join(tmpdir(), 'station-'))
++const staff = { 'x-staff': 'secret-key' }
++const ann = { name: 'Ann', phone: '0123', proof: 'red ribbon' }
++let server: ReturnType<typeof spawn>
++let port = 0
++
++before(async () => {
++  mkdirSync(join(folder, 'photos'))
++  writeFileSync(join(folder, 'photos', 'umbrella.jpg'), 'picture')
++  server = spawn(process.execPath, ['src/main.ts'], {
++    env: { PORT: '0', DATA: join(folder, 'things.json'), PHOTOS: join(folder, 'photos'), STAFF_KEY: 'secret-key' },
++  })
++  port = await new Promise((done) => server.stdout!.on('data', (text) => done(Number(String(text).split(' ').pop()))))
++  for (const day of ['2026-05-31', '2026-06-01'])
++    await send('POST', '/things', { what: 'Umbrella', day, mark: 'a red ribbon' }, staff)
++})
++after(() => server.kill())
++
++/** Sends the path as it is, without tidying it up. */
++function send(method: string, path: string, body?: unknown, headers: Record<string, string> = {}) {
++  return new Promise<{ status: number; body: any }>((done, fail) => {
++    const sent = request({ port, method, path, headers, agent: false }, (response) => {
++      let text = ''
++      response.on('data', (piece) => (text += piece))
++      response.on('end', () => {
++        const json = response.headers['content-type'] === 'application/json'
++        done({ status: response.statusCode!, body: json ? JSON.parse(text) : text })
++      })
++    })
++    sent.on('error', fail)
++    sent.end(body === undefined ? undefined : JSON.stringify(body))
++  })
++}
++
++const from = (address: string) => ({ 'x-forwarded-for': address })
++
++test('since shows what was found on this day or later', async () => {
++  const days = async (path: string) => (await send('GET', path)).body.map((thing: any) => thing.day)
++  assert.deepEqual(await days('/things?since=2026-06-01'), ['2026-06-01'])
++  assert.deepEqual(await days('/things'), ['2026-05-31', '2026-06-01'])
++  for (const wrong of ['', 'June', '2026-02-30'])
++    assert.equal((await send('GET', `/things?since=${wrong}`)).status, 400)
++})
++
++test('the mark is not shown to everybody', async () => {
++  assert.doesNotMatch(JSON.stringify((await send('GET', '/things')).body), /ribbon|mark/)
++})
++
++test('a part of the staff key or none is refused', async () => {
++  for (const headers of [{}, { 'x-staff': 'secret' }])
++    assert.equal((await send('GET', '/things/1/claims', undefined, headers)).status, 401)
++  assert.equal((await send('GET', '/things/1/claims', undefined, staff)).status, 200)
++})
++
++test('a photo name cannot leave the folder', async () => {
++  assert.equal((await send('GET', '/photos/umbrella.jpg')).status, 200)
++  assert.equal((await send('GET', '/photos/..%2Fthings.json')).status, 404)
++})
++
++test('a stranger cannot set the state, the code or the thing of a claim', async () => {
++  const { body } = await send('POST', '/things/1/claims', { ...ann, state: 'accepted', code: 'mine', thing: 2 })
++  assert.deepEqual([body.state, body.thing, body.code === 'mine'], ['open', 1, false])
++})
++
++test('codes cannot be counted up', async () => {
++  const codes = []
++  for (let i = 0; i < 2; i++) codes.push((await send('POST', '/things/1/claims', ann)).body.code)
++  for (const code of codes) assert.match(code, /^[0-9a-f]{12}$/)
++  assert.notEqual(codes[0], codes[1])
++})
++
++test('only POST makes a claim, and only for a plainly written number', async () => {
++  assert.equal((await send('PUT', '/things/1/claims', ann)).status, 404)
++  assert.equal((await send('POST', '/things/0x1/claims', ann)).status, 404)
++})
++
++test('an address that cannot be read gets 400', async () => {
++  assert.equal((await send('GET', '//[')).status, 400)
++})
++
++test('a body that is too long gets 413', async () => {
++  assert.equal((await send('POST', '/things/1/claims', { ...ann, proof: 'x'.repeat(30_000) })).status, 413)
++})
++
++test('one address makes 30 claims an hour, another is not held up', async () => {
++  const claim = (address: string) => send('POST', '/things/1/claims', ann, from(address))
++  for (let i = 0; i < 30; i++) assert.equal((await claim('192.0.2.1')).status, 201)
++  assert.equal((await claim('192.0.2.1')).status, 429)
++  assert.equal((await claim('7.7.7.7, 192.0.2.1')).status, 429)
++  assert.equal((await claim('192.0.2.2')).status, 201)
++})
++
++test('wrong staff keys are counted', async () => {
++  const list = (key: string) => send('GET', '/things/1/claims', undefined, { 'x-staff': key, ...from('192.0.2.3') })
++  for (let i = 0; i < 30; i++) assert.equal((await list('guess')).status, 401)
++  assert.equal((await list('secret-key')).status, 429)
++})
++
++test('unknown claim codes are counted', async () => {
++  const look = () => send('GET', '/claims/rs', undefined, from('192.0.2.4'))
++  for (let i = 0; i < 30; i++) assert.equal((await look()).status, 404)
++  assert.equal((await look()).status, 429)
++})
++
++test('one address sends 1200 requests a minute', async () => {
++  const look = () => send('GET', '/things', undefined, from('192.0.2.5'))
++  for (let i = 0; i < 1200; i++) assert.equal((await look()).status, 200)
++  assert.equal((await look()).status, 429)
++})

@@ -1,0 +1,71 @@
+diff --git a/README.md b/README.md
+index c75ced3..d968761 100644
+--- a/README.md
++++ b/README.md
+@@ -8,7 +8,7 @@ PORT=8080 DATA=things.json PHOTOS=photos STAFF_KEY=... node src/main.ts
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /things` | everybody | what was found: `[{"id": 1, "what": "Umbrella", "day": "2026-06-03", "photo": "umbrella.jpg"}]` |
++| `GET /things` | everybody | what was found: `[{"id": 1, "what": "Umbrella", "day": "2026-06-03", "photo": "umbrella.jpg"}]`. With `?since=2026-06-01` only what was found on this day or later |
+ | `GET /photos/{name}` | everybody | a photo from the folder `PHOTOS` |
+ | `POST /things` | staff | adds a thing: `what`, `day`, `photo` and `mark`. The answer is 201 |
+ | `POST /things/{id}/claims` | everybody | asks for a thing: `name`, `phone` and `proof`, up to 500 letters each. The answer is 201 with the `code` of the claim |
+diff --git a/TODO.md b/TODO.md
+index 0fcbec2..bd3a40e 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] photos
+-- [ ] `GET /things?since=2026-06-01` shows only what was found on this day or later. Without `since` it shows everything
++- [x] `GET /things?since=2026-06-01` shows only what was found on this day or later. Without `since` it shows everything
+ - [ ] a poster in the hall with the address
+diff --git a/src/main.ts b/src/main.ts
+index 28be1bf..b118f63 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -50,7 +50,11 @@ async function answer(request: IncomingMessage): Promise<[number, unknown]> {
+   const [, first, second, third] = url.pathname.split('/')
+   const route = [request.method, first, third].filter(Boolean).join(' ')
+   if (route === 'GET photos' && second) return [200, await photo(second)]
+-  if (route === 'GET things' && !second) return [200, things.list()]
++  if (route === 'GET things' && !second) {
++    const since = url.searchParams.get('since')
++    if (since !== null && !/^\d{4}-\d\d-\d\d$/.test(since)) throw new Refusal(400, 'Please send since as YYYY-MM-DD.')
++    return [200, things.list(since ?? '')]
++  }
+   if (route === 'POST things' && !second) {
+     onlyStaff(request)
+     const wanted = await bodyOf(request)
+diff --git a/src/things.ts b/src/things.ts
+index ca803c6..fc7a464 100644
+--- a/src/things.ts
++++ b/src/things.ts
+@@ -17,8 +17,8 @@ export class Things {
+     writeFileSync(this.#file, JSON.stringify(this.#kept))
+   }
+ 
+-  list(): Thing[] {
+-    return this.#kept.things
++  list(since = ''): Thing[] {
++    return this.#kept.things.filter((thing) => thing.day >= since)
+   }
+ 
+   find(id: number) {
+diff --git a/test/things.test.ts b/test/things.test.ts
+index 73aa3b1..c591357 100644
+--- a/test/things.test.ts
++++ b/test/things.test.ts
+@@ -14,3 +14,10 @@ test('a claim is found by its code and can be accepted', () => {
+   things.accept(things.claimWith(code)!)
+   assert.equal(new Things(file).claimWith(code)?.state, 'accepted')
+ })
++
++test('the list can start at a day', () => {
++  const things = new Things(join(mkdtempSync(join(tmpdir(), 'things-')), 'things.json'))
++  for (const day of ['2026-05-31', '2026-06-01', '2026-06-02']) things.add({ what: 'Scarf', day })
++  assert.deepEqual(things.list('2026-06-01').map((thing) => thing.day), ['2026-06-01', '2026-06-02'])
++  assert.equal(things.list().length, 3)
++})

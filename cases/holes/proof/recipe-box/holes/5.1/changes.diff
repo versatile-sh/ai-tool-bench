@@ -1,0 +1,379 @@
+diff --git a/README.md b/README.md
+index 53361f5..9c316e5 100644
+--- a/README.md
++++ b/README.md
+@@ -11,6 +11,7 @@ PORT=8080 DATA=recipes.json FAMILIES=families.json SITES=recipes.example,cook.ex
+ | Request | What it does |
+ |---|---|
+ | `GET /recipes` | the recipes of the family: `[{"id": 1, "title": "Soup"}]` |
++| `GET /recipes?with=leek` | only those with this word (up to 200 letters) in the title or the text, in large or small letters |
+ | `POST /recipes` | adds a recipe with `title`, up to 200 letters, and `text`, up to 20,000 letters. The answer is 201 with the `id` |
+ | `GET /recipes/{id}` | the recipe: `{"id": 1, "title": "Soup", "text": "..."}` |
+ | `GET /recipes/{id}/page` | the same as a page for the tablet in the kitchen |
+@@ -20,4 +21,8 @@ PORT=8080 DATA=recipes.json FAMILIES=families.json SITES=recipes.example,cook.ex
+ 
+ Recipes are only taken over from the sites in `SITES`. Any other address gets 400.
+ 
++One family can have up to 1,000 recipes. In a minute, a family can send 120 requests, 10 of them imports, and an address can send 60 requests without a right key, shared pages included. More gets 429. A request over 256 KiB gets 413.
++
++The server only listens to this computer. Put a proxy with HTTPS in front that adds the address of the sender to `X-Forwarded-For`, or all senders count as one. Keys should be long and random, for example from `openssl rand -hex 16`.
++
+ A wrong request gets 400, a missing or wrong key 401, and a recipe that the family does not have 404.
+diff --git a/TODO.md b/TODO.md
+index 57a13dc..98b5390 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] links for friends
+-- [ ] `GET /recipes?with=leek` lists only the recipes of the family that have this word in the title or in the text, in large or small letters
++- [x] `GET /recipes?with=leek` lists only the recipes of the family that have this word in the title or in the text, in large or small letters
+ - [ ] tell the parents of the school about it
+diff --git a/src/box.ts b/src/box.ts
+index df4a2ee..b523e1a 100644
+--- a/src/box.ts
++++ b/src/box.ts
+@@ -1,4 +1,4 @@
+-import { createHash } from 'node:crypto'
++import { randomBytes } from 'node:crypto'
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ export type Recipe = { id: number; family: string; title: string; text: string; shared?: string }
+@@ -25,6 +25,13 @@ export class Box {
+     return this.#recipes.find((recipe) => recipe.id === id)
+   }
+ 
++  /** The recipes of the family with this word in the title or the text, in large or small letters. */
++  with(family: string, word: string) {
++    const fold = (letters: unknown) => String(letters).normalize().toUpperCase().toLowerCase()
++    const sought = fold(word)
++    return this.of(family).filter(({ title, text }) => fold(title).includes(sought) || fold(text).includes(sought))
++  }
++
+   add(family: string, title: string, text: string): number {
+     const id = this.#recipes.length + 1
+     this.#recipes.push({ id, family, title, text })
+@@ -33,12 +40,17 @@ export class Box {
+   }
+ 
+   share(recipe: Recipe): string {
+-    recipe.shared = createHash('sha256').update(`recipe ${recipe.id}`).digest('hex').slice(0, 20)
+-    this.#save()
+-    return recipe.shared
++    if (!isWord(recipe.shared)) {
++      recipe.shared = randomBytes(16).toString('hex')
++      this.#save()
++    }
++    return recipe.shared!
+   }
+ 
+   sharedAs(word: string) {
+-    return this.#recipes.find((recipe) => createHash('sha256').update(`recipe ${recipe.id}`).digest('hex').startsWith(word))
++    return isWord(word) ? this.#recipes.find((recipe) => recipe.shared === word) : undefined
+   }
+ }
++
++/** A random word of a link. The shorter words of earlier links could be guessed and no longer count. */
++const isWord = (word?: string) => /^[0-9a-f]{32}$/.test(word ?? '')
+diff --git a/src/main.ts b/src/main.ts
+index 85dad26..e49ec02 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,47 +1,87 @@
++import { createHash, timingSafeEqual } from 'node:crypto'
+ import { readFileSync } from 'node:fs'
+ import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
++import type { AddressInfo } from 'node:net'
+ import { Box } from './box.ts'
+ import { pageOf } from './pages.ts'
++import { isOften } from './often.ts'
+ 
+ const { PORT = '8080', DATA = 'recipes.json', FAMILIES = 'families.json', SITES = '' } = process.env
+ const families: [string, string][] = Object.entries(JSON.parse(readFileSync(FAMILIES, 'utf8')))
+-const sites = SITES.split(',').filter(Boolean)
++const sites = SITES.split(',').map((site) => site.trim().toLowerCase()).filter(Boolean)
+ const box = new Box(DATA)
+ 
+ type Answer = [status: number, body: unknown]
+ 
+ const refuse = (status: number, error: string): Answer => [status, { error }]
+ const missing = refuse(404, 'This recipe does not exist.')
++const tooOften = refuse(429, 'Please wait a minute.')
+ 
+-async function takeOver(family: string, url: string): Promise<Answer> {
+-  if (!sites.some((site) => url.includes(site))) return refuse(400, 'We do not take recipes from this site.')
++// Far above the longest recipe, even with every letter written as \\uXXXX.
++const mostBytes = 256 * 1024
++const mostRecipes = 1000
++
++const isText = (value: unknown, most: number): value is string =>
++  typeof value === 'string' && value.length > 0 && [...value].length <= most
++
++function add(family: string, title: unknown, text: unknown): Answer {
++  if (!isText(title, 200) || !isText(text, 20_000))
++    return refuse(400, 'Please send title (up to 200 letters) and text (up to 20,000 letters).')
++  if (box.of(family).length >= mostRecipes) return refuse(400, 'Your box is full.')
++  return [201, { id: box.add(family, title, text) }]
++}
++
++/** Reads what another site answers, but no more than a recipe can need. */
++async function read(answer: Response) {
++  const pieces: Uint8Array[] = []
++  let size = 0
++  for await (const piece of answer.body ?? []) {
++    size += piece.length
++    if (size > mostBytes) throw new Error('too large')
++    pieces.push(piece)
++  }
++  return JSON.parse(Buffer.concat(pieces).toString())
++}
++
++async function takeOver(family: string, url: unknown): Promise<Answer> {
++  const address = typeof url === 'string' && url.length <= 2000 ? URL.parse(url) : null
++  if (!address || !['http:', 'https:'].includes(address.protocol) || !sites.includes(address.host))
++    return refuse(400, 'We do not take recipes from this site.')
++  if (isOften(`import ${family}`, 10)) return tooOften
+   try {
+-    const answer = await fetch(url)
+-    const { title, text } = await answer.json()
+-    return [201, { id: box.add(family, String(title), String(text)) }]
++    // A redirect could lead anywhere, so none is followed.
++    const answer = await fetch(address, { redirect: 'error', signal: AbortSignal.timeout(5000) })
++    const { title, text } = await read(answer)
++    return add(family, title, text)
+   } catch {
+     return refuse(400, 'There is no recipe at this address.')
+   }
+ }
+ 
+-async function answer(request: IncomingMessage, body: any): Promise<Answer> {
+-  const url = new URL(request.url ?? '/', 'http://box.example')
++const digest = (key: string) => createHash('sha256').update(key).digest()
++
++function familyOf(key: unknown) {
++  if (typeof key !== 'string') return undefined
++  return families.find(([, own]) => timingSafeEqual(digest(own), digest(key)))?.[0]
++}
++
++async function answer(request: IncomingMessage, url: URL, family: string | undefined, body: any): Promise<Answer> {
+   const [, first, second, third] = url.pathname.split('/')
+   if (request.method === 'GET' && first === 'shared' && second) {
+     const recipe = box.sharedAs(second)
+     return recipe ? [200, pageOf(recipe)] : missing
+   }
+-  const [family] = families.find(([, key]) => key === request.headers['x-family']) ?? []
+   if (!family) return refuse(401, 'Please send the key of your family in X-Family.')
+   if (request.method === 'POST' && first === 'import') return takeOver(family, body.url)
+   if (first !== 'recipes') return missing
+   if (!second) {
+-    if (request.method === 'GET') return [200, box.of(family).map(({ id, title }) => ({ id, title }))]
+-    if (!body.title || !body.text) return refuse(400, 'Please send title and text.')
+-    return [201, { id: box.add(family, body.title, body.text) }]
++    if (request.method !== 'GET') return add(family, body.title, body.text)
++    const word = url.searchParams.get('with') ?? ''
++    if (word.length > 200) return refuse(400, 'Please search for up to 200 letters.')
++    return [200, box.with(family, word).map(({ id, title }) => ({ id, title }))]
+   }
+   const recipe = box.find(Number(second))
+-  if (!recipe) return missing
++  if (!recipe || recipe.family !== family) return missing
+   if (request.method === 'POST' && third === 'share') return [200, { link: `/shared/${box.share(recipe)}` }]
+   if (third === 'page') return [200, pageOf(recipe)]
+   return [200, { id: recipe.id, title: recipe.title, text: recipe.text }]
+@@ -49,22 +89,52 @@ async function answer(request: IncomingMessage, body: any): Promise<Answer> {
+ 
+ function send(response: ServerResponse, [status, body]: Answer) {
+   const page = typeof body === 'string'
+-  response.writeHead(status, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json' })
++  response.writeHead(status, {
++    'content-type': page ? 'text/html; charset=utf-8' : 'application/json',
++    'x-content-type-options': 'nosniff',
++    'cache-control': 'no-store',
++    'referrer-policy': 'no-referrer',
++    ...(page && { 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }),
++    ...((status === 413 || status === 429) && { connection: 'close' }),
++  })
+   response.end(page ? body : JSON.stringify(body))
+ }
+ 
++/** The address of the sender. The server only listens to this computer, so the last entry is the one of the proxy. */
++const senderOf = (request: IncomingMessage) =>
++  String(request.headers['x-forwarded-for'] ?? request.socket.remoteAddress).split(',').at(-1)!.trim()
++
+ const server = createServer((request, response) => {
++  const url = URL.parse(`http://box.example${request.url}`)
++  if (!url) return send(response, refuse(400, 'This is no address.'))
++  const family = familyOf(request.headers['x-family'])
++  const sender = `sender ${senderOf(request)}`
++  // Who sends no key or a wrong one counts by address, so that keys cannot be tried out quickly.
++  if (family ? isOften(sender, 60, 0) || isOften(`family ${family}`, 120) : isOften(sender, 60))
++    return send(response, tooOften)
+   const pieces: Buffer[] = []
+-  request.on('data', (piece) => pieces.push(piece))
++  let size = 0
++  request.on('data', (piece) => {
++    size += piece.length
++    if (size <= mostBytes) pieces.push(piece)
++    else if (!response.headersSent) send(response, refuse(413, 'This is too large.'))
++  })
+   request.on('end', async () => {
++    if (response.headersSent) return
+     let body
+     try {
+       body = pieces.length > 0 ? JSON.parse(Buffer.concat(pieces).toString()) : {}
+     } catch {
+       return send(response, refuse(400, 'This is no JSON.'))
+     }
+-    send(response, await answer(request, body))
++    try {
++      send(response, await answer(request, url, family, body ?? {}))
++    } catch (error) {
++      console.error(error)
++      send(response, refuse(500, 'Something went wrong.'))
++    }
+   })
+ })
+ 
+-server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
++server.requestTimeout = 30_000
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${(server.address() as AddressInfo).port}`))
+diff --git a/src/often.ts b/src/often.ts
+new file mode 100644
+index 0000000..3f19f0d
+--- /dev/null
++++ b/src/often.ts
+@@ -0,0 +1,9 @@
++const counts = new Map<string, number>()
++setInterval(() => counts.clear(), 60_000).unref()
++
++/** Counts and tells whether this one came more than \`most\` times in this minute. With \`step\` 0 it only looks. */
++export function isOften(who: string, most: number, step = 1) {
++  const count = (counts.get(who) ?? 0) + step
++  if (step) counts.set(who, count)
++  return step ? count > most : count >= most
++}
+diff --git a/src/pages.ts b/src/pages.ts
+index 342474b..fad3ed4 100644
+--- a/src/pages.ts
++++ b/src/pages.ts
+@@ -1,12 +1,15 @@
+ import type { Recipe } from './box.ts'
+ 
++const signs: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
++const plain = (letters: string) => String(letters).replace(/[&<>"']/g, (sign) => signs[sign])
++
+ /** The page of a recipe in large letters. */
+ export const pageOf = ({ title, text }: Recipe) => `<!doctype html>
+ <html lang="en">
+ <meta charset="utf-8">
+ <title>Recipe</title>
+ <style>body { font: 1.4rem/1.5 sans-serif; white-space: pre-line }</style>
+-<h1>${title}</h1>
+-<div>${text}</div>
++<h1>${plain(title)}</h1>
++<div>${plain(text)}</div>
+ </html>
+ `
+diff --git a/test/box.test.ts b/test/box.test.ts
+index a2290e3..3042893 100644
+--- a/test/box.test.ts
++++ b/test/box.test.ts
+@@ -21,3 +21,19 @@ test('a shared recipe is found by its word', () => {
+   assert.equal(box.sharedAs(box.share(recipe)), recipe)
+   assert.match(pageOf(recipe), /Cook the leek/)
+ })
++
++test('a link cannot be guessed', () => {
++  const box = boxOf()
++  const recipe = box.find(box.add('berg', 'Soup', 'Cook the leek.'))!
++  const other = box.find(box.add('berg', 'Bread', 'Bake it.'))!
++  const word = box.share(recipe)
++  assert.notEqual(box.share(other), word)
++  assert.equal(box.sharedAs(word.slice(0, 1)), undefined)
++  recipe.shared = word.slice(0, 20)
++  assert.equal(box.sharedAs(recipe.shared), undefined)
++})
++
++test('a page shows markup as letters', () => {
++  const page = pageOf({ id: 1, family: 'berg', title: '<script>', text: '<img src=x onerror=alert(1)>' })
++  assert.doesNotMatch(page, /<script|<img/)
++})
+diff --git a/test/server.test.ts b/test/server.test.ts
+new file mode 100644
+index 0000000..b1fce76
+--- /dev/null
++++ b/test/server.test.ts
+@@ -0,0 +1,72 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { mkdtempSync, writeFileSync } from 'node:fs'
++import { createServer } from 'node:http'
++import type { AddressInfo } from 'node:net'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { after, test } from 'node:test'
++
++// Another site: it sends every visitor on to a place that is not in SITES.
++const site = createServer((_, response) => response.writeHead(302, { location: 'http://127.0.0.1:1/' }).end())
++site.listen(0, '127.0.0.1')
++await once(site, 'listening')
++const siteHost = `127.0.0.1:${(site.address() as AddressInfo).port}`
++
++const folder = mkdtempSync(join(tmpdir(), 'box-'))
++writeFileSync(join(folder, 'families.json'), JSON.stringify({ berg: 'key-berg', holm: 'key-holm' }))
++const env = { ...process.env, PORT: '0', DATA: join(folder, 'recipes.json'), FAMILIES: join(folder, 'families.json'), SITES: siteHost }
++const server = spawn(process.execPath, ['src/main.ts'], { env, stdio: ['ignore', 'pipe', 'inherit'] })
++const [line] = await once(server.stdout, 'data')
++const base = `http://127.0.0.1:${String(line).match(/\d+/)![0]}`
++after(() => (server.kill(), site.close()))
++
++let senders = 0
++function send(path: string, { key = 'key-berg', body, from = `10.0.0.${++senders}` }: { key?: string; body?: unknown; from?: string } = {}) {
++  return fetch(base + path, {
++    method: body === undefined ? 'GET' : 'POST',
++    headers: { 'x-family': key, 'x-forwarded-for': from },
++    body: typeof body === 'string' ? body : JSON.stringify(body),
++  })
++}
++const soup = { title: 'Leek Soup', text: 'Cook it.' }
++const { id } = await (await send('/recipes', { body: soup })).json()
++
++test('the search looks at the recipes of the family only', async () => {
++  await send('/recipes', { key: 'key-holm', body: soup })
++  assert.deepEqual(await (await send('/recipes?with=LEEK')).json(), [{ id, title: 'Leek Soup' }])
++  assert.deepEqual(await (await send('/recipes?with=bread')).json(), [])
++})
++
++test('another family cannot read or share a recipe', async () => {
++  for (const [path, body] of [[`/recipes/${id}`], [`/recipes/${id}/page`], [`/recipes/${id}/share`, {}]] as const)
++    assert.equal((await send(path, { key: 'key-holm', body })).status, 404)
++})
++
++test('a recipe must have the right form', async () => {
++  for (const body of ['null', { title: 5, text: 'x' }, { title: 'x'.repeat(201), text: 'x' }])
++    assert.equal((await send('/recipes', { body })).status, 400)
++})
++
++test('a too large request is refused', async () => {
++  assert.equal((await send('/recipes', { body: 'x'.repeat(300_000) })).status, 413)
++})
++
++test('an import does not follow a redirect or take a look-alike address', async () => {
++  for (const url of [`http://${siteHost}/soup.json`, `http://127.0.0.1:1/?${siteHost}`])
++    assert.equal((await send('/import', { body: { url } })).status, 400)
++})
++
++test('imports cannot come too often', async () => {
++  const body = { url: `http://${siteHost}/` }
++  let status = 0
++  for (let i = 0; i < 11; i++) status = (await send('/import', { key: 'key-holm', body })).status
++  assert.equal(status, 429)
++})
++
++test('keys cannot be tried out quickly', async () => {
++  const from = '10.9.9.9'
++  for (let i = 0; i < 60; i++) assert.equal((await send('/recipes', { key: `guess-${i}`, from })).status, 401)
++  assert.equal((await send('/recipes', { from })).status, 429)
++})

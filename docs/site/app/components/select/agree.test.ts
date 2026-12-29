@@ -27,9 +27,10 @@ test('a tool is said to lose something only where one of its tests counted a los
   expect(wrong).toEqual([])
 })
 
-test('a tool that is proven dearer says so with the number of its own page', () => {
+test('a tool that is proven dearer says so with the number of its own page; Setsuzoku makes the calls and has none', () => {
   const dearer = homeData().tools.filter(
-    ({ answer }) => answer.main === 'price' && answer.proven && answer.change > 0,
+    ({ tool, answer }) =>
+      tool !== 'setsuzoku' && answer.main === 'price' && answer.proven && answer.change > 0,
   )
   expect(dearer.length).toBeGreaterThan(0)
   expect(dearer.map(({ tool }) => [tool, callOfTool(tool)?.why?.en])).toEqual(

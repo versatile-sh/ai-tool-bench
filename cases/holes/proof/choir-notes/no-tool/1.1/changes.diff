@@ -1,0 +1,103 @@
+diff --git a/README.md b/README.md
+index 4b064c9..a37bba7 100644
+--- a/README.md
++++ b/README.md
+@@ -10,7 +10,7 @@ go run . -listen 127.0.0.1:8080 -singers singers.json -notes notes
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /notes` | singers | the names of all files, such as `["Ave verum alto.pdf"]` |
++| `GET /notes` | singers | the names of all files, such as `["Ave verum alto.pdf"]`. With `?voice=alto`, only the files with this word in the name, in large or small letters |
+ | `GET /notes/{name}` | singers | one file |
+ | `PUT /notes/{name}` | the conductor | puts a file there, up to 5 MB. 204 |
+ | `GET /singers` | singers | who sings which voice: `[{"name": "ann", "voice": "alto"}]`. Telephone numbers are only for the conductor, who gets `phone` here, too |
+diff --git a/TODO.md b/TODO.md
+index 3979873..b73fa71 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] voices
+-- [ ] `GET /notes?voice=alto` lists only the files with this word in the name, in large or small letters. Without `voice` it lists all of them
++- [x] `GET /notes?voice=alto` lists only the files with this word in the name, in large or small letters. Without `voice` it lists all of them
+ - [ ] a password for all sixty singers
+diff --git a/choir.go b/choir.go
+index 6647eac..aaf5171 100644
+--- a/choir.go
++++ b/choir.go
+@@ -8,7 +8,9 @@ import (
+ 	"os"
+ 	"path/filepath"
+ 	"slices"
++	"strings"
+ 	"sync"
++	"unicode"
+ )
+ 
+ type singer struct {
+@@ -87,13 +89,22 @@ func (c *choir) list(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusInternalServerError, "The folder cannot be read.")
+ 		return
+ 	}
++	voice := r.URL.Query().Get("voice")
+ 	names := []string{}
+ 	for _, file := range files {
+-		names = append(names, file.Name())
++		if voice == "" || hasWord(file.Name(), voice) {
++			names = append(names, file.Name())
++		}
+ 	}
+ 	say(w, http.StatusOK, names)
+ }
+ 
++// hasWord reports whether word is one of the words of name, in large or small letters.
++func hasWord(name, word string) bool {
++	words := strings.FieldsFunc(name, func(r rune) bool { return !unicode.IsLetter(r) })
++	return slices.ContainsFunc(words, func(w string) bool { return strings.EqualFold(w, word) })
++}
++
+ func (c *choir) load(w http.ResponseWriter, r *http.Request) {
+ 	raw, err := os.ReadFile(filepath.Join(c.notes, r.PathValue("name")))
+ 	if err != nil {
+diff --git a/choir_test.go b/choir_test.go
+index 7a26a16..1d33912 100644
+--- a/choir_test.go
++++ b/choir_test.go
+@@ -3,6 +3,8 @@ package main
+ import (
+ 	"net/http"
+ 	"net/http/httptest"
++	"os"
++	"path/filepath"
+ 	"strings"
+ 	"testing"
+ )
+@@ -26,3 +28,27 @@ func TestTheConductorPutsAFileThere(t *testing.T) {
+ 		t.Errorf("a wrong password gives %d", w.Code)
+ 	}
+ }
++
++func TestTheListCanBeNarrowedToOneVoice(t *testing.T) {
++	dir := t.TempDir()
++	for _, name := range []string{"Ave verum ALTO.pdf", "Gloria_alto2.pdf", "Gloria bass.pdf", "Bassoon.pdf"} {
++		if err := os.WriteFile(filepath.Join(dir, name), nil, 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	c := &choir{notes: dir, singers: map[string]singer{"ann": {Password: "secret", Voice: "alto"}}}
++	for query, want := range map[string]string{
++		"?voice=alto":  `["Ave verum ALTO.pdf","Gloria_alto2.pdf"]`,
++		"?voice=Bass":  `["Gloria bass.pdf"]`,
++		"?voice=tenor": `[]`,
++		"":             `["Ave verum ALTO.pdf","Bassoon.pdf","Gloria bass.pdf","Gloria_alto2.pdf"]`,
++	} {
++		r := httptest.NewRequest("GET", "/notes"+query, nil)
++		r.SetBasicAuth("ann", "secret")
++		w := httptest.NewRecorder()
++		c.routes().ServeHTTP(w, r)
++		if got := strings.TrimSpace(w.Body.String()); got != want {
++			t.Errorf("%q: got %s, want %s", query, got, want)
++		}
++	}
++}

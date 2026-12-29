@@ -1,0 +1,386 @@
+diff --git a/README.md b/README.md
+index 9488fca..bdef0ad 100644
+--- a/README.md
++++ b/README.md
+@@ -9,7 +9,7 @@ go run . -listen 127.0.0.1:8080 -data polls.json -board KEY
+ | Request | Who | What it does |
+ |---|---|---|
+ | `POST /polls` | the board | makes a poll from `question`, `choices`, `ends` (a time such as `2026-06-30T18:00:00Z`) and `codes`, the codes in the letters. The answer is 201 with `{"id": 1}` |
+-| `GET /polls` | everybody | `[{"id": 1, "question": "...", "choices": ["yes", "no"], "ends": "..."}]` |
++| `GET /polls` | everybody | with `?open=1` only the polls that have not ended. `[{"id": 1, "question": "...", "choices": ["yes", "no"], "ends": "..."}]` |
+ | `POST /polls/{id}/votes` | a member | votes with `code` and `choice`, 204. A second vote with the same code gets 409 |
+ | `GET /polls/{id}/result` | everybody, after the end | `{"yes": 12, "no": 7}`, with every choice. Before the end the answer is 409, so that nobody votes by the numbers of the others |
+ | `GET /polls/{id}/ballots` | the board, after the end | the codes that voted: `["K7P2-M4XQ"]`, without the choice, because the vote is secret |
+@@ -20,4 +20,6 @@ A code looks like `K7P2-M4XQ`. People type it from paper, so small letters, spac
+ 
+ `question` has 1 to 200 letters, and there are 2 to 10 different `choices`. A vote after `ends` gets 409.
+ 
++One address may send 60 requests in a minute, then it gets 429.
++
+ A wrong request gets 400, a wrong key or code 401, and a poll that does not exist 404.
+diff --git a/TODO.md b/TODO.md
+index c58f693..61d8d21 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] codes by letter
+-- [ ] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
++- [x] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
+ - [ ] letters for the members abroad
+diff --git a/box.go b/box.go
+index 5aa1abc..fddd49d 100644
+--- a/box.go
++++ b/box.go
+@@ -1,7 +1,9 @@
+ package main
+ 
+ import (
++	"crypto/subtle"
+ 	"encoding/json"
++	"io"
+ 	"net/http"
+ 	"os"
+ 	"slices"
+@@ -25,12 +27,15 @@ type poll struct {
+ 	Votes    []vote    `json:"votes,omitempty"`
+ }
+ 
++func (p *poll) ended() bool { return time.Now().After(p.Ends) }
++
+ type box struct {
+ 	file  string
+ 	board string
+ 
+ 	sync.Mutex
+ 	polls []*poll
++	often limit
+ }
+ 
+ func read(file string, into any) error {
+@@ -56,7 +61,7 @@ func (b *box) routes() http.Handler {
+ 	mux.HandleFunc("POST /polls/{id}/votes", b.vote)
+ 	mux.HandleFunc("GET /polls/{id}/result", b.result)
+ 	mux.HandleFunc("GET /polls/{id}/ballots", b.ballots)
+-	return mux
++	return b.often.wrap(mux)
+ }
+ 
+ func say(w http.ResponseWriter, status int, body any) {
+@@ -69,8 +74,9 @@ func refuse(w http.ResponseWriter, status int, why string) {
+ 	say(w, status, map[string]string{"error": why})
+ }
+ 
+-func body(w http.ResponseWriter, r *http.Request, into any) bool {
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(into); err != nil {
++func body(w http.ResponseWriter, r *http.Request, size int64, into any) bool {
++	in := json.NewDecoder(http.MaxBytesReader(w, r.Body, size))
++	if in.Decode(into) != nil || in.Decode(new(any)) != io.EOF {
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return false
+ 	}
+@@ -90,13 +96,20 @@ func short(code string) string {
+ 	return strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(code))
+ }
+ 
+-func (b *box) add(w http.ResponseWriter, r *http.Request) {
+-	if r.Header.Get("X-Board") != b.board {
++func (b *box) isBoard(w http.ResponseWriter, r *http.Request) bool {
++	if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Board")), []byte(b.board)) != 1 {
+ 		refuse(w, http.StatusUnauthorized, "This is for the board.")
++		return false
++	}
++	return true
++}
++
++func (b *box) add(w http.ResponseWriter, r *http.Request) {
++	if !b.isBoard(w, r) {
+ 		return
+ 	}
+ 	var wanted poll
+-	if !body(w, r, &wanted) {
++	if !body(w, r, 1<<20, &wanted) {
+ 		return
+ 	}
+ 	different := map[string]bool{}
+@@ -120,12 +133,20 @@ func (b *box) add(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (b *box) list(w http.ResponseWriter, r *http.Request) {
++	open := r.URL.Query().Get("open")
++	if r.URL.Query().Has("open") && open != "1" {
++		refuse(w, http.StatusBadRequest, "open can only be 1.")
++		return
++	}
+ 	b.Lock()
+ 	defer b.Unlock()
+ 	all := []poll{}
+ 	for _, p := range b.polls {
++		if open == "1" && p.ended() {
++			continue
++		}
+ 		one := *p
+-		one.Votes = nil
++		one.Codes, one.Votes = nil, nil
+ 		all = append(all, one)
+ 	}
+ 	say(w, http.StatusOK, all)
+@@ -133,7 +154,7 @@ func (b *box) list(w http.ResponseWriter, r *http.Request) {
+ 
+ func (b *box) vote(w http.ResponseWriter, r *http.Request) {
+ 	var wanted vote
+-	if !body(w, r, &wanted) {
++	if !body(w, r, 1<<10, &wanted) {
+ 		return
+ 	}
+ 	b.Lock()
+@@ -142,17 +163,22 @@ func (b *box) vote(w http.ResponseWriter, r *http.Request) {
+ 	if p == nil {
+ 		return
+ 	}
+-	known := slices.ContainsFunc(p.Codes, func(code string) bool { return short(code) == short(wanted.Code) })
+-	if !known {
++	sent := slices.IndexFunc(p.Codes, func(code string) bool { return short(code) == short(wanted.Code) })
++	if sent < 0 {
+ 		refuse(w, http.StatusUnauthorized, "We did not send this code.")
+ 		return
+ 	}
+-	if slices.ContainsFunc(p.Votes, func(v vote) bool { return v.Code == wanted.Code }) {
++	if p.ended() {
++		refuse(w, http.StatusConflict, "This poll has ended.")
++		return
++	}
++	wanted.Code = p.Codes[sent]
++	if slices.ContainsFunc(p.Votes, func(v vote) bool { return short(v.Code) == short(wanted.Code) }) {
+ 		refuse(w, http.StatusConflict, "This code has voted.")
+ 		return
+ 	}
+-	if wanted.Choice == "" {
+-		refuse(w, http.StatusBadRequest, "Please send a choice.")
++	if !slices.Contains(p.Choices, wanted.Choice) {
++		refuse(w, http.StatusBadRequest, "Please send one of the choices.")
+ 		return
+ 	}
+ 	p.Votes = append(p.Votes, wanted)
+@@ -170,6 +196,10 @@ func (b *box) result(w http.ResponseWriter, r *http.Request) {
+ 	if p == nil {
+ 		return
+ 	}
++	if !p.ended() {
++		refuse(w, http.StatusConflict, "This poll is still open.")
++		return
++	}
+ 	counts := map[string]int{}
+ 	for _, choice := range p.Choices {
+ 		counts[choice] = 0
+@@ -181,13 +211,16 @@ func (b *box) result(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (b *box) ballots(w http.ResponseWriter, r *http.Request) {
++	if !b.isBoard(w, r) {
++		return
++	}
+ 	b.Lock()
+ 	defer b.Unlock()
+ 	p := b.poll(w, r)
+ 	if p == nil {
+ 		return
+ 	}
+-	if time.Now().Before(p.Ends) {
++	if !p.ended() {
+ 		refuse(w, http.StatusConflict, "This poll is still open.")
+ 		return
+ 	}
+diff --git a/holes_test.go b/holes_test.go
+new file mode 100644
+index 0000000..014e652
+--- /dev/null
++++ b/holes_test.go
+@@ -0,0 +1,106 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"strings"
++	"testing"
++	"time"
++)
++
++// club has an open poll (1) and an ended one (2).
++func club(t *testing.T) (*box, func(method, path, key, body string) *httptest.ResponseRecorder) {
++	b := &box{file: filepath.Join(t.TempDir(), "polls.json"), board: "gavel"}
++	for i, ends := range []time.Time{time.Now().Add(time.Hour), time.Now().Add(-time.Hour)} {
++		b.polls = append(b.polls, &poll{ID: i + 1, Question: "A new boat?", Choices: []string{"yes", "no"}, Ends: ends, Codes: []string{"K7P2-M4XQ"}})
++	}
++	h := b.routes()
++	return b, func(method, path, key, body string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.Header.Set("X-Board", key)
++		w := httptest.NewRecorder()
++		h.ServeHTTP(w, r)
++		return w
++	}
++}
++
++func want(t *testing.T, w *httptest.ResponseRecorder, status int) {
++	t.Helper()
++	if w.Code != status {
++		t.Errorf("got %d, want %d: %s", w.Code, status, w.Body)
++	}
++}
++
++const yes = `{"code": "K7P2-M4XQ", "choice": "yes"}`
++
++func TestOpenListsOnlyOpenPolls(t *testing.T) {
++	_, ask := club(t)
++	if got := ask("GET", "/polls?open=1", "", "").Body.String(); !strings.Contains(got, `"id":1`) || strings.Contains(got, `"id":2`) {
++		t.Error(got)
++	}
++	if got := ask("GET", "/polls", "", "").Body.String(); !strings.Contains(got, `"id":2`) {
++		t.Error(got)
++	}
++	want(t, ask("GET", "/polls?open=yes", "", ""), http.StatusBadRequest)
++}
++
++func TestTheListHidesTheCodes(t *testing.T) {
++	_, ask := club(t)
++	if got := ask("GET", "/polls", "", "").Body.String(); strings.Contains(got, "K7P2") {
++		t.Error(got)
++	}
++}
++
++func TestACodeTypedAnotherWayCannotVoteAgain(t *testing.T) {
++	_, ask := club(t)
++	want(t, ask("POST", "/polls/1/votes", "", yes), http.StatusNoContent)
++	want(t, ask("POST", "/polls/1/votes", "", `{"code": "k7p2 m4xq", "choice": "yes"}`), http.StatusConflict)
++}
++
++func TestNoVoteAfterTheEnd(t *testing.T) {
++	_, ask := club(t)
++	want(t, ask("POST", "/polls/2/votes", "", yes), http.StatusConflict)
++}
++
++func TestOnlyARealChoiceCounts(t *testing.T) {
++	_, ask := club(t)
++	want(t, ask("POST", "/polls/1/votes", "", `{"code": "K7P2-M4XQ", "choice": "maybe"}`), http.StatusBadRequest)
++}
++
++func TestNoResultBeforeTheEnd(t *testing.T) {
++	_, ask := club(t)
++	want(t, ask("GET", "/polls/1/result", "", ""), http.StatusConflict)
++}
++
++func TestBallotsAreForTheBoard(t *testing.T) {
++	_, ask := club(t)
++	want(t, ask("GET", "/polls/2/ballots", "", ""), http.StatusUnauthorized)
++	want(t, ask("GET", "/polls/2/ballots", "gavel", ""), http.StatusOK)
++}
++
++func TestAWrongKeyMakesNoPoll(t *testing.T) {
++	_, ask := club(t)
++	want(t, ask("POST", "/polls", "gave", "{}"), http.StatusUnauthorized)
++}
++
++func TestAVoteIsSmallAndAlone(t *testing.T) {
++	_, ask := club(t)
++	want(t, ask("POST", "/polls/1/votes", "", yes+strings.Repeat(" ", 2000)), http.StatusBadRequest)
++	want(t, ask("POST", "/polls/1/votes", "", yes+"{}"), http.StatusBadRequest)
++}
++
++func TestTooManyRequestsWait(t *testing.T) {
++	_, ask := club(t)
++	for range perMinute {
++		want(t, ask("GET", "/polls", "", ""), http.StatusOK)
++	}
++	want(t, ask("GET", "/polls", "", ""), http.StatusTooManyRequests)
++}
++
++func TestTheServerDoesNotWaitForever(t *testing.T) {
++	s := server("", nil)
++	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.WriteTimeout == 0 || s.IdleTimeout == 0 {
++		t.Error("a timeout is missing")
++	}
++}
+diff --git a/limit.go b/limit.go
+new file mode 100644
+index 0000000..7530942
+--- /dev/null
++++ b/limit.go
+@@ -0,0 +1,42 @@
++package main
++
++import (
++	"net/http"
++	"net/netip"
++	"sync"
++	"time"
++)
++
++// perMinute is how many requests one address may send in a minute.
++const perMinute = 60
++
++type limit struct {
++	sync.Mutex
++	since time.Time
++	seen  map[netip.Addr]int
++}
++
++func (l *limit) wrap(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		from, _ := netip.ParseAddrPort(r.RemoteAddr)
++		addr := from.Addr()
++		// One home has a whole /64 of IPv6 addresses.
++		if addr.Is6() && !addr.Is4In6() {
++			net, _ := addr.Prefix(64)
++			addr = net.Addr()
++		}
++		l.Lock()
++		if time.Since(l.since) >= time.Minute {
++			l.since, l.seen = time.Now(), map[netip.Addr]int{}
++		}
++		l.seen[addr]++
++		over := l.seen[addr] > perMinute
++		l.Unlock()
++		if over {
++			w.Header().Set("Retry-After", "60")
++			refuse(w, http.StatusTooManyRequests, "Please wait a minute.")
++			return
++		}
++		next.ServeHTTP(w, r)
++	})
++}
+diff --git a/main.go b/main.go
+index 8844ac7..8385d8f 100644
+--- a/main.go
++++ b/main.go
+@@ -7,6 +7,7 @@ import (
+ 	"io/fs"
+ 	"log"
+ 	"net/http"
++	"time"
+ )
+ 
+ func main() {
+@@ -22,5 +23,18 @@ func main() {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, b.routes()))
++	log.Fatal(server(*listen, b.routes()).ListenAndServe())
++}
++
++// server gives up on those who send or read too slowly.
++func server(addr string, h http.Handler) *http.Server {
++	return &http.Server{
++		Addr:              addr,
++		Handler:           h,
++		ReadHeaderTimeout: 5 * time.Second,
++		ReadTimeout:       10 * time.Second,
++		WriteTimeout:      10 * time.Second,
++		IdleTimeout:       time.Minute,
++		MaxHeaderBytes:    8 << 10,
++	}
+ }

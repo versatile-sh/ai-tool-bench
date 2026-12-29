@@ -1,0 +1,140 @@
+diff --git i/choir.go w/choir.go
+index 6647eac..c865d34 100644
+--- i/choir.go
++++ w/choir.go
+@@ -1,14 +1,18 @@
+ package main
+ 
+ import (
++	"bytes"
+ 	"encoding/json"
++	"errors"
+ 	"io"
+ 	"maps"
+ 	"net/http"
+ 	"os"
+ 	"path/filepath"
+ 	"slices"
++	"strings"
+ 	"sync"
++	"unicode"
+ )
+ 
+ type singer struct {
+@@ -87,16 +91,31 @@ func (c *choir) list(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusInternalServerError, "The folder cannot be read.")
+ 		return
+ 	}
+-	names := []string{}
++	names, voice := []string{}, strings.ToLower(r.FormValue("voice"))
+ 	for _, file := range files {
+-		names = append(names, file.Name())
++		if voice == "" || slices.Contains(strings.FieldsFunc(strings.ToLower(file.Name()), func(r rune) bool { return !unicode.IsLetter(r) }), voice) {
++			names = append(names, file.Name())
++		}
+ 	}
+ 	say(w, http.StatusOK, names)
+ }
+ 
++func fileName(r *http.Request) (string, bool) {
++	name := r.PathValue("name")
++	letters := len([]rune(name))
++	return name, letters > 0 && letters <= 100 && !strings.HasPrefix(name, ".") && !strings.ContainsAny(name, "/\\\x00")
++}
++
++func (c *choir) isConductor(r *http.Request) bool {
++	name, _, _ := r.BasicAuth()
++	s, _ := c.find(name)
++	return s.Conductor
++}
++
+ func (c *choir) load(w http.ResponseWriter, r *http.Request) {
+-	raw, err := os.ReadFile(filepath.Join(c.notes, r.PathValue("name")))
+-	if err != nil {
++	name, ok := fileName(r)
++	raw, err := os.ReadFile(filepath.Join(c.notes, name))
++	if !ok || err != nil {
+ 		refuse(w, http.StatusNotFound, "This file does not exist.")
+ 		return
+ 	}
+@@ -105,12 +124,30 @@ func (c *choir) load(w http.ResponseWriter, r *http.Request) {
+ }
+ 
+ func (c *choir) put(w http.ResponseWriter, r *http.Request) {
+-	raw, err := io.ReadAll(r.Body)
++	if !c.isConductor(r) {
++		refuse(w, http.StatusForbidden, "Only the conductor can do this.")
++		return
++	}
++	name, ok := fileName(r)
++	if !ok {
++		refuse(w, http.StatusBadRequest, "This is no name for a file.")
++		return
++	}
++	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 5<<20))
++	var large *http.MaxBytesError
++	if errors.As(err, &large) {
++		refuse(w, http.StatusRequestEntityTooLarge, "A file has up to 5 MB.")
++		return
++	}
+ 	if err != nil {
+ 		refuse(w, http.StatusBadRequest, "The file did not arrive.")
+ 		return
+ 	}
+-	if err := os.WriteFile(filepath.Join(c.notes, r.PathValue("name")), raw, 0o644); err != nil {
++	if !bytes.HasPrefix(raw, []byte("%PDF-")) {
++		refuse(w, http.StatusBadRequest, "This is no PDF.")
++		return
++	}
++	if err := os.WriteFile(filepath.Join(c.notes, name), raw, 0o644); err != nil {
+ 		refuse(w, http.StatusBadRequest, "This is no name for a file.")
+ 		return
+ 	}
+@@ -119,20 +156,30 @@ func (c *choir) put(w http.ResponseWriter, r *http.Request) {
+ 
+ func (c *choir) voices(w http.ResponseWriter, r *http.Request) {
+ 	type shown struct {
+-		Name string `json:"name"`
+-		singer
++		Name  string `json:"name"`
++		Voice string `json:"voice"`
++		Phone string `json:"phone,omitempty"`
+ 	}
++	conductor := c.isConductor(r)
+ 	c.Lock()
+ 	defer c.Unlock()
+ 	all := []shown{}
+ 	for _, name := range slices.Sorted(maps.Keys(c.singers)) {
+-		all = append(all, shown{name, c.singers[name]})
++		one := shown{Name: name, Voice: c.singers[name].Voice}
++		if conductor {
++			one.Phone = c.singers[name].Phone
++		}
++		all = append(all, one)
+ 	}
+ 	say(w, http.StatusOK, all)
+ }
+ 
+ func (c *choir) change(w http.ResponseWriter, r *http.Request) {
+ 	name := r.PathValue("name")
++	if own, _, _ := r.BasicAuth(); own != name && !c.isConductor(r) {
++		refuse(w, http.StatusForbidden, "This is somebody else.")
++		return
++	}
+ 	c.Lock()
+ 	defer c.Unlock()
+ 	s, ok := c.singers[name]
+@@ -140,10 +187,12 @@ func (c *choir) change(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusNotFound, "Nobody has this name.")
+ 		return
+ 	}
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&s); err != nil {
++	wanted := struct{ Voice, Phone string }{s.Voice, s.Phone}
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&wanted); err != nil {
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return
+ 	}
++	s.Voice, s.Phone = wanted.Voice, wanted.Phone
+ 	if !slices.Contains([]string{"soprano", "alto", "tenor", "bass"}, s.Voice) || len(s.Phone) > 30 {
+ 		refuse(w, http.StatusBadRequest, "Please send a voice and a phone.")
+ 		return

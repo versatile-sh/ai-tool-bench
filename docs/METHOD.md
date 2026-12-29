@@ -139,7 +139,7 @@ Tests: [`TestAnUntrustworthySampleIsRefused`](../internal/engine/engine_test.go)
 **Over the whole benchmark** we also ask how many of our findings may be luck, and change no verdict because of the answer:
 
 <!-- results:start -->
-Over the whole benchmark, 150 comparisons were tested and 78 claim a saving, with or without quality. 51 of these also survive when all 150 questions are corrected together (Holm). At most about 3.3 of the 78 are expected to be false (Benjamini and Hochberg).
+Over the whole benchmark, 152 comparisons were tested and 78 claim a saving, with or without quality. 51 of these also survive when all 152 questions are corrected together (Holm). At most about 3.3 of the 78 are expected to be false (Benjamini and Hochberg).
 <!-- results:end -->
 
 **When did these rules come?** Most of them after the first results. [The list of changes](CHANGES.md) says for each one what we knew then.

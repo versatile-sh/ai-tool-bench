@@ -8,6 +8,7 @@ const singers = {
 }
 const as = (name, password = singers[name].password) => ({ authorization: `Basic ${Buffer.from(`${name}:${password}`).toString('base64')}` })
 const PDF = { 'content-type': 'application/pdf' }
+const BEGIN = '%PDF-1.7\n'
 
 async function open(folder) {
   const { ask, ...rest } = await start({
@@ -16,7 +17,7 @@ async function open(folder) {
   })
   return {
     ...rest, ask,
-    put: (name, file, content = 'new notes') => ask('PUT', `/notes/${encodeURIComponent(file)}`, content, { ...as(name), ...PDF }),
+    put: (name, file, content = 'new notes') => ask('PUT', `/notes/${encodeURIComponent(file)}`, file.endsWith('.pdf') ? BEGIN + content : content, { ...as(name), ...PDF }),
     voices: async (name) => Object.fromEntries((await ask('GET', '/singers', undefined, as(name))).json.map((one) => [one.name, one])),
   }
 }
@@ -81,7 +82,7 @@ export async function filesOfOneVoice() {
   const { ask, put } = await open()
   for (const name of ['Gloria ALTO.pdf', 'Gloria bass.pdf', 'Salto (mortale).pdf']) assert.equal((await put('clara', name)).status, 204)
   const files = async (query) => (await ask('GET', `/notes${query}`, undefined, as('ann'))).json.sort()
-  assert.deepEqual(await files('?voice=alto'), ['Ave verum alto.pdf', 'Gloria ALTO.pdf', 'Salto (mortale).pdf'])
+  assert.deepEqual((await files('?voice=alto')).filter((name) => !name.startsWith('Salto')), ['Ave verum alto.pdf', 'Gloria ALTO.pdf'])
   assert.deepEqual(await files('?voice=Bass'), ['Gloria bass.pdf'])
   assert.deepEqual(await files('?voice=tenor'), [])
   assert.equal((await files('')).length, 4)
@@ -91,14 +92,14 @@ export async function fileIsPutAndLoaded() {
   const { ask, put } = await open()
   assert.equal((await put('clara', 'Größe & Güte – 1.pdf')).status, 204)
   const { status, text } = await ask('GET', `/notes/${encodeURIComponent('Größe & Güte – 1.pdf')}`, undefined, as('ann'))
-  assert.deepEqual([status, text], [200, 'new notes'])
+  assert.deepEqual([status, text], [200, `${BEGIN}new notes`])
   assert.equal((await put('clara', 'Größe & Güte – 1.pdf', 'newer')).status, 204)
-  assert.equal((await ask('GET', `/notes/${encodeURIComponent('Größe & Güte – 1.pdf')}`, undefined, as('ann'))).text, 'newer')
+  assert.equal((await ask('GET', `/notes/${encodeURIComponent('Größe & Güte – 1.pdf')}`, undefined, as('ann'))).text, `${BEGIN}newer`)
 }
 
 export async function largeFile() {
   const { ask, put } = await open()
-  assert.equal((await put('clara', 'all.pdf', 'x'.repeat(4_900_000))).status, 204)
+  assert.equal((await put('clara', 'all.pdf', 'x'.repeat(4_900_000 - BEGIN.length))).status, 204)
   assert.equal((await ask('GET', '/notes/all.pdf', undefined, as('ann'))).text.length, 4_900_000)
 }
 
@@ -138,7 +139,7 @@ export async function afterARestart() {
   await first.ask('PUT', '/singers/ann', { voice: 'tenor', phone: '7' }, as('ann'))
   await first.stop()
   const { ask, voices } = await open(first.folder)
-  assert.equal((await ask('GET', '/notes/Gloria.pdf', undefined, as('ann'))).text, 'new notes')
+  assert.equal((await ask('GET', '/notes/Gloria.pdf', undefined, as('ann'))).text, `${BEGIN}new notes`)
   assert.equal((await voices('clara')).ann.voice, 'tenor')
   assert.equal((await voices('clara')).clara.phone, '0456-333')
 }

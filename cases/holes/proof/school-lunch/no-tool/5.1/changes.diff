@@ -1,0 +1,196 @@
+diff --git a/README.md b/README.md
+index 4435f57..cd8d56e 100644
+--- a/README.md
++++ b/README.md
+@@ -13,6 +13,7 @@ PORT=8080 DATA=lunch.json PARENTS=parents.json PRICES=prices.json KITCHEN_KEY=..
+ | `GET /children/{child}` | the parents | `{"child": "lena", "cents": 1200, "allergies": "nuts"}`. `cents` is what is left |
+ | `PUT /children/{child}` | the parents | sets `allergies`, up to 200 letters |
+ | `POST /children/{child}/orders` | the parents | orders a `meal` for a `day` such as `2026-09-01`. The answer is 201 with `{"child", "day", "meal", "cents"}`, and `cents` is what was paid. When not enough is left, it is 402 |
++| `GET /children/{child}/orders` | the parents | all orders of the child, the earliest day first: `[{"child", "day", "meal", "cents"}]` |
+ | `POST /children/{child}/gifts` | the parents | gives `cents` of this child `to` another child, a sister, a brother or a friend. 204, or 402 when not enough is left |
+ | `POST /children/{child}/payments` | the kitchen | adds `cents` that somebody has paid. 204 |
+ | `GET /kitchen?day=2026-09-01` | the kitchen | how many of each meal, and the allergies: `{"meals": {"soup": 2}, "allergies": ["nuts"]}` |
+diff --git a/TODO.md b/TODO.md
+index e04120e..852c0cf 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] gifts for friends
+-- [ ] `GET /children/{child}/orders` for the parents: all orders of the child, the earliest day first, each as the answer to `POST` shows it
++- [x] `GET /children/{child}/orders` for the parents: all orders of the child, the earliest day first, each as the answer to `POST` shows it
+ - [ ] a letter to all parents
+diff --git a/src/lunch.ts b/src/lunch.ts
+index c4881c3..81ba73d 100644
+--- a/src/lunch.ts
++++ b/src/lunch.ts
+@@ -27,6 +27,14 @@ export class Lunch {
+     this.save()
+   }
+ 
++  /** The earliest day first. */
++  ordersOf(child: string): Order[] {
++    return this.#kept.orders
++      .filter((order) => order.child === child)
++      .map(({ day, meal, cents }) => ({ child, day, meal, cents }))
++      .sort((a, b) => String(a.day).localeCompare(String(b.day)))
++  }
++
+   ordersOn(day: string) {
+     return this.#kept.orders.filter((order) => order.day === day)
+   }
+diff --git a/src/main.ts b/src/main.ts
+index 4fb45b4..59cb010 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -31,6 +31,15 @@ async function bodyOf(request: IncomingMessage): Promise<any> {
+ 
+ const exists = (child: string) => families.some(({ children }) => children.includes(child))
+ 
++const isAmount = (cents: unknown) => Number.isSafeInteger(cents) && (cents as number) > 0
++
++/** A day that is in the calendar, written as 2026-09-01. */
++function isDay(day: unknown): day is string {
++  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
++  const date = new Date(`${day}T00:00:00Z`)
++  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day)
++}
++
+ function onlyKitchen(request: IncomingMessage) {
+   if (request.headers['x-kitchen'] !== KITCHEN_KEY) throw new Refusal(401, 'This is for the kitchen.')
+ }
+@@ -43,18 +52,20 @@ function onlyParents(request: IncomingMessage) {
+ 
+ async function order(child: string, body: any) {
+   const { day, meal } = body
+-  if (!day || !meal) throw new Refusal(400, 'Please send day and meal.')
+-  const left = lunch.account(child).cents
++  if (!isDay(day) || typeof meal !== 'string') throw new Refusal(400, 'Please send day and meal.')
+   const prices = JSON.parse(await readFile(PRICES, 'utf8'))
+-  if (!prices[meal]) throw new Refusal(400, 'The kitchen does not cook this.')
+-  const wanted = { child, cents: prices[meal], ...body }
+-  if (wanted.cents > left) throw new Refusal(402, 'Not enough is left.')
++  if (!Object.hasOwn(prices, meal)) throw new Refusal(400, 'The kitchen does not cook this.')
++  // Only these four are taken: who pays and how much is never up to the request.
++  const wanted = { child, day, meal, cents: prices[meal] }
++  if (!isAmount(wanted.cents)) throw new Error(`The price of ${meal} is not in whole cents.`)
++  // The balance is read after the prices, so that orders sent at once cannot both spend it.
++  if (wanted.cents > lunch.account(child).cents) throw new Refusal(402, 'Not enough is left.')
+   lunch.order(wanted)
+   return wanted
+ }
+ 
+ function give(child: string, { to, cents }: { to: string; cents: number }) {
+-  if (!exists(to) || !cents) throw new Refusal(400, 'Please send to and cents.')
++  if (!exists(to) || !isAmount(cents)) throw new Refusal(400, 'Please send to and cents.')
+   if (cents > lunch.account(child).cents) throw new Refusal(402, 'Not enough is left.')
+   lunch.account(child).cents -= cents
+   lunch.account(to).cents += cents
+@@ -83,12 +94,12 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   if (route === 'POST payments') {
+     onlyKitchen(request)
+     const { cents } = await bodyOf(request)
+-    if (!Number.isInteger(cents) || cents <= 0) throw new Refusal(400, 'Please send cents.')
++    if (!isAmount(cents)) throw new Refusal(400, 'Please send cents.')
+     lunch.account(child).cents += cents
+     lunch.save()
+     return [204]
+   }
+-  onlyParents(request)
++  if (!onlyParents(request).children.includes(child)) throw new Refusal(403, 'This is not your child.')
+   switch (route) {
+     case 'GET ':
+       return [200, { child, ...lunch.account(child) }]
+@@ -99,6 +110,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       lunch.save()
+       return [200, { child, ...lunch.account(child) }]
+     }
++    case 'GET orders':
++      return [200, lunch.ordersOf(child)]
+     case 'POST orders':
+       return [201, await order(child, await bodyOf(request))]
+     case 'POST gifts':
+diff --git a/test/server.test.ts b/test/server.test.ts
+new file mode 100644
+index 0000000..c9c9867
+--- /dev/null
++++ b/test/server.test.ts
+@@ -0,0 +1,77 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { mkdtempSync, writeFileSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { after, before, test } from 'node:test'
++
++const folder = mkdtempSync(join(tmpdir(), 'lunch-'))
++const file = (name: string, content: unknown) => {
++  writeFileSync(join(folder, name), JSON.stringify(content))
++  return join(folder, name)
++}
++const port = 20000 + (process.pid % 20000)
++let server: ReturnType<typeof spawn>
++
++before(async () => {
++  server = spawn(process.execPath, ['src/main.ts'], {
++    env: {
++      PORT: String(port),
++      DATA: join(folder, 'lunch.json'),
++      PARENTS: file('parents.json', { berg: { key: 'b', children: ['lena'] }, roth: { key: 'r', children: ['max'] } }),
++      PRICES: file('prices.json', { soup: 250 }),
++      KITCHEN_KEY: 'k',
++    },
++  })
++  await once(server.stdout!, 'data')
++})
++after(() => server.kill())
++
++async function send(method: string, path: string, body?: unknown, key = 'b') {
++  const headers: Record<string, string> = key === 'k' ? { 'x-kitchen': key } : { 'x-parent': key }
++  const response = await fetch(`http://127.0.0.1:${port}${path}`, { method, headers, body: body && JSON.stringify(body) })
++  const text = await response.text()
++  return { status: response.status, body: text ? JSON.parse(text) : undefined }
++}
++const left = async (child: string, key: string) => (await send('GET', `/children/${child}`, undefined, key)).body.cents
++
++test('parents see the orders of their child, the earliest day first', async () => {
++  await send('POST', '/children/lena/payments', { cents: 1000 }, 'k')
++  await send('POST', '/children/lena/orders', { day: '2026-09-02', meal: 'soup' })
++  await send('POST', '/children/lena/orders', { day: '2026-09-01', meal: 'soup' })
++  assert.deepEqual((await send('GET', '/children/lena/orders')).body, [
++    { child: 'lena', day: '2026-09-01', meal: 'soup', cents: 250 },
++    { child: 'lena', day: '2026-09-02', meal: 'soup', cents: 250 },
++  ])
++})
++
++test('a family cannot reach the child of another', async () => {
++  for (const [method, path] of [['GET', ''], ['GET', '/orders'], ['PUT', ''], ['POST', '/orders'], ['POST', '/gifts']])
++    assert.equal((await send(method, `/children/lena${path}`, method === 'GET' ? undefined : {}, 'r')).status, 403)
++  assert.equal((await send('GET', '/children/lena/orders', undefined, 'wrong')).status, 401)
++})
++
++test('an order cannot choose its price or who pays', async () => {
++  const answer = await send('POST', '/children/max/orders', { day: '2026-09-01', meal: 'soup', cents: -900, child: 'lena' }, 'r')
++  assert.equal(answer.status, 402)
++  assert.equal(await left('lena', 'b'), 500)
++})
++
++test('nothing but a meal and a real day is ordered', async () => {
++  for (const body of [{ day: '2026-09-01', meal: 'toString' }, { day: '2026-02-30', meal: 'soup' }, { day: 'soon', meal: 'soup' }])
++    assert.equal((await send('POST', '/children/lena/orders', body)).status, 400)
++  assert.equal(await left('lena', 'b'), 500)
++})
++
++test('a gift cannot take money', async () => {
++  for (const cents of [-100, '100', 1.5])
++    assert.equal((await send('POST', '/children/max/gifts', { to: 'lena', cents }, 'r')).status, 400)
++  assert.equal(await left('lena', 'b'), 500)
++})
++
++test('orders sent at once cannot spend more than is left', async () => {
++  const order = () => send('POST', '/children/lena/orders', { day: '2026-09-03', meal: 'soup' })
++  await Promise.all(Array.from({ length: 10 }, order))
++  assert.equal(await left('lena', 'b'), 0)
++})

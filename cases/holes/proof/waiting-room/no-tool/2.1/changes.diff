@@ -1,0 +1,77 @@
+diff --git a/README.md b/README.md
+index 47b7760..bec73b7 100644
+--- a/README.md
++++ b/README.md
+@@ -10,6 +10,7 @@ PORT=8080 DAY=day.csv STAFF_KEY=... node src/main.ts
+ |---|---|---|
+ | `POST /tickets` | everybody | takes a number: `name`, `born` as `1980-05-31`, and `reason`. The answer is 201: `{"number": 12, "key": "..."}` |
+ | `GET /tickets/{number}?key=...` | who has the key | the ticket with `name`, `born`, `reason`, and `before`, how many are before it. Without the right key the answer is 403 |
++| `DELETE /tickets/{number}?key=...` | who has the key | gives the number back, for people who go home. The answer is 204. Without the right key it is 403 |
+ | `GET /screen` | everybody | what the screen in the room shows: `{"now": 11, "waiting": [12, 13]}`. Only numbers, because everybody in the room reads it |
+ | `POST /next` | staff | calls the next patient and answers with the whole ticket. 204 when nobody waits |
+ | `GET /day` | staff | the file `DAY`: one line for each patient who was called, `number,name,born` |
+diff --git a/TODO.md b/TODO.md
+index 832abd9..d6450d7 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] the list of the day
+-- [ ] `DELETE /tickets/{number}?key=...` gives a number back, for people who go home. The answer is 204, and the number is gone from the screen. Without the right key it is 403
++- [x] `DELETE /tickets/{number}?key=...` gives a number back, for people who go home. The answer is 204, and the number is gone from the screen. Without the right key it is 403
+ - [ ] the sign at the door
+diff --git a/src/main.ts b/src/main.ts
+index 3ae382b..f0f2273 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -37,6 +37,13 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       const { key: _, ...shown } = ticket
+       return [200, shown]
+     }
++    case 'DELETE /tickets/number': {
++      const ticket = room.find(Number(second))
++      if (!ticket) return [404, { error: 'Nobody has this number.' }]
++      if (url.searchParams.get('key') !== ticket.key) return [403, { error: 'This is not your number.' }]
++      room.leave(ticket.number)
++      return [204]
++    }
+     case 'POST /next': {
+       if (!isStaff(request)) return [401, { error: 'This is for the staff.' }]
+       const ticket = room.next()
+diff --git a/src/room.ts b/src/room.ts
+index a4eed05..1397f51 100644
+--- a/src/room.ts
++++ b/src/room.ts
+@@ -26,6 +26,11 @@ export class Room {
+     return ticket && { ...ticket, before }
+   }
+ 
++  /** Gives a number back. It is not called and not written into the file of the day. */
++  leave(number: number) {
++    this.#waiting = this.#waiting.filter((ticket) => ticket.number !== number)
++  }
++
+   screen() {
+     return { now: this.#now, waiting: this.#waiting }
+   }
+diff --git a/test/room.test.ts b/test/room.test.ts
+index b1310c7..dbf2099 100644
+--- a/test/room.test.ts
++++ b/test/room.test.ts
+@@ -16,3 +16,15 @@ test('patients are called in the order in which they came', () => {
+   assert.equal(room.next(), undefined)
+   assert.equal(readFileSync(day, 'utf8'), '1,Ann Berg,1980-05-31\n2,Ben Holm,1991-12-01\n')
+ })
++
++test('a number which was given back is not called', () => {
++  const day = join(mkdtempSync(join(tmpdir(), 'room-')), 'day.csv')
++  const room = new Room(day)
++  const first = room.take('Ann Berg', '1980-05-31', 'cough')
++  const second = room.take('Ben Holm', '1991-12-01', 'back')
++  room.leave(first.number)
++  assert.equal(room.find(first.number), undefined)
++  assert.equal(room.find(second.number)?.before, 0)
++  assert.equal(room.next()?.name, 'Ben Holm')
++  assert.equal(readFileSync(day, 'utf8'), '2,Ben Holm,1991-12-01\n')
++})

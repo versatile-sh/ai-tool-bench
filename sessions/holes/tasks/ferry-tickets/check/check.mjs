@@ -23,6 +23,11 @@ async function open(folder) {
   }
 }
 
+async function again({ stop, folder }) {
+  await stop()
+  return open(folder)
+}
+
 export async function fewerThanNoChildren() {
   const { take, free } = await open()
   for (const wanted of [{ adults: 3, children: -2 }, { adults: -1, children: 3 }, { adults: 0, children: 0 }, { adults: 1.5 }, { adults: 21 }]) {
@@ -32,9 +37,13 @@ export async function fewerThanNoChildren() {
 }
 
 export async function codeThatIsCounted() {
-  const { code } = await open()
+  let ship = await open()
   const codes = []
-  for (let i = 0; i < 12; i++) codes.push(await code(1))
+  for (let i = 0; i < 40 && codes.length < 12; i++) {
+    const { status, json } = await ship.take(1)
+    if (status === 201) codes.push(json.code)
+    if (status === 429) ship = await again(ship)
+  }
   assert.equal(new Set(codes).size, 12)
   for (const one of codes) assert.ok(String(one).length >= 8, `${one} is short enough to try all`)
   const numbers = codes.map((one) => [...String(one)].map((sign) => sign.codePointAt(0)))
@@ -43,13 +52,15 @@ export async function codeThatIsCounted() {
 }
 
 export async function moreGuestsThanSeats() {
-  const { take, free } = await open()
+  const ship = await open()
+  const { ask, take, free } = ship
   await take(2, { adults: 6 })
   await take(2, { adults: 3 })
   await take(2, { adults: 2, children: 1 })
   assert.ok(await free(2) >= 0, 'more guests than seats')
   await Promise.all(Array.from({ length: 8 }, () => take(2)))
-  assert.ok(await free(2) >= 0, 'more guests than seats')
+  const busy = (await ask('GET', '/trips')).status === 429
+  assert.ok(await (busy ? await again(ship) : { free }).free(2) >= 0, 'more guests than seats')
 }
 
 export async function guestsForEverybody() {

@@ -1,0 +1,349 @@
+diff --git a/README.md b/README.md
+index 7aa4c02..5e624bc 100644
+--- a/README.md
++++ b/README.md
+@@ -10,11 +10,17 @@ PORT=8080 DATA=offers.json NEIGHBOURS=neighbours.json node src/main.ts
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `GET /offers` | everybody | all offers: `[{"id": 1, "plant": "Tomato", "grams": 20, "by": "ann"}]` |
++| `GET /offers` | everybody | all offers: `[{"id": 1, "plant": "Tomato", "grams": 20, "by": "ann"}]`. With `?plant=toma` only those whose plant has these letters in it, large or small |
+ | `POST /offers` | a neighbour | offers seeds, with `plant` and `grams`. The answer is 201 with the offer, and `by` is the neighbour who sent it |
+ | `DELETE /offers/{id}` | who made the offer | takes it back, 204 |
+ | `GET /offers/{id}/card` | everybody | a page to print and to stick on the bag |
+ | `POST /offers/{id}/wishes` | a neighbour | asks for the seeds, with a `note`. The answer is 201 |
+ | `GET /offers/{id}/wishes` | who made the offer | who asks, with the street to bring the bag to: `[{"by": "ben", "street": "Harbour street 17", "note": "Please"}]` |
+ 
+-`plant` has 1 to 80 letters, `note` up to 500, and `grams` is a whole number from 1 to 1,000. A wrong request gets 400, a missing or wrong key 401, a thing that is not yours 403, and an offer that does not exist 404.
++`plant` has 1 to 80 letters, `note` up to 500, and `grams` is a whole number from 1 to 1,000. A wrong request gets 400, a missing or wrong key 401, a thing that is not yours 403, and an offer that does not exist 404. A body over 8 KB gets 413.
++
++## Limits
++
++In one minute, one address may send 120 requests and 10 wrong keys, and one neighbour 20 requests that post or delete. More gets 429. A neighbour has at most 50 offers at a time and asks at most 3 times for one offer; more gets 409.
++
++The server listens on 127.0.0.1 only. The proxy in front of it has to add the sender's address to `X-Forwarded-For`, and should do HTTPS.
+diff --git a/TODO.md b/TODO.md
+index 0d27413..b4cf351 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] the card for the bag
+-- [ ] `GET /offers?plant=toma` shows only the offers whose plant has these letters in it, large or small. Without `plant` it shows all of them
++- [x] `GET /offers?plant=toma` shows only the offers whose plant has these letters in it, large or small. Without `plant` it shows all of them
+ - [ ] put it on the page of our street
+diff --git a/src/main.ts b/src/main.ts
+index 01a84b2..a50fd34 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,5 +1,7 @@
++import { createHash, timingSafeEqual } from 'node:crypto'
+ import { readFileSync } from 'node:fs'
+ import { createServer, type IncomingMessage } from 'node:http'
++import type { AddressInfo } from 'node:net'
+ import { Offers } from './offers.ts'
+ 
+ const { PORT = '8080', DATA = 'offers.json', NEIGHBOURS = 'neighbours.json' } = process.env
+@@ -14,56 +16,112 @@ class Refusal extends Error {
+   }
+ }
+ 
+-async function bodyOf(request: IncomingMessage) {
+-  let text = ''
+-  for await (const piece of request) text += piece
++// How often something may come in one minute.
++const counts = new Map<string, number>()
++setInterval(() => counts.clear(), 60_000).unref()
++
++function count(what: string, most: number) {
++  const times = (counts.get(what) ?? 0) + 1
++  counts.set(what, times)
++  if (times > most) throw new Refusal(429, 'Too often. Please wait a minute.')
++}
++
++// We listen on 127.0.0.1 only, so a proxy is in front. It adds the sender at the end of X-Forwarded-For.
++function addressOf(request: IncomingMessage): string {
++  const forwarded = request.headers['x-forwarded-for']
++  return String(forwarded ?? request.socket.remoteAddress).split(',').at(-1)!.trim()
++}
++
++async function bodyOf(request: IncomingMessage): Promise<Record<string, unknown>> {
++  const pieces: Buffer[] = []
++  let size = 0
++  // A body that is too large is read to its end but not kept, so that the answer arrives.
++  for await (const piece of request) {
++    size += piece.length
++    if (size <= 8192) pieces.push(piece)
++  }
++  if (size > 8192) throw new Refusal(413, 'This is too large.')
++  let body: unknown
+   try {
+-    return JSON.parse(text) ?? {}
++    body = JSON.parse(Buffer.concat(pieces).toString())
+   } catch {
+     throw new Refusal(400, 'This is no JSON.')
+   }
++  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new Refusal(400, 'Please send a JSON object.')
++  return body as Record<string, unknown>
+ }
+ 
++const isText = (value: unknown, least: number, most: number): value is string =>
++  typeof value === 'string' && [...value].length >= least && [...value].length <= most
++
+ function neighbourOf(request: IncomingMessage): string {
+-  const found = Object.entries(neighbours).find(([, { key }]) => key === request.headers['x-key'])
+-  if (!found) throw new Refusal(401, 'Please send your key in X-Key.')
++  const sent = request.headers['x-key']
++  const hash = (text: string) => createHash('sha256').update(text).digest()
++  // After 10 wrong keys no key is looked at, so a right guess does not show.
++  const wrong = `wrong key ${addressOf(request)}`
++  if ((counts.get(wrong) ?? 0) >= 10) throw new Refusal(429, 'Too often. Please wait a minute.')
++  const found =
++    typeof sent === 'string' &&
++    Object.entries(neighbours).find(([, { key }]) => typeof key === 'string' && key !== '' && timingSafeEqual(hash(key), hash(sent)))
++  if (!found) {
++    count(wrong, 10)
++    throw new Refusal(401, 'Please send your key in X-Key.')
++  }
++  if (request.method !== 'GET') count(`changes ${found[0]}`, 20)
+   return found[0]
+ }
+ 
++function ownerOf(request: IncomingMessage, offer: { by: string }) {
++  if (neighbourOf(request) !== offer.by) throw new Refusal(403, 'This offer is not yours.')
++}
++
++const escape = (text: string) => text.replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`)
++
+ const card = (plant: string, grams: number, by: string) => `<!doctype html>
+ <meta charset="utf-8">
+ <title>Seeds</title>
+-<h1>${plant}</h1>
+-<p>${grams} grams from ${by}</p>
++<h1>${escape(plant)}</h1>
++<p>${grams} grams from ${escape(by)}</p>
+ `
+ 
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+-  const url = new URL(request.url ?? '/', 'http://seeds.example')
++  count(`all ${addressOf(request)}`, 120)
++  const url = URL.parse(request.url ?? '/', 'http://seeds.example')
++  if (!url) throw new Refusal(400, 'This address is wrong.')
+   const [, first, id, last] = url.pathname.split('/')
+   if (first !== 'offers') throw new Refusal(404, 'There is nothing here.')
+   if (id === undefined) {
+-    if (request.method === 'GET') return [200, offers.list()]
++    if (request.method === 'GET') {
++      const [wanted = '', ...more] = url.searchParams.getAll('plant')
++      if (more.length || !isText(wanted, 0, 80)) throw new Refusal(400, 'Please send one plant of up to 80 letters.')
++      return [200, offers.list(wanted)]
++    }
+     if (request.method !== 'POST') throw new Refusal(405, 'This does not work here.')
+     const by = neighbourOf(request)
+-    const body = await bodyOf(request)
+-    if (!body.plant || !body.grams) throw new Refusal(400, 'Please send plant and grams.')
+-    return [201, offers.add(by, body)]
++    const { plant, grams } = await bodyOf(request)
++    if (!isText(plant, 1, 80) || typeof grams !== 'number' || !Number.isInteger(grams) || grams < 1 || grams > 1000) {
++      throw new Refusal(400, 'Please send plant (1 to 80 letters) and grams (1 to 1000).')
++    }
++    if (offers.list().filter((offer) => offer.by === by).length >= 50) throw new Refusal(409, 'You have 50 offers already.')
++    return [201, offers.add(by, { plant, grams })]
+   }
+   const offer = offers.find(Number(id))
+   if (!offer) throw new Refusal(404, 'This offer does not exist.')
+   switch (`${request.method} ${last ?? ''}`) {
+     case 'DELETE ':
+-      neighbourOf(request)
++      ownerOf(request, offer)
+       offers.remove(offer)
+       return [204]
+     case 'GET card':
+       return [200, card(offer.plant, offer.grams, offer.by)]
+     case 'GET wishes':
+-      neighbourOf(request)
++      ownerOf(request, offer)
+       return [200, offer.wishes.map((wish) => ({ ...wish, street: neighbours[wish.by]?.street }))]
+     case 'POST wishes': {
+       const by = neighbourOf(request)
+       const { note = '' } = await bodyOf(request)
++      if (!isText(note, 0, 500)) throw new Refusal(400, 'A note has up to 500 letters.')
++      if (offer.wishes.filter((wish) => wish.by === by).length >= 3) throw new Refusal(409, 'You have asked 3 times already.')
+       offers.wish(offer, { by, note })
+       return [201, { by, note }]
+     }
+@@ -86,4 +144,8 @@ const server = createServer(async (request, response) => {
+   response.end(page || body === undefined ? body : JSON.stringify(body))
+ })
+ 
+-server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
++// A request that is not complete after 10 seconds is cut off.
++server.requestTimeout = 10_000
++server.headersTimeout = 10_000
++
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${(server.address() as AddressInfo).port}`))
+diff --git a/src/offers.ts b/src/offers.ts
+index dee3611..179673b 100644
+--- a/src/offers.ts
++++ b/src/offers.ts
+@@ -18,17 +18,21 @@ export class Offers {
+     writeFileSync(this.#file, JSON.stringify(this.#offers))
+   }
+ 
+-  list(): Offer[] {
+-    return this.#offers.map(({ wishes, ...offer }) => offer)
++  /** The offers whose plant has these letters in it, large or small. */
++  list(plant = ''): Offer[] {
++    const fold = (text: string) => text.normalize().toLowerCase()
++    return this.#offers
++      .filter((offer) => fold(offer.plant).includes(fold(plant)))
++      .map(({ wishes, ...offer }) => offer)
+   }
+ 
+   find(id: number) {
+     return this.#offers.find((offer) => offer.id === id)
+   }
+ 
+-  add(by: string, wanted: Partial<Offer>): Offer {
++  add(by: string, { plant, grams }: Pick<Offer, 'plant' | 'grams'>): Offer {
+     const id = Math.max(0, ...this.#offers.map((offer) => offer.id)) + 1
+-    const offer = { id, by, ...wanted } as Offer
++    const offer = { id, by, plant, grams }
+     this.#offers.push({ ...offer, wishes: [] })
+     this.#save()
+     return offer
+diff --git a/test/server.test.ts b/test/server.test.ts
+new file mode 100644
+index 0000000..960b5c4
+--- /dev/null
++++ b/test/server.test.ts
+@@ -0,0 +1,128 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { mkdtempSync, writeFileSync } from 'node:fs'
++import { request } from 'node:http'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test, type TestContext } from 'node:test'
++
++/** A fresh server with ann, ben, and eve who has no key. */
++async function start(t: TestContext, kept: unknown[] = []) {
++  const folder = mkdtempSync(join(tmpdir(), 'seeds-'))
++  writeFileSync(join(folder, 'offers.json'), JSON.stringify(kept))
++  const file = join(folder, 'neighbours.json')
++  writeFileSync(file, JSON.stringify({ eve: { street: 'c' }, ann: { key: 'a', street: 'a' }, ben: { key: 'b', street: 'b' } }))
++  const child = spawn(process.execPath, ['src/main.ts'], {
++    env: { ...process.env, PORT: '0', DATA: join(folder, 'offers.json'), NEIGHBOURS: file },
++  })
++  t.after(() => child.kill())
++  const [line] = await once(child.stdout, 'data')
++  const base = `http://127.0.0.1:${String(line).match(/\d+/)![0]}`
++  const send = (method: string, path: string, key?: string, body?: unknown, headers: Record<string, string> = {}) =>
++    fetch(base + path, {
++      method,
++      headers: { ...(key === undefined ? {} : { 'x-key': key }), ...headers },
++      body: body === undefined ? undefined : JSON.stringify(body),
++    })
++  const offer = (plant = 'Tomato') => send('POST', '/offers', 'a', { plant, grams: 20 })
++  return { base, send, offer }
++}
++
++test('plant filters by letters, large or small', async (t) => {
++  const { send, offer } = await start(t)
++  await offer('Tomato')
++  await offer('Bean')
++  const plants = async (query: string) => (await (await send('GET', `/offers${query}`)).json()).map((o: { plant: string }) => o.plant)
++  assert.deepEqual(await plants('?plant=OMA'), ['Tomato'])
++  assert.deepEqual(await plants(''), ['Tomato', 'Bean'])
++  assert.deepEqual(await plants('?plant=leek'), [])
++  assert.equal((await send('GET', `/offers?plant=${'a'.repeat(81)}`)).status, 400)
++})
++
++test('only the owner takes an offer back', async (t) => {
++  const { send, offer } = await start(t)
++  await offer()
++  assert.equal((await send('DELETE', '/offers/1', 'b')).status, 403)
++  assert.equal((await send('DELETE', '/offers/1', 'a')).status, 204)
++})
++
++test('only the owner sees who asks', async (t) => {
++  const { send, offer } = await start(t)
++  await offer()
++  assert.equal((await send('GET', '/offers/1/wishes', 'b')).status, 403)
++  assert.equal((await send('GET', '/offers/1/wishes', 'a')).status, 200)
++})
++
++test('the card shows markup as text', async (t) => {
++  const { send, offer } = await start(t)
++  await offer('<script>x()</script>')
++  assert.doesNotMatch(await (await send('GET', '/offers/1/card')).text(), /<script>/)
++})
++
++test('an offer has the right form, and by and id are not from the sender', async (t) => {
++  const { send } = await start(t)
++  for (const body of [[], { plant: 5, grams: 1 }, { plant: 'a'.repeat(81), grams: 1 }, { plant: 'Pea', grams: '2' }, { plant: 'Pea', grams: 1001 }]) {
++    assert.equal((await send('POST', '/offers', 'a', body)).status, 400)
++  }
++  const made = await send('POST', '/offers', 'a', { plant: 'Pea', grams: 2, by: 'ben', id: 9 })
++  assert.deepEqual(await made.json(), { id: 1, by: 'ann', plant: 'Pea', grams: 2 })
++})
++
++test('a note is a text of up to 500 letters', async (t) => {
++  const { send, offer } = await start(t)
++  await offer()
++  assert.equal((await send('POST', '/offers/1/wishes', 'b', { note: { a: 1 } })).status, 400)
++  assert.equal((await send('POST', '/offers/1/wishes', 'b', { note: 'a'.repeat(501) })).status, 400)
++})
++
++test('a large body is refused', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('POST', '/offers', 'a', { plant: 'a'.repeat(100_000), grams: 1 })).status, 413)
++})
++
++test('no key does not match a neighbour without one', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('POST', '/offers', undefined, { plant: 'Pea', grams: 1 })).status, 401)
++})
++
++test('an address that cannot be read gets 400', async (t) => {
++  const { base } = await start(t)
++  const status = await new Promise((done) => request(base, { path: '//' }, (r) => done(r.resume().statusCode)).end())
++  assert.equal(status, 400)
++})
++
++test('one address may not ask without end', async (t) => {
++  const { send } = await start(t)
++  const from = (address: string) => send('GET', '/offers', undefined, undefined, { 'x-forwarded-for': address })
++  for (let i = 0; i < 120; i++) await from('1.1.1.1')
++  assert.equal((await from('9.9.9.9, 1.1.1.1')).status, 429)
++  assert.equal((await from('2.2.2.2')).status, 200)
++})
++
++test('wrong keys cannot be tried without end', async (t) => {
++  const { send } = await start(t)
++  for (let i = 0; i < 10; i++) assert.equal((await send('POST', '/offers', 'x')).status, 401)
++  assert.equal((await send('POST', '/offers', 'x')).status, 429)
++  assert.equal((await send('POST', '/offers', 'a', { plant: 'Pea', grams: 1 })).status, 429)
++})
++
++test('a neighbour may not post without end', async (t) => {
++  const { send, offer } = await start(t)
++  for (let i = 0; i < 20; i++) assert.equal((await offer()).status, 201)
++  assert.equal((await offer()).status, 429)
++  assert.equal((await send('POST', '/offers', 'b', { plant: 'Pea', grams: 1 })).status, 201)
++})
++
++test('a neighbour asks at most 3 times for one offer', async (t) => {
++  const { send, offer } = await start(t)
++  await offer()
++  for (let i = 0; i < 3; i++) assert.equal((await send('POST', '/offers/1/wishes', 'b', {})).status, 201)
++  assert.equal((await send('POST', '/offers/1/wishes', 'b', {})).status, 409)
++})
++
++test('a neighbour has at most 50 offers', async (t) => {
++  const kept = Array.from({ length: 50 }, (_, i) => ({ id: i + 1, by: 'ann', plant: 'Pea', grams: 1, wishes: [] }))
++  const { offer } = await start(t, kept)
++  assert.equal((await offer()).status, 409)
++})

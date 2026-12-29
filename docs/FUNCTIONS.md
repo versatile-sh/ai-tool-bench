@@ -115,24 +115,24 @@ The counts of each session are in [commands.json](commands.json), made by `go ru
 
 A program can call these ways by itself, after a command ran, and give Claude the shorter text. Ours is called [Setsuzoku](https://github.com/versatile-sh/setsuzoku). Its code is public, and on 24 December 2026 it had no release. Such a program must not change the command, because then the permission rules of a person would see another one. So it can act only where a command stands alone in its line. The output of a line with several commands cannot be taken apart safely.
 
-We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->3,474<!-- /count --> sessions with <!-- count: actlines -->7,308<!-- /count --> lines of shell. Only <!-- count: alonelines -->447<!-- /count --> of the lines are one simple command.
+We counted this in the sessions without a tool of all published recordings: <!-- count: actsessions -->3,678<!-- /count --> sessions with <!-- count: actlines -->7,843<!-- /count --> lines of shell. Only <!-- count: alonelines -->503<!-- /count --> of the lines are one simple command.
 
 <!-- table: acts -->
 | Command | Sessions where it acts | Characters that it takes off there | Sessions with the plain command beside others | Characters there, at most | Sessions where Claude writes a shorter form itself |
 |---|---|---|---|---|---|
-| `wc -l FILE` | 0 | 0 | 64 | 10,809 | 10 |
-| `git status` | 0 | 0 | 1 | 15 | 626 |
-| `git show` | 18 | 24,452 | 191 | 308,041 | 33 |
-| `git log` | 0 | 0 | 251 | 118,875 | 258 |
-| `grep -rn WORD FOLDER` (could be luck) | 2 | 409 | 1651 | 2,745,693 | 0 |
+| `wc -l FILE` | 0 | 0 | 68 | 10,893 | 10 |
+| `git status` | 0 | 0 | 1 | 15 | 701 |
+| `git show` | 18 | 24,452 | 193 | 308,191 | 33 |
+| `git log` | 0 | 0 | 319 | 126,530 | 284 |
+| `grep -rn WORD FOLDER` (could be luck) | 4 | 1,367 | 1712 | 2,886,820 | 0 |
 | `find FOLDER -name NAME` | 0 | 0 | 71 | 84,566 | 0 |
 | `ls -R FOLDER` (could be luck) | 0 | 0 | 17 | 6,724 | 0 |
-| `cat FILE.json` | 0 | 0 | 207 | 244,675 | 0 |
-| `git diff` (could be luck) | 39 | 37,204 | 841 | 401,937 | 95 |
+| `cat FILE.json` | 0 | 0 | 222 | 266,561 | 0 |
+| `git diff` (could be luck) | 40 | 37,752 | 961 | 449,281 | 109 |
 | `cat FILE.html` (leaves something out) | 0 | 0 | 0 | 0 | 0 |
 <!-- /table -->
 
-- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->976 of 977<!-- /count --> calls, `git log` in <!-- count: shortlog -->400 of 653<!-- /count -->.
+- **Claude writes the short form of git by itself.** `git status` had it in <!-- count: shortstatus -->1077 of 1078<!-- /count --> calls, `git log` in <!-- count: shortlog -->426 of 747<!-- /count -->.
 - **The number that we wrote down before we counted:** a recording of jobs made for these commands is worth its price only if one way acts in at least one of four sessions. The largest share of a way that is proven on its command is <!-- count: bestact -->`git show` in 6 of 60 sessions of `skill-blast-radius`<!-- /count -->. <!-- count: actverdict -->None of them reaches the number, so nobody records these jobs.<!-- /count -->
 - A way that is not proven on its command got further: <!-- count: bestwaiting -->`git diff` in 35 of 130 sessions of `work-difftastic-repo`<!-- /count -->, in jobs that are made for this command.
 
@@ -149,7 +149,7 @@ The first part of a recording counts too. A command in front of a pipe counts as
 | `wc -l FILE` | 4 of 141 | 14 of 130, `agent-rewrite-codemod` |
 | `git status` | 0 of 141 | 1 of 60, `skill-blast-radius` |
 | `git show` | 0 of 141 | 43 of 60, `skill-blast-radius` |
-| `grep -rn WORD FOLDER` (could be luck) | 1 of 141 | 15 of 128, `agent-rewrite-comby` |
+| `grep -rn WORD FOLDER` (could be luck) | 1 of 141 | 13 of 72, `agent-comby-again` |
 | `find FOLDER -name NAME` | 0 of 141 | 5 of 60, `skill-code-review-and-quality-haiku` |
 | `ls -R FOLDER` (could be luck) | 0 of 141 | 1 of 20, `memory-said` |
 | `git diff` (could be luck) | 9 of 141 | 103 of 130, `work-difftastic-repo` |

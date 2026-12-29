@@ -28,12 +28,14 @@ These recordings of whole jobs are published so far. "Projects" counts the code 
 <!-- table: sizes -->
 | Recording | Size so far | Model | Projects | Sessions | The longest took | Rounds without the times of their commands | Rounds without any time |
 |---|---|---|---|---|---|---|---|
+| [agent-comby-again](../results/agent-comby-again.md) | all | `claude-sonnet-5-6` | 24 | 144 | 292 seconds | 22 of 72 | 13 |
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | all | `claude-sonnet-5-6` | 13 | 390 | 1200 seconds | 45 of 130 | 28 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | all | `claude-sonnet-5-6` | 13 | 390 | 1129 seconds | 70 of 128 | 39 |
 | [agent-sessions](../results/agent-sessions.md) | all | `claude-sonnet-5-6` | 16 | 864 | 900 seconds | 0 of 141 | 0 |
 | [graphify-2](../results/graphify-2.md) | all | `claude-sonnet-5-6` | 15 | 483 | 108 seconds | 87 of 120 | 83 |
 | [graphify-2-callers](../results/graphify-2-callers.md) | all | `claude-sonnet-5-6` | 15 | 480 | 121 seconds | 119 of 120 | 113 |
 | [graphify-sessions](../results/graphify-sessions.md) | all | `claude-sonnet-5-6` | 15 | 402 | 149 seconds | 0 of 134 | 0 |
+| [holes](../results/holes.md) | all | `claude-sonnet-5-6` | 1 | 120 | 161 seconds | 0 of 60 | 0 |
 | [memory-changed](../results/memory-changed.md) | all | `claude-sonnet-5-6` | 2 | 48 | 900 seconds | 10 of 10 | 10 |
 | [memory-found](../results/memory-found.md) | all | `claude-sonnet-5-6` | 3 | 72 | 900 seconds | 15 of 15 | 15 |
 | [memory-not-needed](../results/memory-not-needed.md) | all | `claude-sonnet-5-6` | 4 | 83 | 385 seconds | 20 of 20 | 20 |
@@ -46,6 +48,7 @@ These recordings of whole jobs are published so far. "Projects" counts the code 
 | [skill-code-review-and-quality-haiku](../results/skill-code-review-and-quality-haiku.md) | all | `claude-haiku-5-5` | 12 | 180 | 314 seconds | 60 of 60 | 48 |
 | [skill-security-and-hardening](../results/skill-security-and-hardening.md) | all | `claude-sonnet-5-6` | 1 | 180 | 708 seconds | 1 of 60 | 1 |
 | [skill-unslop](../results/skill-unslop.md) | all | `claude-sonnet-5-6` | 1 | 180 | 73 seconds | 0 of 60 | 0 |
+| [skill-unslop-again](../results/skill-unslop-again.md) | all | `claude-sonnet-5-6` | 1 | 144 | 14 seconds | 0 of 72 | 0 |
 | [small-start](../results/small-start.md) | all | `claude-sonnet-5-6` | 16 | 434 | 668 seconds | 41 of 143 | 36 |
 | [small-start-again](../results/small-start-again.md) | all | `claude-sonnet-5-6` | 16 | 256 | 157 seconds | 2 of 128 | 2 |
 | [small-start-missing](../results/small-start-missing.md) | all, counts nowhere | `claude-sonnet-5-6` | 6 | 24 | 47 seconds | 0 of 12 | 0 |
@@ -84,7 +87,7 @@ All whole jobs run in [Claude Code 2.1.357](../sessions/reading.toml "agent_rele
 
 ### The jobs are small, and nobody answers back
 
-Half of the <!-- count: published -->11,231<!-- /count --> published sessions took less than <!-- count: median -->10<!-- /count --> seconds. The longest one took [1,601,879](../cases/skill-blast-radius/recording.json "sessions[task=scs-improvements,arm=no-skill,run=3].wall_ms") milliseconds, almost 27 minutes. In [1,453,746](../cases/skill-blast-radius/recording.json "sessions[task=scs-improvements,arm=no-skill,run=3].tool_ms") of them a command was running that the agent had started, and in a test of a skill a session may take [60 minutes](../sessions/skills/blast-radius/plan.toml "60m"). One session of another recording took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes there and was stopped, so its job counts as not right. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
+Half of the <!-- count: published -->11,639<!-- /count --> published sessions took less than <!-- count: median -->10<!-- /count --> seconds. The longest one took [1,601,879](../cases/skill-blast-radius/recording.json "sessions[task=scs-improvements,arm=no-skill,run=3].wall_ms") milliseconds, almost 27 minutes. In [1,453,746](../cases/skill-blast-radius/recording.json "sessions[task=scs-improvements,arm=no-skill,run=3].tool_ms") of them a command was running that the agent had started, and in a test of a skill a session may take [60 minutes](../sessions/skills/blast-radius/plan.toml "60m"). One session of another recording took [1,200,001](../cases/agent-rewrite-codemod/recording.json "sessions[task=js-strict-equal,arm=no-tool,run=2].wall_ms") milliseconds: it reached the limit of 20 minutes there and was stopped, so its job counts as not right. The agent may run [every command without asking](../sessions/reading.toml "--permission-mode bypassPermissions"), and nobody corrects it on the way.
 
 - **How large:** unknown, and it does not hit all tools alike. A tool that adds instructions pays for them at the start: an add-on of ours that only adds text and asks for nothing typically changed the price of these jobs by [+3.1%](../results/agent-sessions.json "comparisons[arm=does-nothing,against=no-tool].metrics.cost in dollars.geomean_change_pct"), and that is proven. A tool can win this back only while the work goes on. So in a short job it can look worse than in a long day. A tool that slowly loses what matters can look better.
 - **What we do:** the tokens and requests of every session are published, so you can compare them with your own.
@@ -219,8 +222,8 @@ Most recordings are judged twice, each one after a first part, which has half of
   2 cheaper, 9 dearer, 2 equal
   ```
 
-- **What we do:** one rule for every recording, whichever way it goes: [the complete one decides alone](EXACT-RULES.md#when-the-two-looks-disagree), and its page takes the place of the first part. The plans said before the first session that a first part is [never a result of its own](../sessions/reading.toml "never a result of its own"). What counts when the two looks disagree stood nowhere, and we wrote it down [after `comby`](CHANGES.md#after-the-first-results). The page of a first part says "not proven" about quality, also where every answer was right, and its second questions wait ([why](STATISTICS.md#the-size-and-when-we-may-look)). Of our <!-- count: counting -->33<!-- /count --> published recordings that count, <!-- count: parts -->0<!-- /count --> is still a first part, and [the table](#what-was-tested) says which.
-- **Open:** whether `comby` makes such jobs dearer. The range of the complete recording, from [+6.0%](../results/agent-rewrite-comby.json "comparisons[arm=comby,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [+26.2%](../results/agent-rewrite-comby.json "comparisons[arm=comby,against=no-tool].metrics.cost in dollars.ci95_pct[1]"), says so, and the number of projects does not. More projects could settle it. A proof that goes away [says neither yes nor no](INTERVALS.md#when-the-first-part-and-the-end-disagree "A proof that goes away says neither yes nor no."): in recordings that a program invented, it happens to real changes and to changes that are not there. And a proof of either look could stand as well, because luck gets only 5 in 100 for both looks together. Then we would say that `comby` makes such jobs dearer.
+- **What we do:** one rule for every recording, whichever way it goes: [the complete one decides alone](EXACT-RULES.md#when-the-two-looks-disagree), and its page takes the place of the first part. The plans said before the first session that a first part is [never a result of its own](../sessions/reading.toml "never a result of its own"). What counts when the two looks disagree stood nowhere, and we wrote it down [after `comby`](CHANGES.md#after-the-first-results). The page of a first part says "not proven" about quality, also where every answer was right, and its second questions wait ([why](STATISTICS.md#the-size-and-when-we-may-look)). Of our <!-- count: counting -->36<!-- /count --> published recordings that count, <!-- count: parts -->0<!-- /count --> is still a first part, and [the table](#what-was-tested) says which.
+- **Open:** whether `comby` makes such jobs dearer. The range of the complete recording, from [+6.0%](../results/agent-rewrite-comby.json "comparisons[arm=comby,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [+26.2%](../results/agent-rewrite-comby.json "comparisons[arm=comby,against=no-tool].metrics.cost in dollars.ci95_pct[1]"), says so, and the number of projects does not. [A second test with 24 other projects](../sessions/comby-again-result/README.md) did not settle it: the range is above zero again, and one project was missing for a proof. A proof that goes away [says neither yes nor no](INTERVALS.md#when-the-first-part-and-the-end-disagree "A proof that goes away says neither yes nor no."): in recordings that a program invented, it happens to real changes and to changes that are not there. And a proof of either look could stand as well, because luck gets only 5 in 100 for both looks together. Then we would say that `comby` makes such jobs dearer.
 
 ### "Held" still allows a loss
 
@@ -275,7 +278,7 @@ Most recordings are judged twice, each one after a first part, which has half of
 
 ### Some of our proofs can be luck
 
-- **How large:** <!-- count: savings -->78<!-- /count --> of our <!-- count: comparisons -->150<!-- /count --> comparisons claim a saving. By our own count, up to about <!-- count: false -->3.2<!-- /count --> of these are expected to be luck. Corrected for all comparisons together, only <!-- count: survivors -->51<!-- /count --> are left.
+- **How large:** <!-- count: savings -->78<!-- /count --> of our <!-- count: comparisons -->152<!-- /count --> comparisons claim a saving. By our own count, up to about <!-- count: false -->3.3<!-- /count --> of these are expected to be luck. Corrected for all comparisons together, only <!-- count: survivors -->51<!-- /count --> are left.
 - **What we do:** we publish these numbers and let them change no verdict ([why](STATISTICS.md#several-questions-the-correction-of-holm)).
 - **Open:** which ones are luck. Only a repeat with new texts can tell.
 
@@ -338,6 +341,7 @@ One check serves the five wordings of a coding job. In some jobs it asked for th
 
 - **How large:** in the recording of [rtk, caveman and ponytail](../results/agent-sessions.md), at most 12 sessions had counted as wrong for this reason alone.
 - **What we do:** each check follows the request of its session, in both directions, and readers judge every change as well. The saved work of all 492 sessions that had to change code was judged again with both. [The corrections](CORRECTIONS.md#2026-12-26-which-changes-in-code-were-right) say how many verdicts moved for each job and on each side.
+- **It happened again, with a check that nobody corrects.** In [the second test of `comby`](../sessions/comby-again-result/README.md#nine-of-the-14-wrong-jobs-are-mistakes-of-our-check) a program decides alone, by a rule that stood before the first session. It called nine jobs wrong that did what was asked, five without the tool and four with it. The verdicts stay, and the page says so.
 - **Open:** a change that a check refuses stays wrong, also when a reader calls it right. With `codemod` and `comby`, nobody has read the changes that a check refused. For esbuild, readers did, and [the check had refused none that they call right](EVALS-AUDIT.md#do-the-tests-judge-right-where-an-agent-changes-code "| 0 of 143 | 13 of 14 |").
 
 ### One request can make the difference in right jobs
@@ -397,7 +401,7 @@ A question only tests a tool when the agent has to read the text that the tool m
 
 ### Some jobs are too easy to show a loss
 
-- **How large:** in <!-- count: easy -->6<!-- /count --> of the <!-- count: counting -->33<!-- /count --> recordings that count, every answer was right on every side ([the table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)). In others hardly any was wrong: with ast-grep, [388](../sessions/readings/recorded/ast-grep-repo.json "counts.right") of [390](../sessions/readings/recorded/ast-grep-repo.json "counts.answers") were right. Such a test can show a difference in price and hardly one in quality.
+- **How large:** in <!-- count: easy -->6<!-- /count --> of the <!-- count: counting -->36<!-- /count --> recordings that count, every answer was right on every side ([the table](RIGHT-ANSWERS.md#two-ai-models-read-every-answer)). In others hardly any was wrong: with ast-grep, [388](../sessions/readings/recorded/ast-grep-repo.json "counts.right") of [390](../sessions/readings/recorded/ast-grep-repo.json "counts.answers") were right. Such a test can show a difference in price and hardly one in quality.
 - **What we do:** we say so here. The page of a first part says "not proven" about quality. The page of a complete recording can say "held on these jobs", and after easy jobs that says nothing about hard ones.
 - **Open:** harder questions about the same files. They could show a loss that these cannot.
 
@@ -467,7 +471,7 @@ Some verdicts about code hang on a sentence that can be read in two ways, on a c
 ### Nobody judges the code itself
 
 - **How large:** unknown. A change can pass every check and still be hard to read or slow. Only what it does counts. In answers, only the last message is read. When the agent ends its turn while one of its commands still runs in the background, Claude Code lets it speak once more after the command, and that later message is the last one. In the complete recording of the tools this happened in 5 of 864 sessions, all in jobs whose code is tested and none in a job that asks for an answer. We counted that in the streams, which are not public.
-- **What we do:** we publish what the agent changed, so everybody can read it ([an example](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff)). Three things are missing there. In <!-- count: withheld -->104<!-- /count --> of the <!-- count: published -->11,231<!-- /count --> sessions that count, the change holds the e-mail address of a person. We keep it back, and the record of the session says so ([`TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot`](limits_test.go)). The record only names new files that `.gitignore` hides. And a change of more than 64 kB is published without a folder of new files that a tool filled. Its first line then says how many files are missing, how many bytes, and their checksum ([`shortened`](../internal/session/work.go)). That is so in all 134 sessions with Graphify, for the map that it makes ([one of them](../cases/graphify-sessions/proof/dive-breaks-1/graphify/1.1/changes.diff "Left out: 209 new files in graphify-out/, 800246 bytes of this change")).
+- **What we do:** we publish what the agent changed, so everybody can read it ([an example](../cases/work-esbuild-repo/proof/minify-repo-commander/no-tool/2.1/changes.diff)). Three things are missing there. In <!-- count: withheld -->110<!-- /count --> of the <!-- count: published -->11,639<!-- /count --> sessions that count, the change holds the e-mail address of a person. We keep it back, and the record of the session says so ([`TestEverySessionShowsItsAnswerAndItsChangeOrSaysWhyNot`](limits_test.go)). The record only names new files that `.gitignore` hides. And a change of more than 64 kB is published without a folder of new files that a tool filled. Its first line then says how many files are missing, how many bytes, and their checksum ([`shortened`](../internal/session/work.go)). That is so in all 134 sessions with Graphify, for the map that it makes ([one of them](../cases/graphify-sessions/proof/dive-breaks-1/graphify/1.1/changes.diff "Left out: 209 new files in graphify-out/, 800246 bytes of this change")).
 - **Open:** nobody has compared how the changes of the sides are written. We only counted [how many of them have a new test](FINDINGS.md#whole-jobs-of-an-agent), and only in one recording.
 
 ### Facts are found by patterns
@@ -487,12 +491,14 @@ The two web tools of the agent are [off](../sessions/reading.toml "--disallowedT
 <!-- table: internet -->
 | Recording | Sessions | Asked the internet | With these commands | Rounds left out |
 |---|---|---|---|---|
+| [agent-comby-again](../results/agent-comby-again.md) | 144 | 41 | `go download` 6, `npm ci` 13, `npm i` 1, `npm install` 21, `npx` 2, `yarn install` 5 | 0 of 72 |
 | [agent-rewrite-codemod](../results/agent-rewrite-codemod.md) | 390 | 172 | `git clone` 7, `git ls-remote` 1, `go download` 63, `npm ci` 102, `npm i` 3, `npm install` 26, `npm pack` 1, `npx` 15 | 0 of 130 |
 | [agent-rewrite-comby](../results/agent-rewrite-comby.md) | 390 | 175 | `git clone` 9, `go download` 59, `npm ci` 97, `npm install` 22, `npm pack` 1, `npx` 28 | 2 of 130 |
 | [agent-sessions](../results/agent-sessions.md) | 864 | 72 | `curl` 1, `gh issue` 1, `gh pr` 1, `npm ci` 34, `npm install` 9, `npm pack` 6, `npm view` 1, `npx` 41 | 3 of 144 |
 | [graphify-2](../results/graphify-2.md) | 483 | 7 | `curl` 7, `go download` 2, `npx` 4, `pip install` 12 | 0 of 120 |
 | [graphify-2-callers](../results/graphify-2-callers.md) | 480 | 2 | `pip install` 7 | 0 of 120 |
 | [graphify-sessions](../results/graphify-sessions.md) | 402 | 3 | `curl` 3 | 0 of 134 |
+| [holes](../results/holes.md) | 120 | 1 | `script` 1 | 0 of 60 |
 | [memory-changed](../results/memory-changed.md) | 48 | 1 | `npm ci` 1 | 0 of 10 |
 | [memory-found](../results/memory-found.md) | 72 | 10 | `npm ci` 10 | 0 of 15 |
 | [memory-not-needed](../results/memory-not-needed.md) | 83 | 8 | `npm ci` 1, `npm pack` 16, `npm view` 1 | 0 of 20 |
@@ -505,6 +511,7 @@ The two web tools of the agent are [off](../sessions/reading.toml "--disallowedT
 | [skill-code-review-and-quality-haiku](../results/skill-code-review-and-quality-haiku.md) | 180 | 0 | none | 0 of 60 |
 | [skill-security-and-hardening](../results/skill-security-and-hardening.md) | 180 | 9 | `curl` 14, `script` 4 | 0 of 60 |
 | [skill-unslop](../results/skill-unslop.md) | 180 | 0 | none | 0 of 60 |
+| [skill-unslop-again](../results/skill-unslop-again.md) | 144 | 0 | none | 0 of 72 |
 | [small-start](../results/small-start.md) | 434 | 42 | `npm ci` 21, `npm install` 8, `npm pack` 3, `npm view` 1, `npx` 22 | 1 of 144 |
 | [small-start-again](../results/small-start-again.md) | 256 | 1 | `curl` 4 | 0 of 128 |
 | [small-start-missing](../results/small-start-missing.md) | 24 | 4 | `git clone` 6, `npm ci` 7 | 0 of 12 |

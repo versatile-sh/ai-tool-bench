@@ -80,6 +80,19 @@ function Answer({ said, name }: { said: Said; name?: string }) {
       </p>
     )
   if (!answer) return null
+  if (said.sought)
+    return (
+      <p>
+        {label}
+        {said.sought.title[language]}
+        <small>
+          <Tested score={said} />
+        </small>
+        {said.sought.more.map((more) => (
+          <small key={more.en}>{more[language]}</small>
+        ))}
+      </p>
+    )
   const words = sentenceOf(language, answer, said.kept[language])
   return (
     <p>

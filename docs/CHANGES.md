@@ -325,21 +325,31 @@ Before a result of [the short replies](../sessions/short-replies/README.md) was 
 
 **For the two files that we changed late, the page shows the verdicts by the old correction beside those by the new one.** Where a yes or no differs, the stricter one counts. So the yes or no of the services gets no verdict: the published case says `asked_late`, which counts it in the correction and leaves its word at "not asked". [A test](../internal/manifest/declared_test.go) now reads every case file before its recording.
 
+**That test missed one more fault, in the case file of comby.** The file named the project of each job and also said in a line of words, `independent_items`, that each job is another project. Our program takes one of the two and refuses both. We took the line of words out on 29 December 2026 at 11:49, after the recording. Whoever did it had read the log and the failed sessions, and so knew the price and the verdict of single sessions with their sides. No comparison had been computed. No number depends on the line: each project counts as one piece of evidence, as the plan says. Now the test looks for this fault, too, and no other file has it.
+
+**Now all four are computed:** the short replies, the holes, unslop and comby. In the last three the mark stood on the only comparison, so it changes no number and no verdict.
+
+## Scripts that called careful services wrong
+
+On 29 December 2026 the scripts of five jobs, and a small part that all twelve share, were repaired in [the test of the holes in a service](../sessions/holes/README.md#how-often-the-program-was-wrong). This was after the recording and before anybody who worked on them had opened the sides. Two readers had found the fault: a service that holds back whoever asks too often, or that takes only real PDF files, was called wrong. All 120 services were judged again. 20 answers changed, 19 of them with our sentences and 1 without. The page shows both counts, and every limit of the test holds in both.
+
 ## What somebody saw too early
 
-Our rule says that nobody looks at a side before a recording is complete. Five times somebody did. Each time the requests, the sides, the sizes and the rules were already fixed, and nothing was changed because of it.
+Our rule says that nobody looks at a side before a recording is complete. Seven times somebody did. Each time the requests, the sides, the sizes and the rules were already fixed, and nothing was changed because of it.
 
 - **24 December, 05:24.** One of us printed the last lines of a log during a trial of Graphify, and saw the price of its three sides in one round.
 - **24 December, before 06:00.** The writer of these pages saw how long some sessions of esbuild without the tool had taken.
 - **24 December, 06:27.** One of us saw the prices of the three sessions of `ast-grep` that had answered from memory. That recording was stopped.
 - **24 December, 07:16.** One of us read the last lines of a log, and saw time and price of four sessions of the recording for `rtk`, `caveman` and `ponytail` with their sides.
 - **29 December, 09:53.** One of us read the last lines of a log of [the holes in a service](../sessions/holes/README.md), and saw time, price and verdict of three sessions with their sides. Its [case file](#case-files-that-our-program-refused) had been repaired eight minutes before.
+- **29 December, after the last session of the same test.** Whoever led it counted the right jobs, the price and the time of both sides before the readers began. Whoever repaired the scripts had seen the verdict of one session without the sentences. [The page of the test](../sessions/holes/README.md#what-was-known-too-early) says so, too.
+- **29 December, the same day.** The right jobs, the price and the time of [the second test of unslop](../sessions/skills/unslop/again/README.md#the-result) were counted when its last session had ended, and before its result was computed. It has no readers, and nothing was changed after that.
 
-A sixth case is of another kind. On 24 December at 09:26 a test failed and printed how many answers of each side are right in four recordings. At 10:08 a search printed the same for the first recording of TOON. At 11:06 and 11:11 a failing test and the name of a file gave away how [three prices](../sessions/readings/DECISIONS.md "told the auditor something about prices, and nothing about right or wrong") had changed. The one of us who writes the texts for the readers saw all of this. The texts for the jobs of these recordings were finished by then, and [from then on](../sessions/readings/DECISIONS.md "the auditor saw the sides of five recordings") somebody else decides about them.
+An eighth case is of another kind. On 24 December at 09:26 a test failed and printed how many answers of each side are right in four recordings. At 10:08 a search printed the same for the first recording of TOON. At 11:06 and 11:11 a failing test and the name of a file gave away how [three prices](../sessions/readings/DECISIONS.md "told the auditor something about prices, and nothing about right or wrong") had changed. The one of us who writes the texts for the readers saw all of this. The texts for the jobs of these recordings were finished by then, and [from then on](../sessions/readings/DECISIONS.md "the auditor saw the sides of five recordings") somebody else decides about them.
 
-A sixth case is about `unslop`. On 24 December at 11:27 the writer of its checks printed the beginning of a log and saw the result of the first part by side, so the one of us who writes the texts for the readers, who had not seen it, decided [which checks were wrong](#after-the-first-results).
+A ninth case is about `unslop`. On 24 December at 11:27 the writer of its checks printed the beginning of a log and saw the result of the first part by side, so the one of us who writes the texts for the readers, who had not seen it, decided [which checks were wrong](#after-the-first-results).
 
-A seventh case is about `blast-radius`. On 25 December, shortly after 14:00, one of us looked for the reason of the two sessions that the program had called wrong, and the list showed their sides. A second judging was running, and it changed 3 verdicts. So somebody who had seen no side decided [what happens then](#after-the-first-results), and all 30 sessions of the two jobs are judged again, not the ones that changed.
+A tenth case is about `blast-radius`. On 25 December, shortly after 14:00, one of us looked for the reason of the two sessions that the program had called wrong, and the list showed their sides. A second judging was running, and it changed 3 verdicts. So somebody who had seen no side decided [what happens then](#after-the-first-results), and all 30 sessions of the two jobs are judged again, not the ones that changed.
 
 ## Tools beside the main one
 

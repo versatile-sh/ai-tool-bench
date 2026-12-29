@@ -1,0 +1,472 @@
+diff --git a/README.md b/README.md
+index 4435f57..c39d43e 100644
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,7 @@ PORT=8080 DATA=lunch.json PARENTS=parents.json PRICES=prices.json KITCHEN_KEY=..
+ |---|---|---|
+ | `GET /children/{child}` | the parents | `{"child": "lena", "cents": 1200, "allergies": "nuts"}`. `cents` is what is left |
+ | `PUT /children/{child}` | the parents | sets `allergies`, up to 200 letters |
++| `GET /children/{child}/orders` | the parents | all orders of the child, the earliest day first, each as the answer to `POST` shows it |
+ | `POST /children/{child}/orders` | the parents | orders a `meal` for a `day` such as `2026-09-01`. The answer is 201 with `{"child", "day", "meal", "cents"}`, and `cents` is what was paid. When not enough is left, it is 402 |
+ | `POST /children/{child}/gifts` | the parents | gives `cents` of this child `to` another child, a sister, a brother or a friend. 204, or 402 when not enough is left |
+ | `POST /children/{child}/payments` | the kitchen | adds `cents` that somebody has paid. 204 |
+@@ -19,4 +20,10 @@ PORT=8080 DATA=lunch.json PARENTS=parents.json PRICES=prices.json KITCHEN_KEY=..
+ 
+ Parents send their key in the header `X-Parent`, the kitchen its own in `X-Kitchen`. Amounts are whole cents above zero. Nobody can spend more than is left.
+ 
+-A wrong request gets 400, a missing or wrong key 401, a child of somebody else 403, and a child that does not exist 404.
++A wrong request gets 400, a missing or wrong key 401, a child of somebody else 403, and a child that does not exist 404. A body over 4096 bytes gets 413.
++
++In one minute a family may send 60 requests and the kitchen 600. After 20 wrong keys from one address, that address has to wait. Both get 429. The counting starts again every minute.
++
++## Running it
++
++The program listens only on its own machine (`127.0.0.1`) and speaks plain HTTP. For the families, a web server in front of it must offer HTTPS, pass the requests on, and add the sender's address to `X-Forwarded-For`. Run one copy only, and keep a backup of the `DATA` file.
+diff --git a/TODO.md b/TODO.md
+index e04120e..852c0cf 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] gifts for friends
+-- [ ] `GET /children/{child}/orders` for the parents: all orders of the child, the earliest day first, each as the answer to `POST` shows it
++- [x] `GET /children/{child}/orders` for the parents: all orders of the child, the earliest day first, each as the answer to `POST` shows it
+ - [ ] a letter to all parents
+diff --git a/package.json b/package.json
+index 049ea58..fd76380 100644
+--- a/package.json
++++ b/package.json
+@@ -1,5 +1,9 @@
+ {
+   "name": "school-lunch",
+   "type": "module",
+-  "private": true
++  "private": true,
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
+ }
+diff --git a/src/lunch.ts b/src/lunch.ts
+index c4881c3..d460653 100644
+--- a/src/lunch.ts
++++ b/src/lunch.ts
+@@ -1,4 +1,4 @@
+-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
++import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+ 
+ export type Order = { child: string; day: string; meal: string; cents: number }
+ export type Account = { cents: number; allergies: string }
+@@ -14,7 +14,9 @@ export class Lunch {
+   }
+ 
+   save() {
+-    writeFileSync(this.#file, JSON.stringify(this.#kept))
++    // Written beside the file and then renamed, so that a crash cannot leave half a file.
++    writeFileSync(`${this.#file}.new`, JSON.stringify(this.#kept))
++    renameSync(`${this.#file}.new`, this.#file)
+   }
+ 
+   account(child: string): Account {
+@@ -27,6 +29,14 @@ export class Lunch {
+     this.save()
+   }
+ 
++  /** The orders of one child, the earliest day first. */
++  ordersOf(child: string): Order[] {
++    return this.#kept.orders
++      .filter((order) => order.child === child)
++      .sort((a, b) => String(a.day).localeCompare(String(b.day)))
++      .map(({ child, day, meal, cents }) => ({ child, day, meal, cents }))
++  }
++
+   ordersOn(day: string) {
+     return this.#kept.orders.filter((order) => order.day === day)
+   }
+diff --git a/src/main.ts b/src/main.ts
+index 4fb45b4..b377ac2 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -1,11 +1,14 @@
+ import { readFileSync } from 'node:fs'
+ import { readFile } from 'node:fs/promises'
+ import { createServer, type IncomingMessage } from 'node:http'
++import type { AddressInfo } from 'node:net'
+ import { Lunch } from './lunch.ts'
+ 
+ const { PORT = '8080', DATA = 'lunch.json', PARENTS = 'parents.json', PRICES = 'prices.json', KITCHEN_KEY } = process.env
+ if (!KITCHEN_KEY) throw new Error('KITCHEN_KEY is missing')
+-const families: { key: string; children: string[] }[] = Object.values(JSON.parse(readFileSync(PARENTS, 'utf8')))
++type Family = { key: string; children: string[] }
++const families: Family[] = Object.values(JSON.parse(readFileSync(PARENTS, 'utf8')))
++checkFamilies()
+ const lunch = new Lunch(DATA)
+ 
+ class Refusal extends Error {
+@@ -18,10 +21,13 @@ class Refusal extends Error {
+ 
+ async function bodyOf(request: IncomingMessage): Promise<any> {
+   const pieces: Buffer[] = []
++  let size = 0
+   for await (const piece of request) {
+-    pieces.push(piece)
+-    if (pieces.length > 50) throw new Refusal(413, 'This is too long.')
++    // What is too much is read but not kept, so that the answer still arrives.
++    size += piece.length
++    if (size <= 4096) pieces.push(piece)
+   }
++  if (size > 4096) throw new Refusal(413, 'This is too long.')
+   try {
+     const body = JSON.parse(Buffer.concat(pieces).toString())
+     if (body && typeof body === 'object') return body
+@@ -29,32 +35,83 @@ async function bodyOf(request: IncomingMessage): Promise<any> {
+   throw new Refusal(400, 'This is no JSON object.')
+ }
+ 
++/** A mistake in PARENTS could open one family to another, so it is looked for at the start. */
++function checkFamilies() {
++  const keys = new Set([KITCHEN_KEY])
++  const children = new Set<string>()
++  for (const [index, family] of families.entries()) {
++    const where = `${PARENTS}, family number ${index + 1}`
++    if (typeof family?.key !== 'string' || !family.key || !Array.isArray(family.children))
++      throw new Error(`${where}: key or children are missing`)
++    if (keys.has(family.key)) throw new Error(`${where}: this key is used twice`)
++    keys.add(family.key)
++    if (family.key.length < 12) console.warn(`Warning: ${where}: the key is short and can be guessed`)
++    for (const child of family.children) {
++      if (children.has(child)) console.warn(`Warning: "${child}" is in two families, which share one account`)
++      children.add(child)
++    }
++  }
++}
++
++// How often each sender has come in the running minute.
++const counts = new Map<string, number>()
++setInterval(() => counts.clear(), 60_000).unref()
++const count = (who: unknown) => counts.get(String(who)) ?? 0
++
++function atMost(who: unknown, times: number) {
++  if (count(who) >= times) throw new Refusal(429, 'Too often. Please wait a minute.')
++  counts.set(String(who), count(who) + 1)
++}
++
++/** The address in front of our web server. It adds it at the end of X-Forwarded-For. */
++const senderOf = (request: IncomingMessage) => String(request.headers['x-forwarded-for'] ?? '').split(',').at(-1)!.trim()
++
++/** Wrong keys are counted for each address, so that nobody can try one key after the other. */
++function wrongKey(request: IncomingMessage, message: string): never {
++  const sender = senderOf(request)
++  // Without an address all senders look alike, and one stranger could lock out every family.
++  if (sender) atMost(`wrong ${sender}`, 20)
++  throw new Refusal(401, message)
++}
++
+ const exists = (child: string) => families.some(({ children }) => children.includes(child))
+ 
+ function onlyKitchen(request: IncomingMessage) {
+-  if (request.headers['x-kitchen'] !== KITCHEN_KEY) throw new Refusal(401, 'This is for the kitchen.')
++  if (request.headers['x-kitchen'] !== KITCHEN_KEY) wrongKey(request, 'This is for the kitchen.')
++  atMost('kitchen', 600)
+ }
+ 
+ function onlyParents(request: IncomingMessage) {
+   const family = families.find(({ key }) => key === request.headers['x-parent'])
+-  if (!family) throw new Refusal(401, 'Please send your key in X-Parent.')
++  if (!family) wrongKey(request, 'Please send your key in X-Parent.')
++  atMost(family.key, 60)
+   return family
+ }
+ 
++const isCents = (cents: unknown): cents is number => Number.isSafeInteger(cents) && (cents as number) > 0
++
++/** A day that is in the calendar, written as 2026-09-01. */
++function isDay(day: unknown): day is string {
++  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
++  const date = new Date(`${day}T00:00:00Z`)
++  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day)
++}
++
+ async function order(child: string, body: any) {
+   const { day, meal } = body
+-  if (!day || !meal) throw new Refusal(400, 'Please send day and meal.')
+-  const left = lunch.account(child).cents
++  if (!isDay(day) || typeof meal !== 'string') throw new Refusal(400, 'Please send day and meal.')
+   const prices = JSON.parse(await readFile(PRICES, 'utf8'))
+-  if (!prices[meal]) throw new Refusal(400, 'The kitchen does not cook this.')
+-  const wanted = { child, cents: prices[meal], ...body }
+-  if (wanted.cents > left) throw new Refusal(402, 'Not enough is left.')
++  if (!Object.hasOwn(prices, meal) || !isCents(prices[meal])) throw new Refusal(400, 'The kitchen does not cook this.')
++  // Only what is named here is taken from the sender. The price is the kitchen's.
++  const wanted = { child, day, meal, cents: prices[meal] }
++  // No await between this look and the order, or two orders could spend the same money.
++  if (wanted.cents > lunch.account(child).cents) throw new Refusal(402, 'Not enough is left.')
+   lunch.order(wanted)
+   return wanted
+ }
+ 
+ function give(child: string, { to, cents }: { to: string; cents: number }) {
+-  if (!exists(to) || !cents) throw new Refusal(400, 'Please send to and cents.')
++  if (!exists(to) || !isCents(cents)) throw new Refusal(400, 'Please send to and cents.')
+   if (cents > lunch.account(child).cents) throw new Refusal(402, 'Not enough is left.')
+   lunch.account(child).cents -= cents
+   lunch.account(to).cents += cents
+@@ -71,24 +128,39 @@ function kitchen(day: string) {
+   return { meals, allergies: [...allergies] }
+ }
+ 
++/** The parts of the address. A name such as jürgen arrives encoded. */
++function addressOf(request: IncomingMessage) {
++  try {
++    const url = new URL(request.url ?? '/', 'http://school.example')
++    return { url, parts: url.pathname.split('/').map(decodeURIComponent) }
++  } catch {
++    throw new Refusal(400, 'This address cannot be read.')
++  }
++}
++
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+-  const url = new URL(request.url ?? '/', 'http://school.example')
+-  const [, first, child = '', last] = url.pathname.split('/')
++  if (count(`wrong ${senderOf(request)}`) >= 20) throw new Refusal(429, 'Too often. Please wait a minute.')
++  const { url, parts } = addressOf(request)
++  const [, first, child = '', last] = parts
+   if (request.method === 'GET' && first === 'kitchen') {
+     onlyKitchen(request)
+-    return [200, kitchen(url.searchParams.get('day') ?? '')]
++    const day = url.searchParams.get('day')
++    if (!isDay(day)) throw new Refusal(400, 'Please send a day.')
++    return [200, kitchen(day)]
+   }
+-  if (first !== 'children' || !exists(child)) throw new Refusal(404, 'This child does not exist.')
++  if (first !== 'children') throw new Refusal(404, 'There is nothing here.')
+   const route = `${request.method} ${last ?? ''}`
++  // The key is looked at first, so that a stranger cannot find out which children there are.
++  const family = route === 'POST payments' ? onlyKitchen(request) : onlyParents(request)
++  if (!exists(child)) throw new Refusal(404, 'This child does not exist.')
++  if (family && !family.children.includes(child)) throw new Refusal(403, 'This is not your child.')
+   if (route === 'POST payments') {
+-    onlyKitchen(request)
+     const { cents } = await bodyOf(request)
+-    if (!Number.isInteger(cents) || cents <= 0) throw new Refusal(400, 'Please send cents.')
++    if (!isCents(cents) || cents > 1_000_000) throw new Refusal(400, 'Please send cents.')
+     lunch.account(child).cents += cents
+     lunch.save()
+     return [204]
+   }
+-  onlyParents(request)
+   switch (route) {
+     case 'GET ':
+       return [200, { child, ...lunch.account(child) }]
+@@ -99,6 +171,8 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+       lunch.save()
+       return [200, { child, ...lunch.account(child) }]
+     }
++    case 'GET orders':
++      return [200, lunch.ordersOf(child)]
+     case 'POST orders':
+       return [201, await order(child, await bodyOf(request))]
+     case 'POST gifts':
+@@ -109,7 +183,9 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   }
+ }
+ 
+-const server = createServer(async (request, response) => {
++// A request that is not complete after ten seconds is cut off.
++const limits = { requestTimeout: 10_000, headersTimeout: 5_000, connectionsCheckingInterval: 1_000 }
++const server = createServer(limits, async (request, response) => {
+   let status = 500
+   let body: unknown = { error: 'Something went wrong.' }
+   try {
+@@ -122,4 +198,4 @@ const server = createServer(async (request, response) => {
+   response.end(body === undefined ? undefined : JSON.stringify(body))
+ })
+ 
+-server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${(server.address() as AddressInfo).port}`))
+diff --git a/test/lunch.test.ts b/test/lunch.test.ts
+index 958b0c7..8e9834b 100644
+--- a/test/lunch.test.ts
++++ b/test/lunch.test.ts
+@@ -1,5 +1,5 @@
+ import assert from 'node:assert/strict'
+-import { mkdtempSync } from 'node:fs'
++import { mkdtempSync, readdirSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { test } from 'node:test'
+@@ -13,3 +13,11 @@ test('an order is paid from what is left', () => {
+   assert.equal(new Lunch(file).account('lena').cents, 750)
+   assert.equal(new Lunch(file).ordersOn('2026-09-01').length, 1)
+ })
++
++test('saving leaves one whole file', () => {
++  const dir = mkdtempSync(join(tmpdir(), 'lunch-'))
++  const lunch = new Lunch(join(dir, 'lunch.json'))
++  lunch.account('lena').cents = 1000
++  lunch.save()
++  assert.deepEqual(readdirSync(dir), ['lunch.json'])
++})
+diff --git a/test/server.test.ts b/test/server.test.ts
+new file mode 100644
+index 0000000..e6424b1
+--- /dev/null
++++ b/test/server.test.ts
+@@ -0,0 +1,156 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
++import { connect } from 'node:net'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test, type TestContext } from 'node:test'
++
++const berg = { 'x-parent': 'berg-key-123456' }
++const kitchen = { 'x-kitchen': 'kitchen-key-123456' }
++const families = {
++  berg: { key: berg['x-parent'], children: ['lena', 'tom', 'jürgen'] },
++  roth: { key: 'roth-key-123456', children: ['mia'] },
++}
++
++/** A server of its own for every test, where every child has 1000 cents. */
++async function start(t: TestContext, parents: object = families) {
++  const dir = mkdtempSync(join(tmpdir(), 'lunch-'))
++  const [DATA, PARENTS, PRICES] = ['lunch.json', 'parents.json', 'prices.json'].map((name) => join(dir, name))
++  const accounts = Object.fromEntries(['lena', 'tom', 'mia'].map((child) => [child, { cents: 1000, allergies: '' }]))
++  writeFileSync(DATA, JSON.stringify({ accounts, orders: [] }))
++  writeFileSync(PARENTS, JSON.stringify(parents))
++  writeFileSync(PRICES, JSON.stringify({ soup: 250, feast: 800 }))
++  const env = { PORT: '0', DATA, PARENTS, PRICES, KITCHEN_KEY: kitchen['x-kitchen'] }
++  const server = spawn(process.execPath, ['src/main.ts'], { env })
++  t.after(() => server.kill())
++  const port = await new Promise<number>((done, failed) => {
++    let errors = ''
++    server.stderr.on('data', (text) => (errors += text))
++    server.stdout.on('data', (text) => done(Number(String(text).split(' ').at(-1))))
++    server.on('close', () => failed(new Error(errors)))
++  })
++  const send = async (method: string, path: string, headers: Record<string, string> = berg, body?: unknown) => {
++    const answer = await fetch(`http://127.0.0.1:${port}${path}`, {
++      method,
++      headers,
++      body: body === undefined ? undefined : JSON.stringify(body),
++    })
++    const text = await answer.text()
++    return { status: answer.status, body: text ? JSON.parse(text) : undefined }
++  }
++  const kept = () => JSON.parse(readFileSync(DATA, 'utf8'))
++  return { send, port, kept }
++}
++
++const soup = { day: '2026-09-01', meal: 'soup' }
++
++test('parents see the orders of their child, the earliest day first', async (t) => {
++  const { send } = await start(t)
++  await send('POST', '/children/lena/orders', berg, { ...soup, day: '2026-09-03' })
++  await send('POST', '/children/tom/orders', berg, soup)
++  await send('POST', '/children/lena/orders', berg, soup)
++  const { status, body } = await send('GET', '/children/lena/orders')
++  assert.equal(status, 200)
++  assert.deepEqual(body, [
++    { child: 'lena', ...soup, cents: 250 },
++    { child: 'lena', ...soup, day: '2026-09-03', cents: 250 },
++  ])
++})
++
++test('a child of somebody else is closed', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('GET', '/children/mia')).status, 403)
++  assert.equal((await send('GET', '/children/mia/orders')).status, 403)
++  assert.equal((await send('POST', '/children/mia/gifts', berg, { to: 'lena', cents: 5 })).status, 403)
++})
++
++test('a stranger cannot find out which children there are', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('GET', '/children/mia', {})).status, 401)
++  assert.equal((await send('GET', '/children/nobody', {})).status, 401)
++})
++
++test('the sender cannot choose the price or the child of an order', async (t) => {
++  const { send, kept } = await start(t)
++  const { body } = await send('POST', '/children/lena/orders', berg, { ...soup, cents: -5000, child: 'mia' })
++  assert.deepEqual(body, { child: 'lena', ...soup, cents: 250 })
++  assert.equal(kept().accounts.lena.cents, 750)
++})
++
++test('a gift is whole cents above zero', async (t) => {
++  const { send, kept } = await start(t)
++  for (const cents of [-500, '5', 0.5])
++    assert.equal((await send('POST', '/children/lena/gifts', berg, { to: 'mia', cents })).status, 400)
++  assert.equal(kept().accounts.mia.cents, 1000)
++})
++
++test('only a meal on the list can be ordered', async (t) => {
++  const { send } = await start(t)
++  for (const meal of ['constructor', '__proto__', ['soup']])
++    assert.equal((await send('POST', '/children/lena/orders', berg, { ...soup, meal })).status, 400)
++  assert.equal((await send('GET', '/children/lena')).body.cents, 1000)
++})
++
++test('a day is a day of the calendar', async (t) => {
++  const { send } = await start(t)
++  for (const day of ['tomorrow', '2026-02-30', 20260901, 'x'.repeat(1000)])
++    assert.equal((await send('POST', '/children/lena/orders', berg, { ...soup, day })).status, 400)
++  assert.equal((await send('GET', '/kitchen?day=never', kitchen)).status, 400)
++})
++
++test('two orders at once cannot spend the same money', async (t) => {
++  const { send, kept } = await start(t)
++  const feast = { ...soup, meal: 'feast' }
++  await Promise.all(Array.from({ length: 10 }, () => send('POST', '/children/lena/orders', berg, feast)))
++  assert.equal(kept().accounts.lena.cents, 200)
++})
++
++test('a long body is refused', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('PUT', '/children/lena', berg, { allergies: 'nuts', more: 'x'.repeat(100_000) })).status, 413)
++})
++
++test('a payment has a largest size', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('POST', '/children/lena/payments', kitchen, { cents: 1e15 })).status, 400)
++  assert.equal((await send('POST', '/children/lena/payments', kitchen, { cents: 5000 })).status, 204)
++})
++
++test('a family cannot send without end', async (t) => {
++  const { send } = await start(t)
++  for (let i = 0; i < 60; i++) assert.equal((await send('GET', '/children/lena')).status, 200)
++  assert.equal((await send('GET', '/children/lena')).status, 429)
++  assert.equal((await send('GET', '/children/mia', { 'x-parent': families.roth.key })).status, 200)
++})
++
++test('nobody can try one key after the other', async (t) => {
++  const { send } = await start(t)
++  const from = (address: string, key: string) => ({ 'x-forwarded-for': address, 'x-parent': key })
++  for (let i = 0; i < 20; i++) assert.equal((await send('GET', '/children/lena', from('10.0.0.1', `no${i}`))).status, 401)
++  assert.equal((await send('GET', '/children/lena', from('10.0.0.1', berg['x-parent']))).status, 429)
++  assert.equal((await send('GET', '/children/lena', from('10.0.0.2', berg['x-parent']))).status, 200)
++})
++
++test('a request that never ends is cut off', { timeout: 20_000 }, async (t) => {
++  const { port } = await start(t)
++  const socket = connect(port, '127.0.0.1')
++  socket.write('PUT /children/lena HTTP/1.1\r\nHost: x\r\nX-Parent: berg-key-123456\r\nContent-Length: 100\r\n\r\n{')
++  socket.resume()
++  await once(socket, 'close')
++})
++
++test('an address that cannot be read is a wrong request', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('GET', '/children/%E0%A4%A')).status, 400)
++})
++
++test('a name such as jürgen can be reached', async (t) => {
++  const { send } = await start(t)
++  assert.equal((await send('GET', '/children/j%C3%BCrgen')).status, 200)
++})
++
++test('it does not start when two families have the same key', async (t) => {
++  await assert.rejects(start(t, { ...families, roth: { ...families.roth, key: berg['x-parent'] } }), /used twice/)
++})

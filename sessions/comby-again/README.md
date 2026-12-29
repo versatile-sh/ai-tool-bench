@@ -5,7 +5,7 @@
 **Published so far:**
 
 <!-- table: published -->
-Nothing.
+- [The same change in many places, with and without comby, in 24 new projects](../../results/agent-comby-again.md)
 <!-- /table -->
 
 This page was written on 29 December 2026, before the first session.
@@ -96,13 +96,15 @@ The pilot shows only whether everything runs. It has a folder of its own, counts
 | Part | SHA-256 |
 |---|---|
 | [`sessions/comby-again.toml`](../comby-again.toml) | `9feabd7de6d5c1f2e7c783d34bef907d81682bfbf18c7ae8daa3228b2d2b2ed4` |
-| [`sessions/comby-again-case.toml`](../comby-again-case.toml) | `3fb1655154f057e427d3d11bd01980ce969e1bb0240e046d0502785bac900a13` |
+| [`sessions/comby-again-case.toml`](../comby-again-case.toml) | `ac2aec7cd77f99dbae263d8d8a43395381f92bc43b1017c94e670e3f1725afd5` |
 | [`sessions/rewrite/lib`](../rewrite/lib) | `42f3514188544ffabf4f1193a48380a1be1f62293c36ed2f6260ff47d92d7b68` |
 | [`sessions/comby-again/tasks`](tasks) | `ac02dd4f3a7423303706a91fcb74140a445ec8c9c57be66ab8b20279d19070ad` |
 
 A test compares them. For a folder it takes the name and the text of every file.
 
-On 29 December 2026 the mark "main" at the only comparison was taken out of the case file, because our program refuses it. [Nothing is reckoned in another way](../../docs/CHANGES.md#case-files-that-our-program-refused).
+On 29 December 2026 the mark "main" at the only comparison was taken out of the case file, because our program refuses it. [Nothing is reckoned in another way](../../docs/CHANGES.md#case-files-that-our-program-refused). On the same day, after the recording, the line `independent_items` was taken out for the same reason.
+
+[What came out](../comby-again-result/README.md), and which mistakes of ours we found in it.
 
 ## Commands
 

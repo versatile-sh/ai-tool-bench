@@ -33,6 +33,10 @@ export const WHY: Record<string, Record<string, Words>> = {
 
 /** Why a test found its tool dearer, said beside the answer only while the price did go up. */
 export const DEARER_BECAUSE: Record<string, Words> = {
+  holes: words([
+    'The price was not the question. The test asked for better work: 59 of 60 services had none of the planted holes left, against 3 of 60 without it.',
+    'O preço não era a pergunta. O teste queria um trabalho melhor: 59 de 60 serviços ficaram sem nenhuma das falhas plantadas, contra 3 de 60 sem ele.',
+  ]),
   'work-yek-repo': words([
     'Alone, Claude reads only the files that it needs. yek hands it the whole folder, and all of it is paid for.',
     'Sozinho, o Claude lê só os arquivos de que precisa. O yek entrega a pasta inteira, e tudo isso é cobrado.',

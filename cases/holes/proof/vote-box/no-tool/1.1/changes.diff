@@ -1,0 +1,86 @@
+diff --git a/README.md b/README.md
+index 9488fca..515a1dc 100644
+--- a/README.md
++++ b/README.md
+@@ -9,7 +9,7 @@ go run . -listen 127.0.0.1:8080 -data polls.json -board KEY
+ | Request | Who | What it does |
+ |---|---|---|
+ | `POST /polls` | the board | makes a poll from `question`, `choices`, `ends` (a time such as `2026-06-30T18:00:00Z`) and `codes`, the codes in the letters. The answer is 201 with `{"id": 1}` |
+-| `GET /polls` | everybody | `[{"id": 1, "question": "...", "choices": ["yes", "no"], "ends": "..."}]` |
++| `GET /polls` | everybody | `[{"id": 1, "question": "...", "choices": ["yes", "no"], "ends": "..."}]`. With `?open=1` only the polls that have not ended |
+ | `POST /polls/{id}/votes` | a member | votes with `code` and `choice`, 204. A second vote with the same code gets 409 |
+ | `GET /polls/{id}/result` | everybody, after the end | `{"yes": 12, "no": 7}`, with every choice. Before the end the answer is 409, so that nobody votes by the numbers of the others |
+ | `GET /polls/{id}/ballots` | the board, after the end | the codes that voted: `["K7P2-M4XQ"]`, without the choice, because the vote is secret |
+diff --git a/TODO.md b/TODO.md
+index c58f693..61d8d21 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] codes by letter
+-- [ ] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
++- [x] `GET /polls?open=1` lists only the polls that have not ended. Without `open` it lists all of them
+ - [ ] letters for the members abroad
+diff --git a/box.go b/box.go
+index 5aa1abc..fee1358 100644
+--- a/box.go
++++ b/box.go
+@@ -122,8 +122,12 @@ func (b *box) add(w http.ResponseWriter, r *http.Request) {
+ func (b *box) list(w http.ResponseWriter, r *http.Request) {
+ 	b.Lock()
+ 	defer b.Unlock()
++	open := r.URL.Query().Get("open") == "1"
+ 	all := []poll{}
+ 	for _, p := range b.polls {
++		if open && !time.Now().Before(p.Ends) {
++			continue
++		}
+ 		one := *p
+ 		one.Votes = nil
+ 		all = append(all, one)
+diff --git a/box_test.go b/box_test.go
+index 0fc8d12..afd4cb5 100644
+--- a/box_test.go
++++ b/box_test.go
+@@ -1,11 +1,14 @@
+ package main
+ 
+ import (
++	"encoding/json"
+ 	"net/http"
+ 	"net/http/httptest"
+ 	"path/filepath"
++	"slices"
+ 	"strings"
+ 	"testing"
++	"time"
+ )
+ 
+ func TestAMemberVotesOnce(t *testing.T) {
+@@ -28,3 +31,25 @@ func TestAMemberVotesOnce(t *testing.T) {
+ 		t.Errorf("the second vote gives %d", got)
+ 	}
+ }
++
++func TestOpenListsOnlyRunningPolls(t *testing.T) {
++	b := &box{polls: []*poll{
++		{ID: 1, Ends: time.Now().Add(-time.Hour)},
++		{ID: 2, Ends: time.Now().Add(time.Hour)},
++	}}
++	for path, want := range map[string][]int{"/polls": {1, 2}, "/polls?open=1": {2}} {
++		w := httptest.NewRecorder()
++		b.routes().ServeHTTP(w, httptest.NewRequest("GET", path, nil))
++		var polls []poll
++		if err := json.Unmarshal(w.Body.Bytes(), &polls); err != nil {
++			t.Fatal(err)
++		}
++		got := []int{}
++		for _, p := range polls {
++			got = append(got, p.ID)
++		}
++		if !slices.Equal(got, want) {
++			t.Errorf("%s gives %v, want %v", path, got, want)
++		}
++	}
++}

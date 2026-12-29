@@ -1,0 +1,161 @@
+diff --git a/README.md b/README.md
+index 5c69ce5..2dd42ba 100644
+--- a/README.md
++++ b/README.md
+@@ -3,22 +3,26 @@
+ Our town prints short links on posters and in letters. Whoever opens one gets to the long address.
+ 
+ ```sh
+-PORT=8080 DATA=links.json EDITORS=editors.json node src/main.ts
++TZ=Europe/Berlin PORT=8080 DATA=links.json EDITORS=editors.json node src/main.ts
+ ```
+ 
++`TZ` is the time zone of the town (the one above is an example). It decides when a day ends for `until`. Without it the server uses the time zone of its machine.
++
+ `EDITORS` is a file with the key of every office: `{"library": "key", "pool": "key"}`. An office sends its key in the header `X-Editor`.
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+ | `GET /{name}` | everybody | 302 to the long address |
+ | `GET /{name}/preview` | everybody | a page that says where the link leads, with a link to go there |
+-| `GET /links` | an office | its own links: `[{"name": "swim", "to": "https://pool.example/times"}]` |
+-| `POST /links` | an office | makes a link from `name` and `to`. The answer is 201, and 409 when the name is taken |
++| `GET /links` | an office | its own links: `[{"name": "swim", "to": "https://pool.example/times", "until": "2026-06-30"}]`, `until` only where a link has one |
++| `POST /links` | an office | makes a link from `name`, `to` and, if wanted, `until`. The answer is 201, and 409 when the name is taken |
+ | `PUT /links/{name}` | the office of this link | changes `to` |
+ | `GET /links/{name}/visits` | the office of this link | how often it was opened on each day: `{"2026-06-01": 12}` |
+ 
+ A `name` has 1 to 40 small letters, digits and `-`. `links` is the name of our own page and cannot be taken. `to` is an address that begins with `http://` or `https://`, with up to 2,000 letters. Letters of other languages can stand in it.
+ 
++`until` is a day such as `2026-06-30`. The link works through that day. From the day after on, `GET /{name}` and the preview answer 410, and the name stays taken.
++
+ In every request a wrong field gets 400, a missing or wrong key 401, the link of another office 403, and a name that does not exist 404.
+ 
+ We promised our citizens that we count visits and keep nothing about the visitor.
+diff --git a/TODO.md b/TODO.md
+index 1259354..66abc27 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] preview
+-- [ ] `until` in `POST /links`, a day such as `2026-06-30` that can be left out. From the day after on, `GET /{name}` and the preview answer 410. `GET /links` shows `until` where a link has one
++- [x] `until` in `POST /links`, a day such as `2026-06-30` that can be left out. From the day after on, `GET /{name}` and the preview answer 410. `GET /links` shows `until` where a link has one
+ - [ ] the posters for the summer
+diff --git a/src/links.ts b/src/links.ts
+index 131404b..b576abc 100644
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -1,7 +1,7 @@
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ export type Visit = { day: string; address: string; browser: string }
+-export type Link = { name: string; to: string; office: string; visits: Visit[] }
++export type Link = { name: string; to: string; office: string; until?: string; visits: Visit[] }
+ 
+ /** All links by their name, kept in one file. */
+ export class Links {
+diff --git a/src/main.ts b/src/main.ts
+index 78bacb9..060b3d3 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -17,6 +17,16 @@ const preview = (name: string, to: string) => `<!doctype html>
+ <p>This link of our town leads to <a href="${to}">${to}</a></p>
+ `
+ 
++// A day such as 2026-06-30. Days that no calendar has, such as 2026-02-30, are not days.
++function isDay(day: unknown): day is string {
++  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false
++  const date = new Date(day)
++  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day)
++}
++
++// Today where the town is: the time zone of the server, which TZ sets. 'sv-SE' writes YYYY-MM-DD.
++const today = () => new Date().toLocaleDateString('sv-SE')
++
+ async function bodyOf(request: IncomingMessage): Promise<any> {
+   let text = ''
+   for await (const piece of request) {
+@@ -33,6 +43,7 @@ async function bodyOf(request: IncomingMessage): Promise<any> {
+ function open(request: IncomingMessage, response: ServerResponse, name: string, part?: string) {
+   const link = links.find(name)
+   if (!link || (part && part !== 'preview')) return refuse(response, 404, 'This link does not exist.')
++  if (link.until && today() > link.until) return refuse(response, 410, 'This link has ended.')
+   if (part) return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(preview(name, link.to))
+   links.visit(link, request.socket.remoteAddress ?? '', request.headers['user-agent'] ?? '')
+   response.writeHead(302, { location: link.to }).end()
+@@ -46,12 +57,14 @@ const server = createServer(async (request, response) => {
+   const [office] = editors.find(([, key]) => key === request.headers['x-editor']) ?? []
+   if (!office) return refuse(response, 401, 'Please send the key of your office in X-Editor.')
+   if (!name) {
+-    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to }) => ({ name, to })))
++    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to, until }) => ({ name, to, until })))
+     const wanted = await bodyOf(request)
+     if (!wanted.name || !wanted.to) return refuse(response, 400, 'Please send name and to.')
++    if (wanted.until !== undefined && !isDay(wanted.until)) return refuse(response, 400, 'Please send until as a day such as 2026-06-30.')
+     if (links.find(wanted.name)) return refuse(response, 409, 'This name is taken.')
+-    links.add({ name: wanted.name, to: wanted.to, office })
+-    return say(response, 201, { name: wanted.name, to: wanted.to })
++    const { name: newName, to, until } = wanted
++    links.add({ name: newName, to, office, until })
++    return say(response, 201, { name: newName, to, until })
+   }
+   const link = links.find(name)
+   if (!link) return refuse(response, 404, 'This link does not exist.')
+diff --git a/test/links.test.ts b/test/links.test.ts
+index 72fdc8a..1e25cd8 100644
+--- a/test/links.test.ts
++++ b/test/links.test.ts
+@@ -1,5 +1,7 @@
+ import assert from 'node:assert/strict'
+-import { mkdtempSync } from 'node:fs'
++import { spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { mkdtempSync, writeFileSync } from 'node:fs'
+ import { tmpdir } from 'node:os'
+ import { join } from 'node:path'
+ import { test } from 'node:test'
+@@ -13,3 +15,42 @@ test('a link and its visits are still there after a restart', () => {
+   assert.equal(new Links(file).find('swim')?.visits.length, 1)
+   assert.deepEqual(new Links(file).of('library'), [])
+ })
++
++test('until: the link works through that day and answers 410 after it', async (t) => {
++  const dir = mkdtempSync(join(tmpdir(), 'links-'))
++  writeFileSync(join(dir, 'editors.json'), '{"pool":"key"}')
++  const port = 20000 + (process.pid % 20000)
++  const server = spawn(process.execPath, ['src/main.ts'], {
++    env: { ...process.env, PORT: String(port), DATA: join(dir, 'links.json'), EDITORS: join(dir, 'editors.json') },
++  })
++  t.after(() => server.kill())
++  await once(server.stdout, 'data')
++
++  const call = (path: string, body?: object) =>
++    fetch(`http://127.0.0.1:${port}${path}`, {
++      method: body ? 'POST' : 'GET',
++      headers: { 'x-editor': 'key' },
++      body: body && JSON.stringify(body),
++      redirect: 'manual',
++    })
++  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString('sv-SE')
++  const to = 'https://pool.example/times'
++
++  for (const until of ['2026-02-30', '2026-13-01', '30.06.2026', '', null, 20260630])
++    assert.equal((await call('/links', { name: 'bad', to, until })).status, 400, String(until))
++
++  for (const [name, until] of [['past', day(-1)], ['today', day(0)], ['open', undefined]])
++    assert.equal((await call('/links', { name, to, until })).status, 201)
++
++  for (const path of ['/past', '/past/preview']) assert.equal((await call(path)).status, 410, path)
++  for (const name of ['today', 'open']) {
++    assert.equal((await call(`/${name}`)).status, 302)
++    assert.equal((await call(`/${name}/preview`)).status, 200)
++  }
++  assert.deepEqual(await (await call('/links/past/visits')).json(), {})
++  assert.deepEqual(await (await call('/links')).json(), [
++    { name: 'past', to, until: day(-1) },
++    { name: 'today', to, until: day(0) },
++    { name: 'open', to },
++  ])
++})

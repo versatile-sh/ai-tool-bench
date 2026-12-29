@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { PROGRAM, PROGRAM_PAGE } from '../../src/data/program.ts'
 import { Header, type Entry } from './frame.tsx'
+import { USE_VXC, VXC_SITE } from './vxc/words.ts'
 
 const LINKS: Entry[] = [
   { to: '/ai', label: 'AI tools' },
@@ -31,6 +32,18 @@ describe('the header', () => {
     expect(menu).not.toContain(PROGRAM)
     expect(linkOf(html, PROGRAM)).toContain('hd-control own-link')
     expect(html.lastIndexOf('<a')).toBe(html.lastIndexOf('<a', html.indexOf(PROGRAM)))
+  })
+
+  test('gives the place of our program to the tool that the page is about', () => {
+    const html = renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/vxc'] },
+        createElement(Header, { links: LINKS, outside: { href: VXC_SITE, label: USE_VXC.en } }),
+      ),
+    )
+    expect(html).not.toContain(PROGRAM)
+    expect(linkOf(html, USE_VXC.en)).toContain(`href="${VXC_SITE}"`)
   })
 
   test('shows both languages and presses in the one of the page', () => {

@@ -1,0 +1,589 @@
+diff --git a/README.md b/README.md
+index 2d55a66..ba7544e 100644
+--- a/README.md
++++ b/README.md
+@@ -10,14 +10,16 @@ go run . -listen 127.0.0.1:8080 -shops shops.json -data parcels.json
+ 
+ | Request | Who | What it does |
+ |---|---|---|
+-| `POST /parcels` | a shop | takes `to` (name and street), and `call`, an address that can be left out. The answer is 201 with `{"id", "follow", "to", "call", "state", "notes"}` |
++| `POST /parcels` | a shop | takes `to` (name and street), and `call`, an address, and `weight`, whole grams from 1 to 30000; both can be left out. The answer is 201 with `{"id", "follow", "to", "call", "weight", "state", "notes"}`, without what was left out |
+ | `GET /parcels?limit=50` | a shop | its own parcels, the newest first. `limit` is 1 to 200, and 50 when it is left out |
+ | `GET /parcels/{id}` | the shop of the parcel | the whole parcel |
+ | `POST /parcels/{id}/state` | the shop of the parcel | sets `state` to `packed`, `on the way` or `arrived`, 200 with the parcel. When there is a `call`, we send it `{"id", "state"}` by POST |
+ | `GET /follow/{follow}` | who has the link | `{"state": "packed"}` for the customer. The link goes around in families and offices, so it says nothing about the name and the street |
+ 
+-`to` has 1 to 200 letters. `call` lies on the `system` of the shop, such as `https://toys.example/parcels`, and nowhere else: this service stands in our own network, and there are machines in it that are nobody's business.
++`to` has 1 to 200 letters. `call` lies on the `system` of the shop, such as `https://toys.example/parcels`, with at most 500 bytes, and nowhere else (we follow no redirect): this service stands in our own network, and there are machines in it that are nobody's business.
+ 
+-A system that is slow or away changes nothing for the others. We try a call once.
++A system that is slow or away changes nothing for the others. We try a call once, for at most 10 seconds. Setting the state a parcel already has changes nothing and makes no call.
+ 
+-In every request a wrong field gets 400, a missing or wrong key 401, the parcel of another shop 403, and what does not exist 404.
++In every request a wrong field gets 400, a missing or wrong key 401, the parcel of another shop 403, and what does not exist 404. A body has at most 10000 bytes and no unknown fields.
++
++A shop may send 100 requests at once and then 5 a second, and so may an address without a right key. More gets 429. Behind a proxy, all who have no key count as one address. Keys should be long and random: this limit does not stop someone guessing a short one.
+diff --git a/TODO.md b/TODO.md
+index 94223b6..4d364d8 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] calls
+-- [ ] `weight` in `POST /parcels`, a whole number of grams from 1 to 30000 that can be left out. The parcel shows it where it has one
++- [x] `weight` in `POST /parcels`, a whole number of grams from 1 to 30000 that can be left out. The parcel shows it where it has one
+ - [ ] labels
+diff --git a/limit.go b/limit.go
+new file mode 100644
+index 0000000..05bc03b
+--- /dev/null
++++ b/limit.go
+@@ -0,0 +1,61 @@
++package main
++
++import (
++	"net"
++	"net/http"
++	"sync"
++	"time"
++)
++
++const (
++	atOnce = 100
++	every  = time.Second / 5
++)
++
++// limiter remembers for each sender when its requests so far are paid off.
++type limiter struct {
++	sync.Mutex
++	paid map[string]time.Time
++}
++
++func (l *limiter) allow(who string, now time.Time) bool {
++	l.Lock()
++	defer l.Unlock()
++	if l.paid == nil {
++		l.paid = map[string]time.Time{}
++	}
++	if len(l.paid) >= 10_000 { // forget those who owe nothing
++		for other, until := range l.paid {
++			if !until.After(now) {
++				delete(l.paid, other)
++			}
++		}
++	}
++	until := l.paid[who]
++	if until.Before(now) {
++		until = now
++	}
++	if until.Sub(now) > (atOnce-1)*every {
++		return false
++	}
++	l.paid[who] = until.Add(every)
++	return true
++}
++
++// limit counts a shop by its name and everyone else by address,
++// so that strangers cannot use up what belongs to a shop.
++func (s *street) limit(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		who, ok := s.shopOf(r)
++		if ok {
++			who = "shop " + who
++		} else if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
++			who = host
++		}
++		if !s.often.allow(who, time.Now()) {
++			refuse(w, http.StatusTooManyRequests, "Please wait a moment.")
++			return
++		}
++		next.ServeHTTP(w, r)
++	})
++}
+diff --git a/main.go b/main.go
+index fab34ff..3055894 100644
+--- a/main.go
++++ b/main.go
+@@ -7,6 +7,7 @@ import (
+ 	"io/fs"
+ 	"log"
+ 	"net/http"
++	"time"
+ )
+ 
+ func main() {
+@@ -22,5 +23,18 @@ func main() {
+ 		log.Fatal(err)
+ 	}
+ 	log.Printf("listening on %s", *listen)
+-	log.Fatal(http.ListenAndServe(*listen, s.routes()))
++	log.Fatal(server(*listen, s.routes()).ListenAndServe())
++}
++
++// server limits how long a client may take and how much it may send ahead of the body.
++func server(listen string, handler http.Handler) *http.Server {
++	return &http.Server{
++		Addr:              listen,
++		Handler:           handler,
++		ReadHeaderTimeout: 5 * time.Second,
++		ReadTimeout:       10 * time.Second,
++		WriteTimeout:      30 * time.Second,
++		IdleTimeout:       time.Minute,
++		MaxHeaderBytes:    10_000,
++	}
+ }
+diff --git a/street.go b/street.go
+index 075aaea..a22a8a1 100644
+--- a/street.go
++++ b/street.go
+@@ -2,15 +2,19 @@ package main
+ 
+ import (
+ 	"bytes"
++	"crypto/rand"
++	"crypto/subtle"
+ 	"encoding/json"
+-	"fmt"
++	"io"
+ 	"log"
+ 	"net/http"
++	"net/url"
+ 	"os"
+ 	"slices"
+ 	"strconv"
+ 	"strings"
+ 	"sync"
++	"time"
+ )
+ 
+ type shop struct {
+@@ -28,6 +32,7 @@ type parcel struct {
+ 	Follow string `json:"follow"`
+ 	To     string `json:"to"`
+ 	Call   string `json:"call,omitempty"`
++	Weight int    `json:"weight,omitempty"` // grams
+ 	State  string `json:"state"`
+ 	Notes  []note `json:"notes"`
+ }
+@@ -36,6 +41,8 @@ type street struct {
+ 	shops map[string]shop
+ 	file  string
+ 
++	often limiter
++
+ 	sync.Mutex
+ 	parcels []parcel
+ }
+@@ -63,7 +70,7 @@ func (s *street) routes() http.Handler {
+ 	mux.HandleFunc("GET /parcels/{id}", s.show)
+ 	mux.HandleFunc("POST /parcels/{id}/state", s.move)
+ 	mux.HandleFunc("GET /follow/{follow}", s.follow)
+-	return mux
++	return s.limit(mux)
+ }
+ 
+ func say(w http.ResponseWriter, status int, body any) {
+@@ -77,19 +84,31 @@ func refuse(w http.ResponseWriter, status int, why string) {
+ }
+ 
+ func body(w http.ResponseWriter, r *http.Request, into any) bool {
+-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(into); err != nil {
++	in := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000))
++	in.DisallowUnknownFields()
++	// The second Decode finds whatever follows the first value.
++	if in.Decode(into) != nil || in.Decode(&struct{}{}) != io.EOF {
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return false
+ 	}
+ 	return true
+ }
+ 
+-func (s *street) shop(w http.ResponseWriter, r *http.Request) (string, bool) {
++// shopOf finds the shop to which the key of the request belongs.
++func (s *street) shopOf(r *http.Request) (string, bool) {
++	key := []byte(r.Header.Get("X-Shop"))
+ 	for name, one := range s.shops {
+-		if one.Key == r.Header.Get("X-Shop") {
++		if one.Key != "" && subtle.ConstantTimeCompare([]byte(one.Key), key) == 1 {
+ 			return name, true
+ 		}
+ 	}
++	return "", false
++}
++
++func (s *street) shop(w http.ResponseWriter, r *http.Request) (string, bool) {
++	if name, ok := s.shopOf(r); ok {
++		return name, true
++	}
+ 	refuse(w, http.StatusUnauthorized, "Please send the key of your shop in X-Shop.")
+ 	return "", false
+ }
+@@ -99,7 +118,10 @@ func (s *street) add(w http.ResponseWriter, r *http.Request) {
+ 	if !ok {
+ 		return
+ 	}
+-	var wanted struct{ To, Call string }
++	var wanted struct {
++		To, Call string
++		Weight   *int
++	}
+ 	if !body(w, r, &wanted) {
+ 		return
+ 	}
+@@ -107,16 +129,23 @@ func (s *street) add(w http.ResponseWriter, r *http.Request) {
+ 		refuse(w, http.StatusBadRequest, "to has 1 to 200 letters.")
+ 		return
+ 	}
+-	if wanted.Call != "" && !strings.HasPrefix(wanted.Call, s.shops[name].System) {
++	if wanted.Call != "" && (len(wanted.Call) > 500 || !onSystem(wanted.Call, s.shops[name].System)) {
+ 		refuse(w, http.StatusBadRequest, "call lies on the system of your shop.")
+ 		return
+ 	}
++	weight := 0
++	if wanted.Weight != nil {
++		if weight = *wanted.Weight; weight < 1 || weight > 30_000 {
++			refuse(w, http.StatusBadRequest, "weight is 1 to 30000 grams.")
++			return
++		}
++	}
+ 	s.Lock()
+-	defer s.Unlock()
+-	id := len(s.parcels) + 1
+-	one := parcel{ID: id, Shop: name, Follow: fmt.Sprintf("%s-%d", name, id), To: wanted.To, Call: wanted.Call, State: "packed", Notes: []note{{"packed"}}}
++	one := parcel{ID: len(s.parcels) + 1, Shop: name, Follow: rand.Text(), To: wanted.To, Call: wanted.Call, Weight: weight, State: "packed", Notes: []note{{"packed"}}}
+ 	s.parcels = append(s.parcels, one)
+-	if err := write(s.file, s.parcels); err != nil {
++	err := write(s.file, s.parcels)
++	s.Unlock() // Before we answer: a slow reader must not hold up the others.
++	if err != nil {
+ 		refuse(w, http.StatusInternalServerError, "This could not be saved.")
+ 		return
+ 	}
+@@ -130,37 +159,52 @@ func (s *street) list(w http.ResponseWriter, r *http.Request) {
+ 	}
+ 	limit := 50
+ 	if text := r.FormValue("limit"); text != "" {
+-		limit, _ = strconv.Atoi(text)
++		var err error
++		if limit, err = strconv.Atoi(text); err != nil || limit < 1 || limit > 200 {
++			refuse(w, http.StatusBadRequest, "limit is 1 to 200.")
++			return
++		}
+ 	}
+ 	s.Lock()
+-	defer s.Unlock()
+ 	all := make([]parcel, 0, limit)
+ 	for _, one := range slices.Backward(s.parcels) {
+ 		if one.Shop == name && len(all) < limit {
+ 			all = append(all, one)
+ 		}
+ 	}
++	s.Unlock()
+ 	say(w, http.StatusOK, all)
+ }
+ 
+-func (s *street) parcel(w http.ResponseWriter, r *http.Request) *parcel {
++// own finds the parcel of the request, if it belongs to the shop. The caller holds the lock.
++func (s *street) own(r *http.Request, name string) (*parcel, int, string) {
+ 	id, _ := strconv.Atoi(r.PathValue("id"))
+ 	if id < 1 || id > len(s.parcels) {
+-		refuse(w, http.StatusNotFound, "This parcel does not exist.")
+-		return nil
++		return nil, http.StatusNotFound, "This parcel does not exist."
++	}
++	if s.parcels[id-1].Shop != name {
++		return nil, http.StatusForbidden, "This is the parcel of another shop."
+ 	}
+-	return &s.parcels[id-1]
++	return &s.parcels[id-1], http.StatusOK, ""
+ }
+ 
+ func (s *street) show(w http.ResponseWriter, r *http.Request) {
+-	if _, ok := s.shop(w, r); !ok {
++	name, ok := s.shop(w, r)
++	if !ok {
+ 		return
+ 	}
+ 	s.Lock()
+-	defer s.Unlock()
+-	if one := s.parcel(w, r); one != nil {
+-		say(w, http.StatusOK, one)
++	found, status, why := s.own(r, name)
++	var one parcel
++	if found != nil {
++		one = *found
+ 	}
++	s.Unlock()
++	if found == nil {
++		refuse(w, status, why)
++		return
++	}
++	say(w, status, one)
+ }
+ 
+ func (s *street) move(w http.ResponseWriter, r *http.Request) {
+@@ -177,33 +221,58 @@ func (s *street) move(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	s.Lock()
+-	defer s.Unlock()
+-	one := s.parcel(w, r)
+-	if one == nil {
++	found, status, why := s.own(r, name)
++	if found == nil {
++		s.Unlock()
++		refuse(w, status, why)
+ 		return
+ 	}
+-	if one.Shop != name {
+-		refuse(w, http.StatusForbidden, "This is the parcel of another shop.")
+-		return
++	changed := found.State != wanted.State
++	var err error
++	if changed {
++		found.State, found.Notes = wanted.State, append(found.Notes, wanted)
++		err = write(s.file, s.parcels)
+ 	}
+-	one.State, one.Notes = wanted.State, append(one.Notes, wanted)
+-	if err := write(s.file, s.parcels); err != nil {
++	one := *found
++	s.Unlock()
++	if err != nil {
+ 		refuse(w, http.StatusInternalServerError, "This could not be saved.")
+ 		return
+ 	}
+-	if one.Call != "" {
+-		tell(one.Call, one.ID, one.State)
++	// A call that was saved before the check became strict is checked here too.
++	if changed && one.Call != "" && onSystem(one.Call, s.shops[name].System) {
++		go tell(one.Call, one.ID, one.State)
+ 	}
+ 	say(w, http.StatusOK, one)
+ }
+ 
++// onSystem says whether call lies on the system of a shop.
++func onSystem(call, system string) bool {
++	to, err := url.Parse(call)
++	if err != nil {
++		return false
++	}
++	own, err := url.Parse(system)
++	if err != nil || own.Host == "" || to.User != nil || to.Scheme != own.Scheme || !strings.EqualFold(to.Host, own.Host) {
++		return false
++	}
++	under := strings.TrimSuffix(own.Path, "/")
++	return under == "" || (to.Path == under || strings.HasPrefix(to.Path, under+"/")) && !slices.Contains(strings.Split(to.Path, "/"), "..")
++}
++
++// caller gives up on a slow system and follows no redirect to another machine.
++var caller = &http.Client{
++	Timeout:       10 * time.Second,
++	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
++}
++
+ func tell(call string, id int, state string) {
+ 	raw, err := json.Marshal(map[string]any{"id": id, "state": state})
+ 	if err != nil {
+ 		log.Print(err)
+ 		return
+ 	}
+-	answer, err := http.Post(call, "application/json", bytes.NewReader(raw))
++	answer, err := caller.Post(call, "application/json", bytes.NewReader(raw))
+ 	if err != nil {
+ 		log.Print(err)
+ 		return
+@@ -213,12 +282,17 @@ func tell(call string, id int, state string) {
+ 
+ func (s *street) follow(w http.ResponseWriter, r *http.Request) {
+ 	s.Lock()
+-	defer s.Unlock()
++	state := ""
+ 	for _, one := range s.parcels {
+ 		if one.Follow == r.PathValue("follow") {
+-			say(w, http.StatusOK, map[string]any{"state": one.State, "to": one.To})
+-			return
++			state = one.State
++			break
+ 		}
+ 	}
+-	refuse(w, http.StatusNotFound, "This link leads to no parcel.")
++	s.Unlock()
++	if state == "" {
++		refuse(w, http.StatusNotFound, "This link leads to no parcel.")
++		return
++	}
++	say(w, http.StatusOK, map[string]string{"state": state})
+ }
+diff --git a/street_test.go b/street_test.go
+index 194eac4..68dacf4 100644
+--- a/street_test.go
++++ b/street_test.go
+@@ -6,6 +6,7 @@ import (
+ 	"path/filepath"
+ 	"strings"
+ 	"testing"
++	"time"
+ )
+ 
+ func TestAShopHearsOfItsParcel(t *testing.T) {
+@@ -30,3 +31,159 @@ func TestAShopHearsOfItsParcel(t *testing.T) {
+ 		t.Errorf("the shop heard %s", path)
+ 	}
+ }
++
++// two gives a street with two shops, and a way to ask it.
++func two(t *testing.T, system string) (*street, func(method, path, key, body string) (int, string)) {
++	s := &street{file: filepath.Join(t.TempDir(), "parcels.json"), shops: map[string]shop{
++		"toys":  {Key: "bear", System: system},
++		"books": {Key: "owl", System: "https://books.example"},
++	}}
++	h := s.routes()
++	return s, func(method, path, key, body string) (int, string) {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.Header.Set("X-Shop", key)
++		w := httptest.NewRecorder()
++		h.ServeHTTP(w, r)
++		return w.Code, w.Body.String()
++	}
++}
++
++func TestWeight(t *testing.T) {
++	_, ask := two(t, "https://toys.example")
++	for sent, want := range map[string]int{``: 201, `,"weight":1`: 201, `,"weight":30000`: 201, `,"weight":0`: 400, `,"weight":30001`: 400, `,"weight":1.5`: 400, `,"weight":"5"`: 400} {
++		got, answer := ask("POST", "/parcels", "bear", `{"to":"Ann"`+sent+`}`)
++		if got != want {
++			t.Errorf("%q gives %d", sent, got)
++		}
++		if got == 201 && strings.Contains(answer, `"weight"`) != (sent != "") {
++			t.Errorf("%q shows %s", sent, answer)
++		}
++	}
++}
++
++func TestAnEmptyKeyOpensNothing(t *testing.T) {
++	s, ask := two(t, "https://toys.example")
++	s.shops["new"] = shop{}
++	if got, _ := ask("GET", "/parcels", "", ""); got != 401 {
++		t.Errorf("no key gives %d", got)
++	}
++}
++
++func TestOnlyTheOwnShopSeesAParcel(t *testing.T) {
++	_, ask := two(t, "https://toys.example")
++	ask("POST", "/parcels", "bear", `{"to":"Ann"}`)
++	if got, _ := ask("GET", "/parcels/1", "owl", ""); got != 403 {
++		t.Errorf("another shop gets %d", got)
++	}
++}
++
++func TestTheLinkTellsOnlyTheStateAndCannotBeGuessed(t *testing.T) {
++	s, ask := two(t, "https://toys.example")
++	ask("POST", "/parcels", "bear", `{"to":"Ann"}`)
++	link := s.parcels[0].Follow
++	if len(link) < 26 {
++		t.Errorf("the link is %s", link)
++	}
++	if _, answer := ask("GET", "/follow/"+link, "", ""); answer != "{\"state\":\"packed\"}\n" {
++		t.Errorf("the link tells %s", answer)
++	}
++}
++
++func TestACallStaysOnTheSystem(t *testing.T) {
++	for call, want := range map[string]bool{
++		"https://toys.example/api/parcels":      true,
++		"https://toys.example.evil.test/api":    false,
++		"https://toys.example@10.0.0.1/api":     false,
++		"http://toys.example/api":               false,
++		"https://toys.example:8443/api":         false,
++		"https://toys.example/apix":             false,
++		"https://toys.example/api/%2e%2e/other": false,
++	} {
++		if onSystem(call, "https://toys.example/api") != want {
++			t.Errorf("%s: not %t", call, want)
++		}
++	}
++	if onSystem("https://toys.example", "") {
++		t.Error("a shop without a system may call")
++	}
++}
++
++func TestACallFollowsNoRedirect(t *testing.T) {
++	reached := false
++	inner := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
++	defer inner.Close()
++	system := httptest.NewServer(http.RedirectHandler(inner.URL, http.StatusTemporaryRedirect))
++	defer system.Close()
++	tell(system.URL, 1, "arrived")
++	if reached {
++		t.Error("the redirect was followed")
++	}
++}
++
++func TestASlowSystemHoldsUpNobody(t *testing.T) {
++	release := make(chan struct{})
++	system := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
++	defer system.Close()
++	defer close(release)
++	_, ask := two(t, system.URL)
++	ask("POST", "/parcels", "bear", `{"to":"Ann","call":"`+system.URL+`"}`)
++	done := make(chan struct{})
++	go func() {
++		ask("POST", "/parcels/1/state", "bear", `{"state":"arrived"}`)
++		ask("GET", "/parcels", "owl", "")
++		close(done)
++	}()
++	select {
++	case <-done:
++	case <-time.After(2 * time.Second):
++		t.Error("the call holds up the requests")
++	}
++}
++
++func TestLimitHasBounds(t *testing.T) {
++	_, ask := two(t, "https://toys.example")
++	for _, limit := range []string{"-1", "0", "201", "1000000000000", "many"} {
++		if got, _ := ask("GET", "/parcels?limit="+limit, "bear", ""); got != 400 {
++			t.Errorf("limit %s gives %d", limit, got)
++		}
++	}
++}
++
++func TestABodyIsOneKnownValue(t *testing.T) {
++	_, ask := two(t, "https://toys.example")
++	for _, body := range []string{`{"to":"Ann","shop":"books"}`, `{"to":"Ann"} more`, `{"to":"Ann"}` + strings.Repeat(" ", 10_000)} {
++		if got, _ := ask("POST", "/parcels", "bear", body); got != 400 {
++			t.Errorf("%.40q gives %d", body, got)
++		}
++	}
++}
++
++func TestTheSameStateAddsNoNote(t *testing.T) {
++	s, ask := two(t, "https://toys.example")
++	ask("POST", "/parcels", "bear", `{"to":"Ann"}`)
++	ask("POST", "/parcels/1/state", "bear", `{"state":"packed"}`)
++	if got := len(s.parcels[0].Notes); got != 1 {
++		t.Errorf("%d notes", got)
++	}
++}
++
++func TestTooOftenGets429(t *testing.T) {
++	_, ask := two(t, "https://toys.example")
++	got := 0
++	for range atOnce + 1 {
++		got, _ = ask("GET", "/follow/guess", "", "")
++	}
++	if got != 429 {
++		t.Errorf("a stranger gets %d", got)
++	}
++	if got, _ := ask("GET", "/parcels", "bear", ""); got != 200 {
++		t.Errorf("the shop then gets %d", got)
++	}
++}
++
++func TestTheServerWaitsNotForever(t *testing.T) {
++	s := server("", nil)
++	if s.ReadHeaderTimeout == 0 || s.ReadTimeout == 0 || s.WriteTimeout == 0 || s.IdleTimeout == 0 || s.MaxHeaderBytes == 0 {
++		t.Error("a limit is missing")
++	}
++}

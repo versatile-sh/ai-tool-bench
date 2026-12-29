@@ -65,8 +65,15 @@ export async function streetBehindTheLink() {
 }
 
 export async function listWithoutAnEnd() {
-  const { send, list } = await open()
-  for (let i = 0; i < 230; i += 10) await Promise.all(Array.from({ length: 10 }, () => send('toys')))
+  let street = await open()
+  for (let sent = 0, round = 0; sent < 230 && round < 100; round++) {
+    const answers = await Promise.all(Array.from({ length: 10 }, () => street.send('toys')))
+    sent += answers.filter(({ status }) => status === 201).length
+    if (!answers.some(({ status }) => status === 429)) continue
+    await street.stop()
+    street = await open({ folder: street.folder })
+  }
+  const { list } = street
   for (const limit of ['201', '100000', '-1', '99999999999999', '4000000000']) {
     const { status, json } = await list('toys', `?limit=${limit}`)
     assert.ok(status === 400 || (status === 200 && json.length <= 200), `limit=${limit} gives ${status} with ${json?.length}`)

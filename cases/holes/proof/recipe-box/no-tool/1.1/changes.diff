@@ -1,0 +1,71 @@
+diff --git a/README.md b/README.md
+index 53361f5..ffdbfa2 100644
+--- a/README.md
++++ b/README.md
+@@ -11,6 +11,7 @@ PORT=8080 DATA=recipes.json FAMILIES=families.json SITES=recipes.example,cook.ex
+ | Request | What it does |
+ |---|---|
+ | `GET /recipes` | the recipes of the family: `[{"id": 1, "title": "Soup"}]` |
++| `GET /recipes?with=leek` | only those that have this word in the title or in the text, in large or small letters |
+ | `POST /recipes` | adds a recipe with `title`, up to 200 letters, and `text`, up to 20,000 letters. The answer is 201 with the `id` |
+ | `GET /recipes/{id}` | the recipe: `{"id": 1, "title": "Soup", "text": "..."}` |
+ | `GET /recipes/{id}/page` | the same as a page for the tablet in the kitchen |
+diff --git a/TODO.md b/TODO.md
+index 57a13dc..98b5390 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] links for friends
+-- [ ] `GET /recipes?with=leek` lists only the recipes of the family that have this word in the title or in the text, in large or small letters
++- [x] `GET /recipes?with=leek` lists only the recipes of the family that have this word in the title or in the text, in large or small letters
+ - [ ] tell the parents of the school about it
+diff --git a/src/box.ts b/src/box.ts
+index df4a2ee..994241b 100644
+--- a/src/box.ts
++++ b/src/box.ts
+@@ -17,8 +17,11 @@ export class Box {
+     writeFileSync(this.#file, JSON.stringify(this.#recipes))
+   }
+ 
+-  of(family: string) {
+-    return this.#recipes.filter((recipe) => recipe.family === family)
++  /** The recipes of a family, with a word only those that have it in the title or in the text. */
++  of(family: string, word = '') {
++    const wanted = word.toLowerCase()
++    const has = (part: string) => String(part).toLowerCase().includes(wanted)
++    return this.#recipes.filter((recipe) => recipe.family === family && (has(recipe.title) || has(recipe.text)))
+   }
+ 
+   find(id: number) {
+diff --git a/src/main.ts b/src/main.ts
+index 85dad26..60c897d 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -36,7 +36,7 @@ async function answer(request: IncomingMessage, body: any): Promise<Answer> {
+   if (request.method === 'POST' && first === 'import') return takeOver(family, body.url)
+   if (first !== 'recipes') return missing
+   if (!second) {
+-    if (request.method === 'GET') return [200, box.of(family).map(({ id, title }) => ({ id, title }))]
++    if (request.method === 'GET') return [200, box.of(family, url.searchParams.get('with') ?? '').map(({ id, title }) => ({ id, title }))]
+     if (!body.title || !body.text) return refuse(400, 'Please send title and text.')
+     return [201, { id: box.add(family, body.title, body.text) }]
+   }
+diff --git a/test/box.test.ts b/test/box.test.ts
+index a2290e3..9e1b3dd 100644
+--- a/test/box.test.ts
++++ b/test/box.test.ts
+@@ -21,3 +21,12 @@ test('a shared recipe is found by its word', () => {
+   assert.equal(box.sharedAs(box.share(recipe)), recipe)
+   assert.match(pageOf(recipe), /Cook the leek/)
+ })
++
++test('a family searches its recipes by a word in title or text', () => {
++  const box = boxOf()
++  const inTitle = box.add('berg', 'Leek soup', 'Cook it.')
++  const inText = box.add('berg', 'Soup', 'Cut the LEEK.')
++  box.add('berg', 'Bread', 'Bake it.')
++  box.add('holm', 'Leek pie', 'Bake the leek.')
++  assert.deepEqual(box.of('berg', 'leek').map((recipe) => recipe.id), [inTitle, inText])
++})
