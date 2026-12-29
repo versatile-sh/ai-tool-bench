@@ -6,6 +6,7 @@ import { caseOf } from '../data/store.server.ts'
 import { suiteById } from '../suites.ts'
 import { fileAt } from './files.server.ts'
 import { SENTENCE } from './invented.ts'
+import { absent } from './say.ts'
 import { oneByOne } from './sums.ts'
 import { trial } from './trial.ts'
 import { faults } from './validate.ts'
@@ -147,9 +148,12 @@ describe('the example in the middle', () => {
         [0, 2],
         [4, 6],
       ]).middle_change_pct,
-    ).toMatchObject({
-      not_measured: { en: expect.stringContaining('its change has no percentage') },
-    })
+    ).toEqual(
+      absent(
+        'The example in the middle has nothing without the tool, so its change has no percentage.',
+        'O exemplo do meio não tem nada sem a ferramenta, então a mudança não tem porcentagem.',
+      ),
+    )
   })
 })
 
