@@ -251,6 +251,7 @@ export function armOf(value: unknown): Arm | undefined {
         toolRuns: toolRuns(raw['tool_runs']),
         ...(text(raw['pasted']) && { pasted: true }),
         version: text(obj(raw['tool'])['version']),
+        ...(raw['ours'] === true && { ours: true as const }),
       }
     : undefined
 }
@@ -478,14 +479,13 @@ function claim(value: unknown): Claim | undefined {
   }
 }
 
-function input(value: unknown, name: string): Input {
+function input(value: unknown, name: string, publicWith?: string): Input {
   const raw = obj(value)
-  return {
-    name,
-    kind: text(raw['kind']),
-    url: text(raw['url']),
-    pin: text(raw['commit']) ?? text(raw['sha256']),
-  }
+  const url = text(raw['url'])
+  const rest = { name, kind: text(raw['kind']), pin: text(raw['commit']) ?? text(raw['sha256']) }
+  return publicWith && url?.includes(`/releases/download/v${publicWith}/`)
+    ? { ...rest, unreleased: true }
+    : { ...rest, url }
 }
 
 const keep = <T>(value: unknown, map: (entry: unknown) => T | undefined): T[] =>
@@ -561,10 +561,12 @@ export function parseCase(
   const given = keep(raw['parts'], part)
   const parts = given.length > 0 ? given : partsOf(standings, declared, items)
   const settings = harness(raw['harness'])
+  const publicWith = text(raw['public_with'])
   const comparisons = early(guarded(declared, items, parts), settings.provisional)
   return {
     id,
     tool: toolOf(id, text(raw['tool'])),
+    publicWith,
     title: text(raw['title']) ?? id,
     question: text(raw['question']),
     limits: text(raw['limits']),
@@ -578,7 +580,7 @@ export function parseCase(
             yesNo: false,
             better: 'lower',
           })),
-    inputs: Object.entries(obj(raw['inputs'])).map(([name, entry]) => input(entry, name)),
+    inputs: Object.entries(obj(raw['inputs'])).map(([name, entry]) => input(entry, name, publicWith)),
     arms: armsOf(keep(raw['arms'], armOf), items, comparisons),
     order: num(raw['order']) ?? 0,
     fn: text(raw['function']),

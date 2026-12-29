@@ -21,6 +21,8 @@ const (
 	// Memory is what the agent wrote when it was asked to remember the talk, and Said has the requests and answers for people.
 	Memory = "memory"
 	Said   = "talk.json"
+	// SecondMemory is what it wrote after the same talk when the person asked with the second sentence of the plan.
+	SecondMemory = "second-memory"
 	// Changed is what the talk changed in the project.
 	Changed = "changes.patch"
 	// Start is what changed in the project until the job begins: the change of the talk, or of somebody else after a talk that
@@ -37,6 +39,8 @@ type About struct {
 	Asked   string  `json:"asked_sha256"`
 	TalkUSD float64 `json:"talk_list_price_usd"`
 	NoteUSD float64 `json:"note_list_price_usd"`
+	// SecondUSD is the price of the note in SecondMemory.
+	SecondUSD float64 `json:"second_note_list_price_usd,omitempty"`
 	// Before says why each talk before this one did not count.
 	Before []string `json:"talks_before,omitempty"`
 	// Files has the SHA-256 of every other file in Folder.

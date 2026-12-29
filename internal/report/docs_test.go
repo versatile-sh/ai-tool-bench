@@ -161,12 +161,13 @@ func about(all map[string]*known, text string) []*known {
 	return found
 }
 
-var quotesAResult = regexp.MustCompile(`\[([^\]\n]*)\]\(([^)\s]*sessions/[a-z0-9-]+-result/README\.md) "([^"\n]+)"\)`)
+var quotesAResult = regexp.MustCompile(`\[([^\]\n]*)\]\(([^)\s]*sessions/[a-z0-9-]+(?:-result/README\.md|/README\.md#the-result)) "([^"\n]+)"\)`)
 
 func withoutQuoted(text, folder string) string {
 	return quotesAResult.ReplaceAllStringFunc(text, func(link string) string {
 		m := quotesAResult.FindStringSubmatch(link)
-		result, err := os.ReadFile(filepath.Join(folder, m[2]))
+		page, _, _ := strings.Cut(m[2], "#")
+		result, err := os.ReadFile(filepath.Join(folder, page))
 		if err != nil || !strings.Contains(string(result), m[3]) {
 			return link
 		}
@@ -187,12 +188,21 @@ func TestANumberQuotedFromAWrittenResultMustStandThere(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(folder, "sessions/one-result/README.md"), []byte("It was 0.4% cheaper."), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.MkdirAll(filepath.Join(folder, "sessions/one"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "sessions/one/README.md"), []byte("It was 0.4% cheaper."), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for link, taken := range map[string]bool{
-		`[0.4% cheaper](sessions/one-result/README.md "was 0.4% cheaper")`: true,
-		`[0.9% cheaper](sessions/one-result/README.md "was 0.4% cheaper")`: false,
-		`[0.9% cheaper](sessions/one-result/README.md "was 0.9% cheaper")`: false,
-		`[0.4% cheaper](sessions/two-result/README.md "was 0.4% cheaper")`: false,
-		`[0.4% cheaper](sessions/one-result/README.md)`:                    false,
+		`[0.4% cheaper](sessions/one-result/README.md "was 0.4% cheaper")`:     true,
+		`[0.9% cheaper](sessions/one-result/README.md "was 0.4% cheaper")`:     false,
+		`[0.9% cheaper](sessions/one-result/README.md "was 0.9% cheaper")`:     false,
+		`[0.4% cheaper](sessions/two-result/README.md "was 0.4% cheaper")`:     false,
+		`[0.4% cheaper](sessions/one-result/README.md)`:                        false,
+		`[0.4% cheaper](sessions/one/README.md#the-result "was 0.4% cheaper")`: true,
+		`[0.9% cheaper](sessions/one/README.md#the-result "was 0.4% cheaper")`: false,
+		`[0.4% cheaper](sessions/one/README.md#the-limit "was 0.4% cheaper")`:  false,
 	} {
 		if got := withoutQuoted(link, folder) == ""; got != taken {
 			t.Errorf("%s: taken out %v, want %v", link, got, taken)

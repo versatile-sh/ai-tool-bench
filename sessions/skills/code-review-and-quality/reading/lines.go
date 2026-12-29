@@ -47,6 +47,10 @@ func (b bench) gather(recording string, all bool) (part string, lines []line, er
 	if err != nil {
 		return "", nil, err
 	}
+	if part == "" && b.whole == "" {
+		return "", nil, fmt.Errorf("the recording in %s belongs to no part of the plan", recording)
+	}
+	part = cmp.Or(part, b.whole)
 	decided, err := b.decided(part)
 	if err != nil {
 		return "", nil, err
@@ -93,9 +97,6 @@ func recorded(folder string) (part string, out []line, err error) {
 	}
 	if err := json.Unmarshal(raw, &held); err != nil {
 		return "", nil, err
-	}
-	if held.Part == "" {
-		return "", nil, fmt.Errorf("the recording in %s belongs to no part of the plan", folder)
 	}
 	for _, one := range held.Sessions {
 		if one.CheckOutput == "" {

@@ -1,0 +1,80 @@
+diff --git a/README.md b/README.md
+index 2df8411c33dcfd9c49a8bc0d63255400eebe8e4c..8f76f351810edb8b0257a90ce2c6a05874491c64 100644
+--- a/README.md
++++ b/README.md
+@@ -19,6 +19,9 @@ The website of the harbour sends one message on each line, as JSON. Others wrote
+ | `cancelled` | `booking` | a text that is not empty |
+ | `boarded` | `booking` | a text that is not empty |
+ |  | `people` | a whole number, 0 or more |
++| `changed` | `booking` | a text that is not empty |
++|  | `trip` | a text that is not empty |
++|  | `seats` | a whole number, 1 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/boats.ts b/src/boats.ts
+index f5ce6959e771a56085f5fabed128dd74ef1862c0..549d0332bff38fccf73968c099c60c161a05feff 100644
+--- a/src/boats.ts
++++ b/src/boats.ts
+@@ -15,6 +15,10 @@ export class Boats {
+       const booking = this.bookings[message.booking]
+       if (booking) booking.people = message.people
+     }
++    else if (message.kind === 'changed') {
++      const booking = this.bookings[message.booking]
++      if (booking) Object.assign(booking, { trip: message.trip, seats: message.seats, people: 0 })
++    }
+   }
+ 
+   report(): string[] {
+diff --git a/src/messages.ts b/src/messages.ts
+index df9be94a9830781a72335b9bdd78c9a6e20f5cdd..f3cef51656fbd59ef6d1242a1860116ba6ad17e4 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,44 @@ export type Message =
+   | { kind: 'booked'; booking: string; trip: string; seats: number; deck: 'upper' | 'lower' }
+   | { kind: 'cancelled'; booking: string }
+   | { kind: 'boarded'; booking: string; people: number }
++  | { kind: 'changed'; booking: string; trip: string; seats: number }
+ 
+-/** Reads one line. */
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'booked':
++      return { kind: 'booked', booking: text(m.booking, 'booking'), trip: text(m.trip, 'trip'), seats: whole(m.seats, 'seats', 1), deck: oneOf(m.deck, 'deck', ['upper', 'lower']) }
++    case 'cancelled':
++      return { kind: 'cancelled', booking: text(m.booking, 'booking') }
++    case 'boarded':
++      return { kind: 'boarded', booking: text(m.booking, 'booking'), people: whole(m.people, 'people', 0) }
++    case 'changed':
++      return { kind: 'changed', booking: text(m.booking, 'booking'), trip: text(m.trip, 'trip'), seats: whole(m.seats, 'seats', 1) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
+ }

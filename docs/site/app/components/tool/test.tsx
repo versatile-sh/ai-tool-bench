@@ -1,10 +1,13 @@
-import type { MouseEvent } from 'react'
+import type { MouseEvent, ReactNode } from 'react'
+import { isStrict } from '../../../src/data/tone.ts'
 import { Badge, CommandLine, State } from '../../kit/index.tsx'
 import { displayTool } from '../bench.tsx'
 import { chipsOf, type Chip } from '../score/chips.ts'
 import { Five } from '../five/five.tsx'
+import { BothCounts } from '../flavors/both-counts.tsx'
 import type { Score } from '../score/data.server.ts'
 import { headlineFor, type Headline } from '../score/headline.ts'
+import { OwnRule } from '../score/own-rule.tsx'
 import { PromiseList } from '../score/promises.tsx'
 import { ProofList } from '../score/proofs.tsx'
 import { Tested } from '../score/tested.tsx'
@@ -67,7 +70,18 @@ function Chips({ chips }: { chips: Chip[] }) {
 }
 
 /** One opened test: what comes out in a few large words, its pictures, and everything else on demand. */
-export function TestPanel({ test, row }: { test: OpenedTest; row?: TestRow }) {
+export function TestPanel({
+  test,
+  row,
+  size,
+  money,
+}: {
+  test: OpenedTest
+  row?: TestRow
+  /** For how large a job the number holds, in the size of the number. */
+  size?: ReactNode
+  money?: ReactNode
+}) {
   const { t, language } = useLanguage()
   const { meta, main, brief, score } = test
   const said = headlineFor(language, {
@@ -84,7 +98,7 @@ export function TestPanel({ test, row }: { test: OpenedTest; row?: TestRow }) {
     kept: score?.task?.kept[language],
   })
   return (
-    <div className="s-test s-short">
+    <div className={size ? 's-test s-short whole-test' : 's-test s-short'}>
       <h2 className="s-title">
         <span className="s-kicker">
           {row?.command ? (
@@ -96,12 +110,20 @@ export function TestPanel({ test, row }: { test: OpenedTest; row?: TestRow }) {
         </span>
         <Big said={said} />
       </h2>
+      {size && <p className="whole-big">{size}</p>}
       {score && (
         <p className="s-amount">
           <Tested score={score} />
         </p>
       )}
       <Chips chips={chips} />
+      {isStrict(score?.answer) && (
+        <p className="s-amount">
+          <OwnRule />
+        </p>
+      )}
+      <BothCounts test={meta.id} />
+      {money}
       {score?.promises && (
         <PromiseList
           promises={score.promises}

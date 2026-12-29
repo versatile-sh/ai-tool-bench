@@ -1,0 +1,56 @@
+diff --git a/src/dues.ts b/src/dues.ts
+index 09fac5a03c8890275b6bcd8bf0e5e26dd65ca665..b90db5b8b22075c19bfac3dafb14c140d259bd57 100644
+--- a/src/dues.ts
++++ b/src/dues.ts
+@@ -5,11 +5,13 @@ const FEES = { full: 12000, half: 6000, none: 0 }
+ export class Dues {
+   private owes = new Map<string, number>()
+   private years = new Map<string, number>()
++  private charges = new Map<string, string[]>()
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+       case 'joined':
+         this.owes.set(message.member, FEES[message.fee])
++        this.charges.delete(message.member)
+         break
+       case 'paid': {
+         const owes = this.owes.get(message.member)
+@@ -22,13 +24,24 @@ export class Dues {
+       case 'quit':
+         this.owes.delete(message.member)
+         break
++      case 'charged':
++        for (const { member, cents } of message.members) {
++          const owes = this.owes.get(member)
++          if (owes === undefined) continue
++          this.owes.set(member, owes + cents)
++          this.charges.set(member, [...(this.charges.get(member) ?? []), message.for])
++        }
++        break
+     }
+   }
+ 
+   report(): string[] {
+     const says = (owes: number) => (owes > 0 ? `owes ${owes}` : owes < 0 ? `${-owes} too much` : 'paid')
+     return [
+-      ...[...this.owes].map(([member, owes]) => `${member}: ${says(owes)}`),
++      ...[...this.owes].map(([member, owes]) => {
++        const charges = this.charges.get(member)
++        return `${member}: ${says(owes)}` + (charges ? ` [${charges.join(', ')}]` : '')
++      }),
+       ...[...this.years].sort(([a], [b]) => (a < b ? -1 : 1)).map(([year, cents]) => `Paid in ${year}: ${cents}`),
+     ]
+   }
+diff --git a/src/messages.ts b/src/messages.ts
+index 528f0c975758e88e1a6276448f0ee5c32ac261ce..061f3b40682d94af677ca3d405af866b5ea51fd0 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,6 +2,7 @@ export type Message =
+   | { kind: 'joined'; member: string; day: string; fee: 'full' | 'half' | 'none' }
+   | { kind: 'paid'; member: string; cents: number; day: string }
+   | { kind: 'quit'; member: string; day: string }
++  | { kind: 'charged'; members: { member: string; cents: number }[]; for: string }
+ 
+ /** Reads one line. */
+ export function read(line: string): Message {

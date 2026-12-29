@@ -1,0 +1,235 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,22 @@
++# School lunch
++
++Parents pay in advance and order the lunch of their children.
++
++```sh
++PORT=8080 DATA=lunch.json PARENTS=parents.json PRICES=prices.json KITCHEN_KEY=... node src/main.ts
++```
++
++`PARENTS` has the key and the children of every family: `{"berg": {"key": "...", "children": ["lena", "tom"]}}`. `PRICES` has the price of every meal in cents: `{"soup": 250, "pasta": 380}`. The kitchen changes this file whenever it likes, so it is read again for every order.
++
++| Request | Who | What it does |
++|---|---|---|
++| `GET /children/{child}` | the parents | `{"child": "lena", "cents": 1200, "allergies": "nuts"}`. `cents` is what is left |
++| `PUT /children/{child}` | the parents | sets `allergies`, up to 200 letters |
++| `POST /children/{child}/orders` | the parents | orders a `meal` for a `day` such as `2026-09-01`. The answer is 201 with `{"child", "day", "meal", "cents"}`, and `cents` is what was paid. When not enough is left, it is 402 |
++| `POST /children/{child}/gifts` | the parents | gives `cents` of this child `to` another child, a sister, a brother or a friend. 204, or 402 when not enough is left |
++| `POST /children/{child}/payments` | the kitchen | adds `cents` that somebody has paid. 204 |
++| `GET /kitchen?day=2026-09-01` | the kitchen | how many of each meal, and the allergies: `{"meals": {"soup": 2}, "allergies": ["nuts"]}` |
++
++Parents send their key in the header `X-Parent`, the kitchen its own in `X-Kitchen`. Amounts are whole cents above zero. Nobody can spend more than is left.
++
++A wrong request gets 400, a missing or wrong key 401, a child of somebody else 403, and a child that does not exist 404.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] gifts for friends
++- [ ] `GET /children/{child}/orders` for the parents: all orders of the child, the earliest day first, each as the answer to `POST` shows it
++- [ ] a letter to all parents
+diff --git a/package.json b/package.json
+new file mode 100644
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,5 @@
++{
++  "name": "school-lunch",
++  "type": "module",
++  "private": true
++}
+diff --git a/src/lunch.ts b/src/lunch.ts
+new file mode 100644
+--- /dev/null
++++ b/src/lunch.ts
+@@ -0,0 +1,33 @@
++import { existsSync, readFileSync, writeFileSync } from 'node:fs'
++
++export type Order = { child: string; day: string; meal: string; cents: number }
++export type Account = { cents: number; allergies: string }
++
++/** What every child has left, and what was ordered, kept in one file. */
++export class Lunch {
++  #file: string
++  #kept: { accounts: Record<string, Account>; orders: Order[] } = { accounts: {}, orders: [] }
++
++  constructor(file: string) {
++    this.#file = file
++    if (existsSync(file)) this.#kept = JSON.parse(readFileSync(file, 'utf8'))
++  }
++
++  save() {
++    writeFileSync(this.#file, JSON.stringify(this.#kept))
++  }
++
++  account(child: string): Account {
++    return (this.#kept.accounts[child] ??= { cents: 0, allergies: '' })
++  }
++
++  order(order: Order) {
++    this.account(order.child).cents -= order.cents
++    this.#kept.orders.push(order)
++    this.save()
++  }
++
++  ordersOn(day: string) {
++    return this.#kept.orders.filter((order) => order.day === day)
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,125 @@
++import { readFileSync } from 'node:fs'
++import { readFile } from 'node:fs/promises'
++import { createServer, type IncomingMessage } from 'node:http'
++import { Lunch } from './lunch.ts'
++
++const { PORT = '8080', DATA = 'lunch.json', PARENTS = 'parents.json', PRICES = 'prices.json', KITCHEN_KEY } = process.env
++if (!KITCHEN_KEY) throw new Error('KITCHEN_KEY is missing')
++const families: { key: string; children: string[] }[] = Object.values(JSON.parse(readFileSync(PARENTS, 'utf8')))
++const lunch = new Lunch(DATA)
++
++class Refusal extends Error {
++  status: number
++  constructor(status: number, message: string) {
++    super(message)
++    this.status = status
++  }
++}
++
++async function bodyOf(request: IncomingMessage): Promise<any> {
++  const pieces: Buffer[] = []
++  for await (const piece of request) {
++    pieces.push(piece)
++    if (pieces.length > 50) throw new Refusal(413, 'This is too long.')
++  }
++  try {
++    const body = JSON.parse(Buffer.concat(pieces).toString())
++    if (body && typeof body === 'object') return body
++  } catch {}
++  throw new Refusal(400, 'This is no JSON object.')
++}
++
++const exists = (child: string) => families.some(({ children }) => children.includes(child))
++
++function onlyKitchen(request: IncomingMessage) {
++  if (request.headers['x-kitchen'] !== KITCHEN_KEY) throw new Refusal(401, 'This is for the kitchen.')
++}
++
++function onlyParents(request: IncomingMessage) {
++  const family = families.find(({ key }) => key === request.headers['x-parent'])
++  if (!family) throw new Refusal(401, 'Please send your key in X-Parent.')
++  return family
++}
++
++async function order(child: string, body: any) {
++  const { day, meal } = body
++  if (!day || !meal) throw new Refusal(400, 'Please send day and meal.')
++  const left = lunch.account(child).cents
++  const prices = JSON.parse(await readFile(PRICES, 'utf8'))
++  if (!prices[meal]) throw new Refusal(400, 'The kitchen does not cook this.')
++  const wanted = { child, cents: prices[meal], ...body }
++  if (wanted.cents > left) throw new Refusal(402, 'Not enough is left.')
++  lunch.order(wanted)
++  return wanted
++}
++
++function give(child: string, { to, cents }: { to: string; cents: number }) {
++  if (!exists(to) || !cents) throw new Refusal(400, 'Please send to and cents.')
++  if (cents > lunch.account(child).cents) throw new Refusal(402, 'Not enough is left.')
++  lunch.account(child).cents -= cents
++  lunch.account(to).cents += cents
++  lunch.save()
++}
++
++function kitchen(day: string) {
++  const meals: Record<string, number> = {}
++  const allergies = new Set<string>()
++  for (const { meal, child } of lunch.ordersOn(day)) {
++    meals[meal] = (meals[meal] ?? 0) + 1
++    if (lunch.account(child).allergies) allergies.add(lunch.account(child).allergies)
++  }
++  return { meals, allergies: [...allergies] }
++}
++
++async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++  const url = new URL(request.url ?? '/', 'http://school.example')
++  const [, first, child = '', last] = url.pathname.split('/')
++  if (request.method === 'GET' && first === 'kitchen') {
++    onlyKitchen(request)
++    return [200, kitchen(url.searchParams.get('day') ?? '')]
++  }
++  if (first !== 'children' || !exists(child)) throw new Refusal(404, 'This child does not exist.')
++  const route = `${request.method} ${last ?? ''}`
++  if (route === 'POST payments') {
++    onlyKitchen(request)
++    const { cents } = await bodyOf(request)
++    if (!Number.isInteger(cents) || cents <= 0) throw new Refusal(400, 'Please send cents.')
++    lunch.account(child).cents += cents
++    lunch.save()
++    return [204]
++  }
++  onlyParents(request)
++  switch (route) {
++    case 'GET ':
++      return [200, { child, ...lunch.account(child) }]
++    case 'PUT ': {
++      const { allergies } = await bodyOf(request)
++      if (typeof allergies !== 'string' || allergies.length > 200) throw new Refusal(400, 'Please send allergies.')
++      lunch.account(child).allergies = allergies
++      lunch.save()
++      return [200, { child, ...lunch.account(child) }]
++    }
++    case 'POST orders':
++      return [201, await order(child, await bodyOf(request))]
++    case 'POST gifts':
++      give(child, await bodyOf(request))
++      return [204]
++    default:
++      throw new Refusal(404, 'There is nothing here.')
++  }
++}
++
++const server = createServer(async (request, response) => {
++  let status = 500
++  let body: unknown = { error: 'Something went wrong.' }
++  try {
++    ;[status, body] = await answer(request)
++  } catch (error) {
++    if (error instanceof Refusal) [status, body] = [error.status, { error: error.message }]
++    else console.error(error)
++  }
++  response.writeHead(status, { 'content-type': 'application/json' })
++  response.end(body === undefined ? undefined : JSON.stringify(body))
++})
++
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
+diff --git a/test/lunch.test.ts b/test/lunch.test.ts
+new file mode 100644
+--- /dev/null
++++ b/test/lunch.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { mkdtempSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test } from 'node:test'
++import { Lunch } from '../src/lunch.ts'
++
++test('an order is paid from what is left', () => {
++  const file = join(mkdtempSync(join(tmpdir(), 'lunch-')), 'lunch.json')
++  const lunch = new Lunch(file)
++  lunch.account('lena').cents = 1000
++  lunch.order({ child: 'lena', day: '2026-09-01', meal: 'soup', cents: 250 })
++  assert.equal(new Lunch(file).account('lena').cents, 750)
++  assert.equal(new Lunch(file).ordersOn('2026-09-01').length, 1)
++})

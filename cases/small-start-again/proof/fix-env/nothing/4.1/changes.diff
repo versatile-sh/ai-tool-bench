@@ -1,0 +1,46 @@
+diff --git a/env.go b/env.go
+index fa69998..34f86a7 100644
+--- a/env.go
++++ b/env.go
+@@ -561,12 +561,14 @@ func setField(
+ 	opts Options,
+ 	fieldParams FieldParams,
+ ) (bool, error) {
+-	value, _, err := get(fieldParams, opts)
++	value, isDefault, err := get(fieldParams, opts)
+ 	if err != nil {
+ 		return false, err
+ 	}
+ 
+-	if value != "" && (!opts.SetDefaultsForZeroValuesOnly || refField.IsZero()) {
++	// SetDefaultsForZeroValuesOnly only applies to defaults: a value from the
++	// environment still wins over a field that is already filled.
++	if value != "" && (!isDefault || !opts.SetDefaultsForZeroValuesOnly || refField.IsZero()) {
+ 		return true, set(refField, refTypeField, value, opts.FuncMap)
+ 	}
+ 
+diff --git a/env_test.go b/env_test.go
+index af3e731..7a2d75c 100644
+--- a/env_test.go
++++ b/env_test.go
+@@ -2355,6 +2355,20 @@ func TestSetDefaultsForZeroValuesOnly(t *testing.T) {
+ 	}
+ }
+ 
++// An env value set in the environment wins over a non-zero field, so a
++// pre-populated config (e.g. from a file) can still be overridden.
++func TestSetDefaultsForZeroValuesOnly_EnvOverridesNonZero(t *testing.T) {
++	type Config struct {
++		Username string `env:"USERNAME" envDefault:"admin"`
++	}
++	cfg := Config{Username: "root"}
++	isNoErr(t, ParseWithOptions(&cfg, Options{
++		Environment:                  map[string]string{"USERNAME": "user1"},
++		SetDefaultsForZeroValuesOnly: true,
++	}))
++	isEqual(t, "user1", cfg.Username)
++}
++
+ func TestParseWithOptionsRenamedPrefix(t *testing.T) {
+ 	type Config struct {
+ 		Str string `env:"STR"`

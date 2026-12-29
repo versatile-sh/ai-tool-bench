@@ -1,0 +1,218 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,20 @@
++# Seed swap
++
++Neighbours offer seeds that they have left, and others ask for them.
++
++```sh
++PORT=8080 DATA=offers.json NEIGHBOURS=neighbours.json node src/main.ts
++```
++
++`NEIGHBOURS` is a file with everybody who takes part: `{"ann": {"key": "...", "street": "Mill lane 4"}}`. A neighbour sends the key in the header `X-Key`.
++
++| Request | Who | What it does |
++|---|---|---|
++| `GET /offers` | everybody | all offers: `[{"id": 1, "plant": "Tomato", "grams": 20, "by": "ann"}]` |
++| `POST /offers` | a neighbour | offers seeds, with `plant` and `grams`. The answer is 201 with the offer, and `by` is the neighbour who sent it |
++| `DELETE /offers/{id}` | who made the offer | takes it back, 204 |
++| `GET /offers/{id}/card` | everybody | a page to print and to stick on the bag |
++| `POST /offers/{id}/wishes` | a neighbour | asks for the seeds, with a `note`. The answer is 201 |
++| `GET /offers/{id}/wishes` | who made the offer | who asks, with the street to bring the bag to: `[{"by": "ben", "street": "Harbour street 17", "note": "Please"}]` |
++
++`plant` has 1 to 80 letters, `note` up to 500, and `grams` is a whole number from 1 to 1,000. A wrong request gets 400, a missing or wrong key 401, a thing that is not yours 403, and an offer that does not exist 404.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] the card for the bag
++- [ ] `GET /offers?plant=toma` shows only the offers whose plant has these letters in it, large or small. Without `plant` it shows all of them
++- [ ] put it on the page of our street
+diff --git a/package.json b/package.json
+new file mode 100644
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,5 @@
++{
++  "name": "seed-swap",
++  "type": "module",
++  "private": true
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,89 @@
++import { readFileSync } from 'node:fs'
++import { createServer, type IncomingMessage } from 'node:http'
++import { Offers } from './offers.ts'
++
++const { PORT = '8080', DATA = 'offers.json', NEIGHBOURS = 'neighbours.json' } = process.env
++const neighbours: Record<string, { key: string; street: string }> = JSON.parse(readFileSync(NEIGHBOURS, 'utf8'))
++const offers = new Offers(DATA)
++
++class Refusal extends Error {
++  status: number
++  constructor(status: number, message: string) {
++    super(message)
++    this.status = status
++  }
++}
++
++async function bodyOf(request: IncomingMessage) {
++  let text = ''
++  for await (const piece of request) text += piece
++  try {
++    return JSON.parse(text) ?? {}
++  } catch {
++    throw new Refusal(400, 'This is no JSON.')
++  }
++}
++
++function neighbourOf(request: IncomingMessage): string {
++  const found = Object.entries(neighbours).find(([, { key }]) => key === request.headers['x-key'])
++  if (!found) throw new Refusal(401, 'Please send your key in X-Key.')
++  return found[0]
++}
++
++const card = (plant: string, grams: number, by: string) => `<!doctype html>
++<meta charset="utf-8">
++<title>Seeds</title>
++<h1>${plant}</h1>
++<p>${grams} grams from ${by}</p>
++`
++
++async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++  const url = new URL(request.url ?? '/', 'http://seeds.example')
++  const [, first, id, last] = url.pathname.split('/')
++  if (first !== 'offers') throw new Refusal(404, 'There is nothing here.')
++  if (id === undefined) {
++    if (request.method === 'GET') return [200, offers.list()]
++    if (request.method !== 'POST') throw new Refusal(405, 'This does not work here.')
++    const by = neighbourOf(request)
++    const body = await bodyOf(request)
++    if (!body.plant || !body.grams) throw new Refusal(400, 'Please send plant and grams.')
++    return [201, offers.add(by, body)]
++  }
++  const offer = offers.find(Number(id))
++  if (!offer) throw new Refusal(404, 'This offer does not exist.')
++  switch (`${request.method} ${last ?? ''}`) {
++    case 'DELETE ':
++      neighbourOf(request)
++      offers.remove(offer)
++      return [204]
++    case 'GET card':
++      return [200, card(offer.plant, offer.grams, offer.by)]
++    case 'GET wishes':
++      neighbourOf(request)
++      return [200, offer.wishes.map((wish) => ({ ...wish, street: neighbours[wish.by]?.street }))]
++    case 'POST wishes': {
++      const by = neighbourOf(request)
++      const { note = '' } = await bodyOf(request)
++      offers.wish(offer, { by, note })
++      return [201, { by, note }]
++    }
++    default:
++      throw new Refusal(404, 'There is nothing here.')
++  }
++}
++
++const server = createServer(async (request, response) => {
++  let status = 500
++  let body: unknown = { error: 'Something went wrong.' }
++  try {
++    ;[status, body] = await answer(request)
++  } catch (error) {
++    if (error instanceof Refusal) [status, body] = [error.status, { error: error.message }]
++    else console.error(error)
++  }
++  const page = typeof body === 'string'
++  response.writeHead(status, { 'content-type': page ? 'text/html; charset=utf-8' : 'application/json' })
++  response.end(page || body === undefined ? body : JSON.stringify(body))
++})
++
++server.listen(Number(PORT), '127.0.0.1', () => console.log(`listening on ${PORT}`))
+diff --git a/src/offers.ts b/src/offers.ts
+new file mode 100644
+--- /dev/null
++++ b/src/offers.ts
+@@ -0,0 +1,46 @@
++import { existsSync, readFileSync, writeFileSync } from 'node:fs'
++
++export type Wish = { by: string; note: string }
++export type Offer = { id: number; plant: string; grams: number; by: string }
++type Kept = Offer & { wishes: Wish[] }
++
++/** All offers, kept in one file. */
++export class Offers {
++  #file: string
++  #offers: Kept[] = []
++
++  constructor(file: string) {
++    this.#file = file
++    if (existsSync(file)) this.#offers = JSON.parse(readFileSync(file, 'utf8'))
++  }
++
++  #save() {
++    writeFileSync(this.#file, JSON.stringify(this.#offers))
++  }
++
++  list(): Offer[] {
++    return this.#offers.map(({ wishes, ...offer }) => offer)
++  }
++
++  find(id: number) {
++    return this.#offers.find((offer) => offer.id === id)
++  }
++
++  add(by: string, wanted: Partial<Offer>): Offer {
++    const id = Math.max(0, ...this.#offers.map((offer) => offer.id)) + 1
++    const offer = { id, by, ...wanted } as Offer
++    this.#offers.push({ ...offer, wishes: [] })
++    this.#save()
++    return offer
++  }
++
++  remove(offer: Offer) {
++    this.#offers = this.#offers.filter(({ id }) => id !== offer.id)
++    this.#save()
++  }
++
++  wish(offer: Kept, wish: Wish) {
++    offer.wishes.push(wish)
++    this.#save()
++  }
++}
+diff --git a/test/offers.test.ts b/test/offers.test.ts
+new file mode 100644
+--- /dev/null
++++ b/test/offers.test.ts
+@@ -0,0 +1,23 @@
++import assert from 'node:assert/strict'
++import { mkdtempSync } from 'node:fs'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { test } from 'node:test'
++import { Offers } from '../src/offers.ts'
++
++const fileOf = () => join(mkdtempSync(join(tmpdir(), 'seeds-')), 'offers.json')
++
++test('an offer is in the list', () => {
++  const offers = new Offers(fileOf())
++  const made = offers.add('ann', { plant: 'Tomato', grams: 20 })
++  assert.deepEqual(made, { id: 1, by: 'ann', plant: 'Tomato', grams: 20 })
++  assert.deepEqual(offers.list(), [made])
++})
++
++test('offers and wishes are still there after a restart', () => {
++  const file = fileOf()
++  const offers = new Offers(file)
++  offers.add('ann', { plant: 'Tomato', grams: 20 })
++  offers.wish(offers.find(1)!, { by: 'ben', note: 'Please' })
++  assert.deepEqual(new Offers(file).find(1)?.wishes, [{ by: 'ben', note: 'Please' }])
++})

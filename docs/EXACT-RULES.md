@@ -193,6 +193,7 @@ One measure of one comparison gets its word in two steps. **First, from its own 
 | No job has a number on both sides | `no data` |
 | [Most jobs of a recording have none](#when-most-jobs-have-none) | `no verdict` |
 | The case says `question = false` for this measure | `not asked` |
+| The case says `asked_late = true` for this yes or no, because it became a question after the recording. It is counted in the correction all the same, so the other questions get no easier | `not asked` |
 | There are fewer than 6 families | `too few to tell` |
 | No family moved by the smallest change that counts | `no change` |
 | The sign test is below 0.05, more families are better than worse, and the whole range lies on the good side of zero | `improves` |
@@ -461,7 +462,7 @@ Holm asks less of a question when others with a smaller probability are already 
 
 An answer is solid when all of this is true for the deciding metric:
 
-- the verdict stays the same when any single family is left out,
+- the verdict stays the same when any single family is left out (the limit of 6 families does not count for the 5 that are left of 6),
 - it stays the same with each of five other seeds of the random draws (always true up to 10 values, where every draw is counted),
 - the test with random signs is on the same side of 0.05: below it when the verdict is `improves` or `worsens`, not below it for every other verdict,
 - `lost_to` is empty,
@@ -545,6 +546,7 @@ Some ways are ours: we wrote them, and we gain when somebody uses them. The case
 - **Why a way can wait.** Added on 26 December 2026, when a recording was complete and nobody had opened a side of it. [The page of the smaller starts](../sessions/small-start/README.md#what-counts-as-proven) had promised since 24 December that `gentle` waits for a second recording, and that `four-tools` is always the choice of a person. The list did not know that and could have switched both on. Waiting can only keep a way of ours off.
 - **What it costs us.** A way that loses nothing at all still has a few jobs less right in about half of all recordings, by luck alone. Then it waits, and a person can turn it on by hand.
 - **What does not change.** The verdict of the recording stays as it is, and so do the rules for every other tool.
+- **What the site shows.** A proven saving of our own with fewer right jobs, or with another number of checked jobs, is yellow on every page, also when the check holds it. The same result of a tool of somebody else is green. Red stays red.
 
 ### Won with a named loss
 
@@ -599,7 +601,9 @@ The complete recording proved neither. With esbuild the price of a job typically
 
 The function of such a line ends in ", pasted", so a yes for it is no yes for the command. The hash is that of the tool in the test of the single texts, and name and version have to be the same in both. The two must also call the tool with the same options and from the same download. A test takes the command out of the recording and compares it with the one of the single texts ([`TestAPastedTextComesFromTheCommandOfTheSideThatItNames`](same_command_test.go)).
 
-**Functions** [`handedOver`](../internal/choice/pasted.go), [`simpler`](../internal/choice/choice.go), **tests** [`TestTheWholeJobDecidesAboutATextThatIsPastedAndTheTextAloneSaysWhatIsMissing`](../internal/choice/pasted_test.go), [`TestAPastedTextHasALineOfItsOwn`](../internal/choice/pasted_test.go).
+- **A test about one kind of page counts only for that kind.** A case whose pages all have form fields says `pages = "with form fields"`, and a side of a pasted text can say which kind its line is for. A loss in such a test switches off no line for the other kind. A line that names no kind, such as the line of a command, is asked about every test.
+
+**Functions** [`handedOver`](../internal/choice/pasted.go), [`recorded`](../internal/choice/choice.go), [`simpler`](../internal/choice/choice.go), **tests** [`TestALossOnOneKindOfPageSaysNothingAboutTheOtherKind`](../internal/choice/pasted_test.go), [`TestTheWholeJobDecidesAboutATextThatIsPastedAndTheTextAloneSaysWhatIsMissing`](../internal/choice/pasted_test.go), [`TestAPastedTextHasALineOfItsOwn`](../internal/choice/pasted_test.go).
 
 ## Which words a proven verdict gets
 
@@ -685,6 +689,8 @@ A text that holds the e-mail address of a person is measured and left out. A com
 - The rule does not see an address in three parts, one with a rare ending that breaks before its `@`, or one in words, such as "name at engines dot dev".
 - It is not a person when the domain is `example.com`, `example.net` or `example.org` or below one of them, ends in `.example`, `.test`, `.invalid` or `.localhost`, or is `users.noreply.github.com`; or when the name is `contact`, `info`, `support`, `security`, `git`, `noreply` or `no-reply`.
 
+A text also stays out when the case marks its item with `closed_texts = true`. We do that where the project that wrote it has no permissive licence, so that no copy of it stands here under ours.
+
 The result still has the command, the size, every count and the SHA-256 of such a text. `aibench run <case>` writes the text to `.cache/withheld/<case>/` on your computer, and `aibench verify <case>` measures it again and compares its SHA-256. The stored facts of such an item cannot be counted again without a container.
 
-**Function** [`NamesPerson`](../internal/engine/withheld.go), **tests** [`TestOnlyTheAddressOfAPersonIsWithheld`](../internal/engine/withheld_test.go), [`TestAnAddressIsFoundWhereverAToolBreaksIt`](../internal/engine/withheld_test.go), [`TestAPackageOrADecoratorIsNoBrokenAddress`](../internal/engine/withheld_test.go).
+**Function** [`NamesPerson`](../internal/engine/withheld.go), **tests** [`TestOnlyTheAddressOfAPersonIsWithheld`](../internal/engine/withheld_test.go), [`TestAnAddressIsFoundWhereverAToolBreaksIt`](../internal/engine/withheld_test.go), [`TestTheTextsOfAClosedItemAreMeasuredAndNotPublished`](../internal/engine/withheld_test.go), [`TestAPackageOrADecoratorIsNoBrokenAddress`](../internal/engine/withheld_test.go).

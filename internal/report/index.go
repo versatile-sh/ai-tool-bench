@@ -27,7 +27,7 @@ func Index(results []result.Result) result.Index {
 	var asked []*result.IndexVerdict
 	for _, r := range results {
 		short := result.IndexCase{
-			ID: r.ID, Title: r.Title, Short: r.Short, Question: r.Question, NoSaving: r.NoSaving, Evidence: r.Evidence, Order: r.Order, Items: len(r.Items),
+			ID: r.ID, Title: r.Title, Short: r.Short, Note: r.Note, Question: r.Question, NoSaving: r.NoSaving, Evidence: r.Evidence, Order: r.Order, Items: len(r.Items),
 			LeftOut: leftOut(r.Limits), Harness: r.Harness, Standings: r.Standings, Verdicts: make([]result.IndexVerdict, 0, len(r.Comparisons)),
 		}
 		for _, c := range r.Comparisons {

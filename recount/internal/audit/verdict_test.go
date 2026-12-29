@@ -57,6 +57,9 @@ func TestWithoutOneFamily(t *testing.T) {
 	if got := withoutOneFamily(stats.Summarise(pairsOf(-0.3, 6), 0), improves, false); got != (survival{0, 0}) {
 		t.Errorf("six values never survive a removal: got %+v", got)
 	}
+	if got := withoutOneFamily(stats.Summarise(pairsOf(-0.3, 6), 0), notProven, false); got != (survival{6, 6}) {
+		t.Errorf("five values that are left still have a verdict of their own: got %+v", got)
+	}
 }
 
 func TestFinalWord(t *testing.T) {

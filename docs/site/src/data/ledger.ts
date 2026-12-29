@@ -30,6 +30,8 @@ export type PassRate = {
   totalOnly?: boolean
   verdict?: QualityVerdict
   general?: boolean
+  /** The test counted it and gives it no verdict. */
+  unasked?: boolean
 }
 
 /** A second check of the same jobs, such as bad input handled beside the normal tests. */

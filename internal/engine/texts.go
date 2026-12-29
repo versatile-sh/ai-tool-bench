@@ -18,6 +18,7 @@ type row struct {
 	result.Item
 	texts    result.Ordered[string]
 	returned result.Ordered[string]
+	closed   bool
 }
 
 func (r *Bench) executed(ctx context.Context) ([]row, error) {
@@ -30,7 +31,7 @@ func (r *Bench) executed(ctx context.Context) ([]row, error) {
 		if err != nil {
 			return row{}, fmt.Errorf("%s: %w", item.ID, err)
 		}
-		out := row{Item: result.Item{ID: item.ID, Group: item.Group, Family: item.Family, Commands: commands, HookAnswers: answers}}
+		out := row{Item: result.Item{ID: item.ID, Group: item.Group, Family: item.Family, Commands: commands, HookAnswers: answers}, closed: item.Closed}
 		for _, command := range commands {
 			out.texts.Set(command.Key, outputs[command.Value].text)
 			out.ExitCodes.Set(command.Key, outputs[command.Value].code)
@@ -203,10 +204,10 @@ func publish(rows []row) ([]result.Item, Evidence) {
 	items, evidence := make([]result.Item, len(rows)), Evidence{}
 	for i, out := range rows {
 		for _, e := range out.texts {
-			out.Texts.Set(e.Key, []result.Text{evidence.add(out.ID+"."+e.Key+".txt", e.Value)})
+			out.Texts.Set(e.Key, []result.Text{evidence.add(out.ID+"."+e.Key+".txt", e.Value, out.closed)})
 		}
 		for i, e := range out.returned {
-			out.Returned.Set(e.Key, evidence.add(fmt.Sprintf("%s.returned-%d.txt", out.ID, i+1), e.Value))
+			out.Returned.Set(e.Key, evidence.add(fmt.Sprintf("%s.returned-%d.txt", out.ID, i+1), e.Value, out.closed))
 		}
 		items[i] = out.Item
 	}

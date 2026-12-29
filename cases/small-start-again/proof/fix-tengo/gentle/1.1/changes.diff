@@ -1,0 +1,65 @@
+diff --git a/docs/stdlib-json.md b/docs/stdlib-json.md
+index f186914..00e4ac1 100644
+--- a/docs/stdlib-json.md
++++ b/docs/stdlib-json.md
+@@ -7,7 +7,9 @@ json := import("json")
+ ## Functions
+ 
+ - `decode(b string/bytes) => object`: Parses the JSON string and returns an
+-  object.
++  object. It returns an error for a number that does not fit: a whole number
++  outside the signed 64-bit range, or a number with a fraction or exponent too
++  large for a float.
+ - `encode(o object) => bytes`: Returns the JSON string (bytes) of the object.
+   Unlike Go's JSON package, this function does not HTML-escape texts, but, one
+   can use `html_escape` function if needed. It returns an error for a value
+diff --git a/stdlib/json/decode.go b/stdlib/json/decode.go
+index bee5719..97bfc0a 100644
+--- a/stdlib/json/decode.go
++++ b/stdlib/json/decode.go
+@@ -223,7 +223,12 @@ func (d *decodeState) literal() (tengo.Object, error) {
+ 			}
+ 			return &tengo.Float{Value: n}, nil
+ 		}
+-		n, _ := strconv.ParseInt(string(item), 10, 64)
++		// ParseInt returns MaxInt64 or MinInt64 together with ErrRange.
++		// 9223372036854775808 decoded as 9223372036854775807.
++		n, err := strconv.ParseInt(string(item), 10, 64)
++		if err != nil {
++			return nil, err
++		}
+ 		return &tengo.Int{Value: n}, nil
+ 	}
+ }
+diff --git a/stdlib/json/json_test.go b/stdlib/json/json_test.go
+index 4c840e4..9d9e128 100644
+--- a/stdlib/json/json_test.go
++++ b/stdlib/json/json_test.go
+@@ -151,6 +151,27 @@ func TestDecodeDepth(t *testing.T) {
+ 	}
+ }
+ 
++func TestDecodeIntOverflow(t *testing.T) {
++	// ParseInt reports overflow and also returns the extreme int64.
++	// Dropping that error made 2^63 decode as MaxInt64.
++	_, err := json.Decode([]byte("9223372036854775808"))
++	require.Error(t, err)
++	_, err = json.Decode([]byte("-9223372036854775809"))
++	require.Error(t, err)
++
++	o, err := json.Decode([]byte("9223372036854775807"))
++	require.NoError(t, err)
++	require.Equal(t, int64(9223372036854775807), o.(*tengo.Int).Value)
++
++	o, err = json.Decode([]byte("-9223372036854775808"))
++	require.NoError(t, err)
++	require.Equal(t, int64(-9223372036854775808), o.(*tengo.Int).Value)
++
++	o, err = json.Decode([]byte("1.5"))
++	require.NoError(t, err)
++	require.Equal(t, 1.5, o.(*tengo.Float).Value)
++}
++
+ func testDecodeError(t *testing.T, input string) {
+ 	_, err := json.Decode([]byte(input))
+ 	require.Error(t, err)

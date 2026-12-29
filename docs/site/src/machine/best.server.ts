@@ -7,6 +7,7 @@ import { headOf } from './head.server.ts'
 import { full, pagesOf } from './origin.ts'
 import { absent, both } from './say.ts'
 import { tenth } from './sums.ts'
+import { NO_PUBLIC_VERSION } from './test.server.ts'
 
 export const BEST_ABOUT: Words = {
   en: 'Which tool is best for which job, and why. A tool is proven for a job only after every question of one rule is answered with yes. For every other job the closest tool stands there, with what is missing first. A tool with a named loss is called only by a person who accepts that loss.',
@@ -184,7 +185,14 @@ const judged = (row: Row) => {
 }
 
 const choiceOf = (row: Row) =>
-  Object.assign({ tool: row.choice.tool, name: row.name, tool_version: row.choice.version }, judged(row))
+  Object.assign(
+    {
+      tool: row.choice.tool,
+      name: row.name,
+      tool_version: row.unreleased ? NO_PUBLIC_VERSION : row.choice.version,
+    },
+    judged(row),
+  )
 
 const plainOf = ({ id, name, typed, known, closest, rows }: JobRow) =>
   Object.assign({ function: id, name }, typed && { command: typed }, {

@@ -115,7 +115,7 @@ func rowsOf(results []result.Result, of *result.Result) []*row {
 		c, _ := compared(*of, arm.Name, reference)
 		metric, read, _ := stats.Deciding(c)
 		one := &row{of: of, arm: arm, against: c, Choice: result.Choice{
-			Test: of.ID, Function: of.Function, Side: arm.Name, Plain: arm.Plain, Sentence: arm.Sentence, Asks: arm.Asks, Pasted: arm.Pasted, Ours: arm.Ours, Waits: arm.Waits, Tool: is.Name, ToolVersion: is.Version, Input: is.Input,
+			Test: of.ID, Function: of.Function, Side: arm.Name, Plain: arm.Plain, Sentence: arm.Sentence, Asks: arm.Asks, Pasted: arm.Pasted, Pages: arm.Pages, Ours: arm.Ours, Waits: arm.Waits, Tool: is.Name, ToolVersion: is.Version, Input: is.Input,
 			ToolHash: hashOf(*of, is), Families: families(*of), Examples: read.Independent, Against: reference,
 			Metric: metric, NotCounted: is.NotCounted, Kinds: kinds(*of, c, metric),
 		}}
@@ -334,7 +334,7 @@ func recorded(results []result.Result, way result.Arm) iter.Seq2[*result.Result,
 	return func(yield func(*result.Result, result.Comparison) bool) {
 		for i := range results {
 			r := &results[i]
-			if !strings.HasPrefix(strings.ToLower(r.Harness.Model), "claude") {
+			if !strings.HasPrefix(strings.ToLower(r.Harness.Model), "claude") || r.Pages != "" && way.Pages != "" && r.Pages != way.Pages {
 				continue
 			}
 			for _, arm := range r.Arms {

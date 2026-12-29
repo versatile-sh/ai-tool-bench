@@ -1,0 +1,1 @@
+- [Site-owned fields merge option](site-owned-fields-merge-option.md) — planned: owner:"site" fields survive merge, even when empty

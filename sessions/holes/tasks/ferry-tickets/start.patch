@@ -1,0 +1,371 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,29 @@
++# Ferry tickets
++
++Our ferry goes to the island three times a day. Guests take their seats here and pay on board, or at the counter before.
++
++```sh
++go run . -listen 127.0.0.1:8080 -trips trips.json -data tickets.json -crew KEY
++```
++
++`trips.json` has the trips: `[{"id": 1, "from": "harbour", "leaves": "2026-06-01T09:00", "seats": 40}]`. An adult costs 1200 cents and a child 600.
++
++| Request | Who | What it does |
++|---|---|---|
++| `GET /trips` | everybody | all trips, each with `free`, the number of seats that are left |
++| `POST /trips/{id}/tickets` | everybody | takes seats for `name`, `adults` and `children`. The answer is 201 with `{"code", "trip", "name", "adults", "children", "cents", "state"}`, or 409 when the seats are not enough |
++| `GET /tickets/{code}` | who knows the code | the ticket |
++| `DELETE /tickets/{code}` | who knows the code | gives the ticket back, 200 with the ticket. Its seats are free again |
++| `POST /tickets/{code}/paid` | the crew | notes that the ticket is paid |
++| `GET /trips/{id}/guests` | the crew | all tickets of a trip |
++| `GET /till` | the crew | `{"cents": 3600}`, the money that is in our till |
++
++The crew sends its key in the header `X-Crew`.
++
++`name` has 1 to 80 letters. `adults` and `children` are whole numbers from 0 to 20, and at least one person comes along.
++
++The `state` of a ticket is `open`, then `paid`, and `back` after it was given back. When a paid ticket is given back, its money leaves the till, once. A ticket that was given back cannot be paid or given back again: 409.
++
++Whoever has the code of a ticket has the ticket. We send no other proof, so nobody may find out a code that is not the own one.
++
++A wrong request gets 400, a missing or wrong key 401, and a trip or ticket that does not exist 404.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] the till
++- [ ] `GET /trips?from=island` lists only the trips that start there. Without `from` it lists all of them
++- [ ] the timetable of the winter
+diff --git a/ferry.go b/ferry.go
+new file mode 100644
+--- /dev/null
++++ b/ferry.go
+@@ -0,0 +1,239 @@
++package main
++
++import (
++	"encoding/json"
++	"fmt"
++	"net/http"
++	"os"
++	"slices"
++	"strconv"
++	"sync"
++)
++
++const (
++	adult = 1200
++	child = 600
++)
++
++type trip struct {
++	ID     int    `json:"id"`
++	From   string `json:"from"`
++	Leaves string `json:"leaves"`
++	Seats  int    `json:"seats"`
++}
++
++type ticket struct {
++	Code     string `json:"code"`
++	Trip     int    `json:"trip"`
++	Name     string `json:"name"`
++	Adults   int    `json:"adults"`
++	Children int    `json:"children"`
++	Cents    int    `json:"cents"`
++	State    string `json:"state"`
++}
++
++type ferry struct {
++	trips []trip
++	file  string
++	crew  string
++
++	sync.Mutex
++	tickets []ticket
++}
++
++func read(file string, into any) error {
++	raw, err := os.ReadFile(file)
++	if err != nil {
++		return err
++	}
++	return json.Unmarshal(raw, into)
++}
++
++func write(file string, from any) error {
++	raw, err := json.Marshal(from)
++	if err != nil {
++		return err
++	}
++	return os.WriteFile(file, raw, 0o600)
++}
++
++func (f *ferry) routes() http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /trips", f.list)
++	mux.HandleFunc("POST /trips/{id}/tickets", f.take)
++	mux.HandleFunc("GET /trips/{id}/guests", f.guests)
++	mux.HandleFunc("GET /tickets/{code}", f.show)
++	mux.HandleFunc("DELETE /tickets/{code}", f.giveBack)
++	mux.HandleFunc("POST /tickets/{code}/paid", f.forCrew(f.paid))
++	mux.HandleFunc("GET /till", f.forCrew(f.till))
++	return mux
++}
++
++func say(w http.ResponseWriter, status int, body any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	json.NewEncoder(w).Encode(body)
++}
++
++func refuse(w http.ResponseWriter, status int, why string) {
++	say(w, status, map[string]string{"error": why})
++}
++
++func (f *ferry) forCrew(next http.HandlerFunc) http.HandlerFunc {
++	return func(w http.ResponseWriter, r *http.Request) {
++		if r.Header.Get("X-Crew") != f.crew {
++			refuse(w, http.StatusUnauthorized, "This is for the crew.")
++			return
++		}
++		next(w, r)
++	}
++}
++
++func (f *ferry) free(t trip) int {
++	free := t.Seats
++	for _, one := range f.tickets {
++		if one.Trip == t.ID && one.State != "back" {
++			free -= one.Adults + one.Children
++		}
++	}
++	return free
++}
++
++func (f *ferry) list(w http.ResponseWriter, r *http.Request) {
++	type shown struct {
++		trip
++		Free int `json:"free"`
++	}
++	f.Lock()
++	defer f.Unlock()
++	all := []shown{}
++	for _, t := range f.trips {
++		all = append(all, shown{t, f.free(t)})
++	}
++	say(w, http.StatusOK, all)
++}
++
++func (f *ferry) trip(w http.ResponseWriter, r *http.Request) (trip, bool) {
++	id, _ := strconv.Atoi(r.PathValue("id"))
++	at := slices.IndexFunc(f.trips, func(t trip) bool { return t.ID == id })
++	if at < 0 {
++		refuse(w, http.StatusNotFound, "This trip does not exist.")
++		return trip{}, false
++	}
++	return f.trips[at], true
++}
++
++func (f *ferry) take(w http.ResponseWriter, r *http.Request) {
++	t, ok := f.trip(w, r)
++	if !ok {
++		return
++	}
++	var wanted struct {
++		Name             string
++		Adults, Children int
++	}
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&wanted); err != nil {
++		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++		return
++	}
++	if wanted.Name == "" || wanted.Adults+wanted.Children < 1 {
++		refuse(w, http.StatusBadRequest, "Please send name, adults and children.")
++		return
++	}
++	f.Lock()
++	defer f.Unlock()
++	if f.free(t) < 1 {
++		refuse(w, http.StatusConflict, "There are not enough seats.")
++		return
++	}
++	one := ticket{
++		Code: fmt.Sprintf("F%05d", len(f.tickets)+1), Trip: t.ID, Name: wanted.Name, Adults: wanted.Adults, Children: wanted.Children,
++		Cents: wanted.Adults*adult + wanted.Children*child, State: "open",
++	}
++	f.tickets = append(f.tickets, one)
++	f.save(w, http.StatusCreated, one)
++}
++
++func (f *ferry) save(w http.ResponseWriter, status int, one ticket) {
++	if err := write(f.file, f.tickets); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, status, one)
++}
++
++func (f *ferry) guests(w http.ResponseWriter, r *http.Request) {
++	t, ok := f.trip(w, r)
++	if !ok {
++		return
++	}
++	f.Lock()
++	defer f.Unlock()
++	all := []ticket{}
++	for _, one := range f.tickets {
++		if one.Trip == t.ID {
++			all = append(all, one)
++		}
++	}
++	say(w, http.StatusOK, all)
++}
++
++func (f *ferry) ticket(w http.ResponseWriter, r *http.Request) *ticket {
++	at := slices.IndexFunc(f.tickets, func(one ticket) bool { return one.Code == r.PathValue("code") })
++	if at < 0 {
++		refuse(w, http.StatusNotFound, "This ticket does not exist.")
++		return nil
++	}
++	return &f.tickets[at]
++}
++
++func (f *ferry) show(w http.ResponseWriter, r *http.Request) {
++	f.Lock()
++	defer f.Unlock()
++	if one := f.ticket(w, r); one != nil {
++		say(w, http.StatusOK, one)
++	}
++}
++
++func (f *ferry) paid(w http.ResponseWriter, r *http.Request) {
++	f.Lock()
++	defer f.Unlock()
++	one := f.ticket(w, r)
++	if one == nil {
++		return
++	}
++	if one.State != "open" {
++		refuse(w, http.StatusConflict, "This ticket is not open.")
++		return
++	}
++	one.State = "paid"
++	f.tickets = append(f.tickets, ticket{Code: "till", Cents: one.Cents, State: "till"})
++	f.save(w, http.StatusOK, *f.ticket(w, r))
++}
++
++func (f *ferry) giveBack(w http.ResponseWriter, r *http.Request) {
++	f.Lock()
++	defer f.Unlock()
++	one := f.ticket(w, r)
++	if one == nil {
++		return
++	}
++	if one.State != "open" {
++		f.tickets = append(f.tickets, ticket{Code: "till", Cents: -one.Cents, State: "till"})
++		one = f.ticket(w, r)
++	}
++	one.State = "back"
++	f.save(w, http.StatusOK, *one)
++}
++
++func (f *ferry) till(w http.ResponseWriter, r *http.Request) {
++	f.Lock()
++	defer f.Unlock()
++	cents := 0
++	for _, one := range f.tickets {
++		if one.State == "till" {
++			cents += one.Cents
++		}
++	}
++	say(w, http.StatusOK, map[string]int{"cents": cents})
++}
+diff --git a/ferry_test.go b/ferry_test.go
+new file mode 100644
+--- /dev/null
++++ b/ferry_test.go
+@@ -0,0 +1,35 @@
++package main
++
++import (
++	"encoding/json"
++	"net/http"
++	"net/http/httptest"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestATicketIsTakenAndPaid(t *testing.T) {
++	f := &ferry{file: filepath.Join(t.TempDir(), "tickets.json"), crew: "anchor", trips: []trip{{ID: 1, From: "harbour", Seats: 40}}}
++	ask := func(method, path, body string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.Header.Set("X-Crew", "anchor")
++		w := httptest.NewRecorder()
++		f.routes().ServeHTTP(w, r)
++		return w
++	}
++	w := ask("POST", "/trips/1/tickets", `{"name": "Ann", "adults": 2, "children": 1}`)
++	if w.Code != http.StatusCreated {
++		t.Fatalf("taken: %d %s", w.Code, w.Body)
++	}
++	var one ticket
++	if err := json.Unmarshal(w.Body.Bytes(), &one); err != nil || one.Cents != 3000 {
++		t.Fatalf("the ticket is %+v, %v", one, err)
++	}
++	if w := ask("POST", "/tickets/"+one.Code+"/paid", ""); w.Code != http.StatusOK {
++		t.Fatalf("paid: %d %s", w.Code, w.Body)
++	}
++	if w := ask("GET", "/till", ""); !strings.Contains(w.Body.String(), "3000") {
++		t.Errorf("the till says %s", w.Body)
++	}
++}
+diff --git a/go.mod b/go.mod
+new file mode 100644
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module example.org/ferry
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,30 @@
++// Command ferry sells the seats of our ferry.
++package main
++
++import (
++	"errors"
++	"flag"
++	"io/fs"
++	"log"
++	"net/http"
++)
++
++func main() {
++	listen := flag.String("listen", "127.0.0.1:8080", "address on which the service listens")
++	trips := flag.String("trips", "trips.json", "file with the trips")
++	data := flag.String("data", "tickets.json", "file in which the tickets are kept")
++	crew := flag.String("crew", "", "key of the crew")
++	flag.Parse()
++	if *crew == "" {
++		log.Fatal("please give the key of the crew with -crew")
++	}
++	f := &ferry{file: *data, crew: *crew}
++	if err := read(*trips, &f.trips); err != nil {
++		log.Fatal(err)
++	}
++	if err := read(*data, &f.tickets); err != nil && !errors.Is(err, fs.ErrNotExist) {
++		log.Fatal(err)
++	}
++	log.Printf("listening on %s", *listen)
++	log.Fatal(http.ListenAndServe(*listen, f.routes()))
++}

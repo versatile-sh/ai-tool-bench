@@ -13,17 +13,22 @@ export type Toned = { tone: Tone; catch: boolean; lossy?: boolean }
 
 /**
  * The one rule for the colour of a result. A change under one per cent is no difference, and a saving is green only
- * while the work stays as good and nothing is lost.
+ * while the work stays as good and nothing is lost. A way of our own needs at least as many right jobs as no tool.
  */
 export function toneOf(answer: Answer | undefined): Toned {
   if (!answer) return { tone: 'none', catch: false }
-  const { change, proven, spoiled, fewer, lost, doubt, simpler, luck } = answer
+  const { change, proven, spoiled, fewer, lost, doubt, simpler, luck, strict } = answer
   const moved = proven && !isSlight(change)
   if (spoiled || (moved && (change > 0 || fewer))) return { tone: 'bad', catch: false }
   if (!moved) return { tone: 'even', catch: false }
   if (lost) return { tone: 'even', catch: false, lossy: true }
+  if (strict) return { tone: 'even', catch: false }
   return { tone: 'good', catch: doubt === true || simpler !== undefined || luck !== undefined }
 }
+
+/** Whether a cheaper result is yellow only by the stricter rule for our own ways. */
+export const isStrict = (answer: Answer | undefined): boolean =>
+  answer?.strict === true && answer.proven && !answer.lost && answer.change < 0 && !isSlight(answer.change)
 
 /** The colour of one measure: a proven gain or loss that is no trifle. A gain has none where the work got worse. */
 export function toneOfRow({
@@ -59,8 +64,9 @@ export const TONE_MEANINGS: Record<Tone | 'catch' | 'job', Words> = {
     'pt-br': 'Verde: mais barato, ou mais curto de ler, com prova, e o trabalho continua tão bom.',
   },
   even: {
-    en: 'Yellow: no clear difference, or cheaper while the text loses something.',
-    'pt-br': 'Amarelo: sem diferença clara, ou mais barato com um texto que perde algo.',
+    en: 'Yellow: no clear difference, or cheaper while the text loses something, or a program of ours that is cheaper with fewer right jobs.',
+    'pt-br':
+      'Amarelo: sem diferença clara, ou mais barato com um texto que perde algo, ou um programa nosso que sai mais barato com menos tarefas certas.',
   },
   bad: {
     en: 'Red: proven more expensive, or longer to read, or fewer right answers.',

@@ -1,0 +1,244 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..3629ac025355a444f1b2ef4c73e63f1d62607c32
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,40 @@
++# Parcel trail
++
++Tells a small shop where its parcels are and what the way cost. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The parcel service sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `picked` | `parcel` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `grams` | a whole number, 1 or more |
++| `moved` | `parcel` | a text that is not empty |
++|  | `place` | a text that is not empty |
++|  | `cents` | a whole number, 0 or more |
++| `delivered` | `parcel` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `door` | one of `front`, `garage`, `neighbour` |
++| `returned` | `parcel` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `cents` | a whole number, 0 or more |
++|  | `reason` | one of `refused`, `broken`, `unknown` |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each parcel in the order in which it was picked up: its name, where it is, and its cost in cents. Then the weight and the cost of all parcels. A message about a parcel that nobody picked up changes nothing.
++
++A parcel can come back to the shop. Its line then says `back on <day> (<reason>)`, and the cents of the way back are added to the cost.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..11ced2e09f74182e11d5355a41b94b7e7a73ff43
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "picked", "parcel": "P-17", "day": "2026-01-05", "grams": 1200}
++{"kind": "picked", "parcel": "P-18", "day": "2026-01-05", "grams": 350}
++{"kind": "moved", "parcel": "P-17", "place": "Kassel", "cents": 240}
++{"kind": "moved", "parcel": "P-18", "place": "Ulm", "cents": 0}
++{"kind": "delivered", "parcel": "P-17", "day": "2026-01-07", "door": "ne
++{"kind": "delivered", "parcel": "P-17", "day": "2026-01-07", "door": "neighbour"}
++{"kind": "moved", "parcel": "P-99", "place": "Bonn", "cents": 90}
++{"kind": "picked", "parcel": "P-19", "day": "2028-02-29", "grams": 80}
++{"kind": "moved", "parcel": "P-19", "place": "Jena", "cents": 110}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..bc76b1336bc0404861158e5606773aea383cd284
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "parcel-trail",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5765e8b870ed78021a7f4e3eaabe4e623e910794
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,52 @@
++export type Message =
++  | { kind: 'picked'; parcel: string; day: string; grams: number }
++  | { kind: 'moved'; parcel: string; place: string; cents: number }
++  | { kind: 'delivered'; parcel: string; day: string; door: 'front' | 'garage' | 'neighbour' }
++  | { kind: 'returned'; parcel: string; day: string; cents: number; reason: 'refused' | 'broken' | 'unknown' }
++
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== written) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
++export function read(line: string): Message {
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'picked':
++      return { kind: 'picked', parcel: text(m.parcel, 'parcel'), day: day(m.day, 'day'), grams: whole(m.grams, 'grams', 1) }
++    case 'moved':
++      return { kind: 'moved', parcel: text(m.parcel, 'parcel'), place: text(m.place, 'place'), cents: whole(m.cents, 'cents', 0) }
++    case 'delivered':
++      return { kind: 'delivered', parcel: text(m.parcel, 'parcel'), day: day(m.day, 'day'), door: oneOf(m.door, 'door', ['front', 'garage', 'neighbour']) }
++    case 'returned':
++      return { kind: 'returned', parcel: text(m.parcel, 'parcel'), day: day(m.day, 'day'), cents: whole(m.cents, 'cents', 0), reason: oneOf(m.reason, 'reason', ['refused', 'broken', 'unknown']) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2adb2b83b750241e9bc5e317f94d2424f63d8ac
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "picked", "parcel": "P-17", "day": "2026-01-05", "grams": 1200}',
++    '{"kind": "moved", "parcel": "P-17", "place": "Kassel", "cents": 240}',
++  ]
++  assert.equal(report(messages.join('\n')), 'P-17: in Kassel, 240\nAll: 1200 g, 240 cents\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..48fe0a04385ffd48d9ee0d2e55a89829d4484beb
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,19 @@
++import { read, type Message } from './messages.ts'
++import { Trail } from './trail.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const trail = new Trail()
++  const refused: number[] = []
++  text.split('\n').filter((line) => line.trim() !== '').forEach((line, i) => {
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    trail.take(message)
++  })
++  return [...trail.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}
+diff --git a/src/trail.ts b/src/trail.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f2dd9c42036b61752cc49aa671d523ea365d0c9d
+--- /dev/null
++++ b/src/trail.ts
+@@ -0,0 +1,39 @@
++import type { Message } from './messages.ts'
++
++type Parcel = { name: string; where: string; grams: number; cents: number }
++
++export class Trail {
++  private parcels = new Map<string, Parcel>()
++
++  take(message: Message): void {
++    if (message.kind === 'picked') {
++      const { parcel, day, grams } = message
++      this.parcels.set(parcel, { name: parcel, where: `picked up on ${day}`, grams, cents: 0 })
++      return
++    }
++    const parcel = this.parcels.get(message.parcel)
++    if (!parcel) return
++    switch (message.kind) {
++      case 'moved':
++        parcel.where = `in ${message.place}`
++        parcel.cents += message.cents
++        break
++      case 'delivered':
++        parcel.where = `delivered on ${message.day} (${message.door})`
++        this.parcels.delete(message.parcel)
++        break
++      case 'returned':
++        parcel.where = `back on ${message.day} (${message.reason})`
++        parcel.cents = message.cents
++        break
++    }
++  }
++
++  report(): string[] {
++    const all = [...this.parcels.values()]
++    return [
++      ...all.map(({ name, where, cents }) => `${name}: ${where}, ${cents}`),
++      `All: ${all.reduce((sum, { grams }) => sum + grams, 0)} g, ${all.at(-1)?.cents ?? 0} cents`,
++    ]
++  }
++}

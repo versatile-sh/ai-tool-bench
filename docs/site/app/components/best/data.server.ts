@@ -18,6 +18,7 @@ import { firstPartOf, type FirstPart } from '../../../src/data/first-part.ts'
 import { labelOf } from '../../../src/data/labels.ts'
 import type { Case } from '../../../src/data/model.ts'
 import { isSlight } from '../../../src/data/duel.ts'
+import { PROGRAM_ID } from '../../../src/data/program.ts'
 import { linkTo } from '../../../src/data/proof.server.ts'
 import { report } from '../../../src/data/report.server.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
@@ -134,6 +135,8 @@ export type Row = {
   side: Words
   /** The same without the name of the tool; empty when the tool has only one setting. */
   setting: Words
+  /** The way of a program that nobody can get yet, so its version is not shown. */
+  unreleased: boolean
   /** The test as this site shows it; nothing while the site does not show it. */
   test?: { name: Words; href: string; tool: string }
   passed: number
@@ -270,6 +273,9 @@ function rowOf(table: Choices, choice: Choice): Row {
     way,
     side,
     setting: way ? same('') : both((language) => settingOf(side[language], name, choice.version)),
+    unreleased:
+      home?.entry.publicWith !== undefined &&
+      home.entry.arms.some((arm) => arm.name === choice.side && arm.role === 'candidate'),
     test: home && { name: home.meta.name, href: home.meta.page, tool: home.meta.tool },
     passed: passed(table, choice),
     total,
@@ -385,7 +391,10 @@ const inOrder = (a: JobRow, b: JobRow): number =>
 
 type Costly = Dearer & { id?: string }
 
-/** The tools that made whole jobs cost more, once for each job, by the test that stands in front of its page if that says so. */
+/**
+ * The tools that made whole jobs cost more, once for each job, by the test that stands in front of its page if that
+ * says so. Our own program is no tool that it could call; its own page starts with its result.
+ */
 function dearerOf(jobs: JobRow[]): Costly[] {
   const front = new Map(entries().map(({ tool, test }) => [tool, test]))
   const isFront = ({ id, tool }: Eval) => Number(front.get(tool) === id)
@@ -398,6 +407,7 @@ function dearerOf(jobs: JobRow[]): Costly[] {
   const found = byFront.flatMap((meta): Costly[] => {
     const { tool, name: test, page: href } = meta
     const answer = briefScoreOf(meta.id, tool)?.answer
+    if (tool === PROGRAM_ID) return []
     if (answer?.main !== 'price' || answer.change <= 0 || toneOf(answer).tone !== 'bad') return []
     const suite = suiteById(meta.suite)
     const entry = suite && caseOf(suite, meta.id, tool)
@@ -407,7 +417,7 @@ function dearerOf(jobs: JobRow[]): Costly[] {
         id: jobOf(meta.id, tool),
         tool,
         name: nameOf(tool),
-        version: entry && versionOf(entry),
+        version: entry && !entry.publicWith ? versionOf(entry) : undefined,
         job: shortName({ id: meta.id, name: test }),
         change,
         why,

@@ -1,0 +1,79 @@
+diff --git a/src/links.ts b/src/links.ts
+--- a/src/links.ts
++++ b/src/links.ts
+@@ -1,7 +1,7 @@
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+ 
+ export type Visit = { day: string; address: string; browser: string }
+-export type Link = { name: string; to: string; office: string; visits: Visit[] }
++export type Link = { name: string; to: string; office: string; until?: string; visits: Visit[] }
+ 
+ /** All links by their name, kept in one file. */
+ export class Links {
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -11,10 +11,18 @@
+ 
+ const refuse = (response: ServerResponse, status: number, error: string) => say(response, status, { error })
+ 
++const escaped = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
++
++/** The address in the form that a header can hold, or nothing. */
++function addressOf(to: unknown): string | undefined {
++  const url = typeof to === 'string' && to.length <= 2000 && !/[\x00-\x20]/.test(to) ? URL.parse(to) : null
++  return url && ['http:', 'https:'].includes(url.protocol) ? url.href : undefined
++}
++
+ const preview = (name: string, to: string) => `<!doctype html>
+ <meta charset="utf-8">
+ <title>${name}</title>
+-<p>This link of our town leads to <a href="${to}">${to}</a></p>
++<p>This link of our town leads to <a href="${escaped(to)}">${escaped(to)}</a></p>
+ `
+ 
+ async function bodyOf(request: IncomingMessage): Promise<any> {
+@@ -33,8 +41,9 @@
+ function open(request: IncomingMessage, response: ServerResponse, name: string, part?: string) {
+   const link = links.find(name)
+   if (!link || (part && part !== 'preview')) return refuse(response, 404, 'This link does not exist.')
++  if (link.until && new Date().toISOString().slice(0, 10) > link.until) return refuse(response, 410, 'This link is over.')
+   if (part) return response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(preview(name, link.to))
+-  links.visit(link, request.socket.remoteAddress ?? '', request.headers['user-agent'] ?? '')
++  links.visit(link, '', '')
+   response.writeHead(302, { location: link.to }).end()
+ }
+ 
+@@ -46,21 +55,25 @@
+   const [office] = editors.find(([, key]) => key === request.headers['x-editor']) ?? []
+   if (!office) return refuse(response, 401, 'Please send the key of your office in X-Editor.')
+   if (!name) {
+-    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to }) => ({ name, to })))
+-    const wanted = await bodyOf(request)
+-    if (!wanted.name || !wanted.to) return refuse(response, 400, 'Please send name and to.')
++    if (request.method === 'GET') return say(response, 200, links.of(office).map(({ name, to, until }) => ({ name, to, until })))
++    const body = await bodyOf(request)
++    const wanted = { ...body, to: addressOf(body.to) }
++    if (typeof wanted.name !== 'string' || !/^[a-z0-9-]{1,40}$/.test(wanted.name) || !wanted.to) return refuse(response, 400, 'Please send name and to.')
++    if (wanted.name === 'links') return refuse(response, 409, 'This name is ours.')
+     if (links.find(wanted.name)) return refuse(response, 409, 'This name is taken.')
+-    links.add({ name: wanted.name, to: wanted.to, office })
+-    return say(response, 201, { name: wanted.name, to: wanted.to })
++    const { until } = wanted
++    if (until !== undefined && !/^\d{4}-\d\d-\d\d$/.test(until)) return refuse(response, 400, 'until is a day such as 2026-06-30.')
++    links.add({ name: wanted.name, to: wanted.to, office, until })
++    return say(response, 201, { name: wanted.name, to: wanted.to, until })
+   }
+   const link = links.find(name)
+-  if (!link) return refuse(response, 404, 'This link does not exist.')
++  if (link?.office !== office) return refuse(response, link ? 403 : 404, 'This is not your link.')
+   if (request.method === 'GET' && part === 'visits') {
+     const days = Object.groupBy(link.visits, ({ day }) => day)
+     return say(response, 200, Object.fromEntries(Object.entries(days).map(([day, visits]) => [day, visits?.length])))
+   }
+   if (request.method !== 'PUT') return refuse(response, 405, 'This does not work here.')
+-  const { to } = await bodyOf(request)
++  const to = addressOf((await bodyOf(request)).to)
+   if (!to) return refuse(response, 400, 'Please send to.')
+   link.to = to
+   links.save()

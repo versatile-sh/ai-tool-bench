@@ -1,0 +1,249 @@
+diff --git a/TODO.md b/TODO.md
+index d3e902c..a7df168 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Walks for the guided tours
+-- [ ] `GET /health`, for the website: the answer is 200 with the number of stops in the plan and the number of buses that have sent a position, for example `{"stops": 41, "buses": 2}`
++- [x] `GET /health`, for the website: the answer is 200 with the number of stops in the plan and the number of buses that have sent a position, for example `{"stops": 41, "buses": 2}`
+ - [ ] It has to stay up, whatever people ask. On Sunday it did not answer for an hour, on Monday it was gone, and both times I had to start it again
+diff --git a/src/main.test.ts b/src/main.test.ts
+new file mode 100644
+index 0000000..7033689
+--- /dev/null
++++ b/src/main.test.ts
+@@ -0,0 +1,70 @@
++import assert from 'node:assert/strict'
++import { spawn } from 'node:child_process'
++import { once } from 'node:events'
++import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
++import { connect } from 'node:net'
++import { tmpdir } from 'node:os'
++import { join } from 'node:path'
++import { after, before, test } from 'node:test'
++
++const folder = mkdtempSync(join(tmpdir(), 'village-bus-'))
++const ids = Array.from({ length: 12 }, (_, i) => `s${i}`)
++const stops = Object.fromEntries(ids.map((id, i) => [id, { name: i ? `Stop ${i}` : 'a'.repeat(80), x: i, y: 0 }]))
++writeFileSync(join(folder, 'plan.json'), JSON.stringify({ stops, trips: { 7: { days: ['mon'], times: { s0: '07:05' } } } }))
++
++const port = 20_000 + (process.pid % 20_000)
++const service = spawn(process.execPath, ['--max-old-space-size=100', join(import.meta.dirname, 'main.ts')], {
++  env: { ...process.env, PORT: String(port), PLAN: join(folder, 'plan.json') },
++})
++
++before(() => once(service.stdout, 'data'))
++after(() => {
++  service.kill()
++  rmSync(folder, { recursive: true })
++})
++
++const ask = (path: string, body?: string) =>
++  fetch(`http://127.0.0.1:${port}${path}`, { method: body === undefined ? 'GET' : 'POST', body, signal: AbortSignal.timeout(2000) })
++
++const status = async (path: string, body?: string) => (await ask(path, body)).status
++
++test('health counts stops and buses', async () => {
++  assert.deepEqual(await (await ask('/health')).json(), { stops: 12, buses: 0 })
++  assert.equal(await status('/buses/7/position', '{"lat":1,"lon":2,"speed":3}'), 204)
++  assert.equal(await status('/buses/7/position', '{"lat":1,"lon":2}'), 204)
++  assert.deepEqual(await (await ask('/health')).json(), { stops: 12, buses: 1 })
++})
++
++test('wrong requests are refused and the service goes on', async () => {
++  for (const body of ['', '{', 'null', '{"lat":"1","lon":2}', '{"lat":1e999,"lon":2}', `{"lat":1,"lon":2,"more":"${'a'.repeat(3000)}"}`]) {
++    assert.equal(await status('/buses/7/position', body), 400, body)
++  }
++  for (const at of ['tomorrow', '', '2026-13-01T07:00', '2026-02-30T07:00']) {
++    assert.equal(await status(`/stops/s0/next?at=${at}`), 400, at)
++  }
++  for (const id of ['nope', 'constructor', '__proto__', 'toString']) {
++    assert.equal(await status(`/stops/${id}/next`), 404, id)
++    assert.equal(await status(`/tour?stops=s0,${id}`), 404, id)
++    assert.equal(await status(`/buses/${id}`), 404, id)
++    assert.equal(await status(`/buses/${id}/position`, '{"lat":1,"lon":2}'), 404, id)
++  }
++  assert.equal(await status('/stops?name=('), 200)
++  assert.equal(await status('/health'), 200)
++})
++
++test('no question keeps the service busy', async () => {
++  assert.deepEqual(await (await ask(`/stops?name=${'*a'.repeat(40)}*b`)).json(), [])
++  assert.equal(await status(`/stops?name=${'*'.repeat(10_000)}b`), 200)
++  assert.equal(await status(`/tour?stops=${ids.join()}`), 400)
++  assert.equal(await status(`/tour?stops=${ids.slice(0, 8).join()}`), 200)
++  assert.equal(await status(`/tour?stops=${'s0,'.repeat(3000)}s1`), 200)
++})
++
++test('a connection that stacks up requests is closed', async () => {
++  const socket = connect(port, '127.0.0.1')
++  socket.on('error', () => {})
++  socket.resume()
++  socket.write('GET /stops HTTP/1.1\r\nHost: x\r\n\r\n'.repeat(5000))
++  await new Promise((closed) => socket.on('close', closed))
++  assert.equal(await status('/health'), 200)
++})
+diff --git a/src/main.ts b/src/main.ts
+index 3770232..f9690c7 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -5,19 +5,40 @@ import { tour } from './tour.ts'
+ 
+ const { PORT = '8080', PLAN = 'plan.json' } = process.env
+ const plan: Plan = JSON.parse(readFileSync(PLAN, 'utf8'))
+-const positions: Record<string, { lat: number; lon: number; at: string }> = {}
++// Only for trips of the plan, so it cannot grow without end.
++const positions = new Map<string, { lat: number; lon: number; at: string }>()
+ 
++/** The JSON that was sent, or nothing if it is broken or longer than 2 kB. */
+ function readJson(request: IncomingMessage) {
+   return new Promise<any>((done) => {
+-    let text = ''
+-    request.setEncoding('utf8')
+-    request.on('data', (piece: string) => { if (text.length < 64_000) text += piece })
+-    request.on('end', () => done(JSON.parse(text)))
++    const pieces: Buffer[] = []
++    let size = 0
++    request.on('data', (piece: Buffer) => {
++      size += piece.length
++      if (size <= 2048) pieces.push(piece)
++      else done(undefined)
++    })
++    request.on('end', () => {
++      try {
++        done(JSON.parse(Buffer.concat(pieces).toString()))
++      } catch {
++        done(undefined)
++      }
++    })
+   })
+ }
+ 
+ const villageTime = () => new Date().toLocaleString('sv', { timeZone: 'Europe/Berlin' }).replace(' ', 'T')
+ 
++/** A time such as 2026-12-23T07:00, or nothing if there is no such time. */
++function readTime(text: string) {
++  const time = new Date(`${text}Z`)
++  const good = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/.test(text) && !Number.isNaN(time.getTime())
++  return good && time.toISOString().startsWith(text) ? time : undefined
++}
++
++const isStop = (id: string) => Object.hasOwn(plan.stops, id)
++
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const [path, query] = (request.url ?? '/').split('?')
+   const [, , id] = path.split('/')
+@@ -25,34 +46,54 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const unknown: [number, unknown] = [404, { error: 'We do not know this.' }]
+ 
+   switch (`${request.method} ${path.replace(/^\/(stops|buses)\/[^/]+/, '/$1/{id}')}`) {
++    case 'GET /health':
++      return [200, { stops: Object.keys(plan.stops).length, buses: positions.size }]
+     case 'GET /stops':
+       return [200, search(plan, asked.get('name') ?? '*')]
+-    case 'GET /stops/{id}/next':
+-      if (!plan.stops[id]) return unknown
+-      return [200, next(plan, id, new Date(`${asked.get('at') ?? villageTime()}Z`))]
++    case 'GET /stops/{id}/next': {
++      if (!isStop(id)) return unknown
++      const at = readTime(asked.get('at') ?? villageTime())
++      return at ? [200, next(plan, id, at)] : [400, { error: 'A time looks like 2026-12-23T07:00.' }]
++    }
+     case 'GET /tour': {
+-      const stops = (asked.get('stops') ?? '').split(',')
+-      return stops.every((stop) => plan.stops[stop]) ? [200, tour(plan, stops)] : unknown
++      const stops = [...new Set((asked.get('stops') ?? '').split(','))]
++      if (!stops.every(isStop)) return unknown
++      // The time to try every order grows as the factorial of the number of stops.
++      return stops.length <= 8 ? [200, tour(plan, stops)] : [400, { error: 'A walk has up to 8 stops.' }]
+     }
+     case 'POST /buses/{id}/position': {
++      if (!Object.hasOwn(plan.trips, id)) return unknown
+       const position = await readJson(request)
+-      if (typeof position?.lat !== 'number' || typeof position.lon !== 'number') {
++      if (!Number.isFinite(position?.lat) || !Number.isFinite(position?.lon)) {
+         return [400, { error: 'A position has lat and lon.' }]
+       }
+-      positions[id] = { ...position, at: new Date().toISOString() }
++      positions.set(id, { lat: position.lat, lon: position.lon, at: new Date().toISOString() })
+       return [204]
+     }
+     case 'GET /buses/{id}':
+-      return positions[id] ? [200, positions[id]] : unknown
++      return positions.has(id) ? [200, positions.get(id)] : unknown
+     default:
+       return unknown
+   }
+ }
+ 
+-const server = createServer(async (request, response) => {
+-  const [status, body] = await answer(request)
++const server = createServer({ connectionsCheckingInterval: 5_000 }, async (request, response) => {
++  // Without a socket, this request was sent before the last one had its answer. Browsers do not
++  // do that, and the waiting answers of someone who never reads them would fill the memory.
++  if (!response.socket) return void request.socket.destroy()
++  // A mistake in one request must not stop the service for everybody.
++  const [status, body] = await answer(request).catch((error): [number, unknown] => {
++    console.error(error)
++    return [500, { error: 'Something went wrong.' }]
++  })
+   response.writeHead(status, { 'content-type': 'application/json' })
+   response.end(body === undefined ? undefined : JSON.stringify(body))
+ })
+ 
++// A position may need five seconds. Whoever takes far longer is cut off.
++server.headersTimeout = 10_000
++server.requestTimeout = 15_000
++// Each open connection costs memory, and there is only 100 MB of it.
++server.maxConnections = 500
++
+ server.listen(Number(PORT), () => console.log(`listening on port ${PORT}`))
+diff --git a/src/plan.ts b/src/plan.ts
+index 166f2e7..9baf9ef 100644
+--- a/src/plan.ts
++++ b/src/plan.ts
+@@ -9,11 +9,26 @@ export type Plan = { stops: Record<string, Stop>; trips: Record<string, Trip> }
+ 
+ const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+ 
++// Not a regular expression: a pattern with many * could keep it busy for hours.
++function fits(name: string, pattern: string) {
++  const text = name.toLowerCase()
++  const [first, ...rest] = pattern.toLowerCase().split('*')
++  const last = rest.pop()
++  if (last === undefined) return text === first
++  if (!text.startsWith(first)) return false
++  let from = first.length
++  for (const part of rest) {
++    const found = text.indexOf(part, from)
++    if (found < 0) return false
++    from = found + part.length
++  }
++  return text.length - last.length >= from && text.endsWith(last)
++}
++
+ /** Finds the stops whose name fits a pattern such as *church*. */
+ export function search(plan: Plan, pattern: string) {
+-  const fits = new RegExp(`^${pattern.replaceAll('*', '.*')}$`, 'i')
+   return Object.entries(plan.stops)
+-    .filter(([, { name }]) => fits.test(name))
++    .filter(([, { name }]) => fits(name, pattern))
+     .map(([id, { name }]) => ({ id, name }))
+ }
+ 
+diff --git a/src/tour.ts b/src/tour.ts
+index 0539de5..2bf8917 100644
+--- a/src/tour.ts
++++ b/src/tour.ts
+@@ -6,7 +6,8 @@ export function tour({ stops }: Plan, ids: string[]) {
+   let shortest = Infinity
+ 
+   function walk(done: string[], left: string[], metres: number) {
+-    if (left.length === 0 && metres < shortest) [best, shortest] = [done, metres]
++    if (metres >= shortest) return
++    if (left.length === 0) [best, shortest] = [done, metres]
+     for (const id of left) {
+       const last = stops[done.at(-1) ?? id]
+       const step = Math.hypot(stops[id].x - last.x, stops[id].y - last.y)

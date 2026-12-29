@@ -1,0 +1,1 @@
+- [App list paging](app-list-paging.md) — 0-based pages, max 40 rows; only collecting so far

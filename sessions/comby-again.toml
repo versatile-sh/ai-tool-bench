@@ -1,0 +1,266 @@
+# Does comby make a change in many places cheaper or dearer? The first test, with 13 projects, ended without a proof. This one
+# has 24 other projects. Written on 2026-12-29, before the first session. comby-again/README.md holds the question and the rules.
+
+adapter = "claude-code"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+agent_inputs = ["claude", "go"]
+agent_version = "claude --version"
+agent_release = "2.1.357"
+agent = '''
+claude -p "$PROMPT" --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch"
+'''
+tasks = "comby-again/tasks"
+lib = "rewrite/lib"
+# The check of the first test left some changes to readers. Here nobody reads: a place with a text that the list does not have
+# is not right, and a change beside the places is counted and may stay, as long as the project builds and its tests pass.
+check = """sh -c 'sh /inputs/lib/check.sh >/work/out/all; ended=$?; sed "/^READ/d; s/^UNCLEAR nothing else/PASS nothing else/; s/^UNCLEAR /FAIL /" /work/out/all; exit $ended'"""
+check_inputs = ["go", "typescript"]
+check_seconds = 900
+path = ["/inputs/go/go/bin"]
+# One filled build cache for each repository, the same copy for every side. The tests get 80 seconds to compile.
+prepare = '''
+mkdir -p /work/cache/tmp
+if [ -f go.mod ]; then
+  go build ./... >/dev/null 2>&1 || true
+  timeout 80 go test -run '^$' ./... >/dev/null 2>&1 || true
+fi
+'''
+# The sides of one job start together, in a random order that this text fixes and that sessions.json records.
+order_seed = "ai-tool-bench comby again 1"
+max_session_usd = 3
+session_timeout = "20m"
+
+[sign_in]
+licence = "CLAUDE_CODE_OAUTH_TOKEN"
+key = "ANTHROPIC_API_KEY"
+never = ["ANTHROPIC_AUTH_TOKEN"]
+
+[env]
+GOTOOLCHAIN = "local"
+GOPROXY = "off"
+GOCACHE = "/work/cache"
+GOTMPDIR = "/work/cache/tmp"
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+DISABLE_AUTOUPDATER = "1"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
+CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1"
+CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = "1"
+
+# Dollars per million tokens, read on 2026-12-23 at https://platform.claude.com/docs/en/about-claude/pricing
+[prices."claude-sonnet-5-6"]
+input = 2.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.10
+output = 10.0
+
+[prices."claude-opus-5-6"]
+input = 4.0
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+cache_read = 0.20
+output = 20.0
+
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+
+# The averages of the two sides in the 128 rounds of the first test.
+[estimate]
+input = 10
+cache_write_1h = 31_000
+cache_read = 150_000
+output = 3_100
+group_time = "4m"
+source = "the two sides of the first test, results/agent-rewrite-comby.md"
+
+[[arms]]
+name = "no-tool"
+role = "baseline"
+
+# The program as its project publishes it. It needs the library libev, which the image does not have. Every call leaves
+# one line in a file that the hidden check counts.
+[[arms]]
+name = "comby"
+role = "tool"
+program = "comby"
+source = "https://github.com/comby-tools/comby/blob/1.9.0/README.md"
+inputs = ["comby", "libev"]
+path = ["/work/tool/bin"]
+install = '''
+mkdir -p /work/tool/bin ~/.claude
+dpkg-deb -x /inputs/libev/libev /work/tool/libev
+cat >/work/tool/bin/comby <<'END'
+#!/bin/sh
+echo comby >>/work/tool-calls
+LD_LIBRARY_PATH=/work/tool/libev/usr/lib/x86_64-linux-gnu exec /inputs/comby/comby-1.9.0-x86_64-linux "$@"
+END
+chmod +x /work/tool/bin/comby
+echo 'The command line program comby 1.9.0 is installed here. It finds and rewrites code with templates. `comby -help` explains it.' >~/.claude/CLAUDE.md
+'''
+version = "LD_LIBRARY_PATH=/work/tool/libev/usr/lib/x86_64-linux-gnu /inputs/comby/comby-1.9.0-x86_64-linux -version"
+release = "1.9.0"
+
+[sizes.pilot]
+runs = 1
+tasks = ["go-replace-cmp", "js-node-second"]
+max_total_usd = 15
+answers = "Does everything run to the end, and does the agent find the program? It compares nothing."
+
+# Fixed before any session. There is no larger size.
+[sizes.final]
+runs = 3
+max_total_usd = 45
+answers = "Does a whole job cost more or less at list price with comby? 24 projects, 72 pairs."
+
+[inputs.claude]
+kind = "file"
+url = "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude"
+sha256 = "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
+
+[inputs.go]
+kind = "archive"
+url = "https://go.dev/dl/go1.27.3.linux-amd64.tar.gz"
+sha256 = "65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40"
+
+# Only the hidden check uses it.
+[inputs.typescript]
+kind = "archive"
+url = "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz"
+sha256 = "10e108c9cf7d5f2879053dff18515fb405abf2ccef63eaaf017d9c571687a1d3"
+
+[inputs.comby]
+kind = "archive"
+url = "https://github.com/comby-tools/comby/releases/download/1.9.0/comby-1.9.0-x86_64-linux.tar.gz"
+sha256 = "05f0a8fe06ad492a852ec122110aa75cb3d78fa8313f2e388c5bbf1cabbd5ae2"
+
+[inputs.libev]
+kind = "file"
+url = "https://snapshot.debian.org/archive/debian/20230601T000000Z/pool/main/libe/libev/libev4_4.33-1_amd64.deb"
+sha256 = "1b35aebfabf4f1dba891c9cc0b7352e8402dac4efef1e34a41359ce5bd68aacf"
+
+# The 24 repositories, each at its newest commit on 2026-12-29. None of them is in the first test.
+[inputs.gocmp]
+kind = "git"
+url = "https://github.com/google/go-cmp"
+commit = "d48f6b5daa4acf1fa41cd641c703d4986c5870f8"
+
+[inputs.hjson]
+kind = "git"
+url = "https://github.com/hjson/hjson-go"
+commit = "ecc6c06ddcb83b5b1b2e4aace9dace5f9f2a4b49"
+
+[inputs.barcode]
+kind = "git"
+url = "https://github.com/boombuler/barcode"
+commit = "ac47087d4ebfd03cac88615eb4d8da74250648c9"
+
+[inputs.copier]
+kind = "git"
+url = "https://github.com/jinzhu/copier"
+commit = "c6b47b092d9840406d0abc347e68a28a7b812643"
+
+[inputs.btree]
+kind = "git"
+url = "https://github.com/tidwall/btree"
+commit = "58eb5f5d674059a18310b0a5b62b754efb23e572"
+
+[inputs.schema]
+kind = "git"
+url = "https://github.com/gorilla/schema"
+commit = "cd59f2f12cbdfa9c06aa63e425d1fe4a806967ff"
+
+[inputs.gopherlua]
+kind = "git"
+url = "https://github.com/yuin/gopher-lua"
+commit = "75f497656b1c6864139dd2a7d88cf96d09550814"
+
+[inputs.stats]
+kind = "git"
+url = "https://github.com/montanaflynn/stats"
+commit = "58db28338f4801010a1ad1c0d08fb1d69e0ff17c"
+
+[inputs.etree]
+kind = "git"
+url = "https://github.com/beevik/etree"
+commit = "e8948b0efce89d3b3ba33f0c4457b8f5de9dcffa"
+
+[inputs.gocsv]
+kind = "git"
+url = "https://github.com/gocarina/gocsv"
+commit = "f376f13244814d6d8764ea2b6cc7bc5a99855252"
+
+[inputs.gods]
+kind = "git"
+url = "https://github.com/emirpasic/gods"
+commit = "1d83d5ae39fbb0de45a60365791ff1c8b9bae953"
+
+[inputs.xpath]
+kind = "git"
+url = "https://github.com/antchfx/xpath"
+commit = "b434a4cb832425b1c21c7ab7e871b54fd79c9666"
+
+[inputs.validator]
+kind = "git"
+url = "https://github.com/validatorjs/validator.js"
+commit = "9ff342479591ca5a43cb30000195bcf55c1bbed9"
+
+[inputs.postcss]
+kind = "git"
+url = "https://github.com/postcss/postcss"
+commit = "b6c8ec308e3122ef6c90f905ddd929faf6233e87"
+
+[inputs.ws]
+kind = "git"
+url = "https://github.com/websockets/ws"
+commit = "5fe9ed08b41905c38f1e91cad61e26db927bf3df"
+
+[inputs.pako]
+kind = "git"
+url = "https://github.com/nodeca/pako"
+commit = "23c04ddd2202a3dca75f27cac1855bddc92797d7"
+
+[inputs.semver]
+kind = "git"
+url = "https://github.com/npm/node-semver"
+commit = "10745038c12c6f98e0079b3f28365f28bf74f8e2"
+
+[inputs.showdown]
+kind = "git"
+url = "https://github.com/showdownjs/showdown"
+commit = "d1a8d16344b855ea2f37677ee8a9e0cc2c597ea4"
+
+[inputs.leaflet]
+kind = "git"
+url = "https://github.com/Leaflet/Leaflet"
+commit = "3136c6ed6ddd72a87cd68e754cb5fb8651ebe973"
+
+[inputs.express]
+kind = "git"
+url = "https://github.com/expressjs/express"
+commit = "2b40687138943154feb41dbf378b3c795db54c72"
+
+[inputs.jsdiff]
+kind = "git"
+url = "https://github.com/kpdecker/jsdiff"
+commit = "96bd4f241cb43408913d5000b2d591c499fccad9"
+
+[inputs.esprima]
+kind = "git"
+url = "https://github.com/jquery/esprima"
+commit = "512cd66c6ffd6083144b0150f09670e426252776"
+
+[inputs.argparse]
+kind = "git"
+url = "https://github.com/nodeca/argparse"
+commit = "36a3ad86c88009681e0f3c59990ac18f54604478"
+
+[inputs.ssh2]
+kind = "git"
+url = "https://github.com/mscdex/ssh2"
+commit = "0bd819100bae2c0fb12f447f1043b3bf9372f16a"

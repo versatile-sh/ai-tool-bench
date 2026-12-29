@@ -1,0 +1,1 @@
+- [Driver device place text](driver-device-place-text.md) — lat/lng, four decimals; build when new devices are ordered

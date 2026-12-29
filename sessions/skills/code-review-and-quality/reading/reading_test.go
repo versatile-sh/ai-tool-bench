@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"os"
 	"os/exec"
@@ -285,33 +286,41 @@ func TestAReaderJudgesEveryLine(t *testing.T) {
 	}
 }
 
-func TestWeKnowTheAnswerOf132Lines(t *testing.T) {
-	b := bench{test: ".."}
-	lines, err := b.known()
-	if err != nil {
-		t.Fatal(err)
-	}
-	jobs, says := map[string]int{}, map[string]int{}
-	for _, one := range lines {
-		planted, err := b.planted(one.Job)
+func TestWeKnowTheAnswersOfManyLines(t *testing.T) {
+	for folder, want := range map[string]struct {
+		lines, jobs int
+		says        map[string]int
+	}{
+		"..":               {132, 12, map[string]int{"planted": 27, right: 9, wrong: 48, style: 48}},
+		"../../../defects": {168, 24, map[string]int{"planted": 24, wrong: 48, style: 96}},
+	} {
+		b := bench{test: folder}
+		lines, err := b.known()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if jobs[one.Job]++; slices.Contains(planted, one.Says) {
-			says["planted"]++
-		} else {
-			says[one.Says]++
+		jobs, says := map[string]int{}, map[string]int{}
+		for _, one := range lines {
+			planted, err := b.planted(one.Job)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if jobs[one.Job]++; slices.Contains(planted, one.Says) {
+				says["planted"]++
+			} else {
+				says[one.Says]++
+			}
+			if !report.MatchString(one.Text) {
+				t.Errorf("%q does not look like a line of a review", one.Text)
+			}
 		}
-		if !report.MatchString(one.Text) {
-			t.Errorf("%q does not look like a line of a review", one.Text)
+		if len(lines) != want.lines || len(jobs) != want.jobs || !maps.Equal(says, want.says) {
+			t.Errorf("%s: %d lines for %d jobs: %v", folder, len(lines), len(jobs), says)
 		}
-	}
-	if len(lines) != 132 || len(jobs) != 12 || !maps.Equal(says, map[string]int{"planted": 27, right: 9, wrong: 48, style: 48}) {
-		t.Errorf("%d lines for %d jobs: %v", len(lines), len(jobs), says)
-	}
-	page, err := os.ReadFile("../README.md")
-	if err != nil || !strings.Contains(string(page), "Among the lines are 132 whose answer we know") {
-		t.Errorf("the page has another number, %v", err)
+		page, err := os.ReadFile(filepath.Join(folder, "README.md"))
+		if err != nil || !strings.Contains(string(page), fmt.Sprintf("Among the lines are %d whose answer we know", want.lines)) {
+			t.Errorf("%s has another number, %v", folder, err)
+		}
 	}
 }
 
@@ -324,12 +333,33 @@ func TestAComputerWithoutDockerIsNoChangeThatDoesNotFit(t *testing.T) {
 	}
 }
 
+func TestAPlanWithoutPartsHasItsOwnFolder(t *testing.T) {
+	small, _ := small(t)
+	plans := t.TempDir()
+	if err := os.Rename(small.test, filepath.Join(plans, "reviews")); err != nil {
+		t.Fatal(err)
+	}
+	b := bench{plan: planFile, say: io.Discard, fetch: inputs.Fetch}
+	var out []string
+	for _, name := range []string{first, second} {
+		lines := []line{named("a", "a.go:3: Get gives what Delete has removed", known, "old value"), named("a", "- a.go:7: the lock is useless", known, wrong), named("a", "a.go:9: the name is short", known, style)}
+		out = append(out, "-"+name, "m="+reader(t, lines, nil))
+	}
+	args := append([]string{"join", "-plan", filepath.Join(plans, "reviews.toml"), "-out", filepath.Join(plans, "third"), "-date", "2026-12-29"}, append(out, recording(t, "", "COUNT found 0 2\n"))...)
+	if err := b.run(t.Context(), args); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(plans, "reviews", "readings", "reviews.json")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestAReaderCanTryWhatALineSays(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs the libraries and containers")
 	}
 	var said bytes.Buffer
-	b := bench{test: "..", say: &said, fetch: inputs.Fetch}
+	b := bench{plan: "../plan.toml", test: "..", say: &said, fetch: inputs.Fetch}
 	out := filepath.Join(t.TempDir(), "reader")
 	lines := []line{named("picocolors-markup", "markup.js:68: a", open, ""), named("uuid-short", "short.go:63: b", open, "")}
 	if err := b.hand(t.Context(), out, lines, func(line) string { return "" }); err != nil {

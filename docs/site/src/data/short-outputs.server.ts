@@ -82,3 +82,69 @@ export function switchOnOf(tool: string): SwitchOn | undefined {
   }
   return commands.length > 0 ? { commands, tests } : undefined
 }
+
+/** The published result of the test that asked about searches, commits, paths and joined lines. */
+export const KIND_RESULT = 'sessions/new-forms-result'
+
+/** The kinds of that test; several commands share the answers of one kind. */
+const KINDS = ['search', 'history', 'paths', 'joined'] as const
+
+export type Kind = (typeof KINDS)[number]
+
+/** The answers of one kind that were right from the plain output and from the short one. */
+export type KindAnswers = { kind: Kind; plain: number; short: number; of: number }
+
+/** The project whose sessions Claude refused on both sides, and the kinds that have no answer from it. */
+export type Refusal = { project: string; kinds: Kind[]; projects: number; right: number; of: number }
+
+/** That test: the commands of the kinds that passed their limit, each with the answers of its kind. */
+export type KindTest = { commands: Map<string, KindAnswers>; refusal: Refusal; test: ShortTest }
+
+const kindOf = (value: unknown): Kind => {
+  const found = KINDS.find((kind) => kind === value)
+  if (!found) throw new Error(`unknown kind of a short form: ${String(value)}`)
+  return found
+}
+
+const list = (value: unknown): unknown[] => {
+  if (!Array.isArray(value)) throw new Error('a result of a short form lacks a list')
+  return value
+}
+
+export function kindsAsked(): KindTest {
+  const file: unknown = JSON.parse(readFileSync(join(dataRoot(), KIND_RESULT, 'result.json'), 'utf8'))
+  if (!isRecord(file) || !isRecord(file['refusal'])) throw new Error(`${KIND_RESULT}: no refusal`)
+  const rows = list(file['kinds']).filter(isRecord)
+  const commands = new Map(
+    rows
+      .filter((row) => row['reads_as_well'] === true)
+      .flatMap((row) => {
+        const answers: KindAnswers = {
+          kind: kindOf(row['kind']),
+          plain: count(row['right_plain']),
+          short: count(row['right_short']),
+          of: count(row['of']),
+        }
+        return list(row['commands']).map((command) => [text(command), answers] as const)
+      }),
+  )
+  const kinds = list(file['refusal']['kinds']).map(kindOf)
+  const refused = rows.find((row) => row['kind'] === kinds[0])
+  return {
+    commands,
+    refusal: {
+      project: text(file['refusal']['project']),
+      kinds,
+      projects: count(refused?.['projects']),
+      right: count(refused?.['right_short']),
+      of: count(refused?.['of']),
+    },
+    test: {
+      commands: [...commands.keys()],
+      projects: count(rows[0]?.['projects']),
+      model: text(file['model']),
+      recorded: text(file['recorded']),
+      href: `${suiteById('ai')?.repository}/blob/main/${KIND_RESULT}/README.md`,
+    },
+  }
+}

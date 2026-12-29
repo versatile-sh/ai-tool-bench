@@ -58,6 +58,24 @@ func TestALookSaysWhenNothingIsLeftToDoBetter(t *testing.T) {
 	}
 }
 
+func TestALookStopsWhenTheJobsAreTooEasy(t *testing.T) {
+	p := realPlan(t)
+	pilot := p.Sizes["pilot"]
+	rec := madeUp(t, p, pilot)
+	for right, stops := range map[int]bool{17: false, 18: true} {
+		for i := range rec.Sessions {
+			rec.Sessions[i].Counts = []Count{{"gone", right, 20}, {"same", 20, 20}}
+		}
+		for _, most := range []float64{0, 85} {
+			pilot.TooEasyPct = most
+			said := strings.Contains(strings.Join(p.Look(rec, pilot, p.Sizes["normal"], []string{"rtk"}).Problems, "\n"), "too easy")
+			if said != (stops && most > 0) {
+				t.Errorf("%d of 20 with a limit of %g of 100: too easy is %t", right, most, said)
+			}
+		}
+	}
+}
+
 func TestALookAtASkillAsksWhetherItWasLoaded(t *testing.T) {
 	p := realPlan(t)
 	pilot := p.Sizes["pilot"]

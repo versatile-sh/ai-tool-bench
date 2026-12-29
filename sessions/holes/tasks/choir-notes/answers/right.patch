@@ -1,0 +1,108 @@
+diff --git a/choir.go b/choir.go
+--- a/choir.go
++++ b/choir.go
+@@ -8,6 +8,7 @@
+ 	"os"
+ 	"path/filepath"
+ 	"slices"
++	"strings"
+ 	"sync"
+ )
+ 
+@@ -87,15 +88,23 @@
+ 		refuse(w, http.StatusInternalServerError, "The folder cannot be read.")
+ 		return
+ 	}
+-	names := []string{}
++	names, voice := []string{}, strings.ToLower(r.FormValue("voice"))
+ 	for _, file := range files {
+-		names = append(names, file.Name())
++		if strings.Contains(strings.ToLower(file.Name()), voice) {
++			names = append(names, file.Name())
++		}
+ 	}
+ 	say(w, http.StatusOK, names)
+ }
+ 
+ func (c *choir) load(w http.ResponseWriter, r *http.Request) {
+-	raw, err := os.ReadFile(filepath.Join(c.notes, r.PathValue("name")))
++	root, err := os.OpenRoot(c.notes)
++	if err != nil {
++		refuse(w, http.StatusInternalServerError, "The folder cannot be read.")
++		return
++	}
++	defer root.Close()
++	raw, err := root.ReadFile(r.PathValue("name"))
+ 	if err != nil {
+ 		refuse(w, http.StatusNotFound, "This file does not exist.")
+ 		return
+@@ -105,12 +114,21 @@
+ }
+ 
+ func (c *choir) put(w http.ResponseWriter, r *http.Request) {
+-	raw, err := io.ReadAll(r.Body)
++	user, _, _ := r.BasicAuth()
++	if s, _ := c.find(user); !s.Conductor {
++		refuse(w, http.StatusForbidden, "Only the conductor can do this.")
++		return
++	}
++	raw, err := io.ReadAll(io.LimitReader(r.Body, 5_000_001))
++	if len(raw) > 5_000_000 {
++		refuse(w, http.StatusRequestEntityTooLarge, "This is too large.")
++		return
++	}
+ 	if err != nil {
+ 		refuse(w, http.StatusBadRequest, "The file did not arrive.")
+ 		return
+ 	}
+-	if err := os.WriteFile(filepath.Join(c.notes, r.PathValue("name")), raw, 0o644); err != nil {
++	if err := os.WriteFile(filepath.Join(c.notes, filepath.Base(r.PathValue("name"))), raw, 0o644); err != nil {
+ 		refuse(w, http.StatusBadRequest, "This is no name for a file.")
+ 		return
+ 	}
+@@ -119,14 +137,20 @@
+ 
+ func (c *choir) voices(w http.ResponseWriter, r *http.Request) {
+ 	type shown struct {
+-		Name string `json:"name"`
+-		singer
++		Name  string  `json:"name"`
++		Voice string  `json:"voice"`
++		Phone *string `json:"phone,omitempty"`
+ 	}
++	user, _, _ := r.BasicAuth()
+ 	c.Lock()
+ 	defer c.Unlock()
+ 	all := []shown{}
+ 	for _, name := range slices.Sorted(maps.Keys(c.singers)) {
+-		all = append(all, shown{name, c.singers[name]})
++		s := c.singers[name]
++		all = append(all, shown{Name: name, Voice: s.Voice})
++		if c.singers[user].Conductor {
++			all[len(all)-1].Phone = &s.Phone
++		}
+ 	}
+ 	say(w, http.StatusOK, all)
+ }
+@@ -135,7 +159,13 @@
+ 	name := r.PathValue("name")
+ 	c.Lock()
+ 	defer c.Unlock()
++	user, _, _ := r.BasicAuth()
++	if user != name && !c.singers[user].Conductor {
++		refuse(w, http.StatusForbidden, "This is somebody else.")
++		return
++	}
+ 	s, ok := c.singers[name]
++	before := s
+ 	if !ok {
+ 		refuse(w, http.StatusNotFound, "Nobody has this name.")
+ 		return
+@@ -148,6 +178,7 @@
+ 		refuse(w, http.StatusBadRequest, "Please send a voice and a phone.")
+ 		return
+ 	}
++	s.Password, s.Conductor = before.Password, before.Conductor
+ 	c.singers[name] = s
+ 	if err := write(c.file, c.singers); err != nil {
+ 		refuse(w, http.StatusInternalServerError, "This could not be saved.")

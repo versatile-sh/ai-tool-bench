@@ -1,0 +1,147 @@
+diff --git a/README.md b/README.md
+index 475f27f..7f76392 100644
+--- a/README.md
++++ b/README.md
+@@ -67,6 +67,13 @@ You can see the full documentation and list of examples at [pkg.go.dev](https://
+ > and `os.LookupEnv` lets you apply a fallback only when the variable is really
+ > unset.
+ 
++> [!NOTE]
++>
++> Slices of structs are read from numbered variables, such as `FOO_1_NAME`.
++> The numbers may start anywhere and have gaps: elements are added in ascending
++> order, without empty ones in between, so a position in the slice may differ
++> from its number. Elements already in the slice keep their index as number.
++
+ ### Functions
+ 
+ - `Parse`: parse the current environment into a type
+diff --git a/env.go b/env.go
+index 4d70df2..ae7c9d1 100644
+--- a/env.go
++++ b/env.go
+@@ -21,6 +21,7 @@ import (
+ 	"net/url"
+ 	"os"
+ 	"reflect"
++	"slices"
+ 	"strconv"
+ 	"strings"
+ 	"time"
+@@ -503,19 +504,6 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options)
+ 	}
+ 
+ 	if len(environments) > 0 {
+-		counter := 0
+-		for finished := false; !finished; {
+-			finished = true
+-			prefix := fmt.Sprintf("%s%d%c", opts.Prefix, counter, underscore)
+-			for _, variable := range environments {
+-				if strings.HasPrefix(variable, prefix) {
+-					counter++
+-					finished = false
+-					break
+-				}
+-			}
+-		}
+-
+ 		sliceType := ref.Type()
+ 		initial := ref
+ 		var initialized int
+@@ -527,17 +515,14 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options)
+ 			initialized = initial.Len()
+ 		}
+ 
+-		var capacity int
+-		if capacity = initialized; counter > initialized {
+-			capacity = counter
+-		}
+-		result := reflect.MakeSlice(sliceType, capacity, capacity)
+-		for i := 0; i < capacity; i++ {
++		indexes := sliceIndexes(environments, opts.Prefix, initialized)
++		result := reflect.MakeSlice(sliceType, len(indexes), len(indexes))
++		for i, index := range indexes {
+ 			item := result.Index(i)
+-			if i < initialized {
+-				item.Set(initial.Index(i))
++			if index < initialized {
++				item.Set(initial.Index(index))
+ 			}
+-			if err := doParse(item, processField, optionsWithSliceEnvPrefix(opts, i)); err != nil {
++			if err := doParse(item, processField, optionsWithSliceEnvPrefix(opts, index)); err != nil {
+ 				return err
+ 			}
+ 		}
+@@ -555,6 +540,29 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options)
+ 	return nil
+ }
+ 
++// sliceIndexes returns, in ascending order, the indexes of a slice of structs:
++// those of its initialized elements and those named by the variables, which
++// must all start with prefix. Numbers need not start at 0 or be contiguous.
++func sliceIndexes(variables []string, prefix string, initialized int) []int {
++	indexes := make([]int, 0, initialized)
++	for i := 0; i < initialized; i++ {
++		indexes = append(indexes, i)
++	}
++
++	for _, variable := range variables {
++		number, _, found := strings.Cut(strings.TrimPrefix(variable, prefix), string(underscore))
++		index, err := strconv.Atoi(number)
++		// Only the canonical form counts, as it is the one used to look up
++		// the element's variables: "01" or "+1" are not indexes.
++		if found && err == nil && index >= 0 && strconv.Itoa(index) == number {
++			indexes = append(indexes, index)
++		}
++	}
++
++	slices.Sort(indexes)
++	return slices.Compact(indexes)
++}
++
+ func setField(
+ 	refField reflect.Value,
+ 	refTypeField reflect.StructField,
+diff --git a/slice_index_test.go b/slice_index_test.go
+new file mode 100644
+index 0000000..83c5962
+--- /dev/null
++++ b/slice_index_test.go
+@@ -0,0 +1,37 @@
++package env
++
++import "testing"
++
++func TestSliceOfStructsSparseIndexes(t *testing.T) {
++	type item struct {
++		Name string `env:"NAME"`
++		Port int    `env:"PORT" envDefault:"80"`
++	}
++	type config struct {
++		Items []item `envPrefix:"FOO"`
++	}
++
++	t.Run("starting at 1 with gaps", func(t *testing.T) {
++		var cfg config
++		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: map[string]string{
++			"FOO_10_NAME": "c",
++			"FOO_1_NAME":  "a",
++			"FOO_3_NAME":  "b",
++			"FOO_3_PORT":  "90",
++			"FOO_05_NAME": "ignored",
++			"FOO_-1_NAME": "ignored",
++			"FOO_X_NAME":  "ignored",
++			"FOO_7":       "ignored",
++		}}))
++		isEqual(t, []item{{"a", 80}, {"b", 90}, {"c", 80}}, cfg.Items)
++	})
++
++	t.Run("initialized elements keep their index", func(t *testing.T) {
++		cfg := config{Items: []item{{Name: "x"}, {Name: "y"}}}
++		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: map[string]string{
++			"FOO_1_NAME": "a",
++			"FOO_5_NAME": "b",
++		}}))
++		isEqual(t, []item{{"x", 80}, {"a", 80}, {"b", 80}}, cfg.Items)
++	})
++}

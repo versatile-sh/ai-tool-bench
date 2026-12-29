@@ -1,0 +1,57 @@
+diff --git a/src/board.ts b/src/board.ts
+index 853331eecaea980e90473ff686b4ec8edfee4b91..fb8ba2edc60e9ee619890d685809c591267c89cf 100644
+--- a/src/board.ts
++++ b/src/board.ts
+@@ -1,6 +1,6 @@
+ import type { Message } from './messages.ts'
+ 
+-type Entry = { student: string; exam: string; day: string; points?: number; why?: string }
++type Entry = { student: string; exam: string; day: string; points?: number; why?: string; corrected?: string }
+ 
+ export class Board {
+   private entries: Entry[] = []
+@@ -14,6 +14,10 @@ export class Board {
+     if (!entry || entry.why) return
+     if (message.kind === 'graded') entry.points = message.points
+     if (message.kind === 'withdrawn') entry.why = message.why
++    if (message.kind === 'corrected' && entry.points !== undefined) {
++      entry.points = message.points
++      entry.corrected = message.day
++    }
+   }
+ 
+   report(): string[] {
+@@ -22,8 +26,9 @@ export class Board {
+       if (points !== undefined && !why) graded.set(exam, [...(graded.get(exam) ?? []), points])
+     }
+     return [
+-      ...this.entries.map(({ student, exam, day, points, why }) => {
+-        return `${student}, ${exam} on ${day}: ${why ? `withdrawn (${why})` : (points ?? 'open')}`
++      ...this.entries.map(({ student, exam, day, points, why, corrected }) => {
++        const result = why ? `withdrawn (${why})` : (points ?? 'open')
++        return `${student}, ${exam} on ${day}: ${result}` + (corrected && !why ? `, corrected on ${corrected}` : '')
+       }),
+       ...[...graded].sort(([a], [b]) => (a < b ? -1 : 1)).map(([exam, all]) => `${exam}: ${all.length} graded, best ${Math.max(...all)}`),
+     ]
+diff --git a/src/messages.ts b/src/messages.ts
+index dfbd9981c051a65bd1e815646d4f8dc1ff67cfd5..aa743524a4d3aea4a2e8d93c502529fe6f02e5b3 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,15 @@ export type Message =
+   | { kind: 'registered'; student: string; exam: string; day: string }
+   | { kind: 'graded'; student: string; exam: string; points: number }
+   | { kind: 'withdrawn'; student: string; exam: string; why: 'ill' | 'late' | 'other' }
++  | { kind: 'corrected'; student: string; exam: string; points: number; day: string }
+ 
+-/** Reads one line. */
++const FIELDS: Record<string, string[]> = { registered: ['student', 'exam', 'day'], graded: ['student', 'exam', 'points'], withdrawn: ['student', 'exam', 'why'], corrected: ['student', 'exam', 'points', 'day'] }
++
++/** Reads one line, and throws when a field is missing. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  for (const field of FIELDS[message.kind] ?? []) {
++    if (message[field] === undefined) throw new Error(`${field} is missing`)
++  }
++  return message
+ }

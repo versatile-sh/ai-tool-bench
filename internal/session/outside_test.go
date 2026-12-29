@@ -281,7 +281,7 @@ func TestEveryFreeAnswerHasATruthForItsReaders(t *testing.T) {
 	if len(jobs) == 0 {
 		t.Fatal("no jobs")
 	}
-	reads := regexp.MustCompile(`\breply\b|REPLY|Reply\(`)
+	reads := regexp.MustCompile(`(?:^|[^-\w])reply\b|REPLY|Reply\(`)
 	for _, file := range jobs {
 		job := filepath.Base(filepath.Dir(file))
 		held, err := filepath.Glob(filepath.Join(filepath.Dir(file), "check", "*"))

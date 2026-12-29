@@ -119,6 +119,9 @@ func (row *Row) failed(check string) bool {
 
 func (r *Recording) asked(row *Row) string {
 	task, _ := r.Tasks.Get(row.Task)
+	if len(task.Requests) == 0 {
+		return strings.TrimSpace(task.Prompt)
+	}
 	for _, one := range task.Requests {
 		if row.Request != nil && one.ID == row.Request.ID {
 			return one.Text

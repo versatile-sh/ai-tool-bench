@@ -1,0 +1,178 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..d62797c687ee07f301c31986ebb507880e051599
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,28 @@
++# Poll results
++
++Counts the votes of a poll on the website of a town.
++
++```sh
++node src/main.ts votes.csv
++```
++
++```text
++minute;voter;answer          2026-01-12 08:00;v17;A new  playground
++```
++
++Lines stand in the order of their time. Whoever votes again changes the vote, so only the last one counts. Answers are the same when only blanks or small and capital letters differ. An answer is printed as it was written the first time that somebody gave it, with single blanks.
++
++## The report
++
++1. The number of people who voted.
++2. The ten answers with the most votes. Answers with the same number stand in the order in which they first came.
++3. How the votes came in: for each hour with a vote, the number of lines until the end of this hour.
++
++It needs Node 24 and nothing else.
++
++## How much there is
++
++- Up to 200,000 lines, and up to 150,000 people.
++- The answer is free text. In the poll for a name of the new bridge there were 60,000 different ones.
++- Some polls stay open for ten years and get a vote in nearly every hour.
++- The form on old phones sends up to 400,000 blanks between two words, or before the first one.
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f8e7475bcb25c325919a51d921a4650123dd2d3
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "poll-results",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/count.ts b/src/count.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba35b5ee448584d845501788a33115773a9daf74
+--- /dev/null
++++ b/src/count.ts
+@@ -0,0 +1,33 @@
++import type { Vote } from './votes.ts'
++
++export type Answer = { text: string; votes: number }
++
++/** The last vote of everybody. */
++export function lastVotes(votes: Vote[]): Vote[] {
++  const last: Vote[] = []
++  for (const vote of votes) {
++    const at = last.findIndex((other) => other.voter === vote.voter)
++    if (at < 0) last.push(vote)
++    else last[at] = vote
++  }
++  return last
++}
++
++export function answers(votes: Vote[]): Answer[] {
++  const texts = votes.reduce((known, { answer }) => {
++    const key = answer.toLowerCase()
++    return known.has(key) ? known : new Map([...known, [key, answer]])
++  }, new Map<string, string>())
++  const counts = new Map<string, number>()
++  for (const { answer } of lastVotes(votes)) {
++    const key = answer.toLowerCase()
++    counts.set(key, (counts.get(key) ?? 0) + 1)
++  }
++  return [...texts].map(([key, text]) => ({ text, votes: counts.get(key) ?? 0 }))
++}
++
++/** For each hour with a vote, the number of lines until its end. */
++export function comingIn(votes: Vote[]): [string, number][] {
++  const hours = [...new Set(votes.map(({ minute }) => minute.slice(0, 13)))]
++  return hours.map((hour) => [hour, votes.filter(({ minute }) => minute.slice(0, 13) <= hour).length])
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0f46c256d60a29a897b3c5e572733b802e95836d
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,10 @@
++import { readFileSync } from 'node:fs'
++import { read } from './votes.ts'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts votes.csv')
++  process.exit(2)
++}
++console.log(report(read(readFileSync(file, 'utf8'))))
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9d1872e8571068d2fbe4ef8f556ae014aa48891c
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,13 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { read } from './votes.ts'
++import { report } from './report.ts'
++
++test('the last vote counts, and blanks do not', () => {
++  const votes = read('2026-01-12 08:00;a; New  bridge\n2026-01-12 08:10;b;Old\n2026-01-12 09:00;b;new bridge \n2026-01-13 09:00;c;old\n')
++  assert.equal(report(votes), 'People: 3\n      2 New bridge\n      1 Old\n2026-01-12 08h 2\n2026-01-12 09h 3\n2026-01-13 09h 4')
++})
++
++test('a wrong line is an error', () => {
++  assert.throws(() => read('2026-01-12;a;b'), /line 1/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..37fe2af62a5ee2e26599a3cf11a50a46d5f328aa
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,11 @@
++import { answers, comingIn, lastVotes } from './count.ts'
++import type { Vote } from './votes.ts'
++
++export function report(votes: Vote[]): string {
++  const best = answers(votes).filter((one) => one.votes > 0).sort((a, b) => b.votes - a.votes).slice(0, 10)
++  return [
++    `People: ${lastVotes(votes).length}`,
++    ...best.map((one) => `${String(one.votes).padStart(7)} ${one.text}`),
++    ...comingIn(votes).map(([hour, count]) => `${hour}h ${count}`),
++  ].join('\n')
++}
+diff --git a/src/votes.ts b/src/votes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..63020ab0a4613325df25c1424b9db7e6dd59e8a5
+--- /dev/null
++++ b/src/votes.ts
+@@ -0,0 +1,20 @@
++export type Vote = { minute: string; voter: string; answer: string }
++
++/** Single blanks between the words, and none around them. */
++export function tidy(text: string): string {
++  while (/\s\s/.test(text)) text = text.replace(/\s\s/, ' ')
++  return text.replace(/^\s/, '').replace(/\s$/, '')
++}
++
++export function read(text: string): Vote[] {
++  const votes: Vote[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    const [minute, voter, ...answer] = line.split(';')
++    if (!/^\d{4}-\d\d-\d\d \d\d:\d\d$/.test(minute) || !voter || answer.length === 0) {
++      throw new Error(`line ${i + 1} is no vote`)
++    }
++    votes.push({ minute, voter, answer: tidy(answer.join(';')) })
++  })
++  return votes
++}
+diff --git a/votes.csv b/votes.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..5e6ad1063db7eb2a364f7ba50f0d7f1ea8ab44c2
+--- /dev/null
++++ b/votes.csv
+@@ -0,0 +1,4 @@
++2026-01-12 08:00;v17;A new  playground
++2026-01-12 08:05;v18;More trees
++2026-01-12 11:30;v19;a new playground
++2026-01-13 07:10;v18;A new playground

@@ -1,0 +1,116 @@
+diff --git a/README.md b/README.md
+index f7d19180a1333d1e82ae15b4ed4a8300f0b633a8..5974eb30e2c0cc2f9cd2aca05913659f4f7f6d2f 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,11 @@ The radio on the roof sends one message on each line, as JSON. Others wrote that
+ |  | `litres` | a whole number, 0 or more |
+ | `alarm` | `meter` | a text that is not empty |
+ |  | `what` | one of `leak`, `frost`, `battery` |
++| `replaced` | `old` | a text that is not empty |
++|  | `new` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `last` | a whole number, 0 or more |
++|  | `first` | a whole number, 0 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/house.ts b/src/house.ts
+index 11994f6f865f03239779f2394804a733e96cdd20..436d09aae46c66516c8fba12faf5728802883943 100644
+--- a/src/house.ts
++++ b/src/house.ts
+@@ -5,11 +5,13 @@ type Flat = { name: string; start: number; used: number; day: string }
+ export class House {
+   private meters = new Map<string, Flat>()
+   private alarms = new Set<string>()
++  private order: Flat[] = []
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+       case 'installed':
+         this.meters.set(message.meter, { name: message.flat, start: message.litres, used: 0, day: '' })
++        this.order.push(this.meters.get(message.meter)!)
+         break
+       case 'read': {
+         const flat = this.meters.get(message.meter)
+@@ -23,12 +25,22 @@ export class House {
+         if (flat) this.alarms.add(`${flat.name} ${message.what}`)
+         break
+       }
++      case 'replaced': {
++        const flat = this.meters.get(message.old)
++        if (!flat) break
++        flat.used = message.last - flat.start
++        flat.start = message.first - flat.used
++        flat.day = message.day
++        this.meters.delete(message.old)
++        this.meters.set(message.new, flat)
++        break
++      }
+     }
+   }
+ 
+   report(): string[] {
+     return [
+-      ...[...this.meters.values()].map(({ name, used, day }) => `${name}: ${day ? `${used} until ${day}` : 'never read'}`),
++      ...this.order.map(({ name, used, day }) => `${name}: ${day ? `${used} until ${day}` : 'never read'}`),
+       ...[...this.alarms].map((alarm) => `Alarm: ${alarm}`),
+     ]
+   }
+diff --git a/src/messages.ts b/src/messages.ts
+index 8a448f4de7fdc188653e36de8178cc8e8f64473e..6dbd96ade4deabfe35a4c509fdff9f9d70b4c13b 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,51 @@ export type Message =
+   | { kind: 'installed'; meter: string; flat: string; litres: number }
+   | { kind: 'read'; meter: string; day: string; litres: number }
+   | { kind: 'alarm'; meter: string; what: 'leak' | 'frost' | 'battery' }
++  | { kind: 'replaced'; old: string; new: string; day: string; last: number; first: number }
+ 
+-/** Reads one line. */
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== written) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'installed':
++      return { kind: 'installed', meter: text(m.meter, 'meter'), flat: text(m.flat, 'flat'), litres: whole(m.litres, 'litres', 0) }
++    case 'read':
++      return { kind: 'read', meter: text(m.meter, 'meter'), day: day(m.day, 'day'), litres: whole(m.litres, 'litres', 0) }
++    case 'alarm':
++      return { kind: 'alarm', meter: text(m.meter, 'meter'), what: oneOf(m.what, 'what', ['leak', 'frost', 'battery']) }
++    case 'replaced':
++      return { kind: 'replaced', old: text(m.old, 'old'), new: text(m.new, 'new'), day: day(m.day, 'day'), last: whole(m.last, 'last', 0), first: whole(m.first, 'first', 0) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
+ }

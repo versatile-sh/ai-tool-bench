@@ -10,6 +10,7 @@ import type {
 import type { Share } from '../../kit/state.tsx'
 import { mostOnlyWords } from '../../../src/data/answers.ts'
 import { isSlight } from '../../../src/data/duel.ts'
+import { excludedOf } from '../../../src/data/excluded.ts'
 import { recordedWords } from '../../../src/data/first-part.ts'
 import { lossOf } from '../../../src/data/loss.ts'
 import { isOneSided, leanOf, situationOf, type Situation } from '../../../src/data/situation.ts'
@@ -420,6 +421,31 @@ function workOf(language: LanguageId, answer: Answer): { rest: string; bad?: str
   }
 }
 
+/** How many came out right with the tool and without it, beside a saving that they put in doubt. */
+export const againstWords = (language: LanguageId, own: number, without: number): string =>
+  language === 'en'
+    ? `but ${int(language, own)} right against ${int(language, without)}`
+    : `mas ${int(language, own)} certas contra ${int(language, without)}`
+
+/** Why a result has another colour than its number alone would have, for the place right beside it. */
+export function whyOf(
+  language: LanguageId,
+  answer: Answer,
+  right?: { without: number; own: number },
+): string | undefined {
+  const { change, proven, failed, fewer, lost, loss = 0 } = answer
+  const { tone, catch: caught } = toneOf(answer)
+  if (tone === 'good') return caught ? WITH_CATCH[language] : undefined
+  if (tone === 'bad' && proven && change > 0) return undefined
+  if (right && right.own < right.without) return againstWords(language, right.own, right.without)
+  if (failed) return FAILING[language]
+  if (fewer) return FEWER_RIGHT[language]
+  return lost ? goneWords(language, loss) : headlineOf(answer)[language].toLowerCase()
+}
+
+/** Said beside a number that is not proven. */
+export const MAY_BE_CHANCE: Words = { en: 'may be chance', 'pt-br': 'pode ser acaso' }
+
 /** What a test answers, with its one number and what gets lost. */
 export function sentenceOf(language: LanguageId, answer: Answer, kept: string): Said {
   const { main, change, proven, failed, lost, loss = 0 } = answer
@@ -487,6 +513,28 @@ export function sentenceOf(language: LanguageId, answer: Answer, kept: string): 
   return { before: '', figure, after: ` ${way}${rest}${simplerOf(language, answer)}`, ...(bad && { bad }) }
 }
 
+type End = 'less' | 'more'
+
+const LIMITS: Record<Answer['main'], Record<End, (size: string) => Words>> = {
+  price: {
+    less: (size) => ({ en: `no saving above ${size}`, 'pt-br': `nenhuma economia acima de ${size}` }),
+    more: (size) => ({ en: `no extra cost above ${size}`, 'pt-br': `nenhum custo extra acima de ${size}` }),
+  },
+  read: {
+    less: (size) => ({ en: `not more than ${size} shorter`, 'pt-br': `no máximo ${size} menor` }),
+    more: (size) => ({ en: `not more than ${size} longer`, 'pt-br': `no máximo ${size} maior` }),
+  },
+}
+
+/** What a test without a verdict rules out for a typical example, the saving first, each as a part of a sentence; `only` one way. */
+export function limitsOf(language: LanguageId, answer: Answer, only?: End): string[] {
+  const excluded = excludedOf(answer) ?? {}
+  return (['less', 'more'] as const).flatMap((way) => {
+    const size = only && way !== only ? undefined : excluded[way]
+    return size === undefined ? [] : [LIMITS[answer.main][way](share(language, size))[language]]
+  })
+}
+
 /** What has to be said beside the number of an answer: the doubt, the loss and the simpler way. */
 export function notesOf(
   language: LanguageId,
@@ -496,7 +544,7 @@ export function notesOf(
   const { main, change, proven, failed, fewer, lost, loss = 0, doubt, simpler, onTheseJobs } = answer
   const t = (en: string, pt: string): string => (language === 'en' ? en : pt)
   const name = simpler && (SIMPLER[simpler.name.en]?.[language] ?? `“${simpler.name[language]}”`)
-  const chance = doubtOf(language, answer, { en: 'may be chance', 'pt-br': 'pode ser acaso' })
+  const chance = doubtOf(language, answer, MAY_BE_CHANCE)
   const nothing = onTheseJobs
     ? t('nothing lost on these jobs', 'nada se perde nestas tarefas')
     : t('nothing lost', 'nada se perde')
@@ -509,13 +557,14 @@ export function notesOf(
   const bad = failing ?? (lost && !gone.mild ? gone.short : undefined)
   const notes = [
     !proven && !isStill(answer) && chance,
+    limitsOf(language, answer, change < 0 ? 'less' : 'more')[0],
     answer.waiting && t('too early to say about quality', 'cedo para falar da qualidade'),
     failing,
     !failed && lost && gone.short,
     !lost && name && simpler.more && t(`${name} shortens more`, `${name} encurta mais`),
     !lost && name && !simpler.more && t(`${name} may do as well`, `${name} pode bastar`),
     proven && change < 0 && !doubt && !simpler && nothing,
-  ].filter((note): note is string => Boolean(note))
+  ].filter((note) => typeof note === 'string')
   return { notes, ...(bad && { bad }) }
 }
 

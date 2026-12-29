@@ -1,0 +1,308 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..bab1bc47f53a1f6d2767e834b82c04504924e9a9
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,26 @@
++# Address merge
++
++Joins the address lists of all groups of a club into one, so that nobody gets the same letter twice.
++
++```sh
++go run . lists.txt
++```
++
++```text
++choir | Anna Berg | anna@mail.example, a.berg@work.example | 0171 555
++```
++
++A line has the group, the name, the mail addresses and the telephone numbers (none, one or more). Lines are the same person when they share a mail address or a telephone number, also over other lines: if A shares with B, and B with C, all three are one person. In mail addresses small and capital letters are the same. In telephone numbers only the digits count.
++
++## The report
++
++1. How many lines there are, and how many people.
++2. The ten people with the most lines: the name of their first line, the groups in the order of the alphabet, and the number of lines. When two have the same number, the one whose first line comes first stands first.
++3. Domains that look like a typing error: when a domain has one letter more, less or other than one of the five largest domains, it is printed with that one and the number of its addresses, in the order of the alphabet. A domain is what stands behind the `@`.
++
++## How much there is
++
++- 200,000 lines with half a million addresses. Most of them are from a few large domains, and some domains have very long names.
++- One family stands in a chain: somebody joined 60,000 lines by giving each one the number of the line before it.
++- The office itself has one line with 60,000 telephone numbers, one for each room.
++- Every course is a group of its own. The office is in all of them, with 80,000 lines.
+diff --git a/domains.go b/domains.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..68cc43424775b1801cfc493081697f21797e859e
+--- /dev/null
++++ b/domains.go
+@@ -0,0 +1,56 @@
++package main
++
++import (
++	"cmp"
++	"maps"
++	"slices"
++	"strings"
++)
++
++type typo struct {
++	domain, meant string
++	count         int
++}
++
++func distance(a, b string) int {
++	row := make([]int, len(b)+1)
++	for j := range row {
++		row[j] = j
++	}
++	for i := range len(a) {
++		before := row[0]
++		row[0] = i + 1
++		for j := range len(b) {
++			cost := before
++			if a[i] != b[j] {
++				cost = 1 + min(before, row[j], row[j+1])
++			}
++			before, row[j+1] = row[j+1], cost
++		}
++	}
++	return row[len(b)]
++}
++
++func typos(entries []entry) []typo {
++	count := map[string]int{}
++	var domains []string
++	for _, e := range entries {
++		for _, mail := range e.mails {
++			_, domain, _ := strings.Cut(mail, "@")
++			count[domain]++
++			domains = append(domains, domain)
++		}
++	}
++	known := slices.SortedFunc(maps.Keys(count), func(a, b string) int {
++		return cmp.Or(cmp.Compare(count[b], count[a]), strings.Compare(a, b))
++	})
++	found := map[string]typo{}
++	for _, domain := range domains {
++		for _, meant := range known[:min(5, len(known))] {
++			if _, there := found[domain]; !there && distance(domain, meant) == 1 {
++				found[domain] = typo{domain, meant, count[domain]}
++			}
++		}
++	}
++	return slices.SortedFunc(maps.Values(found), func(a, b typo) int { return strings.Compare(a.domain, b.domain) })
++}
+diff --git a/entry.go b/entry.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..86b257b475eea14bdb105a1e1e5a266c6cef10bb
+--- /dev/null
++++ b/entry.go
+@@ -0,0 +1,56 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"slices"
++	"strings"
++)
++
++type entry struct {
++	group, name   string
++	mails, phones []string
++}
++
++func read(file string) ([]entry, error) {
++	text, err := os.ReadFile(file)
++	if err != nil {
++		return nil, err
++	}
++	var entries []entry
++	for line := range strings.Lines(string(text)) {
++		if strings.TrimSpace(line) == "" {
++			continue
++		}
++		parts := strings.Split(line, "|")
++		if len(parts) != 4 {
++			return nil, fmt.Errorf("%.60q does not have four parts", line)
++		}
++		entries = append(entries, entry{
++			group:  strings.TrimSpace(parts[0]),
++			name:   strings.TrimSpace(parts[1]),
++			mails:  list(strings.ToLower(parts[2]), strings.TrimSpace),
++			phones: list(parts[3], digits),
++		})
++	}
++	return entries, nil
++}
++
++func digits(phone string) string {
++	return strings.Map(func(c rune) rune {
++		if c < '0' || c > '9' {
++			return -1
++		}
++		return c
++	}, phone)
++}
++
++func list(text string, clean func(string) string) []string {
++	var items []string
++	for item := range strings.SplitSeq(text, ",") {
++		if item = clean(item); item != "" && !slices.Contains(items, item) {
++			items = append(items, item)
++		}
++	}
++	return items
++}
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba50518c95d7a146e561b8764c73bb84d65405f6
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module club.example/merge
++
++go 1.27
+diff --git a/lists.txt b/lists.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..a4d902af23e67d31e11a9fa36bc05b95728f3e70
+--- /dev/null
++++ b/lists.txt
+@@ -0,0 +1,3 @@
++choir  | Anna Berg  | anna@mail.example, a.berg@work.example | 0171 555
++tennis | A. Berg    | A.Berg@work.example                    |
++chess  | Otto Stein | otto@mial.example                      | 0171 777, 0171 888
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..05cb09f2c0cf5411cd066717b4937c5fd5842eeb
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,19 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++func main() {
++	if len(os.Args) != 2 {
++		fmt.Fprintln(os.Stderr, "usage: merge lists.txt")
++		os.Exit(2)
++	}
++	entries, err := read(os.Args[1])
++	if err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++	fmt.Print(report(entries))
++}
+diff --git a/merge_test.go b/merge_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f0be752ab4bce78d9cdb015f4c86a1a0d2fa99d
+--- /dev/null
++++ b/merge_test.go
+@@ -0,0 +1,16 @@
++package main
++
++import "testing"
++
++func TestReport(t *testing.T) {
++	got := report([]entry{
++		{"tennis", "Anna Berg", []string{"anna@mail.example"}, []string{"0171555"}},
++		{"choir", "A. Berg", []string{"berg@work.example"}, []string{"0171555"}},
++		{"chess", "Otto", []string{"otto@mail.example", "otto@mial.example"}, nil},
++		{"board", "Berg", []string{"berg@work.example", "berg@mai.example"}, nil},
++	})
++	want := "4 lines, 2 people\n     3 Anna Berg (board, choir, tennis)\n     1 Otto (chess)\nmai.example: did they mean mail.example? 1\nmail.example: did they mean mai.example? 2\n"
++	if got != want {
++		t.Errorf("got\n%swant\n%s", got, want)
++	}
++}
+diff --git a/people.go b/people.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..4629ff6ceca1d72e1a36484580fa877bde07545a
+--- /dev/null
++++ b/people.go
+@@ -0,0 +1,53 @@
++package main
++
++import "slices"
++
++type person struct {
++	name   string
++	groups []string
++	lines  int
++}
++
++func people(entries []entry) []person {
++	same := make([]int, len(entries))
++	for i := range same {
++		same[i] = i
++	}
++	first := func(line int) int {
++		for same[line] != line {
++			line = same[line]
++		}
++		return line
++	}
++	owner := map[string]int{}
++	for i, e := range entries {
++		for _, key := range slices.Concat(e.mails, e.phones) {
++			if other, known := owner[key]; known {
++				a, b := first(other), first(i)
++				same[max(a, b)] = min(a, b)
++			} else {
++				owner[key] = i
++			}
++		}
++	}
++	var all []person
++	at := map[int]int{}
++	for i, e := range entries {
++		one := first(i)
++		who, known := at[one]
++		if !known {
++			who = len(all)
++			at[one] = who
++			all = append(all, person{name: e.name})
++		}
++		p := &all[who]
++		p.lines++
++		if !slices.Contains(p.groups, e.group) {
++			p.groups = append(p.groups, e.group)
++		}
++	}
++	for i := range all {
++		slices.Sort(all[i].groups)
++	}
++	return all
++}
+diff --git a/report.go b/report.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..522d778aecdb423b02e81d8d237e3c212ab75599
+--- /dev/null
++++ b/report.go
+@@ -0,0 +1,22 @@
++package main
++
++import (
++	"cmp"
++	"fmt"
++	"slices"
++	"strings"
++)
++
++func report(entries []entry) string {
++	var out strings.Builder
++	all := people(entries)
++	fmt.Fprintf(&out, "%d lines, %d people\n", len(entries), len(all))
++	slices.SortStableFunc(all, func(a, b person) int { return cmp.Compare(b.lines, a.lines) })
++	for _, p := range all[:min(10, len(all))] {
++		fmt.Fprintf(&out, "%6d %s (%s)\n", p.lines, p.name, strings.Join(p.groups, ", "))
++	}
++	for _, t := range typos(entries) {
++		fmt.Fprintf(&out, "%s: did they mean %s? %d\n", t.domain, t.meant, t.count)
++	}
++	return out.String()
++}

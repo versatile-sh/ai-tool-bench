@@ -1,0 +1,99 @@
+diff --git a/README.md b/README.md
+index f7d19180a1333d1e82ae15b4ed4a8300f0b633a8..5974eb30e2c0cc2f9cd2aca05913659f4f7f6d2f 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,11 @@ The radio on the roof sends one message on each line, as JSON. Others wrote that
+ |  | `litres` | a whole number, 0 or more |
+ | `alarm` | `meter` | a text that is not empty |
+ |  | `what` | one of `leak`, `frost`, `battery` |
++| `replaced` | `old` | a text that is not empty |
++|  | `new` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `last` | a whole number, 0 or more |
++|  | `first` | a whole number, 0 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/house.ts b/src/house.ts
+index 11994f6f865f03239779f2394804a733e96cdd20..436d09aae46c66516c8fba12faf5728802883943 100644
+--- a/src/house.ts
++++ b/src/house.ts
+@@ -5,11 +5,13 @@ type Flat = { name: string; start: number; used: number; day: string }
+ export class House {
+   private meters = new Map<string, Flat>()
+   private alarms = new Set<string>()
++  private order: Flat[] = []
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+       case 'installed':
+         this.meters.set(message.meter, { name: message.flat, start: message.litres, used: 0, day: '' })
++        this.order.push(this.meters.get(message.meter)!)
+         break
+       case 'read': {
+         const flat = this.meters.get(message.meter)
+@@ -23,12 +25,22 @@ export class House {
+         if (flat) this.alarms.add(`${flat.name} ${message.what}`)
+         break
+       }
++      case 'replaced': {
++        const flat = this.meters.get(message.old)
++        if (!flat) break
++        flat.used = message.last - flat.start
++        flat.start = message.first - flat.used
++        flat.day = message.day
++        this.meters.delete(message.old)
++        this.meters.set(message.new, flat)
++        break
++      }
+     }
+   }
+ 
+   report(): string[] {
+     return [
+-      ...[...this.meters.values()].map(({ name, used, day }) => `${name}: ${day ? `${used} until ${day}` : 'never read'}`),
++      ...this.order.map(({ name, used, day }) => `${name}: ${day ? `${used} until ${day}` : 'never read'}`),
+       ...[...this.alarms].map((alarm) => `Alarm: ${alarm}`),
+     ]
+   }
+diff --git a/src/messages.ts b/src/messages.ts
+index 8a448f4de7fdc188653e36de8178cc8e8f64473e..15eb4178d3cec8639e6ee4b207b568f2f3a1c9fd 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'installed'; meter: string; flat: string; litres: number }
+   | { kind: 'read'; meter: string; day: string; litres: number }
+   | { kind: 'alarm'; meter: string; what: 'leak' | 'frost' | 'battery' }
++  | { kind: 'replaced'; old: string; new: string; day: string; last: number; first: number }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['installed', { meter: isText, flat: isText, litres: isWhole(0) }],
++  ['read', { meter: isText, day: isDay, litres: isWhole(0) }],
++  ['alarm', { meter: isText, what: isOneOf(['leak', 'frost', 'battery']) }],
++  ['replaced', { old: isText, new: isText, day: isDay, last: isWhole(0), first: isWhole(0) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }

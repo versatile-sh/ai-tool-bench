@@ -1,0 +1,108 @@
+diff --git a/README.md b/README.md
+index e315bd0e55dfccb5f7905777dc655bfdc1b22b6c..6eb90e2a2a066c37e9870952d90d6487395410cd 100644
+--- a/README.md
++++ b/README.md
+@@ -21,6 +21,10 @@ The examiners send one message on each line, as JSON. Others wrote that program,
+ | `withdrawn` | `student` | a text that is not empty |
+ |  | `exam` | a text that is not empty |
+ |  | `why` | one of `ill`, `late`, `other` |
++| `corrected` | `student` | a text that is not empty |
++|  | `exam` | a text that is not empty |
++|  | `points` | a whole number, 0 or more |
++|  | `day` | a day that exists, such as `2026-01-31` |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/board.ts b/src/board.ts
+index 853331eecaea980e90473ff686b4ec8edfee4b91..fb8ba2edc60e9ee619890d685809c591267c89cf 100644
+--- a/src/board.ts
++++ b/src/board.ts
+@@ -1,6 +1,6 @@
+ import type { Message } from './messages.ts'
+ 
+-type Entry = { student: string; exam: string; day: string; points?: number; why?: string }
++type Entry = { student: string; exam: string; day: string; points?: number; why?: string; corrected?: string }
+ 
+ export class Board {
+   private entries: Entry[] = []
+@@ -14,6 +14,10 @@ export class Board {
+     if (!entry || entry.why) return
+     if (message.kind === 'graded') entry.points = message.points
+     if (message.kind === 'withdrawn') entry.why = message.why
++    if (message.kind === 'corrected' && entry.points !== undefined) {
++      entry.points = message.points
++      entry.corrected = message.day
++    }
+   }
+ 
+   report(): string[] {
+@@ -22,8 +26,9 @@ export class Board {
+       if (points !== undefined && !why) graded.set(exam, [...(graded.get(exam) ?? []), points])
+     }
+     return [
+-      ...this.entries.map(({ student, exam, day, points, why }) => {
+-        return `${student}, ${exam} on ${day}: ${why ? `withdrawn (${why})` : (points ?? 'open')}`
++      ...this.entries.map(({ student, exam, day, points, why, corrected }) => {
++        const result = why ? `withdrawn (${why})` : (points ?? 'open')
++        return `${student}, ${exam} on ${day}: ${result}` + (corrected && !why ? `, corrected on ${corrected}` : '')
+       }),
+       ...[...graded].sort(([a], [b]) => (a < b ? -1 : 1)).map(([exam, all]) => `${exam}: ${all.length} graded, best ${Math.max(...all)}`),
+     ]
+diff --git a/src/messages.ts b/src/messages.ts
+index dfbd9981c051a65bd1e815646d4f8dc1ff67cfd5..ce85c2caed747707ca1566913b71f80d144fe1a5 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,51 @@ export type Message =
+   | { kind: 'registered'; student: string; exam: string; day: string }
+   | { kind: 'graded'; student: string; exam: string; points: number }
+   | { kind: 'withdrawn'; student: string; exam: string; why: 'ill' | 'late' | 'other' }
++  | { kind: 'corrected'; student: string; exam: string; points: number; day: string }
+ 
+-/** Reads one line. */
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== written) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'registered':
++      return { kind: 'registered', student: text(m.student, 'student'), exam: text(m.exam, 'exam'), day: day(m.day, 'day') }
++    case 'graded':
++      return { kind: 'graded', student: text(m.student, 'student'), exam: text(m.exam, 'exam'), points: whole(m.points, 'points', 0) }
++    case 'withdrawn':
++      return { kind: 'withdrawn', student: text(m.student, 'student'), exam: text(m.exam, 'exam'), why: oneOf(m.why, 'why', ['ill', 'late', 'other']) }
++    case 'corrected':
++      return { kind: 'corrected', student: text(m.student, 'student'), exam: text(m.exam, 'exam'), points: whole(m.points, 'points', 0), day: day(m.day, 'day') }
++    default:
++      throw new Error('nobody knows this kind')
++  }
+ }

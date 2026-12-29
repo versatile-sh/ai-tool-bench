@@ -97,6 +97,7 @@ func TestAnAmbiguousCaseIsRefused(t *testing.T) {
 		"another id":                  {`id = "demo"`, `id = "other"`, "folder name"},
 		"no question":                 {`question = "q"`, `question = ""`, `missing "question"`},
 		"a short name that is long":   {`title = "t"`, "title = \"t\"\nshort = \"" + strings.Repeat("x", 41) + "\"", "at most 40 characters"},
+		"a note that is long":         {`title = "t"`, "title = \"t\"\nnote = \"" + strings.Repeat("x", 91) + "\"", "at most 90 characters"},
 		"unknown key":                 {`title = "t"`, "title = \"t\"\ntittle = \"t\"", `unknown key "tittle"`},
 		"unknown key in an arm":       {`role = "candidate"`, "role = \"candidate\"\nrune = \"x\"", "unknown key"},
 		"unknown key in the source":   {`evidence = "executed"`, "evidence = \"executed\"\nrequires = [\"jq\"]", "unknown key"},

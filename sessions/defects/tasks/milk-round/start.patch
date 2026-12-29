@@ -1,0 +1,254 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..31e96b5c06f84075cde8abb0c31a264d5b6c69b4
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,39 @@
++# Milk round
++
++Adds up the milk that a dairy collects from its farms. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The computer in the truck sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `collected` | `farm` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `litres` | a whole number, 1 or more |
++|  | `tank` | one of `raw`, `organic` |
++| `tested` | `farm` | a text that is not empty |
++|  | `fat` | a whole number, 0 or more |
++| `spilled` | `tank` | one of `raw`, `organic` |
++|  | `litres` | a whole number, 1 or more |
++| `rejected` | `farm` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `litres` | a whole number, 1 or more |
++|  | `why` | one of `warm`, `sour`, `dirty` |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each farm that gave milk, in the order of the alphabet: `<farm>: <litres> on <number of different days> days`, and `, fat <last test>` when it was tested. Then `Tanks: raw <litres>, organic <litres>`, without what was spilled.
++
++The dairy can send milk back. The litres leave the sum of the farm, but not the sum of the tank, because the milk never went into it. Under all other lines stands one line for each of these messages, in their order: `<farm> on <day>: <litres> back, <why>`. The farm can be one that has no line of its own yet, and then it still gets none.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..61fe1135f2c19d68b993c126637098797da483f7
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,8 @@
++{"kind": "collected", "farm": "Hill", "day": "2026-04-01", "litres": 820, "tank": "raw"}
++{"kind": "collected", "farm": "Brook", "day": "2026-04-01", "litres": 440, "tank": "organic"}
++{"kind": "tested", "farm": "Hill", "fat": 41}
++{"kind": "collected", "farm": "Hill", "day": "2026-04-02", "litres": 795, "tank": "raw"}
++{"kind": "spilled", "tank": "raw", "lit
++{"kind": "spilled", "tank": "raw", "litres": 15}
++{"kind": "tested", "farm": "Meadow", "fat": 39}
++{"kind": "collected", "farm": "Hill", "day": "2026-04-02", "litres": 5, "tank": "organic"}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..278e0f6f8d1dfc859875c7cb896ad932f3dd06b8
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "milk-round",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/dairy.ts b/src/dairy.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..af6012f86d6e2f00c5a4da8e188d62fdf2c8b840
+--- /dev/null
++++ b/src/dairy.ts
+@@ -0,0 +1,51 @@
++import type { Message } from './messages.ts'
++
++type Farm = { litres: number; days: string[] }
++
++export class Dairy {
++  private farms = new Map<string, Farm>()
++  private fat = new Map<string, number>()
++  private tanks = { raw: 0, organic: 0 }
++  private back: string[] = []
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'collected': {
++        const farm = this.farms.get(message.farm) ?? { litres: 0, days: [] }
++        farm.litres += message.litres
++        farm.days.push(message.day)
++        this.farms.set(message.farm, farm)
++        this.tanks[message.tank] += message.litres
++        break
++      }
++      case 'tested':
++        this.fat.set(message.farm, message.fat)
++        break
++      case 'spilled':
++        this.tanks[message.tank] -= message.litres
++        break
++      case 'rejected': {
++        const { farm, day, litres, why } = message
++        const known = this.farms.get(farm)
++        if (known) {
++          known.litres -= litres
++          this.tanks.raw -= litres
++        }
++        this.back.push(`${farm} on ${day}: ${litres} back, ${why}`)
++        break
++      }
++    }
++  }
++
++  report(): string[] {
++    const farms = [...this.farms].sort(([a], [b]) => (a < b ? -1 : 1))
++    return [
++      ...farms.map(([name, { litres, days }]) => {
++        const fat = this.fat.get(name)
++        return `${name}: ${litres} on ${days.length} days` + (fat ? `, fat ${fat}` : '')
++      }),
++      `Tanks: raw ${this.tanks.raw}, organic ${this.tanks.organic}`,
++      ...this.back,
++    ]
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..58c9a3ec54ab8f818f13b440f27545636d9016ee
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,52 @@
++export type Message =
++  | { kind: 'collected'; farm: string; day: string; litres: number; tank: 'raw' | 'organic' }
++  | { kind: 'tested'; farm: string; fat: number }
++  | { kind: 'spilled'; tank: 'raw' | 'organic'; litres: number }
++  | { kind: 'rejected'; farm: string; day: string; litres: number; why: 'warm' | 'sour' | 'dirty' }
++
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== written) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
++export function read(line: string): Message {
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'collected':
++      return { kind: 'collected', farm: text(m.farm, 'farm'), day: day(m.day, 'day'), litres: whole(m.litres, 'litres', 1), tank: oneOf(m.tank, 'tank', ['raw', 'organic']) }
++    case 'tested':
++      return { kind: 'tested', farm: text(m.farm, 'farm'), fat: whole(m.fat, 'fat', 0) }
++    case 'spilled':
++      return { kind: 'spilled', tank: oneOf(m.tank, 'tank', ['raw', 'organic']), litres: whole(m.litres, 'litres', 1) }
++    case 'rejected':
++      return { kind: 'rejected', farm: text(m.farm, 'farm'), day: day(m.day, 'day'), litres: whole(m.litres, 'litres', 1), why: oneOf(m.why, 'why', ['warm', 'sour', 'dirty']) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ea8d3939a6694262b6c25c35a84420f84cc21a1
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "collected", "farm": "Hill", "day": "2026-04-01", "litres": 820, "tank": "raw"}',
++    '{"kind": "tested", "farm": "Hill", "fat": 41}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Hill: 820 on 1 days, fat 41\nTanks: raw 820, organic 0\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9271132d4754ef4b9af806f1560a113d751bff75
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,19 @@
++import { read, type Message } from './messages.ts'
++import { Dairy } from './dairy.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const dairy = new Dairy()
++  const refused: number[] = []
++  text.split('\n').filter((line) => line.trim() !== '').forEach((line, i) => {
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    dairy.take(message)
++  })
++  return [...dairy.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

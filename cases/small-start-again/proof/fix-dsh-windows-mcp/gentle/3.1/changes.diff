@@ -1,0 +1,91 @@
+diff --git a/lib/installs.js b/lib/installs.js
+index 773defa..8e97d93 100644
+--- a/lib/installs.js
++++ b/lib/installs.js
+@@ -18,6 +18,7 @@
+ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+ import { join } from "node:path";
+ import { dshHome, toolVersionIn } from "./dependency.js";
++import { compareVersions } from "./pypi.js";
+ 
+ const VERSION_PATTERN = /^\d[0-9A-Za-z.+_-]*$/u;
+ const STATE_VERSION = 1;
+@@ -113,21 +114,7 @@ export function listManagedVersions(root = managedToolchainRoot()) {
+   });
+   return versions
+     .filter((entry) => entry.ready)
+-    .sort((left, right) => compareVersionsDescending(left.version, right.version));
+-}
+-
+-/** Local sort helper — newest first, numeric segments. */
+-function compareVersionsDescending(left, right) {
+-  const leftParts = left.split(/[.+-]/u).map((part) => (/^\d+$/u.test(part) ? Number(part) : part));
+-  const rightParts = right.split(/[.+-]/u).map((part) => (/^\d+$/u.test(part) ? Number(part) : part));
+-  for (let index = 0; index < Math.max(leftParts.length, rightParts.length); index += 1) {
+-    const leftPart = leftParts[index] ?? 0;
+-    const rightPart = rightParts[index] ?? 0;
+-    if (leftPart === rightPart) continue;
+-    if (typeof leftPart === "number" && typeof rightPart === "number") return rightPart - leftPart;
+-    return String(rightPart).localeCompare(String(leftPart));
+-  }
+-  return 0;
++    .sort((left, right) => compareVersions(right.version, left.version));
+ }
+ 
+ /** `<home>/dsh-windows-mcp.versions.json` */
+diff --git a/lib/pypi.js b/lib/pypi.js
+index 8b4a9c6..d61938b 100644
+--- a/lib/pypi.js
++++ b/lib/pypi.js
+@@ -57,11 +57,30 @@ export function compareVersions(left, right) {
+     const y = b.parts[index] ?? 0;
+     if (x !== y) return x < y ? -1 : 1;
+   }
+-  // Same numeric core: a bare release beats a pre-release (`0.9.0` > `0.9.0rc1`).
+-  const ax = a.rest === "" ? 1 : 0;
+-  const bx = b.rest === "" ? 1 : 0;
+-  if (ax === bx) return 0;
+-  return ax < bx ? -1 : 1;
++  // Same numeric core: dev < a < b < rc < final < post, then by number.
++  const ak = suffixKey(a.rest);
++  const bk = suffixKey(b.rest);
++  for (let index = 0; index < ak.length; index += 1) {
++    if (ak[index] !== bk[index]) return ak[index] < bk[index] ? -1 : 1;
++  }
++  return 0;
++}
++
++/** Sort key `[phase, preNumber, postNumber, devNumber]` for a PEP 440 suffix. */
++function suffixKey(rest) {
++  const text = rest.toLowerCase().split("+")[0];
++  const pre = /^[._-]?(alpha|beta|preview|pre|rc|a|b|c)[._-]?(\d*)/u.exec(text);
++  const post = /(?:post|rev)[._-]?(\d*)/u.exec(text);
++  const dev = /dev[._-]?(\d*)/u.exec(text);
++  let phase = 4; // final or post-release
++  if (pre !== null) phase = { a: 1, alpha: 1, b: 2, beta: 2 }[pre[1]] ?? 3;
++  else if (dev !== null && post === null) phase = 0;
++  return [
++    phase,
++    Number(pre?.[2] ?? 0),
++    post === null ? -1 : Number(post[1]),
++    dev === null ? Number.MAX_SAFE_INTEGER : Number(dev[1]),
++  ];
+ }
+ 
+ /** The newest stable version of a list of versions, or null. */
+diff --git a/test/update.test.mjs b/test/update.test.mjs
+index 8967595..88235fb 100644
+--- a/test/update.test.mjs
++++ b/test/update.test.mjs
+@@ -154,6 +154,11 @@ test("PyPI version maths keeps prereleases out of the stable channel", () => {
+   assert.equal(projectIndexUrl("https://mirror.example/simple/", "windows-mcp"), "https://mirror.example/simple/windows-mcp/");
+ });
+ 
++test("versions sort newest first, including pre-releases", () => {
++  const newestFirst = ["0.9.0.post1", "0.9.0", "0.9.0rc10", "0.9.0rc2", "0.9.0rc1", "0.9.0b1", "0.9.0a1", "0.9.0.dev1", "0.8.8"];
++  assert.deepEqual([...newestFirst].reverse().sort((left, right) => compareVersions(right, left)), newestFirst);
++});
++
+ test("the index parser resolves mirror-relative links and marks yanked files", () => {
+   const pageUrl = "https://mirror.example/simple/windows-mcp/";
+   const entries = parseIndex(INDEX_HTML, pageUrl);

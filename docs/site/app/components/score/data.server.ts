@@ -7,6 +7,7 @@ import { wrongOf, type Wrong } from '../../../src/data/wrong.ts'
 import { askedIn, jobName, labelled, sharedPrefix, type Proof } from '../../../src/data/proofs.ts'
 import { findingsAnswer, type FindingsAnswer } from '../vxc/findings-answer.ts'
 import { pledgesOf } from '../../../src/data/pledges.ts'
+import { isOurs } from '../../../src/data/own.ts'
 import { mainMetric } from '../../../src/data/tools.ts'
 import { driftOf, IDLE } from '../../../src/data/notes.ts'
 import { isOpen } from './words.ts'
@@ -117,6 +118,9 @@ export type Score = {
 
 type Report = ReturnType<typeof report>
 
+/** The tools of a suite that we make. */
+const ownOf = ({ suite }: Eval): string[] => suiteById(suite)?.own ?? []
+
 type Arms = [without: string, own: string]
 
 const middle = (values: number[]): number | undefined => {
@@ -135,6 +139,7 @@ const checked = (one?: Quality): Checked | undefined =>
     general: one.general,
     alone: one.alone,
     interval: one.interval,
+    ...(one.silent && { unasked: true }),
   }
 
 const NAMED = new Set([...CHECKS.factsRead, ...CHECKS.factsAnswer, ...CHECKS.beside])
@@ -200,7 +205,7 @@ function factsOf(entry: Case, mean: Measured['mean'], metrics?: Record<string, P
   return out
 }
 
-function measuredOf(entry: Case, { base, main }: Report, model: boolean): Measured {
+function measuredOf(entry: Case, { base, main }: Report, model: boolean, made: string[] = []): Measured {
   const arms: Arms = [base.arm, main.arm]
   const part = main.lines[0]?.part
   const comparison = entry.comparisons.find((one) => one.arm === arms[1] && one.against === arms[0])
@@ -219,6 +224,7 @@ function measuredOf(entry: Case, { base, main }: Report, model: boolean): Measur
   const rounds = model ? roundsOf(entry.id) : undefined
   return {
     model,
+    ours: isOurs(made, entry, main.arm),
     ...checks,
     ...facts,
     ...(rounds && toldOfRounds(rounds, entry.items, arms)),
@@ -429,7 +435,7 @@ const besideOf = (meta: Eval, entry: Case, sides: Report): NonNullable<Score['be
     arm: side.arm,
     name: side.label,
     proofs: proofsOf(meta, entry, { ...sides, main: side }, true).proofs,
-    rows: withDoubt(scorecard(measuredOf(entry, { ...sides, main: side }, true))).rows,
+    rows: withDoubt(scorecard(measuredOf(entry, { ...sides, main: side }, true, ownOf(meta)))).rows,
   }))
 
 function askedOf(entry: Case): Asked | undefined {
@@ -485,7 +491,7 @@ function briefOf(meta: Eval, entry: Case): Brief {
   const sides = report(meta)
   const model = hasModel(meta)
   const first = firstPartOf(entry.harness.provisional ?? entry.declared?.provisional)
-  const card = withDoubt(scorecard(measuredOf(entry, sides, model)))
+  const card = withDoubt(scorecard(measuredOf(entry, sides, model, ownOf(meta))))
   const { versus } = sides
   const state = sides.main.lines[0]?.state
   const simpler =
@@ -578,7 +584,7 @@ export function answerOfSide(meta: Eval, arm: string): Answer | undefined {
   if (!entry || !main) return undefined
   const model = hasModel(meta)
   const first = firstPartOf(entry.harness.provisional ?? entry.declared?.provisional)
-  const card = scorecard(measuredOf(entry, Object.assign({}, sides, { main }), model))
+  const card = scorecard(measuredOf(entry, Object.assign({}, sides, { main }), model, ownOf(meta)))
   return answerOf(card, undefined, first)
 }
 

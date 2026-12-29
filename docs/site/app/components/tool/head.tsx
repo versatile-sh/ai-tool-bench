@@ -29,6 +29,32 @@ function Versions({ versions, newest }: Pick<ToolHead, 'versions' | 'newest'>) {
   )
 }
 
+/** Which version was tested, or that nobody can get the tested program yet. */
+function Tested({ head }: { head: ToolHead }) {
+  const { t, language } = useLanguage()
+  if (head.unreleased === 'all')
+    return (
+      <span>{t('The tested program is not released yet.', 'O programa testado ainda não foi lançado.')}</span>
+    )
+  return (
+    <>
+      {head.release ? (
+        <span>{head.release[language]}</span>
+      ) : (
+        <Versions versions={head.versions} newest={head.newest} />
+      )}
+      {head.unreleased && (
+        <span>
+          {t(
+            'Some tests used a program that is not released yet.',
+            'Alguns testes usaram um programa que ainda não foi lançado.',
+          )}
+        </span>
+      )}
+    </>
+  )
+}
+
 /** The name of a tool, what it does, the versions that were tested and the tabs of its pages. */
 export function ToolHeader({ head }: { head: ToolHead }) {
   const { t, language, path } = useLanguage()
@@ -51,11 +77,7 @@ export function ToolHeader({ head }: { head: ToolHead }) {
         name={head.name}
         say={head.what?.[language]}
       >
-        {head.release ? (
-          <span>{head.release[language]}</span>
-        ) : (
-          <Versions versions={head.versions} newest={head.newest} />
-        )}
+        <Tested head={head} />
         {head.url && <a href={head.url}>{t('Project page', 'Página do projeto')}</a>}
       </PageHead>
       {head.tests.length > 0 && <Tabs items={tabs} label={head.name} />}

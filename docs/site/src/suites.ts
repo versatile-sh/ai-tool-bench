@@ -1,4 +1,4 @@
-import { PROGRAM_ID } from './data/program.ts'
+import { PROGRAM, PROGRAM_ID } from './data/program.ts'
 import type { LanguageId } from './languages.ts'
 
 export type DocId = 'method' | 'findings' | 'add'
@@ -77,12 +77,26 @@ export const suites: Suite[] = [
     toolOfCase: {
       'html-to-markdown': 'html-to-markdown',
       'ast-grep-outline': 'ast-grep',
+      'small-start-again': 'small-start',
+      'work-web-page': 'flavors',
+      'work-saved-forms': 'flavors',
+      'work-saved-text': 'flavors',
+      'flavors-page': 'flavors',
       'memory-said': 'ai-memory',
+      'memory-said-again': 'ai-memory',
+      'short-replies-questions': PROGRAM_ID,
+      'short-replies-services': PROGRAM_ID,
+      holes: PROGRAM_ID,
+      defects: PROGRAM_ID,
+      'json-in-projects': 'toon',
       'memory-found': 'ai-memory',
       'memory-changed': 'ai-memory',
       'memory-not-needed': 'ai-memory',
+      'work-pasted-log': 'flavors',
+      overall: PROGRAM_ID,
+      'overall-usual-start': PROGRAM_ID,
     },
-    own: ['vxc', 'flavors', 'small-start'],
+    own: ['vxc', 'flavors', 'small-start', PROGRAM_ID],
     awaited: {
       rtk: WITH_CLAUDE,
       caveman: WITH_CLAUDE,
@@ -94,8 +108,15 @@ export const suites: Suite[] = [
     guests: {
       'graphify-2': ['serena', 'tokensave'],
       'graphify-2-callers': ['serena', 'tokensave'],
+      'short-replies-questions': ['caveman'],
+      'short-replies-services': ['caveman'],
       'work-flavors-confirm': ['toon'],
+      'work-pasted-log': ['logzip'],
       'work-flavors-json': ['toon'],
+      'work-web-page': ['html-to-markdown'],
+      'work-saved-forms': ['html-to-markdown'],
+      'work-saved-text': ['html-to-markdown'],
+      'flavors-page': ['html-to-markdown'],
     },
     planned: [
       'rtk',
@@ -158,6 +179,15 @@ export const suites: Suite[] = [
         pin: 'h2m',
         purpose: { en: 'Turns web pages into Markdown', 'pt-br': 'Converte páginas web em Markdown' },
         url: 'https://github.com/JohannesKaufmann/html-to-markdown',
+      },
+      logzip: {
+        what: {
+          en: 'Writes a log in a shorter form.',
+          'pt-br': 'Escreve um log de forma mais curta.',
+        },
+        pin: 'logzip',
+        purpose: { en: 'Shortens a log for a model', 'pt-br': 'Encurta um log para um modelo' },
+        url: 'https://pypi.org/project/logzip/',
       },
       yek: {
         what: {
@@ -281,9 +311,8 @@ export const suites: Suite[] = [
         },
         url: 'https://github.com/versatile-sh/setsuzoku',
         release: {
-          en: 'Tested: the program of the next version, 0.3.0. For JSON it is the same file as the public 0.1.0.',
-          'pt-br':
-            'Testado: o programa da próxima versão, 0.3.0. Para JSON é o mesmo arquivo da versão pública 0.1.0.',
+          en: 'Tested: for JSON, the program of the public version 0.1.0.',
+          'pt-br': 'Testado: para JSON, o programa da versão pública 0.1.0.',
         },
       },
       'small-start': {
@@ -295,6 +324,22 @@ export const suites: Suite[] = [
         purpose: {
           en: 'Tells Claude Code about fewer tools at the beginning',
           'pt-br': 'Apresenta menos ferramentas ao Claude Code no começo',
+        },
+      },
+      [PROGRAM_ID]: {
+        what: {
+          en: 'Our own program that puts several ways to save together.',
+          'pt-br': 'O nosso programa, que junta vários jeitos de economizar.',
+        },
+        name: PROGRAM,
+        purpose: {
+          en: 'Everything of it that a person can switch on and that lost no answers in our tests',
+          'pt-br': 'Tudo dele que uma pessoa pode ligar e que não perdeu respostas nos nossos testes',
+        },
+        url: 'https://github.com/versatile-sh/setsuzoku',
+        release: {
+          en: 'Tested: version 0.3.0. For web pages it calls html-to-markdown.',
+          'pt-br': 'Testada: a versão 0.3.0. Para páginas da web, ela chama o html-to-markdown.',
         },
       },
       vxc: {
@@ -325,7 +370,7 @@ export const suites: Suite[] = [
           en: 'They change the form of a file, a page or data before the agent reads it.',
           'pt-br': 'Mudam a forma de um arquivo, de uma página ou de dados antes de o agente ler.',
         },
-        tools: ['toon', 'flavors', 'html-to-markdown', 'yek', 'difftastic', 'ast-grep', 'esbuild'],
+        tools: ['toon', 'flavors', 'html-to-markdown', 'logzip', 'yek', 'difftastic', 'ast-grep', 'esbuild'],
       },
       {
         id: 'search',
@@ -366,6 +411,15 @@ export const suites: Suite[] = [
         tools: ['small-start'],
       },
       {
+        id: 'whole',
+        name: { en: 'Everything at once', 'pt-br': 'Tudo de uma vez' },
+        sentence: {
+          en: 'Several ways to save, switched on together for the same job.',
+          'pt-br': 'Vários jeitos de economizar, ligados juntos na mesma tarefa.',
+        },
+        tools: [PROGRAM_ID],
+      },
+      {
         id: 'vxc',
         name: { en: 'Go linting', 'pt-br': 'Lint de Go' },
         sentence: {
@@ -380,12 +434,38 @@ export const suites: Suite[] = [
       'agent-sessions': { en: 'Whole jobs with Claude', 'pt-br': 'Tarefas inteiras com o Claude' },
       'agent-rewrite-codemod': { en: 'One change in many places', 'pt-br': 'Uma mudança em muitos lugares' },
       'agent-rewrite-comby': { en: 'One change in many places', 'pt-br': 'Uma mudança em muitos lugares' },
+      'agent-comby-again': {
+        en: 'One change in many places, 24 new projects',
+        'pt-br': 'Uma mudança em muitos lugares, 24 projetos novos',
+      },
       'graphify-2': { en: 'What a change breaks', 'pt-br': 'Efeito de uma mudança' },
       'graphify-2-callers': { en: 'Who calls a function', 'pt-br': 'Quem chama uma função' },
       'graphify-sessions': { en: 'Questions about large code', 'pt-br': 'Perguntas sobre um código grande' },
+      'short-replies-questions': {
+        en: 'Short replies to questions',
+        'pt-br': 'Respostas curtas a perguntas',
+      },
+      holes: { en: 'Closing holes in a service', 'pt-br': 'Fechar falhas de um serviço' },
+      defects: { en: 'Reviewing a small program', 'pt-br': 'Revisar um programa pequeno' },
+      'short-replies-services': {
+        en: 'Short replies while finishing a service',
+        'pt-br': 'Respostas curtas ao terminar um serviço',
+      },
       'small-start': {
         en: 'Jobs with fewer tools',
         'pt-br': 'Tarefas com menos ferramentas',
+      },
+      overall: {
+        en: 'Jobs with everything on',
+        'pt-br': 'Tarefas com tudo ligado',
+      },
+      'overall-usual-start': {
+        en: 'What we recommend',
+        'pt-br': 'O que recomendamos',
+      },
+      'small-start-again': {
+        en: 'New jobs, fewer tools',
+        'pt-br': 'Tarefas novas, menos ferramentas',
       },
       'work-ast-grep-repo': {
         en: 'Questions in a repository, with Claude',
@@ -396,17 +476,23 @@ export const suites: Suite[] = [
         'pt-br': 'Revisão de uma mudança, com o Claude',
       },
       'work-html-to-markdown': { en: 'A page pasted to Claude', 'pt-br': 'Uma página colada no Claude' },
+      'work-web-page': { en: 'Web page, three forms', 'pt-br': 'Página web, três formas' },
+      'work-saved-forms': { en: 'Saved pages, forms', 'pt-br': 'Páginas salvas, formulários' },
+      'work-saved-text': { en: 'Saved pages, text', 'pt-br': 'Páginas salvas, texto' },
+      'flavors-page': { en: 'Page without its markup', 'pt-br': 'Página sem a marcação' },
       'work-toon': { en: 'Data pasted to Claude', 'pt-br': 'Dados colados no Claude' },
       'work-flavors-confirm': {
         en: 'Pasted data, new files',
         'pt-br': 'Dados colados, arquivos novos',
       },
+      'work-pasted-log': { en: 'Pasted log, three forms', 'pt-br': 'Log colado, três formas' },
       'work-flavors-json': { en: 'Pasted data, first files', 'pt-br': 'Dados colados, primeiros arquivos' },
       'work-yek-repo': {
         en: 'A folder as one text, with Claude',
         'pt-br': 'Uma pasta num texto só, com o Claude',
       },
       'memory-said': { en: 'Said by the person', 'pt-br': 'Dito pela pessoa' },
+      'memory-said-again': { en: 'Said by the person, new jobs', 'pt-br': 'Dito pela pessoa, tarefas novas' },
       'memory-found': { en: 'Found by Claude', 'pt-br': 'Descoberto pelo Claude' },
       'memory-changed': { en: 'No longer true', 'pt-br': 'Já não é verdade' },
       'memory-not-needed': { en: 'Nothing to remember', 'pt-br': 'Nada para lembrar' },
@@ -429,7 +515,9 @@ export const suites: Suite[] = [
       'rtk-scale': { en: 'Commands as the repository grows', 'pt-br': 'Comandos em repositórios maiores' },
       'rtk-test-output': { en: 'Failing test reports', 'pt-br': 'Relatórios de testes que falham' },
       'flavors-json': { en: 'Our form as text', 'pt-br': 'Nosso formato em texto' },
+      'flavors-log': { en: 'Our log form as text', 'pt-br': 'Nossa forma de log em texto' },
       'toon-json': { en: 'Size of data as text', 'pt-br': 'Tamanho dos dados em texto' },
+      'json-in-projects': { en: 'JSON of 40 projects', 'pt-br': 'JSON de 40 projetos' },
       'html-to-markdown': { en: 'Web pages as text', 'pt-br': 'Páginas web como texto' },
       'yek-packer': { en: 'A whole folder at once', 'pt-br': 'Uma pasta inteira de uma vez' },
       'difftastic-diff': { en: 'Reading a change', 'pt-br': 'Leitura de uma mudança' },
@@ -456,6 +544,13 @@ export const suites: Suite[] = [
       nothing: { en: 'Claude Code alone', 'pt-br': 'O Claude Code sozinho' },
       'own-memory': { en: 'The memory of Claude Code', 'pt-br': 'A memória do Claude Code' },
       'ai-memory': { en: 'ai-memory', 'pt-br': 'ai-memory' },
+      decided: {
+        en: 'The same memory, asked for decisions',
+        'pt-br': 'A mesma memória, pedindo as decisões',
+      },
+      'short-replies': { en: 'Our three short sentences', 'pt-br': 'Nossas três frases curtas' },
+      holes: { en: 'Our sentences about holes', 'pt-br': 'Nossas frases sobre falhas' },
+      defects: { en: 'Our sentences about defects', 'pt-br': 'Nossas frases sobre defeitos' },
       'old-session': { en: 'Going on with the old session', 'pt-br': 'Continuar a sessão antiga' },
       gentle: { en: 'Without four tools', 'pt-br': 'Sem quatro ferramentas' },
       'four-tools': { en: 'Only four tools', 'pt-br': 'Só quatro ferramentas' },
@@ -465,6 +560,7 @@ export const suites: Suite[] = [
       serena: { en: 'Serena', 'pt-br': 'Serena' },
       tokensave: { en: 'tokensave', 'pt-br': 'tokensave' },
       flavors: { en: 'flavors (ours)', 'pt-br': 'flavors (nosso)' },
+      page: { en: 'Our web page form', 'pt-br': 'A nossa forma de página web' },
       'answer-concisely-plus-caveman': {
         en: '"Answer concisely." plus caveman',
         'pt-br': '"Answer concisely." mais caveman',
@@ -494,6 +590,8 @@ export const suites: Suite[] = [
       markdown: { en: 'html-to-markdown', 'pt-br': 'html-to-markdown' },
       'no-tags': { en: 'Text without tags', 'pt-br': 'Texto sem tags' },
       json: { en: 'The JSON as it is', 'pt-br': 'O JSON como é' },
+      plain: { en: 'The log as it is', 'pt-br': 'O log como é' },
+      log: { en: 'Our log form', 'pt-br': 'A nossa forma de log' },
       'compact-json': { en: 'JSON without spaces', 'pt-br': 'JSON sem espaços' },
       'yek-packed': { en: 'yek', 'pt-br': 'yek' },
       'cat-packed': { en: 'Files joined by cat', 'pt-br': 'Arquivos juntados pelo cat' },
@@ -536,6 +634,7 @@ export const suites: Suite[] = [
       'graphify',
       'vxc',
       'golangci-lint',
+      'logzip',
       'esbuild',
       'ai-memory',
     ],
@@ -545,11 +644,17 @@ export const suites: Suite[] = [
       'graphify-2': [PROGRAM_ID],
       'graphify-2-callers': [PROGRAM_ID],
       'small-start': ['gentle', 'four-tools'],
+      overall: [PROGRAM_ID],
+      'overall-usual-start': [PROGRAM_ID],
+      'small-start-again': ['gentle'],
     },
     reference: {},
     units: {
       'agent-sessions': { en: 'per job', 'pt-br': 'por tarefa' },
       'small-start': { en: 'per job', 'pt-br': 'por tarefa' },
+      overall: { en: 'per job', 'pt-br': 'por tarefa' },
+      'overall-usual-start': { en: 'per job', 'pt-br': 'por tarefa' },
+      'small-start-again': { en: 'per job', 'pt-br': 'por tarefa' },
       'caveman-replies-facts': { en: 'per reply', 'pt-br': 'por resposta' },
       'command-output': { en: 'per command', 'pt-br': 'por comando' },
       'reply-style': { en: 'per reply', 'pt-br': 'por resposta' },
@@ -557,7 +662,9 @@ export const suites: Suite[] = [
       calibration: { en: 'per file', 'pt-br': 'por arquivo' },
       'rtk-test-output': { en: 'per report', 'pt-br': 'por relatório' },
       'flavors-json': { en: 'per file', 'pt-br': 'por arquivo' },
+      'flavors-log': { en: 'per log', 'pt-br': 'por log' },
       'toon-json': { en: 'per file', 'pt-br': 'por arquivo' },
+      'json-in-projects': { en: 'per file', 'pt-br': 'por arquivo' },
       'html-to-markdown': { en: 'per page', 'pt-br': 'por página' },
       'yek-packer': { en: 'per folder', 'pt-br': 'por pasta' },
       'difftastic-diff': { en: 'per changed file', 'pt-br': 'por arquivo alterado' },
@@ -583,9 +690,12 @@ export const skillSuite: Suite = {
   docs: {},
   toolOfCase: {
     'skill-unslop': 'unslop',
+    'skill-unslop-again': 'unslop',
     'skill-blast-radius': 'blast-radius',
     'skill-code-review-and-quality-haiku': 'code-review-and-quality',
     'skill-security-and-hardening': 'security-and-hardening',
+    'skill-performance-optimization': 'performance-optimization',
+    'skill-typescript-best-practices': 'typescript-best-practices',
   },
   own: [],
   awaited: {},
@@ -621,9 +731,27 @@ export const skillSuite: Suite = {
       },
       url: 'https://github.com/addyosmani/agent-skills',
     },
+    'performance-optimization': {
+      purpose: {
+        en: 'Finds out what makes a program slow, and repairs it',
+        'pt-br': 'Descobre o que deixa um programa lento e conserta',
+      },
+      url: 'https://github.com/addyosmani/agent-skills',
+    },
+    'typescript-best-practices': {
+      purpose: {
+        en: 'Rules for TypeScript, such as checking all that comes from outside',
+        'pt-br': 'Regras para TypeScript, como conferir tudo o que vem de fora',
+      },
+      url: 'https://github.com/cursor/plugins',
+    },
   },
   evals: {
     'skill-unslop': { en: 'Rewriting a text written by an AI', 'pt-br': 'Reescrever um texto feito por IA' },
+    'skill-unslop-again': {
+      en: 'Rewriting a text written by an AI, 24 new texts',
+      'pt-br': 'Reescrever um texto feito por IA, 24 textos novos',
+    },
     'skill-code-review-and-quality-haiku': {
       en: 'Reviewing a change before it goes in',
       'pt-br': 'Revisar uma mudança antes de ela entrar',
@@ -636,20 +764,38 @@ export const skillSuite: Suite = {
       en: 'Finishing a small service before it goes online',
       'pt-br': 'Terminar um serviço pequeno antes de ele ir ao ar',
     },
+    'skill-performance-optimization': {
+      en: 'Making a slow program fast',
+      'pt-br': 'Deixar rápido um programa lento',
+    },
+    'skill-typescript-best-practices': {
+      en: 'Adding a kind of message to a program',
+      'pt-br': 'Ensinar mais um tipo de mensagem a um programa',
+    },
   },
   instrument: [],
   labels: {
     'no-skill': { en: 'Only the request', 'pt-br': 'Só o pedido' },
     'plain-sentence': { en: 'One plain sentence', 'pt-br': 'Uma frase simples' },
   },
-  brands: ['unslop', 'blast-radius', 'code-review-and-quality', 'security-and-hardening'],
+  brands: [
+    'unslop',
+    'blast-radius',
+    'code-review-and-quality',
+    'security-and-hardening',
+    'performance-optimization',
+    'typescript-best-practices',
+  ],
   headline: {},
   reference: {},
   units: {
     'skill-unslop': { en: 'per text', 'pt-br': 'por texto' },
+    'skill-unslop-again': { en: 'per text', 'pt-br': 'por texto' },
     'skill-blast-radius': { en: 'per job', 'pt-br': 'por tarefa' },
     'skill-code-review-and-quality-haiku': { en: 'per review', 'pt-br': 'por revisão' },
     'skill-security-and-hardening': { en: 'per service', 'pt-br': 'por serviço' },
+    'skill-performance-optimization': { en: 'per program', 'pt-br': 'por programa' },
+    'skill-typescript-best-practices': { en: 'per program', 'pt-br': 'por programa' },
   },
 }
 

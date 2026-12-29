@@ -25,6 +25,10 @@ export const NAMES: Record<string, Words> = {
     en: 'pasted JSON as tables, nothing lost',
     'pt-br': 'JSON colado como tabelas, sem perder nada',
   },
+  'flavors-page': {
+    en: 'flavors-page to read a web page',
+    'pt-br': 'flavors-page para ler uma página web',
+  },
   'graphify-2-callers.serena': {
     en: 'serena to find who calls a function',
     'pt-br': 'serena para achar quem chama uma função',
@@ -136,6 +140,11 @@ export const NAMES: Record<string, Words> = {
     'pt-br': 'html-to-markdown em uma página web colada',
   },
   'jq.json-compact': { en: 'jq on a JSON file', 'pt-br': 'jq em um arquivo JSON' },
+  'log.pasted-log': {
+    en: 'a pasted log with each time once',
+    'pt-br': 'um log colado com cada hora uma vez só',
+  },
+  'flavors-log': { en: 'flavors-log to read a log', 'pt-br': 'flavors-log para ler um log' },
   'jq.pasted-json': { en: 'jq on pasted JSON', 'pt-br': 'jq em JSON colado' },
   'ls-short.tree': { en: 'a short `ls -R`', 'pt-br': 'um `ls -R` curto' },
   'page.page': {
@@ -162,7 +171,14 @@ export const NAMES: Record<string, Words> = {
   'toon.pasted-json': { en: 'TOON for pasted JSON', 'pt-br': 'TOON em JSON colado' },
   'wc-short.lines': { en: 'a short `wc -l`', 'pt-br': 'um `wc -l` curto' },
   yek: { en: 'yek to read a whole folder', 'pt-br': 'yek para ler uma pasta inteira' },
-  yq: { en: 'yq to read a JSON file', 'pt-br': 'yq para ler um arquivo JSON' },
+  'json-in-projects.yaml': {
+    en: 'yq to read a JSON file in the test json-in-projects',
+    'pt-br': 'yq para ler um arquivo JSON no teste json-in-projects',
+  },
+  'toon-json.yaml': {
+    en: 'yq to read a JSON file in the test toon-json',
+    'pt-br': 'yq para ler um arquivo JSON no teste toon-json',
+  },
 }
 
 /** What a person is doing where a call helps, by the names of the program. */

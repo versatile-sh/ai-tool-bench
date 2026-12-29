@@ -23,7 +23,7 @@ func answers(index result.Index) string {
 		for _, v := range mainOnes(c) {
 			sides := v.Arm + " vs " + v.Against
 			if byModel(c) {
-				test := fmt.Sprintf("**%s**: [%s](results/%s.md)%s", plain(tool(v)), plain(jobsOf(c)), c.ID, part)
+				test := fmt.Sprintf("**%s**: [%s](results/%s.md)%s", plain(tool(v)), plain(jobsOf(c)), c.ID, part+noted(c))
 				jobs = append(jobs, []string{test, sides, twoScores(v) + without(c), paid(c, v), beside(c, v, reasonedScore), beside(c, v, timeScore), answered(v)})
 				continue
 			}
@@ -75,6 +75,13 @@ func without(c result.IndexCase) string {
 		return ""
 	}
 	return fmt.Sprintf(", [%s left out](docs/LIMITS.md#the-commands-of-the-agent-can-reach-the-internet)", count(c.LeftOut))
+}
+
+func noted(c result.IndexCase) string {
+	if c.Note == "" {
+		return ""
+	}
+	return ", " + plain(c.Note)
 }
 
 func paid(c result.IndexCase, v result.IndexVerdict) string {

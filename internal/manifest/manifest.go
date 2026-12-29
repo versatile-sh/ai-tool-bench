@@ -38,14 +38,19 @@ const SmallestChange = 0.01
 
 // Case is a valid case file. A Draft was declared before its first run, so it has no result yet.
 type Case struct {
-	Dir            string
-	ID             string
-	Draft          bool
-	Title          string
-	Short          string
-	Question       string
-	Limits         string
-	NoSaving       string
+	Dir      string
+	ID       string
+	Draft    bool
+	Title    string
+	Short    string
+	Note     string
+	Question string
+	Limits   string
+	NoSaving string
+	Pages    string
+	// PublicWith names the release that makes the program of a case public. Until then verify does not measure it
+	// again, and no page says that one can get it.
+	PublicWith     string
 	Apart          string
 	Function       string
 	Order          int
@@ -104,7 +109,9 @@ type Item struct {
 	Answers   []result.Answer
 	Neutral   []result.Answer
 	SortLines bool
-	Fields    map[string]string
+	// Closed keeps every text of the item out of what is published, because of the licence of its source.
+	Closed bool
+	Fields map[string]string
 }
 
 // Kind is one sort of fact of an item; Name is empty when the item has a single pattern.
@@ -146,11 +153,14 @@ type file struct {
 	Draft       bool             `toml:"draft"`
 	Title       string           `toml:"title"`
 	Short       string           `toml:"short"`
+	Note        string           `toml:"note"`
 	Question    string           `toml:"question"`
 	Limits      string           `toml:"limits"`
 	NoSaving    string           `toml:"no_saving"`
 	Apart       string           `toml:"apart"`
 	Function    string           `toml:"function"`
+	Pages       string           `toml:"pages"`
+	PublicWith  string           `toml:"public_with"`
 	Order       int              `toml:"order"`
 	ExpectItems int              `toml:"expect_items"`
 	Smallest    *float64         `toml:"smallest_change"`
@@ -220,16 +230,18 @@ type arm struct {
 	Asks     string           `toml:"asks"`
 	Pasted   string           `toml:"pasted"`
 	Ours     bool             `toml:"ours"`
+	Pages    string           `toml:"pages"`
 	Waits    string           `toml:"waits"`
 	ToolRuns *result.ToolRuns `toml:"tool_runs"`
 }
 
 type metric struct {
-	Name     string `toml:"name"`
-	Better   string `toml:"better"`
-	Field    string `toml:"field"`
-	YesNo    bool   `toml:"yes_no"`
-	Question *bool  `toml:"question"`
+	Name      string `toml:"name"`
+	Better    string `toml:"better"`
+	Field     string `toml:"field"`
+	YesNo     bool   `toml:"yes_no"`
+	Question  *bool  `toml:"question"`
+	AskedLate bool   `toml:"asked_late"`
 }
 
 // Load reads the case file of a folder; the error names the folder and the first problem found.
@@ -263,7 +275,7 @@ func read(dir string) (Case, error) {
 		}
 	}
 	c := Case{
-		Dir: dir, ID: f.ID, Draft: f.Draft, Title: f.Title, Short: strings.TrimSpace(f.Short), Question: f.Question, Limits: f.Limits, NoSaving: strings.TrimSpace(f.NoSaving), Apart: strings.TrimSpace(f.Apart), Function: strings.TrimSpace(f.Function), Order: f.Order, ExpectItems: f.ExpectItems, Independent: strings.TrimSpace(f.Independent),
+		Dir: dir, ID: f.ID, Draft: f.Draft, Title: f.Title, Short: strings.TrimSpace(f.Short), Note: strings.TrimSpace(f.Note), Question: f.Question, Limits: f.Limits, NoSaving: strings.TrimSpace(f.NoSaving), Apart: strings.TrimSpace(f.Apart), Function: strings.TrimSpace(f.Function), Order: f.Order, Pages: f.Pages, PublicWith: f.PublicWith, ExpectItems: f.ExpectItems, Independent: strings.TrimSpace(f.Independent),
 		Harness: result.Harness(f.Harness), Exhibits: f.Exhibits, Source: f.Source, Comparisons: f.Comparisons, Overhead: f.Overhead, Claims: f.Claims,
 	}
 	c.SmallestChange = SmallestChange
@@ -277,6 +289,9 @@ func read(dir string) (Case, error) {
 		}
 	}
 	for _, a := range f.Arms {
+		if a.Pasted != "" && a.Pages == "" {
+			a.Pages = f.Pages
+		}
 		c.Arms = append(c.Arms, result.Arm(a))
 	}
 	for _, m := range f.Metrics {
@@ -317,12 +332,16 @@ func kindsOfItems(meta toml.MetaData) map[int][]string {
 func readItem(raw map[string]any, kinds []string) (Item, error) {
 	item := Item{Fields: map[string]string{}}
 	for key, value := range raw {
-		if key == "sort_lines" {
-			sorted, ok := value.(bool)
+		if key == "sort_lines" || key == "closed_texts" {
+			is, ok := value.(bool)
 			if !ok {
 				return Item{}, fmt.Errorf("%s must be true or false", key)
 			}
-			item.SortLines = sorted
+			if key == "sort_lines" {
+				item.SortLines = is
+			} else {
+				item.Closed = is
+			}
 			continue
 		}
 		if table, ok := value.(map[string]any); ok && key == "facts" {

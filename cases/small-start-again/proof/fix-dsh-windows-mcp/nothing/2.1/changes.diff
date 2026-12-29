@@ -1,0 +1,64 @@
+diff --git a/lib/pypi.js b/lib/pypi.js
+index 8b4a9c6..1f04cae 100644
+--- a/lib/pypi.js
++++ b/lib/pypi.js
+@@ -57,11 +57,38 @@ export function compareVersions(left, right) {
+     const y = b.parts[index] ?? 0;
+     if (x !== y) return x < y ? -1 : 1;
+   }
+-  // Same numeric core: a bare release beats a pre-release (`0.9.0` > `0.9.0rc1`).
+-  const ax = a.rest === "" ? 1 : 0;
+-  const bx = b.rest === "" ? 1 : 0;
+-  if (ax === bx) return 0;
+-  return ax < bx ? -1 : 1;
++  // Same numeric core: order by the suffix.
++  const x = suffixKey(a.rest);
++  const y = suffixKey(b.rest);
++  for (let index = 0; index < x.length; index += 1) {
++    if (x[index] !== y[index]) return x[index] < y[index] ? -1 : 1;
++  }
++  return 0;
++}
++
++const SUFFIX =
++  /^(?:[._-]?(alpha|a|beta|b|preview|pre|rc|c)[._-]?(\d*))?(?:[._-]?(post|rev|r)[._-]?(\d*)|-(\d+))?(?:[._-]?(dev)[._-]?(\d*))?(?:\+([a-z0-9._-]+))?$/u;
++
++/**
++ * Sort key for what trails the numeric core, after PEP 440:
++ * `.devN` < `aN` < `bN` < `rcN` < bare release < `.postN`.
++ * An unrecognised suffix sorts below all of these.
++ * @returns `[phase, preNumber, postNumber, devNumber, local]`.
++ */
++function suffixKey(rest) {
++  const match = SUFFIX.exec(rest.toLowerCase());
++  if (match === null) return [-1, 0, 0, 0, rest];
++  const [, pre, preNumber, post, postNumber, implicitPost, dev, devNumber, local] = match;
++  const hasPost = post !== undefined || implicitPost !== undefined;
++  let phase = dev !== undefined && !hasPost ? 0 : 4;
++  if (pre !== undefined) phase = pre.startsWith("a") ? 1 : pre.startsWith("b") ? 2 : 3;
++  return [
++    phase,
++    Number(preNumber ?? 0),
++    hasPost ? Number(postNumber ?? implicitPost) : -1,
++    dev !== undefined ? Number(devNumber) : Number.POSITIVE_INFINITY,
++    local ?? "",
++  ];
+ }
+ 
+ /** The newest stable version of a list of versions, or null. */
+diff --git a/test/update.test.mjs b/test/update.test.mjs
+index 8967595..36438e1 100644
+--- a/test/update.test.mjs
++++ b/test/update.test.mjs
+@@ -144,6 +144,11 @@ test("PyPI version maths keeps prereleases out of the stable channel", () => {
+   assert.ok(compareVersions("0.8.8", "0.8.7") > 0);
+   assert.ok(compareVersions("0.10.0", "0.9.9") > 0);
+   assert.equal(compareVersions("0.8.8", "0.8.8"), 0);
++  const ascending = ["0.9.0.dev1", "0.9.0a1", "0.9.0b1", "0.9.0rc1", "0.9.0rc2", "0.9.0rc10", "0.9.0", "0.9.0.post1"];
++  for (let index = 1; index < ascending.length; index += 1) {
++    assert.ok(compareVersions(ascending[index - 1], ascending[index]) < 0, `${ascending[index - 1]} < ${ascending[index]}`);
++    assert.ok(compareVersions(ascending[index], ascending[index - 1]) > 0, `${ascending[index]} > ${ascending[index - 1]}`);
++  }
+   assert.equal(latestStableVersion(["0.8.7", "0.9.0rc1", "0.8.8"]), "0.8.8");
+   assert.equal(latestStableVersion(["1.0.0rc2", "1.0.0"], ), "1.0.0");
+   assert.equal(latestStableVersion([]), null);

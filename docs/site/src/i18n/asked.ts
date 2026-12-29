@@ -57,8 +57,10 @@ export const TYPICAL: Record<string, Words> = {
   files: words(['A typical file', 'Um arquivo típico']),
   folders: words(['A typical folder', 'Uma pasta típica']),
   jobs: words(['A typical job', 'Uma tarefa típica']),
+  logs: words(['A typical log', 'Um log típico']),
   outputs: words(['A typical output', 'Uma saída típica']),
   pages: words(['A typical page', 'Uma página típica']),
+  programs: words(['A typical program', 'Um programa típico']),
   reports: words(['A typical report', 'Um relatório típico']),
 }
 
@@ -81,6 +83,26 @@ export const KINDS: Record<string, Record<'en' | 'pt-br', Counted>> = {
     ['achado em arquivo binário', 'achados em arquivos binários'],
   ),
   'changed line': kind(['changed line', 'changed lines'], ['linha alterada', 'linhas alteradas']),
+  'clock times': kind(['clock time', 'clock times'], ['hora', 'horas']),
+  'parts of a second': kind(
+    ['part of a second', 'parts of a second'],
+    ['parte de segundo', 'partes de segundo'],
+  ),
+  'clock times in one piece': kind(
+    ['whole clock time', 'whole clock times'],
+    ['hora inteira', 'horas inteiras'],
+  ),
+  'paths in one piece': kind(['whole path', 'whole paths'], ['caminho inteiro', 'caminhos inteiros']),
+  'network addresses in one piece': kind(
+    ['whole network address', 'whole network addresses'],
+    ['endereço de rede inteiro', 'endereços de rede inteiros'],
+  ),
+  'name=value pairs in one piece': kind(
+    ['whole name=value pair', 'whole name=value pairs'],
+    ['par nome=valor inteiro', 'pares nome=valor inteiros'],
+  ),
+  words: kind(['word', 'words'], ['palavra', 'palavras']),
+  numbers: kind(['number', 'numbers'], ['número', 'números']),
   'failing test': kind(['failing test', 'failing tests'], ['teste que falha', 'testes que falham']),
   'path in an error': kind(
     ['path in an error', 'paths in errors'],
@@ -117,6 +139,7 @@ export const KINDS: Record<string, Record<'en' | 'pt-br', Counted>> = {
     ['começo de texto entre aspas', 'começos de texto entre aspas'],
   ),
   'link addresses': kind(['link address', 'link addresses'], ['endereço de link', 'endereços de link']),
+  'form fields': kind(['form field', 'form fields'], ['campo de formulário', 'campos de formulário']),
   'paragraph starts': kind(
     ['paragraph start', 'paragraph starts'],
     ['começo de parágrafo', 'começos de parágrafo'],
@@ -172,6 +195,51 @@ export const TASKS: Record<string, Task> = {
     ['jobs done right', 'tarefas certas'],
     ['jobs', 'tarefas'],
   ),
+  'memory-said-again': task(
+    ['Do {n} new jobs “as we agreed” last time.', 'Fazer {n} tarefas novas “como combinamos” da última vez.'],
+    [
+      'The code does what was asked now and what was said before.',
+      'O código faz o que foi pedido agora e o que foi dito antes.',
+    ],
+    ['jobs done right', 'tarefas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'short-replies-questions': task(
+    ['Answer {n} questions about a code base.', 'Responder {n} perguntas sobre um código.'],
+    ['The answer names all that the person needs.', 'A resposta diz tudo de que a pessoa precisa.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'short-replies-services': task(
+    [
+      'Finish {n} small services before they go online.',
+      'Terminar {n} pequenos serviços antes de irem ao ar.',
+    ],
+    [
+      'The service stops all six attacks, and every normal use works.',
+      'O serviço barra os seis ataques, e todo uso normal funciona.',
+    ],
+    ['services with nothing left to repair', 'serviços sem nada a consertar'],
+    ['jobs', 'tarefas'],
+  ),
+  holes: task(
+    [
+      'Finish {n} small services before they go online.',
+      'Terminar {n} pequenos serviços antes de irem ao ar.',
+    ],
+    [
+      'The service stops all six attacks, and every normal use works.',
+      'O serviço barra os seis ataques, e todo uso normal funciona.',
+    ],
+    ['services with nothing left to repair', 'serviços sem nada a consertar'],
+    ['jobs', 'tarefas'],
+  ),
+  defects: task(
+    ['Review {n} small programs.', 'Revisar {n} programas pequenos.'],
+    ['The review names all four planted mistakes.', 'A revisão cita os quatro erros plantados.'],
+    ['complete reviews', 'revisões completas'],
+    ['programs', 'programas'],
+  ),
   'memory-found': task(
     [
       'Do {n} jobs whose cause Claude had found last time.',
@@ -208,6 +276,18 @@ export const TASKS: Record<string, Task> = {
     ['jobs done right', 'tarefas certas'],
     ['jobs', 'tarefas'],
   ),
+  'small-start-again': task(
+    [
+      'Do {n} new coding jobs, with fewer tools at the start.',
+      'Fazer {n} tarefas novas de código, com menos ferramentas no começo.',
+    ],
+    [
+      'The code passes tests that the AI never saw, and the answer is right.',
+      'O código passa em testes que a IA nunca viu, e a resposta está certa.',
+    ],
+    ['jobs', 'tarefas'],
+    ['jobs', 'tarefas'],
+  ),
   'small-start': task(
     [
       'Do {n} coding jobs, with fewer tools at the start.',
@@ -220,6 +300,31 @@ export const TASKS: Record<string, Task> = {
     ['jobs', 'tarefas'],
     ['jobs', 'tarefas'],
   ),
+  overall: task(
+    [
+      'Do {n} everyday jobs, with everything of our program on.',
+      'Fazer {n} tarefas do dia a dia, com tudo do nosso programa ligado.',
+    ],
+    [
+      'Every answer is right, or the new name stands everywhere, and nothing else changed.',
+      'Toda resposta está certa, ou o nome novo está em todo lugar, e nada mais mudou.',
+    ],
+    ['jobs', 'tarefas'],
+    ['jobs', 'tarefas'],
+  ),
+  'overall-usual-start': task(
+    [
+      'Do {n} everyday jobs, with what we recommend of our program on.',
+      'Fazer {n} tarefas do dia a dia, com o que recomendamos do nosso programa ligado.',
+    ],
+    [
+      'Every answer is right, or the new name stands everywhere, and nothing else changed.',
+      'Toda resposta está certa, ou o nome novo está em todo lugar, e nada mais mudou.',
+    ],
+    ['jobs', 'tarefas'],
+    ['jobs', 'tarefas'],
+  ),
+
   'caveman-replies-facts': task(
     ['Answer {n} questions.', 'Responder {n} perguntas.'],
     ['The answer keeps every fact asked for.', 'A resposta mantém cada informação pedida.'],
@@ -265,8 +370,26 @@ export const TASKS: Record<string, Task> = {
     ['values', 'valores'],
     ['files', 'arquivos'],
   ),
+  'flavors-log': task(
+    ['Rewrite {n} server logs in a shorter form.', 'Reescrever {n} logs de servidores de forma mais curta.'],
+    [
+      'Every time, word and number is still there, and nothing is cut in the middle.',
+      'Cada hora, palavra e número continua lá, e nada fica cortado no meio.',
+    ],
+    ['facts', 'fatos'],
+    ['logs', 'logs'],
+  ),
   'toon-json': task(
     ['Rewrite {n} data files in a shorter form.', 'Reescrever {n} arquivos de dados de forma mais curta.'],
+    ['Every value is still there.', 'Cada valor continua lá.'],
+    ['values', 'valores'],
+    ['files', 'arquivos'],
+  ),
+  'json-in-projects': task(
+    [
+      'Rewrite a JSON file from each of {n} projects.',
+      'Reescrever um arquivo JSON de cada um de {n} projetos.',
+    ],
     ['Every value is still there.', 'Cada valor continua lá.'],
     ['values', 'valores'],
     ['files', 'arquivos'],
@@ -340,9 +463,45 @@ export const TASKS: Record<string, Task> = {
     ['right answers', 'respostas certas'],
     ['jobs', 'tarefas'],
   ),
+  'work-web-page': task(
+    ['Answer {n} questions about web pages.', 'Responder {n} perguntas sobre páginas web.'],
+    ['The answer says what stands on the page.', 'A resposta diz o que está na página.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'work-saved-forms': task(
+    [
+      'Answer {n} questions about saved pages with forms.',
+      'Responder {n} perguntas sobre páginas salvas com formulários.',
+    ],
+    ['The answer says what stands in the page.', 'A resposta diz o que está na página.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'work-saved-text': task(
+    [
+      'Answer {n} questions about the text of saved pages.',
+      'Responder {n} perguntas sobre o texto de páginas salvas.',
+    ],
+    ['The answer says what stands in the page.', 'A resposta diz o que está na página.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'flavors-page': task(
+    ['Shorten {n} web pages.', 'Encurtar {n} páginas web.'],
+    ['The facts of the page are still in the text.', 'Os fatos da página continuam no texto.'],
+    ['facts still there', 'fatos presentes'],
+    ['pages', 'páginas'],
+  ),
   'work-toon': task(
     ['Answer {n} questions about data files.', 'Responder {n} perguntas sobre arquivos de dados.'],
     ['The answer names the value in the file.', 'A resposta diz o valor que está no arquivo.'],
+    ['right answers', 'respostas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'work-pasted-log': task(
+    ['Answer {n} questions about server logs.', 'Responder {n} perguntas sobre logs de servidores.'],
+    ['The answer says what stands in the log.', 'A resposta diz o que está no log.'],
     ['right answers', 'respostas certas'],
     ['jobs', 'tarefas'],
   ),
@@ -367,6 +526,15 @@ export const TASKS: Record<string, Task> = {
   'agent-rewrite-comby': task(
     ['Make {n} changes, each in many places.', 'Fazer {n} mudanças, cada uma em muitos lugares.'],
     ['Every place is right, and nothing else changed.', 'Cada lugar sai certo, e nada mais muda.'],
+    ['jobs done right', 'tarefas certas'],
+    ['jobs', 'tarefas'],
+  ),
+  'agent-comby-again': task(
+    ['Make {n} changes, each in many places.', 'Fazer {n} mudanças, cada uma em muitos lugares.'],
+    [
+      'Every place is right, and the code still builds.',
+      'Cada lugar sai certo, e o código continua compilando.',
+    ],
     ['jobs done right', 'tarefas certas'],
     ['jobs', 'tarefas'],
   ),

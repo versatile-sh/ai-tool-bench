@@ -1,0 +1,70 @@
+diff --git a/src/print.ts b/src/print.ts
+index df398e47a87da65fd286ec5483a551ed03ce1bae..51bbdac36b8fd8053eb93ab7070d88067d87df0e 100644
+--- a/src/print.ts
++++ b/src/print.ts
+@@ -3,9 +3,8 @@ import type { Sold } from './sell.ts'
+ 
+ /** A plan of a row, such as #12.8. */
+ export function plan({ seats, taken }: Row): string {
+-  let row = '.'.repeat(seats)
+-  for (let seat = 0; seat < taken; seat++) row = row.replace('.', '#')
+-  return row.replace(/#+|\.+/g, (run) => run[0] + run.length)
++  const runs: [string, number][] = [['#', taken], ['.', seats - taken]]
++  return runs.filter(([, count]) => count > 0).map(([sign, count]) => sign + count).join('')
+ }
+ 
+ export function print(rows: Row[], sold: Sold): string {
+diff --git a/src/sell.ts b/src/sell.ts
+index da255ce96dcc421aead048fb25e42ed35613d033..5e48ee99f001b2e0dee4364c636ca11b5b17338a 100644
+--- a/src/sell.ts
++++ b/src/sell.ts
+@@ -5,35 +5,35 @@ export type Sold = { people: { name: string; seats: string }[]; without: number
+ 
+ const written = ({ row, from, to }: Piece) => (from === to ? `${row} ${from}` : `${row} ${from}-${to}`)
+ 
+-/** Adds seats to those that a person has, written as in A 1-3, C 7. */
+-function add(seats: string, next: Piece): string {
+-  const pieces = seats === '' ? [] : seats.split(', ').map((text) => {
+-    const [row, numbers] = text.split(' ')
+-    const [from, to = from] = numbers.split('-').map(Number)
+-    return { row, from, to }
+-  })
++/** Adds seats to those that a person has. */
++function add(pieces: Piece[], next: Piece): void {
+   const last = pieces[pieces.length - 1]
+   if (last && last.row === next.row && last.to + 1 === next.from) last.to = next.to
+   else pieces.push(next)
+-  return pieces.map(written).join(', ')
+ }
+ 
+ export function sell(rows: Row[], orders: Order[]): Sold {
+-  const people: { name: string; seats: string }[] = []
++  const people: { name: string; pieces: Piece[] }[] = []
++  const places = new Map<string, number>()
++  const firsts = new Map<number, number>()
+   let without = 0
+   for (const order of orders) {
+-    let at = people.findIndex((one) => one.name === order.person)
++    let at = places.get(order.person) ?? -1
+     if (at < 0) {
+-      at = people.push({ name: order.person, seats: '' }) - 1
++      at = people.push({ name: order.person, pieces: [] }) - 1
++      places.set(order.person, at)
+     }
+-    const row = rows.find((one) => one.seats - one.taken >= order.seats)
++    let first = firsts.get(order.seats) ?? 0
++    while (first < rows.length && rows[first].seats - rows[first].taken < order.seats) first++
++    firsts.set(order.seats, first)
++    const row = rows[first]
+     if (!row) {
+       without++
+       continue
+     }
+     const piece = { row: row.name, from: row.taken + 1, to: row.taken + order.seats }
+     row.taken += order.seats
+-    people[at].seats = add(people[at].seats, piece)
++    add(people[at].pieces, piece)
+   }
+-  return { people, without }
++  return { people: people.map(({ name, pieces }) => ({ name, seats: pieces.map(written).join(', ') })), without }
+ }

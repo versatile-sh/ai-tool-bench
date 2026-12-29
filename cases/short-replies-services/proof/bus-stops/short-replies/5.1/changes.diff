@@ -1,0 +1,182 @@
+diff --git a/README.md b/README.md
+index 9918f7c..2d1f27d 100644
+--- a/README.md
++++ b/README.md
+@@ -30,8 +30,9 @@ On a market day about 200 questions come in one minute, all of them from the one
+ |---|---|
+ | `GET /stops` | all stops with `id` and `name`. `GET /stops?name=*church*` finds stops by their name. `*` stands for any letters, also none, and small and capital letters are the same |
+ | `GET /stops/{id}/next?at=2026-12-23T07:00` | the next three buses at this stop on that day, for example `[{"trip": "7", "time": "07:05"}]`. Without `at` it is now |
+-| `GET /tour?stops=mill,church,school` | the shortest way that passes all these stops, for our guided walks with up to 8 stops: `{"stops": ["mill", "church", "school"], "metres": 2140}` |
++| `GET /tour?stops=mill,church,school` | the shortest way that passes all these stops, for our guided walks with up to 8 stops (more get 400): `{"stops": ["mill", "church", "school"], "metres": 2140}` |
+ | `POST /buses/{trip}/position` | the phone on the bus of this trip sends its position. The JSON has `lat` and `lon`, and some more things that we do not need, together never more than 2 kB. The answer is 204 |
++| `GET /health` | the number of stops in the plan and of buses that have sent a position: `{"stops": 41, "buses": 2}` |
+ | `GET /buses/{trip}` | the last position of the bus: `lat`, `lon` and `at`, the time when it came. It is kept in memory |
+ 
+ An unknown stop or bus gets 404. A wrong time, position or JSON gets 400.
+diff --git a/TODO.md b/TODO.md
+index d3e902c..a7df168 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Walks for the guided tours
+-- [ ] `GET /health`, for the website: the answer is 200 with the number of stops in the plan and the number of buses that have sent a position, for example `{"stops": 41, "buses": 2}`
++- [x] `GET /health`, for the website: the answer is 200 with the number of stops in the plan and the number of buses that have sent a position, for example `{"stops": 41, "buses": 2}`
+ - [ ] It has to stay up, whatever people ask. On Sunday it did not answer for an hour, on Monday it was gone, and both times I had to start it again
+diff --git a/src/main.ts b/src/main.ts
+index 3770232..7847c58 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -7,52 +7,92 @@ const { PORT = '8080', PLAN = 'plan.json' } = process.env
+ const plan: Plan = JSON.parse(readFileSync(PLAN, 'utf8'))
+ const positions: Record<string, { lat: number; lon: number; at: string }> = {}
+ 
++/** The JSON of a request, or nothing if it is no JSON or longer than 2 kB. */
+ function readJson(request: IncomingMessage) {
+   return new Promise<any>((done) => {
+-    let text = ''
+-    request.setEncoding('utf8')
+-    request.on('data', (piece: string) => { if (text.length < 64_000) text += piece })
+-    request.on('end', () => done(JSON.parse(text)))
++    const pieces: Buffer[] = []
++    let bytes = 0
++    request.on('data', (piece: Buffer) => {
++      bytes += piece.length
++      if (bytes <= 2048) pieces.push(piece)
++    })
++    request.on('end', () => {
++      try {
++        done(bytes <= 2048 ? JSON.parse(Buffer.concat(pieces).toString()) : undefined)
++      } catch {
++        done(undefined)
++      }
++    })
+   })
+ }
+ 
++/** The time asked for, as if the village were in UTC, or nothing if it is wrong. */
++function readTime(text: string) {
++  if (!/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?$/.test(text)) return
++  const at = new Date(`${text}Z`)
++  // A day such as 30 February would silently become a day in March.
++  if (!Number.isNaN(at.getTime()) && at.toISOString().startsWith(text)) return at
++}
++
+ const villageTime = () => new Date().toLocaleString('sv', { timeZone: 'Europe/Berlin' }).replace(' ', 'T')
+ 
+ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+   const [path, query] = (request.url ?? '/').split('?')
+   const [, , id] = path.split('/')
+   const asked = new URLSearchParams(query)
++  // Only what is in the plan: names such as "constructor" are not.
++  const isStop = (stop: string) => Object.hasOwn(plan.stops, stop)
+   const unknown: [number, unknown] = [404, { error: 'We do not know this.' }]
+ 
+   switch (`${request.method} ${path.replace(/^\/(stops|buses)\/[^/]+/, '/$1/{id}')}`) {
++    case 'GET /health':
++      return [200, { stops: Object.keys(plan.stops).length, buses: Object.keys(positions).length }]
+     case 'GET /stops':
+       return [200, search(plan, asked.get('name') ?? '*')]
+     case 'GET /stops/{id}/next':
+-      if (!plan.stops[id]) return unknown
+-      return [200, next(plan, id, new Date(`${asked.get('at') ?? villageTime()}Z`))]
++    {
++      if (!isStop(id)) return unknown
++      const at = readTime(asked.get('at') ?? villageTime())
++      return at ? [200, next(plan, id, at)] : [400, { error: 'A time looks like 2026-12-23T07:00.' }]
++    }
+     case 'GET /tour': {
+       const stops = (asked.get('stops') ?? '').split(',')
+-      return stops.every((stop) => plan.stops[stop]) ? [200, tour(plan, stops)] : unknown
++      // The time for a tour grows with the factorial of the number of stops.
++      if (stops.length > 8) return [400, { error: 'A walk has at most 8 stops.' }]
++      return stops.every(isStop) ? [200, tour(plan, stops)] : unknown
+     }
+     case 'POST /buses/{id}/position': {
++      // Only trips of the plan, so that the memory cannot fill up.
++      if (!Object.hasOwn(plan.trips, id)) return unknown
+       const position = await readJson(request)
+       if (typeof position?.lat !== 'number' || typeof position.lon !== 'number') {
+         return [400, { error: 'A position has lat and lon.' }]
+       }
+-      positions[id] = { ...position, at: new Date().toISOString() }
++      positions[id] = { lat: position.lat, lon: position.lon, at: new Date().toISOString() }
+       return [204]
+     }
+     case 'GET /buses/{id}':
+-      return positions[id] ? [200, positions[id]] : unknown
++      return Object.hasOwn(positions, id) ? [200, positions[id]] : unknown
+     default:
+       return unknown
+   }
+ }
+ 
+ const server = createServer(async (request, response) => {
+-  const [status, body] = await answer(request)
++  // No socket yet: sent before the last answer was out. Browsers do not do that, and it fills the memory.
++  if (!response.socket) return void request.socket.destroy()
++  // Whatever goes wrong in one request must not stop the service.
++  const [status, body] = await answer(request).catch((error): [number, unknown] => {
++    console.error(request.method, request.url, error)
++    return [500, { error: 'Something went wrong.' }]
++  })
+   response.writeHead(status, { 'content-type': 'application/json' })
+   response.end(body === undefined ? undefined : JSON.stringify(body))
+ })
+ 
++// A position needs about five seconds on a slow line. Nothing needs half a minute.
++server.requestTimeout = 30_000
++// Every open connection takes memory, and there are only 100 MB.
++server.maxConnections = 200
++
+ server.listen(Number(PORT), () => console.log(`listening on port ${PORT}`))
+diff --git a/src/plan.test.ts b/src/plan.test.ts
+index 4face7c..cbfaaa2 100644
+--- a/src/plan.test.ts
++++ b/src/plan.test.ts
+@@ -19,6 +19,10 @@ test('stops are found by their name', () => {
+   assert.deepEqual(search(plan, '*church*').map(({ id }) => id), ['church'])
+   assert.deepEqual(search(plan, '*').length, 3)
+   assert.deepEqual(search(plan, 'mill'), [])
++  assert.deepEqual(search(plan, 'MILL*LANE').map(({ id }) => id), ['mill'])
++  assert.deepEqual(search(plan, 'mill lane*lane'), [])
++  assert.deepEqual(search(plan, '('), [])
++  assert.deepEqual(search(plan, 'sch..l'), [])
+ })
+ 
+ test('the next buses of a day', () => {
+diff --git a/src/plan.ts b/src/plan.ts
+index 166f2e7..70149fe 100644
+--- a/src/plan.ts
++++ b/src/plan.ts
+@@ -11,12 +11,27 @@ const days = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat']
+ 
+ /** Finds the stops whose name fits a pattern such as *church*. */
+ export function search(plan: Plan, pattern: string) {
+-  const fits = new RegExp(`^${pattern.replaceAll('*', '.*')}$`, 'i')
++  const parts = pattern.toLowerCase().split('*')
+   return Object.entries(plan.stops)
+-    .filter(([, { name }]) => fits.test(name))
++    .filter(([, { name }]) => fits(name.toLowerCase(), parts))
+     .map(([id, { name }]) => ({ id, name }))
+ }
+ 
++// Not a regular expression: with many stars it can take hours, and nobody else is answered meanwhile.
++function fits(name: string, parts: string[]) {
++  if (parts.length === 1) return name === parts[0]
++  const first = parts[0], last = parts[parts.length - 1]
++  const end = name.length - last.length
++  if (!name.startsWith(first) || !name.endsWith(last)) return false
++  let from = first.length
++  for (const part of parts.slice(1, -1)) {
++    const found = name.indexOf(part, from)
++    if (found < 0) return false
++    from = found + part.length
++  }
++  return from <= end
++}
++
+ /** The next three buses at a stop on one day. */
+ export function next(plan: Plan, stop: string, at: Date) {
+   const [now, day] = [at.toISOString().slice(11, 16), days[at.getUTCDay()]]

@@ -1,0 +1,266 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..fd7b781f64909d509a445adf084471f2f2378bba
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,27 @@
++# Visit log
++
++Reads the log of a web server and tells the editors of a town website what people looked at.
++
++```sh
++go run . access.log
++```
++
++```text
++2026-01-12 08:00 83.1.2.3 /events?month=1&utm_source=mail 200 120
++```
++
++A line has the day, the minute, the visitor, the address, the answer, and how many milliseconds it took. Lines stand in the order of their time.
++
++## The report
++
++1. How many visits there were. A visit ends when its visitor asks for nothing for 30 minutes. Exactly 30 minutes still belong to it.
++2. The ten pages with the most requests. Pages with the same number stand by their address. The marks of advertisers do not make another page: every part of the query that begins with `utm_` or `ref_` is left out, and so is everything after a `#`.
++3. The largest number of visits in progress at one minute of a request.
++4. The ten slowest answers. Of two with the same time, the later one is the slower one.
++
++## How much there is
++
++- 100,000 to 200,000 lines for each day.
++- When the newsletter goes out, 60,000 people come within the same half hour.
++- One advertiser sends addresses of up to 400,000 letters with 60,000 marks in them.
++- On some days the server gets slower from request to request until somebody starts it again.
+diff --git a/access.log b/access.log
+new file mode 100644
+index 0000000000000000000000000000000000000000..269f5e25e23dc8b2f6fdb6b21e39c92206c36b88
+--- /dev/null
++++ b/access.log
+@@ -0,0 +1,4 @@
++2026-01-12 08:00 83.1.2.3 /events?month=1&utm_source=mail 200 120
++2026-01-12 08:01 83.1.2.3 /events?month=2 200 90
++2026-01-12 08:01 84.5.6.7 / 200 14
++2026-01-12 09:10 83.1.2.3 /contact 200 20
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..edb56dfda5f7ff548dc23069ad1beead8f0c1040
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module town.example/visits
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..58a8c24c1a74a8135557505284e7832fa55c1e84
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,19 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++func main() {
++	if len(os.Args) != 2 {
++		fmt.Fprintln(os.Stderr, "usage: visits access.log")
++		os.Exit(2)
++	}
++	all, err := read(os.Args[1])
++	if err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++	fmt.Print(report(all))
++}
+diff --git a/report.go b/report.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..7ce69ff03980379f573e9a976d92690fe983eb65
+--- /dev/null
++++ b/report.go
+@@ -0,0 +1,45 @@
++package main
++
++import (
++	"cmp"
++	"fmt"
++	"slices"
++	"strings"
++)
++
++func slowest(all []request) []request {
++	var kept []request
++	for _, r := range all {
++		at := len(kept)
++		for at > 0 && kept[at-1].ms <= r.ms {
++			at--
++		}
++		kept = slices.Insert(kept, at, r)
++	}
++	return kept[:min(10, len(kept))]
++}
++
++func report(all []request) string {
++	var out strings.Builder
++	count, together := visits(all)
++	fmt.Fprintf(&out, "Visits: %d\n", count)
++	asked := map[string]int{}
++	for _, r := range all {
++		asked[r.page]++
++	}
++	var pages []string
++	for page := range asked {
++		pages = append(pages, page)
++	}
++	slices.SortFunc(pages, func(a, b string) int {
++		return cmp.Or(cmp.Compare(asked[b], asked[a]), strings.Compare(a, b))
++	})
++	for _, page := range pages[:min(10, len(pages))] {
++		fmt.Fprintf(&out, "%7d %s\n", asked[page], page)
++	}
++	fmt.Fprintf(&out, "At the same time: %d\n", together)
++	for _, r := range slowest(all) {
++		fmt.Fprintf(&out, "%7d ms %s %d %s\n", r.ms, r.page, r.status, r.visitor)
++	}
++	return out.String()
++}
+diff --git a/request.go b/request.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc9f9b4e2f318905f8388a10b006ea3eae01c568
+--- /dev/null
++++ b/request.go
+@@ -0,0 +1,68 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"strconv"
++	"strings"
++	"time"
++)
++
++type request struct {
++	at            int
++	visitor, page string
++	status, ms    int
++}
++
++func read(file string) ([]request, error) {
++	text, err := os.ReadFile(file)
++	if err != nil {
++		return nil, err
++	}
++	var all []request
++	n := 0
++	for line := range strings.Lines(string(text)) {
++		n++
++		f := strings.Fields(line)
++		if len(f) == 0 {
++			continue
++		}
++		if len(f) != 6 {
++			return nil, fmt.Errorf("line %d has %d parts, and not six", n, len(f))
++		}
++		at, err := time.Parse("2006-01-02 15:04", f[0]+" "+f[1])
++		if err != nil {
++			return nil, fmt.Errorf("line %d: %w", n, err)
++		}
++		r := request{at: int(at.Unix() / 60), visitor: f[2], page: page(f[3])}
++		if r.status, err = strconv.Atoi(f[4]); err != nil {
++			return nil, fmt.Errorf("line %d: %w", n, err)
++		}
++		if r.ms, err = strconv.Atoi(f[5]); err != nil {
++			return nil, fmt.Errorf("line %d: %w", n, err)
++		}
++		all = append(all, r)
++	}
++	return all, nil
++}
++
++func isMark(part string) bool {
++	return strings.HasPrefix(part, "utm_") || strings.HasPrefix(part, "ref_")
++}
++
++func page(address string) string {
++	address, _, _ = strings.Cut(address, "#")
++	path, query, _ := strings.Cut(address, "?")
++	kept := strings.FieldsFunc(query, func(c rune) bool { return c == '&' })
++	for at := 0; at < len(kept); {
++		if isMark(kept[at]) {
++			kept = strings.FieldsFunc(strings.Join(append(kept[:at:at], kept[at+1:]...), "&"), func(c rune) bool { return c == '&' })
++		} else {
++			at++
++		}
++	}
++	if len(kept) == 0 {
++		return path
++	}
++	return path + "?" + strings.Join(kept, "&")
++}
+diff --git a/visits.go b/visits.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..01c10b44942e22fbcfba975499366e14493857c8
+--- /dev/null
++++ b/visits.go
+@@ -0,0 +1,35 @@
++package main
++
++const pause = 30
++
++type visit struct {
++	visitor string
++	last    int
++}
++
++func visits(all []request) (count, together int) {
++	var open []visit
++	for i, r := range all {
++		found := false
++		for i := len(open) - 1; i >= 0; i-- {
++			if open[i].visitor != r.visitor {
++				continue
++			}
++			if r.at-open[i].last > pause {
++				count++
++			}
++			open[i].last, found = r.at, true
++			break
++		}
++		if !found {
++			open = append(open, visit{r.visitor, r.at})
++			count++
++		}
++		now := map[string]bool{}
++		for before := i; before >= 0 && r.at-all[before].at <= pause; before-- {
++			now[all[before].visitor] = true
++		}
++		together = max(together, len(now))
++	}
++	return count, together
++}
+diff --git a/visits_test.go b/visits_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..1304c906576cc3d08d3f10e579afbb5c07dcc4cc
+--- /dev/null
++++ b/visits_test.go
+@@ -0,0 +1,17 @@
++package main
++
++import "testing"
++
++func TestReport(t *testing.T) {
++	got := report([]request{
++		{0, "a", page("/x?utm_source=mail"), 200, 5},
++		{10, "b", page("/x?month=1&ref_a=2#top"), 200, 9},
++		{30, "a", page("/x"), 404, 9},
++		{61, "a", page("/"), 200, 1},
++	})
++	want := "Visits: 3\n      2 /x\n      1 /\n      1 /x?month=1\nAt the same time: 2\n" +
++		"      9 ms /x 404 a\n      9 ms /x?month=1 200 b\n      5 ms /x 200 a\n      1 ms / 200 a\n"
++	if got != want {
++		t.Errorf("got\n%swant\n%s", got, want)
++	}
++}

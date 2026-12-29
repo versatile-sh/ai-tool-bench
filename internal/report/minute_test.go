@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -83,6 +84,38 @@ func TestTheMinuteNamesEveryWholeJobOnce(t *testing.T) {
 	}
 	if got := minute(result.Index{Cases: everyKind().Cases[:1]}); got != "" {
 		t.Errorf("without a job that a model did there is nothing to say, got %q", got)
+	}
+}
+
+func TestANoteStandsBesideTheNumberInBothPlaces(t *testing.T) {
+	is := recordedCase("page", "a page", "", mainOf("shears", result.SavesQualityHeld, -42))
+	is.Note = "short jobs only"
+	index := result.Index{Cases: []result.IndexCase{is}}
+	if said, want := minute(index), "[shears](results/page.md) **-42.0%** (90 pairs, short jobs only)"; !strings.Contains(said, want) {
+		t.Errorf("the first lines have no %q:\n%s", want, said)
+	}
+	if said, want := answers(index), "| **shears**: [a page](results/page.md), short jobs only |"; !strings.Contains(said, want) {
+		t.Errorf("the table has no %q:\n%s", want, said)
+	}
+}
+
+func TestTheCentsOfANoteAreThoseOfTheRecording(t *testing.T) {
+	cents, seen := regexp.MustCompile(`about (\d+) cents`), 0
+	for _, c := range published(t).Cases {
+		said := cents.FindStringSubmatch(c.Note)
+		if said == nil {
+			continue
+		}
+		seen++
+		for _, side := range c.Standings {
+			spent, _ := side.Scores.Get(price)
+			if is := fmt.Sprintf("%.0f", 100*spent.Mean); side.Arm == original(c.Standings) && is != said[1] {
+				t.Errorf("%s: a job without the tool costs %s cents, and the note says %s", c.ID, is, said[1])
+			}
+		}
+	}
+	if seen == 0 {
+		t.Error("no note names a price, so this test proves nothing")
 	}
 }
 

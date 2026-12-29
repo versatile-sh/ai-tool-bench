@@ -74,7 +74,7 @@ Look at the column "Read again". Each request finds exactly what the request bef
 26354 + 1403 = 27757
 ```
 
-**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->20,774<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
+**No side of our recordings broke this.** When the beginning of a talk changes, all of it has to be stored again, and the agent pays for the same text twice. A tool could cause that. In our recordings <!-- count: later -->24,569<!-- /count --> requests came after another one of their session, and each of them found all that had been stored before it ([`Forecast`](../internal/session/cache.go), test [`TestNoLaterRequestLostItsTextFromTheCache`](tables_test.go)).
 
 The price, with 2, 4, 0.10 and 10 dollars for a million:
 
@@ -119,6 +119,8 @@ We record with a subscription. So the published price has the store of one hour,
 | [Questions about a larger code base, with and without a map from Graphify](../results/graphify-sessions.md) | `graphify` | -14.7% | -15.4% |
 | [A new session after an old one, when nothing from it is needed](../results/memory-not-needed.md) | `ai-memory` | +3.0% | +2.1% |
 | [A new session after an old one, when only the person said what is needed](../results/memory-said.md) | `ai-memory` | +18.1% | +15.6% |
+| [Questions about a code base, with three sentences that ask for short replies](../results/short-replies-questions.md) | `short-replies` | -1.7% | -2.5% |
+| [Finishing a small service, with three sentences that ask for short replies](../results/short-replies-services.md) | `short-replies` | -1.6% | -2.1% |
 | [Finding what a change breaks somewhere else, with the skill blast-radius](../results/skill-blast-radius.md) | `blast-radius` | +10.7% | +11.6% |
 | [Reviewing a change before it is merged, with the skill code-review-and-quality and Claude Haiku 5.5](../results/skill-code-review-and-quality-haiku.md) | `code-review-and-quality` | +24.3% | +23.7% |
 | [Finishing a small service before it goes online, with the skill security-and-hardening](../results/skill-security-and-hardening.md) | `security-and-hardening` | +36.6% | +38.7% |
@@ -130,11 +132,15 @@ We record with a subscription. So the published price has the store of one hour,
 | [Working from data that our flavour made shorter: 60 files that had not been used](../results/work-flavors-confirm.md) | `flavors` | -6.4% | -6.0% |
 | [Working from data that our flavour made shorter: the data is pasted](../results/work-flavors-json.md) | `flavors` | -13.8% | -13.7% |
 | [Working from a page that html-to-markdown made shorter: the page is pasted](../results/work-html-to-markdown.md) | `html-to-markdown` | -42.0% | -41.4% |
+| [Working from a pasted log that our form made shorter: 24 logs that had not been used](../results/work-pasted-log.md) | `flavors-log` | -10.7% | -10.5% |
+| [A saved page that cannot be fetched again: what its fields, choices and links hold](../results/work-saved-forms.md) | `html-to-markdown` | -34.6% | -33.0% |
+| [A saved page that cannot be fetched again: what its text and tables hold](../results/work-saved-text.md) | `html-to-markdown` | -34.6% | -34.2% |
 | [Working from data that TOON made shorter: the data is pasted](../results/work-toon.md) | `toon` | -11.2% | -11.1% |
+| [Working from a web page that our form made shorter: 27 pages that had not been used](../results/work-web-page.md) | `flavors-page` | -39.6% | -39.2% |
 | [Asking about a folder that yek packed into one text](../results/work-yek-repo.md) | `yek` | +82.1% | +75.2% |
 <!-- /table -->
 
-The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->100<!-- /count --> of the <!-- count: published -->8,836<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
+The price with a key holds only when no pause in a session is longer than five minutes. After that, the cache would be gone and the text would be stored again. In <!-- count: paused -->100<!-- /count --> of the <!-- count: published -->11,231<!-- /count --> published sessions the commands together took longer than that, so with a key these could cost more than we count here.
 
 **Nobody got a bill for these amounts.** With a subscription a person uses up a limit. We found no page of the maker that says how this limit weighs the kinds of tokens.
 
@@ -178,7 +184,7 @@ The test [`TestThePartsOfAPriceAddUpToIt`](price_parts_test.go) compares the fou
 
 The jobs, the pairs and the average over the runs of a job are those of [the result](../results/small-start.md). For the range, a program draws 16 projects out of the 16 with replacement, 10,000 times, adds up all their jobs each time and leaves out 2.5% on each side. This range is of the total. The one on the page of the result is of the typical change, so the two are not the same. The numbers stand in [whole-start.json](whole-start.json), and [`TestTheFileOfTheSmallerStartsIsCountedFromTheSessions`](small_start_price_test.go) counts them from [the published sessions](../cases/small-start/recording.json).
 
-**What this cannot say.** The four tools of `gentle` were chosen because Claude never called them in these same jobs. So a repeat with other jobs is still missing. With `gentle` [130](../results/small-start.json "comparisons[arm=gentle,against=nothing].outcomes.right and safe.candidate.passed") jobs were right against [131](../results/small-start.json "comparisons[arm=gentle,against=nothing].outcomes.right and safe.reference.passed"), and Claude may miss a skill whose description is gone.
+**What this cannot say.** The four tools of `gentle` were chosen because Claude never called them in these same jobs. [A repeat with 32 other jobs](../sessions/small-start-again-result/README.md) gave [-21.4%](whole-start.json "[test=small-start-again,side=gentle].alone.total_change_pct") for a session on its own, [-10.1%](whole-start.json "[test=small-start-again,side=gentle].right_after_another.total_change_pct") right after another one, and [+1.3%](whole-start.json "[test=small-start-again,side=gentle].start_in_the_cache.total_change_pct") with all of the start in the cache. The last range reaches over zero, so with a warm cache no saving holds in both tests. In the first test with `gentle` [130](../results/small-start.json "comparisons[arm=gentle,against=nothing].outcomes.right and safe.candidate.passed") jobs were right against [131](../results/small-start.json "comparisons[arm=gentle,against=nothing].outcomes.right and safe.reference.passed"), and in the repeat [118](../results/small-start-again.json "comparisons[arm=gentle,against=nothing].outcomes.right and safe.candidate.passed") against [124](../results/small-start-again.json "comparisons[arm=gentle,against=nothing].outcomes.right and safe.reference.passed"). Claude may also miss a skill whose description is gone.
 
 ## What is a saved token worth?
 

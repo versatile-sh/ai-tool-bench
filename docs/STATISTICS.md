@@ -274,7 +274,7 @@ Our function [`MannWhitney`](../internal/stats/ranks.go) exists for data without
 15 * 2 * 1 / 2^13 = 0.0037
 ```
 
-**What it does not cover: the other tests of this benchmark.** Of <!-- count: comparisons -->121<!-- /count --> comparisons, <!-- count: savings -->60<!-- /count --> show a saving. Corrected for all of them together, <!-- count: survivors -->36<!-- /count --> are left. We publish this number and let it change no verdict. Otherwise a tool would lose its proof because somebody added another tool.
+**What it does not cover: the other tests of this benchmark.** Of <!-- count: comparisons -->150<!-- /count --> comparisons, <!-- count: savings -->78<!-- /count --> show a saving. Corrected for all of them together, <!-- count: survivors -->51<!-- /count --> are left. We publish this number and let it change no verdict. Otherwise a tool would lose its proof because somebody added another tool.
 
 **Functions** [`Holm`](../internal/stats/significance.go), [`Settle`](../internal/stats/settle.go), **tests** [`TestSettleCorrectsForTheQuestionsOfOneCase`](../internal/stats/settle_test.go), [`TestMainQuestionsAreCorrectedApart`](../internal/stats/settle_test.go).
 
@@ -368,7 +368,7 @@ So a change that luck alone makes in 3.9 of 100 tries would be proven in a test 
 
 **The last look decides.** When the complete recording says something else than its first part, [only the complete one counts](EXACT-RULES.md#when-the-two-looks-disagree).
 
-After the first part the page may say that the main saving is proven or that a tool loses quality. It never says "held" or "better", and all other questions wait, because the size for them is not reached yet. Of our <!-- count: counting -->24<!-- /count --> published recordings that count, <!-- count: parts -->0<!-- /count --> is still a first part ([their sizes](LIMITS.md#what-was-tested)).
+After the first part the page may say that the main saving is proven or that a tool loses quality. It never says "held" or "better", and all other questions wait, because the size for them is not reached yet. Of our <!-- count: counting -->33<!-- /count --> published recordings that count, <!-- count: parts -->0<!-- /count --> is still a first part ([their sizes](LIMITS.md#what-was-tested)).
 
 **How many projects must agree?** With 16 projects, 13 against 3 is just enough at 2.5%. With 13 projects it takes 11 against 2.
 
@@ -438,6 +438,8 @@ A failed session is paid for and gives nothing. So we divide everything that a s
 | **Not tested yet** | There is no result at all |
 
 **An example.** Our map changed the price of [the questions about callers](../results/graphify-2-callers.md) by [-3.8%](../results/graphify-2-callers.json "comparisons[arm=setsuzoku,against=no-tool].metrics.cost in dollars.total_change_pct"), and the interval of a typical job goes from [-7.5%](../results/graphify-2-callers.json "comparisons[arm=setsuzoku,against=no-tool].metrics.cost in dollars.ci95_pct[0]") to [-0.6%](../results/graphify-2-callers.json "comparisons[arm=setsuzoku,against=no-tool].metrics.cost in dollars.ci95_pct[1]"). It lies wholly below zero, but [the signed ranks](#signed-ranks-a-second-look-that-can-only-take-away) took the proof away, with [0.0833](../results/graphify-2-callers.json "comparisons[arm=setsuzoku,against=no-tool].metrics.cost in dollars.checks.signed_rank_p"). So the page says "Probably saves" in yellow, and that more tests are needed. It names no probability, because none of our numbers is the chance that a tool saves. The same tenth decides about a single measure, such as the waiting: there the page says "leans one way, more tests needed".
+
+**What a test without a verdict still rules out.** Not proven is no word for "the same". But an interval with an end near zero says something: a larger change on that side does not fit what we saw. So where an end lies at most [10%](site/src/data/excluded.ts "NEAR = 10") from no change, the page says it in words, such as "no saving above", with the end of the interval. This is the same 95% interval of a typical example as everywhere. The label stays yellow, and nothing is said where the test is a first part, has too few families or has a verdict. Where both ends are far from zero, nothing is ruled out, and the page gives the interval alone. **Function** [`excludedOf`](site/src/data/excluded.ts), **tests** [`excluded.test.ts`](site/src/data/excluded.test.ts).
 
 **Function** [`leanOf` and `situationOf`](site/src/data/situation.ts), **tests** [`situation.test.ts`](site/src/data/situation.test.ts).
 

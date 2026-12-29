@@ -16,16 +16,26 @@ import (
 )
 
 var casesOfPlan = map[string][]string{
-	"sessions/README.md":                                {"sessions/case.toml"},
-	"sessions/graphify.md":                              {"sessions/graphify-case.toml"},
-	"sessions/graphify-2.md":                            {"sessions/graphify-2-case.toml", "sessions/graphify-2-callers-case.toml"},
-	"sessions/reading/README.md":                        {"sessions/reading/cases/*.toml"},
-	"sessions/rewrite/README.md":                        {"sessions/rewrite-*-case.toml", "sessions/rewrite/cases/*/case.toml"},
-	"sessions/skills/blast-radius/README.md":            {"sessions/skills/blast-radius/case.toml"},
-	"sessions/skills/code-review-and-quality/README.md": {"sessions/skills/code-review-and-quality/cases/*.toml"},
-	"sessions/skills/security-and-hardening/README.md":  {"sessions/skills/security-and-hardening/case.toml"},
-	"sessions/skills/unslop/README.md":                  {"sessions/skills/unslop/case.toml"},
-	"sessions/small-start/README.md":                    {"sessions/small-start-case.toml"},
+	"sessions/README.md":                                  {"sessions/case.toml"},
+	"sessions/graphify.md":                                {"sessions/graphify-case.toml"},
+	"sessions/graphify-2.md":                              {"sessions/graphify-2-case.toml", "sessions/graphify-2-callers-case.toml"},
+	"sessions/reading/README.md":                          {"sessions/reading/cases/*.toml"},
+	"sessions/rewrite/README.md":                          {"sessions/rewrite-*-case.toml", "sessions/rewrite/cases/*/case.toml"},
+	"sessions/comby-again/README.md":                      {"sessions/comby-again-case.toml"},
+	"sessions/holes/README.md":                            {"sessions/holes-case.toml"},
+	"sessions/short-replies/README.md":                    {"sessions/short-replies-*-case.toml"},
+	"sessions/skills/blast-radius/README.md":              {"sessions/skills/blast-radius/case.toml"},
+	"sessions/skills/code-review-and-quality/README.md":   {"sessions/skills/code-review-and-quality/cases/*.toml"},
+	"sessions/skills/security-and-hardening/README.md":    {"sessions/skills/security-and-hardening/case.toml"},
+	"sessions/skills/unslop/README.md":                    {"sessions/skills/unslop/case.toml"},
+	"sessions/overall/README.md":                          {"sessions/overall-case.toml"},
+	"sessions/skills/unslop/again/README.md":              {"sessions/skills/unslop/again-case.toml"},
+	"sessions/overall-usual-start/README.md":              {"sessions/overall-usual-start-case.toml"},
+	"sessions/small-start/README.md":                      {"sessions/small-start-case.toml"},
+	"sessions/small-start-again-result/README.md":         {"sessions/small-start-again-case.toml"},
+	"sessions/defects/README.md":                          {"sessions/defects-case.toml"},
+	"sessions/skills/performance-optimization/README.md":  {"sessions/skills/performance-optimization/work-case.toml"},
+	"sessions/skills/typescript-best-practices/README.md": {"sessions/skills/typescript-best-practices/work-case.toml"},
 }
 
 var listed = regexp.MustCompile(`(?s)<!-- table: (published) -->\n(.*?)\n?<!-- /table -->`)
@@ -34,6 +44,7 @@ type asked struct{ ID, Text string }
 
 type rawRecording struct {
 	Tasks map[string]struct {
+		Prompt   string
 		Requests []asked
 	}
 	Sessions []struct {
@@ -100,14 +111,20 @@ func rawRecordings(t *testing.T) map[string]rawRecording {
 }
 
 func TestEveryRequestIsTheOneThatWasRecorded(t *testing.T) {
-	now := map[string][]asked{}
+	now, always := map[string][]asked{}, map[string]string{}
 	err := filepath.WalkDir(filepath.Join(root(t), "sessions"), func(file string, d fs.DirEntry, err error) error {
-		if err != nil || d.Name() != "requests.toml" {
+		if err != nil || d.Name() != "requests.toml" && d.Name() != "task.toml" {
 			return err
 		}
-		var is struct{ Request []asked }
+		var is struct {
+			Prompt  string
+			Request []asked
+		}
 		_, err = toml.DecodeFile(file, &is)
 		job := filepath.Base(filepath.Dir(file))
+		if is.Prompt != "" {
+			always[job] = strings.TrimSpace(is.Prompt)
+		}
 		for _, one := range is.Request {
 			now[job] = append(now[job], asked{one.ID, strings.TrimSpace(one.Text)})
 		}
@@ -118,7 +135,7 @@ func TestEveryRequestIsTheOneThatWasRecorded(t *testing.T) {
 	}
 	for name, is := range rawRecordings(t) {
 		for job, was := range is.Tasks {
-			if len(was.Requests) == 0 {
+			if len(was.Requests) == 0 && (always[job] == "" || strings.TrimSpace(was.Prompt) != always[job]) {
 				t.Errorf("%s: the recording does not hold the requests of %s", name, job)
 			}
 			for _, one := range was.Requests {

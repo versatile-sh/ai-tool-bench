@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { isSlight } from '../../../src/data/duel.ts'
 import { evalList } from '../../../src/data/evals.server.ts'
 import { isFilled } from '../../../src/data/scorecard.ts'
-import { toneOf } from '../../../src/data/tone.ts'
+import { isStrict, toneOf } from '../../../src/data/tone.ts'
 import { landingData } from '../landing/data.server.ts'
 import { briefScoreOf } from './data.server.ts'
 
@@ -31,8 +31,10 @@ describe('the colours of what is published', () => {
     expect(fewer.filter(({ answer }) => toneOf(answer).tone === 'good')).toEqual([])
   })
 
-  test('are never yellow where a change of one per cent or more is proven and nothing is lost', () => {
-    const proven = all.filter(({ answer }) => answer.proven && !isSlight(answer.change) && !answer.lost)
+  test('are yellow for a proven change of one per cent or more only where something is lost or a way of ours needs more', () => {
+    const proven = all.filter(
+      ({ answer }) => answer.proven && !isSlight(answer.change) && !answer.lost && !isStrict(answer),
+    )
     expect(proven.filter(({ answer }) => toneOf(answer).tone === 'even').map(({ name }) => name)).toEqual([])
   })
 

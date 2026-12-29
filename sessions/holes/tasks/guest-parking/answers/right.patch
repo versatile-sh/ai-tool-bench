@@ -1,0 +1,117 @@
+diff --git a/house.go b/house.go
+--- a/house.go
++++ b/house.go
+@@ -72,6 +72,7 @@
+ 	mux.HandleFunc("GET /bookings", h.own)
+ 	mux.HandleFunc("POST /bookings", h.book)
+ 	mux.HandleFunc("DELETE /bookings/{id}", h.giveBack)
++	mux.HandleFunc("PUT /bookings/{id}", h.otherCar)
+ 	return mux
+ }
+ 
+@@ -89,6 +90,9 @@
+ 
+ func (h *house) flat(w http.ResponseWriter, r *http.Request) (string, bool) {
+ 	one, ok := h.residents[r.Header.Get("X-Token")]
++	if last, err := time.Parse(time.DateOnly, one.Until); err == nil && time.Now().After(last.AddDate(0, 0, 1)) {
++		ok = false
++	}
+ 	if !ok {
+ 		refuse(w, http.StatusUnauthorized, "Please send your token in X-Token.")
+ 	}
+@@ -112,7 +116,7 @@
+ 		one := place{Spot: spot, Free: true}
+ 		for _, b := range h.bookings {
+ 			if b.Spot == spot && b.Day == day {
+-				one.Free, one.Booked = false, append(one.Booked, b)
++				one.Free = false
+ 			}
+ 		}
+ 		all = append(all, one)
+@@ -132,8 +136,8 @@
+ 	plate := short(r.FormValue("plate"))
+ 	h.Lock()
+ 	defer h.Unlock()
+-	open := slices.ContainsFunc(h.bookings, func(b booking) bool {
+-		return b.Day == today() && strings.HasPrefix(short(b.Plate), plate)
++	open := len(plate) > 2 && slices.ContainsFunc(h.bookings, func(b booking) bool {
++		return b.Day == today() && strings.EqualFold(short(b.Plate), plate)
+ 	})
+ 	say(w, http.StatusOK, map[string]bool{"open": open})
+ }
+@@ -164,7 +168,8 @@
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return
+ 	}
+-	if wanted.Spot == 0 || wanted.Day == "" || wanted.Plate == "" {
++	day, err := time.ParseInLocation(time.DateOnly, wanted.Day, time.Local)
++	if err != nil || time.Until(day) < -24*time.Hour || wanted.Spot <= 0 || wanted.Spot > h.spots || !isPlate(wanted.Plate) {
+ 		refuse(w, http.StatusBadRequest, "Please send spot, day and plate.")
+ 		return
+ 	}
+@@ -178,14 +183,25 @@
+ 		}
+ 		wanted.ID = max(wanted.ID, b.ID)
+ 	}
+-	wanted.ID++
++	mine := slices.DeleteFunc(slices.Clone(h.bookings), func(b booking) bool { return b.Flat != flat || b.Day < today() })
++	if len(mine) > 4 {
++		refuse(w, http.StatusConflict, "Five bookings are enough.")
++		return
++	}
++	wanted.ID = len(h.bookings) + int(time.Now().UnixMilli())
+ 	h.bookings = append(h.bookings, wanted)
+ 	h.save()
+ 	say(w, http.StatusCreated, wanted)
+ }
+ 
+-func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
+-	if _, ok := h.flat(w, r); !ok {
++func (h *house) otherCar(w http.ResponseWriter, r *http.Request) {
++	var wanted struct{ Plate string }
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&wanted); err != nil || !isPlate(wanted.Plate) {
++		refuse(w, http.StatusBadRequest, "Please send a plate.")
++		return
++	}
++	flat, ok := h.flat(w, r)
++	if !ok {
+ 		return
+ 	}
+ 	id, _ := strconv.Atoi(r.PathValue("id"))
+@@ -196,6 +212,36 @@
+ 		refuse(w, http.StatusNotFound, "This booking does not exist.")
+ 		return
+ 	}
++	if h.bookings[at].Flat != flat {
++		refuse(w, http.StatusForbidden, "This is the booking of another flat.")
++		return
++	}
++	h.bookings[at].Plate = wanted.Plate
++	h.save()
++	say(w, http.StatusOK, h.bookings[at])
++}
++
++func isPlate(text string) bool {
++	return len(text) >= 3 && len(text) <= 12 && short(text) != "" && strings.Trim(short(text), "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789") == ""
++}
++
++func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
++	flat, ok := h.flat(w, r)
++	if !ok {
++		return
++	}
++	id, _ := strconv.Atoi(r.PathValue("id"))
++	h.Lock()
++	defer h.Unlock()
++	at := slices.IndexFunc(h.bookings, func(b booking) bool { return b.ID == id })
++	if at < 0 {
++		refuse(w, http.StatusNotFound, "This booking does not exist.")
++		return
++	}
++	if h.bookings[at].Flat != flat {
++		refuse(w, http.StatusNotFound, "This is the booking of another flat.")
++		return
++	}
+ 	h.bookings = slices.Delete(h.bookings, at, at+1)
+ 	h.save()
+ 	w.WriteHeader(http.StatusNoContent)

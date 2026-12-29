@@ -15,7 +15,10 @@ import (
 	"github.com/versatile-sh/ai-tool-bench/internal/sandbox"
 )
 
-const memoryPlan = "memory/plan.toml"
+const (
+	memoryPlan      = "memory/plan.toml"
+	memoryAgainPlan = "memory/again.toml"
+)
 
 func earlierOf(t *testing.T, task Task) *earlier.Talk {
 	t.Helper()
@@ -96,7 +99,16 @@ func checkMemory(t *testing.T, p *Plan, task Task, solution string) Checked {
 
 func TestTheCheckOfAJobAfterAnEarlierSessionTellsRightFromWrong(t *testing.T) {
 	t.Parallel()
-	p := sessionPlan(t, memoryPlan)
+	for _, plan := range []string{memoryPlan, memoryAgainPlan} {
+		t.Run(filepath.Base(plan), func(t *testing.T) {
+			t.Parallel()
+			tellsRightFromWrong(t, sessionPlan(t, plan))
+		})
+	}
+}
+
+func tellsRightFromWrong(t *testing.T, p *Plan) {
+	t.Helper()
 	for _, task := range p.Queue {
 		t.Run(task.ID, func(t *testing.T) {
 			t.Parallel()
@@ -136,11 +148,23 @@ func TestTheCheckOfAJobAfterAnEarlierSessionTellsRightFromWrong(t *testing.T) {
 
 func TestAnEarlierSessionHasItsFactWhereTheDrawPutIt(t *testing.T) {
 	t.Parallel()
-	p, groups := sessionPlan(t, memoryPlan), map[string][]string{}
+	for plan, want := range map[string]map[string]int{
+		memoryPlan:      {"said": 4, "found": 3, "changed": 2, earlier.Nothing: 4},
+		memoryAgainPlan: {"said": 12},
+	} {
+		t.Run(filepath.Base(plan), func(t *testing.T) {
+			t.Parallel()
+			placedByTheDraw(t, sessionPlan(t, plan), want)
+		})
+	}
+}
+
+func placedByTheDraw(t *testing.T, p *Plan, want map[string]int) {
+	t.Helper()
+	groups := map[string][]string{}
 	for _, task := range p.Queue {
 		groups[task.Group] = append(groups[task.Group], task.ID)
 	}
-	want := map[string]int{"said": 4, "found": 3, "changed": 2, earlier.Nothing: 4}
 	for group, jobs := range groups {
 		if len(jobs) != want[group] {
 			t.Errorf("the group %q has %d jobs", group, len(jobs))
@@ -175,17 +199,19 @@ func TestAnEarlierSessionHasItsFactWhereTheDrawPutIt(t *testing.T) {
 }
 
 func TestEveryRecordedTalkBelongsToItsJob(t *testing.T) {
-	p, recorded := sessionPlan(t, memoryPlan), 0
-	for _, task := range p.Queue {
-		if !task.has(filepath.Join(earlier.Folder, earlier.Kept)) {
-			continue
+	for _, plan := range []string{memoryPlan, memoryAgainPlan} {
+		p, recorded := sessionPlan(t, plan), 0
+		for _, task := range p.Queue {
+			if !task.has(filepath.Join(earlier.Folder, earlier.Kept)) {
+				continue
+			}
+			recorded++
+			if err := p.afterItsTalk(task); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				t.Error(err)
+			}
 		}
-		recorded++
-		if err := p.afterItsTalk(task); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			t.Error(err)
-		}
+		t.Logf("%s: %d of %d jobs have their talk", plan, recorded, len(p.Queue))
 	}
-	t.Logf("%d of %d jobs have their talk", recorded, len(p.Queue))
 }
 
 func standsIn(t *testing.T, root, words string) string {

@@ -153,6 +153,9 @@ func (p *page) inputs(r result.Result) {
 			source = "made from " + strings.Join(i.Value.From, ", ") + " by <code>" + cell(i.Value.Run) + "</code>"
 			pin = fmt.Sprintf("made twice, same text printed; %s files, %s bytes", count(size.Files), number(float64(size.Bytes)))
 		}
+		if r.Unreleased(i.Value) {
+			source = "not released yet"
+		}
 		rows = append(rows, []string{i.Key, source, pin})
 	}
 	p.section("Pinned inputs", table([]string{"Input", "Source", "Pin"}, rows))

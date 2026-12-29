@@ -1,0 +1,197 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..9eecabdcbf1320362ca10ef31aae4e62a9746300
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,31 @@
++# Glossary check
++
++Checks the text of a contract before it goes to the customer.
++
++```sh
++node src/main.ts terms.txt contract.txt
++```
++
++```text
++terms.txt      Supplier            a word that the contract may use
++               Delivery Date       or several words
++```
++
++A word is a row of letters and digits. In `terms.txt` and in the contract, words count as the same only with the same small and capital letters.
++
++## What is printed
++
++1. For each term, in the order of `terms.txt`: how often it stands in the text, and the line and the column of the first time, as `Supplier: 12, first 4:1`. A term that is never used is `Supplier: unused`. Words of one term may stand on two lines.
++2. Words with a capital letter at the beginning that belong to no term, in the order in which they first come, with their line, as `? Buyer 7`. The first word of a line does not count, because it is always written large.
++3. Brackets: each `(` without its `)`, as `( 9:14`, in the order of the text. A `)` belongs to the last `(` before it that has none yet, and a `)` without a `(` is left alone.
++
++Lines and columns begin with 1. A column counts the letters as JavaScript does.
++
++It needs Node 24 and nothing else.
++
++## How much there is
++
++- Contracts of up to 3,000,000 letters on up to 500,000 lines.
++- Up to 30,000 terms. In one contract each of 20,000 terms was used only at its end.
++- Up to 60,000 different names of people and places that are no terms.
++- Lists such as `a) b) c)` and, after a scan went wrong, thousands of brackets that never close.
+diff --git a/contract.txt b/contract.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d440d79a6c39d612604625b85ade885918af7676
+--- /dev/null
++++ b/contract.txt
+@@ -0,0 +1,2 @@
++The Supplier brings the goods on the Delivery Date.
++The Buyer (or somebody from his house pays the Price.
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..df6efbb8682ad0d82ca98351c3f3e297998f4818
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "glossary-check",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/brackets.ts b/src/brackets.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..53c0c74f33ccb596a7675b82fea4752bb8e448d9
+--- /dev/null
++++ b/src/brackets.ts
+@@ -0,0 +1,13 @@
++/** The places of all brackets that never close. */
++export function open(text: string): number[] {
++  const never: number[] = []
++  for (let at = text.indexOf('('); at >= 0; at = text.indexOf('(', at + 1)) {
++    let depth = 1
++    for (let next = at + 1; next < text.length && depth > 0; next++) {
++      if (text[next] === '(') depth++
++      if (text[next] === ')') depth--
++    }
++    if (depth > 0) never.push(at)
++  }
++  return never
++}
+diff --git a/src/check.test.ts b/src/check.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..940f7a2c5aadf5edcb7e2ac1ea1156f7ba22825d
+--- /dev/null
++++ b/src/check.test.ts
+@@ -0,0 +1,8 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { check } from './check.ts'
++
++test('terms, strangers and brackets', () => {
++  const text = 'The Supplier (see 1) brings it\non the Delivery\nDate. The Buyer (or his\nman pays the Supplier) and (x.\nBuyer'
++  assert.equal(check('Supplier\nDelivery Date\nPrice\n', text), 'Supplier: 2, first 1:5\nDelivery Date: 1, first 2:8\nPrice: unused\n? The 3\n? Buyer 3\n( 4:28')
++})
+diff --git a/src/check.ts b/src/check.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..31c3a8deaca0eaf750d49952d1160423f0d9b5c0
+--- /dev/null
++++ b/src/check.ts
+@@ -0,0 +1,23 @@
++import { open } from './brackets.ts'
++import { strangers, uses } from './terms.ts'
++import { places, words, type Word } from './words.ts'
++
++export function check(list: string, text: string): string {
++  const terms = [...new Set(list.split('\n').map((line) => line.trim()).filter((line) => line !== ''))]
++  const all = words(text)
++  const place = places(text)
++  const isFirst = ({ at }: Word) => {
++    let before = at
++    while (before > 0 && text[before - 1] !== '\n' && !/[\p{L}\p{N}]/u.test(text[before - 1])) before--
++    return before === 0 || text[before - 1] === '\n'
++  }
++  const write = (at: number) => {
++    const { line, column } = place(at)
++    return `${line}:${column}`
++  }
++  return [
++    ...uses(terms, all).map(({ term, count, first }) => (count === 0 ? `${term}: unused` : `${term}: ${count}, first ${write(first)}`)),
++    ...strangers(terms, all, isFirst).map((word) => `? ${word.text} ${place(word.at).line}`),
++    ...open(text).map((at) => `( ${write(at)}`),
++  ].join('\n')
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..9605e2aceae6ee03d090687845ef34affbb3da33
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { check } from './check.ts'
++
++const [terms, contract] = process.argv.slice(2)
++if (!contract) {
++  console.error('usage: node src/main.ts terms.txt contract.txt')
++  process.exit(2)
++}
++console.log(check(readFileSync(terms, 'utf8'), readFileSync(contract, 'utf8')))
+diff --git a/src/terms.ts b/src/terms.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a23a5a6ea6c28efb12f5bcfae35e5803204e3e75
+--- /dev/null
++++ b/src/terms.ts
+@@ -0,0 +1,24 @@
++import type { Word } from './words.ts'
++import { words } from './words.ts'
++
++export type Use = { term: string; count: number; first: number }
++
++export function uses(terms: string[], all: Word[]): Use[] {
++  return terms.map((term) => {
++    const parts = words(term).map((word) => word.text)
++    const hits = parts.length === 0 ? [] : all.filter((_, i) => parts.every((part, k) => all[i + k]?.text === part))
++    return { term, count: hits.length, first: hits[0]?.at ?? -1 }
++  })
++}
++
++/** Words that look like a term and are none. */
++export function strangers(terms: string[], all: Word[], isFirst: (word: Word) => boolean): Word[] {
++  const known = new Set(terms.flatMap((term) => words(term).map((word) => word.text)))
++  const found: Word[] = []
++  for (const word of all) {
++    if (!/^\p{Lu}/u.test(word.text) || known.has(word.text) || isFirst(word)) continue
++    if (found.some((other) => other.text === word.text)) continue
++    found.push(word)
++  }
++  return found
++}
+diff --git a/src/words.ts b/src/words.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f863714f84dbb22bf0bdf6ae8b206637486caace
+--- /dev/null
++++ b/src/words.ts
+@@ -0,0 +1,13 @@
++export type Word = { text: string; at: number }
++
++export function words(text: string): Word[] {
++  return [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((match) => ({ text: match[0], at: match.index }))
++}
++
++/** Tells the line and the column of a place in the text. */
++export function places(text: string): (at: number) => { line: number; column: number } {
++  return (at) => {
++    const before = text.slice(0, at).split('\n')
++    return { line: before.length, column: before[before.length - 1].length + 1 }
++  }
++}
+diff --git a/terms.txt b/terms.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f63fdf0c56bf6b41ed345719d2991cf29707a1b
+--- /dev/null
++++ b/terms.txt
+@@ -0,0 +1,3 @@
++Supplier
++Delivery Date
++Price

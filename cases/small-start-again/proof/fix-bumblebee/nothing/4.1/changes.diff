@@ -1,0 +1,64 @@
+diff --git a/internal/ecosystem/yarn/yarn.go b/internal/ecosystem/yarn/yarn.go
+index 8eb3f34..77fb837 100644
+--- a/internal/ecosystem/yarn/yarn.go
++++ b/internal/ecosystem/yarn/yarn.go
+@@ -121,6 +121,7 @@ func loadDirectDeps(path string, maxSize int64, diag func(level, path, msg strin
+ type yarnEntry struct {
+ 	name    string
+ 	version string
++	indent  int // indentation of the entry's own fields
+ }
+ 
+ func parseYarnLock(data []byte) []yarnEntry {
+@@ -157,6 +158,16 @@ func parseYarnLock(data []byte) []yarnEntry {
+ 			continue
+ 		}
+ 		line := strings.TrimSpace(raw)
++		// The entry's own fields share the indentation of its first indented
++		// line. Deeper lines belong to nested maps such as "dependencies",
++		// where "version" is a package name rather than the entry's version.
++		indent := len(raw) - len(strings.TrimLeft(raw, " \t"))
++		if cur.indent == 0 {
++			cur.indent = indent
++		}
++		if indent != cur.indent {
++			continue
++		}
+ 		if strings.HasPrefix(line, "version ") || strings.HasPrefix(line, "version:") {
+ 			cur.version = unquote(trimField(line, "version"))
+ 		}
+diff --git a/internal/ecosystem/yarn/yarn_test.go b/internal/ecosystem/yarn/yarn_test.go
+index a826da6..5385287 100644
+--- a/internal/ecosystem/yarn/yarn_test.go
++++ b/internal/ecosystem/yarn/yarn_test.go
+@@ -212,3 +212,30 @@ __metadata:
+ 		t.Errorf("lodash: %+v", out[0])
+ 	}
+ }
++
++func TestParseYarnLock_DependencyNamedVersion(t *testing.T) {
++	cases := map[string]string{
++		"classic": `"foo@^1.0.0":
++  version "1.2.3"
++  dependencies:
++    version "^0.1.0"
++  optionalDependencies:
++    version "^0.2.0"
++`,
++		"berry": `"foo@npm:^1.0.0":
++  version: 1.2.3
++  dependencies:
++    version: ^0.1.0
++  peerDependencies:
++    version: ^0.2.0
++`,
++	}
++	for name, lock := range cases {
++		t.Run(name, func(t *testing.T) {
++			got := parseYarnLock([]byte(lock))
++			if len(got) != 1 || got[0].version != "1.2.3" {
++				t.Fatalf("got %+v, want foo at 1.2.3", got)
++			}
++		})
++	}
++}

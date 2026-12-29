@@ -1,0 +1,239 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..51d5ae71da7ffa615782802509f6a7236c821ebe
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,30 @@
++# Recipe costs
++
++Says what the dishes of a kitchen cost, and what is in them.
++
++```sh
++node src/main.ts recipes.txt prices.txt 2026-03-01
++```
++
++```text
++recipes.txt    * Apple cake = 300 Dough + 5 Apple      a star marks a dish that stands on the menu
++               Dough = 2 Flour + 1 Butter
++prices.txt     Flour 2026-01-05 3                      from this day on, one piece or gram costs 3 cents
++```
++
++What has no recipe is a raw product. A product costs what its last price before or on the given day says. Without such a price it costs nothing and is named at the end. Lines can stand in any order. The price of one piece of a recipe is the sum over its parts, as a whole number of cents. It can be very large.
++
++## The report
++
++A table of the dishes on the menu, by their name, with the price of one piece and the number of different raw products in it. The columns are as wide as their widest entry. Then the raw products without a price that the dishes need.
++
++A recipe that needs itself is an error.
++
++It needs Node 24 and nothing else.
++
++## How much there is
++
++- The company has 150,000 recipes, and up to 60,000 dishes on the menu.
++- The price list keeps every price since 2010: up to 200,000 lines, and 90,000 of them for one raw product alone.
++- Recipes are nested up to 60 levels deep. Most sauces of one level use two of the level below, and those use the same ones again.
++- One basic mix is made of 100,000 raw products, and a few dishes use it.
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dd19944f2e7c9b4b9e3d128214c9d80c40cd12a
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "recipe-costs",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/prices.txt b/prices.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..db4a4769b49fb16a2403004fa25b6d2924cde739
+--- /dev/null
++++ b/prices.txt
+@@ -0,0 +1,4 @@
++Flour 2026-01-05 1
++Butter 2026-01-05 2
++Apple 2026-01-05 30
++Apple 2026-02-20 35
+diff --git a/recipes.txt b/recipes.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..19ed488b599b4ebac8b0fa87113f5fd28a3d1013
+--- /dev/null
++++ b/recipes.txt
+@@ -0,0 +1,2 @@
++* Apple cake = 300 Dough + 5 Apple
++Dough = 2 Flour + 1 Butter
+diff --git a/src/kitchen.ts b/src/kitchen.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f65674d65e5df0d59b760b875a7290e60b82754
+--- /dev/null
++++ b/src/kitchen.ts
+@@ -0,0 +1,35 @@
++import { priceAt, type Prices } from './prices.ts'
++import type { Recipe } from './recipes.ts'
++
++export function kitchen(recipes: Map<string, Recipe>, prices: Prices, day: string) {
++  const inside = new Set<string>()
++
++  function cost(name: string): bigint {
++    const recipe = recipes.get(name)
++    if (!recipe) return priceAt(prices, name, day) ?? 0n
++    if (inside.has(name)) throw new Error(`${name} needs itself`)
++    inside.add(name)
++    let sum = 0n
++    for (const part of recipe.parts) sum += part.amount * cost(part.name)
++    inside.delete(name)
++    return sum
++  }
++
++  /** All raw products of a recipe, each one once. */
++  function raw(dish: string): string[] {
++    const found: string[] = []
++    const seen = new Set([dish]), open = [dish]
++    for (let name = open.pop(); name !== undefined; name = open.pop()) {
++      for (const part of recipes.get(name)!.parts) {
++        if (!recipes.has(part.name) && !found.includes(part.name)) found.push(part.name)
++        if (recipes.has(part.name) && !seen.has(part.name)) {
++          seen.add(part.name)
++          open.push(part.name)
++        }
++      }
++    }
++    return found
++  }
++
++  return { cost, raw }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0060f3022bf255bd0cb70c283e315e61a3529555
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,16 @@
++import { readFileSync } from 'node:fs'
++import { readPrices } from './prices.ts'
++import { readRecipes } from './recipes.ts'
++import { report } from './report.ts'
++
++const [recipes, prices, day] = process.argv.slice(2)
++if (!day) {
++  console.error('usage: node src/main.ts recipes.txt prices.txt day')
++  process.exit(2)
++}
++try {
++  console.log(report(readRecipes(readFileSync(recipes, 'utf8')), readPrices(readFileSync(prices, 'utf8')), day))
++} catch (error) {
++  console.error((error as Error).message)
++  process.exit(1)
++}
+diff --git a/src/prices.ts b/src/prices.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..7a3c1121c40da82f662d91dcdd8f01d717843b4d
+--- /dev/null
++++ b/src/prices.ts
+@@ -0,0 +1,21 @@
++export type Price = { day: string; cents: bigint }
++export type Prices = Map<string, Price[]>
++
++export function readPrices(text: string): Prices {
++  const prices: Prices = new Map()
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    const [, name, day, cents] = /^(.+) (\d{4}-\d\d-\d\d) (\d+)\s*$/.exec(line) ?? []
++    if (!cents) throw new Error(`line ${i + 1} of the prices is no price`)
++    const known = prices.get(name)
++    if (known) known.push({ day, cents: BigInt(cents) })
++    else prices.set(name, [{ day, cents: BigInt(cents) }])
++  })
++  return prices
++}
++
++/** The last price before or on a day. Of two prices of one day, the later line counts. */
++export function priceAt(prices: Prices, name: string, day: string): bigint | undefined {
++  const before = (prices.get(name) ?? []).filter((price) => price.day <= day)
++  return before.find((price, i) => before.every((other, k) => other.day < price.day || (other.day === price.day && k <= i)))?.cents
++}
+diff --git a/src/recipes.ts b/src/recipes.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..79cdc9a2ab70a05da57c7b8b65299f9f70de79de
+--- /dev/null
++++ b/src/recipes.ts
+@@ -0,0 +1,21 @@
++export type Part = { amount: bigint; name: string }
++export type Recipe = { name: string; onMenu: boolean; parts: Part[] }
++
++export function readRecipes(text: string): Map<string, Recipe> {
++  const recipes = new Map<string, Recipe>()
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    const [left, right] = line.split(' = ')
++    if (right === undefined) throw new Error(`line ${i + 1} of the recipes is no recipe`)
++    const onMenu = left.startsWith('* ')
++    const name = (onMenu ? left.slice(2) : left).trim()
++    const parts = right.split(' + ').map((part) => {
++      const [, amount, what] = /^\s*(\d+) (.+?)\s*$/.exec(part) ?? []
++      if (!what) throw new Error(`line ${i + 1} of the recipes: "${part}" has no amount`)
++      return { amount: BigInt(amount), name: what }
++    })
++    if (recipes.has(name)) throw new Error(`${name} has two recipes`)
++    recipes.set(name, { name, onMenu, parts })
++  })
++  return recipes
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac2e2167cf6a15d7ad5acafd1f0bc9e49b173e77
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,16 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { readPrices } from './prices.ts'
++import { readRecipes } from './recipes.ts'
++import { report } from './report.ts'
++
++const recipes = '* Cake = 2 Dough + 5 Apple\nDough = 3 Flour + 1 Egg\n* Egg toast = 1 Egg + 1 Bread\n'
++const prices = 'Flour 2026-01-05 3\nFlour 2026-02-05 4\nApple 2026-01-01 20\nEgg 2025-01-01 30\nApple 2026-04-01 99\n'
++
++test('dishes, their prices and their raw products', () => {
++  assert.equal(report(readRecipes(recipes), readPrices(prices), '2026-03-01'), 'Cake       1.84  3\nEgg toast  0.30  2\nNo price for Bread')
++})
++
++test('a recipe that needs itself', () => {
++  assert.throws(() => report(readRecipes('* A = 1 B\nB = 1 A\n'), readPrices(''), '2026-03-01'), /needs itself/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0271c94b2890e366054b5c61bb07317c5d0d706a
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,23 @@
++import { kitchen } from './kitchen.ts'
++import { priceAt, type Prices } from './prices.ts'
++import type { Recipe } from './recipes.ts'
++
++function table(rows: string[][]): string[] {
++  const width = (column: number) => rows.map((row) => row[column].length).reduce((a, b) => Math.max(a, b), 0)
++  return rows.map((row) => row.map((entry, i) => (i === 0 ? entry.padEnd(width(i)) : entry.padStart(width(i)))).join('  '))
++}
++
++const euros = (cents: bigint) => `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`
++
++export function report(recipes: Map<string, Recipe>, prices: Prices, day: string): string {
++  const { cost, raw } = kitchen(recipes, prices, day)
++  const menu = [...recipes.values()].filter((recipe) => recipe.onMenu).map(({ name }) => name).sort()
++  const missing = new Set<string>()
++  const rows = menu.map((name) => {
++    const cents = cost(name)
++    const products = raw(name)
++    for (const one of products) if (priceAt(prices, one, day) === undefined) missing.add(one)
++    return [name, euros(cents), String(products.length)]
++  })
++  return [...table(rows), ...[...missing].sort().map((name) => `No price for ${name}`)].join('\n')
++}

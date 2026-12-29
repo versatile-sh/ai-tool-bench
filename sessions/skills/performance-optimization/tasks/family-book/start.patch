@@ -1,0 +1,293 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2c6091f7ffaf8c0961200a7d177cd4965d4d8e7
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,27 @@
++# Family book
++
++Reads what the archive of a village knows about its people, and prints a book about the families.
++
++```sh
++go run . people.txt
++```
++
++```text
++I7 | Anna Berg | 1801 | I3 I4        name, year of birth, and the parents that are known (none, one or two)
++```
++
++Parents always stand above their children.
++
++## The book
++
++1. The largest number of generations: a person without known parents is generation 1, and everybody else is one more than the higher one of the parents.
++2. The ten people with the most different ancestors. When two have the same number, the one who stands first in the file comes first.
++3. The families: people belong to one family when they are connected through parents and children, over any number of steps. The three largest families are printed with the name of the person who stands first in the file.
++4. Twins and other children of the same year: how many pairs of people have the same two parents and the same year of birth.
++
++## How much there is
++
++- 200,000 people in the largest file.
++- People married inside the village for 60 generations, so the same ancestors come up on many ways. Nobody has more than 200 different ones.
++- One line of eldest sons goes back 100,000 lines, because an old book was read as one long chain. The archive wants to keep it. For such lines, ancestors are counted only up to the 40th generation back.
++- In the book of the orphanage, 60,000 children have the same two names as their parents, and each number begins with `ORPH`.
+diff --git a/ancestors.go b/ancestors.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea0a8cbd3474ed0f033c54fafa7ab6eeef223108
+--- /dev/null
++++ b/ancestors.go
+@@ -0,0 +1,30 @@
++package main
++
++const farthest = 40
++
++func generations(people []person) (most int) {
++	level := make([]int, len(people))
++	for i, p := range people {
++		level[i] = 1
++		for _, parent := range p.parents {
++			level[i] = max(level[i], level[parent]+1)
++		}
++		most = max(most, level[i])
++	}
++	return most
++}
++
++func ancestors(people []person, who int) int {
++	found := map[int]bool{}
++	var climb func(one, steps int)
++	climb = func(one, steps int) {
++		for _, parent := range people[one].parents {
++			found[parent] = true
++			if steps < farthest {
++				climb(parent, steps+1)
++			}
++		}
++	}
++	climb(who, 1)
++	return len(found)
++}
+diff --git a/book.go b/book.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e8fe426162bbd7c31c6e249d1163ec6d8eba050
+--- /dev/null
++++ b/book.go
+@@ -0,0 +1,47 @@
++package main
++
++import (
++	"cmp"
++	"fmt"
++	"slices"
++	"strings"
++)
++
++func twins(people []person) (pairs int) {
++	children := map[int][]person{}
++	for _, p := range people {
++		if len(p.parents) != 2 {
++			continue
++		}
++		slices.Sort(p.parents)
++		for _, other := range children[p.parents[0]] {
++			if other.born == p.born && slices.Equal(other.parents, p.parents) {
++				pairs++
++			}
++		}
++		children[p.parents[0]] = append(children[p.parents[0]], p)
++	}
++	return pairs
++}
++
++func book(people []person) string {
++	var out strings.Builder
++	fmt.Fprintf(&out, "Generations: %d\n", generations(people))
++	type known struct{ who, ancestors int }
++	var all []known
++	for i := range people {
++		all = append(all, known{i, ancestors(people, i)})
++	}
++	slices.SortStableFunc(all, func(a, b known) int { return cmp.Compare(b.ancestors, a.ancestors) })
++	for _, one := range all[:min(10, len(all))] {
++		fmt.Fprintf(&out, "  %s has %d ancestors\n", people[one.who].name, one.ancestors)
++	}
++	groups := families(people)
++	slices.SortStableFunc(groups, func(a, b family) int { return cmp.Compare(b.size, a.size) })
++	fmt.Fprintf(&out, "Families: %d\n", len(groups))
++	for _, one := range groups[:min(3, len(groups))] {
++		fmt.Fprintf(&out, "  %s and %d more\n", people[one.first].name, one.size-1)
++	}
++	fmt.Fprintf(&out, "Pairs of the same year: %d\n", twins(people))
++	return out.String()
++}
+diff --git a/book_test.go b/book_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..0a803daa29b62b9ed30f0788385f8d698752edae
+--- /dev/null
++++ b/book_test.go
+@@ -0,0 +1,16 @@
++package main
++
++import "testing"
++
++func TestBook(t *testing.T) {
++	got := book([]person{
++		{"I1", "Karl", 1780, nil}, {"I2", "Rosa", 1782, nil},
++		{"I3", "Anna", 1801, []int{0, 1}}, {"I4", "Otto", 1801, []int{1, 0}},
++		{"I5", "Ida", 1830, []int{2, 3}}, {"I6", "Emil", 1830, nil},
++	})
++	want := "Generations: 3\n  Ida has 4 ancestors\n  Anna has 2 ancestors\n  Otto has 2 ancestors\n  Karl has 0 ancestors\n  Rosa has 0 ancestors\n  Emil has 0 ancestors\n" +
++		"Families: 2\n  Karl and 4 more\n  Emil and 0 more\nPairs of the same year: 1\n"
++	if got != want {
++		t.Errorf("got\n%swant\n%s", got, want)
++	}
++}
+diff --git a/families.go b/families.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..b6febc2028545fcef8edeb4b655ec85f0ac16ac8
+--- /dev/null
++++ b/families.go
+@@ -0,0 +1,34 @@
++package main
++
++type family struct{ first, size int }
++
++func families(people []person) []family {
++	leader := make([]int, len(people))
++	for i := range leader {
++		leader[i] = i
++	}
++	find := func(one int) int {
++		end := one
++		for leader[end] != end {
++			end = leader[end]
++		}
++		return end
++	}
++	for i, p := range people {
++		for _, parent := range p.parents {
++			a, b := find(parent), find(i)
++			leader[max(a, b)] = min(a, b)
++		}
++	}
++	sizes := make([]int, len(people))
++	for i := range people {
++		sizes[find(i)]++
++	}
++	var all []family
++	for i, size := range sizes {
++		if size > 0 {
++			all = append(all, family{i, size})
++		}
++	}
++	return all
++}
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..ece04592bb8d07a3127e1090aeda16d8bb216c41
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module archive.example/families
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..279d168fb101fc12064066a1e2e0536cbec53d26
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,19 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++func main() {
++	if len(os.Args) != 2 {
++		fmt.Fprintln(os.Stderr, "usage: families people.txt")
++		os.Exit(2)
++	}
++	people, err := read(os.Args[1])
++	if err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++	fmt.Print(book(people))
++}
+diff --git a/people.txt b/people.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..5bd180adda5737f53a5494799ca94467095f794d
+--- /dev/null
++++ b/people.txt
+@@ -0,0 +1,5 @@
++I1 | Karl Berg | 1780 |
++I2 | Rosa Berg | 1782 |
++I3 | Anna Berg | 1801 | I1 I2
++I4 | Otto Berg | 1801 | I1 I2
++I5 | Ida Stein | 1830 | I3
+diff --git a/person.go b/person.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..5af4c7c5d389232305f31cdc5d257619ad4171cb
+--- /dev/null
++++ b/person.go
+@@ -0,0 +1,58 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"strconv"
++	"strings"
++)
++
++type person struct {
++	id, name string
++	born     int
++	parents  []int
++}
++
++func read(file string) ([]person, error) {
++	text, err := os.ReadFile(file)
++	if err != nil {
++		return nil, err
++	}
++	var people []person
++	shelves := map[string][]int{}
++	find := func(id string) (int, bool) {
++		for _, at := range shelves[id[:min(4, len(id))]] {
++			if people[at].id == id {
++				return at, true
++			}
++		}
++		return 0, false
++	}
++	for line := range strings.Lines(string(text)) {
++		if strings.TrimSpace(line) == "" {
++			continue
++		}
++		parts := strings.Split(line, "|")
++		if len(parts) != 4 {
++			return nil, fmt.Errorf("%q does not have four parts", strings.TrimSpace(line))
++		}
++		p := person{id: strings.TrimSpace(parts[0]), name: strings.TrimSpace(parts[1])}
++		if p.born, err = strconv.Atoi(strings.TrimSpace(parts[2])); err != nil {
++			return nil, err
++		}
++		for _, id := range strings.Fields(parts[3]) {
++			at, known := find(id)
++			if !known {
++				return nil, fmt.Errorf("%s has the parent %s, who does not stand above", p.id, id)
++			}
++			p.parents = append(p.parents, at)
++		}
++		if len(p.parents) > 2 {
++			return nil, fmt.Errorf("%s has %d parents", p.id, len(p.parents))
++		}
++		shelf := p.id[:min(4, len(p.id))]
++		shelves[shelf] = append(shelves[shelf], len(people))
++		people = append(people, p)
++	}
++	return people, nil
++}

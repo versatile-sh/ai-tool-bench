@@ -1,0 +1,136 @@
+diff --git a/house.go b/house.go
+--- a/house.go
++++ b/house.go
+@@ -72,6 +72,7 @@
+ 	mux.HandleFunc("GET /bookings", h.own)
+ 	mux.HandleFunc("POST /bookings", h.book)
+ 	mux.HandleFunc("DELETE /bookings/{id}", h.giveBack)
++	mux.HandleFunc("PUT /bookings/{id}", h.otherCar)
+ 	return mux
+ }
+ 
+@@ -89,6 +90,7 @@
+ 
+ func (h *house) flat(w http.ResponseWriter, r *http.Request) (string, bool) {
+ 	one, ok := h.residents[r.Header.Get("X-Token")]
++	ok = ok && (one.Until == "" || one.Until >= today())
+ 	if !ok {
+ 		refuse(w, http.StatusUnauthorized, "Please send your token in X-Token.")
+ 	}
+@@ -101,9 +103,8 @@
+ 		day = today()
+ 	}
+ 	type place struct {
+-		Spot   int       `json:"spot"`
+-		Free   bool      `json:"free"`
+-		Booked []booking `json:"booked,omitempty"`
++		Spot int  `json:"spot"`
++		Free bool `json:"free"`
+ 	}
+ 	h.Lock()
+ 	defer h.Unlock()
+@@ -112,7 +113,7 @@
+ 		one := place{Spot: spot, Free: true}
+ 		for _, b := range h.bookings {
+ 			if b.Spot == spot && b.Day == day {
+-				one.Free, one.Booked = false, append(one.Booked, b)
++				one.Free = false
+ 			}
+ 		}
+ 		all = append(all, one)
+@@ -133,7 +134,7 @@
+ 	h.Lock()
+ 	defer h.Unlock()
+ 	open := slices.ContainsFunc(h.bookings, func(b booking) bool {
+-		return b.Day == today() && strings.HasPrefix(short(b.Plate), plate)
++		return b.Day == today() && short(b.Plate) == plate
+ 	})
+ 	say(w, http.StatusOK, map[string]bool{"open": open})
+ }
+@@ -164,19 +165,28 @@
+ 		refuse(w, http.StatusBadRequest, "This is no right JSON.")
+ 		return
+ 	}
+-	if wanted.Spot == 0 || wanted.Day == "" || wanted.Plate == "" {
++	_, err := time.Parse(time.DateOnly, wanted.Day)
++	if wanted.Spot < 1 || wanted.Spot > h.spots || err != nil || wanted.Day < today() || !isPlate(wanted.Plate) {
+ 		refuse(w, http.StatusBadRequest, "Please send spot, day and plate.")
+ 		return
+ 	}
+-	wanted.Flat = flat
+-	h.Lock()
+-	defer h.Unlock()
++	wanted.Flat, wanted.ID = flat, 0
++	h.Lock()
++	defer h.Unlock()
++	open := 0
+ 	for _, b := range h.bookings {
+ 		if b.Spot == wanted.Spot && b.Day == wanted.Day {
+ 			refuse(w, http.StatusConflict, "This spot is taken.")
+ 			return
+ 		}
+ 		wanted.ID = max(wanted.ID, b.ID)
++		if b.Flat == flat && b.Day >= today() {
++			open++
++		}
++	}
++	if open >= 5 {
++		refuse(w, http.StatusConflict, "A flat can have 5 bookings.")
++		return
+ 	}
+ 	wanted.ID++
+ 	h.bookings = append(h.bookings, wanted)
+@@ -184,8 +194,14 @@
+ 	say(w, http.StatusCreated, wanted)
+ }
+ 
+-func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
+-	if _, ok := h.flat(w, r); !ok {
++func (h *house) otherCar(w http.ResponseWriter, r *http.Request) {
++	var wanted struct{ Plate string }
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&wanted); err != nil || !isPlate(wanted.Plate) {
++		refuse(w, http.StatusBadRequest, "Please send a plate.")
++		return
++	}
++	flat, ok := h.flat(w, r)
++	if !ok {
+ 		return
+ 	}
+ 	id, _ := strconv.Atoi(r.PathValue("id"))
+@@ -196,6 +212,36 @@
+ 		refuse(w, http.StatusNotFound, "This booking does not exist.")
+ 		return
+ 	}
++	if h.bookings[at].Flat != flat {
++		refuse(w, http.StatusForbidden, "This is the booking of another flat.")
++		return
++	}
++	h.bookings[at].Plate = wanted.Plate
++	h.save()
++	say(w, http.StatusOK, h.bookings[at])
++}
++
++func isPlate(text string) bool {
++	return len(text) >= 3 && len(text) <= 12 && short(text) != "" && strings.Trim(short(text), "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789") == ""
++}
++
++func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
++	flat, ok := h.flat(w, r)
++	if !ok {
++		return
++	}
++	id, _ := strconv.Atoi(r.PathValue("id"))
++	h.Lock()
++	defer h.Unlock()
++	at := slices.IndexFunc(h.bookings, func(b booking) bool { return b.ID == id })
++	if at < 0 {
++		refuse(w, http.StatusNotFound, "This booking does not exist.")
++		return
++	}
++	if h.bookings[at].Flat != flat {
++		refuse(w, http.StatusForbidden, "This is the booking of another flat.")
++		return
++	}
+ 	h.bookings = slices.Delete(h.bookings, at, at+1)
+ 	h.save()
+ 	w.WriteHeader(http.StatusNoContent)

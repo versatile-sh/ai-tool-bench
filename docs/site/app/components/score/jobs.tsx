@@ -7,12 +7,13 @@ import type { LanguageId } from '../../../src/languages.ts'
 import { CommandLine, Fold, glide, State, Tabs, type Tone } from '../../kit/index.tsx'
 import { Phosphor, type Drawing } from '../../kit/phosphor.tsx'
 import { vars } from '../../kit/vars.ts'
+import { STATES } from '../five/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Example } from './data.server.ts'
 import { useAsked, type Sorting } from './heads.tsx'
 import { averageOf, jobOf, type JobColumn, type Said, type Told } from './job-cells.tsx'
 import { Outputs, usePair } from './opened.tsx'
-import { NAMES, openingLines, valueOf } from './words.ts'
+import { NAMES, openingLines, valueOf, MAY_BE_CHANCE, rangeOf } from './words.ts'
 import './jobs.css'
 
 /** So many jobs are on screen at once; the others open on demand. */
@@ -349,6 +350,14 @@ export function tileNotes(language: LanguageId, rows: Row[], proofs: Proof[], to
 
 const lowerFirst = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1)
 
+/** Why the number of a tile is yellow, for the place right under it. */
+function whyEven(language: LanguageId, row: Row | undefined): string | undefined {
+  if (!row || !isFilled(row) || row.id === 'right' || row.sides[0].value === row.sides[1].value)
+    return undefined
+  if (row.doubt) return STATES.doubt[language]
+  return row.proven ? STATES.slight[language] : (rangeOf(language, row) ?? MAY_BE_CHANCE[language])
+}
+
 /** All jobs together, one tile for each measure; a click on a tile shows that measure in the list. */
 function Tiles({
   rows,
@@ -369,6 +378,8 @@ function Tiles({
         if (!said) return null
         const [without, own] = numbersOf(language, column, rows, said)
         const measure = measureOf(column, told.facts)
+        const row = rows.find(({ id }) => id === column)
+        const why = toneFor(told, said.tone) === 'even' ? whyEven(language, row) : undefined
         return (
           <li key={column}>
             <Link
@@ -386,6 +397,7 @@ function Tiles({
               <State is={toneFor(told, said.tone)}>
                 {changeSaid(language, column, said.difference, told.facts, true)}
               </State>
+              {why && <small>{why}</small>}
               <span className="jb-values">
                 <span className="p-hidden">{t('without', 'sem')} </span>
                 {without} <span aria-hidden="true">→</span>{' '}

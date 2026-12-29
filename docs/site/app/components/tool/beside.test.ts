@@ -14,9 +14,9 @@ const answer = (more: Partial<Answer>): Answer => ({
 const said = (more: Partial<Answer>): string => reasonOf(answer(more))[0]
 
 describe('reasonOf', () => {
-  test('says that something is lost where a cheaper side got fewer right or lost part of the text', () => {
+  test('says what got worse where a cheaper side got fewer right or lost part of the text', () => {
     expect([said({ fewer: true }), said({ spoiled: true, lost: true })]).toEqual([
-      'Loses something',
+      'Fewer right',
       'Loses something',
     ])
   })

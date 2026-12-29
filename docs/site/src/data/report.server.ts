@@ -17,7 +17,7 @@ export function report(meta: Eval) {
   const group = groupOf(suite, entry, meta.section === 'jobs' ? 'jobs' : 'pieces', true)
   const [base, ...others] = group.sides
   const main = speaker(suite, group) ?? others[0]!
-  const version = versionOf(entry)
+  const version = entry.publicWith ? undefined : versionOf(entry)
   const reference = group.sides.find((side) => side.role === 'baseline')
   const { facts } = judged({ group, entry, side: main, reference })
   const series = main.lines.map((l) =>

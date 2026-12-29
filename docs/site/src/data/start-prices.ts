@@ -8,6 +8,8 @@ export type StartChange = { change: number; range: [low: number, high: number]; 
 
 /** One smaller start beside the usual one, by how much of the start another session had stored before. */
 export type StartPrices = {
+  /** The test whose sessions were counted. */
+  test: string
   side: string
   jobs: number
   projects: number
@@ -27,11 +29,12 @@ function changeOf(value: unknown): StartChange | undefined {
 export const readStartPrices = (value: unknown): StartPrices[] =>
   list(value).flatMap((entry) => {
     const one = obj(entry)
-    const [side, jobs, projects] = [text(one['side']), num(one['jobs']), num(one['projects'])]
+    const [test, side] = [text(one['test']), text(one['side'])]
+    const [jobs, projects] = [num(one['jobs']), num(one['projects'])]
     const [alone, soon, stored] = ['alone', 'right_after_another', 'start_in_the_cache'].map((key) =>
       changeOf(one[key]),
     )
-    return side && jobs && projects && alone && soon && stored
-      ? [{ side, jobs, projects, alone, soon, stored }]
+    return test && side && jobs && projects && alone && soon && stored
+      ? [{ test, side, jobs, projects, alone, soon, stored }]
       : []
   })

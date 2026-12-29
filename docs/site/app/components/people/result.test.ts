@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import type { Comparison, Pass, Verdict } from '../../../src/data/model.ts'
-import { badgeOf, changeWords, shortOf, valueOf } from './result-words.ts'
+import { badgeOf, changeWords, ruledOutWords, shortOf, valueOf } from './result-words.ts'
 import { failuresIn, findingOf, ordered, OTHER, outcomeOf, toneIn, type Job } from './result.ts'
 
 const MAIN = 'words left'
@@ -147,5 +147,21 @@ describe('a difference in words', () => {
     expect(changeWords('pt-br', 'share', 0.2)).toBe('0,2 pontos a mais')
     expect(changeWords('en', 'price', 12)).toBe('12.0% more')
     expect(changeWords('pt-br', 'time', 0.01)).toBe('igual')
+  })
+})
+
+describe('ruledOutWords', () => {
+  test('says how much better and how much worse at most, by the way that is better', () => {
+    expect(ruledOutWords('en', { better: 'higher', ranges: { skill: [-11.2, 9.7] } })).toBe(
+      'With the skill a typical job is at most 9.7% better.',
+    )
+    expect(ruledOutWords('pt-br', { better: 'lower', ranges: { skill: [-3, 5] } })).toBe(
+      'Com a skill, uma tarefa típica fica no máximo 3,0% melhor e no máximo 5,0% pior.',
+    )
+  })
+
+  test('says nothing where the range is wide or missing', () => {
+    expect(ruledOutWords('en', { better: 'lower', ranges: { skill: [-54, 28] } })).toBeUndefined()
+    expect(ruledOutWords('en', { better: 'lower' })).toBeUndefined()
   })
 })

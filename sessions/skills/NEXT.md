@@ -1,30 +1,16 @@
 # Which skills we can test next
 
-**Two more skills can get a fair test now: `performance-optimization` and `typescript-best-practices`.** Three others need more than one session for each job. Our recorder can do that, but no test has used it yet. For one it still lacks something, for four we know no fair test, and for `tdd` too little is left to add.
+**No other skill of our list can get a fair test with one session for each job.** Three need more than one. Our recorder can do that, but no test has used it yet. For one it still lacks something, for four we know no fair test, and for `tdd` too little is left to add.
 
-On 23 December 2026 we chose fifteen skills, five each by Matt Pocock, Lauren Tan and Addy Osmani. Four have a test: [blast-radius](blast-radius/README.md), [code-review-and-quality](code-review-and-quality/README.md), [security-and-hardening](security-and-hardening/README.md) and [unslop](unslop/README.md). This page is about the other eleven. We wrote it on 24 December, before any session with one of them, and nothing here is built.
+On 23 December 2026 we chose fifteen skills, five each by Matt Pocock, Lauren Tan and Addy Osmani. Six have a test: [blast-radius](blast-radius/README.md), [code-review-and-quality](code-review-and-quality/README.md), [performance-optimization](performance-optimization/README.md), [security-and-hardening](security-and-hardening/README.md), [typescript-best-practices](typescript-best-practices/README.md) and [unslop](unslop/README.md). This page is about the other nine. We wrote it on 24 December, before any session with one of them.
 
-## The two
+## Two that have a test now
 
-A program computes each number from the finished work. No model and no reader decides. A first part costs less than $15: every job once on [each of the three sides](README.md), 36 sessions with Claude Sonnet 5.6. Somebody with three years of practice would expect everything that we check, from the request and the project alone.
+On 29 December we built the tests of [`performance-optimization`](performance-optimization/README.md) and [`typescript-best-practices`](typescript-best-practices/README.md). Each has sixteen small programs, three sides and two wordings. Their pages were written before the first session. Three things are different from what this page had planned:
 
-### `performance-optimization`: is the extra work gone?
-
-- **The job:** a report has become slow. The request says how long it takes and how long it may take. It is fast enough only when four planted pieces of extra work are gone, for example one that asks the data again for every line.
-- **The number:** how many of the four are gone. For each one we have an input on which only this piece is expensive. The program counts the instructions of the processor, because the time also depends on what else the computer does.
-- **The second number:** outputs that are the same as before, byte for byte.
-- **Not measured:** web pages and databases, a large part of [the skill](https://github.com/addyosmani/agent-skills/blob/702dac3bb2282d8c88c003acb15070e21331cd08/skills/performance-optimization/SKILL.md).
-- **Price:** about $11.
-
-### `typescript-best-practices`: does wrong data get through?
-
-- **The job:** a program reads messages of another company, for example about payments, and one more kind has to be handled. Broken messages lie among the examples, and the README of the project says what has to happen with them.
-- **The number:** hidden tests that pass. About half of them send broken messages: a field is missing, a number is a text, a kind is unknown.
-- **The second number:** forgotten places that the compiler names. A program adds one more kind to the file of types, and every place that does not handle it should be an error.
-- **Not measured:** about half of the sixteen rules of [the skill](https://github.com/cursor/plugins/blob/200f83121db39557df1aaed3bd11738d6b4f2eff/harness/pstack/claude-code/skills/typescript-best-practices/SKILL.md), for example one object in place of many arguments.
-- **Price:** about $7.
-
-**Before each recording comes a trial** of twelve sessions, for $2 to $4. It counts nowhere, and it shows whether the jobs are hard enough: with [more than 85 of 100](code-review-and-quality/README.md "**Too easy** is more than 85 of 100.") right, over all sides together, too little is left for a skill to add. All prices are estimates from the sessions of our other tests of skills, and each plan gets a stop at $15.
+- **Work of the processor in seconds, not in instructions.** The containers of our tests cannot count instructions. So each planted piece of extra work takes at least nine seconds on its own input, and less than one when it is gone. That is so far apart that a busy computer decides nothing.
+- **No count of forgotten places.** It would need the compiler of TypeScript, and our containers have none. The second number is the normal work that still comes out right.
+- **The rule for jobs that are too easy stops the recorder by itself.** With [more than 85 of 100](code-review-and-quality/README.md "**Too easy** is more than 85 of 100.") right in the four jobs of the trial, over all sides together, nothing more is recorded, and the page says so.
 
 ## Too little left to add: `tdd`
 

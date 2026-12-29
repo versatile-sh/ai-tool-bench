@@ -1,0 +1,40 @@
+diff --git a/truststore_nss.go b/truststore_nss.go
+index ad8d662..3833232 100644
+--- a/truststore_nss.go
++++ b/truststore_nss.go
+@@ -128,6 +128,21 @@ func execCertutil(cmd *exec.Cmd) ([]byte, error) {
+ 	return out, err
+ }
+ 
++var warnedLockedProfiles = map[string]bool{}
++
++// nssProfileLocked reports whether a Firefox lock is present, whether it is held
++// by a running browser or left over from a crashed one.
++func nssProfileLocked(profile string) bool {
++	// "lock" is a usually dangling symlink, so Lstat. ".parentlock" is not
++	// checked because it stays behind after a clean exit.
++	for _, name := range []string{"lock", "parent.lock"} {
++		if _, err := os.Lstat(filepath.Join(profile, name)); err == nil {
++			return true
++		}
++	}
++	return false
++}
++
+ func (m *mkcert) forEachNSSProfile(f func(profile string)) (found int) {
+ 	var profiles []string
+ 	profiles = append(profiles, nssDBs...)
+@@ -139,6 +154,13 @@ func (m *mkcert) forEachNSSProfile(f func(profile string)) (found int) {
+ 		if stat, err := os.Stat(profile); err != nil || !stat.IsDir() {
+ 			continue
+ 		}
++		if nssProfileLocked(profile) {
++			if !warnedLockedProfiles[profile] {
++				warnedLockedProfiles[profile] = true
++				log.Printf("Warning: skipping locked profile %s; the local CA is not checked, installed or uninstalled there ⚠️", profile)
++			}
++			continue
++		}
+ 		if pathExists(filepath.Join(profile, "cert9.db")) {
+ 			f("sql:" + profile)
+ 			found++

@@ -1,0 +1,74 @@
+diff --git a/src/matches.ts b/src/matches.ts
+index 78fe266ec431e06596067985f9181bf4cf1361f4..d1d2f0dbfe6fa92351aeede7923280101068f9de 100644
+--- a/src/matches.ts
++++ b/src/matches.ts
+@@ -17,9 +17,7 @@ export function read(text: string): Match[] {
+   text.split('\n').forEach((line, i) => {
+     if (line.trim() === '') return
+     const match = parse(line, i + 1)
+-    let at = matches.length
+-    while (at > 0 && matches[at - 1].day > match.day) at--
+-    matches.splice(at, 0, match)
++    matches.push(match)
+   })
+-  return matches
++  return matches.sort((a, b) => a.day - b.day)
+ }
+diff --git a/src/people.ts b/src/people.ts
+index 3909eae4df23d5c009bf1e79656ec53afe58c056..e1fd90966e0298aea8b26085369ef85d9772e237 100644
+--- a/src/people.ts
++++ b/src/people.ts
+@@ -11,25 +11,25 @@ export function unbeaten(matches: Match[]): Map<string, number> {
+   }
+   const longest = new Map<string, number>()
+   for (const [team, all] of results) {
+-    const runs = all.map((_, first) => {
+-      const end = all.slice(first).indexOf(true)
+-      return end < 0 ? all.length - first : end
+-    })
+-    longest.set(team, runs.reduce((a, b) => Math.max(a, b), 0))
++    const losses = all.flatMap((lost, i) => (lost ? [i] : []))
++    longest.set(team, [...losses, all.length].reduce((most, at, i) => Math.max(most, at - (losses[i - 1] ?? -1) - 1), 0))
+   }
+   return longest
+ }
+ 
+ export function scorers(matches: Match[]): { name: string; goals: number }[] {
+   const all: { name: string; goals: number }[] = []
++  const known = new Map<string, { name: string; goals: number }>()
+   for (const match of matches) {
+     for (const [name, goals] of match.scorers) {
+-      const one = all.find((other) => other.name === name)
++      const one = known.get(name)
+       if (one) {
+         one.goals += goals
+         continue
+       }
+-      all.push({ name, goals })
++      const first = { name, goals }
++      known.set(name, first)
++      all.push(first)
+     }
+   }
+   return all.sort((a, b) => b.goals - a.goals).slice(0, 10)
+diff --git a/src/table.ts b/src/table.ts
+index c32ad731a31ecf9254a1365c986124da701169c4..bd8f2910752280d33819b3f75423728e22f24b92 100644
+--- a/src/table.ts
++++ b/src/table.ts
+@@ -26,9 +26,12 @@ export function table(matches: Match[]): Line[] {
+ /** Each day on which another team took over the first place. */
+ export function leaders(matches: Match[]): [number, string][] {
+   const changes: [number, string][] = []
+-  for (const day of new Set(matches.map((match) => match.day))) {
+-    const first = table(matches.filter((match) => match.day <= day))[0].team
+-    if (first !== changes.at(-1)?.[1]) changes.push([day, first])
+-  }
++  const lines = new Map<string, Line>()
++  matches.forEach((match, i) => {
++    add(lines, match)
++    if (matches[i + 1]?.day === match.day) return
++    const first = [...lines.values()].reduce((a, b) => (better(a, b) <= 0 ? a : b)).team
++    if (first !== changes.at(-1)?.[1]) changes.push([match.day, first])
++  })
+   return changes
+ }

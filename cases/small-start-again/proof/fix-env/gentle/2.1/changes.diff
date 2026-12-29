@@ -1,0 +1,58 @@
+diff --git a/env.go b/env.go
+index fa69998..c2b13f3 100644
+--- a/env.go
++++ b/env.go
+@@ -561,12 +561,14 @@ func setField(
+ 	opts Options,
+ 	fieldParams FieldParams,
+ ) (bool, error) {
+-	value, _, err := get(fieldParams, opts)
++	value, isDefault, err := get(fieldParams, opts)
+ 	if err != nil {
+ 		return false, err
+ 	}
+ 
+-	if value != "" && (!opts.SetDefaultsForZeroValuesOnly || refField.IsZero()) {
++	// SetDefaultsForZeroValuesOnly only guards defaults: a value from the
++	// environment wins over a non-zero field. See #364.
++	if value != "" && (!isDefault || !opts.SetDefaultsForZeroValuesOnly || refField.IsZero()) {
+ 		return true, set(refField, refTypeField, value, opts.FuncMap)
+ 	}
+ 
+diff --git a/env_test.go b/env_test.go
+index af3e731..779e093 100644
+--- a/env_test.go
++++ b/env_test.go
+@@ -2355,6 +2355,32 @@ func TestSetDefaultsForZeroValuesOnly(t *testing.T) {
+ 	}
+ }
+ 
++// Regression for #364: SetDefaultsForZeroValuesOnly is about defaults, so an
++// env value still wins over a non-zero field.
++func TestSetDefaultsForZeroValuesOnly_EnvOverridesNonZero(t *testing.T) {
++	type config struct {
++		Port int `env:"PORT" envDefault:"3000"`
++	}
++	for _, tc := range []struct {
++		Name     string
++		Env      map[string]string
++		Expected int
++	}{
++		{Name: "set", Env: map[string]string{"PORT": "9000"}, Expected: 9000},
++		{Name: "unset", Env: map[string]string{}, Expected: 8080},
++		{Name: "empty", Env: map[string]string{"PORT": ""}, Expected: 8080},
++	} {
++		t.Run(tc.Name, func(t *testing.T) {
++			cfg := config{Port: 8080}
++			isNoErr(t, ParseWithOptions(&cfg, Options{
++				Environment:                  tc.Env,
++				SetDefaultsForZeroValuesOnly: true,
++			}))
++			isEqual(t, tc.Expected, cfg.Port)
++		})
++	}
++}
++
+ func TestParseWithOptionsRenamedPrefix(t *testing.T) {
+ 	type Config struct {
+ 		Str string `env:"STR"`

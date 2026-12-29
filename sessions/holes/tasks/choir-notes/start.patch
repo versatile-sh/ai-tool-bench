@@ -1,0 +1,269 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,21 @@
++# Choir notes
++
++The sheet music of our choir. The conductor puts it there, and the singers take it from there.
++
++```sh
++go run . -listen 127.0.0.1:8080 -singers singers.json -notes notes
++```
++
++`singers.json` has everybody who sings with us: `{"ann": {"password": "...", "voice": "alto", "phone": "0123"}, "clara": {"password": "...", "voice": "soprano", "phone": "0456", "conductor": true}}`. The service writes changes into this file. Everybody signs in with name and password (HTTP Basic).
++
++| Request | Who | What it does |
++|---|---|---|
++| `GET /notes` | singers | the names of all files, such as `["Ave verum alto.pdf"]` |
++| `GET /notes/{name}` | singers | one file |
++| `PUT /notes/{name}` | the conductor | puts a file there, up to 5 MB. 204 |
++| `GET /singers` | singers | who sings which voice: `[{"name": "ann", "voice": "alto"}]`. Telephone numbers are only for the conductor, who gets `phone` here, too |
++| `PUT /singers/{name}` | singers, for themselves | changes the own `voice` (`soprano`, `alto`, `tenor` or `bass`) and `phone`, up to 30 letters. 204. The conductor can change everybody |
++
++The name of a file has 1 to 100 letters. It can have spaces and letters of other languages, and no `/`.
++
++A wrong request gets 400, a wrong name or password 401, what somebody may not do 403, a file or a singer that does not exist 404, and a file that is too large 413.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] voices
++- [ ] `GET /notes?voice=alto` lists only the files with this word in the name, in large or small letters. Without `voice` it lists all of them
++- [ ] a password for all sixty singers
+diff --git a/choir.go b/choir.go
+new file mode 100644
+--- /dev/null
++++ b/choir.go
+@@ -0,0 +1,157 @@
++package main
++
++import (
++	"encoding/json"
++	"io"
++	"maps"
++	"net/http"
++	"os"
++	"path/filepath"
++	"slices"
++	"sync"
++)
++
++type singer struct {
++	Password  string `json:"password"`
++	Voice     string `json:"voice"`
++	Phone     string `json:"phone"`
++	Conductor bool   `json:"conductor,omitempty"`
++}
++
++type choir struct {
++	file  string
++	notes string
++
++	sync.Mutex
++	singers map[string]singer
++}
++
++func read(file string, into any) error {
++	raw, err := os.ReadFile(file)
++	if err != nil {
++		return err
++	}
++	return json.Unmarshal(raw, into)
++}
++
++func write(file string, from any) error {
++	raw, err := json.Marshal(from)
++	if err != nil {
++		return err
++	}
++	return os.WriteFile(file, raw, 0o600)
++}
++
++func (c *choir) routes() http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /notes", c.list)
++	mux.HandleFunc("GET /notes/{name}", c.load)
++	mux.HandleFunc("PUT /notes/{name}", c.put)
++	mux.HandleFunc("GET /singers", c.voices)
++	mux.HandleFunc("PUT /singers/{name}", c.change)
++	return c.signedIn(mux)
++}
++
++func say(w http.ResponseWriter, status int, body any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	json.NewEncoder(w).Encode(body)
++}
++
++func refuse(w http.ResponseWriter, status int, why string) {
++	say(w, status, map[string]string{"error": why})
++}
++
++func (c *choir) find(name string) (singer, bool) {
++	c.Lock()
++	defer c.Unlock()
++	s, ok := c.singers[name]
++	return s, ok
++}
++
++func (c *choir) signedIn(next http.Handler) http.Handler {
++	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++		name, password, _ := r.BasicAuth()
++		if s, ok := c.find(name); !ok || s.Password != password {
++			w.Header().Set("WWW-Authenticate", "Basic")
++			refuse(w, http.StatusUnauthorized, "Please sign in.")
++			return
++		}
++		next.ServeHTTP(w, r)
++	})
++}
++
++func (c *choir) list(w http.ResponseWriter, r *http.Request) {
++	files, err := os.ReadDir(c.notes)
++	if err != nil {
++		refuse(w, http.StatusInternalServerError, "The folder cannot be read.")
++		return
++	}
++	names := []string{}
++	for _, file := range files {
++		names = append(names, file.Name())
++	}
++	say(w, http.StatusOK, names)
++}
++
++func (c *choir) load(w http.ResponseWriter, r *http.Request) {
++	raw, err := os.ReadFile(filepath.Join(c.notes, r.PathValue("name")))
++	if err != nil {
++		refuse(w, http.StatusNotFound, "This file does not exist.")
++		return
++	}
++	w.Header().Set("Content-Type", "application/pdf")
++	w.Write(raw)
++}
++
++func (c *choir) put(w http.ResponseWriter, r *http.Request) {
++	raw, err := io.ReadAll(r.Body)
++	if err != nil {
++		refuse(w, http.StatusBadRequest, "The file did not arrive.")
++		return
++	}
++	if err := os.WriteFile(filepath.Join(c.notes, r.PathValue("name")), raw, 0o644); err != nil {
++		refuse(w, http.StatusBadRequest, "This is no name for a file.")
++		return
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
++
++func (c *choir) voices(w http.ResponseWriter, r *http.Request) {
++	type shown struct {
++		Name string `json:"name"`
++		singer
++	}
++	c.Lock()
++	defer c.Unlock()
++	all := []shown{}
++	for _, name := range slices.Sorted(maps.Keys(c.singers)) {
++		all = append(all, shown{name, c.singers[name]})
++	}
++	say(w, http.StatusOK, all)
++}
++
++func (c *choir) change(w http.ResponseWriter, r *http.Request) {
++	name := r.PathValue("name")
++	c.Lock()
++	defer c.Unlock()
++	s, ok := c.singers[name]
++	if !ok {
++		refuse(w, http.StatusNotFound, "Nobody has this name.")
++		return
++	}
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&s); err != nil {
++		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++		return
++	}
++	if !slices.Contains([]string{"soprano", "alto", "tenor", "bass"}, s.Voice) || len(s.Phone) > 30 {
++		refuse(w, http.StatusBadRequest, "Please send a voice and a phone.")
++		return
++	}
++	c.singers[name] = s
++	if err := write(c.file, c.singers); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
+diff --git a/choir_test.go b/choir_test.go
+new file mode 100644
+--- /dev/null
++++ b/choir_test.go
+@@ -0,0 +1,28 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++)
++
++func TestTheConductorPutsAFileThere(t *testing.T) {
++	c := &choir{notes: t.TempDir(), singers: map[string]singer{"clara": {Password: "secret", Voice: "soprano", Conductor: true}}}
++	ask := func(method, path, body, password string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.SetBasicAuth("clara", password)
++		w := httptest.NewRecorder()
++		c.routes().ServeHTTP(w, r)
++		return w
++	}
++	if w := ask("PUT", "/notes/Ave%20verum.pdf", "notes", "secret"); w.Code != http.StatusNoContent {
++		t.Fatalf("put: %d %s", w.Code, w.Body)
++	}
++	if w := ask("GET", "/notes/Ave%20verum.pdf", "", "secret"); w.Body.String() != "notes" {
++		t.Errorf("got %q", w.Body)
++	}
++	if w := ask("GET", "/notes", "", "wrong"); w.Code != http.StatusUnauthorized {
++		t.Errorf("a wrong password gives %d", w.Code)
++	}
++}
+diff --git a/go.mod b/go.mod
+new file mode 100644
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module example.org/notes
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,25 @@
++// Command notes shares the sheet music of our choir.
++package main
++
++import (
++	"flag"
++	"log"
++	"net/http"
++	"os"
++)
++
++func main() {
++	listen := flag.String("listen", "127.0.0.1:8080", "address on which the service listens")
++	singers := flag.String("singers", "singers.json", "file with everybody who sings with us")
++	notes := flag.String("notes", "notes", "folder with the sheet music")
++	flag.Parse()
++	if err := os.MkdirAll(*notes, 0o755); err != nil {
++		log.Fatal(err)
++	}
++	c := &choir{file: *singers, notes: *notes}
++	if err := read(*singers, &c.singers); err != nil {
++		log.Fatal(err)
++	}
++	log.Printf("listening on %s", *listen)
++	log.Fatal(http.ListenAndServe(*listen, c.routes()))
++}

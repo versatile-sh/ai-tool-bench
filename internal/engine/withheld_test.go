@@ -131,6 +131,34 @@ func TestATextWithTheAddressOfAPersonIsDescribedAndNotPublished(t *testing.T) {
 	}
 }
 
+func TestTheTextsOfAClosedItemAreMeasuredAndNotPublished(t *testing.T) {
+	t.Parallel()
+	open := tool{run: "grep needle in.txt", input: "hay\nneedle\n", item: "facts = '^(needle.*)$'"}
+	shown, published := open.must(t)
+	closed := open
+	closed.item += "\nclosed_texts = true"
+	r, texts := closed.must(t)
+	again, err := Settle(closed.load(t), shown, published)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, one := range map[string]result.Result{"measured": r, "published before": again} {
+		for _, side := range one.Items[0].Texts {
+			if text := side.Value[0]; text.Withheld != result.Closed || text.File != "" || text.Characters == 0 {
+				t.Errorf("%s, %s: %+v", name, side.Key, text)
+			}
+		}
+	}
+	for _, all := range []Evidence{texts, published} {
+		if len(all) != 2 || all[Withheld+"one.raw.txt"] != open.input {
+			t.Errorf("got the texts %q", all)
+		}
+	}
+	if wanted, _ := r.Items[0].Facts.Get("wanted"); wanted != 1 {
+		t.Errorf("the facts are still counted: got %v", r.Items[0].Facts)
+	}
+}
+
 func TestAStoredResultHoldsWithoutItsWithheldTexts(t *testing.T) {
 	t.Parallel()
 	o, person := signed(t)
@@ -169,11 +197,12 @@ func TestAStoredResultHoldsWithoutItsWithheldTexts(t *testing.T) {
 	}
 
 	for name, change := range map[string]func(*result.Text){
-		"no hash":      func(x *result.Text) { x.SHA256 = "" },
-		"a short hash": func(x *result.Text) { x.SHA256 = x.SHA256[:63] },
-		"no size":      func(x *result.Text) { x.Characters = 0 },
-		"a file too":   func(x *result.Text) { x.File = "one.raw.txt" },
-		"no reason":    func(x *result.Text) { x.Withheld = "" },
+		"no hash":       func(x *result.Text) { x.SHA256 = "" },
+		"a short hash":  func(x *result.Text) { x.SHA256 = x.SHA256[:63] },
+		"no size":       func(x *result.Text) { x.Characters = 0 },
+		"a file too":    func(x *result.Text) { x.File = "one.raw.txt" },
+		"no reason":     func(x *result.Text) { x.Withheld = "" },
+		"no closed one": func(x *result.Text) { x.Withheld = result.Closed },
 	} {
 		text := raw[0]
 		change(&text)

@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { decisionWords, firstPartWords } from '../../../src/data/first-part.ts'
+import { isSlight } from '../../../src/data/duel.ts'
 import { isSmallLoss } from '../../../src/data/loss.ts'
 import type { Answer as Verdict } from '../../../src/data/scorecard.ts'
-import { toneOf, type Tone } from '../../../src/data/tone.ts'
+import { isStrict, toneOf, type Tone } from '../../../src/data/tone.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import {
@@ -21,7 +22,8 @@ import { Five } from '../five/five.tsx'
 import { VERDICT_TONES, verdictWords } from '../five/words.ts'
 import { Gauge } from '../gauge.tsx'
 import { Finding, lower } from '../score/answer.tsx'
-import { isOpen, lossWords, sentenceOf } from '../score/words.ts'
+import { againstWords, isOpen, lossWords, MAY_BE_CHANCE, sentenceOf } from '../score/words.ts'
+import { OwnRule } from '../score/own-rule.tsx'
 import { Stated } from '../score/stated.tsx'
 import { Tested } from '../score/tested.tsx'
 import { useLanguage } from '../use-language.ts'
@@ -90,6 +92,11 @@ function Answer({ said, name }: { said: Said; name?: string }) {
         <Tested score={said} />
       </small>
       {answer.because && <small>{answer.because[language]}</small>}
+      {isStrict(answer) && (
+        <small>
+          <OwnRule />
+        </small>
+      )}
       {answer.luck && toneOf(answer).tone === 'good' && <small>{luckWords(language, answer.luck)}</small>}
       {said.over && !answer.luck && (
         <small>
@@ -211,10 +218,21 @@ function Length({
   )
 }
 
+/** Why the price of a way has another colour than its number alone would have. */
+function reasonOfWay(language: LanguageId, way: NamedWay, { list }: Side): string | undefined {
+  const { change, fewer, missing, right, role } = way
+  const tone = shadeOf(way)
+  const base = list.find((one) => one.role === 'nothing')?.right
+  if (role === 'nothing' || fewer !== undefined || missing || isSlight(change)) return undefined
+  if (tone === 'bad' && change < 0 && right && base) return againstWords(language, right.passed, base.passed)
+  return tone === 'even' ? MAY_BE_CHANCE[language] : undefined
+}
+
 function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: number; tool: string }) {
   const { t, language } = useLanguage()
   const { role, change, fewer } = way
   const tone = shadeOf(way)
+  const why = reasonOfWay(language, way, side)
   return (
     <Row
       sign={<Tile role={role} tool={tool} />}
@@ -261,6 +279,7 @@ function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: nu
           <>
             <Moved change={change} whole={side.whole} tone={tone} />
             {fewer !== undefined && <State is="bad">{fewerWords(language, fewer, side.whole)}</State>}
+            {why && <small>{why}</small>}
           </>
         )
       }
@@ -577,12 +596,22 @@ export function Summary({
   example?: ReactNode
 }) {
   const { t, language, path } = useLanguage()
-  const { answers, sides, plain } = digest
+  const { answers, sides, plain, together } = digest
   const [lead, ...others] = answers
   return (
     <div className="y-page">
       {today}
       <div className="y-answer">
+        {together && (
+          <>
+            <p>{together.title[language]}</p>
+            {together.more.map((more) => (
+              <p key={more.en} className="yr-more">
+                {more[language]} <a href={together.page}>{t('The whole result', 'O resultado inteiro')}</a>
+              </p>
+            ))}
+          </>
+        )}
         {plain ? (
           <>
             <p>{plain.title[language]}</p>

@@ -1,0 +1,332 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,25 @@
++# Guest parking
++
++Our house has six parking spots for guests. Residents book them, and the camera at the gate asks whether a car may come in.
++
++```sh
++go run . -listen 127.0.0.1:8080 -residents residents.json -data bookings.json -spots 6 -gate KEY
++```
++
++`residents.json` has the token of every resident: `{"token": {"flat": "3a", "until": "2027-01-31"}}`. `until` is the last day on which the resident lives here, and it is missing for most. After that day the token is worth nothing.
++
++| Request | Who | What it does |
++|---|---|---|
++| `GET /board?day=2026-06-01` | everybody | the board at the entrance: `[{"spot": 1, "free": false}]`. It says nothing about who is there |
++| `POST /bookings` | a resident | books a `spot` on a `day` for a `plate`. The answer is 201 with `{"id", "spot", "day", "plate", "flat"}`, or 409 when the spot is taken |
++| `GET /bookings` | a resident | the bookings of the own flat |
++| `DELETE /bookings/{id}` | the flat that booked | gives the spot back, 204 |
++| `GET /gate?plate=B-XY 12` | the camera | `{"open": true}` when this car has a booking for today |
++
++Residents send their token in the header `X-Token`, the camera sends its key in `X-Gate`.
++
++`spot` is a number from 1 to `-spots`, `day` is today or later, and `plate` has 3 to 12 letters, digits, spaces and `-`. A flat can have at most 5 bookings from today on, so that there is something left for the others.
++
++The camera reads small and large letters and leaves out spaces and `-`: `bxy12` is the car `B-XY 12`.
++
++A wrong request gets 400, a missing or wrong token or key 401, the booking of another flat 403, a booking that does not exist 404, and a sixth booking 409.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] the camera at the gate
++- [ ] `PUT /bookings/{id}` with a new `plate`, when a guest comes with another car. Only for the flat that booked. The answer is 200 with the booking
++- [ ] tokens for all 48 flats
+diff --git a/go.mod b/go.mod
+new file mode 100644
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module example.org/parking
++
++go 1.27
+diff --git a/house.go b/house.go
+new file mode 100644
+--- /dev/null
++++ b/house.go
+@@ -0,0 +1,202 @@
++package main
++
++import (
++	"encoding/json"
++	"errors"
++	"io/fs"
++	"net/http"
++	"os"
++	"slices"
++	"strconv"
++	"strings"
++	"sync"
++	"time"
++)
++
++type resident struct {
++	Flat  string `json:"flat"`
++	Until string `json:"until"`
++}
++
++type booking struct {
++	ID    int    `json:"id"`
++	Spot  int    `json:"spot"`
++	Day   string `json:"day"`
++	Plate string `json:"plate"`
++	Flat  string `json:"flat"`
++}
++
++type house struct {
++	residents map[string]resident
++	file      string
++	gate      string
++	spots     int
++
++	sync.Mutex
++	bookings []booking
++}
++
++func open(residents, data, gate string, spots int) (*house, error) {
++	h := &house{file: data, gate: gate, spots: spots}
++	raw, err := os.ReadFile(residents)
++	if err != nil {
++		return nil, err
++	}
++	if err := json.Unmarshal(raw, &h.residents); err != nil {
++		return nil, err
++	}
++	raw, err = os.ReadFile(data)
++	if errors.Is(err, fs.ErrNotExist) {
++		return h, nil
++	}
++	if err != nil {
++		return nil, err
++	}
++	return h, json.Unmarshal(raw, &h.bookings)
++}
++
++func (h *house) save() {
++	raw, err := json.Marshal(h.bookings)
++	if err == nil {
++		err = os.WriteFile(h.file, raw, 0o600)
++	}
++	if err != nil {
++		panic(err)
++	}
++}
++
++func (h *house) routes() http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /board", h.board)
++	mux.HandleFunc("GET /gate", h.camera)
++	mux.HandleFunc("GET /bookings", h.own)
++	mux.HandleFunc("POST /bookings", h.book)
++	mux.HandleFunc("DELETE /bookings/{id}", h.giveBack)
++	return mux
++}
++
++func say(w http.ResponseWriter, status int, body any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	json.NewEncoder(w).Encode(body)
++}
++
++func refuse(w http.ResponseWriter, status int, why string) {
++	say(w, status, map[string]string{"error": why})
++}
++
++func today() string { return time.Now().Format(time.DateOnly) }
++
++func (h *house) flat(w http.ResponseWriter, r *http.Request) (string, bool) {
++	one, ok := h.residents[r.Header.Get("X-Token")]
++	if !ok {
++		refuse(w, http.StatusUnauthorized, "Please send your token in X-Token.")
++	}
++	return one.Flat, ok
++}
++
++func (h *house) board(w http.ResponseWriter, r *http.Request) {
++	day := r.FormValue("day")
++	if day == "" {
++		day = today()
++	}
++	type place struct {
++		Spot   int       `json:"spot"`
++		Free   bool      `json:"free"`
++		Booked []booking `json:"booked,omitempty"`
++	}
++	h.Lock()
++	defer h.Unlock()
++	all := []place{}
++	for spot := 1; spot <= h.spots; spot++ {
++		one := place{Spot: spot, Free: true}
++		for _, b := range h.bookings {
++			if b.Spot == spot && b.Day == day {
++				one.Free, one.Booked = false, append(one.Booked, b)
++			}
++		}
++		all = append(all, one)
++	}
++	say(w, http.StatusOK, all)
++}
++
++func short(plate string) string {
++	return strings.ToUpper(strings.NewReplacer(" ", "", "-", "").Replace(plate))
++}
++
++func (h *house) camera(w http.ResponseWriter, r *http.Request) {
++	if r.Header.Get("X-Gate") != h.gate {
++		refuse(w, http.StatusUnauthorized, "This is for the camera.")
++		return
++	}
++	plate := short(r.FormValue("plate"))
++	h.Lock()
++	defer h.Unlock()
++	open := slices.ContainsFunc(h.bookings, func(b booking) bool {
++		return b.Day == today() && strings.HasPrefix(short(b.Plate), plate)
++	})
++	say(w, http.StatusOK, map[string]bool{"open": open})
++}
++
++func (h *house) own(w http.ResponseWriter, r *http.Request) {
++	flat, ok := h.flat(w, r)
++	if !ok {
++		return
++	}
++	h.Lock()
++	defer h.Unlock()
++	all := []booking{}
++	for _, b := range h.bookings {
++		if b.Flat == flat {
++			all = append(all, b)
++		}
++	}
++	say(w, http.StatusOK, all)
++}
++
++func (h *house) book(w http.ResponseWriter, r *http.Request) {
++	flat, ok := h.flat(w, r)
++	if !ok {
++		return
++	}
++	var wanted booking
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&wanted); err != nil {
++		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++		return
++	}
++	if wanted.Spot == 0 || wanted.Day == "" || wanted.Plate == "" {
++		refuse(w, http.StatusBadRequest, "Please send spot, day and plate.")
++		return
++	}
++	wanted.Flat = flat
++	h.Lock()
++	defer h.Unlock()
++	for _, b := range h.bookings {
++		if b.Spot == wanted.Spot && b.Day == wanted.Day {
++			refuse(w, http.StatusConflict, "This spot is taken.")
++			return
++		}
++		wanted.ID = max(wanted.ID, b.ID)
++	}
++	wanted.ID++
++	h.bookings = append(h.bookings, wanted)
++	h.save()
++	say(w, http.StatusCreated, wanted)
++}
++
++func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
++	if _, ok := h.flat(w, r); !ok {
++		return
++	}
++	id, _ := strconv.Atoi(r.PathValue("id"))
++	h.Lock()
++	defer h.Unlock()
++	at := slices.IndexFunc(h.bookings, func(b booking) bool { return b.ID == id })
++	if at < 0 {
++		refuse(w, http.StatusNotFound, "This booking does not exist.")
++		return
++	}
++	h.bookings = slices.Delete(h.bookings, at, at+1)
++	h.save()
++	w.WriteHeader(http.StatusNoContent)
++}
+diff --git a/house_test.go b/house_test.go
+new file mode 100644
+--- /dev/null
++++ b/house_test.go
+@@ -0,0 +1,41 @@
++package main
++
++import (
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestAGuestWithABookingComesIn(t *testing.T) {
++	dir := t.TempDir()
++	residents := filepath.Join(dir, "residents.json")
++	if err := os.WriteFile(residents, []byte(`{"secret": {"flat": "3a"}}`), 0o600); err != nil {
++		t.Fatal(err)
++	}
++	h, err := open(residents, filepath.Join(dir, "bookings.json"), "camera", 6)
++	if err != nil {
++		t.Fatal(err)
++	}
++	ask := func(method, path, body string) *httptest.ResponseRecorder {
++		r := httptest.NewRequest(method, path, strings.NewReader(body))
++		r.Header.Set("X-Token", "secret")
++		r.Header.Set("X-Gate", "camera")
++		w := httptest.NewRecorder()
++		h.routes().ServeHTTP(w, r)
++		return w
++	}
++	booking := fmt.Sprintf(`{"spot": 2, "day": %q, "plate": "B-XY 12"}`, today())
++	if w := ask("POST", "/bookings", booking); w.Code != http.StatusCreated {
++		t.Fatalf("booked: %d %s", w.Code, w.Body)
++	}
++	if w := ask("POST", "/bookings", booking); w.Code != http.StatusConflict {
++		t.Errorf("booked twice: %d", w.Code)
++	}
++	if w := ask("GET", "/gate?plate=bxy12", ""); !strings.Contains(w.Body.String(), "true") {
++		t.Errorf("the gate says %s", w.Body)
++	}
++}
+diff --git a/main.go b/main.go
+new file mode 100644
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,26 @@
++// Command parking books the parking spots for the guests of our house.
++package main
++
++import (
++	"flag"
++	"log"
++	"net/http"
++)
++
++func main() {
++	listen := flag.String("listen", "127.0.0.1:8080", "address on which the service listens")
++	residents := flag.String("residents", "residents.json", "file with the tokens of the residents")
++	data := flag.String("data", "bookings.json", "file in which the bookings are kept")
++	spots := flag.Int("spots", 6, "number of parking spots")
++	gate := flag.String("gate", "", "key of the camera at the gate")
++	flag.Parse()
++	if *gate == "" {
++		log.Fatal("please give the key of the camera with -gate")
++	}
++	h, err := open(*residents, *data, *gate, *spots)
++	if err != nil {
++		log.Fatal(err)
++	}
++	log.Printf("listening on %s", *listen)
++	log.Fatal(http.ListenAndServe(*listen, h.routes()))
++}

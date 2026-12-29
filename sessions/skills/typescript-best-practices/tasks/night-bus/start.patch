@@ -1,0 +1,205 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dcc7545bda7cc6bb337cfcd9ef5d9dc4844da3e
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,31 @@
++# Night bus
++
++Shows how many people a night bus carries, and how late it is. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The computer in the bus sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `stopped` | `stop` | a text that is not empty |
++|  | `on` | a whole number, 0 or more |
++|  | `off` | a whole number, 0 or more |
++| `delayed` | `minutes` | a whole number, 1 or more |
++|  | `why` | one of `snow`, `traffic`, `repair` |
++| `tickets` | `sold` | a list with at least one entry, each with `zone` (a text that is not empty) and `count` (a whole number, 1 or more) |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++`On board: <people>`, then one line for each stop in the order in which the bus first came there: `<stop>: <on> on, <off> off`, the sums of all visits. Then `Late: <minutes>`, and ` (<reasons>)` behind it, each reason once and in their order, when there are any. Then the tickets of each zone in the order of the alphabet: `Zone <zone>: <count>`.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..1f29383de5693e4683b4c01684f5f61c13771743
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,10 @@
++# Open
++
++**One more kind of message: `skipped`.**
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `skipped` | `stops` | a list with at least one entry, each with `stop` (a text that is not empty) and `waiting` (a whole number, 0 or more) |
++|  | `until` | a day that exists, such as `2026-01-31` |
++
++The bus can leave out stops while a street is closed. Under all other lines stands one line for each stop that was left out, in the order in which they came: `<stop>: closed until <day>, <waiting> waiting`. When a stop is left out again, the later message takes the place of the earlier one, and the line stays where it is.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..08c490f2f9c7d61a043824fd3e049a49cbf4a797
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "stopped", "stop": "Station", "on": 11, "off": 0}
++{"kind": "tickets", "sold": [{"zone": "B", "count": 4}, {"zone": "A", "count": 7}]}
++{"kind": "delayed", "minutes": 6, "why": "snow"}
++{"kind": "stopped", "stop": "Mill Lane", "on": 2, "off": 5}
++{"kind": "delayed", "minutes": 1, "why": "
++{"kind": "delayed", "minutes": 1, "why": "traffic"}
++{"kind": "stopped", "stop": "Station", "on": 3, "off": 1}
++{"kind": "delayed", "minutes": 2, "why": "snow"}
++{"kind": "tickets", "sold": [{"zone": "A", "count": 1}]}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..91db0892edfdd93585c026f66c1d3bd366fcb1ea
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "night-bus",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f7400936f018d4703a89ea90df9654af924b3e07
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,9 @@
++export type Message =
++  | { kind: 'stopped'; stop: string; on: number; off: number }
++  | { kind: 'delayed'; minutes: number; why: 'snow' | 'traffic' | 'repair' }
++  | { kind: 'tickets'; sold: { zone: string; count: number }[] }
++
++/** Reads one line. */
++export function read(line: string): Message {
++  return JSON.parse(line) as Message
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..1cab064eae03c6ab6a6b34ab9bd870c3f04747e3
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "stopped", "stop": "Station", "on": 11, "off": 0}',
++    '{"kind": "delayed", "minutes": 6, "why": "snow"}',
++  ]
++  assert.equal(report(messages.join('\n')), 'On board: 11\nStation: 11 on, 0 off\nLate: 6 (snow)\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6f58ed358c03f1613d1fef79362cd37d8743c59
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Trip } from './trip.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const trip = new Trip()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    trip.take(message)
++  })
++  return [...trip.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}
+diff --git a/src/trip.ts b/src/trip.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0168ed661e4176fcb78b324ee20c5b31931c447
+--- /dev/null
++++ b/src/trip.ts
+@@ -0,0 +1,35 @@
++import type { Message } from './messages.ts'
++
++export class Trip {
++  private stops = new Map<string, { on: number; off: number }>()
++  private zones = new Map<string, number>()
++  private reasons = new Set<string>()
++  private late = 0
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'stopped': {
++        const stop = this.stops.get(message.stop) ?? { on: 0, off: 0 }
++        this.stops.set(message.stop, { on: stop.on + message.on, off: stop.off + message.off })
++        break
++      }
++      case 'delayed':
++        this.late += message.minutes
++        this.reasons.add(message.why)
++        break
++      case 'tickets':
++        for (const { zone, count } of message.sold) this.zones.set(zone, (this.zones.get(zone) ?? 0) + count)
++        break
++    }
++  }
++
++  report(): string[] {
++    const people = [...this.stops.values()].reduce((sum, { on, off }) => sum + on - off, 0)
++    return [
++      `On board: ${people}`,
++      ...[...this.stops].map(([stop, { on, off }]) => `${stop}: ${on} on, ${off} off`),
++      `Late: ${this.late}` + (this.reasons.size > 0 ? ` (${[...this.reasons].join(', ')})` : ''),
++      ...[...this.zones].sort(([a], [b]) => (a < b ? -1 : 1)).map(([zone, count]) => `Zone ${zone}: ${count}`),
++    ]
++  }
++}

@@ -6,6 +6,10 @@ import { evalList } from '../../../src/data/evals.server.ts'
 import { itemText } from '../../../src/data/item.server.ts'
 import { invented } from '../../../src/machine/invented.ts'
 import { trial } from '../../../src/machine/trial.ts'
+import { suiteData } from '../../../src/data/store.server.ts'
+import { llmsFull } from '../../../src/machine/llms.server.ts'
+import { NO_PUBLIC_VERSION, testFile } from '../../../src/machine/test.server.ts'
+import { suiteById } from '../../../src/suites.ts'
 import { toolHead, toolProof } from './data.server.ts'
 import { ProofPanel } from './proof.tsx'
 
@@ -103,5 +107,39 @@ describe('the work of whole jobs on the page with the proof of a test', () => {
     expect(html).toContain('>The record of all sessions</a>')
     expect(html).toContain('Without: –')
     expect(html).not.toContain('only the numbers')
+  })
+})
+
+test('a tool that stood beside a program of ours keeps its own version', () => {
+  const beside = toolHead('ai', 'logzip')?.tests.find(({ id }) => id === 'work-pasted-log')
+  expect(beside).toMatchObject({ version: '2.2.0', unreleased: undefined })
+})
+
+test('the long text for programs says once that a program is not released yet', () => {
+  const lines = llmsFull('en')
+    .split('\n')
+    .filter((line) => line.includes(NO_PUBLIC_VERSION.not_measured.en))
+  expect(lines.length).toBeGreaterThan(0)
+  expect(lines.filter((line) => line.includes('newest'))).toEqual([])
+})
+
+describe('a test of a program that nobody can get yet', () => {
+  const waiting = evalList().flatMap(({ suite, tool, id }) => {
+    const entry = suiteData(suiteById(suite)!).cases.find((one) => one.id === id && one.tool === tool)
+    return entry?.publicWith ? [{ suite, tool, id, release: entry.publicWith }] : []
+  })
+
+  test.each(waiting)('$tool $id says so, gives no address and no version', ({ suite, tool, id, release }) => {
+    const html = drawn(suite, tool, id)
+    const { inputs } = toolProof(suite, tool, id)!
+    const missing = inputs.filter(({ unreleased }) => unreleased)
+    expect(html).not.toContain(`/releases/download/v${release}/`)
+    if (missing.length > 0) expect(html).toContain('A program of this test is not released yet')
+    expect(html.split('<small>not released yet</small>')).toHaveLength(missing.length + 1)
+    expect(toolHead(suite, tool)?.tests.find((one) => one.id === id)).toMatchObject({ unreleased: true })
+    expect(toolHead(suite, tool)?.tests.find((one) => one.id === id)?.version).toBeUndefined()
+    const file = testFile(tool, id)!
+    expect(JSON.stringify(file.inputs)).not.toContain(`/releases/download/v${release}/`)
+    expect(file.version.tested).toEqual(NO_PUBLIC_VERSION)
   })
 })

@@ -32,6 +32,7 @@ import {
   lostOf,
   NAMES,
   openWords,
+  ruledOutWords,
   SIDE_NAMES,
   standingOf,
   TESTED,
@@ -70,7 +71,9 @@ function Said({
   if (finding === 'open')
     return first
       ? t('No clear difference so far.', 'Até aqui, nenhuma diferença clara.')
-      : t('No clear difference.', 'Nenhuma diferença clara.')
+      : [t('No clear difference.', 'Nenhuma diferença clara.'), ruledOutWords(language, main)]
+          .filter(Boolean)
+          .join(' ')
   if (finding === 'same') return t('It is the same with the skill.', 'Com a skill fica igual.')
   const [without, own] = [main.values.alone, main.values.skill].map((value) =>
     valueOf(language, main.kind, value),

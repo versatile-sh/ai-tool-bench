@@ -102,10 +102,10 @@ func TestTheFindingsCountTheToolsForSingleTexts(t *testing.T) {
 		}
 	}
 	slices.Sort(whole)
-	if len(shorter) != 8 || less != 7 || fmt.Sprint(whole) != "[flavors toon yek]" {
+	if len(shorter) != 10 || less != 9 || fmt.Sprint(whole) != "[flavors toon yek]" {
 		t.Errorf("%d tools, %d of them made a text shorter, and without a loss %v", len(shorter), less, whole)
 	}
-	if says := "Of eight tools that we tried on single texts, seven made them shorter, and only three of these seven, TOON, `yek` and our own `flavors`, lost nothing that we had looked for."; !strings.Contains(text(t, findings), says) {
+	if says := "Of ten tools that we tried on single texts, nine made them shorter, and only three of these nine, TOON, `yek` and our own `flavors`, lost nothing that we had looked for."; !strings.Contains(text(t, findings), says) {
 		t.Errorf("the page no longer says %q", says)
 	}
 }
@@ -131,6 +131,10 @@ func mainQuestions(t *testing.T) []question {
 	return slices.DeleteFunc(toolQuestions(t), func(q question) bool { return !q.Main })
 }
 
+const ourProgram = "setsuzoku"
+
+var ourWords = []string{"short-replies"}
+
 func toolQuestions(t *testing.T) []question {
 	t.Helper()
 	var out []question
@@ -150,7 +154,10 @@ func toolQuestions(t *testing.T) []question {
 		for _, q := range is.Comparisons {
 			q.recording, q.title, q.size = one.name, is.Title, one.part
 			for _, arm := range is.Arms {
-				if arm.Name == q.Arm && arm.Tool != nil {
+				if arm.Name == q.Arm && arm.Tool != nil && arm.Tool.Name == ourProgram && slices.Contains(ourWords, arm.Name) {
+					q.tool = arm.Name
+				}
+				if arm.Name == q.Arm && arm.Tool != nil && arm.Tool.Name != ourProgram {
 					q.tool, q.runs = arm.Tool.Name, arm.ToolRuns
 					q.loaded = one.addOns[arm.Name+" with "+arm.Tool.Name+" "+arm.Tool.Version] == one.ofSide[arm.Name]
 				}
@@ -204,6 +211,8 @@ func (q question) used(pasted map[string]bool) string {
 		return fmt.Sprintf("%d of %d", q.runs.Used, q.runs.Of)
 	case pasted[q.Arm]:
 		return "all, pasted"
+	case slices.Contains(ourWords, q.tool):
+		return "all, [seen in each saved session](../sessions/" + q.tool + "/README.md)"
 	case q.loaded:
 		return "all, loaded at the start"
 	}
@@ -304,12 +313,12 @@ func TestTheFindingsSayWhatTheWholeJobsShow(t *testing.T) {
 			t.Errorf("%s is %v, %v", path, is, err)
 		}
 	}
-	if is := fmt.Sprint(sorted); is != "map[cheaper:[graphify-2 graphify graphify-sessions graphify work-esbuild-paste esbuild work-flavors-confirm flavors work-flavors-confirm toon work-flavors-confirm jq work-flavors-json flavors work-flavors-json toon work-flavors-json jq work-html-to-markdown html-to-markdown work-toon toon work-toon jq] dearer:[graphify-2 serena graphify-2 tokensave graphify-2-callers serena graphify-2-callers tokensave skill-code-review-and-quality-haiku code-review-and-quality skill-security-and-hardening security-and-hardening skill-unslop unslop work-yek-repo yek] held:[graphify graphify esbuild flavors toon jq flavors toon jq html-to-markdown toon jq]]" {
+	if is := fmt.Sprint(sorted); is != "map[cheaper:[graphify-2 graphify graphify-sessions graphify work-esbuild-paste esbuild work-flavors-confirm flavors work-flavors-confirm toon work-flavors-confirm jq work-flavors-json flavors work-flavors-json toon work-flavors-json jq work-html-to-markdown html-to-markdown work-pasted-log flavors-log work-pasted-log logzip work-saved-forms html-to-markdown work-saved-forms flavors-page work-saved-text html-to-markdown work-saved-text flavors-page work-toon toon work-toon jq work-web-page flavors-page work-web-page html-to-markdown] dearer:[graphify-2 serena graphify-2 tokensave graphify-2-callers serena graphify-2-callers tokensave skill-code-review-and-quality-haiku code-review-and-quality skill-security-and-hardening security-and-hardening skill-unslop unslop work-yek-repo yek] held:[graphify graphify esbuild flavors toon jq flavors toon jq html-to-markdown flavors-log toon jq flavors-page html-to-markdown]]" {
 		t.Errorf("the recordings are %s", is)
 	}
 	for _, says := range []string{
-		"tools: six made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown, TOON, our own `flavors` and `jq`, which only takes the spaces out of JSON, when a person pastes the shortened text), six made it dearer (`serena` and `tokensave`, which answer questions about code, `yek`, when somebody hands over a whole folder, and three skills, `unslop` for rewriting texts, `security-and-hardening` for finishing a service and `code-review-and-quality` for reviews), and for the other",
-		"All six are proven to have lost fewer than 10 in 100 right answers in our jobs, and for html-to-markdown one line of Perl did the same for less.",
+		"tools: nine made the work cheaper (Graphify with its map of the code, and esbuild, html-to-markdown, TOON, our own `flavors` and `jq`, which only takes the spaces out of JSON, when a person pastes the shortened text, for a pasted log logzip and a short form of our own, and for a web page another short form of our own), six made it dearer (`serena` and `tokensave`, which answer questions about code, `yek`, when somebody hands over a whole folder, and three skills, `unslop` for rewriting texts, `security-and-hardening` for finishing a service and `code-review-and-quality` for reviews), and for the other",
+		"In at least one test all but logzip are proven to have lost fewer than 10 in 100 right answers, but from [saved pages with form fields](../results/work-saved-forms.md) html-to-markdown gave 20 of 48 right answers, against 48 from the HTML.",
 	} {
 		if !strings.Contains(text(t, findings), says) {
 			t.Errorf("the page no longer says %q", says)

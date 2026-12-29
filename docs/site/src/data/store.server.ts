@@ -196,8 +196,9 @@ export function readCases(
         const guests = suite.guests[name.replace(/\.json$/, '')] ?? []
         const parts = partsOfTools(stored, tools, guests)
         return parts.flatMap((part) => {
-          const parsed = parseCase(part, (id, tool) => toolOfCase(suite, id, tool))
-          if (!parsed) return []
+          const read = parseCase(part, (id, tool) => toolOfCase(suite, id, tool))
+          if (!read) return []
+          const parsed = guests.includes(read.tool) ? { ...read, publicWith: undefined } : read
           const whole = declared.get(parsed.id)
           const beside = guests.includes(parsed.tool)
             ? (whole?.sides ?? []).flatMap((side) => (side.role === 'candidate' ? [side.name] : []))

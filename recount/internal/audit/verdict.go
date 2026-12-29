@@ -23,9 +23,14 @@ const (
 )
 
 func judge(summary stats.Summary, side stats.Side, higherIsBetter bool) string {
-	switch {
-	case len(summary.Values) < fewestValues:
+	if len(summary.Values) < fewestValues {
 		return tooFew
+	}
+	return direct(summary, side, higherIsBetter)
+}
+
+func direct(summary stats.Summary, side stats.Side, higherIsBetter bool) string {
+	switch {
 	case summary.Lower+summary.Higher == 0:
 		return noChange
 	case side == 0 || !stats.Below(summary.SignTest, significant):
@@ -37,6 +42,10 @@ func judge(summary stats.Summary, side stats.Side, higherIsBetter bool) string {
 }
 
 func possibleVerdicts(summary stats.Summary, higherIsBetter bool) []string {
+	return possibleBy(judge, summary, higherIsBetter)
+}
+
+func possibleBy(judge func(stats.Summary, stats.Side, bool) string, summary stats.Summary, higherIsBetter bool) []string {
 	sides := []stats.Side{0}
 	if stats.Below(summary.SignTest, significant) {
 		sides = stats.Sides(summary.Values, summary.Edge)
@@ -74,7 +83,7 @@ func withoutOneFamily(summary stats.Summary, verdict string, higherIsBetter bool
 	}
 	for i := range summary.Values {
 		without := func(values []float64) []float64 { return slices.Concat(values[:i], values[i+1:]) }
-		possible := possibleVerdicts(summary.Vote(without(summary.Values), without(summary.Votes)), higherIsBetter)
+		possible := possibleBy(direct, summary.Vote(without(summary.Values), without(summary.Votes)), higherIsBetter)
 		if slices.Contains(possible, verdict) {
 			same.most++
 			if len(possible) == 1 {

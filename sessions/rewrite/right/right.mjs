@@ -50,12 +50,40 @@ function includes (node) {
   if (compared === '=== 0') return { text: `${callee.expression.getText()}.startsWith(${args[0].getText()})`, free: true }
 }
 
+// "name:1,0" moves the arguments of every function of this name, and "=name:1,0" only of one that is called without an object.
+function moved (job) {
+  const [, bare, name, numbers] = /^(=?)(\w+):([\d,]+)$/.exec(job)
+  const order = numbers.split(',').map(Number)
+  const move = (list) => [...order.map((i) => list[i]), ...list.slice(order.length)].join(', ')
+  return (node) => {
+    if (ts.isCallExpression(node) && node.arguments.length >= order.length) {
+      const callee = node.expression
+      const called = ts.isIdentifier(callee) ? callee.text : !bare && ts.isPropertyAccessExpression(callee) ? callee.name.text : ''
+      if (called !== name) return
+      const args = node.arguments
+      return { from: args[0].getStart(), to: args.at(-1).getEnd(), text: move(texts(args)) }
+    }
+    const made = ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) ? node.initializer : node
+    if (made?.parameters?.length >= order.length && node.name?.getText() === name) {
+      return { from: made.parameters[0].getStart(), to: made.parameters.at(-1).getEnd(), text: move(texts(made.parameters)) }
+    }
+  }
+}
+
 const jobs = {
   includes,
+  'all-includes': (node) => {
+    const found = includes(node)
+    return found && { ...found, unnamed: undefined }
+  },
   'has-own': (node) => {
     if (ts.isCallExpression(node) && node.expression.getText() === 'Object.prototype.hasOwnProperty.call') {
       return { text: `Object.hasOwn(${texts(node.arguments).join(', ')})` }
     }
+  },
+  'own-has-own': (node) => {
+    const found = jobs['has-own'](node)
+    return found && { ...found, free: node.getSourceFile().fileName.includes('/bin/') }
   },
   'throw-error': (node) => swapped(node, 'throwError'),
   'on-error': onError,
@@ -93,6 +121,7 @@ function comments (tree) {
   return found.join('\n').replace(/^#!.*/, '').split(/\s+/).filter(Boolean).join(' ')
 }
 
+const find = jobs[job] ?? (job === 'comments' ? undefined : moved(job))
 for (const file of files) {
   const tree = program.getSourceFile(file)
   if (job === 'comments') {
@@ -100,7 +129,7 @@ for (const file of files) {
     continue
   }
   const visit = (node) => {
-    const found = jobs[job](node)
+    const found = find(node)
     if (found) {
       const { from = node.getStart(), to = node.getEnd(), text, free, open, unnamed } = found
       const at = Buffer.byteLength(tree.text.slice(0, from))

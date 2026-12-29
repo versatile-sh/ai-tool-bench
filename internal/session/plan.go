@@ -33,7 +33,9 @@ type Plan struct {
 	Models []string `toml:"models"`
 	Agent  string   `toml:"agent"`
 	// Talk replaces Agent when a person answers; the messages then arrive on standard input.
-	Talk         string `toml:"talk"`
+	Talk string `toml:"talk"`
+	// SecondNote asks for a note about an earlier talk in other words than cmd/earlier does, after the same talk.
+	SecondNote   string `toml:"second_note" json:",omitempty"`
 	AgentVersion string `toml:"agent_version"`
 	// AgentRelease must be part of what AgentVersion prints, or nothing starts.
 	AgentRelease string   `toml:"agent_release"`
@@ -158,6 +160,8 @@ type Size struct {
 	Tasks       []string       `toml:"tasks"`
 	MaxTotalUSD float64        `toml:"max_total_usd"`
 	Answers     string         `toml:"answers"`
+	// TooEasyPct stops the look when all sides together got more of what decides, in percent, than this.
+	TooEasyPct float64 `toml:"too_easy_pct"`
 }
 
 // Task is one job, with a hidden check the agent never sees.
@@ -432,6 +436,9 @@ func (p *Plan) validateTasks() error {
 	for name, s := range p.Sizes {
 		if s.Runs < 1 || s.MaxTotalUSD <= 0 {
 			return fmt.Errorf("size %s needs runs and max_total_usd", name)
+		}
+		if s.TooEasyPct < 0 || s.TooEasyPct >= 100 {
+			return fmt.Errorf("size %s: too_easy_pct is a share below 100", name)
 		}
 		for _, id := range slices.Concat(s.Tasks, slices.Collect(maps.Keys(s.RunsOf))) {
 			if !ids[id] || s.RunsFor(id) < 1 {

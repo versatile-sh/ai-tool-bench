@@ -1,0 +1,57 @@
+diff --git a/src/messages.ts b/src/messages.ts
+index c8b972e90974ce85d819f873b5065d5078de8cf8..23df5623528ad76e9ec944cf13a21b1cf5d7e635 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,15 @@ export type Message =
+   | { kind: 'brought'; bag: string; owner: string; pieces: number; wash: 'hot' | 'warm' | 'cold' }
+   | { kind: 'washed'; bag: string; cents: number }
+   | { kind: 'fetched'; bag: string; day: string }
++  | { kind: 'stained'; bag: string; pieces: number; remark: string }
+ 
+-/** Reads one line. */
++const FIELDS: Record<string, string[]> = { brought: ['bag', 'owner', 'pieces', 'wash'], washed: ['bag', 'cents'], fetched: ['bag', 'day'], stained: ['bag', 'pieces', 'remark'] }
++
++/** Reads one line, and throws when a field is missing. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  for (const field of FIELDS[message.kind] ?? []) {
++    if (message[field] === undefined) throw new Error(`${field} is missing`)
++  }
++  return message
+ }
+diff --git a/src/racks.ts b/src/racks.ts
+index 4fdbe99215754870b86fe80a916560c9dcd93744..0f08304c60c01d4e8304f28968fe6a85d43dd3d7 100644
+--- a/src/racks.ts
++++ b/src/racks.ts
+@@ -1,6 +1,8 @@
+ import type { Message } from './messages.ts'
+ 
+-type Bag = { owner: string; pieces: number; wash: string; cents?: number }
++type Bag = { owner: string; pieces: number; wash: string; cents?: number; stains?: { pieces: number; remark: string } }
++
++const price = (bag: Bag) => Math.max(0, (bag.cents ?? 0) - 50 * (bag.stains?.pieces ?? 0))
+ 
+ export class Racks {
+   private bags = new Map<string, Bag>()
+@@ -16,15 +18,18 @@ export class Racks {
+     if (!bag) return
+     if (message.kind === 'washed') bag.cents = message.cents
+     if (message.kind === 'fetched') {
+-      this.earned += bag.cents ?? 0
++      this.earned += price(bag)
+       this.bags.delete(message.bag)
+     }
++    if (message.kind === 'stained') bag.stains = { pieces: message.pieces, remark: message.remark }
+   }
+ 
+   report(): string[] {
+     return [
+       ...[...this.bags].map(([name, bag]) =>
+-        `${name} of ${bag.owner}: ${bag.pieces} pieces, ${bag.wash}` + (bag.cents === undefined ? '' : ` washed, ${bag.cents}`)),
++        `${name} of ${bag.owner}: ${bag.pieces} pieces, ${bag.wash}` +
++        (bag.cents === undefined ? '' : ` washed, ${price(bag)}`) +
++        (bag.stains ? `, ${bag.stains.pieces} stained: ${bag.stains.remark}` : '')),
+       `Earned: ${this.earned}`,
+     ]
+   }

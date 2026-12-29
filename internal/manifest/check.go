@@ -23,11 +23,15 @@ const (
 	mostUnchanged = 0.05
 	mostQuestions = 10
 	longestShort  = 40
+	longestNote   = 90
 )
 
 var askedMore = []string{"graphify-sessions", "work-esbuild-paste", "work-esbuild-repo"}
 
 func (c Case) check() error {
+	if c.Pages != "" && !kindOfPage(c.Pages) {
+		return fmt.Errorf("pages is %q or %q", result.WithFields, result.WithoutFields)
+	}
 	if c.ID != filepath.Base(c.Dir) {
 		return errors.New("id must equal the folder name")
 	}
@@ -50,6 +54,9 @@ func (c Case) check() error {
 	}
 	if len(c.Short) > longestShort {
 		return fmt.Errorf("short names the jobs in a table, so it has at most %d characters, got %d", longestShort, len(c.Short))
+	}
+	if len(c.Note) > longestNote {
+		return fmt.Errorf("note stands beside a number, so it has at most %d characters, got %d", longestNote, len(c.Note))
 	}
 	if c.SmallestChange < 0 || c.SmallestChange > mostUnchanged {
 		return fmt.Errorf("smallest_change is a share from 0 to %.2f of the value without the tool, got %g", mostUnchanged, c.SmallestChange)
@@ -190,6 +197,9 @@ func (c Case) checkTool(a result.Arm) error {
 	if a.Waits != "" && (!a.Ours || a.Waits != result.ForARecording && a.Waits != result.ForAPerson) {
 		return fmt.Errorf("%s: only a way of ours waits, for a %q or a %q", a.Name, result.ForARecording, result.ForAPerson)
 	}
+	if a.Pages != "" && (a.Pasted == "" || c.Pages != "" && a.Pages != c.Pages || !kindOfPage(a.Pages)) {
+		return fmt.Errorf("%s: pages is %q or %q, on a pasted side, and as the case says", a.Name, result.WithFields, result.WithoutFields)
+	}
 	if a.Pasted != "" {
 		test, side, both := strings.Cut(a.Pasted, "/")
 		if a.Tool == nil && a.Plain == "" || a.Asks != "" || c.Function != "" || c.Source.Evidence != Recorded || !both || test == "" || side == "" {
@@ -270,6 +280,9 @@ func (c Case) checkQuestions() error {
 	}
 	asked := 0
 	for _, m := range c.Metrics {
+		if m.AskedLate && (!m.YesNo || !m.Asked()) {
+			return fmt.Errorf("metric %q: only a yes or no that is a question can be asked late", m.Name)
+		}
 		if m.Question != nil && c.Source.RunField == "" {
 			return fmt.Errorf("metric %q: only a recording with a run_field corrects all of its metrics, so only there can one be left out", m.Name)
 		}
@@ -396,3 +409,5 @@ func (c Case) checkClaims() error {
 	}
 	return nil
 }
+
+func kindOfPage(kind string) bool { return kind == result.WithFields || kind == result.WithoutFields }

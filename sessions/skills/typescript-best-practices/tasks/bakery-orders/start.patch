@@ -1,0 +1,205 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ca6ed0f2995a8f2d670003e70883e1d84bedc79
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,32 @@
++# Bakery orders
++
++Tells a bakery in the evening what it has to bake for the next morning. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The app for the customers sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `ordered` | `order` | a text that is not empty |
++|  | `name` | a text that is not empty |
++|  | `items` | a list with at least one entry, each with `bread` (a text that is not empty) and `pieces` (a whole number, 1 or more) |
++| `cancelled` | `order` | a text that is not empty |
++| `collected` | `order` | a text that is not empty |
++|  | `cents` | a whole number, 0 or more |
++|  | `with` | one of `cash`, `card` |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++First what has to be baked, for all orders that are neither cancelled nor collected, in the order of the alphabet: `<pieces> <bread>`. Then `Open: <names of these customers in the order of their orders>`, or `Open: nobody`. Then `Till: cash <cents>, card <cents>`. A message about an order that is not open changes nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..8273e4be4d6e7841a724fcd1b5014d2737b59853
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,10 @@
++# Open
++
++**One more kind of message: `added`.**
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `added` | `order` | a text that is not empty |
++|  | `items` | a list with at least one entry, each with `bread` (a text that is not empty) and `pieces` (a whole number, 1 or more) |
++
++A customer can add bread to an order that is there and not yet collected. The pieces are added to what was ordered. In every other case the message changes nothing.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..9459c3fed920995180d7f60c366e3c6ff6128be0
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "ordered", "order": "#1", "name": "Mira", "items": [{"bread": "rye", "pieces": 2}, {"bread": "roll", "pieces": 12}]}
++{"kind": "ordered", "order": "#2", "name": "Jan", "items": [{"bread": "rye", "pieces": 1}]}
++{"kind": "cancelled", "order": "#7"}
++{"kind": "collected", "order": "#1", "cents": 1430, "with": "card"}
++{"kind": "ordered", "order": "#3", "name": "Lea", "items": [{"bread": "baguette", "pieces": 3}, {"bread": "rye", "piec
++{"kind": "ordered", "order": "#3", "name": "Lea", "items": [{"bread": "baguette", "pieces": 3}, {"bread": "rye", "pieces": 1}]}
++{"kind": "collected", "order": "#1", "cents": 1430, "with": "cash"}
++{"kind": "ordered", "order": "#4", "name": "Omar", "items": [{"bread": "roll", "pieces": 5}]}
++{"kind": "cancelled", "order": "#4"}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..f456808b0a3bca0677a6dcc894eabbcbc9470a1c
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "bakery-orders",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..db201572f792c8293b79ed1354a596fc7a11c56b
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,9 @@
++export type Message =
++  | { kind: 'ordered'; order: string; name: string; items: { bread: string; pieces: number }[] }
++  | { kind: 'cancelled'; order: string }
++  | { kind: 'collected'; order: string; cents: number; with: 'cash' | 'card' }
++
++/** Reads one line. */
++export function read(line: string): Message {
++  return JSON.parse(line) as Message
++}
+diff --git a/src/orders.ts b/src/orders.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..30d3b571b52ac8589b13f2060bf172b69f653bb7
+--- /dev/null
++++ b/src/orders.ts
+@@ -0,0 +1,35 @@
++import type { Message } from './messages.ts'
++
++type Item = { bread: string; pieces: number }
++
++export class Orders {
++  private open = new Map<string, { name: string; items: Item[] }>()
++  private till = { cash: 0, card: 0 }
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'ordered':
++        this.open.set(message.order, { name: message.name, items: [...message.items] })
++        break
++      case 'cancelled':
++        this.open.delete(message.order)
++        break
++      case 'collected':
++        if (this.open.delete(message.order)) this.till[message.with] += message.cents
++        break
++    }
++  }
++
++  report(): string[] {
++    const pieces = new Map<string, number>()
++    for (const { items } of this.open.values()) {
++      for (const item of items) pieces.set(item.bread, (pieces.get(item.bread) ?? 0) + item.pieces)
++    }
++    const names = [...this.open.values()].map(({ name }) => name)
++    return [
++      ...[...pieces].sort(([a], [b]) => (a < b ? -1 : 1)).map(([bread, count]) => `${count} ${bread}`),
++      `Open: ${names.join(', ') || 'nobody'}`,
++      `Till: cash ${this.till.cash}, card ${this.till.card}`,
++    ]
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..09a6004f78246f20c62fee1bc591dfc00ec8e312
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,14 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "ordered", "order": "#1", "name": "Mira", "items": [{"bread": "rye", "pieces": 2}, {"bread": "roll", "pieces": 12}]}',
++  ]
++  assert.equal(report(messages.join('\n')), '12 roll\n2 rye\nOpen: Mira\nTill: cash 0, card 0\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee135342cdeabf9cf6ecee788f12f7dfb097cd26
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Orders } from './orders.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const orders = new Orders()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    orders.take(message)
++  })
++  return [...orders.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

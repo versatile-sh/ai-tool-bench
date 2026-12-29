@@ -19,10 +19,10 @@ const (
 )
 
 type armSpec struct {
-	Name, Role, Run, Hook, Key, Plain, Sentence, Asks, Pasted, Waits string
-	Ours                                                             bool
-	Tool                                                             *toolSpec
-	ToolRuns                                                         *toolRuns `toml:"tool_runs"`
+	Name, Role, Run, Hook, Key, Plain, Sentence, Asks, Pasted, Waits, Pages string
+	Ours                                                                    bool
+	Tool                                                                    *toolSpec
+	ToolRuns                                                                *toolRuns `toml:"tool_runs"`
 }
 
 type comparisonSpec struct {
@@ -36,6 +36,7 @@ type metricSpec struct {
 	Name, Better, Field string
 	YesNo               bool `toml:"yes_no"`
 	Question            *bool
+	AskedLate           bool `toml:"asked_late"`
 }
 
 func (m metricSpec) asked() bool { return m.Question == nil || *m.Question }
@@ -59,6 +60,7 @@ type caseFile struct {
 	NoSaving     string        `toml:"no_saving"`
 	Apart        string
 	Function     string
+	Pages        string
 	Promises     []promiseSpec
 	Source       sourceSpec
 	Arms         []armSpec
@@ -102,6 +104,7 @@ type auditor struct {
 	items    []item
 	sessions map[string][]session
 	named    map[string]bool
+	closed   bool
 	stats    map[string]float64
 	verdicts []*shownVerdict
 	judged   []measure
@@ -231,7 +234,7 @@ func (a *auditor) run() error {
 }
 
 func (a *auditor) declarations() {
-	for _, field := range []string{"id", "title", "question", "limits", "order", "inputs", "harness", "no_saving", "apart"} {
+	for _, field := range []string{"id", "title", "note", "question", "limits", "order", "inputs", "harness", "no_saving", "apart"} {
 		if declared, ok := a.raw[field]; ok {
 			a.report.echo(a.result.at(field), declared)
 		}
@@ -314,6 +317,7 @@ func (a *auditor) readItems() error {
 		} else if a.spec.Source.Family != "" {
 			read.family = entry.at("family").text()
 		}
+		a.closed = declared["closed_texts"] == true
 		texts := map[string][]published{}
 		for _, arm := range a.arms {
 			for _, session := range entry.at("texts", arm.Name).list() {
@@ -353,6 +357,7 @@ func (a *auditor) readItems() error {
 		a.report.skip(entry.at("outcomes"), fromTable)
 		a.items = append(a.items, read)
 	}
+	a.closed = false
 	return nil
 }
 

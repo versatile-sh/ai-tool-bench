@@ -1,0 +1,93 @@
+diff --git a/report.go b/report.go
+index 7ce69ff03980379f573e9a976d92690fe983eb65..bd6c4e47cb69ec60f4b338b22717a084048b102d 100644
+--- a/report.go
++++ b/report.go
+@@ -8,15 +8,19 @@ import (
+ )
+ 
+ func slowest(all []request) []request {
++	const most = 10
+ 	var kept []request
+ 	for _, r := range all {
+ 		at := len(kept)
+ 		for at > 0 && kept[at-1].ms <= r.ms {
+ 			at--
+ 		}
+-		kept = slices.Insert(kept, at, r)
++		if at < most {
++			kept = slices.Insert(kept, at, r)
++			kept = kept[:min(most, len(kept))]
++		}
+ 	}
+-	return kept[:min(10, len(kept))]
++	return kept
+ }
+ 
+ func report(all []request) string {
+diff --git a/request.go b/request.go
+index cc9f9b4e2f318905f8388a10b006ea3eae01c568..e32a3645257afdfadc47434718221899f56e2e97 100644
+--- a/request.go
++++ b/request.go
+@@ -53,12 +53,10 @@ func isMark(part string) bool {
+ func page(address string) string {
+ 	address, _, _ = strings.Cut(address, "#")
+ 	path, query, _ := strings.Cut(address, "?")
+-	kept := strings.FieldsFunc(query, func(c rune) bool { return c == '&' })
+-	for at := 0; at < len(kept); {
+-		if isMark(kept[at]) {
+-			kept = strings.FieldsFunc(strings.Join(append(kept[:at:at], kept[at+1:]...), "&"), func(c rune) bool { return c == '&' })
+-		} else {
+-			at++
++	var kept []string
++	for part := range strings.SplitSeq(query, "&") {
++		if part != "" && !isMark(part) {
++			kept = append(kept, part)
+ 		}
+ 	}
+ 	if len(kept) == 0 {
+diff --git a/visits.go b/visits.go
+index 01c10b44942e22fbcfba975499366e14493857c8..9ecfba809f940dfb5e96ed077919ec1f179ade67 100644
+--- a/visits.go
++++ b/visits.go
+@@ -8,28 +8,23 @@ type visit struct {
+ }
+ 
+ func visits(all []request) (count, together int) {
+-	var open []visit
++	last := map[string]int{}
++	var line []visit
++	inside := map[string]int{}
+ 	for i, r := range all {
+-		found := false
+-		for i := len(open) - 1; i >= 0; i-- {
+-			if open[i].visitor != r.visitor {
+-				continue
+-			}
+-			if r.at-open[i].last > pause {
+-				count++
+-			}
+-			open[i].last, found = r.at, true
+-			break
+-		}
+-		if !found {
+-			open = append(open, visit{r.visitor, r.at})
++		if before, known := last[r.visitor]; !known || r.at-before > pause {
+ 			count++
+ 		}
+-		now := map[string]bool{}
+-		for before := i; before >= 0 && r.at-all[before].at <= pause; before-- {
+-			now[all[before].visitor] = true
++		last[r.visitor] = r.at
++		inside[r.visitor] = r.at
++		line = append(line, visit{r.visitor, r.at})
++		for all[i].at-line[0].last > pause {
++			if inside[line[0].visitor] == line[0].last {
++				delete(inside, line[0].visitor)
++			}
++			line = line[1:]
+ 		}
+-		together = max(together, len(now))
++		together = max(together, len(inside))
+ 	}
+ 	return count, together
+ }

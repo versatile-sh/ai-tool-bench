@@ -4,7 +4,8 @@ import type { Passed } from '../../../src/data/proofs.ts'
 import { caseOf } from '../../../src/data/store.server.ts'
 import { suites } from '../../../src/suites.ts'
 
-const TEST = 'small-start'
+export const TEST = 'small-start'
+export const AGAIN = 'small-start-again'
 const PRICE = 'cost in dollars'
 const SOON = 'cost right after another session in dollars'
 
@@ -23,6 +24,8 @@ export type SmallStart = {
   projects: number
   href: string
   gone: string
+  /** The right jobs of the gentle start in the second test, with new jobs. */
+  again?: { right: Start['right']; href: string }
 }
 
 /** Only a start whose two prices are proven and whose right jobs held is worth a choice. */
@@ -37,6 +40,13 @@ function startOf(comparison: Comparison | undefined): Start | undefined {
     soon: soon.totalChange,
     right: [right.reference, right.candidate],
   }
+}
+
+function repeated(): SmallStart['again'] {
+  const [suite] = suites
+  const right =
+    suite && caseOf(suite, AGAIN, TEST)?.comparisons.find((one) => one.arm === 'gentle')?.outcomes[0]
+  return right && { right: [right.reference, right.candidate], href: testPath(suite.id, TEST, AGAIN) }
 }
 
 /** The smaller starts of Claude Code as a choice of the person, once their recording proves something. */
@@ -55,6 +65,7 @@ export function smallStart(): SmallStart | undefined {
     jobs: price.n,
     projects: price.independent ?? price.n,
     href: testPath(suite.id, TEST, TEST),
+    again: repeated(),
     gone: `${suite.repository}/blob/main/sessions/small-start/README.md#what-is-gone`,
   }
 }

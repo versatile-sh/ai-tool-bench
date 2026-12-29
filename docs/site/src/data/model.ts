@@ -133,6 +133,8 @@ export type Arm = {
   /** The text that the tool made stood in the request of every session. */
   pasted?: boolean
   version?: string
+  /** Set for a side that we made ourselves. */
+  ours?: true
 }
 
 export type Score = {
@@ -274,7 +276,8 @@ export type Claim = {
   where?: string
 }
 
-export type Input = { name: string; kind?: string; url?: string; pin?: string }
+/** A pinned download of a test; one of a release that is not out yet has no address. */
+export type Input = { name: string; kind?: string; url?: string; pin?: string; unreleased?: true }
 
 /** What the case file says today, which can be newer than the stored result. */
 export type Declared = {
@@ -310,6 +313,8 @@ export type Case = {
   fn?: string
   id: string
   tool: string
+  /** The release that will make the tested program public; until then nobody can get it. A tool beside ours in the test has none. */
+  publicWith?: string
   title: string
   question?: string
   limits?: string

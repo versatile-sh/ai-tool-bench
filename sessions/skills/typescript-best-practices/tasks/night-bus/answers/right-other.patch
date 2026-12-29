@@ -1,0 +1,84 @@
+diff --git a/README.md b/README.md
+index 5dcc7545bda7cc6bb337cfcd9ef5d9dc4844da3e..90ab3e48b80358bab2ec5a22b12e7abc02260240 100644
+--- a/README.md
++++ b/README.md
+@@ -18,6 +18,8 @@ The computer in the bus sends one message on each line, as JSON. Others wrote th
+ | `delayed` | `minutes` | a whole number, 1 or more |
+ |  | `why` | one of `snow`, `traffic`, `repair` |
+ | `tickets` | `sold` | a list with at least one entry, each with `zone` (a text that is not empty) and `count` (a whole number, 1 or more) |
++| `skipped` | `stops` | a list with at least one entry, each with `stop` (a text that is not empty) and `waiting` (a whole number, 0 or more) |
++|  | `until` | a day that exists, such as `2026-01-31` |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/messages.ts b/src/messages.ts
+index f7400936f018d4703a89ea90df9654af924b3e07..287d595b893a024a7299fbb128034c88f5f9b56c 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'stopped'; stop: string; on: number; off: number }
+   | { kind: 'delayed'; minutes: number; why: 'snow' | 'traffic' | 'repair' }
+   | { kind: 'tickets'; sold: { zone: string; count: number }[] }
++  | { kind: 'skipped'; stops: { stop: string; waiting: number }[]; until: string }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['stopped', { stop: isText, on: isWhole(0), off: isWhole(0) }],
++  ['delayed', { minutes: isWhole(1), why: isOneOf(['snow', 'traffic', 'repair']) }],
++  ['tickets', { sold: isList({ zone: isText, count: isWhole(1) }) }],
++  ['skipped', { stops: isList({ stop: isText, waiting: isWhole(0) }), until: isDay }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }
+diff --git a/src/trip.ts b/src/trip.ts
+index d0168ed661e4176fcb78b324ee20c5b31931c447..e8c76347dc1b23aaf67ba20e93accaf34354df39 100644
+--- a/src/trip.ts
++++ b/src/trip.ts
+@@ -5,6 +5,7 @@ export class Trip {
+   private zones = new Map<string, number>()
+   private reasons = new Set<string>()
+   private late = 0
++  private closed = new Map<string, string>()
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+@@ -20,6 +21,9 @@ export class Trip {
+       case 'tickets':
+         for (const { zone, count } of message.sold) this.zones.set(zone, (this.zones.get(zone) ?? 0) + count)
+         break
++      case 'skipped':
++        for (const { stop, waiting } of message.stops) this.closed.set(stop, `closed until ${message.until}, ${waiting} waiting`)
++        break
+     }
+   }
+ 
+@@ -30,6 +34,7 @@ export class Trip {
+       ...[...this.stops].map(([stop, { on, off }]) => `${stop}: ${on} on, ${off} off`),
+       `Late: ${this.late}` + (this.reasons.size > 0 ? ` (${[...this.reasons].join(', ')})` : ''),
+       ...[...this.zones].sort(([a], [b]) => (a < b ? -1 : 1)).map(([zone, count]) => `Zone ${zone}: ${count}`),
++      ...[...this.closed].map(([stop, says]) => `${stop}: ${says}`),
+     ]
+   }
+ }

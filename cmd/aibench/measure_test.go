@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -135,5 +136,18 @@ func TestACaseThatCountsNowhereIsInNoSum(t *testing.T) {
 	}
 	if len(before) != 6 || len(index.Cases) != len(all)-1 || slices.ContainsFunc(index.Cases, func(c result.IndexCase) bool { return c.ID == all[at].ID }) {
 		t.Errorf("%d files, %d of %d cases in the index", len(before), len(index.Cases), len(all))
+	}
+}
+
+func TestAProgramThatIsNotPublicYetIsNotMeasuredByVerify(t *testing.T) {
+	root := filepath.Join("..", "..")
+	c, err := manifest.Load(filepath.Join(root, "cases", "flavors-page"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.PublicWith = cmp.Or(c.PublicWith, "a later release")
+	got, evidence, err := measured(t.Context(), root, c, true)
+	if err != nil || got.ID != c.ID || len(got.Items) != len(c.Items) || len(evidence) == 0 {
+		t.Fatal(got.ID, len(got.Items), len(evidence), err)
 	}
 }

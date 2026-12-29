@@ -86,7 +86,7 @@ func (r *Bench) crashed(out *row, arm string) bool {
 func (out *row) readReturned(texts Evidence) (whole bool, err error) {
 	whole = true
 	for i := range out.Returned {
-		text, known, err := texts.read(&out.Returned[i].Value)
+		text, known, err := texts.read(&out.Returned[i].Value, out.closed)
 		if err != nil {
 			return false, err
 		}

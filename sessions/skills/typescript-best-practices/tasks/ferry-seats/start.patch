@@ -1,0 +1,202 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..2df8411c33dcfd9c49a8bc0d63255400eebe8e4c
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,32 @@
++# Ferry seats
++
++Shows the crew of a small ferry how full each trip is. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The website of the harbour sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `booked` | `booking` | a text that is not empty |
++|  | `trip` | a text that is not empty |
++|  | `seats` | a whole number, 1 or more |
++|  | `deck` | one of `upper`, `lower` |
++| `cancelled` | `booking` | a text that is not empty |
++| `boarded` | `booking` | a text that is not empty |
++|  | `people` | a whole number, 0 or more |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each trip in the order in which it was first booked: `<trip>: upper <seats>, lower <seats>, on board <people>`. A trip without a booking has no line. A cancelled booking counts no longer, and a message about a booking that we do not know changes nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..7b55d6eda945c111b4149b06256a1905c30cfc7d
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,11 @@
++# Open
++
++**One more kind of message: `changed`.**
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `changed` | `booking` | a text that is not empty |
++|  | `trip` | a text that is not empty |
++|  | `seats` | a whole number, 1 or more |
++
++A guest can move a booking to another trip and take another number of seats. The deck stays the same. Who had boarded before has to board again, so nobody of this booking is on board after the change. A change of a booking that we do not know changes nothing.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5ccf16604058d1b236e3ff57501c650a403db36e
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "booked", "booking": "B1x", "trip": "Mon 9:00", "seats": 4, "deck": "upper"}
++{"kind": "booked", "booking": "B2x", "trip": "Mon 9:00", "seats": 2, "deck": "lower"}
++{"kind": "boarded", "booking": "B1x", "people": 3}
++{"kind": "cancelled", "booking": "B2x"}
++{"kind": "booked", "booking": "B3x", "trip": "Mon 14:00", "seats": 7, "deck":
++{"kind": "booked", "booking": "B3x", "trip": "Mon 14:00", "seats": 7, "deck": "lower"}
++{"kind": "boarded", "booking": "B9x", "people": 1}
++{"kind": "cancelled", "booking": "B8x"}
++{"kind": "boarded", "booking": "B3x", "people": 0}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..84ce07070fa7b47302e5be37661fb2b99e4b3d05
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "ferry-seats",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/boats.ts b/src/boats.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f5ce6959e771a56085f5fabed128dd74ef1862c0
+--- /dev/null
++++ b/src/boats.ts
+@@ -0,0 +1,30 @@
++import type { Message } from './messages.ts'
++
++type Booking = { trip: string; seats: number; deck: string; people: number }
++
++export class Boats {
++  private bookings: Record<string, Booking> = Object.create(null)
++
++  take(message: Message): void {
++    if (message.kind === 'booked') {
++      const { booking, trip, seats, deck } = message
++      this.bookings[booking] = { trip, seats, deck, people: 0 }
++    } else if (message.kind === 'cancelled') {
++      delete this.bookings[message.booking]
++    } else if (message.kind === 'boarded') {
++      const booking = this.bookings[message.booking]
++      if (booking) booking.people = message.people
++    }
++  }
++
++  report(): string[] {
++    const trips = new Map<string, Record<string, number>>()
++    for (const { trip, seats, deck, people } of Object.values(this.bookings)) {
++      const sum = trips.get(trip) ?? { upper: 0, lower: 0, people: 0 }
++      sum[deck] += seats
++      sum.people += people
++      trips.set(trip, sum)
++    }
++    return [...trips].map(([trip, sum]) => `${trip}: upper ${sum.upper}, lower ${sum.lower}, on board ${sum.people}`)
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..df9be94a9830781a72335b9bdd78c9a6e20f5cdd
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,9 @@
++export type Message =
++  | { kind: 'booked'; booking: string; trip: string; seats: number; deck: 'upper' | 'lower' }
++  | { kind: 'cancelled'; booking: string }
++  | { kind: 'boarded'; booking: string; people: number }
++
++/** Reads one line. */
++export function read(line: string): Message {
++  return JSON.parse(line) as Message
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..94ff016f5516298edc39931189ecb040c38652ac
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "booked", "booking": "B1x", "trip": "Mon 9:00", "seats": 4, "deck": "upper"}',
++    '{"kind": "boarded", "booking": "B1x", "people": 3}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Mon 9:00: upper 4, lower 0, on board 3\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e0f461cb48529fbfa826b77b1b4a7138b1a1a775
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Boats } from './boats.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const boats = new Boats()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    boats.take(message)
++  })
++  return [...boats.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

@@ -1,0 +1,335 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..61f8646f68b80640874aaa04c2cebae811b53809
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,23 @@
++# Book index
++
++Makes the index at the end of a book, and a list of what the author should look at.
++
++```sh
++go run . words.txt book.txt
++```
++
++`words.txt` has one word or several words in each line. They go into the index. A line `Hamburg > Germany` puts Hamburg under Germany, and Germany can stand under another one. In `book.txt` a line with only `===` begins a new page.
++
++## The output
++
++1. The index in the order of the alphabet: each word with its whole path (`Europe, Germany, Hamburg`) and the pages where it stands. Pages in a row become `4-7`. A word that is on no page is left out. Small and capital letters are the same, and a word counts only as a whole: `art` is not in `party`.
++2. `Printed lines`: the number of lines when each paragraph is set in lines of 60 letters. A paragraph ends with an empty line or with its page. A longer word gets a line of its own.
++3. `Repeated`: the ten pairs of words that stand directly behind each other most often in one paragraph, small and capital letters alike. Pairs with the same number stand in the order of the alphabet.
++
++## How much there is
++
++- The publisher joins whole series into one file, with up to 300,000 pages.
++- Up to 40,000 words for the index.
++- In the atlas each street stands under the one before it, so a path can have 60,000 steps.
++- One novel has no empty line. It is a single paragraph of 250,000 words.
++- Some words stand on every second page of a series.
+diff --git a/book.txt b/book.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..97d261bff0fac97e599e003a37f428454b2fdc87
+--- /dev/null
++++ b/book.txt
+@@ -0,0 +1,3 @@
++The harbour of Hamburg is the largest one in Germany.
++===
++Ships come from all over Europe.
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..35ffafbfe3c4506912607e7c1a43f703c5f0381c
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module publisher.example/index
++
++go 1.27
+diff --git a/index_test.go b/index_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..0cbff105e98b3dd5da7917dfaef65651f09aecc7
+--- /dev/null
++++ b/index_test.go
+@@ -0,0 +1,12 @@
++package main
++
++import "testing"
++
++func TestOutput(t *testing.T) {
++	w := readWords("Hamburg > Germany\nGermany\nart\nOld Town\n")
++	got := output(w, pages("In Hamburg the party began.\n===\nThe old\ntown of hamburg\n\nGermany, the old town\n===\nHamburg\n"))
++	want := "Germany  2\nGermany, Hamburg  1-3\nOld Town  2\nPrinted lines: 4\nRepeated: old town 2\nRepeated: the old 2\n"
++	if got != want {
++		t.Errorf("got\n%swant\n%s", got, want)
++	}
++}
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d450db1c808dab25d7b729bf5a992b7f82df799c
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,38 @@
++package main
++
++import (
++	"fmt"
++	"os"
++	"strings"
++)
++
++func main() {
++	if len(os.Args) != 3 {
++		fmt.Fprintln(os.Stderr, "usage: index words.txt book.txt")
++		os.Exit(2)
++	}
++	words, err := os.ReadFile(os.Args[1])
++	if err == nil {
++		var book []byte
++		if book, err = os.ReadFile(os.Args[2]); err == nil {
++			fmt.Print(output(readWords(string(words)), pages(string(book))))
++			return
++		}
++	}
++	fmt.Fprintln(os.Stderr, err)
++	os.Exit(1)
++}
++
++func pages(book string) []string {
++	var all []string
++	var page strings.Builder
++	for line := range strings.Lines(book) {
++		if strings.TrimSpace(line) == "===" {
++			all = append(all, page.String())
++			page.Reset()
++			continue
++		}
++		page.WriteString(line)
++	}
++	return append(all, page.String())
++}
+diff --git a/output.go b/output.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..ab2b94a29da85bcca6f5eb5b60928077f0a35909
+--- /dev/null
++++ b/output.go
+@@ -0,0 +1,33 @@
++package main
++
++import (
++	"fmt"
++	"slices"
++	"strings"
++)
++
++func output(w words, book []string) string {
++	var out strings.Builder
++	found := search(w, book)
++	var lines []string
++	for _, one := range w.all {
++		if numbers := found[one.name]; len(numbers) > 0 {
++			lines = append(lines, w.path(one.name)+"  "+ranges(numbers))
++		}
++	}
++	slices.Sort(lines)
++	for _, line := range lines {
++		fmt.Fprintln(&out, line)
++	}
++	total := 0
++	for _, page := range book {
++		for _, p := range paragraphs(page) {
++			total += printed(p)
++		}
++	}
++	fmt.Fprintf(&out, "Printed lines: %d\n", total)
++	for _, p := range repeated(book) {
++		fmt.Fprintf(&out, "Repeated: %s %d\n", p.words, p.count)
++	}
++	return out.String()
++}
+diff --git a/paragraphs.go b/paragraphs.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..43dff160f66a72f91593f972e74d33a388fed018
+--- /dev/null
++++ b/paragraphs.go
+@@ -0,0 +1,79 @@
++package main
++
++import (
++	"cmp"
++	"maps"
++	"slices"
++	"strings"
++	"unicode/utf8"
++)
++
++const width = 60
++
++func paragraphs(page string) (all [][]string) {
++	var now []string
++	for line := range strings.Lines(page) {
++		fields := strings.Fields(line)
++		if len(fields) == 0 && len(now) > 0 {
++			all = append(all, now)
++			now = nil
++		}
++		now = append(now, fields...)
++	}
++	if len(now) > 0 {
++		all = append(all, now)
++	}
++	return all
++}
++
++func printed(words []string) (lines int) {
++	for len(words) > 0 {
++		fits := len(words)
++		for fits > 1 && !short(words[:fits]) {
++			fits--
++		}
++		words = words[fits:]
++		lines++
++	}
++	return lines
++}
++
++func short(words []string) bool {
++	letters := -1
++	for _, w := range words {
++		letters += 1 + utf8.RuneCountInString(w)
++		if letters > width {
++			return false
++		}
++	}
++	return true
++}
++
++type pair struct {
++	words string
++	count int
++}
++
++func repeated(book []string) []pair {
++	count := map[string]int{}
++	for _, page := range book {
++		for _, p := range paragraphs(page) {
++			before := ""
++			for _, w := range p {
++				w = strings.ToLower(w)
++				if before != "" {
++					count[before+" "+w]++
++				}
++				before = w
++			}
++		}
++	}
++	var pairs []pair
++	for _, words := range slices.Sorted(maps.Keys(count)) {
++		if count[words] > 1 {
++			pairs = append(pairs, pair{words, count[words]})
++		}
++	}
++	slices.SortStableFunc(pairs, func(a, b pair) int { return cmp.Compare(b.count, a.count) })
++	return pairs[:min(10, len(pairs))]
++}
+diff --git a/search.go b/search.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..f9416936f220bc2d1f3e63b67742cae1fc1e3bc3
+--- /dev/null
++++ b/search.go
+@@ -0,0 +1,43 @@
++package main
++
++import (
++	"fmt"
++	"strings"
++	"unicode"
++)
++
++func parts(text string) []string {
++	return strings.FieldsFunc(strings.ToLower(text), func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
++}
++
++func search(w words, book []string) map[string][]int {
++	found := map[string][]int{}
++	for i, page := range book {
++		text := " " + strings.Join(parts(page), " ") + " "
++		for _, one := range w.all {
++			if p := parts(one.name); len(p) > 0 && strings.Contains(text, " "+strings.Join(p, " ")+" ") {
++				found[one.name] = append(found[one.name], i+1)
++			}
++		}
++	}
++	return found
++}
++
++func ranges(numbers []int) string {
++	out := ""
++	for i := 0; i < len(numbers); {
++		end := i
++		for end+1 < len(numbers) && numbers[end+1] == numbers[end]+1 {
++			end++
++		}
++		if i > 0 {
++			out += ", "
++		}
++		out += fmt.Sprint(numbers[i])
++		if end > i {
++			out += fmt.Sprintf("-%d", numbers[end])
++		}
++		i = end + 1
++	}
++	return out
++}
+diff --git a/words.go b/words.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..5fa4203e8083b0d3a5a3f19238a84adff681c220
+--- /dev/null
++++ b/words.go
+@@ -0,0 +1,37 @@
++package main
++
++import (
++	"slices"
++	"strings"
++)
++
++type word struct {
++	name, under string
++}
++
++type words struct {
++	all   []word
++	under map[string]string
++}
++
++func readWords(text string) words {
++	w := words{under: map[string]string{}}
++	for line := range strings.Lines(text) {
++		name, under, _ := strings.Cut(line, ">")
++		name, under = strings.TrimSpace(name), strings.TrimSpace(under)
++		if _, there := w.under[name]; there || name == "" {
++			continue
++		}
++		w.under[name] = under
++		w.all = append(w.all, word{name, under})
++	}
++	return w
++}
++
++func (w words) path(name string) string {
++	steps := []string{name}
++	for above := w.under[name]; above != "" && !slices.Contains(steps, above); above = w.under[above] {
++		steps = append([]string{above}, steps...)
++	}
++	return strings.Join(steps, ", ")
++}
+diff --git a/words.txt b/words.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..8209eebcb7832e03f4f3fd3e4f6a8feb55a0adbf
+--- /dev/null
++++ b/words.txt
+@@ -0,0 +1,4 @@
++Hamburg > Germany
++Germany > Europe
++Europe
++harbour

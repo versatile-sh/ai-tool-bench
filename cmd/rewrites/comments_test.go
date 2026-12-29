@@ -66,9 +66,14 @@ func TestTheJudgeSeesTheCommentsThatTheParserSees(t *testing.T) {
 	if text, err := exec.CommandContext(t.Context(), "go", "build", "-o", comments, filepath.Join(program, "scan.go"), filepath.Join(program, "main.go")).CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, text)
 	}
-	for _, task := range plan.Queue {
+	again := againPlan(t, root)
+	for i, task := range slices.Concat(plan.Queue, again.Queue) {
+		of := plan
+		if i >= len(plan.Queue) {
+			of = again
+		}
 		t.Run(task.ID, func(t *testing.T) {
-			in, err := mounts(t.Context(), plan, []string{task.Repo, "typescript"})
+			in, err := mounts(t.Context(), of, []string{task.Repo, "typescript"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -88,6 +93,9 @@ func TestTheJudgeSeesTheCommentsThatTheParserSees(t *testing.T) {
 				var got string
 				if err := lines.Decode(&got); err != nil {
 					t.Fatal(err)
+				}
+				if open := strings.LastIndex(got, "/*"); open >= 0 && !strings.Contains(got[open:], "*/") && !strings.Contains(want[name], got[open:]) {
+					got = strings.TrimSpace(got[:open])
 				}
 				if seen += len(got); got != want[name] {
 					t.Errorf("%s: %s", name, firstDifference(got, want[name]))

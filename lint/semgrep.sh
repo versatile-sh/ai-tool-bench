@@ -24,7 +24,7 @@ group() {
 # These files draw random numbers that must repeat on every run, so that a result can be checked. They protect nothing.
 random=(internal/stats/{significance,visible}.go internal/wording/spread.go internal/session/record.go cmd/evals/draws.go recount/internal/stats/{interval,visible}.go)
 # These public web pages carry the search key that their website gives to every visitor. They are measured as they are.
-pages=(results/evidence/html-to-markdown/{jekyll,jest}_?.raw.txt)
+pages=(results/evidence/{html-to-markdown,flavors-page}/{jekyll,jest}_?.raw.txt)
 # These programs start the command that the person in front of them, or a constant in this repository, names.
 commands=(cmd/fakemodel/main.go internal/doctor/host.go sessions/lib/hidden/hidden.go sessions/promised/go/main.go sessions/skills/*/judge/scripts.go sessions/short-outputs-maker/inside.go)
 # This one plays the service of a model in our tests. It answers our own program with JSON, never a browser with a page.
@@ -32,7 +32,7 @@ service=(internal/fakemodel/fakemodel.go)
 # html/template fills this page in, and escapes each value for the place where it stands, also inside a script.
 sheet=(internal/blind/sheet.html)
 # These checks search for words that stand in the check itself or in a pinned file, and they sign with invented keys.
-checks=(sessions/lib/fidelity.mjs sessions/reading/lib/says.mjs sessions/{,*/,*/*/}tasks/*/check/*.mjs)
+checks=(sessions/lib/fidelity.mjs sessions/reading/lib/says.mjs sessions/{,*/,*/*/}tasks/*/check/*.mjs sessions/web-page/{tasks/*/truth,second/*}.mjs)
 # Invented answers for the tests of our judges: small programs as an agent writes them, with keys of one letter.
 answers=(sessions/skills/*/tasks/*/answers)
 # What our own check printed about answers for a sign-in: the tokens that it had signed itself, with an invented key.
@@ -42,13 +42,15 @@ versions=(sessions/promised/node.mjs)
 # What a model replied, word for word. We only count it, and nobody opens an address that stands there. Three rules about
 # files of Amazon's cloud run out of time on megabytes of replies, and after three such rules Semgrep skips all the others.
 replies=(cases/*/recording.json)
+# What public server programs wrote into their logs, word for word. Nobody opens an address that stands there.
+logs=(sessions/pasted-log/logs)
 # The site makes patterns from words of our own results. Its routes, which read what a visitor sends, keep the rule.
 site=(docs/site/app/{components,kit} docs/site/src/{data,machine} docs/site/scripts)
 # Two small scripts of our own run before the first paint of a page. Nothing that a visitor sends goes into them.
 start=(docs/site/app/root.tsx)
 
 apart=()
-for path in "${random[@]}" "${pages[@]}" "${commands[@]}" "${service[@]}" "${sheet[@]}" "${checks[@]}" "${answers[@]}" "${printed[@]}" "${versions[@]}" "${replies[@]}" "${site[@]}" "${start[@]}"; do
+for path in "${random[@]}" "${pages[@]}" "${commands[@]}" "${service[@]}" "${sheet[@]}" "${checks[@]}" "${answers[@]}" "${printed[@]}" "${versions[@]}" "${replies[@]}" "${logs[@]}" "${site[@]}" "${start[@]}"; do
   apart+=(--exclude "$path")
 done
 scan "${apart[@]}"
@@ -68,6 +70,7 @@ group --exclude-rule $js.insecure-object-assign.insecure-object-assign -- "${ver
 group --timeout 30 --exclude-rule $js.detect-insecure-websocket.detect-insecure-websocket \
   --exclude-rule $cloud.public-s3-bucket.public-s3-bucket --exclude-rule $cloud.wildcard-assume-role.wildcard-assume-role \
   --exclude-rule $cloud.public-s3-policy-statement.public-s3-policy-statement -- "${replies[@]}"
+group --exclude-rule $js.detect-insecure-websocket.detect-insecure-websocket -- "${logs[@]}"
 group --exclude-rule $js.audit.detect-non-literal-regexp.detect-non-literal-regexp -- "${site[@]}"
 group --exclude-rule unsanitized-dangerously-set-inner-html-js -- "${start[@]}"
 exit $found

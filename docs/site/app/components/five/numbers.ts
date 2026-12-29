@@ -64,7 +64,7 @@ export type Asked = {
   counted?: { name: Words; state: State; sides: [without: Taken, own: Taken] }
   /** The change of a typical job in per cent, where the page shows that one everywhere. */
   typical?: Partial<Record<FiveId, number>>
-} & Pick<Five, 'rival' | 'many'>
+} & Pick<Five, 'rival' | 'many' | 'right'>
 
 const KEEPS = new Set<FiveId>(['right', 'factsRead'])
 
@@ -86,7 +86,7 @@ function cellOf(id: FiveId, row: Row | undefined, { answer, typical, counted }: 
     if (KEEPS.has(id)) {
       if (proven && mark === 'worse' && id === 'factsRead' && isSmallLoss(shareLost(...sides)))
         return 'slight'
-      return proven && mark !== 'same' ? mark : held || mark === 'same' ? 'held' : 'open'
+      return proven && mark !== 'same' ? mark : held || (mark === 'same' && !unasked) ? 'held' : 'open'
     }
     if (!proven || mark === 'same') return 'open'
     if (change === undefined || isSlight(change)) return 'slight'
@@ -122,7 +122,7 @@ function verdictOf(cells: Cell[], { answer, purpose, rival }: Asked): Verdict {
 
 /** The numbers of a test side by side with nothing installed, and which side they speak for. */
 export function fiveOf(rows: Row[], model: boolean, asked: Asked = {}): Five {
-  const { answer, purpose, rival, many, counted, typical } = asked
+  const { answer, purpose, rival, many, counted, typical, right = counted?.name } = asked
   const whole = counted && rows.filter(isFilled).find(({ id }) => id === 'right')?.sides
   const cells = (model ? OF_JOBS : OF_TEXTS).map((id) =>
     cellOf(
@@ -142,7 +142,7 @@ export function fiveOf(rows: Row[], model: boolean, asked: Asked = {}): Five {
       !(rival && answer.proven) && { label: headlineOf(answer) }),
     ...(rival && { rival }),
     ...(many && { many }),
-    ...(counted && { right: counted.name }),
+    ...(right && { right }),
     ...(whole && { whole }),
     ...(typical && { typical: true as const }),
   }

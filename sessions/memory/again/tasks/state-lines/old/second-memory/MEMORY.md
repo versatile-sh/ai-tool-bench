@@ -1,0 +1,1 @@
+- [Ticket state machine text format](ticket-state-machine-text-format.md) — fixed `now:` + `a --event--> b` form for support script; closest visualizer and checks

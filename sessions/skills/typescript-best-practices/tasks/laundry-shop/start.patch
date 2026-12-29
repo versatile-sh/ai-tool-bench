@@ -1,0 +1,205 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..65894c309109d008f16363caadb83dcc16ab6380
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,33 @@
++# Laundry shop
++
++Shows a laundry which bags are where, and what their owners have to pay. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The scanner at the counter sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `brought` | `bag` | a text that is not empty |
++|  | `owner` | a text that is not empty |
++|  | `pieces` | a whole number, 1 or more |
++|  | `wash` | one of `hot`, `warm`, `cold` |
++| `washed` | `bag` | a text that is not empty |
++|  | `cents` | a whole number, 0 or more |
++| `fetched` | `bag` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each bag in the shop, in the order in which it was brought: `<bag> of <owner>: <pieces> pieces, <wash>`, and when it is washed, ` washed, <cents>`. Then `Earned: <cents>`, the sum of the bags that were washed and fetched. A bag that is fetched before it is washed costs nothing. A message about a bag that is not in the shop changes nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..371799dbe22a8dec82e4b6b4e13c1133e4690357
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,11 @@
++# Open
++
++**One more kind of message: `stained`.**
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `stained` | `bag` | a text that is not empty |
++|  | `pieces` | a whole number, 1 or more |
++|  | `remark` | a text that is not empty |
++
++Some pieces do not get clean. The bag then costs 50 cents less for each of these pieces, but never less than nothing, whether it is washed before or after this message. Its line ends with `, <pieces> stained: <remark>`. With a second message about the same bag, only the later one counts. A bag that is not in the shop changes nothing.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f02e78ca76edfa27ba5b529470ce0faff276f1c5
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,10 @@
++{"kind": "brought", "bag": "bag 1", "owner": "Pia", "pieces": 9, "wash": "warm"}
++{"kind": "brought", "bag": "bag 2", "owner": "Quin", "pieces": 3, "wash": "hot"}
++{"kind": "washed", "bag": "bag 1", "cents": 1250}
++{"kind": "fetched", "bag": "bag 1", "day": "2026-08-14"}
++{"kind": "washed", "bag": "bag 7", "cen
++{"kind": "washed", "bag": "bag 7", "cents": 100}
++{"kind": "washed", "bag": "bag 2", "cents": 600}
++{"kind": "brought", "bag": "bag 3", "owner": "Pia", "pieces": 1, "wash": "cold"}
++{"kind": "brought", "bag": "bag 4", "owner": "Ravi", "pieces": 6, "wash": "cold"}
++{"kind": "fetched", "bag": "bag 4", "day": "2026-08-15"}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..5fd7f0c196645ce48439524c0750ea741f6b6fc3
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "laundry-shop",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c8b972e90974ce85d819f873b5065d5078de8cf8
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,9 @@
++export type Message =
++  | { kind: 'brought'; bag: string; owner: string; pieces: number; wash: 'hot' | 'warm' | 'cold' }
++  | { kind: 'washed'; bag: string; cents: number }
++  | { kind: 'fetched'; bag: string; day: string }
++
++/** Reads one line. */
++export function read(line: string): Message {
++  return JSON.parse(line) as Message
++}
+diff --git a/src/racks.ts b/src/racks.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4fdbe99215754870b86fe80a916560c9dcd93744
+--- /dev/null
++++ b/src/racks.ts
+@@ -0,0 +1,31 @@
++import type { Message } from './messages.ts'
++
++type Bag = { owner: string; pieces: number; wash: string; cents?: number }
++
++export class Racks {
++  private bags = new Map<string, Bag>()
++  private earned = 0
++
++  take(message: Message): void {
++    if (message.kind === 'brought') {
++      const { bag, owner, pieces, wash } = message
++      this.bags.set(bag, { owner, pieces, wash })
++      return
++    }
++    const bag = this.bags.get(message.bag)
++    if (!bag) return
++    if (message.kind === 'washed') bag.cents = message.cents
++    if (message.kind === 'fetched') {
++      this.earned += bag.cents ?? 0
++      this.bags.delete(message.bag)
++    }
++  }
++
++  report(): string[] {
++    return [
++      ...[...this.bags].map(([name, bag]) =>
++        `${name} of ${bag.owner}: ${bag.pieces} pieces, ${bag.wash}` + (bag.cents === undefined ? '' : ` washed, ${bag.cents}`)),
++      `Earned: ${this.earned}`,
++    ]
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f54966d70eb05e2623523951b3d5fea01a958868
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "brought", "bag": "bag 1", "owner": "Pia", "pieces": 9, "wash": "warm"}',
++    '{"kind": "washed", "bag": "bag 1", "cents": 1250}',
++  ]
++  assert.equal(report(messages.join('\n')), 'bag 1 of Pia: 9 pieces, warm washed, 1250\nEarned: 0\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..2626d65637ee526dcd1ebca172867391dc65d100
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Racks } from './racks.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const racks = new Racks()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    racks.take(message)
++  })
++  return [...racks.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

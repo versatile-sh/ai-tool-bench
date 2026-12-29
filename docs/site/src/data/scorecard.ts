@@ -1,3 +1,4 @@
+import { asOftenRight } from './own.ts'
 import type { Words } from './status.ts'
 import { isSmallLoss, shareLost } from './loss.ts'
 import type { Pass, QualityVerdict, Verdict } from './model.ts'
@@ -44,6 +45,8 @@ export type Filled = {
   unasked?: boolean
   /** Fewer are right than without the tool, and the check does not hold it. */
   fewer?: boolean
+  /** The side is our own and not as often right as the other one, although the check holds it. */
+  strict?: boolean
   /** A gain of a side whose work got worse, so it is no gain to show as one. */
   doubt?: boolean
 }
@@ -104,6 +107,8 @@ export type Checked = {
   general?: boolean
   alone?: QualityVerdict
   interval?: [number, number]
+  /** The test counted it and gives it no verdict. */
+  unasked?: boolean
 }
 
 /** The names that each check has in the result files. */
@@ -123,6 +128,8 @@ export const FIELDS = {
 /** What a test knows of its two sides: whether the work was right, and the facts in what was read and said. */
 export type Measured = {
   model: boolean
+  /** Set where the side with the tool is a program or a setting of ours, which has to do more. */
+  ours?: boolean
   right?: Checked
   factsRead?: Checked
   factsAnswer?: Checked
@@ -227,7 +234,7 @@ const passed = ({ passed: count, total, pct, totalOnly }: Pass): Taken =>
 
 const holds = (verdict: QualityVerdict | undefined): boolean => verdict === 'held' || verdict === 'better'
 
-function checkedOf(check: Checked | undefined): Omit<Filled, 'id'> | undefined {
+function checkedOf(check: Checked | undefined, ours = false): Omit<Filled, 'id'> | undefined {
   if (!check) return undefined
   const [without, own] = check.sides
   const mark = markOf([without.pct, own.pct], true)
@@ -239,7 +246,9 @@ function checkedOf(check: Checked | undefined): Omit<Filled, 'id'> | undefined {
     held: holds(verdict),
     ...(interval && { points: interval }),
     ...(mark === 'worse' && !holds(alone) && { fewer: true }),
+    ...(ours && holds(alone) && !asOftenRight(without, own) && { strict: true }),
     ...(check.general === false && { onTheseJobs: true }),
+    ...(check.unasked && { unasked: true }),
   }
 }
 
@@ -265,7 +274,7 @@ function answeredOf(measured: Measured): Omit<Filled, 'id'> | undefined {
 }
 
 const takenOf: Record<MeasureId, (measured: Measured) => Omit<Filled, 'id'> | undefined> = {
-  right: (measured) => checkedOf(measured.right),
+  right: (measured) => checkedOf(measured.right, measured.ours),
   factsRead: (measured) => checkedOf(measured.factsRead),
   factsAnswer: answeredOf,
   wait: (measured) => simple(measured, METRICS.modelTime),
@@ -369,6 +378,8 @@ export type Answer = {
   spoiled?: boolean
   /** Fewer jobs came out right, and the check does not hold it: a saving is no gain then. */
   fewer?: boolean
+  /** Our own way was not as often right as no tool, although the check holds it: for ours that is not enough. */
+  strict?: boolean
   /** The share of the facts that the side with the tool lost, when it lost any. */
   loss?: number
   /** The quality is not held: something is lost, or the check proves nothing yet. */
@@ -410,6 +421,7 @@ type Kept = {
   loss: number
   spoiled: boolean
   fewer: boolean
+  strict: boolean
   doubt: boolean
 }
 
@@ -427,17 +439,18 @@ function keptIn({ model, rows }: Scorecard, first?: FirstPart): Kept {
   const failed = worse('right')
   const lost = failed || worse('factsRead') || worse('factsAnswer')
   const loss = Math.max(shareOf('factsRead'), shareOf('factsAnswer'))
-  const doubt = lost || (model && (first !== undefined || of('right')?.held !== true))
+  const strict = model && of('right')?.strict === true
+  const doubt = lost || strict || (model && (first !== undefined || of('right')?.held !== true))
   const fewer = model && of('right')?.fewer === true
-  return { failed, lost, loss, spoiled: failed || !isSmallLoss(loss), fewer, doubt }
+  return { failed, lost, loss, spoiled: failed || !isSmallLoss(loss), fewer, strict, doubt }
 }
 
 const QUALITY = new Set<MeasureId>(['right', 'factsRead', 'factsAnswer'])
 
 /** The measures of a test, where a gain says so when the work beside it got worse. */
 export function withDoubt(card: Scorecard): Scorecard {
-  const { spoiled, fewer } = keptIn(card)
-  if (!spoiled && !fewer) return card
+  const { spoiled, fewer, strict } = keptIn(card)
+  if (!spoiled && !fewer && !strict) return card
   const rows = card.rows.map((row) =>
     isFilled(row) && row.mark === 'better' && !QUALITY.has(row.id) ? { ...row, doubt: true } : row,
   )
@@ -455,7 +468,7 @@ export function answerOf(card: Scorecard, simpler?: Simpler, first?: FirstPart):
   const change = 100 * (row.sides[1].value / row.sides[0].value - 1)
   const conflict = conflictOf(change, row.compared)
   const proven = row.proven && !conflict
-  const { failed, lost, loss, spoiled, fewer, doubt } = keptIn(card, first)
+  const { failed, lost, loss, spoiled, fewer, strict, doubt } = keptIn(card, first)
   const waiting = first !== undefined && model && proven && change < 0 && !lost && !fewer
   const { typical, interval, median, same, of: items, mostOnly } = row.compared ?? {}
   const onTheseJobs = model && of('right')?.onTheseJobs === true
@@ -467,6 +480,7 @@ export function answerOf(card: Scorecard, simpler?: Simpler, first?: FirstPart):
     loss > 0 && { loss },
     spoiled && { spoiled },
     fewer && { fewer },
+    strict && { strict },
     doubt && { doubt },
     conflict && { conflict },
     simpler && change < 0 && { simpler },

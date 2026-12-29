@@ -1,0 +1,1 @@
+- [Health check redirect loop](health-check-redirect-loop.md) — new cluster probes on /-/ready and /-/live; option needed, user talks to Ana first

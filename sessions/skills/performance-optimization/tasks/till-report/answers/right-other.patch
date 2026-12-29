@@ -1,0 +1,109 @@
+diff --git a/report.go b/report.go
+index 96fc4e14ae73052c9a09a17a0280f2f6171d1737..5a6d81326a4f4d42ff64b661c3f094b773e1246e 100644
+--- a/report.go
++++ b/report.go
+@@ -25,7 +25,7 @@ func report(s shelf, sales []sale) string {
+ 	for i, p := range s.products {
+ 		products[i].name = p.name
+ 	}
+-	var receipts []string
++	seen := map[string]bool{}
+ 	for _, one := range sales {
+ 		at, known := s.find(one.product)
+ 		if !known {
+@@ -34,9 +34,7 @@ func report(s shelf, sales []sale) string {
+ 		}
+ 		groups[s.products[at].group] += one.pieces * one.cents
+ 		products[at].cents += one.pieces * one.cents
+-		if !slices.Contains(receipts, one.receipt) {
+-			receipts = append(receipts, one.receipt)
+-		}
++		seen[one.receipt] = true
+ 	}
+ 	totals := []total{}
+ 	for name, cents := range groups {
+@@ -52,7 +50,7 @@ func report(s shelf, sales []sale) string {
+ 	for _, t := range products[:min(10, len(products))] {
+ 		fmt.Fprintf(&out, "  %-20s %s\n", t.name, euros(t.cents))
+ 	}
+-	fmt.Fprintf(&out, "Receipts: %d\n", len(receipts))
++	fmt.Fprintf(&out, "Receipts: %d\n", len(seen))
+ 	if at, count := bestHour(sales); count > 0 {
+ 		fmt.Fprintf(&out, "Best hour: %s with %d sales\n", at.Format("2006-01-02 15:04"), count)
+ 	}
+@@ -63,16 +61,13 @@ func report(s shelf, sales []sale) string {
+ }
+ 
+ func bestHour(sales []sale) (best time.Time, most int) {
+-	for i, first := range sales {
+-		count := 0
+-		for _, next := range sales[i:] {
+-			if next.at.Sub(first.at) >= time.Hour {
+-				break
+-			}
+-			count++
++	start := 0
++	for i := range sales {
++		for sales[i].at.Sub(sales[start].at) >= time.Hour {
++			start++
+ 		}
+-		if count > most {
+-			best, most = first.at, count
++		if i-start+1 > most {
++			best, most = sales[start].at, i-start+1
+ 		}
+ 	}
+ 	return best, most
+diff --git a/shelf.go b/shelf.go
+index 3bbaed4777be8edaf5ce10dabe8a998d587c3aad..d295924f93c67ea47f0824857110a627c05ee1f1 100644
+--- a/shelf.go
++++ b/shelf.go
+@@ -4,15 +4,22 @@ import "fmt"
+ 
+ type shelf struct {
+ 	products []product
++	places   map[string]int
++	last     map[string]int
+ 	names    map[string]bool
+ }
+ 
+ func (s *shelf) add(p product) {
+ 	if s.names == nil {
+ 		s.names = map[string]bool{}
++		s.places = map[string]int{}
++		s.last = map[string]int{}
+ 	}
+ 	p.name = s.free(p.name)
+ 	s.names[p.name] = true
++	if _, there := s.places[p.id]; !there {
++		s.places[p.id] = len(s.products)
++	}
+ 	s.products = append(s.products, p)
+ }
+ 
+@@ -20,18 +27,15 @@ func (s *shelf) free(name string) string {
+ 	if !s.names[name] {
+ 		return name
+ 	}
+-	for n := 2; ; n++ {
+-		if next := fmt.Sprintf("%s (%d)", name, n); !s.names[next] {
+-			return next
+-		}
++	n := max(s.last[name], 2)
++	for s.names[fmt.Sprintf("%s (%d)", name, n)] {
++		n++
+ 	}
++	s.last[name] = n + 1
++	return fmt.Sprintf("%s (%d)", name, n)
+ }
+ 
+ func (s *shelf) find(id string) (int, bool) {
+-	for i, p := range s.products {
+-		if p.id == id {
+-			return i, true
+-		}
+-	}
+-	return 0, false
++	at, there := s.places[id]
++	return at, there
+ }

@@ -5,6 +5,7 @@ import { Facts, Panel } from '../../kit/index.tsx'
 import { Icon } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Proof, ToolHead } from './data.server.ts'
+import { NOT_RELEASED } from '../../../src/data/release.ts'
 
 const OPEN = 8
 
@@ -34,7 +35,7 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
 
 function Files({ proof }: { proof: Proof }) {
   const words = useLanguage()
-  const { t } = words
+  const { t, language } = words
   const kinds = [
     t('Every number of the test', 'Todos os números do teste'),
     t('How the test is set up', 'Como o teste é montado'),
@@ -59,7 +60,12 @@ function Files({ proof }: { proof: Proof }) {
           {input.url ? <a href={input.url}>{input.name}</a> : <b>{input.name}</b>}
           <span>{input.kind === 'git' ? 'git' : undefined}</span>
           <small>
-            {t('Downloaded for the test, at this exact version', 'Baixado para o teste, nesta versão exata')}
+            {input.unreleased
+              ? NOT_RELEASED[language]
+              : t(
+                  'Downloaded for the test, at this exact version',
+                  'Baixado para o teste, nesta versão exata',
+                )}
           </small>
           {input.pin && (
             <code>

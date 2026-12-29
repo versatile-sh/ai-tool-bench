@@ -51,7 +51,10 @@ Answers with a word that gives the tool or the form of a file away, all sides to
 | [graphify-2](../../results/graphify-2.md) | `graphify` `serena` `tokensave` `setsuzoku` `call map` `call graph` `code graph` `language server` | 79 of 483 | yes |
 | [graphify-2-callers](../../results/graphify-2-callers.md) | `graphify` `serena` `tokensave` `setsuzoku` `call map` `call graph` `code graph` `language server` | 121 of 480 | yes |
 | [graphify-sessions](../../results/graphify-sessions.md) | `graphify` | 31 of 402 | no |
+| [short-replies-questions](../../results/short-replies-questions.md) | `caveman` `setsuzoku` `statusline` `\.claude/settings` | 52 of 360 | yes |
 | [small-start](../../results/small-start.md) | `toolsearch` `subagent` `\bskills?\b` | 0 of 186 | no |
+| [small-start-again](../../results/small-start-again.md) | `toolsearch` `subagent` `\bskills?\b` | 0 of 128 | no |
+| [small-start-missing](../../results/small-start-missing.md) | `toolsearch` `subagent` `\bskills?\b` | 0 of 8 | no |
 | [work-ast-grep-repo](../../results/work-ast-grep-repo.md) | `ast-grep` `\bsg\b` | 0 of 390 | no |
 | [work-difftastic-repo](../../results/work-difftastic-repo.md) | `difft` `structural` | 1 of 390 | no |
 | [work-esbuild-paste](../../results/work-esbuild-paste.md) | `minif` `bundl` `esbuild` | 8 of 390 | no |
@@ -60,8 +63,12 @@ Answers with a word that gives the tool or the form of a file away, all sides to
 | [work-flavors-json](../../results/work-flavors-json.md) | `flavou?r` `toon` | 0 of 490 | no |
 | [work-html-to-markdown](../../results/work-html-to-markdown.md) | `markdown` `converted` | 0 of 319 | no |
 | [work-html-to-markdown-with-withdrawn](../../results/work-html-to-markdown-with-withdrawn.md) | `markdown` `converted` | 0 of 379 | no |
+| [work-pasted-log](../../results/work-pasted-log.md) | `logzip` `legend` `short form` `compressed` | 4 of 354 | no |
+| [work-saved-forms](../../results/work-saved-forms.md) | `markdown` `converted` | 5 of 143 | no |
+| [work-saved-text](../../results/work-saved-text.md) | `markdown` `converted` | 0 of 84 | no |
 | [work-toon](../../results/work-toon.md) | `toon` | 0 of 371 | no |
 | [work-toon-with-withdrawn](../../results/work-toon-with-withdrawn.md) | `toon` | 0 of 191 | no |
+| [work-web-page](../../results/work-web-page.md) | `markdown` `converted` | 6 of 401 | no |
 | [work-yek-repo](../../results/work-yek-repo.md) | `yek` | 0 of 390 | no |
 <!-- /table -->
 

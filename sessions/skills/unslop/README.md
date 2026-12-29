@@ -20,6 +20,8 @@ An agent gets a text that sounds like a machine and rewrites it. Does the skill 
 
 This page was written on 2026-12-24, before the first session. The result above, what it says about [the readers](#how-often-the-program-was-wrong) and [the one case](#what-counts-as-proven) in which it asks for more than the program came later. The question, the number that decides, the second number and the plain sentence are one day older. [How the tests of skills work](../README.md) is the same for all of them. This page has what is special here.
 
+[A second test with 24 new texts](again/README.md) asks only whether the skill costs more than the plain sentence. It is ready and not recorded.
+
 ## What is tested
 
 - **The skill** is one file of Lauren Tan (poteto), at [commit 200f831](https://github.com/cursor/plugins/tree/200f83121db39557df1aaed3bd11738d6b4f2eff/harness/pstack/claude-code/skills/unslop), under the MIT licence. Only a person can start it, so every request begins with its name. [`plan.toml`](plan.toml) has the address and the hash.

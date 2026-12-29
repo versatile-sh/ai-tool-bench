@@ -1,0 +1,109 @@
+diff --git a/README.md b/README.md
+index 7119eab..3e0460c 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,8 @@ An unknown product gets 404. `width` and `height` are whole centimetres from 1 t
+ 
+ ## Formulas
+ 
+-`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max` and `round`, and it has at most 500 letters. Everything else gets 400.
++`38 + width * height * 0.012` is a formula. It can have numbers, `width`, `height`, `+`, `-`, `*`, `/`, parentheses and the functions `min`, `max`, `round` and `when`, and it has at most 500 letters. Everything else gets 400.
++
++`when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`. Comparisons are allowed nowhere else.
+ 
+ A formula shows what the wood costs and what the maker earns. So it stays between the maker and us, and the buyers only see the price.
+diff --git a/TODO.md b/TODO.md
+index 4023105..8ce9413 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] `min`, `max` and `round` in formulas
+-- [ ] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
++- [x] `when` in formulas, for makers who want one price for small pieces and another one for large pieces: `when(width > 100, 25, 10)` is 25 for a width over 100 and otherwise 10. The first part compares two values with `<`, `<=`, `>`, `>=`, `==` or `!=`
+ - [ ] Monday: keys to the 40 makers, the address to the buyers
+diff --git a/src/formula.ts b/src/formula.ts
+index 66ccdc0..0b3305d 100644
+--- a/src/formula.ts
++++ b/src/formula.ts
+@@ -1,4 +1,5 @@
+-const functions = { min: Math.min, max: Math.max, round: Math.round }
++const when = (condition: boolean, then: number, otherwise: number) => (condition ? then : otherwise)
++const functions = { min: Math.min, max: Math.max, round: Math.round, when }
+ 
+ /** Computes a formula for one size. */
+ export function compute(formula: string, sizes: { width: number; height: number }): number {
+@@ -8,8 +9,11 @@ export function compute(formula: string, sizes: { width: number; height: number
+ 
+ /** Says what is wrong with a formula, or nothing. */
+ export function problem(formula: unknown) {
+-  if (typeof formula !== 'string' || formula.length > 500 || !/^[\w\s.,+\-*/()]+$/.test(formula)) {
+-    return 'A formula has numbers, names, + - * / and parentheses, and at most 500 letters.'
++  if (typeof formula !== 'string' || formula.length > 500 || !/^[\w\s.,+\-*/()<>=!]+$/.test(formula)) {
++    return 'A formula has numbers, names, + - * /, comparisons and parentheses, and at most 500 letters.'
++  }
++  if (!comparesOnlyInWhen(formula)) {
++    return 'A formula compares only in when(a < b, then, otherwise), with one of < <= > >= == != in the first part.'
+   }
+   try {
+     compute(formula, { width: 80, height: 200 })
+@@ -17,3 +21,25 @@ export function problem(formula: unknown) {
+     return `The formula cannot be read: ${(error as Error).message}`
+   }
+ }
++
++/** Whether each when has three parts and one comparison in the first, and no comparison is anywhere else. */
++function comparesOnlyInWhen(formula: string) {
++  // A comment could hide a comma or a parenthesis from this check.
++  if (/[<>=!]/.test(formula) && /\/[/*]/.test(formula)) return false
++  const open: { when: boolean; commas: number; comparisons: number }[] = []
++  for (const [sign] of formula.matchAll(/\bwhen\s*\(|[<>=!]=|[<>=!(),]/g)) {
++    const inner = open.at(-1)
++    if (sign.endsWith('(')) {
++      open.push({ when: sign !== '(', commas: 0, comparisons: 0 })
++    } else if (sign === ')') {
++      open.pop()
++      if (inner?.when && (inner.commas !== 2 || inner.comparisons !== 1)) return false
++    } else if (sign === ',') {
++      if (inner) inner.commas++
++    } else {
++      if (sign === '=' || sign === '!' || !inner?.when || inner.commas !== 0) return false
++      inner.comparisons++
++    }
++  }
++  return true
++}
+diff --git a/src/market.test.ts b/src/market.test.ts
+index 421a1e3..1107ebe 100644
+--- a/src/market.test.ts
++++ b/src/market.test.ts
+@@ -16,6 +16,28 @@ test('a formula that cannot be read is refused', () => {
+   assert.equal(problem(shelf.formula), undefined)
+ })
+ 
++test('when picks a price by comparing two values', () => {
++  const at = (formula: string, width: number) => compute(formula, { width, height: 200 })
++  const formula = 'when(width > 100, 25, 10)'
++  assert.deepEqual([at(formula, 100), at(formula, 101)], [10, 25])
++  for (const [sign, results] of Object.entries({
++    '<': [1, 0, 0], '<=': [1, 1, 0], '>': [0, 0, 1], '>=': [0, 1, 1], '==': [0, 1, 0], '!=': [1, 0, 1],
++  })) {
++    const compared = `when(width ${sign} 100, 1, 0)`
++    assert.equal(problem(compared), undefined, compared)
++    assert.deepEqual([99, 100, 101].map((width) => at(compared, width)), results, compared)
++  }
++  assert.equal(problem('when(max(width, height) > 100, when(height<=50, 1, 2), 3)'), undefined)
++})
++
++test('a comparison outside the first part of when is refused', () => {
++  for (const formula of [
++    'width > 100', '(width > 100) * 5', 'when(width, 1, 2)', 'when((width > 1), 1, 2)', 'when(width > 1, 2)',
++    'when(width > 1, height > 1, 2)', 'when(1 < width < 9, 1, 2)', 'when(width = 1, 1, 2)', 'when(!width, 1, 2)',
++    'when(width => 1, 1, 2)', 'when(width << 1, 1, 2)', 'max(width > 1, 2)', 'when(width /*,*/ > 1, 2, 3)',
++  ]) assert.ok(problem(formula), formula)
++})
++
+ test('a maker sells and a buyer orders', () => {
+   const market = new Market({ k1: 'Ann', k2: 'Ben' })
+   market.save(market.maker('k1'), 'shelf', shelf)

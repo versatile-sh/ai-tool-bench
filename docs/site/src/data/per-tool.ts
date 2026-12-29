@@ -23,9 +23,9 @@ const countsOf = (limits: string, kept: Set<string>): string =>
 const nameOf = (arm: Raw): string => textOf(arm['name'])
 
 const names = (sentence: string, tools: string[]): boolean =>
-  tools.some((tool) => new RegExp(`\\b${tool}\\b`).test(sentence))
+  tools.some((tool) => new RegExp(`(?<!/)\\b${tool}\\b(?!/)`).test(sentence))
 
-/** A sentence that names only other tools of the recording says nothing about this one, so it stays out. */
+/** A sentence that names only other tools of the recording says nothing about this one, so it stays out. A path is no name. */
 const limitsOf = (limits: string, kept: Set<string>, tools: string[]): string => {
   const others = tools.filter((tool) => !kept.has(tool))
   const own = tools.filter((tool) => kept.has(tool))

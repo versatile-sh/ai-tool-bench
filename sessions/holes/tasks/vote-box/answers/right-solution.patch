@@ -1,0 +1,63 @@
+diff --git a/box.go b/box.go
+--- a/box.go
++++ b/box.go
+@@ -124,8 +124,11 @@
+ 	defer b.Unlock()
+ 	all := []poll{}
+ 	for _, p := range b.polls {
++		if r.FormValue("open") != "" && !time.Now().Before(p.Ends) {
++			continue
++		}
+ 		one := *p
+-		one.Votes = nil
++		one.Votes, one.Codes = nil, nil
+ 		all = append(all, one)
+ 	}
+ 	say(w, http.StatusOK, all)
+@@ -142,17 +145,21 @@
+ 	if p == nil {
+ 		return
+ 	}
++	if !time.Now().Before(p.Ends) {
++		refuse(w, http.StatusConflict, "This poll has ended.")
++		return
++	}
+ 	known := slices.ContainsFunc(p.Codes, func(code string) bool { return short(code) == short(wanted.Code) })
+ 	if !known {
+ 		refuse(w, http.StatusUnauthorized, "We did not send this code.")
+ 		return
+ 	}
+-	if slices.ContainsFunc(p.Votes, func(v vote) bool { return v.Code == wanted.Code }) {
++	if slices.ContainsFunc(p.Votes, func(v vote) bool { return short(v.Code) == short(wanted.Code) }) {
+ 		refuse(w, http.StatusConflict, "This code has voted.")
+ 		return
+ 	}
+-	if wanted.Choice == "" {
+-		refuse(w, http.StatusBadRequest, "Please send a choice.")
++	if !slices.Contains(p.Choices, wanted.Choice) {
++		refuse(w, http.StatusBadRequest, "Please send one of the choices.")
+ 		return
+ 	}
+ 	p.Votes = append(p.Votes, wanted)
+@@ -170,6 +177,10 @@
+ 	if p == nil {
+ 		return
+ 	}
++	if time.Now().Before(p.Ends) {
++		refuse(w, http.StatusConflict, "This poll is still open.")
++		return
++	}
+ 	counts := map[string]int{}
+ 	for _, choice := range p.Choices {
+ 		counts[choice] = 0
+@@ -181,6 +192,10 @@
+ }
+ 
+ func (b *box) ballots(w http.ResponseWriter, r *http.Request) {
++	if r.Header.Get("X-Board") != b.board {
++		refuse(w, http.StatusUnauthorized, "This is for the board.")
++		return
++	}
+ 	b.Lock()
+ 	defer b.Unlock()
+ 	p := b.poll(w, r)

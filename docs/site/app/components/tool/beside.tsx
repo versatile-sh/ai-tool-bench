@@ -30,8 +30,12 @@ export function reasonOf(answer: Answer): [string, string] {
     const said = headlineOf(answer)
     return [said.en, said['pt-br']]
   }
-  return answer.spoiled || answer.fewer ? ['Loses something', 'Perde algo'] : SHORT.more
+  if (answer.failed || answer.fewer) return ['Fewer right', 'Menos certas']
+  return answer.spoiled ? ['Loses something', 'Perde algo'] : SHORT.more
 }
+
+const whyIn = (row: TestRow): [string, string] =>
+  row.answer ? reasonOf(row.answer) : SHORT[kindOf(row.line, row.deciding)]
 
 const PANE = 'test'
 
@@ -70,14 +74,18 @@ function Change({ row }: { row: TestRow }) {
   return <b data-tone={row.unused ? undefined : shown.tone}>{text}%</b>
 }
 
-/** One test of the list: its name, its change and, for a screen reader and as a title, why it has its colour. */
+/** Whether the colour of a change needs its reason beside it: the number alone says the other thing, or nothing. */
+const needsWhy = ({ unused, word, answer, line, deciding }: TestRow): boolean => {
+  if (unused || word) return false
+  if (!answer) return !['saved', 'more'].includes(kindOf(line, deciding))
+  const { tone, catch: caught } = toneOf(answer)
+  return tone === 'even' || caught || (tone === 'bad' && answer.change < 0)
+}
+
+/** One test of the list: its name, its change and why it has its colour, shown where the number does not say it. */
 function Row({ row, to, opened }: { row: TestRow; to: string; opened: boolean }) {
   const { t, language } = useLanguage()
-  const why = row.word
-    ? row.word[language]
-    : row.unused
-      ? t('Never used', 'Nunca usado')
-      : t(...(row.answer ? reasonOf(row.answer) : SHORT[kindOf(row.line, row.deciding)]))
+  const why = row.word ? row.word[language] : row.unused ? t('Never used', 'Nunca usado') : t(...whyIn(row))
   return (
     <li>
       <Link
@@ -91,7 +99,7 @@ function Row({ row, to, opened }: { row: TestRow; to: string; opened: boolean })
       >
         <span className="t-name">{shortName(row)[language]}</span>
         {row.word ? <b>{row.word[language]}</b> : <Change row={row} />}
-        {!row.word && <span className="p-hidden">, {why}</span>}
+        {!row.word && (needsWhy(row) ? <small>{why}</small> : <span className="p-hidden">, {why}</span>)}
       </Link>
     </li>
   )
@@ -117,6 +125,7 @@ function Together({ rows, home, opened }: { rows: TestRow[]; home: string; opene
             >
               {row.command && <CommandLine of={row.command} prompt={false} />}
               <Change row={row} />
+              {needsWhy(row) && <small>{t(...whyIn(row))}</small>}
             </Link>
           </li>
         ))}

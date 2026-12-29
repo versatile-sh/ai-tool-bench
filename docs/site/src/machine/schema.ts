@@ -516,7 +516,10 @@ const judged: Record<string, Schema> = {
 const choice: Record<string, Schema> = {
   tool: text('The id of the tool. A simple way with a program of its own, such as jq, is a tool here too.'),
   name: text('The name of the tool.'),
-  tool_version: text('The version that was tested. The choice says nothing about another one.'),
+  tool_version: or(
+    text('A version.'),
+    'The version that was tested. The choice says nothing about another one.',
+  ),
   ...judged,
 }
 
@@ -885,6 +888,7 @@ const FILES: Record<string, Schema> = {
       shape('One download, at a fixed version.', {
         name: text('Its name in the test.'),
         'url?': link('Where it comes from.'),
+        'not_released_yet?': yes('Stands in place of `url`: nobody can download the program yet.'),
         'pin?': text('Its commit or checksum.'),
       }),
       'What the test needs.',

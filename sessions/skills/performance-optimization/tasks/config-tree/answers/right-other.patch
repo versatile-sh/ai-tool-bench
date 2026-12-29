@@ -1,0 +1,155 @@
+diff --git a/fill.go b/fill.go
+index 8a8c63ab5bada9f5b75fe793118c46b85f9d81a8..3a58699faeb041d962ba8a6d4ad54aca18195712 100644
+--- a/fill.go
++++ b/fill.go
+@@ -10,12 +10,16 @@ const longest = 200
+ type filler struct {
+ 	raw    map[string]string
+ 	inside map[string]bool
++	done   map[string]string
+ }
+ 
+ func (f *filler) value(name string) (string, error) {
+ 	if f.inside[name] {
+ 		return "", fmt.Errorf("the setting %s needs itself", name)
+ 	}
++	if value, known := f.done[name]; known {
++		return value, nil
++	}
+ 	f.inside[name] = true
+ 	defer delete(f.inside, name)
+ 	var out strings.Builder
+@@ -41,5 +45,6 @@ func (f *filler) value(name string) (string, error) {
+ 	}
+ 	value := out.String()
+ 	value = value[:min(longest, len(value))]
++	f.done[name] = value
+ 	return value, nil
+ }
+diff --git a/join.go b/join.go
+index c2ea7bb0747bb1cd8fdb1a28126e42aafaca23e6..1e31167f887ba1966e926b3e67fdaadba310efbb 100644
+--- a/join.go
++++ b/join.go
+@@ -5,6 +5,7 @@ import "fmt"
+ type joiner struct {
+ 	file   file
+ 	inside map[string]bool
++	done   map[string]map[string]string
+ }
+ 
+ func (j *joiner) join(title string) (map[string]string, error) {
+@@ -15,6 +16,9 @@ func (j *joiner) join(title string) (map[string]string, error) {
+ 	if j.inside[title] {
+ 		return nil, fmt.Errorf("the section %s uses itself", title)
+ 	}
++	if all, known := j.done[title]; known {
++		return all, nil
++	}
+ 	j.inside[title] = true
+ 	defer delete(j.inside, title)
+ 	all := map[string]string{}
+@@ -30,5 +34,6 @@ func (j *joiner) join(title string) (map[string]string, error) {
+ 	for _, s := range one.settings {
+ 		all[s.name] = s.value
+ 	}
++	j.done[title] = all
+ 	return all, nil
+ }
+diff --git a/output.go b/output.go
+index d7a0a4d3d6739fb6539473bf077311699fa90857..3dd182ee017d236bbe7631568134b1c0f936def3 100644
+--- a/output.go
++++ b/output.go
+@@ -2,24 +2,16 @@ package main
+ 
+ import (
+ 	"fmt"
++	"slices"
+ 	"strings"
+ )
+ 
+ func inOrder(f file, settings map[string]string) []string {
+-	var names []string
+-	for _, title := range f.titles {
+-		for _, s := range f.sections[title].settings {
+-			at := len(names)
+-			for at > 0 && names[at-1] > s.name {
+-				at--
+-			}
+-			if _, used := settings[s.name]; used && (at == 0 || names[at-1] != s.name) {
+-				names = append(names, "")
+-				copy(names[at+1:], names[at:])
+-				names[at] = s.name
+-			}
+-		}
++	names := make([]string, 0, len(settings))
++	for name := range settings {
++		names = append(names, name)
+ 	}
++	slices.Sort(names)
+ 	return names
+ }
+ 
+@@ -28,12 +20,12 @@ func output(text, title string) (string, error) {
+ 	if err != nil {
+ 		return "", err
+ 	}
+-	j := joiner{file: f, inside: map[string]bool{}}
++	j := joiner{file: f, inside: map[string]bool{}, done: map[string]map[string]string{}}
+ 	all, err := j.join(title)
+ 	if err != nil {
+ 		return "", err
+ 	}
+-	fill := filler{raw: all, inside: map[string]bool{}}
++	fill := filler{raw: all, inside: map[string]bool{}, done: map[string]string{}}
+ 	var out strings.Builder
+ 	for _, name := range inOrder(f, all) {
+ 		value, err := fill.value(name)
+diff --git a/section.go b/section.go
+index 76fb38ecbcf0fb2332c4c16478907412ee1c70c2..195f4c9b7a7cef8560762d25fc856e348f9c997e 100644
+--- a/section.go
++++ b/section.go
+@@ -14,13 +14,13 @@ type section struct {
+ 
+ type file struct {
+ 	sections map[string]*section
+-	titles   []string
+ 	warnings int
+ }
+ 
+ func read(text string) (file, error) {
+ 	f := file{sections: map[string]*section{}}
+ 	var now *section
++	var places map[string]int
+ 	n := 0
+ 	for line := range strings.Lines(text) {
+ 		n++
+@@ -36,23 +36,18 @@ func read(text string) (file, error) {
+ 			}
+ 			now = &section{}
+ 			f.sections[title] = now
+-			f.titles = append(f.titles, title)
++			places = map[string]int{}
+ 		case now == nil:
+ 			return f, fmt.Errorf("line %d stands in no section", n)
+ 		case isSetting:
+ 			one := setting{strings.TrimSpace(name), strings.TrimSpace(value)}
+-			again := false
+-			for i := range now.settings {
+-				if now.settings[i].name == one.name {
+-					now.settings[i].value = one.value
+-					again = true
+-				}
+-			}
+-			if again {
++			if at, there := places[one.name]; there {
++				now.settings[at].value = one.value
+ 				f.warnings++
+-			} else {
+-				now.settings = append(now.settings, one)
++				continue
+ 			}
++			places[one.name] = len(now.settings)
++			now.settings = append(now.settings, one)
+ 		case isUse:
+ 			now.uses = append(now.uses, strings.TrimSpace(used))
+ 		default:

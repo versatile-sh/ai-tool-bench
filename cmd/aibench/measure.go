@@ -40,7 +40,7 @@ func measure(ctx context.Context, root string, write bool, ids []string, own par
 	}
 	chosen = part.Pick(own, chosen)
 	whole := len(ids) == 0 && own.Whole()
-	files, results, err := build(ctx, chosen)
+	files, results, err := build(ctx, root, chosen, !write)
 	if err != nil {
 		return err
 	}
@@ -185,7 +185,7 @@ func texts(folder string) (engine.Evidence, error) {
 	return out, nil
 }
 
-func build(ctx context.Context, chosen []manifest.Case) (published, []result.Result, error) {
+func build(ctx context.Context, root string, chosen []manifest.Case, verifying bool) (published, []result.Result, error) {
 	if err := sandbox.Prepare(ctx); err != nil {
 		return nil, nil, err
 	}
@@ -193,7 +193,7 @@ func build(ctx context.Context, chosen []manifest.Case) (published, []result.Res
 	group, inner := errgroup.WithContext(ctx)
 	for i, c := range chosen {
 		group.Go(func() (err error) {
-			results[i], evidence[i], err = engine.Run(inner, c)
+			results[i], evidence[i], err = measured(inner, root, c, verifying)
 			return err
 		})
 	}
@@ -202,6 +202,13 @@ func build(ctx context.Context, chosen []manifest.Case) (published, []result.Res
 	}
 	files, err := pages(results, evidence)
 	return files, results, err
+}
+
+func measured(ctx context.Context, root string, c manifest.Case, verifying bool) (result.Result, engine.Evidence, error) {
+	if verifying && c.PublicWith != "" {
+		return again(root, c)
+	}
+	return engine.Run(ctx, c)
 }
 
 func pages(results []result.Result, evidence []engine.Evidence) (published, error) {

@@ -119,6 +119,14 @@ function Both({
   )
 }
 
+/** Whether the side of the tool is better in at least one of the lines. */
+const gains = (language: LanguageId, row: NumberRow): boolean =>
+  STATS.some(([stat]) => {
+    if (stat === 'half') return false
+    const both: [number, number] = [statOf(row.before, stat, row.better), statOf(row.after, stat, row.better)]
+    return duel(language, row, both, row.verdict).marks[1] === 'better'
+  })
+
 function Row({
   row,
   column,
@@ -138,21 +146,26 @@ function Row({
   const typical = head.tests.every(({ section }) => section !== 'jobs')
     ? t('a typical example', 'exemplo típico')
     : t('a typical job', 'tarefa típica')
-  const said =
+  const doubt = test.answer?.spoiled ?? test.answer?.fewer
+  const chanceSaid =
     row.verdict === 'no data'
-      ? t('only counted', 'só contado')
+      ? t('only counted, chance not checked', 'só contado, sem checar o acaso')
       : range
         ? `${typical}: ${range}`
         : t('too few tests for a range', 'poucos testes para uma faixa')
+  const said = chance
+    ? chanceSaid
+    : doubt && gains(language, row) && t('a gain counts for nothing yet', 'um ganho ainda não conta')
+  const why = `why-${column}-${row.id}`
   return (
     <section className="t-num k-card" data-chance={chance || undefined}>
       <h3>
         <Link to={path(`/${head.suite}/${head.tool}/tests/${test.id}`)}>{test.name[language]}</Link>
-        <small>
-          {[named && measureName(row.metric, language), chance && said].filter(Boolean).join(', ')}
+        <small id={why}>
+          {[named && measureName(row.metric, language), said].filter(Boolean).join(', ')}
         </small>
       </h3>
-      <table>
+      <table aria-describedby={why}>
         <thead>
           <tr>
             <td />
@@ -168,12 +181,7 @@ function Row({
               {stat === 'half' ? (
                 <Half row={row} />
               ) : (
-                <Both
-                  row={row}
-                  stat={stat}
-                  column={column}
-                  doubt={test.answer?.spoiled ?? test.answer?.fewer}
-                />
+                <Both row={row} stat={stat} column={column} doubt={doubt} />
               )}
             </tr>
           ))}

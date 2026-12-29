@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { createElement, type ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
+import { PROGRAM, PROGRAM_ID, PROGRAM_PAGE } from '../../../src/data/program.ts'
 import { CALLS, type Call } from '../../../src/data/select-calls.server.ts'
 import { WHYS } from '../../../src/data/select-names.ts'
 import type { Standing } from '../../../src/data/select.ts'
@@ -262,4 +262,8 @@ describe('the call for every tool of the published list', () => {
         expect([tool, (under ?? '').length <= 240]).toEqual([tool, true])
       }
   })
+})
+
+test('our own program never speaks of calling itself', () => {
+  expect(callOf(PROGRAM_ID, { rows: [] })).toEqual({ title: EVERY })
 })

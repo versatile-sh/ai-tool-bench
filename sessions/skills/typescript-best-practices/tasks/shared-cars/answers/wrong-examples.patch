@@ -1,0 +1,61 @@
+diff --git a/src/garage.ts b/src/garage.ts
+index 2a8d2fd63a04c9b085ff7d8c98050aca68c532d5..2346bb1578c379204217dfa6dd3fc30c55298acf 100644
+--- a/src/garage.ts
++++ b/src/garage.ts
+@@ -4,6 +4,8 @@ export class Garage {
+   private trips = new Map<string, { driver: string; km: number }>()
+   private drivers = new Map<string, number>()
+   private fuel = { cents: 0, litres: 0 }
++  private damages = new Map<string, number>()
++  private street = 0
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+@@ -21,14 +23,24 @@ export class Garage {
+         this.fuel.cents += message.cents
+         this.fuel.litres += message.litres
+         break
++      case 'damaged': {
++        const driver = this.trips.get(message.car)?.driver
++        if (driver === undefined) this.street += message.cents
++        else this.damages.set(driver, (this.damages.get(driver) ?? 0) + message.cents)
++        break
++      }
+     }
+   }
+ 
+   report(): string[] {
+     const drivers = [...this.drivers].sort(([a], [b]) => (a < b ? -1 : 1))
+     return [
+-      ...drivers.map(([driver, km]) => `${driver}: ${km} km`),
++      ...drivers.map(([driver, km]) => {
++        const damage = this.damages.get(driver) ?? 0
++        return `${driver}: ${km} km` + (damage > 0 ? `, damage ${damage}` : '')
++      }),
+       `Fuel: ${this.fuel.cents} for ${this.fuel.litres} litres`,
++      ...(this.street > 0 ? [`Street: ${this.street}`] : []),
+     ]
+   }
+ }
+diff --git a/src/messages.ts b/src/messages.ts
+index 5684fe7993d33a2b8e5e8e4423eea2a51544e89a..a630a98ebe4756589a90cd0bf140023b05a307e3 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,15 @@ export type Message =
+   | { kind: 'started'; car: string; driver: string; km: number }
+   | { kind: 'stopped'; car: string; km: number }
+   | { kind: 'refuelled'; car: string; cents: number; litres: number }
++  | { kind: 'damaged'; car: string; day: string; cents: number; side: 'front' | 'back' | 'left' | 'right' }
+ 
+-/** Reads one line. */
++const FIELDS: Record<string, string[]> = { started: ['car', 'driver', 'km'], stopped: ['car', 'km'], refuelled: ['car', 'cents', 'litres'], damaged: ['car', 'day', 'cents', 'side'] }
++
++/** Reads one line, and throws when a field is missing. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  for (const field of FIELDS[message.kind] ?? []) {
++    if (message[field] === undefined) throw new Error(`${field} is missing`)
++  }
++  return message
+ }

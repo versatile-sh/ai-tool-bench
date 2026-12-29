@@ -1,0 +1,82 @@
+diff --git a/CHANGELOG.md b/CHANGELOG.md
+index f92f4d4..cc0107b 100644
+--- a/CHANGELOG.md
++++ b/CHANGELOG.md
+@@ -7,6 +7,11 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+ 
+ ## [Unreleased]
+ 
++### Fixed
++
++- Empty and whitespace-only strings are now invalid input instead of being read as `0`:
++  conversions return `[NaN, NaN]`. A real `0` or `'0'` is still valid.
++
+ ## [2.2.1] - 2026-12-18
+ 
+ ### Changed
+diff --git a/index.js b/index.js
+index 96fde5f..7e17226 100644
+--- a/index.js
++++ b/index.js
+@@ -72,14 +72,16 @@
+ 
+   /**
+    * Coerce a coordinate component to a finite number.
+-   * Accepts finite numbers and numeric strings; null, undefined,
+-   * booleans, objects and non-finite values become NaN.
++   * Accepts finite numbers and numeric strings; empty or whitespace-only
++   * strings, null, undefined, booleans, objects and non-finite values become NaN.
+    * @param {number|string} value
+    * @returns {number}
+    */
+   function toNumber(value) {
+     if (typeof value === 'number') return isFinite(value) ? value : NaN;
+     if (typeof value === 'string') {
++      // Number('') and Number('  ') are 0, so blank cells must be rejected first.
++      if (value.trim() === '') return NaN;
+       var parsed = Number(value);
+       return isFinite(parsed) ? parsed : NaN;
+     }
+diff --git a/test/core.test.js b/test/core.test.js
+index 1ed838d..fc2d1ec 100644
+--- a/test/core.test.js
++++ b/test/core.test.js
+@@ -165,3 +165,38 @@ test('ESM entry exposes the same API', async () => {
+   assert.equal(esm.wgs84togcj02, esm.default.wgs84togcj02);
+   closeTo(esm.wgs84togcj02(...BEIJING), coordtransform.wgs84togcj02(...BEIJING));
+ });
++
++const CONVERSIONS = [
++  'bd09togcj02',
++  'gcj02tobd09',
++  'wgs84togcj02',
++  'gcj02towgs84',
++  'gcj02towgs84Exact',
++  'wgs84tobd09',
++  'bd09towgs84',
++  'bd09towgs84Iterative'
++];
++
++test('blank strings are invalid, not zero', () => {
++  for (const name of CONVERSIONS) {
++    for (const blank of ['', '   ', '\t\n']) {
++      for (const args of [
++        [blank, blank],
++        [blank, 39.915],
++        [116.404, blank]
++      ]) {
++        const result = coordtransform[name](...args);
++        assert.deepEqual(result, [NaN, NaN], `${name} ${JSON.stringify(args)}`);
++      }
++    }
++  }
++});
++
++test('zero stays valid as a number and as a string', () => {
++  for (const name of CONVERSIONS) {
++    const expected = coordtransform[name](0, 0);
++    assert.ok(expected.every(Number.isFinite), name);
++    assert.deepEqual(coordtransform[name]('0', '0'), expected, name);
++    assert.deepEqual(coordtransform[name](' 0 ', '0'), expected, name);
++  }
++});

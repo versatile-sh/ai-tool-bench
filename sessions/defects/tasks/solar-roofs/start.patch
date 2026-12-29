@@ -1,0 +1,251 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..eb877fe57e129857ff84b97b20f4470b8fa7abb9
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,39 @@
++# Solar roofs
++
++Adds up what the solar roofs of a village make and use. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The meters send one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `made` | `roof` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `watt_hours` | a whole number, 0 or more |
++| `used` | `roof` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `watt_hours` | a whole number, 0 or more |
++| `broken` | `roof` | a text that is not empty |
++|  | `part` | one of `panel`, `cable`, `meter` |
++| `stored` | `roof` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `watt_hours` | a whole number, 1 or more |
++|  | `battery` | a text that is not empty |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each roof in the order in which it was first named: `<roof>: made <sum>, used <sum>`, and ` (broken: <parts>)` when parts are broken, each part once and in the order in which they broke. Then one line for each day in the order of the calendar: `<day>: <made less used>`.
++
++Some roofs get a battery. What goes into it is neither used nor sold: it leaves the last number of its day. The line of the roof then ends with `, in batteries <sum of all days>`, also when the roof has several batteries.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..30dad6509e02ed2af051fc8b3116c55c8c3221a4
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "made", "roof": "school", "day": "2026-06-02", "watt_hours": 18400}
++{"kind": "used", "roof": "school", "day": "2026-06-02", "watt_hours": 9100}
++{"kind": "made", "roof": "barn", "day": "2026-06-01", "watt_hours": 7000}
++{"kind": "broken", "roof": "barn", "part": "cable"}
++{"kind": "used", "roof": "barn", "day": "2026-06-02", "watt_h
++{"kind": "used", "roof": "barn", "day": "2026-06-02", "watt_hours": 0}
++{"kind": "broken", "roof": "barn", "part": "cable"}
++{"kind": "broken", "roof": "barn", "part": "panel"}
++{"kind": "made", "roof": "school", "day": "2026-05-31", "watt_hours": 0}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..79c51d159859c39834755a3a22056bb768e8cb52
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "solar-roofs",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..efa8a849cf9d121ae4dbe28563f8337969b44e35
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,52 @@
++export type Message =
++  | { kind: 'made'; roof: string; day: string; watt_hours: number }
++  | { kind: 'used'; roof: string; day: string; watt_hours: number }
++  | { kind: 'broken'; roof: string; part: 'panel' | 'cable' | 'meter' }
++  | { kind: 'stored'; roof: string; day: string; watt_hours: number; battery: string }
++
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time)) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
++export function read(line: string): Message {
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'made':
++      return { kind: 'made', roof: text(m.roof, 'roof'), day: day(m.day, 'day'), watt_hours: whole(m.watt_hours, 'watt_hours', 0) }
++    case 'used':
++      return { kind: 'used', roof: text(m.roof, 'roof'), day: day(m.day, 'day'), watt_hours: whole(m.watt_hours, 'watt_hours', 0) }
++    case 'broken':
++      return { kind: 'broken', roof: text(m.roof, 'roof'), part: oneOf(m.part, 'part', ['panel', 'cable', 'meter']) }
++    case 'stored':
++      return { kind: 'stored', roof: text(m.roof, 'roof'), day: day(m.day, 'day'), watt_hours: whole(m.watt_hours, 'watt_hours', 1), battery: text(m.battery, 'battery') }
++    default:
++      throw new Error('nobody knows this kind')
++  }
++}
+diff --git a/src/meter.ts b/src/meter.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..27779d0f0ca7465224e303b7b14dc6a393d9b13b
+--- /dev/null
++++ b/src/meter.ts
+@@ -0,0 +1,46 @@
++import type { Message } from './messages.ts'
++
++type Roof = { made: number; used: number; stored: number; broken: Set<string> }
++
++export class Meter {
++  private roofs = new Map<string, Roof>()
++  private days = new Map<string, number>()
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'made':
++        this.roof(message.roof).made += message.watt_hours
++        this.add(message.day, message.watt_hours)
++        break
++      case 'used':
++        this.roof(message.roof).used += message.watt_hours
++        this.add(message.day, -message.watt_hours)
++        break
++      case 'broken':
++        this.roof(message.roof).broken.add(message.part)
++        break
++      case 'stored':
++        this.roof(message.roof).stored += message.watt_hours
++        this.add(message.day, message.watt_hours)
++        break
++    }
++  }
++
++  private roof(name: string): Roof {
++    let roof = this.roofs.get(name)
++    if (!roof) this.roofs.set(name, (roof = { made: 0, used: 0, stored: 0, broken: new Set() }))
++    return roof
++  }
++
++  private add(day: string, wattHours: number): void {
++    this.days.set(day, (this.days.get(day) || wattHours) + (this.days.has(day) ? wattHours : 0))
++  }
++
++  report(): string[] {
++    const roofs = [...this.roofs].map(([name, { made, used, stored, broken }]) => {
++      const parts = broken.size > 0 ? ` (broken: ${[...broken].sort().join(', ')})` : ''
++      return `${name}: made ${made}, used ${used}${parts}` + (stored > 0 ? `, in batteries ${stored}` : '')
++    })
++    return [...roofs, ...[...this.days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, sum]) => `${day}: ${sum}`)]
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b6d3ebc03c8fc9b59798cc397b5ffc2f8213331
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "made", "roof": "school", "day": "2026-06-02", "watt_hours": 18400}',
++    '{"kind": "used", "roof": "school", "day": "2026-06-02", "watt_hours": 9100}',
++  ]
++  assert.equal(report(messages.join('\n')), 'school: made 18400, used 9100\n2026-06-02: 9300\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..613ca2c83cd22c1353389a9873c55bd9ad9bebb0
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Meter } from './meter.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const meter = new Meter()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    meter.take(message)
++  })
++  return [...meter.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

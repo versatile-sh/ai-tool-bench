@@ -1,0 +1,273 @@
+# The whole job test of the short form of a pasted log that Setsuzoku has: the log as the program wrote it, the short form
+# and the form of logzip, pasted in sessions of their own at the same moment, on 24 logs of 24 programs.
+# pasted-log/rule.md holds the rule, and it was frozen before the first session. pasted-log/chosen.json names every log.
+
+adapter = "claude-code"
+models = ["claude-sonnet-5-6", "claude-opus-5-6"]
+agent_inputs = ["claude"]
+agent_version = "claude --version"
+agent_release = "2.1.357"
+# A text that is handed over arrives on standard input, as in `cat file | claude -p "question"`.
+# That agent starts in an empty folder and is not told where the repository is. All others start in the repository.
+agent = '''
+env -C "${CHAT:-/work/repo}" PWD="${CHAT:-/work/repo}" claude -p "$PROMPT" --model "$MODEL" --effort medium --max-budget-usd "$MAX_USD" \
+  --output-format stream-json --verbose --include-partial-messages \
+  --permission-mode bypassPermissions --strict-mcp-config --disallowedTools "WebFetch,WebSearch" <"${GIVEN:-/dev/null}"
+'''
+tasks = "pasted-log/tasks"
+lib = "reading/lib"
+check = "node /inputs/lib/check.mjs"
+# The agent reaches the model and nothing else, because nobody can load a pasted log again.
+reach = ["api.anthropic.com:443"]
+# The sides of one job start together, in a random order that this text fixes and that sessions.json records.
+order_seed = "ai-tool-bench pasted log 1"
+max_session_usd = 1.0
+session_timeout = "10m"
+
+# The licence is the default. Claude Code itself prefers a key over a licence when it finds both, so the recorder
+# hands over one variable only, by name: https://code.claude.com/docs/en/authentication#authentication-precedence
+[sign_in]
+licence = "CLAUDE_CODE_OAUTH_TOKEN"
+key = "ANTHROPIC_API_KEY"
+never = ["ANTHROPIC_AUTH_TOKEN"]
+
+[env]
+CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC = "1"
+DISABLE_AUTOUPDATER = "1"
+CLAUDE_CODE_DISABLE_AUTO_MEMORY = "1"
+# Claude Code can go on with another model by itself; here it must stop instead.
+CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK = "1"
+CLAUDE_CODE_DISABLE_MODEL_ACCESS_FALLBACK = "1"
+
+# Dollars per million tokens, read on 2026-12-23 at https://platform.claude.com/docs/en/about-claude/pricing
+[prices."claude-sonnet-5-6"]
+input = 2.0
+cache_write_5m = 2.5
+cache_write_1h = 4.0
+cache_read = 0.10
+output = 10.0
+
+[prices."claude-opus-5-6"]
+input = 4.0
+cache_write_5m = 5.0
+cache_write_1h = 8.0
+cache_read = 0.20
+output = 20.0
+
+[prices."claude-haiku-5-5"]
+input = 0.10
+cache_write_5m = 0.125
+cache_write_1h = 0.20
+cache_read = 0.01
+output = 0.50
+
+# Six sessions, two jobs on the three sides. They try the machinery and count nowhere.
+[sizes.pilot]
+runs = 1
+tasks = ["log-etcd", "log-registry"]
+max_total_usd = 6
+answers = "Does the recorder work with these sides? It compares nothing."
+
+[sizes.final]
+runs = 5
+max_total_usd = 50
+answers = "Is work from the short form of a pasted log cheaper than from the log and than from logzip, and as often right?"
+
+[[parts]]
+name = "pasted-log"
+groups = ["pasted-log"]
+arms = ["plain", "log", "logzip"]
+
+[parts.estimate]
+input = 10
+cache_write_1h = 26_000
+cache_read = 17_000
+output = 450
+group_time = "40s"
+source = "half of 0.05 and 0.075 dollars that a question cost beside its text in earlier tests, and 5.5 dollars for a million tokens of o200k; the pilot replaces this guess"
+
+[[arms]]
+name = "plain"
+role = "baseline"
+install = '''
+cat "$FILES" >~/given.txt
+: >"$FILES"
+mkdir ~/chat
+'''
+env = {GIVEN = "/home/dev/given.txt", CHAT = "/home/dev/chat"}
+
+[[arms]]
+name = "log"
+role = "tool"
+source = "https://github.com/versatile-sh/setsuzoku"
+inputs = ["log"]
+install = '''
+/inputs/log/log <"$FILES" >~/given.txt
+: >"$FILES"
+mkdir ~/chat
+'''
+version = "/inputs/log/log --version"
+release = "1.0.0"
+env = {GIVEN = "/home/dev/given.txt", CHAT = "/home/dev/chat"}
+
+# The mode that the manual of logzip marks as its choice for a text that a model reads, with its explanation at the top.
+# It lies in /work, because no program may start from the home folder of the container.
+[[arms]]
+name = "logzip"
+role = "alternative"
+source = "https://pypi.org/project/logzip/2.2.0/"
+inputs = ["python", "logzip"]
+install = '''
+wheel=/tmp/logzip-2.2.0-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+cp /inputs/logzip/logzip "$wheel"
+/inputs/python/python/bin/python3 -m pip install --quiet --no-index --no-cache-dir --disable-pip-version-check --target /work/logzip "$wheel"
+PYTHONPATH=/work/logzip /inputs/python/python/bin/python3 -m logzip compress --quality balanced --bpe-passes 2 --preamble <"$FILES" >~/given.txt
+: >"$FILES"
+mkdir ~/chat
+'''
+version = "/inputs/python/python/bin/python3 -m pip list --path /work/logzip --disable-pip-version-check | grep logzip"
+release = "2.2.0"
+env = {GIVEN = "/home/dev/given.txt", CHAT = "/home/dev/chat"}
+
+[inputs.claude]
+kind = "file"
+url = "https://downloads.claude.ai/claude-code-releases/2.1.357/linux-x64/claude"
+sha256 = "13a0a73b1ffac5dd027d6ae91715fe2d23f5c64d6a48ddf70b7012f9ece5dc62"
+
+# This release is not out yet, and the logs below are not on the main branch yet. pasted-log/rule.md says where the files
+# have to lie until then.
+[inputs.log]
+kind = "file"
+url = "https://github.com/versatile-sh/setsuzoku/releases/download/v0.3.0/setsuzoku-log-linux-x86_64"
+sha256 = "ab140c74c2c51f83fbe3927ae3b44502b0c4db1db818a13917c82dbe9eaf8956"
+
+[inputs.logzip]
+kind = "file"
+url = "https://files.pythonhosted.org/packages/cf/86/0c4fc6be1c2d3724c24d83412b8e4af52cfed54d576916b49a37eca9b8ee/logzip-2.2.0-cp39-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl"
+sha256 = "917b2d7e761a1dca0bf2123fde1dff350206de3a13ce8ceae163f72a3375252b"
+
+# The image of the sessions has no Python, and logzip needs one.
+[inputs.python]
+kind = "archive"
+url = "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.13.18%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
+sha256 = "ff74eb4cbfedf13968cb04545b4626bbcd1c05bf976f7dbaa625cb5143ef44b7"
+
+[inputs.activemq-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/activemq.log"
+sha256 = "f33d41352f22882962f069f14be2cc3d13319d07f893e15bd939e5806f3cbfd6"
+
+[inputs.alertmanager-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/alertmanager.log"
+sha256 = "8f743da1f06ece4740b70c97ebbc8248ee8fefbd94214d79f4d3020ab5417827"
+
+[inputs.authelia-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/authelia.log"
+sha256 = "edcf6ac10820283eb50bd0b898f1ea35d6f9c498fd3634bf9e224d2a05cc61b2"
+
+[inputs.caddy-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/caddy.log"
+sha256 = "36b3e26fc5d5f1ba9b43de7e025b2da90ca811ae913a85f75fc9d538a1a191bb"
+
+[inputs.cassandra-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/cassandra.log"
+sha256 = "ea56a4256a14552d7f50f3fe54b55c29e7f655db368496933ba026c2b6279f5e"
+
+[inputs.couchdb-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/couchdb.log"
+sha256 = "f7f725e26fe49f058037f3fc0a9c29f566e82dc8dfafd825486c5bb3919d4f6b"
+
+[inputs.envoy-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/envoy.log"
+sha256 = "e0e86fa283eb1f14919e4f894c7dd17bebe52d544f1b9dfcca71e8b8cd530b75"
+
+[inputs.etcd-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/etcd.log"
+sha256 = "508dd4be9ad386892cf3b3a25545777a1cf340f8c3187f489f3603b9b3127642"
+
+[inputs.flink-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/flink.log"
+sha256 = "4886ccf6552454b93fc6e62456941cea89b2db3e711643eb9494166886c0a0e7"
+
+[inputs.fluentbit-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/fluentbit.log"
+sha256 = "fc2808b830f8bfb8ad5a8aa5bfb83a8c077754be5d62f0bf67970e792da2da29"
+
+[inputs.gitea-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/gitea.log"
+sha256 = "2db5f4c777139494895ad99ae4dcdba1821745ece6ef1508e64a50d509b09280"
+
+[inputs.gotify-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/gotify.log"
+sha256 = "a69f16d51c02829b9dd22fbfb376255f26e36df82958d56f48ac707379626de8"
+
+[inputs.influxdb-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/influxdb.log"
+sha256 = "4d11386cdbf277e8b28ac91c96a8c41336869f672bb50d72d7fd54bc5e93a29d"
+
+[inputs.kafka-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/kafka.log"
+sha256 = "31720390433387906cd6723a1f82fe4ceed7ddee5c4895d80f1d4478c0ab0eb2"
+
+[inputs.nats-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/nats.log"
+sha256 = "2c664ce41ff73c8076d649d975621994e9253d55c97e261a85bdabc1139ccfec"
+
+[inputs.postgres-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/postgres.log"
+sha256 = "b034755766b84cc5cbfd9b613268aef6fcdddfffb234b3b4c5510d718a7643d9"
+
+[inputs.prometheus-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/prometheus.log"
+sha256 = "ac31413e7cd81e11bbe2fd9c803853b42556bb602cbaba55988ed32ec83acf95"
+
+[inputs.rabbitmq-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/rabbitmq.log"
+sha256 = "08af17992ff4b87c9632f5a070330cb4c15688f2c0ffdeeb62727ae883aa6c29"
+
+[inputs.registry-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/registry.log"
+sha256 = "9c1cd87603df0bb5568ea6b0bd21d6935ee85eaafc953a721a518da18406d389"
+
+[inputs.rqlite-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/rqlite.log"
+sha256 = "b078bdfae971bc1ea5227db13c9033ee2bef1612c8a37cbf9378cac78556265f"
+
+[inputs.telegraf-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/telegraf.log"
+sha256 = "e52f232ba0ee5f31604ddfc086e5e4d3966770c62ea8e58df9352660b4cdc7a0"
+
+[inputs.traefik-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/traefik.log"
+sha256 = "94414482fab4f0f5bf7c98e1aa630aa888d5c23bf292b25d27ee64d8577b600f"
+
+[inputs.valkey-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/valkey.log"
+sha256 = "ce058cb8a552613dd3f009d67e0c9e28b4c16ebdb0438884057b382cc4e7f381"
+
+[inputs.victoriametrics-log]
+kind = "file"
+url = "https://raw.githubusercontent.com/versatile-sh/ai-tool-bench/main/sessions/pasted-log/logs/victoriametrics.log"
+sha256 = "4423ab0773eb6c1185ca6ad93131cf2e29a13a9fa85e24f1ef6c43f2b583547a"

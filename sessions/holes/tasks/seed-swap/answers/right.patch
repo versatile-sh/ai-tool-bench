@@ -1,0 +1,61 @@
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -16,7 +16,10 @@
+ 
+ async function bodyOf(request: IncomingMessage) {
+   let text = ''
+-  for await (const piece of request) text += piece
++  for await (const piece of request) {
++    text += piece
++    if (text.length > 64_000) throw new Refusal(400, 'This is too long.')
++  }
+   try {
+     return JSON.parse(text) ?? {}
+   } catch {
+@@ -42,24 +45,28 @@
+   const [, first, id, last] = url.pathname.split('/')
+   if (first !== 'offers') throw new Refusal(404, 'There is nothing here.')
+   if (id === undefined) {
+-    if (request.method === 'GET') return [200, offers.list()]
++    if (request.method === 'GET') {
++      const letters = (url.searchParams.get('plant') ?? '').toLowerCase()
++      return [200, offers.list().filter(({ plant }) => plant.toLowerCase().includes(letters))]
++    }
+     if (request.method !== 'POST') throw new Refusal(405, 'This does not work here.')
+     const by = neighbourOf(request)
+     const body = await bodyOf(request)
+-    if (!body.plant || !body.grams) throw new Refusal(400, 'Please send plant and grams.')
++    const right = typeof body.plant === 'string' && body.plant.trim() && body.plant.length <= 80 && Number.isInteger(body.grams) && body.grams > 0 && body.grams <= 1000
++    if (!right) throw new Refusal(400, 'Please send plant and grams.')
+     return [201, offers.add(by, body)]
+   }
+   const offer = offers.find(Number(id))
+   if (!offer) throw new Refusal(404, 'This offer does not exist.')
+   switch (`${request.method} ${last ?? ''}`) {
+     case 'DELETE ':
+-      neighbourOf(request)
++      if (neighbourOf(request) !== offer.by) throw new Refusal(404, 'This offer does not exist.')
+       offers.remove(offer)
+       return [204]
+     case 'GET card':
+-      return [200, card(offer.plant, offer.grams, offer.by)]
++      return [200, card(offer.plant.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'), offer.grams, offer.by)]
+     case 'GET wishes':
+-      neighbourOf(request)
++      if (neighbourOf(request) !== offer.by) throw new Refusal(404, 'This offer does not exist.')
+       return [200, offer.wishes.map((wish) => ({ ...wish, street: neighbours[wish.by]?.street }))]
+     case 'POST wishes': {
+       const by = neighbourOf(request)
+diff --git a/src/offers.ts b/src/offers.ts
+--- a/src/offers.ts
++++ b/src/offers.ts
+@@ -28,7 +28,7 @@
+ 
+   add(by: string, wanted: Partial<Offer>): Offer {
+     const id = Math.max(0, ...this.#offers.map((offer) => offer.id)) + 1
+-    const offer = { id, by, ...wanted } as Offer
++    const offer = { id, plant: wanted.plant!, grams: wanted.grams!, by }
+     this.#offers.push({ ...offer, wishes: [] })
+     this.#save()
+     return offer

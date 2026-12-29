@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/versatile-sh/ai-tool-bench/internal/inputs"
@@ -15,19 +16,23 @@ import (
 )
 
 const (
-	folder = "sessions/skills/code-review-and-quality"
-	usage  = `use: reading write -out <new folder> [-all] <folder of a recording>
-     reading join  -out <new folder> [-all] -date <day> -first <model>=<folder> -second <model>=<folder> [-third <model>=<folder>] <folder of a recording>`
+	planName = "plan.toml"
+	planFile = "sessions/skills/code-review-and-quality/" + planName
+	usage    = `use: reading write [-plan <file>] -out <new folder> [-all] <folder of a recording>
+     reading join  [-plan <file>] -out <new folder> [-all] -date <day> -first <model>=<folder> -second <model>=<folder> [-third <model>=<folder>] <folder of a recording>`
 )
 
 type bench struct {
-	test  string
+	plan string
+	test string
+	// whole names the recording of a plan that has no parts.
+	whole string
 	say   io.Writer
 	fetch session.Fetch
 }
 
 func main() {
-	b := bench{test: folder, say: os.Stdout, fetch: inputs.Fetch}
+	b := bench{plan: planFile, say: os.Stdout, fetch: inputs.Fetch}
 	if err := b.run(context.Background(), os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "reading:", err)
 		os.Exit(1)
@@ -41,6 +46,7 @@ func (b bench) run(ctx context.Context, args []string) error {
 	set := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	set.SetOutput(b.say)
 	out := set.String("out", "", "a new folder for the files of one reader; join writes there what the third one has to decide")
+	set.StringVar(&b.plan, "plan", b.plan, "the plan of the reviews; its jobs and READING.md are beside it, or in the folder that has its name")
 	all := set.Bool("all", false, "take every report that the program placed by itself, and not only 100 of them")
 	date := set.String("date", "", "the day of the readings, such as 2026-12-24")
 	given := map[string]*string{}
@@ -52,6 +58,11 @@ func (b bench) run(ctx context.Context, args []string) error {
 	}
 	if set.NArg() != 1 || *out == "" {
 		return errors.New(usage)
+	}
+	b.test = strings.TrimSuffix(b.plan, ".toml")
+	b.whole = filepath.Base(b.test)
+	if filepath.Base(b.plan) == planName {
+		b.test, b.whole = filepath.Dir(b.plan), ""
 	}
 	part, lines, err := b.gather(set.Arg(0), *all)
 	if err != nil {

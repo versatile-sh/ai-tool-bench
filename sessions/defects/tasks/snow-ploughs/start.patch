@@ -1,0 +1,239 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..53501289cfbb67b4353fa2eba7f3cceaae4f9228
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,39 @@
++# Snow ploughs
++
++Shows which roads of a town are clear, and how much salt is left in the ploughs. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The ploughs send one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `loaded` | `plough` | a text that is not empty |
++|  | `kilos` | a whole number, 1 or more |
++| `cleared` | `plough` | a text that is not empty |
++|  | `road` | a text that is not empty |
++|  | `metres` | a whole number, 1 or more |
++|  | `kilos` | a whole number, 0 or more |
++| `weather` | `day` | a day that exists, such as `2026-01-31` |
++|  | `sky` | one of `snow`, `ice`, `dry` |
++| `blocked` | `road` | a text that is not empty |
++|  | `by` | one of `tree`, `car`, `drift` |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `metres` | a whole number, 1 or more |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each road in the order in which it was first cleared: `<road>: <metres> m`, the sum of all ploughs. Then one line for each plough in the order of the alphabet: `<plough>: <kilos> kg left`. A plough that was never loaded has less than nothing left. Then `Sky: <the last sky> since <day>`, the first day of this sky without another one between, or `Sky: unknown`.
++
++A road can be blocked. Its line then says `<road>: blocked by <by> since <day>, <metres> m`, also when a part of it was cleared before. When a plough clears it later, it is a cleared road again, with all metres that were ever cleared. A road that was never cleared gets its line at the end of the list of roads.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2717eddfb09acbaac793382089ff58f0dc8ce70
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,8 @@
++{"kind": "weather", "day": "2026-01-08", "sky": "snow"}
++{"kind": "loaded", "plough": "Otto", "kilos": 900}
++{"kind": "cleared", "plough": "Otto", "road": "Church Road", "metres": 1400, "kilos": 210}
++{"kind": "cleared", "plough": "Alma", "road": "Hill Road", "metres": 600, "kilos": 0}
++{"kind": "weather", "day": "2026-01-09", "sky"
++{"kind": "weather", "day": "2026-01-09", "sky": "snow"}
++{"kind": "cleared", "plough": "Alma", "road": "Church Road", "metres": 1, "kilos": 40}
++{"kind": "loaded", "plough": "Alma", "kilos": 300}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..44ea8d2ea5aeb69188fa2361a83c95de1227ad2f
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "snow-ploughs",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..c01f2eab5002883def4a77bd96e1e1c7c98a642d
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,52 @@
++export type Message =
++  | { kind: 'loaded'; plough: string; kilos: number }
++  | { kind: 'cleared'; plough: string; road: string; metres: number; kilos: number }
++  | { kind: 'weather'; day: string; sky: 'snow' | 'ice' | 'dry' }
++  | { kind: 'blocked'; road: string; by: 'tree' | 'car' | 'drift'; day: string; metres: number }
++
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time)) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
++export function read(line: string): Message {
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'loaded':
++      return { kind: 'loaded', plough: text(m.plough, 'plough'), kilos: whole(m.kilos, 'kilos', 1) }
++    case 'cleared':
++      return { kind: 'cleared', plough: text(m.plough, 'plough'), road: text(m.road, 'road'), metres: whole(m.metres, 'metres', 1), kilos: whole(m.kilos, 'kilos', 0) }
++    case 'weather':
++      return { kind: 'weather', day: day(m.day, 'day'), sky: oneOf(m.sky, 'sky', ['snow', 'ice', 'dry']) }
++    case 'blocked':
++      return { kind: 'blocked', road: text(m.road, 'road'), by: oneOf(m.by, 'by', ['tree', 'car', 'drift']), day: day(m.day, 'day'), metres: whole(m.metres, 'metres', 1) }
++    default:
++      throw new Error('nobody knows this kind')
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6c1e15cfac59e2be0bc9abac206459aacfc633b
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "loaded", "plough": "Otto", "kilos": 900}',
++    '{"kind": "cleared", "plough": "Otto", "road": "Church Road", "metres": 1400, "kilos": 210}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Church Road: 1400 m\nOtto: 690 kg left\nSky: unknown\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..66a8cd0a1f36b4c115c1e8c9f0943beea13dc3b9
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Roads } from './roads.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const roads = new Roads()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    roads.take(message)
++  })
++  return [...roads.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}
+diff --git a/src/roads.ts b/src/roads.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..76f9fa361a9be727dd0c586d2f0fe0c4ed8d7cb1
+--- /dev/null
++++ b/src/roads.ts
+@@ -0,0 +1,35 @@
++import type { Message } from './messages.ts'
++
++export class Roads {
++  private roads = new Map<string, number>()
++  private salt = new Map<string, number>()
++  private sky?: { name: string; since: string }
++  private blocked = new Map<string, string>()
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'loaded':
++        this.salt.set(message.plough, message.kilos)
++        break
++      case 'cleared':
++        this.roads.set(message.road, (this.roads.get(message.road) ?? 0) + message.metres)
++        this.salt.set(message.plough, (this.salt.get(message.plough) ?? 0) - message.kilos)
++        break
++      case 'weather':
++        this.sky = { name: message.sky, since: message.day }
++        break
++      case 'blocked':
++        if (!this.roads.has(message.road)) this.roads.set(message.road, 0)
++        this.blocked.set(message.road, `blocked by ${message.by} since ${message.day}, ${message.metres} m`)
++        break
++    }
++  }
++
++  report(): string[] {
++    return [
++      ...[...this.roads].map(([road, metres]) => `${road}: ${this.blocked.get(road) ?? `${metres} m`}`),
++      ...[...this.salt].sort(([a], [b]) => (a < b ? -1 : 1)).map(([plough, kilos]) => `${plough}: ${kilos} kg left`),
++      `Sky: ${this.sky ? `${this.sky.name} since ${this.sky.since}` : 'unknown'}`,
++    ]
++  }
++}

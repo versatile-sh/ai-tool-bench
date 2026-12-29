@@ -1,3 +1,4 @@
+import { nearOf } from '../../../src/data/excluded.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { amount, decimal, int, percent } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
@@ -486,6 +487,24 @@ export function openWords(language: LanguageId, { tones, ranges }: Measure, side
   if (tones[side]) return ''
   const range = betweenOf(language, ranges?.[side])
   return range ? ` (${range})` : `, ${UNCLEAR[language]}`
+}
+
+/** What an open result of a skill rules out for a typical job: how much better, and how much worse, at most. */
+export function ruledOutWords(
+  language: LanguageId,
+  { better, ranges }: Pick<Measure, 'better' | 'ranges'>,
+): string | undefined {
+  const near = ranges?.skill && nearOf(ranges.skill)
+  if (!near) return undefined
+  const [gain, loss] = better === 'lower' ? [near.less, near.more] : [near.more, near.less]
+  const english = language === 'en'
+  const said = [
+    gain !== undefined && `${percent(language, gain).replace('+', '')} ${english ? 'better' : 'melhor'}`,
+    loss !== undefined && `${percent(language, loss).replace('+', '')} ${english ? 'worse' : 'pior'}`,
+  ].filter((one) => typeof one === 'string')
+  return english
+    ? `With the skill a typical job is at most ${said.join(' and at most ')}.`
+    : `Com a skill, uma tarefa típica fica no máximo ${said.join(' e no máximo ')}.`
 }
 
 /** So many of so many; an average of several texts keeps one digit. */

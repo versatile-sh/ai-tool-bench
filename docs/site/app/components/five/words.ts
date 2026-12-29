@@ -85,7 +85,7 @@ export function verdictWords(
 
 /** What stands under a number: its state in a word, or its range where nothing is clear and there is one. */
 export const besideWords = (language: LanguageId, cell: Cell): string | undefined =>
-  cell.state === 'open' ? rangeOf(language, cell) : STATES[cell.state][language]
+  cell.state === 'open' ? (rangeOf(language, cell) ?? STATES.open[language]) : STATES[cell.state][language]
 
 const COUNTED = new Set<FiveId>(['right', 'factsRead'])
 

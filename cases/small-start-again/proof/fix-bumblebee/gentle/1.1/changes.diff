@@ -1,0 +1,76 @@
+diff --git a/internal/ecosystem/yarn/yarn.go b/internal/ecosystem/yarn/yarn.go
+index 8eb3f34..5f9f806 100644
+--- a/internal/ecosystem/yarn/yarn.go
++++ b/internal/ecosystem/yarn/yarn.go
+@@ -128,6 +128,10 @@ func parseYarnLock(data []byte) []yarnEntry {
+ 	sc := bufio.NewScanner(bytes.NewReader(data))
+ 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+ 	var cur *yarnEntry
++	// fieldIndent is the indentation of the current entry's own fields, taken
++	// from its first indented line. Deeper lines belong to nested blocks such
++	// as "dependencies", where "version" is the name of a package.
++	var fieldIndent string
+ 	flush := func() {
+ 		if cur != nil && cur.name != "" && cur.version != "" {
+ 			out = append(out, *cur)
+@@ -151,12 +155,21 @@ func parseYarnLock(data []byte) []yarnEntry {
+ 				continue
+ 			}
+ 			cur = &yarnEntry{name: name}
++			fieldIndent = ""
+ 			continue
+ 		}
+ 		if cur == nil {
+ 			continue
+ 		}
+-		line := strings.TrimSpace(raw)
++		line := strings.TrimLeft(raw, " \t")
++		indent := raw[:len(raw)-len(line)]
++		if fieldIndent == "" {
++			fieldIndent = indent
++		}
++		if indent != fieldIndent {
++			continue
++		}
++		line = strings.TrimSpace(line)
+ 		if strings.HasPrefix(line, "version ") || strings.HasPrefix(line, "version:") {
+ 			cur.version = unquote(trimField(line, "version"))
+ 		}
+diff --git a/internal/ecosystem/yarn/yarn_test.go b/internal/ecosystem/yarn/yarn_test.go
+index a826da6..52e107a 100644
+--- a/internal/ecosystem/yarn/yarn_test.go
++++ b/internal/ecosystem/yarn/yarn_test.go
+@@ -212,3 +212,33 @@ __metadata:
+ 		t.Errorf("lodash: %+v", out[0])
+ 	}
+ }
++
++// A dependency on the npm package "version" looks like a version field, but
++// sits inside the entry's "dependencies" block and must not replace it.
++func TestParseYarnLock_DependencyNamedVersion(t *testing.T) {
++	cases := map[string]string{
++		"classic": `# yarn lockfile v1
++
++demo@^1.0.0:
++  version "1.2.3"
++  dependencies:
++    version "^0.1.2"
++`,
++		"berry": `__metadata:
++  version: 6
++
++"demo@npm:^1.0.0":
++  version: 1.2.3
++  dependencies:
++    version: ^0.1.2
++  linkType: hard
++`,
++	}
++	for name, body := range cases {
++		got := parseYarnLock([]byte(body))
++		want := yarnEntry{name: "demo", version: "1.2.3"}
++		if len(got) != 1 || got[0] != want {
++			t.Errorf("%s: got %+v, want [%+v]", name, got, want)
++		}
++	}
++}

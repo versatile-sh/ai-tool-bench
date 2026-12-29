@@ -1,0 +1,71 @@
+diff --git a/README.md b/README.md
+index 7ed29b05ab07047d3046111b60cd7bdc22ea25bb..6f36f9a190cc26fa6c570505a6882ce138c17af2 100644
+--- a/README.md
++++ b/README.md
+@@ -21,6 +21,10 @@ The parcel service sends one message on each line, as JSON. Others wrote that pr
+ | `delivered` | `parcel` | a text that is not empty |
+ |  | `day` | a day that exists, such as `2026-01-31` |
+ |  | `door` | one of `front`, `garage`, `neighbour` |
++| `returned` | `parcel` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `cents` | a whole number, 0 or more |
++|  | `reason` | one of `refused`, `broken`, `unknown` |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/messages.ts b/src/messages.ts
+index d0acd07576e260edc56a6636b8c1c1b1730c19b7..db33b049fc21d0342d04c55decce571ccb88e040 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'picked'; parcel: string; day: string; grams: number }
+   | { kind: 'moved'; parcel: string; place: string; cents: number }
+   | { kind: 'delivered'; parcel: string; day: string; door: 'front' | 'garage' | 'neighbour' }
++  | { kind: 'returned'; parcel: string; day: string; cents: number; reason: 'refused' | 'broken' | 'unknown' }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['picked', { parcel: isText, day: isDay, grams: isWhole(1) }],
++  ['moved', { parcel: isText, place: isText, cents: isWhole(0) }],
++  ['delivered', { parcel: isText, day: isDay, door: isOneOf(['front', 'garage', 'neighbour']) }],
++  ['returned', { parcel: isText, day: isDay, cents: isWhole(0), reason: isOneOf(['refused', 'broken', 'unknown']) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }
+diff --git a/src/trail.ts b/src/trail.ts
+index 4ae6a4d9f599fbc4b5540a68eac51dcc1221e6e3..f5ca4f3d7034495231e7258c8310ea19cad23f60 100644
+--- a/src/trail.ts
++++ b/src/trail.ts
+@@ -21,6 +21,10 @@ export class Trail {
+       case 'delivered':
+         parcel.where = `delivered on ${message.day} (${message.door})`
+         break
++      case 'returned':
++        parcel.where = `back on ${message.day} (${message.reason})`
++        parcel.cents += message.cents
++        break
+     }
+   }
+ 

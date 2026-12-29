@@ -1,0 +1,91 @@
+diff --git a/README.md b/README.md
+index b39d169172aa5a8cc4b5897a2f5ab17470320918..3ae6f0dec43a346187d671145f32d2e5a1ba979c 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,10 @@ The ploughs send one message on each line, as JSON. Others wrote that program, a
+ |  | `kilos` | a whole number, 0 or more |
+ | `weather` | `day` | a day that exists, such as `2026-01-31` |
+ |  | `sky` | one of `snow`, `ice`, `dry` |
++| `blocked` | `road` | a text that is not empty |
++|  | `by` | one of `tree`, `car`, `drift` |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `metres` | a whole number, 1 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/messages.ts b/src/messages.ts
+index 999f495992d4c1b9ed5b0bb73f6555a146313c87..f7828688f0f962d90531349329560c2bf82bc4a2 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'loaded'; plough: string; kilos: number }
+   | { kind: 'cleared'; plough: string; road: string; metres: number; kilos: number }
+   | { kind: 'weather'; day: string; sky: 'snow' | 'ice' | 'dry' }
++  | { kind: 'blocked'; road: string; by: 'tree' | 'car' | 'drift'; day: string; metres: number }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['loaded', { plough: isText, kilos: isWhole(1) }],
++  ['cleared', { plough: isText, road: isText, metres: isWhole(1), kilos: isWhole(0) }],
++  ['weather', { day: isDay, sky: isOneOf(['snow', 'ice', 'dry']) }],
++  ['blocked', { road: isText, by: isOneOf(['tree', 'car', 'drift']), day: isDay, metres: isWhole(1) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }
+diff --git a/src/roads.ts b/src/roads.ts
+index bde7feb67d96292697d271e7034d67f7d7e9bd2a..1ef551a5bb8381f374ca73d9564f44d5f09f8444 100644
+--- a/src/roads.ts
++++ b/src/roads.ts
+@@ -4,6 +4,7 @@ export class Roads {
+   private roads = new Map<string, number>()
+   private salt = new Map<string, number>()
+   private sky?: { name: string; since: string }
++  private blocked = new Map<string, string>()
+ 
+   take(message: Message): void {
+     switch (message.kind) {
+@@ -13,16 +14,21 @@ export class Roads {
+       case 'cleared':
+         this.roads.set(message.road, (this.roads.get(message.road) ?? 0) + message.metres)
+         this.salt.set(message.plough, (this.salt.get(message.plough) ?? 0) - message.kilos)
++        this.blocked.delete(message.road)
+         break
+       case 'weather':
+         if (this.sky?.name !== message.sky) this.sky = { name: message.sky, since: message.day }
+         break
++      case 'blocked':
++        if (!this.roads.has(message.road)) this.roads.set(message.road, 0)
++        this.blocked.set(message.road, `blocked by ${message.by} since ${message.day}, ${message.metres} m`)
++        break
+     }
+   }
+ 
+   report(): string[] {
+     return [
+-      ...[...this.roads].map(([road, metres]) => `${road}: ${metres} m`),
++      ...[...this.roads].map(([road, metres]) => `${road}: ${this.blocked.get(road) ?? `${metres} m`}`),
+       ...[...this.salt].sort(([a], [b]) => (a < b ? -1 : 1)).map(([plough, kilos]) => `${plough}: ${kilos} kg left`),
+       `Sky: ${this.sky ? `${this.sky.name} since ${this.sky.since}` : 'unknown'}`,
+     ]

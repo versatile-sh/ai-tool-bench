@@ -10,7 +10,7 @@ import { vars } from '../../kit/vars.ts'
 import { ToolIcon } from '../bench.tsx'
 import { COUNTS } from '../flavors/rows.ts'
 import { Command } from '../how/command.tsx'
-import { share } from '../score/words.ts'
+import { againstWords, share } from '../score/words.ts'
 import { GONE } from '../start/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Called, Gains as All, LightStart as Light, Own, Side, When as Whose } from './gains.server.ts'
@@ -24,7 +24,7 @@ const WHOLE = 100
 
 const HOW: Record<Whose['how'], Words> = {
   on: { en: 'On by itself', 'pt-br': 'Liga sozinho' },
-  asks: { en: 'Asks you first', 'pt-br': 'Pergunta antes' },
+  asks: { en: 'Asks you first: loses some', 'pt-br': 'Pergunta antes: perde algo' },
   switch: { en: 'You switch it on', 'pt-br': 'Você liga' },
 }
 
@@ -235,7 +235,7 @@ const STARTS: { id: 'alone' | 'soon' | 'stored'; name: Words; note?: Words }[] =
 /** The start of every session with less in it: a choice of the person, with its three prices. */
 function LightStart({ of }: { of: Light }) {
   const { t, language, path } = useLanguage()
-  const { prices, right, when, way, four, href, gone } = of
+  const { prices, right, when, way, four, again, href, gone } = of
   const [without, own] = right
   const count = (value: number) => int(language, value)
   return (
@@ -255,11 +255,17 @@ function LightStart({ of }: { of: Light }) {
             `Right jobs: ${count(own.passed)} of ${count(own.total)}, against ${count(without.passed)} without it.`,
             `Tarefas certas: ${count(own.passed)} de ${count(own.total)}, contra ${count(without.passed)} sem isso.`,
           )}{' '}
-          {t(
-            'Claude may miss a skill. The same jobs chose what to leave out, so a test with new jobs is still to come.',
-            'O Claude pode deixar passar uma skill. As mesmas tarefas escolheram o que sai, então ainda falta um teste com tarefas novas.',
-          )}
+          {t('Claude may miss a skill.', 'O Claude pode deixar passar uma skill.')}
         </p>
+        {again && (
+          <p>
+            {t(
+              `A second test with ${count(again.prices.jobs)} new jobs: ${savedBy('en', again.prices.alone)} on its own, ${savedBy('en', again.prices.soon)} right after another session, and ${savedBy('en', again.prices.stored)} with all of the start stored. Right jobs: ${count(again.right[1].passed)} of ${count(again.right[1].total)}, against ${count(again.right[0].passed)}. So it stays off.`,
+              `Um segundo teste com ${count(again.prices.jobs)} tarefas novas: ${savedBy('pt-br', again.prices.alone)} numa sessão sozinha, ${savedBy('pt-br', again.prices.soon)} logo depois de outra e ${savedBy('pt-br', again.prices.stored)} com o começo todo guardado. Tarefas certas: ${count(again.right[1].passed)} de ${count(again.right[1].total)}, contra ${count(again.right[0].passed)}. Por isso fica desligado.`,
+            )}{' '}
+            <Link to={path(again.href)}>{t('The second test', 'O segundo teste')}</Link>
+          </p>
+        )}
         <When of={when} />
       </div>
       <ul>
@@ -270,7 +276,10 @@ function LightStart({ of }: { of: Light }) {
               {note && <small> {note[language]}</small>}
             </span>{' '}
             <span className="gn-result">
-              <State is="even">{savedBy(language, prices[id])}</State>
+              <State is="even">{savedBy(language, prices[id])}</State>{' '}
+              {own.passed < without.passed && (
+                <small>{againstWords(language, own.passed, without.passed)}</small>
+              )}
             </span>{' '}
             <Strip part={{ of: 'price', is: WHOLE + prices[id].change }} tone="even" />
           </li>
@@ -344,12 +353,12 @@ function Head({ id }: { id: keyof typeof GROUPS }) {
 }
 
 /** The forms that people know first, in this order; the others stand behind one click. */
-const KNOWN = ['grep', 'find', 'ls', 'git diff', 'git log', 'several commands', 'json', 'web page']
+const KNOWN = ['grep', 'find', 'ls', 'git diff', 'git log', 'several commands', 'json', 'pasted log']
 
 /** The answer of the page: where a tool wins, where ours does the work, and where nothing is called. */
 export function Gains({ of, all }: { of: All; all: number }) {
   const { t, language, path } = useLanguage()
-  const { called, own, alone, further, start } = of
+  const { called, own, alone, further, start, refused } = of
   const first = KNOWN.flatMap((id) => own.find((one) => one.id === id) ?? [])
   const rest = own.filter((one) => !KNOWN.includes(one.id))
   const most = Math.max(WHOLE, ...[...alone, ...further].map(({ part }) => part?.is ?? 0))
@@ -406,6 +415,7 @@ export function Gains({ of, all }: { of: All; all: number }) {
             </ul>
           </Fold>
         )}
+        {refused && <p className="gn-foot">{refused[language]}</p>}
         <p className="gn-foot">
           {t(
             'By our estimate, the forms for find, ls, git diff, git show and git blame take almost nothing off the price of a whole job. The newer ones have no estimate. ',

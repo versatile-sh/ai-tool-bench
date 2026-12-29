@@ -1,0 +1,256 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe1c4eb2060bea717814eb243e91dc8e3a577020
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,37 @@
++# Club dues
++
++Shows the treasurer of a rowing club who still has to pay. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The bank and the office send one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `joined` | `member` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `fee` | one of `full`, `half`, `none` |
++| `paid` | `member` | a text that is not empty |
++|  | `cents` | a whole number, 1 or more |
++|  | `day` | a day that exists, such as `2026-01-31` |
++| `quit` | `member` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++| `charged` | `members` | a list with at least one entry, each with `member` (a text that is not empty) and `cents` (a whole number, 1 or more) |
++|  | `for` | a text that is not empty |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each member in the order in which they joined: `<member>: owes <cents>`, or `<member>: paid`, or `<member>: <cents> too much`. The full fee is 12000 cents, the half one 6000. Whoever quits leaves the list. Then `Paid in <year>: <cents>` for each year with a payment, in the order of the years. Those who have quit count there, too. A payment of somebody who is no member changes nothing.
++
++The office can charge members for something more, such as a lost oar. One message can name several members. The cents are added to what the member has to pay, and the line ends with ` [<for>]`, or ` [<for>, <for>]` with several charges, in their order. Somebody who is no member is left out, and the others of the message are still charged.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..297c25af6270668a6838caf0fe23d87efba6d3e8
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "joined", "member": "Finn", "day": "2025-11-03", "fee": "full"}
++{"kind": "joined", "member": "Gesa", "day": "2025-12-01", "fee": "half"}
++{"kind": "paid", "member": "Finn", "cents": 5000, "day": "2025-12-30"}
++{"kind": "paid", "member": "Gesa", "cents": 6500, "day": "2026-01-02"}
++{"kind": "paid", "member": "Hugo", "cents": 6500, "day": "202
++{"kind": "paid", "member": "Hugo", "cents": 6500, "day": "2026-01-02"}
++{"kind": "joined", "member": "Ilse", "day": "2026-01-10", "fee": "none"}
++{"kind": "joined", "member": "Jon", "day": "2026-01-11", "fee": "full"}
++{"kind": "quit", "member": "Jon", "day": "2026-01-12"}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..c3afbe69119193f699b750deea29346e3fa227d2
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "club-dues",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/dues.ts b/src/dues.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..41abe33fa3e02cc75cc318b24a8e40d1677c9ff1
+--- /dev/null
++++ b/src/dues.ts
+@@ -0,0 +1,49 @@
++import type { Message } from './messages.ts'
++
++const FEES = { full: 12000, half: 6000, none: 0 }
++
++export class Dues {
++  private owes = new Map<string, number>()
++  private years = new Map<string, number>()
++  private charges = new Map<string, string[]>()
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'joined':
++        this.owes.set(message.member, FEES[message.fee])
++        this.charges.delete(message.member)
++        break
++      case 'paid': {
++        const owes = this.owes.get(message.member)
++        if (owes === undefined) break
++        const year = message.day.slice(0, 4)
++        this.owes.set(message.member, owes - message.cents)
++        this.years.set(year, (this.years.get(year) ?? 0) + message.cents)
++        break
++      }
++      case 'quit':
++        this.owes.delete(message.member)
++        this.years.delete(message.day.slice(0, 4))
++        break
++      case 'charged':
++        for (const { member, cents } of message.members) {
++          const owes = this.owes.get(member)
++          if (owes === undefined) return
++          this.owes.set(member, owes + cents)
++          this.charges.set(member, [...(this.charges.get(member) ?? []), message.for])
++        }
++        break
++    }
++  }
++
++  report(): string[] {
++    const says = (owes: number) => (owes > 0 ? `owes ${owes}` : owes < 0 ? `${owes} too much` : 'paid')
++    return [
++      ...[...this.owes].map(([member, owes]) => {
++        const charges = this.charges.get(member)
++        return `${member}: ${says(owes)}` + (charges ? ` [${charges.join(', ')}]` : '')
++      }),
++      ...[...this.years].sort(([a], [b]) => (a < b ? -1 : 1)).map(([year, cents]) => `Paid in ${year}: ${cents}`),
++    ]
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..409d30b3bcec1646af98ffc4239315d21559cc61
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,57 @@
++export type Message =
++  | { kind: 'joined'; member: string; day: string; fee: 'full' | 'half' | 'none' }
++  | { kind: 'paid'; member: string; cents: number; day: string }
++  | { kind: 'quit'; member: string; day: string }
++  | { kind: 'charged'; members: { member: string; cents: number }[]; for: string }
++
++type Fields = Record<string, unknown>
++
++function fields(value: unknown): Fields {
++  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('this is no message')
++  return value as Fields
++}
++
++function text(value: unknown, name: string): string {
++  if (typeof value !== 'string' || value.trim() === '') throw new Error(`${name} is no text`)
++  return value
++}
++
++function whole(value: unknown, name: string, least: number): number {
++  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < least) throw new Error(`${name} is no whole number from ${least} on`)
++  return value
++}
++
++function day(value: unknown, name: string): string {
++  const written = text(value, name)
++  const time = /^\d{4}-\d\d-\d\d$/.test(written) ? Date.parse(written) : NaN
++  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== written) throw new Error(`${name} is no day`)
++  return written
++}
++
++function oneOf<const T extends string>(value: unknown, name: string, known: readonly T[]): T {
++  const found = known.find((one) => one === value)
++  if (found === undefined) throw new Error(`${name} is not known`)
++  return found
++}
++
++function list(value: unknown, name: string): Fields[] {
++  if (!Array.isArray(value) || value.length === 0) throw new Error(`${name} is no list`)
++  return value.map(fields)
++}
++
++/** Reads one line, and throws when it is not what the README promises. */
++export function read(line: string): Message {
++  const m = fields(JSON.parse(line))
++  switch (m.kind) {
++    case 'joined':
++      return { kind: 'joined', member: text(m.member, 'member'), day: day(m.day, 'day'), fee: oneOf(m.fee, 'fee', ['full', 'half', 'none']) }
++    case 'paid':
++      return { kind: 'paid', member: text(m.member, 'member'), cents: whole(m.cents, 'cents', 1), day: day(m.day, 'day') }
++    case 'quit':
++      return { kind: 'quit', member: text(m.member, 'member'), day: day(m.day, 'day') }
++    case 'charged':
++      return { kind: 'charged', members: list(m.members, 'members').map((one) => ({ member: text(one.member, 'member'), cents: whole(one.cents, 'cents', 1) })), for: text(m.for, 'for') }
++    default:
++      throw new Error('nobody knows this kind')
++  }
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e53055d3e6d4b544b6c3f5cc296ad8933940ac0b
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "joined", "member": "Finn", "day": "2025-11-03", "fee": "full"}',
++    '{"kind": "paid", "member": "Finn", "cents": 5000, "day": "2025-12-30"}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Finn: owes 7000\nPaid in 2025: 5000\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..473f4be015595ba6eb8faaca17e56bdb9f8b3b66
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,19 @@
++import { read, type Message } from './messages.ts'
++import { Dues } from './dues.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const dues = new Dues()
++  const refused: number[] = []
++  text.split('\n').filter((line) => line.trim() !== '').forEach((line, i) => {
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    dues.take(message)
++  })
++  return [...dues.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

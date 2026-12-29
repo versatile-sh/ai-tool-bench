@@ -1,0 +1,211 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..116309c5605c0ac87efba5d51f77185ee4f3f72b
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,31 @@
++# Ticket gate
++
++Counts who is at a village festival. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The scanners at the gate send one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `entered` | `ticket` | a text that is not empty |
++|  | `gate` | one of `north`, `south` |
++|  | `minute` | a whole number, 0 or more |
++| `left` | `ticket` | a text that is not empty |
++|  | `minute` | a whole number, 0 or more |
++| `sold` | `tickets` | a list with at least one entry, each with `ticket` (a text that is not empty) and `cents` (a whole number, 0 or more) |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++`Inside: <n>`, then the tickets that are inside in the order in which they came in, each with its gate and the minute: `<ticket> <gate> <minute>`. Then `Longest stay: <minutes>`, the longest time between coming in and leaving, or 0. Then `Sold: <tickets> for <cents>`. Whoever is inside and enters again starts again. Leaving without having entered changes nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a61e9662adf495d5c079a83f74478df7a8a336f0
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,10 @@
++# Open
++
++**One more kind of message: `swapped`.**
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `swapped` | `pairs` | a list with at least one entry, each with `old` (a text that is not empty) and `new` (a text that is not empty) |
++|  | `minute` | a whole number, 0 or more |
++
++A torn ticket is swapped for a new one. One message can swap several, and they are swapped one after the other. Whoever is inside with the old ticket is then inside with the new one, since the same minute. What was sold does not change. Swapping a ticket that is not inside changes nothing.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8c4a8ff9a0af54d61298cc388b9706daedb4d564
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "sold", "tickets": [{"ticket": "t1", "cents": 900}, {"ticket": "t2", "cents": 0}]}
++{"kind": "entered", "ticket": "t1", "gate": "north", "minute": 0}
++{"kind": "entered", "ticket": "t2", "gate": "south", "minute": 12}
++{"kind": "left", "ticket": "t1", "minute": 95}
++{"kind": "left", "ticket": "t9", "min
++{"kind": "left", "ticket": "t9", "minute": 96}
++{"kind": "entered", "ticket": "t3", "gate": "south", "minute": 100}
++{"kind": "sold", "tickets": [{"ticket": "t4", "cents": 1100}]}
++{"kind": "entered", "ticket": "t4", "gate": "north", "minute": 131}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..a59524f38c095311a6a5cd04a2af42870c1e41ec
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "ticket-gate",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/gate.ts b/src/gate.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..60cb45166e65041077ed9ca96cb2e4ace5fa8658
+--- /dev/null
++++ b/src/gate.ts
+@@ -0,0 +1,40 @@
++import type { Message } from './messages.ts'
++
++type Stay = { gate: string; minute: number }
++
++export class Gate {
++  private inside = new Map<string, Stay>()
++  private longest = 0
++  private sold = { tickets: 0, cents: 0 }
++
++  take(message: Message): void {
++    switch (message.kind) {
++      case 'entered':
++        this.inside.delete(message.ticket)
++        this.inside.set(message.ticket, { gate: message.gate, minute: message.minute })
++        break
++      case 'left': {
++        const stay = this.inside.get(message.ticket)
++        if (!stay) break
++        this.longest = Math.max(this.longest, message.minute - stay.minute)
++        this.inside.delete(message.ticket)
++        break
++      }
++      case 'sold':
++        for (const { cents } of message.tickets) {
++          this.sold.tickets++
++          this.sold.cents += cents
++        }
++        break
++    }
++  }
++
++  report(): string[] {
++    return [
++      `Inside: ${this.inside.size}`,
++      ...[...this.inside].map(([ticket, { gate, minute }]) => `${ticket} ${gate} ${minute}`),
++      `Longest stay: ${this.longest}`,
++      `Sold: ${this.sold.tickets} for ${this.sold.cents}`,
++    ]
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea894a658e1e5ba0b3dbb218a9ff1f66d7e130eb
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,9 @@
++export type Message =
++  | { kind: 'entered'; ticket: string; gate: 'north' | 'south'; minute: number }
++  | { kind: 'left'; ticket: string; minute: number }
++  | { kind: 'sold'; tickets: { ticket: string; cents: number }[] }
++
++/** Reads one line. */
++export function read(line: string): Message {
++  return JSON.parse(line) as Message
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..82d75e56d733f19bb260bc5204778e1aff3b45bf
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,16 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "entered", "ticket": "t1", "gate": "north", "minute": 0}',
++    '{"kind": "entered", "ticket": "t2", "gate": "south", "minute": 12}',
++    '{"kind": "left", "ticket": "t1", "minute": 95}',
++  ]
++  assert.equal(report(messages.join('\n')), 'Inside: 1\nt2 south 12\nLongest stay: 95\nSold: 0 for 0\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..13f960094a842f0bab51ebbafc3757bcb20356d9
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Gate } from './gate.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const gate = new Gate()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    gate.take(message)
++  })
++  return [...gate.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

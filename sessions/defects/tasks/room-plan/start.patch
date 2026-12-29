@@ -1,0 +1,308 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..a893b0db88a6582db8e1913d0ef3652f4a45d8d3
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,21 @@
++# Room plan
++
++Checks the bookings of a school building and says which rooms are booked twice.
++
++```sh
++go run . bookings.csv
++```
++
++```text
++room;from;to;who;needs
++A101;2026-01-12 08:00;2026-01-12 09:30;Chemistry 9b;hood,sink
++```
++
++`needs` is a list of things, and it may be empty. A booking ends before the next one begins, so 09:30 to 10:00 fits behind the line above.
++
++## The report
++
++1. For each room, by its name, in how many minutes it was booked. Minutes that are booked twice count once.
++2. The bookings that lie over an earlier one of the same room: how many there are, and the first ten of them. Bookings stand by their beginning, and those with the same beginning as in the file. A booking counts once, also when it lies over many.
++3. The largest number of rooms that are booked at the same time.
++4. The five things that are needed most, with the number of bookings. Things with the same number stand by their name.
+diff --git a/booking.go b/booking.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..151fc35c0251968ab9565ce4037610fd031e711f
+--- /dev/null
++++ b/booking.go
+@@ -0,0 +1,59 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"os"
++	"strings"
++	"time"
++)
++
++type booking struct {
++	room     string
++	from, to int
++	who      string
++	needs    []string
++}
++
++const layout = "2006-01-02 15:04"
++
++func minute(text string) (int, error) {
++	t, err := time.Parse(layout, text)
++	return int(t.Unix() / 60), err
++}
++
++func read(file string) ([]booking, error) {
++	f, err := os.Open(file)
++	if err != nil {
++		return nil, err
++	}
++	defer f.Close()
++	var all []booking
++	in := bufio.NewScanner(f)
++	for n := 1; in.Scan(); n++ {
++		if in.Text() == "" {
++			continue
++		}
++		fields := strings.Split(in.Text(), ";")
++		if len(fields) != 5 {
++			return nil, fmt.Errorf("line %d has %d fields, and not five", n, len(fields))
++		}
++		b := booking{room: fields[0], who: fields[3]}
++		if b.from, err = minute(fields[1]); err != nil {
++			return nil, fmt.Errorf("line %d: %w", n, err)
++		}
++		if b.to, err = minute(fields[2]); err != nil {
++			return nil, fmt.Errorf("line %d: %w", n, err)
++		}
++		if b.to <= b.from {
++			return nil, fmt.Errorf("line %d ends before it begins", n)
++		}
++		for need := range strings.SplitSeq(fields[4], ",") {
++			if need = strings.TrimSpace(need); need != "" {
++				b.needs = append(b.needs, need)
++			}
++		}
++		all = append(all, b)
++	}
++	return all, in.Err()
++}
+diff --git a/bookings.csv b/bookings.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..7567021b089fc9cadadcf3b2ae8b9263cf6cf8c5
+--- /dev/null
++++ b/bookings.csv
+@@ -0,0 +1,4 @@
++A101;2026-01-12 08:00;2026-01-12 09:30;Chemistry 9b;hood,sink
++A101;2026-01-12 09:30;2026-01-12 10:00;Chemistry 8a;sink
++Hall;2026-01-12 09:00;2026-01-12 12:00;Handball;
++Hall;2026-01-12 11:00;2026-01-12 13:00;Choir;chairs
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..408ae10c716f06636efd425aa99bfa59be34bab7
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module school.example/rooms
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..6a53e0aad9af2cd492d1ed00326a2d955f3818b6
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,19 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++func main() {
++	if len(os.Args) != 2 {
++		fmt.Fprintln(os.Stderr, "usage: rooms bookings.csv")
++		os.Exit(2)
++	}
++	all, err := read(os.Args[1])
++	if err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++	fmt.Print(report(all))
++}
+diff --git a/report.go b/report.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..935d53b6001b233220e7810c4d8304dda1c38e50
+--- /dev/null
++++ b/report.go
+@@ -0,0 +1,55 @@
++package main
++
++import (
++	"cmp"
++	"fmt"
++	"slices"
++	"strings"
++	"time"
++)
++
++type need struct {
++	name  string
++	count int
++}
++
++func needed(all []booking) []need {
++	var needs []need
++	at := map[string]int{}
++	for _, b := range all {
++		for _, name := range b.needs {
++			i, known := at[name]
++			if !known {
++				i = len(needs)
++				at[name] = i
++				needs = append(needs, need{name: name})
++			}
++			needs[i].count++
++		}
++	}
++	slices.SortFunc(needs, func(a, b need) int {
++		return cmp.Or(cmp.Compare(b.count, a.count), strings.Compare(a.name, b.name))
++	})
++	return needs[:min(4, len(needs))]
++}
++
++func show(minute int) string { return time.Unix(int64(minute)*60, 0).UTC().Format(layout) }
++
++func report(all []booking) string {
++	var out strings.Builder
++	var twice []booking
++	for _, r := range byRoom(all) {
++		fmt.Fprintf(&out, "%-12s %7d\n", r.name, r.booked())
++		twice = append(twice, r.twice()...)
++	}
++	slices.SortStableFunc(twice, func(a, b booking) int { return cmp.Compare(a.from, b.from) })
++	fmt.Fprintf(&out, "Booked twice: %d\n", len(twice))
++	for _, b := range twice[:min(10, len(twice))] {
++		fmt.Fprintf(&out, "  %s %s %s\n", b.room, show(b.from), b.who)
++	}
++	fmt.Fprintf(&out, "Rooms at the same time: %d\n", most(all))
++	for _, n := range needed(all) {
++		fmt.Fprintf(&out, "%s: %d\n", n.name, n.count)
++	}
++	return out.String()
++}
+diff --git a/rooms.go b/rooms.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..7df7dc6776445ead58024bca198c64df8650d20e
+--- /dev/null
++++ b/rooms.go
+@@ -0,0 +1,82 @@
++package main
++
++import (
++	"cmp"
++	"maps"
++	"slices"
++)
++
++type room struct {
++	name     string
++	bookings []booking
++}
++
++func byRoom(all []booking) []room {
++	found := map[string][]booking{}
++	for _, b := range all {
++		found[b.room] = append(found[b.room], b)
++	}
++	var rooms []room
++	for _, name := range slices.Sorted(maps.Keys(found)) {
++		rooms = append(rooms, room{name, found[name]})
++	}
++	return rooms
++}
++
++func inOrder(all []booking) []booking {
++	sorted := slices.Clone(all)
++	slices.SortStableFunc(sorted, func(a, b booking) int { return cmp.Compare(a.from, b.from) })
++	return sorted
++}
++
++func (r room) booked() (minutes int) {
++	end := 0
++	for i, b := range inOrder(r.bookings) {
++		if i == 0 || b.from > end {
++			end = b.from
++		}
++		if b.to > end {
++			minutes += b.to - end
++			end = b.to
++		}
++	}
++	return minutes
++}
++
++func (r room) twice() (over []booking) {
++	sorted := inOrder(r.bookings)
++	end := 0
++	for i, b := range sorted {
++		if i > 0 && b.from <= end {
++			over = append(over, b)
++		}
++		end = b.to
++	}
++	return over
++}
++
++func most(all []booking) (rooms int) {
++	type change struct{ at, by int }
++	var changes []change
++	for _, r := range byRoom(all) {
++		end := 0
++		for i, b := range inOrder(r.bookings) {
++			if i == 0 || b.from > end {
++				if i > 0 {
++					changes = append(changes, change{end, -1})
++				}
++				changes = append(changes, change{b.from, 1})
++				end = b.to
++			}
++			end = max(end, b.to)
++		}
++		changes = append(changes, change{end, -1})
++	}
++	slices.SortFunc(changes, func(a, b change) int { return cmp.Compare(a.at, b.at) })
++	now := 0
++	for _, c := range changes {
++		now += c.by
++		rooms = max(rooms, now)
++	}
++	return rooms
++}
+diff --git a/rooms_test.go b/rooms_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..280921bbd3b3328e37ab60df3df1f7606ed4ce60
+--- /dev/null
++++ b/rooms_test.go
+@@ -0,0 +1,17 @@
++package main
++
++import "testing"
++
++func TestReport(t *testing.T) {
++	got := report([]booking{
++		{"B", 100, 200, "one", []string{"sink"}},
++		{"A", 0, 60, "two", nil},
++		{"B", 150, 160, "three", []string{"hood", "sink"}},
++		{"B", 210, 260, "four", nil},
++		{"A", 90, 120, "five", nil},
++	})
++	want := "A                 90\nB                150\nBooked twice: 1\n  B 1970-01-01 02:30 three\nRooms at the same time: 2\nsink: 2\nhood: 1\n"
++	if got != want {
++		t.Errorf("got\n%swant\n%s", got, want)
++	}
++}

@@ -88,9 +88,20 @@ const DIFFERS: Words = {
   'pt-br': 'Até o resultado ser medido de novo, este comando aponta uma diferença.',
 }
 
+const STORED: Words = {
+  en: 'A program of this test is not released yet, so this command counts again from the stored results and measures nothing.',
+  'pt-br':
+    'Um programa deste teste ainda não foi lançado, então este comando conta de novo a partir dos resultados guardados e não mede nada.',
+}
+
 function replayOf(entry: Case, status: Status): Replay[] {
   const changed = status.provisional && entry.declared !== undefined
-  return [{ command: `go run ./cmd/aibench verify ${entry.id}`, note: changed ? DIFFERS : undefined }]
+  return [
+    {
+      command: `go run ./cmd/aibench verify ${entry.id}`,
+      note: changed ? DIFFERS : entry.inputs.some(({ unreleased }) => unreleased) ? STORED : undefined,
+    },
+  ]
 }
 
 /** The line of the entry of a list that is named so, found by its name because a result split by tool keeps only some entries. */

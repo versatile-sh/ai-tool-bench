@@ -1,0 +1,1 @@
+- [Label printer line breaks](label-printer-line-breaks.md) — `[br]` rules for one-line label HTML; waits for the printer

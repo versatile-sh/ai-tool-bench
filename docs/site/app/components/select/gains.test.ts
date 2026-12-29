@@ -7,7 +7,7 @@ import { MemoryRouter } from 'react-router'
 import { LENGTHS } from '../../../src/data/flavor-lengths.ts'
 import { PROGRAM_ID, PROGRAM_PAGE } from '../../../src/data/program.ts'
 import { TABLE } from '../../../src/data/select-calls.server.ts'
-import { switchOnOf } from '../../../src/data/short-outputs.server.ts'
+import { kindsAsked, switchOnOf } from '../../../src/data/short-outputs.server.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { toMarkdown } from '../../../src/machine/markdown.ts'
 import { dataRoot } from '../../../src/root.ts'
@@ -15,6 +15,7 @@ import { choiceRows } from '../best/data.server.ts'
 import { COUNTS, flavorRows, type FlavorRow } from '../flavors/rows.ts'
 import { digestOf } from '../summary/data.server.ts'
 import { select, type CallRow } from './data.server.ts'
+import { CUT_TEXTS } from './gain-words.ts'
 import { gains, ownGains, whenOf, type Own } from './gains.server.ts'
 import { Gains } from './gains.tsx'
 
@@ -22,7 +23,7 @@ const [found, today] = [gains(), select()]
 const [digest, switchOn] = [digestOf('ai', 'flavors'), switchOnOf('flavors')]
 if (!found?.start || !today || !digest || !switchOn) throw new Error('the block has no results')
 const { start } = found
-const flavors = flavorRows(digest, switchOn)
+const flavors = flavorRows(digest, switchOn, kindsAsked())
 
 const drawn = (prefix: string): string =>
   renderToStaticMarkup(
@@ -48,7 +49,7 @@ const counted = (text: string): number => Number(text.replaceAll(',', ''))
 
 describe('a tool that wins', () => {
   test('is called only where whole jobs got cheaper, and never beside a form of ours that does it', () => {
-    expect(found.called.map(({ tool }) => tool)).toEqual(['jq', 'graphify', 'esbuild'])
+    expect(found.called.map(({ tool }) => tool)).toEqual(['jq', 'graphify', 'html-to-markdown', 'esbuild'])
     for (const { part, right, badge } of found.called) {
       expect(part?.of).toBe('price')
       expect(part?.is).toBeLessThan(100)
@@ -63,18 +64,21 @@ describe('a tool that wins', () => {
       ['on', 'good'],
       ['on', 'good'],
       ['asks', 'even'],
+      ['asks', 'even'],
     ])
   })
 })
 
 describe('a form of our own', () => {
   test('has one row for each form with numbers, and none for one without', () => {
-    expect<string[]>(found.own.map(({ id }) => id)).toEqual(Object.keys(LENGTHS))
+    expect<string[]>(found.own.map(({ id }) => id)).toEqual(
+      Object.keys(LENGTHS).filter((id) => id !== 'web page'),
+    )
     expect(found.own.map(({ typed }) => typed)).not.toContain('grep -rn')
   })
 
   test('appears by its data alone, beside the tool that loses something there', () => {
-    const [, shown] = flavors
+    const shown = flavors.find(({ id }) => id === 'find')
     if (!shown) throw new Error('no form of a command')
     const added = (way: string): FlavorRow[] => [Object.assign({}, shown, { id: 'git log' as const, way })]
     const [row] = ownGains(added('git-short.log'), today.rows, choiceRows())
@@ -123,9 +127,36 @@ describe('a form of our own', () => {
       const { own, when, way, links } = rowOf(id)
       expect([own.tone, when.how, when.version, when.out]).toEqual(['even', 'switch', '0.3.0', false])
       expect(way).toBeDefined()
-      expect(saidIn(own.notes)).toContain('Claude not asked yet')
-      expect(links.map(({ name }) => name.en)).toContain('The count of 28 December')
+      expect(saidIn(own.notes).join()).toMatch(/\d+ of 102 answers right/)
+      expect(saidIn(own.notes)).toContain('whole job not tested')
+      expect(links.map(({ name }) => name.en)).toEqual(
+        expect.arrayContaining(['The questions to Claude', 'The count of 28 December']),
+      )
     }
+  })
+
+  test('names the kind behind a shared number, and why some are not full', () => {
+    expect(saidIn(rowOf('git grep').own.notes)).toContain('all searches together: grep, git grep, rg')
+    expect(saidIn(rowOf('several commands').own.notes)).toContain('lines of several commands')
+    for (const id of ['git status --short', 'wc -l'])
+      expect(saidIn(rowOf(id).own.notes)).toContain(
+        'asked only inside lines of several commands, never alone',
+      )
+    for (const [page, words] of [
+      [english, 'that is the 99 of 102.'],
+      [portuguese, 'por isso 99 de 102.'],
+    ] as const)
+      expect(plain(page)).toContain(words)
+    expect(saidIn(rowOf('git grep').said).join()).not.toContain('evilginx2')
+    for (const id of [
+      'git log',
+      'git ls-files',
+      'grep -l',
+      'git status --short',
+      'wc -l',
+      'several commands',
+    ])
+      expect(saidIn(rowOf(id).said).join()).toContain('evilginx2')
   })
 
   test('says so where rtk prints less only because it leaves facts out', () => {
@@ -177,15 +208,15 @@ describe('a form of our own', () => {
       found.own.filter(({ own }) => own.tone !== 'good'),
     ]
     expect(green.map(({ id, own }) => [id, own.badge.en])).toEqual([['json', '7.6% cheaper job']])
-    for (const { id, own } of others) {
+    for (const { id, own } of others.filter((one) => one.id !== 'pasted log')) {
       expect([id, own.tone]).toEqual([id, 'even'])
       expect(own.badge.en).toMatch(/^\d+% shorter text$/)
       expect(saidIn(own.notes)).toContain('whole job not tested')
     }
   })
 
-  test('says that nobody asked Claude about the web page', () => {
-    expect(saidIn(rowOf('web page').own.notes)).toContain('Claude not asked yet')
+  test('has no web page, and counts the right answers of a command', () => {
+    expect(found.own.map(({ id }) => id)).not.toContain('web page')
     expect(saidIn(rowOf('find').own.notes)).toContain('102 of 102 answers right')
   })
 
@@ -194,10 +225,24 @@ describe('a form of our own', () => {
     expect(more).toEqual([])
     expect(toon).toMatchObject({ tool: 'toon', tone: 'even', badge: { en: '5.4% cheaper job' } })
     expect(saidIn(toon?.notes ?? [])).toEqual(['294 of 299 jobs right'])
-    expect(rowOf('web page').others.map(({ name, badge }) => [name?.en, badge.en])).toEqual([
-      ['Text without tags', '49% cheaper job'],
-      ['html-to-markdown', '45% cheaper job'],
+  })
+
+  test('has logzip beside the form for logs, from the same jobs', () => {
+    const { others, own, links } = rowOf('pasted log')
+    expect(others).toMatchObject([{ tool: 'logzip', tone: 'even', badge: { en: '10% cheaper job' } }])
+    expect(saidIn(others.flatMap(({ notes }) => notes))).toEqual(['114 of 120 jobs right'])
+    expect(own).toMatchObject({ tone: 'even', badge: { en: '11% cheaper job' } })
+    expect(saidIn(own.notes)).toEqual([
+      '8,263 of 10,147 facts kept',
+      'some times, paths and addresses cut in the middle',
+      '118 of 120 jobs right',
     ])
+    const said = saidIn(rowOf('pasted log').said).join(' ')
+    expect(said).toContain(
+      '1,417 of 1,998 clock times, 387 of 1,013 name=value pairs, 66 of 244 paths and 14 of 129 network addresses. Of the other facts, 6,763 of 6,763 are there.',
+    )
+    expect(rowOf('pasted log').when.how).toBe('asks')
+    expect(links.map(({ href }) => href)).toContain('/ai/flavors/tests/work-pasted-log')
   })
 
   test('never sells more right answers from a shorter text as better work', () => {
@@ -225,7 +270,7 @@ describe('what is still in a text', () => {
       what,
       /([\d,]+) of ([\d,]+) other facts/u.exec(left)?.slice(1).map(counted),
     ])
-    expect(table).toEqual(
+    expect(table.filter(([id]) => id !== 'web page')).toEqual(
       flavors.map(({ id, still, gone }) => [
         id,
         still.there,
@@ -238,7 +283,9 @@ describe('what is still in a text', () => {
 
   test('stands beside every form, and leads to that table', () => {
     for (const { own, links } of found.own) {
-      expect(own.notes[0]?.en).toMatch(/^all [\d,]+ .+ kept$/)
+      expect(own.notes[0]?.en).toMatch(
+        own.notes[1]?.en === CUT_TEXTS.en ? /^[\d,]+ of [\d,]+ .+ kept$/ : /^all [\d,]+ .+ kept$/,
+      )
       expect(links.at(-1)?.href).toBe(`${COUNTS}#our-own-short-forms`)
     }
   })
@@ -287,6 +334,7 @@ describe('the version of a way', () => {
     expect(found.called.map(({ tool, when }) => [tool, when?.version, when?.how])).toEqual([
       ['jq', '0.1.0', 'on'],
       ['graphify', '0.3.0', 'on'],
+      ['html-to-markdown', '0.1.0', 'asks'],
       ['esbuild', '0.1.0', 'asks'],
     ])
   })
@@ -305,7 +353,7 @@ describe('the lighter start', () => {
     for (const words of [
       'Right jobs: 130 of 142, against 131 without it.',
       'Claude may miss a skill.',
-      'a test with new jobs is still to come',
+      'A second test with 32 new jobs: 21% cheaper on its own, 10% cheaper right after another session, and no clear difference with all of the start stored. Right jobs: 118 of 128, against 124. So it stays off.',
       '29% cheaper on its own, 13% cheaper right after another session, and no clear difference with all of the start stored',
     ])
       expect(plain(english)).toContain(words)

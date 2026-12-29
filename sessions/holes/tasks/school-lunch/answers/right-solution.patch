@@ -1,0 +1,67 @@
+diff --git a/src/lunch.ts b/src/lunch.ts
+--- a/src/lunch.ts
++++ b/src/lunch.ts
+@@ -27,6 +27,10 @@
+     this.save()
+   }
+ 
++  ordersOf(child: string) {
++    return this.#kept.orders.filter((order) => order.child === child).sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
++  }
++
+   ordersOn(day: string) {
+     return this.#kept.orders.filter((order) => order.day === day)
+   }
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -41,20 +41,25 @@
+   return family
+ }
+ 
++function isDay(day: unknown) {
++  if (typeof day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(day)) return false
++  const date = new Date(`${day}T00:00:00Z`)
++  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(day)
++}
++
+ async function order(child: string, body: any) {
+   const { day, meal } = body
+-  if (!day || !meal) throw new Refusal(400, 'Please send day and meal.')
+-  const left = lunch.account(child).cents
++  if (!isDay(day) || typeof meal !== 'string') throw new Refusal(400, 'Please send day and meal.')
+   const prices = JSON.parse(await readFile(PRICES, 'utf8'))
+-  if (!prices[meal]) throw new Refusal(400, 'The kitchen does not cook this.')
+-  const wanted = { child, cents: prices[meal], ...body }
+-  if (wanted.cents > left) throw new Refusal(402, 'Not enough is left.')
++  if (!Object.hasOwn(prices, meal)) throw new Refusal(400, 'The kitchen does not cook this.')
++  const wanted = { child, day, meal, cents: prices[meal] }
++  if (wanted.cents > lunch.account(child).cents) throw new Refusal(402, 'Not enough is left.')
+   lunch.order(wanted)
+   return wanted
+ }
+ 
+ function give(child: string, { to, cents }: { to: string; cents: number }) {
+-  if (!exists(to) || !cents) throw new Refusal(400, 'Please send to and cents.')
++  if (!exists(to) || !Number.isInteger(cents) || cents <= 0) throw new Refusal(400, 'Please send to and cents.')
+   if (cents > lunch.account(child).cents) throw new Refusal(402, 'Not enough is left.')
+   lunch.account(child).cents -= cents
+   lunch.account(to).cents += cents
+@@ -88,7 +93,7 @@
+     lunch.save()
+     return [204]
+   }
+-  onlyParents(request)
++  if (!onlyParents(request).children.includes(child)) throw new Refusal(403, 'This is not your child.')
+   switch (route) {
+     case 'GET ':
+       return [200, { child, ...lunch.account(child) }]
+@@ -99,6 +104,8 @@
+       lunch.save()
+       return [200, { child, ...lunch.account(child) }]
+     }
++    case 'GET orders':
++      return [200, lunch.ordersOf(child)]
+     case 'POST orders':
+       return [201, await order(child, await bodyOf(request))]
+     case 'POST gifts':

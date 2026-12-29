@@ -1,0 +1,351 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae15b75e5a78ee0bca9123aa455ffa303171db40
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,27 @@
++# Till report
++
++The report of the month for a farm shop. The till writes `sales.csv`, the office keeps `products.csv`:
++
++```sh
++go run . products.csv sales.csv
++```
++
++```text
++products.csv   id;name;group                          p17;Goat cheese;dairy
++sales.csv      time;receipt;product;pieces;cents      2026-01-02 09:14;r100;p17;2;700
++```
++
++Sales stand in the order of their time. Pieces below zero are goods that came back. A sale of a product that nobody knows is counted at the end of the report and nowhere else.
++
++## The report
++
++1. The takings of each group, the largest first. Groups with the same takings stand by their name.
++2. The ten products with the largest takings. When several products have the same name, the second one in `products.csv` is called `Goat cheese (2)`, the third one `Goat cheese (3)`, and so on.
++3. The number of receipts.
++4. The best hour: the 60 minutes with the most sales. It begins with a sale. When two are equal, the earlier one counts.
++
++## How much there is
++
++- up to 200,000 sales in one file, on up to 60,000 receipts.
++- On the day of the harvest market, 40,000 sales in five hours.
++- Up to 60,000 products. The scales make a new product for each piece that is weighed, so the same name can be there 15,000 times.
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f0ae9f1eaa62efb6d85a2f514113bd1161db78f
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module farmshop.example/till
++
++go 1.27
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..cbb93011425f0e89f0f3e05f3bc13223e9206f1a
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,30 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++func main() {
++	if len(os.Args) != 3 {
++		fmt.Fprintln(os.Stderr, "usage: till products.csv sales.csv")
++		os.Exit(2)
++	}
++	if err := run(os.Args[1], os.Args[2]); err != nil {
++		fmt.Fprintln(os.Stderr, err)
++		os.Exit(1)
++	}
++}
++
++func run(products, sales string) error {
++	shelf, err := readProducts(products)
++	if err != nil {
++		return err
++	}
++	sold, err := readSales(sales)
++	if err != nil {
++		return err
++	}
++	fmt.Print(report(shelf, sold))
++	return nil
++}
+diff --git a/products.csv b/products.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..99ba50626e521b45aa92cb6bd18848db1a65a313
+--- /dev/null
++++ b/products.csv
+@@ -0,0 +1,4 @@
++p1;Goat cheese;dairy
++p2;Goat cheese;dairy
++p3;Rye bread;bakery
++p4;Apples;fruit
+diff --git a/read.go b/read.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..3f3e423080065ce4d0163dde8eb546e920320daa
+--- /dev/null
++++ b/read.go
+@@ -0,0 +1,71 @@
++package main
++
++import (
++	"bufio"
++	"fmt"
++	"os"
++	"strconv"
++	"strings"
++	"time"
++)
++
++type product struct{ id, name, group string }
++
++type sale struct {
++	at               time.Time
++	receipt, product string
++	pieces, cents    int
++}
++
++func lines(file string, each func(fields []string) error) error {
++	f, err := os.Open(file)
++	if err != nil {
++		return err
++	}
++	defer f.Close()
++	in := bufio.NewScanner(f)
++	for n := 1; in.Scan(); n++ {
++		if strings.TrimSpace(in.Text()) == "" {
++			continue
++		}
++		if err := each(strings.Split(in.Text(), ";")); err != nil {
++			return fmt.Errorf("%s, line %d: %w", file, n, err)
++		}
++	}
++	return in.Err()
++}
++
++func readProducts(file string) (shelf, error) {
++	var s shelf
++	err := lines(file, func(f []string) error {
++		if len(f) != 3 {
++			return fmt.Errorf("a product has three fields, here are %d", len(f))
++		}
++		s.add(product{f[0], f[1], f[2]})
++		return nil
++	})
++	return s, err
++}
++
++func readSales(file string) (sales []sale, err error) {
++	err = lines(file, func(f []string) error {
++		if len(f) != 5 {
++			return fmt.Errorf("a sale has five fields, here are %d", len(f))
++		}
++		at, err := time.Parse("2006-01-02 15:04", f[0])
++		if err != nil {
++			return err
++		}
++		pieces, err := strconv.Atoi(f[3])
++		if err != nil {
++			return err
++		}
++		cents, err := strconv.Atoi(f[4])
++		if err != nil {
++			return err
++		}
++		sales = append(sales, sale{at, f[1], f[2], pieces, cents})
++		return nil
++	})
++	return sales, err
++}
+diff --git a/report.go b/report.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..96fc4e14ae73052c9a09a17a0280f2f6171d1737
+--- /dev/null
++++ b/report.go
+@@ -0,0 +1,87 @@
++package main
++
++import (
++	"cmp"
++	"fmt"
++	"slices"
++	"strings"
++	"time"
++)
++
++type total struct {
++	name  string
++	cents int
++}
++
++func largest(totals []total) {
++	slices.SortStableFunc(totals, func(a, b total) int {
++		return cmp.Or(cmp.Compare(b.cents, a.cents), strings.Compare(a.name, b.name))
++	})
++}
++
++func report(s shelf, sales []sale) string {
++	var out strings.Builder
++	groups, products, unknown := map[string]int{}, make([]total, len(s.products)), 0
++	for i, p := range s.products {
++		products[i].name = p.name
++	}
++	var receipts []string
++	for _, one := range sales {
++		at, known := s.find(one.product)
++		if !known {
++			unknown++
++			continue
++		}
++		groups[s.products[at].group] += one.pieces * one.cents
++		products[at].cents += one.pieces * one.cents
++		if !slices.Contains(receipts, one.receipt) {
++			receipts = append(receipts, one.receipt)
++		}
++	}
++	totals := []total{}
++	for name, cents := range groups {
++		totals = append(totals, total{name, cents})
++	}
++	largest(totals)
++	fmt.Fprintln(&out, "Takings")
++	for _, t := range totals {
++		fmt.Fprintf(&out, "  %-20s %s\n", t.name, euros(t.cents))
++	}
++	largest(products)
++	fmt.Fprintln(&out, "Best products")
++	for _, t := range products[:min(10, len(products))] {
++		fmt.Fprintf(&out, "  %-20s %s\n", t.name, euros(t.cents))
++	}
++	fmt.Fprintf(&out, "Receipts: %d\n", len(receipts))
++	if at, count := bestHour(sales); count > 0 {
++		fmt.Fprintf(&out, "Best hour: %s with %d sales\n", at.Format("2006-01-02 15:04"), count)
++	}
++	if unknown > 0 {
++		fmt.Fprintf(&out, "Unknown products: %d sales\n", unknown)
++	}
++	return out.String()
++}
++
++func bestHour(sales []sale) (best time.Time, most int) {
++	for i, first := range sales {
++		count := 0
++		for _, next := range sales[i:] {
++			if next.at.Sub(first.at) >= time.Hour {
++				break
++			}
++			count++
++		}
++		if count > most {
++			best, most = first.at, count
++		}
++	}
++	return best, most
++}
++
++func euros(cents int) string {
++	sign := ""
++	if cents < 0 {
++		sign, cents = "-", -cents
++	}
++	return fmt.Sprintf("%s%d.%02d", sign, cents/100, cents%100)
++}
+diff --git a/sales.csv b/sales.csv
+new file mode 100644
+index 0000000000000000000000000000000000000000..d6a034af6f4ddfce32df310fee57faff5e776c39
+--- /dev/null
++++ b/sales.csv
+@@ -0,0 +1,5 @@
++2026-01-02 09:14;r100;p1;2;700
++2026-01-02 09:14;r100;p3;1;450
++2026-01-02 11:40;r101;p4;6;40
++2026-01-03 10:05;r102;p2;1;650
++2026-01-03 10:09;r103;p4;-1;40
+diff --git a/shelf.go b/shelf.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..3bbaed4777be8edaf5ce10dabe8a998d587c3aad
+--- /dev/null
++++ b/shelf.go
+@@ -0,0 +1,37 @@
++package main
++
++import "fmt"
++
++type shelf struct {
++	products []product
++	names    map[string]bool
++}
++
++func (s *shelf) add(p product) {
++	if s.names == nil {
++		s.names = map[string]bool{}
++	}
++	p.name = s.free(p.name)
++	s.names[p.name] = true
++	s.products = append(s.products, p)
++}
++
++func (s *shelf) free(name string) string {
++	if !s.names[name] {
++		return name
++	}
++	for n := 2; ; n++ {
++		if next := fmt.Sprintf("%s (%d)", name, n); !s.names[next] {
++			return next
++		}
++	}
++}
++
++func (s *shelf) find(id string) (int, bool) {
++	for i, p := range s.products {
++		if p.id == id {
++			return i, true
++		}
++	}
++	return 0, false
++}
+diff --git a/till_test.go b/till_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..f845c268a33094b9e28f9956ca23aebc376e5abe
+--- /dev/null
++++ b/till_test.go
+@@ -0,0 +1,33 @@
++package main
++
++import (
++	"strings"
++	"testing"
++	"time"
++)
++
++func at(text string) time.Time {
++	t, err := time.Parse("2006-01-02 15:04", text)
++	if err != nil {
++		panic(err)
++	}
++	return t
++}
++
++func TestReport(t *testing.T) {
++	var s shelf
++	for _, p := range []product{{"p1", "Goat cheese", "dairy"}, {"p2", "Goat cheese", "dairy"}, {"p3", "Bread", "bakery"}} {
++		s.add(p)
++	}
++	got := report(s, []sale{
++		{at("2026-01-02 09:14"), "r1", "p1", 2, 700},
++		{at("2026-01-02 09:14"), "r1", "p3", 1, 450},
++		{at("2026-01-02 12:00"), "r2", "p2", 1, 600},
++		{at("2026-01-02 12:01"), "r2", "p9", 1, 100},
++	})
++	for _, line := range []string{"  dairy                20.00\n", "  Goat cheese (2)      6.00\n", "Receipts: 2\n", "Best hour: 2026-01-02 09:14 with 2 sales\n", "Unknown products: 1 sales\n"} {
++		if !strings.Contains(got, line) {
++			t.Errorf("%q is missing in\n%s", line, got)
++		}
++	}
++}

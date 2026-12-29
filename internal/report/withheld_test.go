@@ -26,6 +26,10 @@ func TestAPageSaysWhyATextIsMissingAndHowToSeeIt(t *testing.T) {
 			t.Errorf("the page does not say %q", want)
 		}
 	}
+	r.Items[0].Texts.Set(r.Items[0].Texts[1].Key, []result.Text{{Characters: 9, SHA256: "b", Withheld: result.Closed}})
+	if both := Page(r, nil); !strings.Contains(both, "holds the e-mail address of a person, or that comes from a project without a permissive licence, so") {
+		t.Error("the page does not name both reasons")
+	}
 	if links := strings.Count(plain, "](evidence/") - strings.Count(got, "](evidence/"); links < 1 || strings.Contains(got, "evidence/"+r.ID+"/)") {
 		t.Errorf("%d links went away with the text", links)
 	}

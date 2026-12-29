@@ -1,5 +1,5 @@
 import type { Case, Pass } from '../../../src/data/model.ts'
-import { METRICS, scorecard, type Measured } from '../../../src/data/scorecard.ts'
+import { isFilled, METRICS, scorecard, type Measured } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { suiteData } from '../../../src/data/store.server.ts'
 import { instrumentCases } from '../../../src/data/tools.ts'
@@ -25,15 +25,21 @@ const isInstrument = (test: string, tool: string): boolean =>
     instrumentCases(suite, suiteData(suite).cases).some((entry) => entry.id === test && entry.tool === tool),
   )
 
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+const capitals = (words: Words): Words => ({ en: capital(words.en), 'pt-br': capital(words['pt-br']) })
+
 /** The strip of one test of a tool; nothing where its tests ask something that is no number of ours. */
 export function fiveOfTest(test: string, tool: string): Five | undefined {
   const score = briefScoreOf(test, tool)
   if (!score?.answer || score.unused || isInstrument(test, tool)) return undefined
   const { card, answer, task } = score
+  const unnamed = card.model && card.rows.some((row) => row.id === 'right' && isFilled(row) && row.unasked)
   const five = fiveOf(card.rows, card.model, {
     answer,
     rival: RIVALS[tool],
     many: card.model ? undefined : task?.kept,
+    ...(unnamed && task && { right: capitals(task.kept) }),
   })
   return five.cells.some(({ sides }) => sides) ? five : undefined
 }
@@ -54,15 +60,13 @@ const FOUND: Record<Finding, State> = {
   open: 'open',
 }
 
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
-
 /** What the three sides of the page count, with the same words. */
 function countedOf(name: string, { totals, findings }: Result): Asked['counted'] {
   if (!totals) return undefined
   const { count, sides } = totals.main
   const words = TESTED[name]?.counted?.[count] ?? { en: count, 'pt-br': count }
   return {
-    name: { en: capital(words.en), 'pt-br': capital(words['pt-br']) },
+    name: capitals(words),
     state: FOUND[findings.skill],
     sides: [
       { value: sides.alone.right, of: sides.alone.of },

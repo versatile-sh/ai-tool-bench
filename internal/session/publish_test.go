@@ -350,6 +350,37 @@ func countsOfTheChecks(t *testing.T) map[string]any {
 	return fields
 }
 
+func countsOfTheJudge(t *testing.T, file string) map[string]bool {
+	t.Helper()
+	var plan struct{ Judge string }
+	_, err := toml.DecodeFile(strings.TrimSuffix(file, "-case.toml")+".toml", &plan)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && plan.Judge == "" {
+		return nil
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources, err := filepath.Glob(filepath.Join(filepath.Dir(file), plan.Judge, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, count := map[string]bool{}, regexp.MustCompile(`(?:\bcount\(|\{Name: )"(\w+)", `)
+	for _, source := range sources {
+		if strings.HasSuffix(source, "_test.go") {
+			continue
+		}
+		raw, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, match := range count.FindAllSubmatch(raw, -1) {
+			name := string(match[1])
+			fields[name+"_pct"], fields[name+"_count"] = true, true
+		}
+	}
+	return fields
+}
+
 func TestEveryCaseReadsFieldsThatARowHas(t *testing.T) {
 	raw, err := json.Marshal(Measures{PassesCheck: new(false), PassedAnyVersion: new(false), WarmUSD: new(0.0)})
 	if err != nil {
@@ -372,8 +403,9 @@ func TestEveryCaseReadsFieldsThatARowHas(t *testing.T) {
 			if _, err := toml.DecodeFile(file, &c); err != nil {
 				t.Fatal(err)
 			}
+			judged := countsOfTheJudge(t, file)
 			for _, metric := range c.Metrics {
-				if _, known := row[metric.Field]; !known {
+				if _, known := row[metric.Field]; !known && !judged[metric.Field] {
 					t.Errorf("%s: no row has the field %q, so %q would have no value", file, metric.Field, metric.Name)
 				}
 			}
@@ -537,7 +569,7 @@ func TestThePublishedRowsComeFromTheirRecordings(t *testing.T) {
 }
 
 func TestPublishingAgainLosesNothing(t *testing.T) {
-	filled := regexp.MustCompile(`(?m)^(date|runs|expect_items|limits|provisional|first_part) = .*\n|used = \d+, of = \d+|: [\w-]+ ran in \d+ sessions[^"\n]*`)
+	filled := regexp.MustCompile(`(?m)^(date|runs|expect_items|limits|provisional|first_part|public_with) = .*\n|used = \d+, of = \d+|: [\w-]+ ran in \d+ sessions[^"\n]*`)
 	from := map[string]string{}
 	if err := filepath.WalkDir("../../sessions", func(path string, _ fs.DirEntry, err error) error {
 		if err != nil || filepath.Ext(path) != ".toml" {

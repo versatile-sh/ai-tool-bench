@@ -4,6 +4,7 @@ import {
   capital,
   isOpen,
   isSmall,
+  limitsOf,
   sentence,
   sentenceOf,
 } from '../../app/components/score/words.ts'
@@ -19,6 +20,7 @@ import type { Answer } from '../data/scorecard.ts'
 import { situationId, situationOf } from '../data/situation.ts'
 import type { Tested } from '../data/tested.ts'
 import { int } from '../format.ts'
+import { TYPICAL } from '../i18n/asked.ts'
 import type { LanguageId } from '../languages.ts'
 import { both } from './say.ts'
 
@@ -63,8 +65,9 @@ export const VERDICTS: Record<VerdictId, Words> = {
       'Piora: mais para ler ou uma tarefa mais cara na maioria dos exemplos, menos respostas certas, ou mais de um décimo dos fatos se perde.',
   },
   unproven: {
-    en: 'The difference may be chance. Nothing is claimed, neither good nor bad.',
-    'pt-br': 'A diferença pode ser acaso. Nada é afirmado, nem bom nem ruim.',
+    en: 'No clear gain. The difference may be chance, or a saving is proven but something is lost or the work may have more mistakes. The situation says which.',
+    'pt-br':
+      'Sem ganho claro. A diferença pode ser acaso, ou a economia está comprovada mas algo se perde ou o trabalho pode ter mais erros. A situação diz qual dos casos.',
   },
   'almost-none': {
     en: 'The change is under 1%, too small to matter.',
@@ -129,6 +132,12 @@ const NO_ANSWER: Record<'self-check' | 'no-result', Words> = {
   'no-result': { en: 'Not tested yet', 'pt-br': 'Ainda sem teste' },
 }
 
+/** What an open result rules out for a typical example, as a sentence of its own. */
+const limited = (language: LanguageId, answer: Answer, noun: Words): string | undefined =>
+  limitsOf(language, answer).length > 0
+    ? `${noun[language]}: ${limitsOf(language, answer).join(', ')}.`
+    : undefined
+
 /** What a score answers: nothing about a tool that no run used, and how far a first part is. */
 function answerFrom({ answer, task, tested, unused, first }: Brief): Verdict | undefined {
   if (unused)
@@ -140,6 +149,7 @@ function answerFrom({ answer, task, tested, unused, first }: Brief): Verdict | u
   if (!answer) return undefined
   const kept = task?.kept ?? FACTS
   const toned = toneOf(answer)
+  const noun = task && TYPICAL[task.items.en]
   return Object.assign(
     {
       id: idOf(answer, toned),
@@ -151,6 +161,7 @@ function answerFrom({ answer, task, tested, unused, first }: Brief): Verdict | u
       sentence: both((language) =>
         [
           sentence(sentenceOf(language, answer, kept[language])),
+          noun && limited(language, answer, noun),
           first && `${capital((isOpen(answer) ? decisionWords : firstPartWords)(language, first))}.`,
         ]
           .filter(Boolean)

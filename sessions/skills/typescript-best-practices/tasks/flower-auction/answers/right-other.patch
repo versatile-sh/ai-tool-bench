@@ -1,0 +1,69 @@
+diff --git a/README.md b/README.md
+index 6f9480e941e9a4cbac4d599b78cd93210d95ba00..dbbbe8e80b9d961bdc7efc91b6c06760a4ba246e 100644
+--- a/README.md
++++ b/README.md
+@@ -21,6 +21,8 @@ The clock in the hall sends one message on each line, as JSON. Others wrote that
+ | `checked` | `lot` | a text that is not empty |
+ |  | `grade` | one of `A`, `B`, `C` |
+ |  | `day` | a day that exists, such as `2026-01-31` |
++| `split` | `lot` | a text that is not empty |
++|  | `parts` | a list with at least one entry, each with `lot` (a text that is not empty) and `stems` (a whole number, 1 or more) |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/hall.ts b/src/hall.ts
+index 4cde40eaec68223959fb912b6fb7b27ec977c714..c09bcff4e023bb2c5a5ebbfee4612663fc2fbd3a 100644
+--- a/src/hall.ts
++++ b/src/hall.ts
+@@ -21,6 +21,10 @@ export class Hall {
+       case 'checked':
+         lot.grade = message.grade
+         break
++      case 'split':
++        if (lot.buyer !== undefined) break
++        this.lots.splice(this.lots.indexOf(lot), 1, ...message.parts.map((part) => ({ ...lot, name: part.lot, stems: part.stems })))
++        break
+     }
+   }
+ 
+diff --git a/src/messages.ts b/src/messages.ts
+index eedd4372626c66b3f855442ae53505c8b0fe5363..cb8f581c40a8f7424dd1803212f073ba801b93cf 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'offered'; lot: string; grower: string; stems: number }
+   | { kind: 'sold'; lot: string; buyer: string; cents: number }
+   | { kind: 'checked'; lot: string; grade: 'A' | 'B' | 'C'; day: string }
++  | { kind: 'split'; lot: string; parts: { lot: string; stems: number }[] }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['offered', { lot: isText, grower: isText, stems: isWhole(1) }],
++  ['sold', { lot: isText, buyer: isText, cents: isWhole(1) }],
++  ['checked', { lot: isText, grade: isOneOf(['A', 'B', 'C']), day: isDay }],
++  ['split', { lot: isText, parts: isList({ lot: isText, stems: isWhole(1) }) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }

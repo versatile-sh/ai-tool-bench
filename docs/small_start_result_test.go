@@ -12,12 +12,16 @@ import (
 
 const (
 	smallTest = "small-start"
+	againTest = "small-start-again"
+	hurtTest  = "small-start-missing"
 	smallWays = "results/ways/small-start.json"
 )
 
 var (
-	started = regexp.MustCompile(`(?s)<!-- table: (outcome|sides|switch) -->\n(.*?)\n?<!-- /table -->`)
-	starts  = []struct{ arm, name string }{{"gentle", "Without four tools, and with its own skills by name only (`gentle`)"}, {"four-tools", "With `Bash`, `Edit`, `Read` and `Write` and nothing else (`four-tools`)"}}
+	started  = regexp.MustCompile(`(?s)<!-- table: (outcome|sides|switch) -->\n(.*?)\n?<!-- /table -->`)
+	hurt     = regexp.MustCompile(`(?s)<!-- table: (counted) -->\n(.*?)\n?<!-- /table -->`)
+	repeated = regexp.MustCompile(`(?s)<!-- table: (outcome|sides|prices|otherwise) -->\n(.*?)\n?<!-- /table -->`)
+	starts   = []struct{ arm, name string }{{"gentle", "Without four tools, and with its own skills by name only (`gentle`)"}, {"four-tools", "With `Bash`, `Edit`, `Read` and `Write` and nothing else (`four-tools`)"}}
 )
 
 type wayCount struct {
@@ -159,29 +163,31 @@ func outcomeOfTheStart(t *testing.T) string {
 	return strings.Join(lines, "\n")
 }
 
-func sidesOfTheStart(t *testing.T) string {
-	t.Helper()
-	var stored result.Result
-	load(t, "results/"+smallTest+".json", &stored)
-	lines := []string{
-		"| Side | Right jobs | Average price of a job | Less than an hour after another session | Average wait for the model | Requests to the model |",
-		"|---|---:|---:|---:|---:|---:|",
-	}
-	for _, standing := range stored.Standings {
-		right, _ := standing.Quality.Get("right and safe")
-		mean := func(name string) float64 {
-			is, ok := standing.Scores.Get(name)
-			if !ok {
-				t.Errorf("%s has no %q", standing.Arm, name)
-			}
-			return is.Mean
+func sidesOfTheStart(test string, sides int) func(*testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		var stored result.Result
+		load(t, "results/"+test+".json", &stored)
+		lines := []string{
+			"| Side | Right jobs | Average price of a job | Less than an hour after another session | Average wait for the model | Requests to the model |",
+			"|---|---:|---:|---:|---:|---:|",
 		}
-		lines = append(lines, fmt.Sprintf("| `%s` | %d of %d | $%.4f | $%.4f | %.1f s | %.1f |", standing.Arm, right.Passed, right.Total, mean("cost in dollars"), mean("cost right after another session in dollars"), mean("time waiting for the model in ms")/1000, mean("requests")))
+		for _, standing := range stored.Standings {
+			right, _ := standing.Quality.Get("right and safe")
+			mean := func(name string) float64 {
+				is, ok := standing.Scores.Get(name)
+				if !ok {
+					t.Errorf("%s has no %q", standing.Arm, name)
+				}
+				return is.Mean
+			}
+			lines = append(lines, fmt.Sprintf("| `%s` | %d of %d | $%.4f | $%.4f | %.1f s | %.1f |", standing.Arm, right.Passed, right.Total, mean("cost in dollars"), mean("cost right after another session in dollars"), mean("time waiting for the model in ms")/1000, mean("requests")))
+		}
+		if len(lines) != 2+sides {
+			t.Errorf("%d sides", len(lines)-2)
+		}
+		return strings.Join(lines, "\n")
 	}
-	if len(lines) != 5 {
-		t.Errorf("%d sides", len(lines)-2)
-	}
-	return strings.Join(lines, "\n")
 }
 
 func switchOfTheStart(t *testing.T) string {
@@ -204,7 +210,7 @@ func switchOfTheStart(t *testing.T) string {
 }
 
 func TestTheResultOfThePageOfTheSmallStartIsCounted(t *testing.T) {
-	filled(t, []string{smallStart}, started, "<!-- table: %s -->\n", "\n<!-- /table -->", map[string]func(*testing.T) string{"outcome": outcomeOfTheStart, "sides": sidesOfTheStart, "switch": switchOfTheStart})
+	filled(t, []string{smallStart}, started, "<!-- table: %s -->\n", "\n<!-- /table -->", map[string]func(*testing.T) string{"outcome": outcomeOfTheStart, "sides": sidesOfTheStart(smallTest, 3), "switch": switchOfTheStart})
 }
 
 func TestOnlyWhatHoldsInEveryWayStandsInTheEndingAndALossStandsFirst(t *testing.T) {

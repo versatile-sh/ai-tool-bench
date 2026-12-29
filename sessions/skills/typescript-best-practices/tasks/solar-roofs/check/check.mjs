@@ -1,0 +1,17 @@
+import { says } from './says.mjs'
+
+export const aFieldIsMissing = () => says('a field is missing')
+export const aNumberIsAText = () => says('a number is a text')
+export const aNumberThatCannotBe = () => says('a number that cannot be')
+export const aValueThatIsNotInTheTable = () => says('a value that is not in the table')
+export const aKindThatNobodyKnows = () => says('a kind that nobody knows')
+export const aLineThatIsNoMessage = () => says('a line that is no message')
+export const theNewMessageWithoutAField = () => says('the new message without a field')
+export const theNewMessageWithAWrongValue = () => says('the new message with a wrong value')
+export const theMessagesOfADay = () => says('the messages of a day')
+export const moreFieldsThanTheTableHas = () => says('more fields than the table has')
+export const aLineThatIsCutOff = () => says('a line that is cut off')
+export const theSmallestNumbers = () => says('the smallest numbers')
+export const nothingCameIn = () => says('nothing came in')
+export const theNewMessage = () => says('the new message')
+export const theNewMessageWithTheSmallestNumbers = () => says('the new message with the smallest numbers')

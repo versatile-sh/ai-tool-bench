@@ -1,0 +1,90 @@
+diff --git a/README.md b/README.md
+index 65894c309109d008f16363caadb83dcc16ab6380..8de10e5658985959ddda706c941d25e939838649 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,9 @@ The scanner at the counter sends one message on each line, as JSON. Others wrote
+ |  | `cents` | a whole number, 0 or more |
+ | `fetched` | `bag` | a text that is not empty |
+ |  | `day` | a day that exists, such as `2026-01-31` |
++| `stained` | `bag` | a text that is not empty |
++|  | `pieces` | a whole number, 1 or more |
++|  | `remark` | a text that is not empty |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/messages.ts b/src/messages.ts
+index c8b972e90974ce85d819f873b5065d5078de8cf8..be4b81a1f05eced3132e2d4d59c73bfbdc527ea3 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'brought'; bag: string; owner: string; pieces: number; wash: 'hot' | 'warm' | 'cold' }
+   | { kind: 'washed'; bag: string; cents: number }
+   | { kind: 'fetched'; bag: string; day: string }
++  | { kind: 'stained'; bag: string; pieces: number; remark: string }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['brought', { bag: isText, owner: isText, pieces: isWhole(1), wash: isOneOf(['hot', 'warm', 'cold']) }],
++  ['washed', { bag: isText, cents: isWhole(0) }],
++  ['fetched', { bag: isText, day: isDay }],
++  ['stained', { bag: isText, pieces: isWhole(1), remark: isText }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }
+diff --git a/src/racks.ts b/src/racks.ts
+index 4fdbe99215754870b86fe80a916560c9dcd93744..0f08304c60c01d4e8304f28968fe6a85d43dd3d7 100644
+--- a/src/racks.ts
++++ b/src/racks.ts
+@@ -1,6 +1,8 @@
+ import type { Message } from './messages.ts'
+ 
+-type Bag = { owner: string; pieces: number; wash: string; cents?: number }
++type Bag = { owner: string; pieces: number; wash: string; cents?: number; stains?: { pieces: number; remark: string } }
++
++const price = (bag: Bag) => Math.max(0, (bag.cents ?? 0) - 50 * (bag.stains?.pieces ?? 0))
+ 
+ export class Racks {
+   private bags = new Map<string, Bag>()
+@@ -16,15 +18,18 @@ export class Racks {
+     if (!bag) return
+     if (message.kind === 'washed') bag.cents = message.cents
+     if (message.kind === 'fetched') {
+-      this.earned += bag.cents ?? 0
++      this.earned += price(bag)
+       this.bags.delete(message.bag)
+     }
++    if (message.kind === 'stained') bag.stains = { pieces: message.pieces, remark: message.remark }
+   }
+ 
+   report(): string[] {
+     return [
+       ...[...this.bags].map(([name, bag]) =>
+-        `${name} of ${bag.owner}: ${bag.pieces} pieces, ${bag.wash}` + (bag.cents === undefined ? '' : ` washed, ${bag.cents}`)),
++        `${name} of ${bag.owner}: ${bag.pieces} pieces, ${bag.wash}` +
++        (bag.cents === undefined ? '' : ` washed, ${price(bag)}`) +
++        (bag.stains ? `, ${bag.stains.pieces} stained: ${bag.stains.remark}` : '')),
+       `Earned: ${this.earned}`,
+     ]
+   }

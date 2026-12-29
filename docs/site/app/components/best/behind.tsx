@@ -7,6 +7,7 @@ import { useLanguage } from '../use-language.ts'
 import { decidedBy } from './badges.ts'
 import type { JobRow, Row } from './data.server.ts'
 import { isSpoken, knownWords, listedJob, lossBadge, savedWords } from './words.ts'
+import { NOT_RELEASED } from '../../../src/data/release.ts'
 
 /** The price or the length without a tool, in per cent: the whole bar. */
 export const WHOLE = 100
@@ -128,7 +129,10 @@ export function Behind({
     ],
     [
       t('Tested', 'Testado'),
-      [row.way ? undefined : row.name, choice.version, setting[language]].filter(Boolean).join(' '),
+      [row.way ? undefined : row.name, row.unreleased ? undefined : choice.version, setting[language]]
+        .filter(Boolean)
+        .concat(row.unreleased ? `(${NOT_RELEASED[language]})` : [])
+        .join(' '),
     ],
     [t('Without installing', 'Sem instalar nada'), simpler && <Simpler row={simpler} />],
   ]

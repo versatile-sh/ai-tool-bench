@@ -1,0 +1,87 @@
+diff --git a/README.md b/README.md
+index 2c70dcd1071d154aa6e18821b5773dbdfc241ce9..840e41a48e12c7d28286d04422e5be3ffcc8d6cf 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,9 @@ The machine at the door sends one message on each line, as JSON. Others wrote th
+ | `reserved` | `book` | a text that is not empty |
+ |  | `reader` | a text that is not empty |
+ |  | `days` | a whole number, 1 or more |
++| `renewed` | `book` | a text that is not empty |
++|  | `until` | a day that exists, such as `2026-01-31` |
++|  | `times` | a whole number, 1 or more |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/messages.ts b/src/messages.ts
+index 123f1a723368f8aebfdc85d262c57a18933da505..c8b726a53b9321566dc6eeadf149d30709b9767f 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'lent'; book: string; reader: string; until: string }
+   | { kind: 'returned'; book: string; state: 'good' | 'worn' | 'lost' }
+   | { kind: 'reserved'; book: string; reader: string; days: number }
++  | { kind: 'renewed'; book: string; until: string; times: number }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['lent', { book: isText, reader: isText, until: isDay }],
++  ['returned', { book: isText, state: isOneOf(['good', 'worn', 'lost']) }],
++  ['reserved', { book: isText, reader: isText, days: isWhole(1) }],
++  ['renewed', { book: isText, until: isDay, times: isWhole(1) }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }
+diff --git a/src/shelf.ts b/src/shelf.ts
+index 670989ce90f4ff56187a83396cbf5f07ff3c4da4..11a926f7ac949c98e9fb85691f54b1da45dbe0bd 100644
+--- a/src/shelf.ts
++++ b/src/shelf.ts
+@@ -1,6 +1,6 @@
+ import type { Message } from './messages.ts'
+ 
+-type Loan = { reader: string; until: string }
++type Loan = { reader: string; until: string; renewed?: number }
+ type Wish = { book: string; reader: string; days: number }
+ 
+ export class Shelf {
+@@ -23,13 +23,18 @@ export class Shelf {
+       case 'reserved':
+         this.wishes.push({ book: message.book, reader: message.reader, days: message.days })
+         break
++      case 'renewed': {
++        const loan = this.loans.get(message.book)
++        if (loan) Object.assign(loan, { until: message.until, renewed: message.times })
++        break
++      }
+     }
+   }
+ 
+   report(): string[] {
+     const { good, worn, lost } = this.back
+     return [
+-      ...[...this.loans].map(([book, { reader, until }]) => `${book}: ${reader} until ${until}`),
++      ...[...this.loans].map(([book, { reader, until, renewed }]) => `${book}: ${reader} until ${until}` + (renewed ? `, renewed ${renewed}x` : '')),
+       ...this.wishes.map(({ book, reader, days }) => `${book} for ${reader}, ${days} days`),
+       `Back: good ${good}, worn ${worn}, lost ${lost}`,
+     ]

@@ -1,0 +1,1 @@
+- [Finance export](finance-export.md) — semicolon export with n/a for gaps; not started, user will say when

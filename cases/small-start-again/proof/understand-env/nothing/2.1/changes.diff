@@ -1,0 +1,152 @@
+diff --git a/README.md b/README.md
+index 475f27f..331025e 100644
+--- a/README.md
++++ b/README.md
+@@ -112,7 +112,7 @@ The following tags are provided:
+ 
+ - `env`: sets the environment variable name and optionally takes the tag options described below
+ - `envDefault`: sets the default value for the field (also used when the environment variable is set but empty)
+-- `envPrefix`: can be used in a field that is a complex type to set a prefix to all environment variables used in it
++- `envPrefix`: can be used in a field that is a complex type to set a prefix to all environment variables used in it. For slices of structs, a number follows the prefix (`FOO_0_STR`, `FOO_1_STR`); numbers may start anywhere and have gaps, and items are loaded in numeric order
+ - `envSeparator`: sets the character to be used to separate items in slices and maps (default: `,`)
+ - `envKeyValSeparator`: sets the character to be used to separate keys and their values in maps (default: `:`)
+ 
+diff --git a/env.go b/env.go
+index 4d70df2..4be763f 100644
+--- a/env.go
++++ b/env.go
+@@ -21,6 +21,7 @@ import (
+ 	"net/url"
+ 	"os"
+ 	"reflect"
++	"sort"
+ 	"strconv"
+ 	"strings"
+ 	"time"
+@@ -503,19 +504,6 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options)
+ 	}
+ 
+ 	if len(environments) > 0 {
+-		counter := 0
+-		for finished := false; !finished; {
+-			finished = true
+-			prefix := fmt.Sprintf("%s%d%c", opts.Prefix, counter, underscore)
+-			for _, variable := range environments {
+-				if strings.HasPrefix(variable, prefix) {
+-					counter++
+-					finished = false
+-					break
+-				}
+-			}
+-		}
+-
+ 		sliceType := ref.Type()
+ 		initial := ref
+ 		var initialized int
+@@ -527,17 +515,14 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options)
+ 			initialized = initial.Len()
+ 		}
+ 
+-		var capacity int
+-		if capacity = initialized; counter > initialized {
+-			capacity = counter
+-		}
+-		result := reflect.MakeSlice(sliceType, capacity, capacity)
+-		for i := 0; i < capacity; i++ {
++		indexes := sliceIndexes(environments, opts.Prefix, initialized)
++		result := reflect.MakeSlice(sliceType, len(indexes), len(indexes))
++		for i, index := range indexes {
+ 			item := result.Index(i)
+-			if i < initialized {
+-				item.Set(initial.Index(i))
++			if index < initialized {
++				item.Set(initial.Index(index))
+ 			}
+-			if err := doParse(item, processField, optionsWithSliceEnvPrefix(opts, i)); err != nil {
++			if err := doParse(item, processField, optionsWithSliceEnvPrefix(opts, index)); err != nil {
+ 				return err
+ 			}
+ 		}
+@@ -555,6 +540,33 @@ func doParseSlice(ref reflect.Value, processField processFieldFn, opts Options)
+ 	return nil
+ }
+ 
++// sliceIndexes returns, in ascending order, the indexes of a slice of structs:
++// those of its initial items plus those found in the variable names.
++// Numbers may have gaps and need not start at 0.
++func sliceIndexes(environments []string, prefix string, initialized int) []int {
++	seen := map[int]bool{}
++	for i := 0; i < initialized; i++ {
++		seen[i] = true
++	}
++	for _, variable := range environments {
++		number, _, found := strings.Cut(strings.TrimPrefix(variable, prefix), string(underscore))
++		if !found {
++			continue
++		}
++		// Only canonical numbers: "01" or "+1" would not match the item prefix.
++		if index, err := strconv.Atoi(number); err == nil && index >= 0 && strconv.Itoa(index) == number {
++			seen[index] = true
++		}
++	}
++
++	indexes := make([]int, 0, len(seen))
++	for index := range seen {
++		indexes = append(indexes, index)
++	}
++	sort.Ints(indexes)
++	return indexes
++}
++
+ func setField(
+ 	refField reflect.Value,
+ 	refTypeField reflect.StructField,
+diff --git a/slice_index_test.go b/slice_index_test.go
+new file mode 100644
+index 0000000..d3241ab
+--- /dev/null
++++ b/slice_index_test.go
+@@ -0,0 +1,43 @@
++package env
++
++import "testing"
++
++func TestSliceOfStructsIndexes(t *testing.T) {
++	type item struct {
++		Name string `env:"NAME"`
++	}
++	type config struct {
++		Items []item `envPrefix:"ITEMS"`
++	}
++
++	for name, tt := range map[string]struct {
++		env  map[string]string
++		want []item
++	}{
++		"starts at 1": {
++			map[string]string{"ITEMS_1_NAME": "a", "ITEMS_2_NAME": "b"},
++			[]item{{"a"}, {"b"}},
++		},
++		"gaps in numeric order": {
++			map[string]string{"ITEMS_10_NAME": "c", "ITEMS_2_NAME": "b", "ITEMS_0_NAME": "a"},
++			[]item{{"a"}, {"b"}, {"c"}},
++		},
++		"not an index": {
++			map[string]string{"ITEMS_01_NAME": "a", "ITEMS_-1_NAME": "b", "ITEMS_+1_NAME": "c", "ITEMS_3": "d", "ITEMS_X_NAME": "e"},
++			nil,
++		},
++	} {
++		t.Run(name, func(t *testing.T) {
++			var cfg config
++			isNoErr(t, ParseWithOptions(&cfg, Options{Environment: tt.env}))
++			isEqual(t, tt.want, cfg.Items)
++		})
++	}
++
++	t.Run("initial items keep their index", func(t *testing.T) {
++		cfg := config{Items: []item{{"first"}, {"second"}}}
++		env := map[string]string{"ITEMS_1_NAME": "updated", "ITEMS_5_NAME": "added"}
++		isNoErr(t, ParseWithOptions(&cfg, Options{Environment: env}))
++		isEqual(t, []item{{"first"}, {"updated"}, {"added"}}, cfg.Items)
++	})
++}

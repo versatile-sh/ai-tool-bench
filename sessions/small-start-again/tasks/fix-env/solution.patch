@@ -1,0 +1,51 @@
+diff --git b/env.go a/env.go
+index fa69998..4d70df2 100644
+--- b/env.go
++++ a/env.go
+@@ -561,12 +561,17 @@ func setField(
+ 	opts Options,
+ 	fieldParams FieldParams,
+ ) (bool, error) {
+-	value, _, err := get(fieldParams, opts)
++	value, isDefault, err := get(fieldParams, opts)
+ 	if err != nil {
+ 		return false, err
+ 	}
+ 
+-	if value != "" && (!opts.SetDefaultsForZeroValuesOnly || refField.IsZero()) {
++	// SetDefaultsForZeroValuesOnly is about defaults: a real env value
++	// should still win over a non-zero field. The previous form treated
++	// any non-empty value as a default, so an explicit env override was
++	// silently dropped when the destination already held something
++	// non-zero. See #364.
++	if value != "" && (!isDefault || !opts.SetDefaultsForZeroValuesOnly || refField.IsZero()) {
+ 		return true, set(refField, refTypeField, value, opts.FuncMap)
+ 	}
+ 
+diff --git b/env_test.go a/env_test.go
+index af3e731..23edc6f 100644
+--- b/env_test.go
++++ a/env_test.go
+@@ -2355,6 +2355,22 @@ func TestSetDefaultsForZeroValuesOnly(t *testing.T) {
+ 	}
+ }
+ 
++// Regression for #364: SetDefaultsForZeroValuesOnly is about defaults.
++// An env value set in the environment should still win over a non-zero
++// field, otherwise users can't override pre-populated config via env at
++// all.
++func TestSetDefaultsForZeroValuesOnly_EnvOverridesNonZero(t *testing.T) {
++	type Config struct {
++		Username string `env:"USERNAME" envDefault:"admin"`
++	}
++	cfg := Config{Username: "root"}
++	isNoErr(t, ParseWithOptions(&cfg, Options{
++		Environment:                  map[string]string{"USERNAME": "user1"},
++		SetDefaultsForZeroValuesOnly: true,
++	}))
++	isEqual(t, "user1", cfg.Username)
++}
++
+ func TestParseWithOptionsRenamedPrefix(t *testing.T) {
+ 	type Config struct {
+ 		Str string `env:"STR"`

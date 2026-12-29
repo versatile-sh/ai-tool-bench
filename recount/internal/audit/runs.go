@@ -268,6 +268,11 @@ func (a *auditor) checksInRuns(shown node, name, arm, against string) (string, m
 	a.report.number(block.at("pairs"), float64(got.Pairs))
 	a.report.number(block.at("dropped"), float64(got.Broken))
 	a.report.number(shown.at("margin_points"), margin)
+	at := slices.IndexFunc(a.spec.Metrics, func(m metricSpec) bool { return m.Name == name })
+	asked := at < 0 || a.spec.Metrics[at].asked()
+	if got.Pairs == 0 && !asked {
+		return a.notAsked(shown, block)
+	}
 	if got.Pairs == 0 {
 		a.report.text(shown.at("verdict"), notProven)
 		return notProven, measure{block: shown, metric: metricSpec{Name: name}, alone: notProven, coin: 1, check: true}
@@ -299,16 +304,20 @@ func (a *auditor) checksInRuns(shown node, name, arm, against string) (string, m
 	case low > -margin && high >= 0:
 		alone = held
 	}
-	if at := slices.IndexFunc(a.spec.Metrics, func(m metricSpec) bool { return m.Name == name }); at >= 0 && !a.spec.Metrics[at].asked() {
-		a.report.text(block.at("alone"), notAsked)
-		a.report.text(shown.at("verdict"), notAsked)
-		a.report.number(block.at("questions"), 0)
-		a.report.number(block.at("corrected_p"), 0)
-		a.lost(block, "")
-		return notAsked, measure{alone: notAsked}
+	if !asked {
+		return a.notAsked(shown, block)
 	}
 	a.report.text(block.at("alone"), alone)
 	return alone, measure{block: shown, metric: metricSpec{Name: name}, alone: alone, coin: got.Coin, check: true, families: got.Families, loss: lossWords(got.Deepest, arm, against)}
+}
+
+func (a *auditor) notAsked(shown, block node) (string, measure) {
+	a.report.text(block.at("alone"), notAsked)
+	a.report.text(shown.at("verdict"), notAsked)
+	a.report.number(block.at("questions"), 0)
+	a.report.number(block.at("corrected_p"), 0)
+	a.lost(block, "")
+	return notAsked, measure{alone: notAsked}
 }
 
 func lossWords(group *stats.Loss, arm, against string) string {
@@ -454,6 +463,10 @@ func (a *auditor) otherMeasures(shown *shownVerdict) {
 			word, to = held, lostToQuestions
 		}
 		block := one.block.at("pairs")
+		if slices.ContainsFunc(a.spec.Metrics, func(m metricSpec) bool { return m.Name == one.metric.Name && m.AskedLate }) {
+			word = notAsked
+			a.report.flag(block.at("asked_late"), true)
+		}
 		a.report.number(block.at("questions"), float64(len(asked)))
 		a.report.number(block.at("corrected_p"), stats.Round(corrected, 4))
 		a.lost(block, to)
@@ -463,8 +476,13 @@ func (a *auditor) otherMeasures(shown *shownVerdict) {
 				continue
 			}
 			shown.checks[i].word = word
-			if i == 0 {
+			if word == notAsked {
+				shown.checks[i].loss = ""
+			}
+			if i == 0 && word != notAsked {
 				shown.quality = word
+			} else if i == 0 {
+				shown.quality = ""
 			}
 		}
 	}

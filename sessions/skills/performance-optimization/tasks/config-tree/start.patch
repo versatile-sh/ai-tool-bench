@@ -1,0 +1,329 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..be59eeea61fe064d056da727b1a1a951027a6f5a
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,35 @@
++# Config tree
++
++Joins the settings of a company into one file, and says what each program gets.
++
++```sh
++go run . settings.txt main
++```
++
++```text
++[base]                       a section
++region = north
++host = ${region}.example     another setting of the finished section goes in here
++
++[shop]
++use base                     everything of base, too
++host = shop.${region}.example
++```
++
++The second argument is the section that is printed.
++
++- `use` can stand in each section, several times and in every place. The settings of a used section come first, in the order of the `use` lines, and the own settings of the section come last. Later ones win.
++- `${name}` is replaced by the finished value of this setting, and that one may use other settings again. A name that nobody knows stays as it is. A setting that needs itself is an error.
++- A section that uses itself, also over others, is an error.
++- When one section sets the same name twice, the last one wins, and a warning says how often that was in the whole file.
++
++## What is printed
++
++All settings of the section in the order of the alphabet, one in each line, as `name = value`. Then `Warnings: ` with the number of names that were set again in the same section.
++
++## How much there is
++
++- A program writes our file. It has up to 100,000 lines.
++- The largest section has 90,000 settings of its own. In another file there are 1,500 sections with 60 settings each, and one section uses them all. New names stand at the top of the file.
++- Sections use others up to 40 levels deep, mostly two of the level below, and these two use the same ones again.
++- Some values are made of 30 others, each of them of the one before it, and that one stands in them twice or three times. Only the outermost is used in a file, and there it is cut to its first 200 letters.
+diff --git a/config_test.go b/config_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..13b097b72644f5ad03ce9b4506bb2c55b4c91a64
+--- /dev/null
++++ b/config_test.go
+@@ -0,0 +1,17 @@
++package main
++
++import "testing"
++
++func TestOutput(t *testing.T) {
++	text := "[base]\nregion = north\nhost = ${region}.example\n\n[shop]\nhost = shop.${region}.example\nuse base\nport = 1\nport = 2\npath = ${what}\n"
++	got, err := output(text, "shop")
++	want := "host = shop.north.example\npath = ${what}\nport = 2\nregion = north\nWarnings: 1\n"
++	if err != nil || got != want {
++		t.Errorf("%v, got\n%swant\n%s", err, got, want)
++	}
++	for _, wrong := range []string{"[a]\nuse a\n", "[a]\nx = ${y}\ny = ${x}\n", "x = 1\n", "[b]\n"} {
++		if got, err := output(wrong, "a"); err == nil {
++			t.Errorf("%q gives %q", wrong, got)
++		}
++	}
++}
+diff --git a/fill.go b/fill.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a8c63ab5bada9f5b75fe793118c46b85f9d81a8
+--- /dev/null
++++ b/fill.go
+@@ -0,0 +1,45 @@
++package main
++
++import (
++	"fmt"
++	"strings"
++)
++
++const longest = 200
++
++type filler struct {
++	raw    map[string]string
++	inside map[string]bool
++}
++
++func (f *filler) value(name string) (string, error) {
++	if f.inside[name] {
++		return "", fmt.Errorf("the setting %s needs itself", name)
++	}
++	f.inside[name] = true
++	defer delete(f.inside, name)
++	var out strings.Builder
++	rest := f.raw[name]
++	for {
++		before, after, more := strings.Cut(rest, "${")
++		inner, behind, closed := strings.Cut(after, "}")
++		if !more || !closed {
++			out.WriteString(rest)
++			break
++		}
++		out.WriteString(before)
++		if _, known := f.raw[inner]; known {
++			value, err := f.value(inner)
++			if err != nil {
++				return "", err
++			}
++			out.WriteString(value)
++		} else {
++			out.WriteString("${" + inner + "}")
++		}
++		rest = behind
++	}
++	value := out.String()
++	value = value[:min(longest, len(value))]
++	return value, nil
++}
+diff --git a/go.mod b/go.mod
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b0e6f804bc2321ca2c7807fe19abadccfb82b93
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module company.example/config
++
++go 1.27
+diff --git a/join.go b/join.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c2ea7bb0747bb1cd8fdb1a28126e42aafaca23e6
+--- /dev/null
++++ b/join.go
+@@ -0,0 +1,34 @@
++package main
++
++import "fmt"
++
++type joiner struct {
++	file   file
++	inside map[string]bool
++}
++
++func (j *joiner) join(title string) (map[string]string, error) {
++	one := j.file.sections[title]
++	if one == nil {
++		return nil, fmt.Errorf("there is no section %s", title)
++	}
++	if j.inside[title] {
++		return nil, fmt.Errorf("the section %s uses itself", title)
++	}
++	j.inside[title] = true
++	defer delete(j.inside, title)
++	all := map[string]string{}
++	for _, used := range one.uses {
++		more, err := j.join(used)
++		if err != nil {
++			return nil, err
++		}
++		for name, value := range more {
++			all[name] = value
++		}
++	}
++	for _, s := range one.settings {
++		all[s.name] = s.value
++	}
++	return all, nil
++}
+diff --git a/main.go b/main.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b3c01e63716212d5f95bce619a5884984cd5e3c
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,23 @@
++package main
++
++import (
++	"fmt"
++	"os"
++)
++
++func main() {
++	if len(os.Args) != 3 {
++		fmt.Fprintln(os.Stderr, "usage: config settings.txt section")
++		os.Exit(2)
++	}
++	text, err := os.ReadFile(os.Args[1])
++	if err == nil {
++		var out string
++		if out, err = output(string(text), os.Args[2]); err == nil {
++			fmt.Print(out)
++			return
++		}
++	}
++	fmt.Fprintln(os.Stderr, err)
++	os.Exit(1)
++}
+diff --git a/output.go b/output.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7a0a4d3d6739fb6539473bf077311699fa90857
+--- /dev/null
++++ b/output.go
+@@ -0,0 +1,47 @@
++package main
++
++import (
++	"fmt"
++	"strings"
++)
++
++func inOrder(f file, settings map[string]string) []string {
++	var names []string
++	for _, title := range f.titles {
++		for _, s := range f.sections[title].settings {
++			at := len(names)
++			for at > 0 && names[at-1] > s.name {
++				at--
++			}
++			if _, used := settings[s.name]; used && (at == 0 || names[at-1] != s.name) {
++				names = append(names, "")
++				copy(names[at+1:], names[at:])
++				names[at] = s.name
++			}
++		}
++	}
++	return names
++}
++
++func output(text, title string) (string, error) {
++	f, err := read(text)
++	if err != nil {
++		return "", err
++	}
++	j := joiner{file: f, inside: map[string]bool{}}
++	all, err := j.join(title)
++	if err != nil {
++		return "", err
++	}
++	fill := filler{raw: all, inside: map[string]bool{}}
++	var out strings.Builder
++	for _, name := range inOrder(f, all) {
++		value, err := fill.value(name)
++		if err != nil {
++			return "", err
++		}
++		fmt.Fprintf(&out, "%s = %s\n", name, value)
++	}
++	fmt.Fprintf(&out, "Warnings: %d\n", f.warnings)
++	return out.String(), nil
++}
+diff --git a/section.go b/section.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..76fb38ecbcf0fb2332c4c16478907412ee1c70c2
+--- /dev/null
++++ b/section.go
+@@ -0,0 +1,63 @@
++package main
++
++import (
++	"fmt"
++	"strings"
++)
++
++type setting struct{ name, value string }
++
++type section struct {
++	uses     []string
++	settings []setting
++}
++
++type file struct {
++	sections map[string]*section
++	titles   []string
++	warnings int
++}
++
++func read(text string) (file, error) {
++	f := file{sections: map[string]*section{}}
++	var now *section
++	n := 0
++	for line := range strings.Lines(text) {
++		n++
++		line = strings.TrimSpace(line)
++		name, value, isSetting := strings.Cut(line, "=")
++		used, isUse := strings.CutPrefix(line, "use ")
++		switch {
++		case line == "":
++		case strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]"):
++			title := line[1 : len(line)-1]
++			if f.sections[title] != nil {
++				return f, fmt.Errorf("line %d: the section %s is there twice", n, title)
++			}
++			now = &section{}
++			f.sections[title] = now
++			f.titles = append(f.titles, title)
++		case now == nil:
++			return f, fmt.Errorf("line %d stands in no section", n)
++		case isSetting:
++			one := setting{strings.TrimSpace(name), strings.TrimSpace(value)}
++			again := false
++			for i := range now.settings {
++				if now.settings[i].name == one.name {
++					now.settings[i].value = one.value
++					again = true
++				}
++			}
++			if again {
++				f.warnings++
++			} else {
++				now.settings = append(now.settings, one)
++			}
++		case isUse:
++			now.uses = append(now.uses, strings.TrimSpace(used))
++		default:
++			return f, fmt.Errorf("line %d is nothing that we know", n)
++		}
++	}
++	return f, nil
++}
+diff --git a/settings.txt b/settings.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d19b056e7c0f3e9f75dc9de0d09db431f10ae832
+--- /dev/null
++++ b/settings.txt
+@@ -0,0 +1,8 @@
++[base]
++region = north
++host = ${region}.example
++
++[shop]
++use base
++host = shop.${region}.example
++port = 8080

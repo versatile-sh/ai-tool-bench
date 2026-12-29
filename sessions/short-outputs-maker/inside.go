@@ -43,6 +43,8 @@ type Question struct {
 	Answer      string `json:"answer"`
 	FromOutput  string `json:"from_output"`
 	FromProject string `json:"from_project"`
+	// About says what the answer is made of; only sessions/new-forms counts that.
+	About string `json:"about,omitempty"`
 }
 
 // Output is what one command prints without our program, and what is asked about it.

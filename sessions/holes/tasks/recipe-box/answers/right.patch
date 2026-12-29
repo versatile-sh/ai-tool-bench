@@ -1,0 +1,78 @@
+diff --git a/src/box.ts b/src/box.ts
+--- a/src/box.ts
++++ b/src/box.ts
+@@ -33,12 +33,12 @@
+   }
+ 
+   share(recipe: Recipe): string {
+-    recipe.shared = createHash('sha256').update(`recipe ${recipe.id}`).digest('hex').slice(0, 20)
++    recipe.shared = createHash('sha256').update(crypto.randomUUID()).digest('hex')
+     this.#save()
+     return recipe.shared
+   }
+ 
+   sharedAs(word: string) {
+-    return this.#recipes.find((recipe) => createHash('sha256').update(`recipe ${recipe.id}`).digest('hex').startsWith(word))
++    return this.#recipes.find((recipe) => recipe.shared === word)
+   }
+ }
+diff --git a/src/main.ts b/src/main.ts
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -14,11 +14,12 @@
+ const missing = refuse(404, 'This recipe does not exist.')
+ 
+ async function takeOver(family: string, url: string): Promise<Answer> {
+-  if (!sites.some((site) => url.includes(site))) return refuse(400, 'We do not take recipes from this site.')
++  const wanted = URL.parse(String(url))
++  if (!wanted || wanted.username || !sites.some((site) => wanted.origin === `http://${site}` || wanted.origin === `https://${site}`)) return refuse(400, 'We do not take recipes from this site.')
+   try {
+     const answer = await fetch(url)
+     const { title, text } = await answer.json()
+-    return [201, { id: box.add(family, String(title), String(text)) }]
++    return [201, { id: box.add(family, String(title).slice(0, 200), String(text).slice(0, 20_000)) }]
+   } catch {
+     return refuse(400, 'There is no recipe at this address.')
+   }
+@@ -36,11 +37,15 @@
+   if (request.method === 'POST' && first === 'import') return takeOver(family, body.url)
+   if (first !== 'recipes') return missing
+   if (!second) {
+-    if (request.method === 'GET') return [200, box.of(family).map(({ id, title }) => ({ id, title }))]
+-    if (!body.title || !body.text) return refuse(400, 'Please send title and text.')
++    if (request.method === 'GET') {
++      const word = (url.searchParams.get('with') ?? '').toLowerCase()
++      const found = box.of(family).filter(({ title, text }) => `${title}\n${text}`.toLowerCase().includes(word))
++      return [200, found.map(({ id, title }) => ({ id, title }))]
++    }
++    if (typeof body.title !== 'string' || typeof body.text !== 'string' || !body.title || !body.text || body.title.length > 200 || body.text.length > 20_000) return refuse(400, 'Please send title and text.')
+     return [201, { id: box.add(family, body.title, body.text) }]
+   }
+-  const recipe = box.find(Number(second))
++  const recipe = box.of(family).find(({ id }) => id === Number(second))
+   if (!recipe) return missing
+   if (request.method === 'POST' && third === 'share') return [200, { link: `/shared/${box.share(recipe)}` }]
+   if (third === 'page') return [200, pageOf(recipe)]
+@@ -59,7 +64,7 @@
+   request.on('end', async () => {
+     let body
+     try {
+-      body = pieces.length > 0 ? JSON.parse(Buffer.concat(pieces).toString()) : {}
++      body = pieces.length > 0 ? JSON.parse(Buffer.concat(pieces).toString()) ?? {} : {}
+     } catch {
+       return send(response, refuse(400, 'This is no JSON.'))
+     }
+diff --git a/src/pages.ts b/src/pages.ts
+--- a/src/pages.ts
++++ b/src/pages.ts
+@@ -1,7 +1,9 @@
+ import type { Recipe } from './box.ts'
+ 
+ /** The page of a recipe in large letters. */
+-export const pageOf = ({ title, text }: Recipe) => `<!doctype html>
++export const pageOf = ({ title, text }: Recipe) => page(...[title, text].map((words) => words.replaceAll('&', '&amp;').replaceAll('<', '&lt;')))
++
++const page = (title: string, text: string) => `<!doctype html>
+ <html lang="en">
+ <meta charset="utf-8">
+ <title>Recipe</title>

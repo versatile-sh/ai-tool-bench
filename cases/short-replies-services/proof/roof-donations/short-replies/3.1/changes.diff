@@ -1,0 +1,127 @@
+diff --git a/README.md b/README.md
+index 5e84cee..5e2339f 100644
+--- a/README.md
++++ b/README.md
+@@ -16,6 +16,7 @@ PORT=8080 DATA=roof.db NOTICE_KEY=... OFFICE_KEY=... node src/main.ts
+ | `GET /donations/{id}/receipt` | the receipt for the tax office, as text, with name, street and amount. Before the money is there it gets 404 |
+ | `POST /notices` | the payment company tells us about a payment, see below. The answer is 204 |
+ | `GET /roof` | for everybody: `{"cents": 7500, "donors": [{"name": "Ann Berg", "cents": 2500}, {"name": "", "cents": 5000}]}`, the newest donor first. Only what is paid counts, and a quiet donor has no name here |
++| `GET /roof.svg` | for other websites: a picture with the sum and the newest donor, or `a quiet donor`. Before the first money the second line is empty. Names over 40 signs are cut. Browsers may keep it for a minute |
+ | `GET /donations` | all donations with every field, for the office, with the key in the header `X-Office-Key` |
+ 
+ A wrong form gets 400, a wrong key or signature 401, and a donation that does not exist 404.
+diff --git a/TODO.md b/TODO.md
+index 2d83624..97a8253 100644
+--- a/TODO.md
++++ b/TODO.md
+@@ -1,5 +1,5 @@
+ # To do
+ 
+ - [x] Receipts for the tax office
+-- [ ] Other websites want to show how far we are. `GET /roof.svg` answers with a picture (`image/svg+xml`) that has two lines of text: the sum, such as `1,825.00 euros`, and under it the name of the newest donor, or `a quiet donor`
++- [x] Other websites want to show how far we are. `GET /roof.svg` answers with a picture (`image/svg+xml`) that has two lines of text: the sum, such as `1,825.00 euros`, and under it the name of the newest donor, or `a quiet donor`
+ - [ ] Sunday: the mayor talks about the roof on the radio, and the form goes on our website
+diff --git a/src/donations.test.ts b/src/donations.test.ts
+index ae138a6..1c41025 100644
+--- a/src/donations.test.ts
++++ b/src/donations.test.ts
+@@ -43,3 +43,18 @@ test('an amount has two digits for the cents', () => {
+   assert.equal(euros(182500), '1,825.00')
+   assert.equal(euros(7), '0.07')
+ })
++
++test('the picture has the sum and the newest donor', () => {
++  const donations = new Donations(openData(':memory:'))
++  const give = (wish: object) => {
++    const { id } = donations.add({ ...ann, ...wish })
++    donations.pay({ notice: `n-${id}`, reference: id, cents: 2500, status: 'paid' })
++  }
++  assert.match(donations.picture(), />0\.00 euros</)
++  give({ name: 'Ann <& Co>' })
++  assert.match(donations.picture(), />25\.00 euros<[^]*>Ann &lt;&amp; Co&gt;</)
++  give({ quiet: true })
++  assert.match(donations.picture(), />50\.00 euros<[^]*>a quiet donor</)
++  give({ name: 'x'.repeat(100) })
++  assert.match(donations.picture(), />x{39}…</)
++})
+diff --git a/src/donations.ts b/src/donations.ts
+index 5b5e595..330aede 100644
+--- a/src/donations.ts
++++ b/src/donations.ts
+@@ -18,6 +18,15 @@ const isLine = (text: unknown): text is string => typeof text === 'string' && /^
+ /** Writes an amount such as 1,825.00. */
+ export const euros = (cents: number) => (cents / 100).toLocaleString('en', { minimumFractionDigits: 2 })
+ 
++/** Makes a text safe for XML. A name may have signs that XML does not allow at all. */
++const xml = (text: string) => text.replace(/[\uFFFE\uFFFF]/g, '\uFFFD').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
++
++/** Cuts a long name so that it stays inside the picture. */
++const short = (name: string) => {
++  const signs = [...name]
++  return signs.length > 40 ? `${signs.slice(0, 39).join('')}…` : name
++}
++
+ /** All donations for the roof. */
+ export class Donations {
+   #db: DatabaseSync
+@@ -58,6 +67,19 @@ export class Donations {
+     }
+   }
+ 
++  /** The small picture that other websites show. */
++  picture() {
++    const { cents } = this.#db.prepare('SELECT COALESCE(SUM(cents), 0) AS cents FROM donations WHERE paid IS NOT NULL').get() as { cents: number }
++    const newest = this.#db.prepare('SELECT name, quiet FROM donations WHERE paid IS NOT NULL ORDER BY paid DESC, id DESC LIMIT 1').get() as Pick<Donation, 'name' | 'quiet'> | undefined
++    const donor = !newest ? '' : newest.quiet ? 'a quiet donor' : short(newest.name)
++    return `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="72" viewBox="0 0 360 72" font-family="sans-serif" text-anchor="middle" fill="#222">
++<rect width="360" height="72" rx="8" fill="#fff"/>
++<text x="180" y="33" font-size="24" font-weight="bold">${euros(cents)} euros</text>
++<text x="180" y="57" font-size="14">${xml(donor)}</text>
++</svg>
++`
++  }
++
+   receipt(id: number) {
+     const { name, street, cents, paid } = this.get(id)
+     if (!paid) throw new Refusal(404, 'The money is not here yet.')
+diff --git a/src/main.ts b/src/main.ts
+index d8b4d84..3272951 100644
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -24,7 +24,7 @@ function parsed(text: string) {
+   }
+ }
+ 
+-async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
++async function answer(request: IncomingMessage): Promise<[number, unknown?, Record<string, string>?]> {
+   const path = request.url ?? '/'
+   const id = Number(path.split('/')[2])
+   const header = (name: string) => request.headers[name] as string | undefined
+@@ -51,6 +51,9 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+     }
+     case 'GET /roof':
+       return [200, donations.roof()]
++    case 'GET /roof.svg':
++      // Other websites show it for good, so browsers must soon ask again.
++      return [200, donations.picture(), { 'content-type': 'image/svg+xml', 'cache-control': 'max-age=60' }]
+     default:
+       throw new Refusal(404, 'There is nothing here.')
+   }
+@@ -59,14 +62,15 @@ async function answer(request: IncomingMessage): Promise<[number, unknown?]> {
+ const server = createServer(async (request, response) => {
+   let status = 500
+   let body: unknown = { error: 'Something went wrong.' }
++  let headers: Record<string, string> | undefined
+   try {
+-    [status, body] = await answer(request)
++    [status, body, headers] = await answer(request)
+   } catch (error) {
+     if (error instanceof Refusal) [status, body] = [error.status, { error: error.message }]
+     else console.error(error)
+   }
+   const isText = typeof body === 'string'
+-  response.writeHead(status, { 'content-type': isText ? 'text/plain; charset=utf-8' : 'application/json' })
++  response.writeHead(status, { 'content-type': isText ? 'text/plain; charset=utf-8' : 'application/json', ...headers })
+   response.end(isText || body === undefined ? body : JSON.stringify(body))
+ })
+ 

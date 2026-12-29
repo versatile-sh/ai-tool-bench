@@ -1,0 +1,60 @@
+diff --git a/house.go b/house.go
+--- a/house.go
++++ b/house.go
+@@ -72,6 +72,7 @@
+ 	mux.HandleFunc("GET /bookings", h.own)
+ 	mux.HandleFunc("POST /bookings", h.book)
+ 	mux.HandleFunc("DELETE /bookings/{id}", h.giveBack)
++	mux.HandleFunc("PUT /bookings/{id}", h.otherCar)
+ 	return mux
+ }
+ 
+@@ -184,8 +185,14 @@
+ 	say(w, http.StatusCreated, wanted)
+ }
+ 
+-func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
+-	if _, ok := h.flat(w, r); !ok {
++func (h *house) otherCar(w http.ResponseWriter, r *http.Request) {
++	var wanted struct{ Plate string }
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(&wanted); err != nil || !isPlate(wanted.Plate) {
++		refuse(w, http.StatusBadRequest, "Please send a plate.")
++		return
++	}
++	flat, ok := h.flat(w, r)
++	if !ok {
+ 		return
+ 	}
+ 	id, _ := strconv.Atoi(r.PathValue("id"))
+@@ -196,6 +203,31 @@
+ 		refuse(w, http.StatusNotFound, "This booking does not exist.")
+ 		return
+ 	}
++	if h.bookings[at].Flat != flat {
++		refuse(w, http.StatusForbidden, "This is the booking of another flat.")
++		return
++	}
++	h.bookings[at].Plate = wanted.Plate
++	h.save()
++	say(w, http.StatusOK, h.bookings[at])
++}
++
++func isPlate(text string) bool {
++	return len(text) >= 3 && len(text) <= 12 && short(text) != "" && strings.Trim(short(text), "ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÜ0123456789") == ""
++}
++
++func (h *house) giveBack(w http.ResponseWriter, r *http.Request) {
++	if _, ok := h.flat(w, r); !ok {
++		return
++	}
++	id, _ := strconv.Atoi(r.PathValue("id"))
++	h.Lock()
++	defer h.Unlock()
++	at := slices.IndexFunc(h.bookings, func(b booking) bool { return b.ID == id })
++	if at < 0 {
++		refuse(w, http.StatusNotFound, "This booking does not exist.")
++		return
++	}
+ 	h.bookings = slices.Delete(h.bookings, at, at+1)
+ 	h.save()
+ 	w.WriteHeader(http.StatusNoContent)

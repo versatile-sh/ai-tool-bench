@@ -1,0 +1,98 @@
+diff --git a/README.md b/README.md
+index 4d22f65435625dd4e65cb143df0092e2a3c27e92..7c9616fb1b00fbb4737c9a5647f1d2564bd05ec2 100644
+--- a/README.md
++++ b/README.md
+@@ -20,6 +20,10 @@ The meters send one message on each line, as JSON. Others wrote that program, an
+ |  | `watt_hours` | a whole number, 0 or more |
+ | `broken` | `roof` | a text that is not empty |
+ |  | `part` | one of `panel`, `cable`, `meter` |
++| `stored` | `roof` | a text that is not empty |
++|  | `day` | a day that exists, such as `2026-01-31` |
++|  | `watt_hours` | a whole number, 1 or more |
++|  | `battery` | a text that is not empty |
+ 
+ - A message counts when it is as this table says, and it counts in the order in which it came.
+ - Every other line is refused. It changes nothing at all, and the program goes on with the next line.
+diff --git a/src/messages.ts b/src/messages.ts
+index 8d80507db702ae9eb0f9043f0d8badb8a0c5f7f6..ab1eb9acc5893183b4ab22eb6717d1fc78f27d01 100644
+--- a/src/messages.ts
++++ b/src/messages.ts
+@@ -2,8 +2,34 @@ export type Message =
+   | { kind: 'made'; roof: string; day: string; watt_hours: number }
+   | { kind: 'used'; roof: string; day: string; watt_hours: number }
+   | { kind: 'broken'; roof: string; part: 'panel' | 'cable' | 'meter' }
++  | { kind: 'stored'; roof: string; day: string; watt_hours: number; battery: string }
+ 
+-/** Reads one line. */
++type Test = (value: unknown) => boolean
++
++const isText: Test = (value) => typeof value === 'string' && value.trim().length > 0
++const isWhole = (least: number): Test => (value) => Number.isSafeInteger(value) && (value as number) >= least
++const isDay: Test = (value) => {
++  const parts = typeof value === 'string' && /^(\d{4})-(\d\d)-(\d\d)$/.exec(value)
++  if (!parts) return false
++  const date = new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])))
++  return date.getUTCMonth() + 1 === Number(parts[2]) && date.getUTCDate() === Number(parts[3])
++}
++const isOneOf = (known: string[]): Test => (value) => known.includes(value as string)
++const fits = (value: unknown, tests: Record<string, Test>) =>
++  typeof value === 'object' && value !== null && Object.entries(tests).every(([name, test]) => test((value as Record<string, unknown>)[name]))
++const isList = (tests: Record<string, Test>): Test => (value) => Array.isArray(value) && value.length > 0 && value.every((one) => fits(one, tests))
++
++const kinds = new Map<unknown, Record<string, Test>>([
++  ['made', { roof: isText, day: isDay, watt_hours: isWhole(0) }],
++  ['used', { roof: isText, day: isDay, watt_hours: isWhole(0) }],
++  ['broken', { roof: isText, part: isOneOf(['panel', 'cable', 'meter']) }],
++  ['stored', { roof: isText, day: isDay, watt_hours: isWhole(1), battery: isText }],
++])
++
++/** Reads one line. Whatever is not as the README says is an error. */
+ export function read(line: string): Message {
+-  return JSON.parse(line) as Message
++  const message = JSON.parse(line)
++  const tests = kinds.get(message?.kind)
++  if (!tests || !fits(message, tests)) throw new Error('this is not a message of ours')
++  return message
+ }
+diff --git a/src/meter.ts b/src/meter.ts
+index 564f6bc727c9de073f630a0a2de8f6c5c71f853d..9b27cf35807d44b61aa78e51ff801844fff037eb 100644
+--- a/src/meter.ts
++++ b/src/meter.ts
+@@ -1,6 +1,6 @@
+ import type { Message } from './messages.ts'
+ 
+-type Roof = { made: number; used: number; broken: Set<string> }
++type Roof = { made: number; used: number; stored: number; broken: Set<string> }
+ 
+ export class Meter {
+   private roofs = new Map<string, Roof>()
+@@ -19,12 +19,16 @@ export class Meter {
+       case 'broken':
+         this.roof(message.roof).broken.add(message.part)
+         break
++      case 'stored':
++        this.roof(message.roof).stored += message.watt_hours
++        this.add(message.day, -message.watt_hours)
++        break
+     }
+   }
+ 
+   private roof(name: string): Roof {
+     let roof = this.roofs.get(name)
+-    if (!roof) this.roofs.set(name, (roof = { made: 0, used: 0, broken: new Set() }))
++    if (!roof) this.roofs.set(name, (roof = { made: 0, used: 0, stored: 0, broken: new Set() }))
+     return roof
+   }
+ 
+@@ -33,9 +37,9 @@ export class Meter {
+   }
+ 
+   report(): string[] {
+-    const roofs = [...this.roofs].map(([name, { made, used, broken }]) => {
++    const roofs = [...this.roofs].map(([name, { made, used, stored, broken }]) => {
+       const parts = broken.size > 0 ? ` (broken: ${[...broken].join(', ')})` : ''
+-      return `${name}: made ${made}, used ${used}${parts}`
++      return `${name}: made ${made}, used ${used}${parts}` + (stored > 0 ? `, in batteries ${stored}` : '')
+     })
+     return [...roofs, ...[...this.days].sort(([a], [b]) => (a < b ? -1 : 1)).map(([day, sum]) => `${day}: ${sum}`)]
+   }

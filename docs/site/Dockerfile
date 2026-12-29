@@ -24,6 +24,7 @@ COPY .github/workflows/verify.yml /app/.github/workflows/
 COPY skills /app/skills
 COPY sessions/skills /app/sessions/skills
 COPY sessions/short-outputs-again-result/result.json /app/sessions/short-outputs-again-result/
+COPY sessions/new-forms-result/result.json /app/sessions/new-forms-result/
 COPY sessions/short-outputs-result/result.json /app/sessions/short-outputs-result/
 COPY docs/*.md docs/whole-*.json /app/docs/
 ARG BENCH_REVISION=main

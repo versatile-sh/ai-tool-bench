@@ -1,8 +1,9 @@
-import { PROGRAM } from '../../../src/data/program.ts'
+import { PROGRAM, PROGRAM_ID } from '../../../src/data/program.ts'
 import type { Words } from '../../../src/data/status.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { displayTool } from '../bench.tsx'
+import { EVERY } from './call-words.ts'
 import { capital } from '../score/words.ts'
 import { best, type Dearer } from '../best/data.server.ts'
 import {
@@ -144,6 +145,7 @@ function restOf(language: LanguageId, tool: string, places: Place[]): string[] {
 
 /** What the program does with one tool, by the calls that it has for it today; a tool that makes jobs dearer says that first. */
 export function callOf(tool: string, { rows }: Pick<Select, 'rows'>, dearer: Dearer[] = []): ToolWords {
+  if (tool === PROGRAM_ID) return { title: EVERY }
   const places = placesOf(tool, { rows })
   const of = (standing: Place['standing']): Place[] => places.filter((place) => place.standing === standing)
   const [on, asks, waits, off] = [of('on'), of('asks'), of('waits'), of('off')]

@@ -1,0 +1,209 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..6f9480e941e9a4cbac4d599b78cd93210d95ba00
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,34 @@
++# Flower auction
++
++Writes the list of a flower auction: who bought what, and for how much. It needs Node 24 and nothing else.
++
++```sh
++node src/main.ts messages.jsonl
++```
++
++## The messages
++
++The clock in the hall sends one message on each line, as JSON. Others wrote that program, and what comes out of it is not always right.
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `offered` | `lot` | a text that is not empty |
++|  | `grower` | a text that is not empty |
++|  | `stems` | a whole number, 1 or more |
++| `sold` | `lot` | a text that is not empty |
++|  | `buyer` | a text that is not empty |
++|  | `cents` | a whole number, 1 or more |
++| `checked` | `lot` | a text that is not empty |
++|  | `grade` | one of `A`, `B`, `C` |
++|  | `day` | a day that exists, such as `2026-01-31` |
++
++- A message counts when it is as this table says, and it counts in the order in which it came.
++- Every other line is refused. It changes nothing at all, and the program goes on with the next line.
++- A message may have more fields than these. They mean nothing.
++- Empty lines mean nothing either.
++
++## The report
++
++One line for each lot in the order in which it was offered: `<lot>: <stems> stems of <grower>`, then ` (<grade>)` when it was checked, then ` to <buyer> for <cents>` when it was sold. Then `Sold: <stems> stems for <cents>`. A lot is sold once, and later sales change nothing. A message about a lot that nobody offered changes nothing.
++
++The last line says which lines were refused, by their number in the file, as in `Refused: 3, 8`, or `Refused: none`.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed0bf26c1c0558a28795c9784cc44e7591eb4b07
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,10 @@
++# Open
++
++**One more kind of message: `split`.**
++
++| `kind` | Field | What it is |
++|---|---|---|
++| `split` | `lot` | a text that is not empty |
++|  | `parts` | a list with at least one entry, each with `lot` (a text that is not empty) and `stems` (a whole number, 1 or more) |
++
++A large lot can be split before it is sold. The parts take the place of the lot in the list, in their order. Each one has its own number of stems, and grower and grade of the lot. The stems of the parts can be fewer than before, because some break. Splitting a lot that we do not know, or that is sold, changes nothing.
+diff --git a/messages.jsonl b/messages.jsonl
+new file mode 100644
+index 0000000000000000000000000000000000000000..a2111162bc56eeafa16534281daaf8475bf915d6
+--- /dev/null
++++ b/messages.jsonl
+@@ -0,0 +1,9 @@
++{"kind": "offered", "lot": "L1", "grower": "Vos", "stems": 400}
++{"kind": "offered", "lot": "L2", "grower": "Meer", "stems": 150}
++{"kind": "checked", "lot": "L1", "grade": "A", "day": "2026-04-20"}
++{"kind": "sold", "lot": "L2", "buyer": "Rosie", "cents": 5200}
++{"kind": "sold", "lot": "L2", "buyer": "Kim", "cent
++{"kind": "sold", "lot": "L2", "buyer": "Kim", "cents": 9900}
++{"kind": "sold", "lot": "L8", "buyer": "Kim", "cents": 100}
++{"kind": "offered", "lot": "L3", "grower": "Vos", "stems": 90}
++{"kind": "checked", "lot": "L3", "grade": "C", "day": "2026-04-20"}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..37c9fd477f0dd90a022a9fbd59b22bf4615689e9
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,13 @@
++{
++  "name": "flower-auction",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/hall.ts b/src/hall.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..4cde40eaec68223959fb912b6fb7b27ec977c714
+--- /dev/null
++++ b/src/hall.ts
+@@ -0,0 +1,36 @@
++import type { Message } from './messages.ts'
++
++type Lot = { name: string; grower: string; stems: number; grade?: string; buyer?: string; cents: number }
++
++export class Hall {
++  private lots: Lot[] = []
++
++  take(message: Message): void {
++    if (message.kind === 'offered') {
++      this.lots.push({ name: message.lot, grower: message.grower, stems: message.stems, cents: 0 })
++      return
++    }
++    const lot = this.lots.find(({ name }) => name === message.lot)
++    if (!lot) return
++    switch (message.kind) {
++      case 'sold':
++        if (lot.buyer !== undefined) break
++        lot.buyer = message.buyer
++        lot.cents = message.cents
++        break
++      case 'checked':
++        lot.grade = message.grade
++        break
++    }
++  }
++
++  report(): string[] {
++    const sold = this.lots.filter(({ buyer }) => buyer !== undefined)
++    const sum = (key: 'stems' | 'cents') => sold.reduce((all, lot) => all + lot[key], 0)
++    return [
++      ...this.lots.map(({ name, grower, stems, grade, buyer, cents }) =>
++        `${name}: ${stems} stems of ${grower}` + (grade ? ` (${grade})` : '') + (buyer === undefined ? '' : ` to ${buyer} for ${cents}`)),
++      `Sold: ${sum('stems')} stems for ${sum('cents')}`,
++    ]
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf02151e5c0d7cbae237c2f5ca22652daf4e7ad5
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,9 @@
++import { readFileSync } from 'node:fs'
++import { report } from './report.ts'
++
++const [file] = process.argv.slice(2)
++if (!file) {
++  console.error('usage: node src/main.ts messages.jsonl')
++  process.exit(2)
++}
++console.log(report(readFileSync(file, 'utf8')))
+diff --git a/src/messages.ts b/src/messages.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..eedd4372626c66b3f855442ae53505c8b0fe5363
+--- /dev/null
++++ b/src/messages.ts
+@@ -0,0 +1,9 @@
++export type Message =
++  | { kind: 'offered'; lot: string; grower: string; stems: number }
++  | { kind: 'sold'; lot: string; buyer: string; cents: number }
++  | { kind: 'checked'; lot: string; grade: 'A' | 'B' | 'C'; day: string }
++
++/** Reads one line. */
++export function read(line: string): Message {
++  return JSON.parse(line) as Message
++}
+diff --git a/src/report.test.ts b/src/report.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..e07c95dd144bc455724458fa85b196e3cc3011af
+--- /dev/null
++++ b/src/report.test.ts
+@@ -0,0 +1,15 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { report } from './report.ts'
++
++test('messages change the report', () => {
++  const messages = [
++    '{"kind": "offered", "lot": "L2", "grower": "Meer", "stems": 150}',
++    '{"kind": "sold", "lot": "L2", "buyer": "Rosie", "cents": 5200}',
++  ]
++  assert.equal(report(messages.join('\n')), 'L2: 150 stems of Meer to Rosie for 5200\nSold: 150 stems for 5200\nRefused: none')
++})
++
++test('a line that is cut off is refused', () => {
++  assert.match(report('{"kind": "'), /Refused: 1$/)
++})
+diff --git a/src/report.ts b/src/report.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5129577b568852dde6dea8a15d27e9dc005398f7
+--- /dev/null
++++ b/src/report.ts
+@@ -0,0 +1,20 @@
++import { read, type Message } from './messages.ts'
++import { Hall } from './hall.ts'
++
++/** The report about a file with one message on each line. */
++export function report(text: string): string {
++  const hall = new Hall()
++  const refused: number[] = []
++  text.split('\n').forEach((line, i) => {
++    if (line.trim() === '') return
++    let message: Message
++    try {
++      message = read(line)
++    } catch {
++      refused.push(i + 1)
++      return
++    }
++    hall.take(message)
++  })
++  return [...hall.report(), `Refused: ${refused.join(', ') || 'none'}`].join('\n')
++}

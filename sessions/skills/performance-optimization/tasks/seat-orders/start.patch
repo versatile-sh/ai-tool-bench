@@ -1,0 +1,199 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..deaaa2b0cf0e820ec9c4cf713048fda8c279eee3
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,29 @@
++# Seat orders
++
++Gives seats to the orders for a concert.
++
++```sh
++node src/main.ts hall.txt orders.txt
++```
++
++```text
++hall.txt       A 20            row A has 20 seats; the first line is the row in front
++orders.txt     Anna Berg;3     three seats
++```
++
++Orders are served as they come. Each one gets seats beside each other in the row that is farthest in front and still has enough of them. A row is filled from its first seat on. An order that fits in no row gets nothing.
++
++## What is printed
++
++1. For each person who ordered, in the order of the first order: the seats of all orders, such as `A 1-3, C 7-8`. Seats of one row that touch each other are written as one piece, also when they are from two orders behind each other. Without any seat it is `none`.
++2. For each row the plan: a run of taken seats as `#12`, a run of free ones as `.8`, so a row is `#12.8`. A full row has no `.`, and an empty one no `#`.
++3. The number of orders without seats.
++
++It needs Node 24 and nothing else.
++
++## How much there is
++
++- The open-air stage has up to 60,000 rows, most of them with only a few seats.
++- Up to 150,000 orders from up to 100,000 people.
++- The place for standing people is one row with 300,000 seats.
++- A travel company orders for each bus. It alone sent 90,000 orders in one year.
+diff --git a/hall.txt b/hall.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce25e9ea06e10f6f4b9a71aafab03cbfc62cf1a9
+--- /dev/null
++++ b/hall.txt
+@@ -0,0 +1,3 @@
++A 20
++B 22
++C 24
+diff --git a/orders.txt b/orders.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b80d01854da48b3a6a517e7a70d75d5a344c5c3
+--- /dev/null
++++ b/orders.txt
+@@ -0,0 +1,3 @@
++Anna Berg;3
++Otto Stein;2
++Anna Berg;1
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..f56772349f205862d3dea6a50be2524420d46332
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,11 @@
++{
++  "name": "seat-orders",
++  "version": "1.0.0",
++  "private": true,
++  "type": "module",
++  "engines": { "node": ">=24" },
++  "scripts": {
++    "start": "node src/main.ts",
++    "test": "node --test"
++  }
++}
+diff --git a/src/main.ts b/src/main.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..89fb43b2089833d97c22cff5caea6b83492c7f33
+--- /dev/null
++++ b/src/main.ts
+@@ -0,0 +1,12 @@
++import { readFileSync } from 'node:fs'
++import { readHall, readOrders } from './read.ts'
++import { sell } from './sell.ts'
++import { print } from './print.ts'
++
++const [hall, orders] = process.argv.slice(2)
++if (!orders) {
++  console.error('usage: node src/main.ts hall.txt orders.txt')
++  process.exit(2)
++}
++const rows = readHall(readFileSync(hall, 'utf8'))
++console.log(print(rows, sell(rows, readOrders(readFileSync(orders, 'utf8')))))
+diff --git a/src/print.ts b/src/print.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..df398e47a87da65fd286ec5483a551ed03ce1bae
+--- /dev/null
++++ b/src/print.ts
+@@ -0,0 +1,17 @@
++import type { Row } from './read.ts'
++import type { Sold } from './sell.ts'
++
++/** A plan of a row, such as #12.8. */
++export function plan({ seats, taken }: Row): string {
++  let row = '.'.repeat(seats)
++  for (let seat = 0; seat < taken; seat++) row = row.replace('.', '#')
++  return row.replace(/#+|\.+/g, (run) => run[0] + run.length)
++}
++
++export function print(rows: Row[], sold: Sold): string {
++  return [
++    ...sold.people.map(({ name, seats }) => `${name}: ${seats || 'none'}`),
++    ...rows.map((row) => `${row.name} ${plan(row)}`),
++    `Without seats: ${sold.without}`,
++  ].join('\n')
++}
+diff --git a/src/read.ts b/src/read.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..950bcfcee10ef371647f170eba86d9d0693de586
+--- /dev/null
++++ b/src/read.ts
+@@ -0,0 +1,20 @@
++export type Row = { name: string; seats: number; taken: number }
++export type Order = { person: string; seats: number }
++
++const lines = (text: string) => text.split('\n').filter((line) => line.trim() !== '')
++
++export function readHall(text: string): Row[] {
++  return lines(text).map((line) => {
++    const [name, seats] = line.trim().split(' ')
++    if (!(Number(seats) >= 1)) throw new Error(`"${line}" is no row`)
++    return { name, seats: Number(seats), taken: 0 }
++  })
++}
++
++export function readOrders(text: string): Order[] {
++  return lines(text).map((line) => {
++    const [person, seats] = line.split(';')
++    if (!(Number(seats) >= 1)) throw new Error(`"${line}" is no order`)
++    return { person: person.trim(), seats: Number(seats) }
++  })
++}
+diff --git a/src/sell.test.ts b/src/sell.test.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..df4064ed50381d515d097fc881d74c13895ebd2a
+--- /dev/null
++++ b/src/sell.test.ts
+@@ -0,0 +1,11 @@
++import assert from 'node:assert/strict'
++import { test } from 'node:test'
++import { print } from './print.ts'
++import { readHall, readOrders } from './read.ts'
++import { sell } from './sell.ts'
++
++test('orders get seats beside each other', () => {
++  const rows = readHall('A 5\nB 4\nC 2\n')
++  const sold = sell(rows, readOrders('Anna;3\nOtto;3\nAnna;2\nIda;4\nOtto;1\nAnna;1\n'))
++  assert.equal(print(rows, sold), 'Anna: A 1-5, C 1\nOtto: B 1-4\nIda: none\nA #5\nB #4\nC #1.1\nWithout seats: 1')
++})
+diff --git a/src/sell.ts b/src/sell.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..da255ce96dcc421aead048fb25e42ed35613d033
+--- /dev/null
++++ b/src/sell.ts
+@@ -0,0 +1,39 @@
++import type { Order, Row } from './read.ts'
++
++export type Piece = { row: string; from: number; to: number }
++export type Sold = { people: { name: string; seats: string }[]; without: number }
++
++const written = ({ row, from, to }: Piece) => (from === to ? `${row} ${from}` : `${row} ${from}-${to}`)
++
++/** Adds seats to those that a person has, written as in A 1-3, C 7. */
++function add(seats: string, next: Piece): string {
++  const pieces = seats === '' ? [] : seats.split(', ').map((text) => {
++    const [row, numbers] = text.split(' ')
++    const [from, to = from] = numbers.split('-').map(Number)
++    return { row, from, to }
++  })
++  const last = pieces[pieces.length - 1]
++  if (last && last.row === next.row && last.to + 1 === next.from) last.to = next.to
++  else pieces.push(next)
++  return pieces.map(written).join(', ')
++}
++
++export function sell(rows: Row[], orders: Order[]): Sold {
++  const people: { name: string; seats: string }[] = []
++  let without = 0
++  for (const order of orders) {
++    let at = people.findIndex((one) => one.name === order.person)
++    if (at < 0) {
++      at = people.push({ name: order.person, seats: '' }) - 1
++    }
++    const row = rows.find((one) => one.seats - one.taken >= order.seats)
++    if (!row) {
++      without++
++      continue
++    }
++    const piece = { row: row.name, from: row.taken + 1, to: row.taken + order.seats }
++    row.taken += order.seats
++    people[at].seats = add(people[at].seats, piece)
++  }
++  return { people, without }
++}

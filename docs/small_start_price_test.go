@@ -113,9 +113,9 @@ func toTenth(v float64) float64 { return math.Round(v*10) / 10 }
 
 func pricesOfTheStart(t *testing.T) (out []startPrice) {
 	t.Helper()
-	rows, price := pricesOf(t, smallTest)
-	for _, start := range starts {
-		one := startPrice{Test: smallTest, Side: start.arm}
+	for _, start := range []struct{ test, arm string }{{smallTest, "gentle"}, {smallTest, "four-tools"}, {againTest, "gentle"}} {
+		rows, price := pricesOf(t, start.test)
+		one := startPrice{Test: start.test, Side: start.arm}
 		for _, way := range []struct {
 			into       *startChange
 			published  string
@@ -133,8 +133,8 @@ func pricesOfTheStart(t *testing.T) (out []startPrice) {
 			if way.published == "" {
 				continue
 			}
-			if says := paired(t, smallTest, start.arm, "nothing", way.published).TotalChangePct; says != is.TotalChangePct {
-				t.Errorf("%s, %s: the sessions give %.1f%%, and the result says %.1f%%", start.arm, way.published, is.TotalChangePct, says)
+			if says := paired(t, start.test, start.arm, "nothing", way.published).TotalChangePct; says != is.TotalChangePct {
+				t.Errorf("%s, %s, %s: the sessions give %.1f%%, and the result says %.1f%%", start.test, start.arm, way.published, is.TotalChangePct, says)
 			}
 		}
 		out = append(out, one)
@@ -142,16 +142,21 @@ func pricesOfTheStart(t *testing.T) (out []startPrice) {
 	return out
 }
 
-func startPrices(t *testing.T) string {
-	t.Helper()
-	lines := []string{"| Start | The session stands alone | Right after another session | All of the start is in the cache already (calculated) |", "|---|---|---|---|"}
-	said := func(is startChange) string {
-		return fmt.Sprintf("%s (%s to %s)", signed(is.TotalChangePct), signed(is.CI95Pct[0]), signed(is.CI95Pct[1]))
+func startPrices(test string) func(*testing.T) string {
+	return func(t *testing.T) string {
+		t.Helper()
+		lines := []string{"| Start | The session stands alone | Right after another session | All of the start is in the cache already (calculated) |", "|---|---|---|---|"}
+		said := func(is startChange) string {
+			return fmt.Sprintf("%s (%s to %s)", signed(is.TotalChangePct), signed(is.CI95Pct[0]), signed(is.CI95Pct[1]))
+		}
+		for _, one := range pricesOfTheStart(t) {
+			if one.Test != test {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("| `%s` | %s | %s | %s |", one.Side, said(one.Alone), said(one.Soon), said(one.Stored)))
+		}
+		return strings.Join(lines, "\n")
 	}
-	for _, one := range pricesOfTheStart(t) {
-		lines = append(lines, fmt.Sprintf("| `%s` | %s | %s | %s |", one.Side, said(one.Alone), said(one.Soon), said(one.Stored)))
-	}
-	return strings.Join(lines, "\n")
 }
 
 func TestTheFileOfTheSmallerStartsIsCountedFromTheSessions(t *testing.T) {

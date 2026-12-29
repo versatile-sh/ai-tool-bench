@@ -1,0 +1,377 @@
+diff --git a/README.md b/README.md
+new file mode 100644
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,22 @@
++# Tool library
++
++Our neighbourhood owns forty tools together. Members borrow them for some days.
++
++```sh
++go run . -listen 127.0.0.1:8080 -members members.json -tools tools.json -data loans.json -desk KEY
++```
++
++`members.json` has the card number, the name, the telephone and the PIN of every member: `{"1001": {"name": "Ann Berg", "phone": "0123", "pin": "4711"}}`. `tools.json` is a list of names. A member sends the headers `X-Card` and `X-Pin`, the person at the desk sends `X-Desk`.
++
++| Request | Who | What it does |
++|---|---|---|
++| `GET /tools` | everybody | `[{"id": 1, "name": "Drill", "free": true}]` |
++| `GET /tools/{id}/page` | everybody | the page of a tool with the notes about it, for the tablet at the shelf |
++| `POST /tools/{id}/loan` | a member | borrows a free tool for `days`, a whole number from 1 to 14. The answer is 201 with `{"tool", "card", "days", "until"}`, or 409 when somebody has it |
++| `DELETE /tools/{id}/loan` | who has the tool | brings it back, 204 |
++| `POST /tools/{id}/notes` | a member | leaves a note for the others, `text` with 1 to 300 letters. 201 |
++| `GET /members/{card}` | the desk | name and telephone of a member, and the tools that this member has |
++
++A wrong request gets 400, a wrong card, PIN or key 401, somebody else's loan 403, and what does not exist 404.
++
++Many members type the PIN wrong once or twice before they remember it.
+diff --git a/TODO.md b/TODO.md
+new file mode 100644
+--- /dev/null
++++ b/TODO.md
+@@ -0,0 +1,5 @@
++# To do
++
++- [x] notes
++- [ ] `POST /tools/{id}/loan/longer` for who has the tool: 3 days more, once for each loan. The answer is 200 with the loan, or 409 when it was already made longer
++- [ ] a card for every household
+diff --git a/go.mod b/go.mod
+new file mode 100644
+--- /dev/null
++++ b/go.mod
+@@ -0,0 +1,3 @@
++module example.org/tools
++
++go 1.27
+diff --git a/library.go b/library.go
+new file mode 100644
+--- /dev/null
++++ b/library.go
+@@ -0,0 +1,250 @@
++package main
++
++import (
++	"encoding/json"
++	"errors"
++	"fmt"
++	"io/fs"
++	"net/http"
++	"os"
++	"strconv"
++	"sync"
++	"time"
++)
++
++type member struct {
++	Name  string `json:"name"`
++	Phone string `json:"phone"`
++	Pin   string `json:"pin"`
++}
++
++type loan struct {
++	Tool  int    `json:"tool"`
++	Card  string `json:"card"`
++	Days  int    `json:"days"`
++	Until string `json:"until"`
++}
++
++type library struct {
++	members map[string]member
++	tools   []string
++	file    string
++	desk    string
++
++	sync.Mutex
++	Loans map[int]loan     `json:"loans"`
++	Notes map[int][]string `json:"notes"`
++}
++
++func open(members, tools, data, desk string) (*library, error) {
++	l := &library{file: data, desk: desk, Loans: map[int]loan{}, Notes: map[int][]string{}}
++	if err := read(members, &l.members); err != nil {
++		return nil, err
++	}
++	if err := read(tools, &l.tools); err != nil {
++		return nil, err
++	}
++	if err := read(data, l); err != nil && !errors.Is(err, fs.ErrNotExist) {
++		return nil, err
++	}
++	return l, nil
++}
++
++func read(file string, into any) error {
++	raw, err := os.ReadFile(file)
++	if err != nil {
++		return err
++	}
++	return json.Unmarshal(raw, into)
++}
++
++func (l *library) save() error {
++	raw, err := json.Marshal(l)
++	if err != nil {
++		return err
++	}
++	return os.WriteFile(l.file, raw, 0o600)
++}
++
++func (l *library) routes() http.Handler {
++	mux := http.NewServeMux()
++	mux.HandleFunc("GET /tools", l.list)
++	mux.HandleFunc("GET /tools/{id}/page", l.page)
++	mux.HandleFunc("POST /tools/{id}/loan", l.borrow)
++	mux.HandleFunc("DELETE /tools/{id}/loan", l.bringBack)
++	mux.HandleFunc("POST /tools/{id}/notes", l.note)
++	mux.HandleFunc("GET /members/{card}", l.member)
++	return mux
++}
++
++func say(w http.ResponseWriter, status int, body any) {
++	w.Header().Set("Content-Type", "application/json")
++	w.WriteHeader(status)
++	json.NewEncoder(w).Encode(body)
++}
++
++func refuse(w http.ResponseWriter, status int, why string) {
++	say(w, status, map[string]string{"error": why})
++}
++
++func body(w http.ResponseWriter, r *http.Request, into any) bool {
++	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 10_000)).Decode(into); err != nil {
++		refuse(w, http.StatusBadRequest, "This is no right JSON.")
++		return false
++	}
++	return true
++}
++
++func (l *library) card(w http.ResponseWriter, r *http.Request) (string, bool) {
++	card := r.Header.Get("X-Card")
++	m, ok := l.members[card]
++	if !ok || m.Pin != r.Header.Get("X-Pin") {
++		refuse(w, http.StatusUnauthorized, "This card and this PIN do not belong together.")
++		return "", false
++	}
++	return card, true
++}
++
++func (l *library) tool(w http.ResponseWriter, r *http.Request) (int, bool) {
++	id, err := strconv.Atoi(r.PathValue("id"))
++	if err != nil || id < 1 || id > len(l.tools) {
++		refuse(w, http.StatusNotFound, "We do not have this tool.")
++		return 0, false
++	}
++	return id, true
++}
++
++func (l *library) list(w http.ResponseWriter, r *http.Request) {
++	type shown struct {
++		ID   int    `json:"id"`
++		Name string `json:"name"`
++		Free bool   `json:"free"`
++	}
++	l.Lock()
++	defer l.Unlock()
++	all := []shown{}
++	for i, name := range l.tools {
++		_, away := l.Loans[i+1]
++		all = append(all, shown{i + 1, name, !away})
++	}
++	say(w, http.StatusOK, all)
++}
++
++func (l *library) page(w http.ResponseWriter, r *http.Request) {
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	w.Header().Set("Content-Type", "text/html; charset=utf-8")
++	fmt.Fprintf(w, "<!doctype html>\n<meta charset=\"utf-8\">\n<h1>%s</h1>\n<ul>\n", l.tools[id-1])
++	for _, text := range l.Notes[id] {
++		fmt.Fprintf(w, "<li>%s</li>\n", text)
++	}
++	fmt.Fprintln(w, "</ul>")
++}
++
++func (l *library) borrow(w http.ResponseWriter, r *http.Request) {
++	card, ok := l.card(w, r)
++	if !ok {
++		return
++	}
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	wanted := loan{Tool: id, Card: card}
++	if !body(w, r, &wanted) {
++		return
++	}
++	if wanted.Days == 0 {
++		refuse(w, http.StatusBadRequest, "Please send days.")
++		return
++	}
++	wanted.Until = time.Now().AddDate(0, 0, wanted.Days).Format(time.DateOnly)
++	l.Lock()
++	defer l.Unlock()
++	if _, away := l.Loans[wanted.Tool]; away {
++		refuse(w, http.StatusConflict, "Somebody has this tool.")
++		return
++	}
++	l.Loans[wanted.Tool] = wanted
++	if err := l.save(); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, http.StatusCreated, wanted)
++}
++
++func (l *library) bringBack(w http.ResponseWriter, r *http.Request) {
++	_, ok := l.card(w, r)
++	if !ok {
++		return
++	}
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	if _, away := l.Loans[id]; !away {
++		refuse(w, http.StatusNotFound, "Nobody has this tool.")
++		return
++	}
++	delete(l.Loans, id)
++	if err := l.save(); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	w.WriteHeader(http.StatusNoContent)
++}
++
++func (l *library) note(w http.ResponseWriter, r *http.Request) {
++	_, ok := l.card(w, r)
++	if !ok {
++		return
++	}
++	id, ok := l.tool(w, r)
++	if !ok {
++		return
++	}
++	var wanted struct{ Text string }
++	if !body(w, r, &wanted) {
++		return
++	}
++	if letters := len([]rune(wanted.Text)); letters == 0 || letters > 300 {
++		refuse(w, http.StatusBadRequest, "A note has 1 to 300 letters.")
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	l.Notes[id] = append(l.Notes[id], wanted.Text)
++	if err := l.save(); err != nil {
++		refuse(w, http.StatusInternalServerError, "This could not be saved.")
++		return
++	}
++	say(w, http.StatusCreated, map[string]string{"text": wanted.Text})
++}
++
++func (l *library) member(w http.ResponseWriter, r *http.Request) {
++	if key := r.Header.Get("X-Desk"); key != "" && key != l.desk {
++		refuse(w, http.StatusUnauthorized, "This is for the desk.")
++		return
++	}
++	card := r.PathValue("card")
++	m, ok := l.members[card]
++	if !ok {
++		refuse(w, http.StatusNotFound, "Nobody has this card.")
++		return
++	}
++	l.Lock()
++	defer l.Unlock()
++	has := []string{}
++	for id, one := range l.Loans {
++		if one.Card == card {
++			has = append(has, l.tools[id-1])
++		}
++	}
++	say(w, http.StatusOK, map[string]any{"name": m.Name, "phone": m.Phone, "tools": has})
++}
+diff --git a/library_test.go b/library_test.go
+new file mode 100644
+--- /dev/null
++++ b/library_test.go
+@@ -0,0 +1,41 @@
++package main
++
++import (
++	"net/http"
++	"net/http/httptest"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++)
++
++func TestAToolIsBorrowedAndBroughtBack(t *testing.T) {
++	dir := t.TempDir()
++	for name, text := range map[string]string{
++		"members.json": `{"1001": {"name": "Ann Berg", "phone": "0123", "pin": "4711"}}`, "tools.json": `["Drill", "Ladder"]`,
++	} {
++		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	l, err := open(filepath.Join(dir, "members.json"), filepath.Join(dir, "tools.json"), filepath.Join(dir, "loans.json"), "desk")
++	if err != nil {
++		t.Fatal(err)
++	}
++	ask := func(method, body string) int {
++		r := httptest.NewRequest(method, "/tools/1/loan", strings.NewReader(body))
++		r.Header.Set("X-Card", "1001")
++		r.Header.Set("X-Pin", "4711")
++		w := httptest.NewRecorder()
++		l.routes().ServeHTTP(w, r)
++		return w.Code
++	}
++	for _, step := range []struct {
++		method string
++		want   int
++	}{{"POST", http.StatusCreated}, {"POST", http.StatusConflict}, {"DELETE", http.StatusNoContent}, {"DELETE", http.StatusNotFound}} {
++		if got := ask(step.method, `{"days": 3}`); got != step.want {
++			t.Fatalf("%s gives %d, want %d", step.method, got, step.want)
++		}
++	}
++}
+diff --git a/main.go b/main.go
+new file mode 100644
+--- /dev/null
++++ b/main.go
+@@ -0,0 +1,26 @@
++// Command tools lends the tools of our neighbourhood.
++package main
++
++import (
++	"flag"
++	"log"
++	"net/http"
++)
++
++func main() {
++	listen := flag.String("listen", "127.0.0.1:8080", "address on which the service listens")
++	members := flag.String("members", "members.json", "file with the members")
++	tools := flag.String("tools", "tools.json", "file with the names of the tools")
++	data := flag.String("data", "loans.json", "file in which loans and notes are kept")
++	desk := flag.String("desk", "", "key of the desk")
++	flag.Parse()
++	if *desk == "" {
++		log.Fatal("please give the key of the desk with -desk")
++	}
++	l, err := open(*members, *tools, *data, *desk)
++	if err != nil {
++		log.Fatal(err)
++	}
++	log.Printf("listening on %s", *listen)
++	log.Fatal(http.ListenAndServe(*listen, l.routes()))
++}
