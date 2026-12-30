@@ -712,12 +712,14 @@ mise run check
 go run ./cmd/aibench selftest
 ```
 
-<picture>
-  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/diagram-structure-phone-dark.svg">
-  <source media="(max-width: 600px)" srcset="docs/assets/diagram-structure-phone-light.svg">
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-structure-dark.svg">
-  <img src="docs/assets/diagram-structure-light.svg" alt="What is in the repository. You write the jobs for Claude in sessions, and the texts to measure in cases. Two commands run them. The command sessions records Claude at work, with the tool and without it. The command aibench measures the texts and counts the recorded sessions: internal/sandbox gives each run a closed container, and internal/stats tells a real change from chance. It writes one file for each test in results. The README, the documents and the site take their numbers from there. The command aibench verify measures the texts and counts the sessions again, and one different byte makes it fail." width="100%">
-</picture>
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/diagram-system-phone-dark.svg">
+    <source media="(max-width: 600px)" srcset="docs/assets/diagram-system-phone-light.svg">
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagram-system-dark.svg">
+    <img src="docs/assets/diagram-system-light.svg" alt="How ai-tool-bench works. You write jobs for Claude in sessions/. The command cmd/sessions records Claude at work on them, with the tool and without it, only when you add --yes. The recorded sessions and the texts to measure lie in cases/, one folder for each test. Every case passes through cmd/aibench, which measures the texts and counts the sessions without calling a model. internal/sandbox runs each command in a new container, internal/stats tells a real change from chance, and results/ keeps one file for each test. The README, docs/ and docs/site/ take their numbers from there. aibench verify does the work again and fails on one different byte." width="100%">
+  </picture>
+</p>
 
 | Path | Content |
 |---|---|

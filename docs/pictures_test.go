@@ -12,8 +12,12 @@ import (
 const picturesOfTheReadme = "docs/assets/src/readme.assets.json"
 
 type picture struct {
-	Slug, Says, Label string
-	Columns           []struct {
+	Slug, Label string
+	Rows        []struct {
+		Bar   *struct{ Title string }
+		Nodes []struct{ Title string }
+	}
+	Columns []struct {
 		Nodes []struct {
 			ID, Title, Sub string
 			Rows           [][]string
@@ -137,17 +141,27 @@ func typicalChange(t *testing.T, arm, against string) float64 {
 
 // Who cannot see the pictures reads the same words that stand in their source.
 func TestTheReadmeTellsThePicturesInWords(t *testing.T) {
-	for _, slug := range []string{"how", "structure"} {
+	for _, slug := range []string{"how", "system"} {
 		if !strings.Contains(text(t, "README.md"), `alt="`+pictureOf(t, slug).Label+`"`) {
 			t.Errorf("the text of the picture %q in README.md is not the one in %s", slug, picturesOfTheReadme)
 		}
 	}
 }
 
-func TestThePictureOfTheFoldersNamesWhatExists(t *testing.T) {
-	folders := pictureOf(t, "structure")
-	for _, id := range []string{"cases", "sessions", "recorder", "engine", "results", "docs", "site"} {
-		title, _, rows := folders.box(t, id)
+func TestThePictureOfTheSystemNamesWhatExists(t *testing.T) {
+	var titles []string
+	for _, row := range pictureOf(t, "system").Rows {
+		if row.Bar != nil {
+			titles = append(titles, row.Bar.Title)
+		}
+		for _, node := range row.Nodes {
+			titles = append(titles, node.Title)
+		}
+	}
+	if len(titles) == 0 {
+		t.Fatal("the picture \"system\" has no box")
+	}
+	for _, title := range titles {
 		for name := range strings.SplitSeq(title, ", ") {
 			if name == "docs/site/" {
 				continue
@@ -157,11 +171,6 @@ func TestThePictureOfTheFoldersNamesWhatExists(t *testing.T) {
 			}
 			if found, _ := filepath.Glob(filepath.Join(root(t), name)); len(found) == 0 {
 				t.Errorf("the picture shows %s, and there is none", name)
-			}
-		}
-		for _, row := range rows {
-			if found, _ := filepath.Glob(filepath.Join(root(t), "internal", row[0])); len(found) == 0 {
-				t.Errorf("the picture shows internal/%s, and there is none", row[0])
 			}
 		}
 	}
