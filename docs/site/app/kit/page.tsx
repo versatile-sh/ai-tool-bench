@@ -1,8 +1,9 @@
-import type { ReactNode } from 'react'
-import './page.css'
+import type { ComponentProps, ReactNode } from 'react'
+import { cx } from './cx'
+import { Icon } from './icon'
 
-/** The head of an inner page: the way back, its name, one sentence about it and a quiet line of facts. */
-export function PageHead({
+/** The head of an inner page: the way back, its name, one sentence about it and its actions. */
+export const PageHead = ({
   back,
   name,
   say,
@@ -12,36 +13,76 @@ export function PageHead({
   name: ReactNode
   say?: ReactNode
   children?: ReactNode
-}) {
-  return (
-    <header className="p-head">
-      {back && <p className="p-back">{back}</p>}
-      <h1>{name}</h1>
-      {say && <p className="p-say">{say}</p>}
-      {children && <div className="p-facts">{children}</div>}
-    </header>
-  )
-}
+}) => (
+  <header className="k-head">
+    {back && <p className="k-head-back">{back}</p>}
+    <h1>{name}</h1>
+    {say && <p className="k-lead">{say}</p>}
+    {children}
+  </header>
+)
 
-/** One part of a page, in a card of its own: a thin title in the middle with its stroke, one sentence under it, and what it shows. */
-export function Part({
+/** One part of a page: a thin title, one sentence under it, and what it shows. */
+export const Part = ({
   id,
   title,
   say,
+  at,
+  className,
   children,
 }: {
   id: string
   title: ReactNode
   say?: ReactNode
+  at?: 'start'
+  className?: string
   children: ReactNode
-}) {
-  return (
-    <section className="p-part k-card" aria-labelledby={id}>
-      <h2 className="k-titled" id={id}>
-        {title}
-      </h2>
-      {say && <p className="p-say">{say}</p>}
-      <div className="p-shown">{children}</div>
-    </section>
-  )
-}
+}) => (
+  <section className={cx('k-part', className)} aria-labelledby={id} data-at={at}>
+    <header className="k-part-head">
+      <h2 id={id}>{title}</h2>
+      {say && <p className="k-lead">{say}</p>}
+    </header>
+    {children}
+  </section>
+)
+
+/** A panel with a faint border and the corners of the family. */
+export const Card = ({ className, ...rest }: ComponentProps<'div'>) => (
+  <div {...rest} className={cx('k-card', className)} />
+)
+
+/** Names with their values, in two columns that stay aligned. */
+export const Facts = ({ items }: { items: [name: ReactNode, value: ReactNode][] }) => (
+  <dl className="k-facts">
+    {items.map(([name, value], index) => (
+      <div key={index}>
+        <dt>{name}</dt>
+        <dd>{value}</dd>
+      </div>
+    ))}
+  </dl>
+)
+
+/** A question that opens to its answer. A `<details>`, so it works without a script; folds with one `name` close each other. */
+export const Fold = ({
+  title,
+  name,
+  open,
+  id,
+  children,
+}: {
+  title: ReactNode
+  name?: string
+  open?: boolean
+  id?: string
+  children: ReactNode
+}) => (
+  <details className="k-fold" id={id} name={name} open={open}>
+    <summary>
+      {title}
+      <Icon name="caret-down" />
+    </summary>
+    <div className="k-fold-body">{children}</div>
+  </details>
+)

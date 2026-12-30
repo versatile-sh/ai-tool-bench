@@ -24,5 +24,6 @@ function watchData(): Plugin {
 
 export default defineConfig({
   plugins: [watchData(), reactRouter()],
+  build: { assetsInlineLimit: (file) => (file.endsWith('.webp') ? false : undefined) },
   server: { fs: { allow: ['../..'] } },
 })
