@@ -1,4 +1,4 @@
-import { Link } from 'react-router'
+import { RouteLink } from '../../kit/router/route-link.tsx'
 import { Mark, type Tone } from '../../figures/state.tsx'
 import { noResult } from '../results/words.ts'
 import { useLanguage } from '../use-language.ts'
@@ -26,11 +26,10 @@ export function SkillNav({
               const tone = tested[name]
               return (
                 <li key={id}>
-                  <Link
+                  <RouteLink
                     to={path(`/skills/${person}/${name}`)}
                     aria-current={id === opened ? 'page' : undefined}
                     data-tested={tone ? true : undefined}
-                    prefetch="intent"
                     viewTransition
                   >
                     <span>{name}</span>
@@ -46,7 +45,7 @@ export function SkillNav({
                         {t('tested', 'testada')}
                       </small>
                     )}
-                  </Link>
+                  </RouteLink>
                 </li>
               )
             })}

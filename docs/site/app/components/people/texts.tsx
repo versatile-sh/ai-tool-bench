@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
-import { Link, useLocation, useNavigation, useSearchParams, type LinkProps } from 'react-router'
+import { useLocation, useNavigation, useSearchParams, type LinkProps } from 'react-router'
 import { MEASURES } from '../../../src/data/measures.ts'
 import { int } from '../../../src/format.ts'
+import { RouteLink } from '../../kit/router/route-link.tsx'
 import { easeHeight } from '../../figures/motion.tsx'
 import { State, Words } from '../../figures/state.tsx'
 import { BeforeAfter } from '../before-after.tsx'
@@ -33,15 +34,7 @@ export const opening = (page: string, job: string) => ({
 
 /** A link that changes what is shown and leaves the page where it is. */
 function Go({ page, next, ...rest }: Omit<LinkProps, 'to'> & { page: string; next: Opened }) {
-  return (
-    <Link
-      {...rest}
-      to={{ pathname: page, search: searchOf(next) }}
-      preventScrollReset
-      replace
-      prefetch="intent"
-    />
-  )
+  return <RouteLink {...rest} to={`${page}${searchOf(next)}`} preventScrollReset replace />
 }
 
 function Turn({ label, children }: { label: string; children: ReactNode }) {
