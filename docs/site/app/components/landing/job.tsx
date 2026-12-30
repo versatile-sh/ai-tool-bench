@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import type { MeasureId } from '../../../src/data/scorecard.ts'
-import { Dot, Measure } from '../../kit/figures.tsx'
-import { ToolMark, toolName } from '../../kit/tools.tsx'
+import { Dot, Measure } from '../../figures/figures.tsx'
+import { ToolMark, toolName } from '../../figures/tools.tsx'
 import { NAMES, UNITS, valueOf } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Tool } from './data.server.ts'
@@ -50,10 +50,8 @@ export function Job({ tools, pick }: { tools: Tool[]; pick: Picking }) {
   const shown = tools.find(({ tool }) => tool === pick.picked) ?? first
   if (!shown) return null
   return (
-    <section className="lp-part lp-job k-card" aria-labelledby="lp-job">
-      <h2 id="lp-job" className="k-titled">
-        {t('The same job, twice', 'A mesma tarefa, duas vezes')}
-      </h2>
+    <section className="lp-part lp-job" aria-labelledby="lp-job">
+      <h2 id="lp-job">{t('The same job, twice', 'A mesma tarefa, duas vezes')}</h2>
       <p>
         {t(
           'Once without the tool, once with it. Each number is the average of one job.',

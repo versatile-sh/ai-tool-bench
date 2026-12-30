@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { Mark, type Tone } from '../../kit/index.tsx'
+import { Mark, type Tone } from '../../figures/state.tsx'
 import { noResult } from '../results/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Person } from './data.server.ts'

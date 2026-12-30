@@ -6,7 +6,7 @@ export const en = {
     add: 'Add your tool',
     glossary: 'Glossary',
     code: 'Code on GitHub',
-    theme: 'Switch light or dark',
+    theme: 'Dark theme',
     skip: 'Skip to the content',
     menu: 'Menu',
     language: 'Ler em português',

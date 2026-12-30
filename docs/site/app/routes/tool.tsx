@@ -6,7 +6,7 @@ import { callOfTool } from '../components/select/tool-call.server.ts'
 import { ToolCall } from '../components/select/call.tsx'
 import { toolHead, type ToolHead } from '../components/tool/data.server.ts'
 import { ToolHeader } from '../components/tool/head.tsx'
-import { turning } from '../kit/index.tsx'
+import { turning } from '../figures/motion.tsx'
 import type { Route } from './+types/tool'
 
 export function loader({ params }: Route.LoaderArgs) {
@@ -28,7 +28,7 @@ export default function ToolLayout({ loaderData }: Route.ComponentProps) {
     ({ loaderData: child }) => typeof child === 'object' && child !== null && 'digest' in child,
   )
   return (
-    <div className="p-page p-cards t-page">
+    <div className="k-page p-cards t-page">
       <ToolHeader head={loaderData} />
       <div className="t-body" style={turning(pathname)}>
         <Outlet context={loaderData satisfies ToolHead} />

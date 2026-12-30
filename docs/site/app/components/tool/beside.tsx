@@ -1,16 +1,18 @@
+import { RouteLink } from '../../kit/router/route-link.tsx'
 import type { ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { useParams } from 'react-router'
 import { duel } from '../../../src/data/duel.ts'
 import { Icon } from '../bench.tsx'
 import { kindOf, type Kind } from '../outcome.ts'
 import { headlineOf } from '../score/words.ts'
-import { vars } from '../../kit/vars.ts'
+import { Button } from '../../kit/button.tsx'
+import { vars } from '../../kit/cx.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
 import { toneOf, type Tone } from '../../../src/data/tone.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Section, TestRow, ToolHead } from './data.server.ts'
-import { CommandLine } from '../../kit/code.tsx'
+import { CommandLine } from '../../figures/code.tsx'
 import { entriesOf } from './entries.ts'
 import { shortName } from './short-names.ts'
 
@@ -88,19 +90,18 @@ function Row({ row, to, opened }: { row: TestRow; to: string; opened: boolean })
   const why = row.word ? row.word[language] : row.unused ? t('Never used', 'Nunca usado') : t(...whyIn(row))
   return (
     <li>
-      <Link
+      <RouteLink
         to={to}
         aria-current={opened ? 'page' : undefined}
         title={`${row.name[language]}. ${why}.`}
         preventScrollReset
-        prefetch="intent"
         viewTransition
         onClick={showStart}
       >
         <span className="t-name">{shortName(row)[language]}</span>
         {row.word ? <b>{row.word[language]}</b> : <Change row={row} />}
         {!row.word && (needsWhy(row) ? <small>{why}</small> : <span className="p-hidden">, {why}</span>)}
-      </Link>
+      </RouteLink>
     </li>
   )
 }
@@ -115,18 +116,17 @@ function Together({ rows, home, opened }: { rows: TestRow[]; home: string; opene
       <ul>
         {rows.map((row) => (
           <li key={row.id}>
-            <Link
+            <RouteLink
               to={`${home}/${row.id}`}
               aria-current={row.id === opened ? 'page' : undefined}
               preventScrollReset
-              prefetch="intent"
               viewTransition
               onClick={showStart}
             >
               {row.command && <CommandLine of={row.command} prompt={false} />}
               <Change row={row} />
               {needsWhy(row) && <small>{t(...whyIn(row))}</small>}
-            </Link>
+            </RouteLink>
           </li>
         ))}
       </ul>
@@ -179,10 +179,10 @@ export function Beside({
         })}
       </nav>
       <div id={PANE}>
-        <Link className="t-all" to={home} viewTransition>
+        <Button className="t-all" quiet size="small" href={home}>
           <Icon name="back" />
           {t('All tests', 'Todos os testes')}
-        </Link>
+        </Button>
         {children}
       </div>
     </div>

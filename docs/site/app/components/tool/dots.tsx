@@ -1,6 +1,6 @@
 import type { MetricColumn } from '../../../src/data/ledger.ts'
 import { int, percent } from '../../../src/format.ts'
-import { vars } from '../../kit/vars.ts'
+import { vars } from '../../kit/cx.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Lead } from './data.server.ts'
 

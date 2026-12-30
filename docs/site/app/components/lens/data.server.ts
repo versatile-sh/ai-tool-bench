@@ -7,8 +7,8 @@ import { testPath } from '../../../src/data/paths.ts'
 import { caseOf, dataVersion, readEvidence } from '../../../src/data/store.server.ts'
 import { dataRoot } from '../../../src/root.ts'
 import { suiteById, type Suite } from '../../../src/suites.ts'
-import { languageFor, paint, type Language } from '../../kit/paint.server.ts'
-import type { Painted } from '../../kit/painted.ts'
+import { languageFor, paint, type Language } from '../../figures/paint.server.ts'
+import type { Painted } from '../../figures/painted.ts'
 import { align, cut, factsOf, visible, type Fact, type Place } from './text.ts'
 
 /** Why the tool shows nothing where a line was: it is gone, or still said elsewhere or only decoration. */

@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { PROGRAM } from '../../../src/data/program.ts'
 import { asOftenRight } from '../../../src/data/own.ts'
 import { int } from '../../../src/format.ts'
-import { State } from '../../kit/index.tsx'
+import { State } from '../../figures/state.tsx'
 import { share } from '../score/words.ts'
 import { TwoBars } from '../two-bars.tsx'
 import { useLanguage } from '../use-language.ts'
@@ -21,10 +21,8 @@ export function SmallerStart({ of }: { of: SmallStart | undefined }) {
   const [saved, soon] = [share(language, four.change), share(language, four.soon)]
   const count = (value: number) => int(language, value)
   return (
-    <section className="start k-card" aria-labelledby="smaller-start">
-      <h2 id="smaller-start" className="k-titled">
-        {t('Claude Code with four tools', 'Claude Code com quatro ferramentas')}
-      </h2>
+    <section className="start" aria-labelledby="smaller-start">
+      <h2 id="smaller-start">{t('Claude Code with four tools', 'Claude Code com quatro ferramentas')}</h2>
       <p>
         <State is="even">{t('Your choice', 'Você decide')}</State>{' '}
         {t(`${PROGRAM} never does this by itself.`, `O ${PROGRAM} nunca faz isso sozinho.`)}

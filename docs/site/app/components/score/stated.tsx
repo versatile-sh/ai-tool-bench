@@ -1,6 +1,6 @@
 import type { Answer } from '../../../src/data/scorecard.ts'
 import { toneOf, WITH_CATCH } from '../../../src/data/tone.ts'
-import { State } from '../../kit/index.tsx'
+import { State } from '../../figures/state.tsx'
 import { useLanguage } from '../use-language.ts'
 import { headlineOf, shareOf } from './words.ts'
 

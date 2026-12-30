@@ -1,7 +1,7 @@
 import { Link } from 'react-router'
 import { int } from '../../../src/format.ts'
-import { State } from '../../kit/index.tsx'
-import { Fold } from '../../kit/motion.tsx'
+import { State } from '../../figures/state.tsx'
+import { Fold } from '../../figures/fold.tsx'
 import { OwnRule } from '../score/own-rule.tsx'
 import { share } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
@@ -124,7 +124,7 @@ export function WholeRow({ of: [main, ...others] }: { of: Whole[] }) {
   if (!main) return null
   const { tone, says } = ENDINGS[main.ending]
   return (
-    <section className="whole k-card" aria-labelledby="whole">
+    <section className="whole" aria-labelledby="whole">
       <h2 id="whole">{TITLES[main.id][language]}</h2>
       <p>
         <State is={tone}>{says[language]}</State>

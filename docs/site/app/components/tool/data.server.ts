@@ -36,7 +36,7 @@ import { suiteById, type Awaited, type Suite } from '../../../src/suites.ts'
 import { fiveOfTest } from '../five/data.server.ts'
 import { entries, type Entry } from '../results/list.server.ts'
 import { briefScoreOf, scoreOf, worstOf } from '../score/data.server.ts'
-import type { Painted } from '../../kit/painted.ts'
+import type { Painted } from '../../figures/painted.ts'
 import { commandRows, type CommandRow } from './commands.server.ts'
 
 export type Section = 'jobs' | 'pieces'

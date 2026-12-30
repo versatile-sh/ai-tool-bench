@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { WITH_CATCH } from '../../../src/data/tone.ts'
-import { Fold, State } from '../../kit/index.tsx'
-import { Phosphor, type Drawing } from '../../kit/phosphor.tsx'
-import { vars } from '../../kit/vars.ts'
+import { Fold } from '../../figures/fold.tsx'
+import { State } from '../../figures/state.tsx'
+import { Phosphor, type Drawing } from '../../figures/drawing.tsx'
+import { vars } from '../../kit/cx.ts'
+import { Count } from '../../kit/swap.tsx'
 import { valueOf } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Cell, Five as Strip, FiveId } from './numbers.ts'
@@ -40,12 +42,24 @@ const GROUPS: Record<FiveId, string> = {
   factsRead: 'work',
 }
 
+/** Shares under this are too small for a roll of clay, so a small tile stands for them. */
+const SHORT = 0.09
+
 /** The name of the right answers where a card is too narrow for the long one. */
 const BRIEF_RIGHT = { en: 'Right', 'pt-br': 'Acertos' }
 
 /** The side that a proven difference speaks for, the one without the tool first. */
 const winnerOf = ({ state }: Cell): 0 | 1 | undefined =>
   state === 'better' ? 1 : state === 'worse' ? 0 : undefined
+
+/** How much a side needs as a roll in its groove, dark without the tool; nothing at all leaves the groove empty. */
+const Size = ({ share, own }: { share: number; own: boolean }) => (
+  <i className="k-groove" style={vars({ '--share': share })} aria-hidden="true">
+    {share > 0 && (
+      <i className="k-roll" data-tone={own ? 'pigment' : 'block'} data-short={share < SHORT || undefined} />
+    )}
+  </i>
+)
 
 function Sides({ cell }: { cell: Cell }) {
   const { t, language } = useLanguage()
@@ -66,11 +80,9 @@ function Sides({ cell }: { cell: Cell }) {
                 <span className="p-hidden">{t('better: ', 'melhor: ')}</span>
               </span>
             )}
-            {valueOf(language, id, side)}
+            <Count>{valueOf(language, id, side)}</Count>
           </dd>
-          <i aria-hidden="true">
-            <i style={vars({ '--share': `${(100 * (sizes[index] ?? 0)) / most}%` })} />
-          </i>
+          <Size share={(sizes[index] ?? 0) / most} own={index === 1} />
         </div>
       ))}
     </dl>
@@ -86,6 +98,7 @@ function Panel({ cell, title, brief }: { cell: Cell; title: string; brief?: bool
   const quiet = brief ? 'p-hidden' : undefined
   return (
     <li
+      className="k-slab"
       data-group={GROUPS[id]}
       data-missing={state === 'missing' || undefined}
       title={brief ? [unit, beside].filter(Boolean).join(' · ') || undefined : undefined}

@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react'
-import { Badge, Facts, Panel } from '../../kit/index.tsx'
+import { Icon } from '../../kit/icon.tsx'
+import { Badge } from '../../kit/marks.tsx'
+import { Facts } from '../../kit/page.tsx'
+import { Panel } from '../../figures/panel.tsx'
 import { MEASURE_IDS } from '../../../src/data/scorecard.ts'
 import { displayTool } from '../bench.tsx'
 import { Glyph } from '../home/icons.tsx'
@@ -62,7 +65,7 @@ function Method({ plan }: { plan: Plan }) {
   return (
     <ol className="how-method">
       <Stage title={t('The same job', 'A mesma tarefa')}>
-        <ul className="how-box how-pick">
+        <ul className="how-pick">
           {KINDS.map((kind) => (
             <li key={kind.id}>
               <b>{kind.name[language]}</b>
@@ -73,32 +76,30 @@ function Method({ plan }: { plan: Plan }) {
       </Stage>
       <Stage title={t('One empty machine each', 'Uma máquina vazia para cada')} lines="split">
         <ul className="how-machines">
-          <li>
+          <li className="k-slab">
             <Glyph name="agent" />
             {t('Claude alone', 'Claude sozinho')}
           </li>
-          <li data-own>
+          <li className="k-slab" data-tone="pigment">
             <Glyph name="agent" />
             {t('with the tool', 'com a ferramenta')}
           </li>
-          <li>
+          <li className="k-slab">
             <Glyph name="agent" />
             {t('with a tool that does nothing', 'com uma ferramenta que não faz nada')}
           </li>
-          <li>
+          <li className="k-slab">
             <Glyph name="agent" />
             {t('with one plain sentence', 'com uma frase simples')}
           </li>
         </ul>
       </Stage>
       <Stage title={t('Hidden tests', 'Testes ocultos')} lines="join">
-        <div className="how-box how-judge">
+        <div className="how-judge">
           <ul>
             {HIDDEN.map((group) => (
               <li key={group.id}>
-                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-                  <path d="m2.5 8.5 3.5 3.5 7.5-8.5" />
-                </svg>
+                <Icon name="check" />
                 {group.name[language]}
               </li>
             ))}
@@ -107,7 +108,7 @@ function Method({ plan }: { plan: Plan }) {
         </div>
       </Stage>
       <Stage title={t('The record', 'O registro')} lines="straight">
-        <div className="how-box how-record">
+        <div className="how-record">
           <ul>
             {MEASURE_IDS.map((id) => (
               <li key={id}>{NAMES[id][language]}</li>

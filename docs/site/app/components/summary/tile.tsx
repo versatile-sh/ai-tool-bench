@@ -1,4 +1,4 @@
-import { Phosphor } from '../../kit/phosphor.tsx'
+import { Phosphor } from '../../figures/drawing.tsx'
 import { ToolIcon } from '../bench.tsx'
 import type { Role } from './ways.ts'
 

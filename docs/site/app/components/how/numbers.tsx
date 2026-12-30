@@ -3,8 +3,11 @@ import { Link } from 'react-router'
 import { SITUATION_MEANINGS, type Situation } from '../../../src/data/situation.ts'
 import { TONE_MEANINGS, TONES, type Tone } from '../../../src/data/tone.ts'
 import { int, percent } from '../../../src/format.ts'
-import { Cells, Panel, State } from '../../kit/index.tsx'
-import { vars } from '../../kit/vars.ts'
+import { Cells, Panel } from '../../figures/panel.tsx'
+import { State } from '../../figures/state.tsx'
+import { vars } from '../../kit/cx.ts'
+import { Facts } from '../../kit/page.tsx'
+import '../../kit/styles/stage.css'
 import { displayTool } from '../bench.tsx'
 import { LABELS } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
@@ -16,7 +19,7 @@ type Scale = { from: number; to: number }
 const placeOn = ({ from, to }: Scale, value: number): number =>
   Math.round(((value - from) / (to - from)) * 1000) / 10
 
-/** One real result: the typical change as a dot, and the range around it as a bar. */
+/** One real result: the typical change as a bead, and the range around it as a roll. */
 function Range({ change, scale }: { change: Change; scale: Scale }) {
   const { t, language } = useLanguage()
   const [low, high] = change.range
@@ -40,7 +43,7 @@ function Range({ change, scale }: { change: Change; scale: Scale }) {
         style={vars({
           '--low': `${placeOn(scale, low)}%`,
           '--high': `${placeOn(scale, high)}%`,
-          '--dot-at': `${placeOn(scale, change.typical)}%`,
+          '--at': `${placeOn(scale, change.typical)}%`,
         })}
         role="img"
         aria-label={t(
@@ -49,8 +52,8 @@ function Range({ change, scale }: { change: Change; scale: Scale }) {
         )}
       >
         <small>{percent(language, low)}</small>
-        <i />
-        <b />
+        <i className="k-roll" data-tone="pigment" />
+        <b className="k-bead" />
         <small>{percent(language, high)}</small>
       </div>
       <p className="how-verdict">
@@ -73,14 +76,16 @@ function Step({ title, children }: { title: string; children: ReactNode }) {
 /** Three jobs, each as its own pair. */
 const Pairs = () => (
   <span className="how-pairs">
-    {[
-      [100, 58],
-      [64, 40],
-      [36, 20],
-    ].map(([without, own]) => (
-      <span key={without}>
-        <i style={vars({ '--share': `${without}%` })} />
-        <i style={vars({ '--share': `${own}%` })} />
+    {(
+      [
+        [1, 0.58],
+        [0.64, 0.4],
+        [0.36, 0.2],
+      ] as const
+    ).map(([without, own]) => (
+      <span key={without} className="k-groove">
+        <i className="k-roll" data-tone="block" style={vars({ '--share': without })} />
+        <i className="k-roll" data-tone="pigment" style={vars({ '--share': own })} />
       </span>
     ))}
   </span>
@@ -88,20 +93,24 @@ const Pairs = () => (
 
 /** Many changes and the one in their middle. */
 const Middle = () => (
-  <span className="how-spots">
-    {[4, 15, 24, 31, 38, 52, 61, 84].map((place) => (
-      <i key={place} style={vars({ '--at': `${place}%` })} />
+  <span className="how-spots k-groove">
+    {[0.04, 0.15, 0.24, 0.31, 0.38, 0.52, 0.61, 0.84].map((place) => (
+      <i
+        key={place}
+        className="k-bead"
+        data-tone={place === 0.38 ? 'pigment' : undefined}
+        style={vars({ '--at': place })}
+      />
     ))}
-    <b style={vars({ '--at': '38%' })} />
   </span>
 )
 
 /** The middle again and again, with other jobs drawn each time. */
 const Again = () => (
   <span className="how-again">
-    {[38, 30, 46, 34].map((place) => (
-      <span key={place}>
-        <b style={vars({ '--at': `${place}%` })} />
+    {[0.38, 0.3, 0.46, 0.34].map((place) => (
+      <span key={place} className="k-groove">
+        <i className="k-bead" data-tone="pigment" style={vars({ '--at': place })} />
       </span>
     ))}
   </span>
@@ -126,18 +135,20 @@ function Colours() {
   const { t, language } = useLanguage()
   return (
     <Panel as="h2" title={t('What the colours say', 'O que as cores dizem')}>
-      <ul className="how-colours">
-        {([...TONES.slice(0, 1), 'catch', ...TONES.slice(1)] as const).map((tone) => {
-          const [name = '', ...rest] = TONE_MEANINGS[tone][language].split(': ')
-          const [first = '', ...more] = rest.join(': ')
-          return (
-            <li key={tone}>
-              <State is={tone === 'catch' ? 'even' : tone}>{name}</State>{' '}
-              <span>{first.toUpperCase() + more.join('')}</span>
-            </li>
-          )
-        })}
-      </ul>
+      <div className="how-told">
+        <Facts
+          items={([...TONES.slice(0, 1), 'catch', ...TONES.slice(1)] as const).map((tone) => {
+            const [name = '', ...rest] = TONE_MEANINGS[tone][language].split(': ')
+            const [first = '', ...more] = rest.join(': ')
+            return [
+              <State key={tone} is={tone === 'catch' ? 'even' : tone}>
+                {name}
+              </State>,
+              first.toUpperCase() + more.join(''),
+            ]
+          })}
+        />
+      </div>
     </Panel>
   )
 }
@@ -156,14 +167,16 @@ function Labels() {
   const { t, language } = useLanguage()
   return (
     <Panel as="h2" title={t('What the labels say', 'O que os rótulos dizem')}>
-      <ul className="how-colours how-labels">
-        {TOLD.map(([situation, tone]) => (
-          <li key={situation}>
-            <State is={tone}>{LABELS[situation][language]}</State>{' '}
-            <span>{SITUATION_MEANINGS[situation][language]}</span>
-          </li>
-        ))}
-      </ul>
+      <div className="how-told">
+        <Facts
+          items={TOLD.map(([situation, tone]) => [
+            <State key={situation} is={tone}>
+              {LABELS[situation][language]}
+            </State>,
+            SITUATION_MEANINGS[situation][language],
+          ])}
+        />
+      </div>
     </Panel>
   )
 }

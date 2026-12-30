@@ -20,7 +20,7 @@ export const meta = ({ location, params }: Route.MetaArgs) => {
 
 export default function ItemPage({ loaderData }: Route.ComponentProps) {
   return (
-    <div className="p-page t-page">
+    <div className="k-page t-page">
       <ItemHeader item={loaderData} />
       <ItemPanel item={loaderData} />
     </div>

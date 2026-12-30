@@ -136,6 +136,6 @@ describe('how much a whole job can save at most', () => {
       '40.4%',
       '8.25%',
     ])
-    expect(html).not.toMatch(/data-tone|k-state|k-words/)
+    expect(html).not.toMatch(/data-tone="(?!block|pigment)|k-state|k-words/)
   })
 })

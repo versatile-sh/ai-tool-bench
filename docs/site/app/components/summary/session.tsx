@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { isSlight } from '../../../src/data/duel.ts'
 import { toneOfChange } from '../../../src/data/tone.ts'
 import { amount, decimal, int } from '../../../src/format.ts'
-import { Segmented, State } from '../../kit/index.tsx'
+import { Segmented } from '../../figures/segmented.tsx'
+import { State } from '../../figures/state.tsx'
 import { BeforeAfter } from '../before-after.tsx'
 import { useLanguage } from '../use-language.ts'
 import {
@@ -16,6 +17,7 @@ import {
   type Shows,
   type Side,
 } from './session.ts'
+import { Turns } from './turns.tsx'
 
 /** How much there was of what is shown, without and with the tool. */
 function Size({ of, shows }: { of: Pair; shows: Shows }) {
@@ -102,22 +104,59 @@ function Price({ of }: { of: Pair }) {
   )
 }
 
+/** The request of one pair of sessions and what both of them did. */
+function Shown({ of, shows, name }: { of: Pair; shows: Shows; name: string }) {
+  const { t, language } = useLanguage()
+  const lines = (side: Side) => sideLines(shows, side, language)
+  return (
+    <div className="y-session" data-shows={shows}>
+      <p className="y-chosen">
+        {t(
+          'Chosen by price alone, first run shown. Typical is the job nearest to the total.',
+          'Escolhidas só pelo preço, na primeira rodada. A típica é a mais perto do total.',
+        )}{' '}
+        <Overall of={of} name={name} />
+      </p>
+      <figure className="y-request">
+        <figcaption>
+          {t('The request, in the words that were sent', 'O pedido, nas palavras enviadas')}
+        </figcaption>
+        <blockquote lang="en">{of.request}</blockquote>
+      </figure>
+      <BeforeAfter
+        pages={[
+          {
+            file: of.job,
+            stretches: [{ kind: 'changed', before: lines(of.without), after: lines(of.with) }],
+          },
+        ]}
+        before={t('Without', 'Sem')}
+        after={t(`With ${name}`, `Com ${name}`)}
+      />
+    </div>
+  )
+}
+
+const jobOf = ({ job }: Pair): string => job
+
 /** One recorded pair of sessions for the same request, without and with the tool. */
 export function Session({ pairs, tool, name }: { pairs: Pair[]; tool: string; name: string }) {
   const { t, language } = useLanguage()
   const [chosen, setChosen] = useState<string>()
   const pair = pairs.find(({ job }) => job === chosen) ?? pairs[0]
   if (!pair) return null
-  const shows = showsOf(tool, pair)
-  const lines = (side: Side) => sideLines(shows, side, language)
   return (
-    <section className="y-block y-example y-session k-card" data-shows={shows} aria-labelledby="y-example">
+    <section className="y-block y-example k-card" aria-labelledby="y-example">
       <h2 id="y-example">{t('One real example', 'Um exemplo real')}</h2>
-      <p className="y-badges">
-        <Size of={pair} shows={shows} />
-        <Verdict of={pair} name={name} />
-        <Price of={pair} />
-      </p>
+      <Turns of={pairs} keyOf={jobOf} chosen={pair.job}>
+        {(of) => (
+          <p className="y-badges">
+            <Size of={of} shows={showsOf(tool, of)} />
+            <Verdict of={of} name={name} />
+            <Price of={of} />
+          </p>
+        )}
+      </Turns>
       {pairs.length > 1 && (
         <Segmented
           name="session"
@@ -127,29 +166,9 @@ export function Session({ pairs, tool, name }: { pairs: Pair[]; tool: string; na
           onChange={setChosen}
         />
       )}
-      <p className="y-chosen">
-        {t(
-          'Chosen by price alone, first run shown. Typical is the job nearest to the total.',
-          'Escolhidas só pelo preço, na primeira rodada. A típica é a mais perto do total.',
-        )}{' '}
-        <Overall of={pair} name={name} />
-      </p>
-      <figure className="y-request">
-        <figcaption>
-          {t('The request, in the words that were sent', 'O pedido, nas palavras enviadas')}
-        </figcaption>
-        <blockquote lang="en">{pair.request}</blockquote>
-      </figure>
-      <BeforeAfter
-        pages={[
-          {
-            file: pair.job,
-            stretches: [{ kind: 'changed', before: lines(pair.without), after: lines(pair.with) }],
-          },
-        ]}
-        before={t('Without', 'Sem')}
-        after={t(`With ${name}`, `Com ${name}`)}
-      />
+      <Turns of={pairs} keyOf={jobOf} chosen={pair.job}>
+        {(of) => <Shown of={of} shows={showsOf(tool, of)} name={name} />}
+      </Turns>
     </section>
   )
 }

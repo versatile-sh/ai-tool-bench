@@ -44,7 +44,7 @@ export const meta = ({ location }: Route.MetaArgs) => {
 export default function SelectPage({ loaderData }: Route.ComponentProps) {
   const { gains: of, whole: all, ...found } = loaderData
   return (
-    <div className="p-page p-cards ren">
+    <div className="k-page p-cards ren">
       <Hero {...SOURCE} />
       <WholeRow of={all} />
       {of && <Gains of={of} all={found.counts.all} />}

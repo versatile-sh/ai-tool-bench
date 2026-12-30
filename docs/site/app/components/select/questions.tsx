@@ -1,6 +1,6 @@
 import { PROGRAM_ID } from '../../../src/data/program.ts'
 import type { Words } from '../../../src/data/status.ts'
-import { Fold } from '../../kit/index.tsx'
+import { Fold } from '../../figures/fold.tsx'
 import { useLanguage } from '../use-language.ts'
 import { Coded } from './line.tsx'
 import { OWN_TEST_AT, WHAT } from './words.ts'

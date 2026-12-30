@@ -1,6 +1,8 @@
+import { ProgramMark } from '../../figures/program-mark.tsx'
 import type { ReactNode } from 'react'
 import { PROGRAM_PAGE } from '../../../src/data/program.ts'
-import { Button, Fold } from '../../kit/index.tsx'
+import { Button } from '../../kit/button.tsx'
+import { Fold } from '../../figures/fold.tsx'
 import { useLanguage } from '../use-language.ts'
 import { EVERY, USE } from './call-words.ts'
 import { SWITCH, USE_VXC, VXC_INSTALL, VXC_SITE } from '../vxc/words.ts'
@@ -15,7 +17,8 @@ function Call({ sentence, children }: { sentence: string; children?: ReactNode }
       <p className="call-says">
         <Coded>{sentence}</Coded>
       </p>
-      <Button primary icon="program" to={path(PROGRAM_PAGE)}>
+      <Button main href={path(PROGRAM_PAGE)}>
+        <ProgramMark />
         {USE[language]}
       </Button>
       {children}
@@ -30,7 +33,7 @@ export function VxcCall() {
     <aside className="call k-card">
       <p className="call-says">{SWITCH[language]}</p>
       <code className="call-line">{VXC_INSTALL}</code>
-      <Button primary href={VXC_SITE}>
+      <Button main href={VXC_SITE}>
         {USE_VXC[language]}
       </Button>
     </aside>

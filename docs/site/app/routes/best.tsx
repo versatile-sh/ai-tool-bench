@@ -16,7 +16,9 @@ import { ProgramCall } from '../components/select/call.tsx'
 import { smallStart } from '../components/start/data.server.ts'
 import { SmallerStart } from '../components/start/start.tsx'
 import { useLanguage } from '../components/use-language.ts'
-import { Fold, Marked, PageHead } from '../kit/index.tsx'
+import { Fold } from '../figures/fold.tsx'
+import { Marked } from '../kit/marks.tsx'
+import { PageHead } from '../figures/page.tsx'
 import '../styles/best.css'
 import type { Route } from './+types/best'
 
@@ -151,13 +153,13 @@ export default function Choices({ loaderData, params }: Route.ComponentProps) {
   const { t } = useLanguage()
   const { handed, next, beyond: others, limit, plain, program, start, ...found } = loaderData
   return (
-    <div className="p-page p-cards best">
+    <div className="k-page p-cards best">
       <PageHead
         name={
           <>
             {t('Which is ', 'Qual a ')}
-            <Marked>{t('best', 'melhor')}</Marked>
-            {t(' for what', ' para quê')}
+            <Marked>{t('best', 'melhor')}</Marked>{' '}
+            <span className="best-for">{t('for what', 'para quê')}</span>
           </>
         }
         say={t(

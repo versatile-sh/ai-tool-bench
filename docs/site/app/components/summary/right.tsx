@@ -1,21 +1,19 @@
 import type { Pass } from '../../../src/data/model.ts'
 import { int } from '../../../src/format.ts'
-import { whenSeen } from '../../kit/index.tsx'
-import { vars } from '../../kit/vars.ts'
 import { useLanguage } from '../use-language.ts'
+import { Roll, type RollClay } from '../roll.tsx'
 import { Tested } from '../score/tested.tsx'
 import type { Remembered } from './data.server.ts'
 import { Tile } from './tile.tsx'
+import { CLAY } from './ways.ts'
 import { eachWords, movedWords, signed } from './words.ts'
 
-function Count({ of: { passed, total }, says }: { of: Pass; says: string }) {
+function Passed({ of: { passed, total }, says, clay }: { of: Pass; says: string; clay: RollClay }) {
   const { t, language } = useLanguage()
   const count = `${int(language, passed)} ${t('of', 'de')} ${int(language, total)}`
   return (
     <p className="yr-count">
-      <span className="y-bar" aria-hidden="true" style={vars({ '--of': `${(100 * passed) / total}%` })}>
-        <i className="k-grow" ref={whenSeen} />
-      </span>
+      <Roll share={passed / total} clay={clay} />
       <span>
         <b>{count}</b> {says}
       </span>
@@ -37,7 +35,7 @@ function Test({ test, tool }: { test: Remembered; tool: string }) {
       </div>
       <ul className="y-list">
         {test.ways.map(({ arm, role, name, checked, right: passed, each, change }) => (
-          <li key={arm} className="y-row yr-row" data-own={role === 'tool' || undefined}>
+          <li key={arm} className="y-row yr-row">
             <div className="y-name">
               <Tile role={role} tool={tool} />
               <div>
@@ -45,9 +43,16 @@ function Test({ test, tool }: { test: Remembered; tool: string }) {
               </div>
             </div>
             <div className="y-look">
-              {checked && <Count of={checked} says={t('pass our hidden check', 'passam na conferência')} />}
-              <Count
+              {checked && (
+                <Passed
+                  of={checked}
+                  says={t('pass our hidden check', 'passam na conferência')}
+                  clay={CLAY[role]}
+                />
+              )}
+              <Passed
                 of={passed}
+                clay={CLAY[role]}
                 says={checked ? t('when readers agree, too', 'com o sim dos leitores') : right}
               />
             </div>

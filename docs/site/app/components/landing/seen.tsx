@@ -1,5 +1,5 @@
 import { Link } from 'react-router'
-import { toolName } from '../../kit/tools.tsx'
+import { toolName } from '../../figures/tools.tsx'
 import { Five } from '../five/five.tsx'
 import type { Five as Strip } from '../five/numbers.ts'
 import { useLanguage } from '../use-language.ts'
@@ -31,11 +31,10 @@ export function Seen({ of: shown, picked }: { of: Tool; picked: boolean }) {
   const { language, t, path } = useLanguage()
   const { tool, five, what, href } = shown
   return (
-    <aside className="lp-seen k-card" aria-label={t('The chosen tool', 'A ferramenta escolhida')}>
+    <aside className="lp-seen" aria-label={t('The chosen tool', 'A ferramenta escolhida')}>
       <Pusher of={shown} />
       {five && (
         <Five
-          key={tool}
           of={five}
           name={toolName(tool)}
           said

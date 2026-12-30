@@ -1,6 +1,7 @@
 import { PROGRAM } from '../../../src/data/program.ts'
 import type { Tone } from '../../../src/data/tone.ts'
-import { State } from '../../kit/index.tsx'
+import { State } from '../../figures/state.tsx'
+import { playOnce } from '../../kit/play-once.ts'
 import { share } from '../score/words.ts'
 import { TwoBars } from '../two-bars.tsx'
 import { useLanguage } from '../use-language.ts'
@@ -22,7 +23,7 @@ export function WholeMoments({ of: { id, price, soon }, tone }: { of: Whole; ton
     { name: AGAIN, about: t('less than an hour later', 'menos de uma hora depois'), of: soon },
   ].flatMap((one) => (one.of ? [{ ...one, of: one.of }] : []))
   return (
-    <div className="whole-moments">
+    <div className="k-stage whole-moments" ref={playOnce}>
       {moments.map(({ name, about, of }) => (
         <div key={name.en}>
           <h3>

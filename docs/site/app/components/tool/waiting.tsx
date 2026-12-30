@@ -1,4 +1,4 @@
-import { State } from '../../kit/index.tsx'
+import { State } from '../../figures/state.tsx'
 import { noResult } from '../results/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { ToolHead } from './data.server.ts'

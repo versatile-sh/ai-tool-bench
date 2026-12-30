@@ -1,5 +1,7 @@
 import { useId, useState } from 'react'
 import { questionFor, type Asked } from '../../src/ask.ts'
+import { Phosphor } from '../figures/drawing.tsx'
+import { Button } from '../kit/button.tsx'
 import './ask-ai.css'
 import { useLanguage } from './use-language.ts'
 
@@ -18,13 +20,11 @@ export function AskAi({ about }: { about?: Asked }) {
   }
   return (
     <div className="ask-ai">
-      <button type="button" popoverTarget={id} onClick={() => void copy()}>
-        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-          <path d="M2.5 3h11v8H8l-3.5 2.75V11h-2Z" />
-        </svg>
+      <Button popoverTarget={id} onClick={() => void copy()}>
+        <Phosphor name="chat-dots" />
         {t('Ask your AI', 'Pergunte à sua IA')}
-      </button>
-      <div id={id} popover="auto" role="status">
+      </Button>
+      <div id={id} className="k-popup" popover="auto" role="status">
         {copied !== undefined && (
           <>
             <p>

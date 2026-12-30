@@ -9,7 +9,8 @@ import { entries, waiting } from '../components/results/list.server.ts'
 import { ToolPanel, WaitingPanel } from '../components/results/panel.tsx'
 import { briefScoreOf } from '../components/score/data.server.ts'
 import { useLanguage } from '../components/use-language.ts'
-import { PageHead, Tabs } from '../kit/index.tsx'
+import { PageHead } from '../figures/page.tsx'
+import { Tabs } from '../figures/tabs.tsx'
 import '../styles/list.css'
 import type { Route } from './+types/suite'
 
@@ -53,7 +54,7 @@ export const meta = ({ location }: Route.MetaArgs) => {
 export default function Results({ loaderData }: Route.ComponentProps) {
   const { t, language, path } = useLanguage()
   return (
-    <div className="p-page list">
+    <div className="k-page list">
       <PageHead
         name={t('AI tools', 'Ferramentas de IA')}
         say={t('The same work with and without each tool.', 'O mesmo trabalho com e sem cada ferramenta.')}

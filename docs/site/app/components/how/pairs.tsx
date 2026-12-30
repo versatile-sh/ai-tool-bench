@@ -1,5 +1,5 @@
 import { int } from '../../../src/format.ts'
-import { Cell, Cells } from '../../kit/index.tsx'
+import { Cell, Cells } from '../../figures/panel.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Plan } from './how.server.ts'
 

@@ -32,7 +32,7 @@ export const ofAll = (of: Words, right: number, all: number): Words => ({
   'pt-br': `${int('pt-br', right)} de ${int('pt-br', all)} ${of['pt-br']}`,
 })
 
-export const UNTESTED: Words = { en: 'whole job not tested', 'pt-br': 'tarefa inteira não testada' }
+export const UNTESTED: Words = { en: 'whole job not tested', 'pt-br': 'tarefa inteira ainda sem teste' }
 export const UNASKED: Words = { en: 'Claude not asked yet', 'pt-br': 'ainda sem perguntar ao Claude' }
 
 const STILL: Record<Length['still']['what'], { pt: string; all: 'todos os' | 'todas as' }> = {

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { COST } from '../../../src/data/choices.ts'
 import { int } from '../../../src/format.ts'
-import { Fold } from '../../kit/index.tsx'
+import { Fold } from '../../figures/fold.tsx'
 import type { Beyond } from '../select/beyond.server.ts'
 import { Badges } from '../badges.tsx'
 import { Panes } from '../panes.tsx'

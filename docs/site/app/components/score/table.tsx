@@ -38,7 +38,7 @@ function Line({ row, score, names, label }: LineProps) {
         {unit && <small>{unit}</small>}
         {!label && row.id === 'factsRead' && score.card.model && (
           <details className="s-note">
-            <summary>{words.t('How it counts', 'Como conta')}</summary>
+            <summary className="k-link">{words.t('How it counts', 'Como conta')}</summary>
             <p>
               {words.t(
                 'A fact that the AI never looked for counts as missing too.',

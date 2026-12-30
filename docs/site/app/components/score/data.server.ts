@@ -49,8 +49,8 @@ import { caseOf, dataVersion } from '../../../src/data/store.server.ts'
 import { DEARER_BECAUSE, LEFT_OUT, TASKS, WHY, type Task } from '../../../src/i18n/asked.ts'
 import { labelOf } from '../../../src/data/labels.ts'
 import { suiteById } from '../../../src/suites.ts'
-import { languageFor, paint } from '../../kit/paint.server.ts'
-import type { Painted } from '../../kit/painted.ts'
+import { languageFor, paint } from '../../figures/paint.server.ts'
+import type { Painted } from '../../figures/painted.ts'
 import type { Words } from '../../../src/data/status.ts'
 
 const ROWS = 10

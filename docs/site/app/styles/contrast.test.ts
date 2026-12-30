@@ -5,7 +5,15 @@ type Theme = 'light' | 'dark'
 type Rgba = [number, number, number, number]
 
 const themes: Theme[] = ['light', 'dark']
-const tokens = await Bun.file(join(import.meta.dir, 'tokens.css')).text()
+const kit = join(import.meta.dir, '..', 'kit', 'styles')
+const bench = /\[data-product='bench'\][^{]*\{([^}]*)\}/.exec(
+  await Bun.file(join(kit, 'accents.css')).text(),
+)?.[1]
+const tokens = [
+  await Bun.file(join(kit, 'tokens.css')).text(),
+  bench ?? '',
+  await Bun.file(join(import.meta.dir, 'tokens.css')).text(),
+].join('\n')
 const tools = await Bun.file(join(import.meta.dir, 'results.css')).text()
 const declared = new Map(
   [...tokens.matchAll(/(--[a-z0-9-]+):\s*([^;]+);/g)].map((match): [string, string] => [
@@ -89,36 +97,42 @@ const failures = (fronts: string[], grounds: string[], least: number): string[] 
     ),
   )
 
-const surfaces = ['canvas', 'panel', 'raised', 'sunken']
-const states = ['good', 'bad', 'mid']
-const code = ['program', 'flag', 'path', 'string', 'number', 'comment', 'line'].map((name) => `code-${name}`)
+const surfaces = ['ground', 'card', 'raised', 'sunken']
+const states = ['good-ink', 'bad-ink', 'wait-ink']
+const washes = {
+  'good-ink': ['good-wash', 'good'],
+  'bad-ink': ['bad-wash', 'bad'],
+  'wait-ink': ['mid-wash', 'wait'],
+}
+const code = ['name', 'word', 'text', 'quiet'].map((name) => `code-${name}`)
 
-const accents = [...tools.matchAll(/\[data-tool='([a-z-]+)'\][^}]*--accent:\s*([^;]+);/g)]
+const accents = [...tools.matchAll(/\[data-tool='([a-z-]+)'\][^}]*--tool:\s*([^;]+);/g)]
 
 describe('text on the tokens in use', () => {
   test('is at least 4.5 to 1 on every surface', () => {
-    const inks = ['fg', 'fg-soft', 'muted', 'brand', ...states, ...code]
+    const inks = ['fg', 'fg-soft', 'muted', 'accent-ink', ...states, ...code]
     expect(failures(inks, surfaces, 4.5)).toEqual([])
   })
 
   test('is at least 4.5 to 1 on a hovered or chosen row', () => {
-    const grounds = ['wash over panel', 'wash-strong over panel', 'wash over canvas']
+    const grounds = ['wash over card', 'wash-strong over card', 'wash over ground']
     expect(failures(['fg', 'fg-soft', 'muted', ...states], grounds, 4.5)).toEqual([])
   })
 
-  test('keeps a state word readable on the tint of its state', () => {
-    for (const state of states)
-      expect(failures([state, 'fg'], [`${state}-wash over panel`, `${state}-wash over canvas`], 4.5)).toEqual(
-        [],
-      )
+  test('keeps a state word readable on the tint and on the fill of its state', () => {
+    for (const [state, [wash, fill]] of Object.entries(washes)) {
+      expect(failures([state, 'fg'], [`${wash} over card`, `${wash} over ground`], 4.5)).toEqual([])
+      expect(failures([state, 'fg'], [fill ?? ''], 4.5)).toEqual([])
+    }
   })
 
   test('keeps a lost part readable where it is marked', () => {
-    expect(failures(['lost-ink'], ['bad-wash over sunken', 'bad-wash over panel'], 4.5)).toEqual([])
+    expect(failures(['bad-ink'], ['bad-wash over sunken', 'bad-wash over card'], 4.5)).toEqual([])
   })
 
-  test('is readable on the main button', () => {
-    expect(failures(['brand-ink'], ['brand', 'brand-hover'], 4.5)).toEqual([])
+  test('is readable on the main button and on the accent', () => {
+    expect(failures(['ground'], ['fg', 'fg-soft'], 4.5)).toEqual([])
+    expect(failures(['on-accent'], ['accent', 'accent-hover'], 4.5)).toEqual([])
   })
 })
 
@@ -126,14 +140,14 @@ describe('bars, dots and the edges of controls', () => {
   test('are readable on the soft ground of each group', () => {
     const tints = ['money', 'time', 'text', 'work'].map((name) => `tint-${name}`)
     expect(failures(['fg', 'fg-soft'], tints, 4.5)).toEqual([])
-    expect(failures(['good'], tints, 4.5)).toEqual([])
+    expect(failures(['good-ink'], tints, 4.5)).toEqual([])
     expect(failures(['bar-was', 'bar-now'], [...tints, 'card'], 3)).toEqual([])
   })
 
   test('are at least 3 to 1 against what is behind them', () => {
-    const marks = ['bar-was', 'bar-now', 'control-line', 'brand', ...states]
-    expect(failures(marks, ['canvas', 'panel'], 3)).toEqual([])
-    expect(failures(['bar-was', 'bar-now', ...states], ['track over panel'], 3)).toEqual([])
+    const marks = ['bar-was', 'bar-now', 'field-edge', 'fg', ...states]
+    expect(failures(marks, ['ground', 'card'], 3)).toEqual([])
+    expect(failures(['bar-was', 'bar-now', ...states], ['track over card'], 3)).toEqual([])
   })
 })
 
@@ -142,7 +156,7 @@ describe('the colour of each tool', () => {
     expect(accents.length).toBeGreaterThan(5)
     for (const [, tool = '', value = ''] of accents) declared.set(`--tool-${tool}`, value)
     const names = accents.map(([, tool]) => `tool-${tool}`)
-    expect(failures(names, ['canvas', 'panel'], 4.5)).toEqual([])
-    expect(failures(names, ['track over panel'], 3)).toEqual([])
+    expect(failures(names, ['ground', 'card'], 4.5)).toEqual([])
+    expect(failures(names, ['track over card'], 3)).toEqual([])
   })
 })

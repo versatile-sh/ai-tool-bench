@@ -1,4 +1,7 @@
-import { Cells, Marked, PageHead, Panel, Tabs } from '../../kit/index.tsx'
+import { Cells, Panel } from '../../figures/panel.tsx'
+import { Marked } from '../../kit/marks.tsx'
+import { PageHead } from '../../figures/page.tsx'
+import { Tabs } from '../../figures/tabs.tsx'
 import { VxcCall } from '../select/call.tsx'
 import { useLanguage } from '../use-language.ts'
 import { How, Versions, Why } from './about.tsx'
@@ -17,7 +20,7 @@ export function Vxc({ race, tasks, findings }: Props) {
   const { t, language, path } = useLanguage()
   const { release, rows, choice } = race
   return (
-    <div className="p-page p-cards vxc-page">
+    <div className="k-page p-cards vxc-page">
       <PageHead
         name={<Marked>{OURS.toUpperCase()}</Marked>}
         say={t(
@@ -47,7 +50,6 @@ export function Vxc({ race, tasks, findings }: Props) {
             said={{ win: t('as fast', 'mais rápido'), lose: t('slower', 'mais lento') }}
           >
             <Score
-              key={race.id}
               rows={rows}
               pick={({ time }) => time}
               said={{ win: t('Faster in', 'Mais rápido em'), lose: t('slower in', 'mais lento em') }}
@@ -59,7 +61,6 @@ export function Vxc({ race, tasks, findings }: Props) {
             said={{ win: t('less', 'menos'), lose: t('more', 'mais') }}
           >
             <Score
-              key={race.id}
               rows={rows}
               pick={({ memory }) => memory}
               said={{ win: t('Less in', 'Menos em'), lose: t('more in', 'mais em') }}

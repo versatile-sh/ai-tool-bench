@@ -1,7 +1,12 @@
+import { RouteLink } from '../../kit/router/route-link.tsx'
 import { Link } from 'react-router'
 import { firstPartWords, recordedWords } from '../../../src/data/first-part.ts'
 import { int } from '../../../src/format.ts'
-import { Button, Cell, Cells, Duel, State, type Better } from '../../kit/index.tsx'
+import { Button } from '../../kit/button.tsx'
+import { Cell, Cells } from '../../figures/panel.tsx'
+import { Duel, type Better } from '../../figures/duel.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { State } from '../../figures/state.tsx'
 import { displayTool, ToolIcon } from '../bench.tsx'
 import { METRICS, type MeasureId as MeasureName } from '../../../src/data/scorecard.ts'
 import type { Brief } from '../score/data.server.ts'
@@ -99,15 +104,12 @@ export function Verdict({ entry }: EntryOf) {
   const more = [useOf(entry, speech), ...asideOf(entry, speech), chance].filter(Boolean).join(' ')
   return (
     <>
-      <div className="list-verdict">
-        <strong>{leadOf(entry, speech)}</strong>
-        {more && (
-          <details>
-            <summary>{t('Why?', 'Por quê?')}</summary>
-            <p>{more}</p>
-          </details>
-        )}
-      </div>
+      <strong>{leadOf(entry, speech)}</strong>
+      {more && (
+        <Fold title={t('Why?', 'Por quê?')}>
+          <p>{more}</p>
+        </Fold>
+      )}
       <p>
         <Link to={path(main.href)}>{main.name[language]}</Link> · {setupOf(main, text, speech)}
       </p>
@@ -128,10 +130,10 @@ function Head({ tool, what, own }: { tool: string; what: string; own?: boolean }
   return (
     <header>
       <h2>
-        <Link to={path(`/ai/${tool}`)} prefetch="intent" viewTransition>
+        <RouteLink to={path(`/ai/${tool}`)} viewTransition>
           <ToolIcon tool={tool} />
           {displayTool(tool)}
-        </Link>
+        </RouteLink>
         {own && <OursMark />}
       </h2>
       <p>{what}</p>
@@ -144,7 +146,7 @@ function SeeTests({ tool, tests }: { tool: string; tests: number }) {
   const { t, language, path } = useLanguage()
   return (
     <div className="list-tests">
-      <Button to={path(`/ai/${tool}/tests`)} primary icon="list-checks">
+      <Button href={path(`/ai/${tool}/tests`)} main icon="list-checks">
         {tests === 1
           ? t('See the test', 'Ver o teste')
           : t(`See ${int(language, tests)} tests`, `Ver ${int(language, tests)} testes`)}
@@ -157,7 +159,7 @@ function SeeTests({ tool, tests }: { tool: string; tests: number }) {
 export function WaitingPanel({ entry: { tool, what } }: { entry: Waiting }) {
   const speech = useLanguage()
   return (
-    <article className="list-tool" id={tool}>
+    <article className="list-tool k-card" id={tool}>
       <Head tool={tool} what={what[speech.language]} />
       <p>
         <State is="none">{noResult(speech)}</State>
@@ -239,7 +241,7 @@ export function ToolPanel({ entry, score }: EntryOf & { score?: Brief }) {
   const { language } = useLanguage()
   const { tool, tests, what, own, switchOn } = entry
   return (
-    <article className="list-tool" id={tool}>
+    <article className="list-tool k-card" id={tool}>
       <Head tool={tool} what={what[language]} own={own} />
       {score ? (
         <Answer entry={entry} score={score} />

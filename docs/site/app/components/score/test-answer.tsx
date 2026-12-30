@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Fold } from '../../kit/index.tsx'
+import { Fold } from '../../figures/fold.tsx'
 import { useLanguage } from '../use-language.ts'
 import { Counted, Question, Verdict } from './answer.tsx'
 import type { Score } from './data.server.ts'

@@ -3,7 +3,7 @@ import type { LanguageId } from '../../../src/languages.ts'
 import { isFilled, type Filled, type Row } from '../../../src/data/scorecard.ts'
 import { toneOfRow } from '../../../src/data/tone.ts'
 import { int, percent } from '../../../src/format.ts'
-import { State } from '../../kit/index.tsx'
+import { State } from '../../figures/state.tsx'
 import { useLanguage } from '../use-language.ts'
 import { judgementOf, valueOf } from './words.ts'
 

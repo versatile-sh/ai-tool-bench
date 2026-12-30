@@ -4,7 +4,7 @@ import { isFilled, type Filled, type MeasureId, type Row } from '../../../src/da
 import { toneOfRow } from '../../../src/data/tone.ts'
 import { decimal, int, percent } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import type { Tone } from '../../kit/index.tsx'
+import type { Tone } from '../../figures/state.tsx'
 import { differenceOf, openingOf, valueOf, type Opening } from './words.ts'
 
 /** What a whole job is compared by, without, with and the difference. */

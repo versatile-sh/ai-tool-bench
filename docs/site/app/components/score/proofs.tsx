@@ -14,7 +14,11 @@ import {
 import { int, percent } from '../../../src/format.ts'
 import { isFilled } from '../../../src/data/scorecard.ts'
 import { JOBS, KINDS } from '../../../src/i18n/asked.ts'
-import { CommandLine, Fold, glide, State, Tabs } from '../../kit/index.tsx'
+import { CommandLine } from '../../figures/code.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { glide } from '../../figures/motion.tsx'
+import { State } from '../../figures/state.tsx'
+import { Tabs } from '../../figures/tabs.tsx'
 import { displayTool } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Example, Score } from './data.server.ts'
@@ -193,7 +197,7 @@ function Line({
             <b className="jb-what">
               {proof.code ? <CommandLine of={proof.code} /> : titleOf(proof, language)}
             </b>
-            <Bars values={proof.value} most={most} written={[written[0]!, written[1]!]} tone={tone} />
+            <Bars values={proof.value} most={most} written={[written[0]!, written[1]!]} />
             <span className="jb-verdict">
               <State is={tone}>
                 {isSlight(proof.change)
@@ -248,16 +252,14 @@ function Pieces({ shown }: { shown: Shown }) {
   return (
     <section id={table} className="jb">
       {versions.length > 1 && (
-        <div className="jb-sides">
-          <Tabs
-            label={t('Compared side', 'Lado comparado')}
-            items={versions.map(({ arm, label: side, current }) => ({
-              to: asked(sideKey, arm),
-              label: side,
-              current,
-            }))}
-          />
-        </div>
+        <Tabs
+          label={t('Compared side', 'Lado comparado')}
+          items={versions.map(({ arm, label: side, current }) => ({
+            to: asked(sideKey, arm),
+            label: side,
+            current,
+          }))}
+        />
       )}
       <div className="jb-list k-card">
         <div className="jb-top">

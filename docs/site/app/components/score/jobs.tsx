@@ -4,10 +4,15 @@ import { isFilled, type Row } from '../../../src/data/scorecard.ts'
 import { int } from '../../../src/format.ts'
 import { JOBS } from '../../../src/i18n/asked.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { CommandLine, Fold, glide, State, Tabs, type Tone } from '../../kit/index.tsx'
-import { Phosphor, type Drawing } from '../../kit/phosphor.tsx'
-import { vars } from '../../kit/vars.ts'
+import { CommandLine } from '../../figures/code.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { glide } from '../../figures/motion.tsx'
+import { State, type Tone } from '../../figures/state.tsx'
+import { Tabs } from '../../figures/tabs.tsx'
+import { Phosphor, type Drawing } from '../../figures/drawing.tsx'
+import { Count } from '../../kit/swap.tsx'
 import { STATES } from '../five/words.ts'
+import { Roll } from '../roll.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Example } from './data.server.ts'
 import { useAsked, type Sorting } from './heads.tsx'
@@ -135,30 +140,29 @@ type Bared = {
   values: Sided
   /** The largest value of the list, which both bars are drawn against. */
   most: number
-  /** Set where a value counts sessions; each one is then a mark. */
+  /** Set where a value counts sessions; each one is then a bead in its own hole. */
   totals?: Sided
   written: [without: string, own: string]
-  tone: Tone
 }
 
-/** The two sides of one row as two thin bars on the scale of the list. Their numbers are for a screen reader. */
-export function Bars({ values, most, totals, written: said, tone }: Bared) {
+const CLAY = ['block', 'pigment'] as const
+
+/** The two sides of one row as two rolls on the scale of the list. Their numbers are for a screen reader. */
+export function Bars({ values, most, totals, written: said }: Bared) {
   const { t } = useLanguage()
   return (
-    <span className="jb-bars" data-tone={tone}>
+    <span className="jb-bars">
       {values.map((value, index) => (
-        <span key={index} data-side={index === 0 ? 'without' : 'with'}>
+        <span key={index}>
           <span className="p-hidden">
             {index === 0 ? t('without', 'sem') : t('with', 'com')} {said[index]}
           </span>
           {totals === undefined ? (
-            <span className="jb-track" aria-hidden="true">
-              <span style={vars({ '--share': `${most ? (100 * value) / most : 0}%` })} />
-            </span>
+            <Roll share={most ? value / most : 0} clay={CLAY[index]} />
           ) : (
             <span className="jb-marks" aria-hidden="true">
               {Array.from({ length: totals[index]! }, (_, at) => (
-                <span key={at} data-full={at < value || undefined} />
+                <span key={at}>{at < value && <i className="k-bead" data-tone={CLAY[index]} />}</span>
               ))}
             </span>
           )}
@@ -168,7 +172,7 @@ export function Bars({ values, most, totals, written: said, tone }: Bared) {
   )
 }
 
-function Pair({ proof, column, most, tone }: { proof: Proof; column: JobColumn; most: number; tone: Tone }) {
+function Pair({ proof, column, most }: { proof: Proof; column: JobColumn; most: number }) {
   const { t, language } = useLanguage()
   const values = valuesOf(proof, column)
   if (!values) return <span className="jb-bars">{t('not measured', 'não medido')}</span>
@@ -178,7 +182,7 @@ function Pair({ proof, column, most, tone }: { proof: Proof; column: JobColumn; 
     totals === undefined
       ? written(language, column, values[index])
       : `${int(language, values[index])} ${t('of', 'de')} ${int(language, totals[index])}`
-  return <Bars values={values} most={most} totals={totals} written={[said(0), said(1)]} tone={tone} />
+  return <Bars values={values} most={most} totals={totals} written={[said(0), said(1)]} />
 }
 
 /** Every measure of one job, without and with, for the row that is open. */
@@ -283,7 +287,7 @@ function Job({ proof, column, told, most, name, kept }: Shown & { proof: Example
             <b className="jb-what" title={titled}>
               <Named proof={proof} />
             </b>
-            <Pair proof={proof} column={column} most={most} tone={tone} />
+            <Pair proof={proof} column={column} most={most} />
             <span className="jb-verdict">
               {said && <State is={tone}>{changeSaid(language, column, said.difference, told.facts)}</State>}
               {fewer > 0 && column !== 'right' && (
@@ -400,9 +404,9 @@ function Tiles({
               {why && <small>{why}</small>}
               <span className="jb-values">
                 <span className="p-hidden">{t('without', 'sem')} </span>
-                {without} <span aria-hidden="true">→</span>{' '}
+                <Count>{without}</Count> <span aria-hidden="true">→</span>{' '}
                 <span className="p-hidden">{t('with', 'com')} </span>
-                {own}
+                <Count>{own}</Count>
               </span>
             </Link>
           </li>
@@ -420,8 +424,12 @@ export function Legend({ what }: { what?: string }) {
   return (
     <span className="jb-key">
       {what && <span>{what}:</span>}
-      <span data-side="without">{t('without', 'sem')}</span>
-      <span data-side="with">{t('with', 'com')}</span>
+      {[t('without', 'sem'), t('with', 'com')].map((side, index) => (
+        <span key={side}>
+          <i className="k-bead" data-tone={CLAY[index]} aria-hidden="true" />
+          {side}
+        </span>
+      ))}
     </span>
   )
 }
@@ -479,19 +487,18 @@ export function Jobs({
   return (
     <section id={id} className="jb">
       {sides.length > 0 && (
-        <div className="jb-sides">
-          <Tabs
-            label={order === 'sort' ? t('Compared side', 'Lado comparado') : t('Second side', 'Segundo lado')}
-            items={sides.map(({ arm, label, current }) => ({ to: asked(sideKey, arm), label, current }))}
-          />
-        </div>
+        <Tabs
+          label={order === 'sort' ? t('Compared side', 'Lado comparado') : t('Second side', 'Segundo lado')}
+          items={sides.map(({ arm, label, current }) => ({ to: asked(sideKey, arm), label, current }))}
+        />
       )}
       <Tiles rows={rows} told={told} chosen={column} to={(by) => at(by, false)} />
       <div className="jb-list k-card">
         <div className="jb-top">
           <Legend />
           <Link
-            className="k-button jb-turn"
+            className="k-round"
+            data-size="small"
             to={at(column, !sort.back)}
             title={turned}
             aria-label={turned}

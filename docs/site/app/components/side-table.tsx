@@ -17,7 +17,7 @@ export function SideTable({ sides, columns }: { sides: string[]; columns: Column
       <thead>
         <tr>
           <th scope="col">
-            <span className="hidden-label">{t('Side', 'Lado')}</span>
+            <span className="p-hidden">{t('Side', 'Lado')}</span>
           </th>
           {columns.map((column) => (
             <th scope="col" key={column.title}>

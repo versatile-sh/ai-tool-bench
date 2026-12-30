@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Code, State, type Tone } from '../../kit/index.tsx'
+import { Code } from '../../figures/code.tsx'
+import { State, type Tone } from '../../figures/state.tsx'
 import { int } from '../../../src/format.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Sample, SampleSide } from './data.server.ts'

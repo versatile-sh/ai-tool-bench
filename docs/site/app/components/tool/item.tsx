@@ -5,16 +5,24 @@ import { isSmallLoss } from '../../../src/data/loss.ts'
 import type { Side } from '../../../src/data/item.server.ts'
 import { testPath } from '../../../src/data/paths.ts'
 import { int, percent } from '../../../src/format.ts'
-import { Button, Cells, Duel, PageHead, Panel, Segmented } from '../../kit/index.tsx'
+import { Button } from '../../kit/button.tsx'
+import { Command } from '../../kit/command.tsx'
+import { Cells, Panel } from '../../figures/panel.tsx'
+import { PageHead } from '../../figures/page.tsx'
+import { Segmented } from '../../figures/segmented.tsx'
 import { Icon, displayTool } from '../bench.tsx'
 import { measureName } from '../comparison.tsx'
+import { Turns } from '../summary/turns.tsx'
 import { TextPane } from '../text-pane.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { ToolItem } from './data.server.ts'
+import { Pair } from './pair.tsx'
 
 type Arm = ToolItem['view']['arms'][number]
 
 const LENGTH = 'characters'
+
+const armOf = ({ arm }: Arm): string => arm
 
 /** Where the reader is, the name of the item and the way to its neighbours. */
 export function ItemHeader({ item }: { item: ToolItem }) {
@@ -35,14 +43,14 @@ export function ItemHeader({ item }: { item: ToolItem }) {
     >
       <nav className="t-near" aria-label={t('Other items of this test', 'Outros itens deste teste')}>
         {view.previous && (
-          <Button to={to(view.previous.slug)}>
+          <Button href={to(view.previous.slug)}>
             <Icon name="back" />
             {t('Previous', 'Anterior')}
           </Button>
         )}
         <span>{t(`${position} of ${count}`, `${position} de ${count}`)}</span>
         {view.next && (
-          <Button to={to(view.next.slug)}>
+          <Button href={to(view.next.slug)}>
             {t('Next', 'Próximo')}
             <Icon name="next" />
           </Button>
@@ -54,7 +62,7 @@ export function ItemHeader({ item }: { item: ToolItem }) {
 
 const sharesOf = (first: number, second: number): [number, number] => {
   const top = Math.max(first, second) || 1
-  return [(100 * first) / top, (100 * second) / top]
+  return [first / top, second / top]
 }
 
 /** The size of the text and the details that are still in it, both sides. */
@@ -65,10 +73,10 @@ function Sizes({ view, arm }: { view: ToolItem['view']; arm: Arm }) {
   const missing = t('not published', 'não publicado')
   const cell = (metric: string, label: string, first?: number, second?: number) => {
     if (first === undefined || second === undefined)
-      return <Duel key={metric} label={label} names={names} missing={missing} />
+      return <Pair key={metric} label={label} names={names} best={best} missing={missing} />
     const pair = duel(language, { metric, better: 'lower' }, [first, second])
     return (
-      <Duel
+      <Pair
         key={metric}
         label={label}
         names={names}
@@ -80,6 +88,7 @@ function Sizes({ view, arm }: { view: ToolItem['view']; arm: Arm }) {
         note={pair.marks[0] === 'equal' ? pair.note : undefined}
         share={sharesOf(first, second)}
         best={best}
+        missing={missing}
       />
     )
   }
@@ -96,7 +105,7 @@ function Sizes({ view, arm }: { view: ToolItem['view']; arm: Arm }) {
           arm.characters,
         )
       ) : (
-        <Duel
+        <Pair
           label={t('Facts of the original that are still there', 'Fatos do original que continuam lá')}
           names={names}
           values={[int(language, wanted), int(language, kept)]}
@@ -106,6 +115,7 @@ function Sizes({ view, arm }: { view: ToolItem['view']; arm: Arm }) {
           note={kept < wanted ? undefined : t('all of them', 'todos')}
           share={sharesOf(wanted, kept)}
           best={best}
+          missing={missing}
         />
       )}
     </Cells>
@@ -154,9 +164,7 @@ function Missing({
         {rest > 0 && <li>{t(`and ${int(language, rest)} more`, `e mais ${int(language, rest)}`)}</li>}
       </ul>
       {marked && (
-        <button type="button" className="k-button" onClick={showNext}>
-          {t('Show the next one in the text', 'Mostrar o próximo no texto')}
-        </button>
+        <Button onClick={showNext}>{t('Show the next one in the text', 'Mostrar o próximo no texto')}</Button>
       )}
     </div>
   )
@@ -181,9 +189,11 @@ function Half({
         {side.characters !== undefined && !side.withheld && <a href={raw}>{t('Plain text', 'Texto puro')}</a>}
       </header>
       {side.command && (
-        <pre className="t-command">
-          <code>{side.command}</code>
-        </pre>
+        <Command
+          text={side.command}
+          copy={t('Copy the command', 'Copiar o comando')}
+          copied={t('Copied', 'Copiado')}
+        />
       )}
       {children}
       {side.cut && <p className="t-cut">{copy.itemView.truncated}</p>}
@@ -217,14 +227,17 @@ export function ItemPanel({ item }: { item: ToolItem }) {
           />
         </div>
       )}
-      <Sizes key={arm.arm} view={view} arm={arm} />
-      <Missing
-        key={`${view.slug}-${arm.arm}`}
-        arm={arm}
-        label={named(arm.arm)}
-        marked={view.highlighted}
-        onShow={() => setSide('before')}
-      />
+      <Sizes view={view} arm={arm} />
+      <Turns key={view.slug} of={view.arms} keyOf={armOf} chosen={arm.arm}>
+        {(candidate) => (
+          <Missing
+            arm={candidate}
+            label={named(candidate.arm)}
+            marked={view.highlighted}
+            onShow={() => setSide('before')}
+          />
+        )}
+      </Turns>
       <div className="t-which">
         <Segmented
           name="side"

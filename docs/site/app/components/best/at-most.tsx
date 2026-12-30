@@ -1,25 +1,38 @@
 import { Fragment } from 'react'
-import { Fold, Part, whenSeen } from '../../kit/index.tsx'
-import { vars } from '../../kit/vars.ts'
+import { Fold } from '../../figures/fold.tsx'
+import { Part } from '../../figures/page.tsx'
+import { whenSeen } from '../../figures/motion.tsx'
+import { vars } from '../../kit/cx.ts'
+import '../../kit/styles/stage.css'
 import { useLanguage } from '../use-language.ts'
 import type { Limit } from './data.server.ts'
 import { PriceBar, PriceWords } from './price-bar.tsx'
 import { atMost, ofPrice } from './words.ts'
 
+/** The clay of each part: dark for what Claude reads, the colour of the product for what can be saved. */
+const CLAY = { read: 'block', most: 'pigment' } as const
+
 const PARTS = ['read', 'most'] as const
 
-/** The price of a job as the whole bar, with what Claude reads and what can be saved of it. */
+/** The price of a job as the whole groove, with what Claude reads and what can be saved of it as two rolls. */
 const Shares = ({ row }: { row: Limit['rows'][number] }) => (
-  <span className="best-shares">
+  <span className="best-shares k-groove">
     {PARTS.map((part) => (
       <i
         key={part}
-        className="k-grow"
-        data-part={part}
+        className="k-roll k-grow"
+        data-tone={CLAY[part]}
         ref={whenSeen}
         style={vars({ '--share': `${row[part]}%` })}
       />
     ))}
+  </span>
+)
+
+/** A short piece of the roll that stands for a part, before its name. */
+const Sample = ({ of: part }: { of: (typeof PARTS)[number] }) => (
+  <span className="best-sample k-groove" aria-hidden="true">
+    <i className="k-roll" data-tone={CLAY[part]} />
   </span>
 )
 
@@ -55,11 +68,11 @@ function Behind({ usual, rows, counted }: Limit) {
           <tr>
             <th scope="col">{t('Of the price of one job', 'Do preço de uma tarefa')}</th>
             <td aria-hidden="true" />
-            <th scope="col" data-part="read">
-              {t('Claude reads', 'O Claude lê')}
+            <th scope="col">
+              <Sample of="read" /> {t('Claude reads', 'O Claude lê')}
             </th>
-            <th scope="col" data-part="most">
-              {t('Saved at most', 'Poupa no máximo')}
+            <th scope="col">
+              <Sample of="most" /> {t('Saved at most', 'Poupa no máximo')}
             </th>
           </tr>
         </thead>

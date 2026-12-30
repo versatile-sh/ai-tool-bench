@@ -1,5 +1,6 @@
 import { Link } from 'react-router'
-import { PageHead, Tabs } from '../../kit/index.tsx'
+import { PageHead } from '../../figures/page.tsx'
+import { Tabs } from '../../figures/tabs.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { ToolHead } from './data.server.ts'
 

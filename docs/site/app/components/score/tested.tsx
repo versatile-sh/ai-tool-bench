@@ -2,7 +2,7 @@ import type { Answer } from '../../../src/data/scorecard.ts'
 import type { Words } from '../../../src/data/status.ts'
 import type { Tested as Amount } from '../../../src/data/tested.ts'
 import { TYPICAL } from '../../../src/i18n/asked.ts'
-import { Bold } from '../../kit/index.tsx'
+import { Bold } from '../../figures/bold.tsx'
 import { useLanguage } from '../use-language.ts'
 import { NO_WHOLE_JOB, testedWords, typicalWords } from './tested-words.ts'
 

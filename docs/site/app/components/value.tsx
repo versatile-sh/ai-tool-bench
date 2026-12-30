@@ -35,12 +35,3 @@ export function Gap({ duel, index, noted }: GapProps) {
     </span>
   )
 }
-
-/** A value as a length: its share of 100, or of the larger of the two. */
-export function Meter({ part }: { part: number }) {
-  return (
-    <span className="meter" aria-hidden="true">
-      <i style={{ width: `${Math.min(100, Math.max(0, part))}%` }} />
-    </span>
-  )
-}

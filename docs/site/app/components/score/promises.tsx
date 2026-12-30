@@ -1,6 +1,7 @@
 import { Link } from 'react-router'
 import { int } from '../../../src/format.ts'
-import { CommandLine, Fold } from '../../kit/index.tsx'
+import { CommandLine } from '../../figures/code.tsx'
+import { Fold } from '../../figures/fold.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Promises } from './data.server.ts'
 import { SamplePair } from './sample.tsx'
@@ -51,7 +52,7 @@ function Example({
       <Named command={example} />
       <SamplePair sample={example.sample} name={name} kept={kept} />
       {example.href && (
-        <Link className="s-whole" to={path(example.href)}>
+        <Link className="s-whole k-link" to={path(example.href)}>
           {t('Both whole outputs', 'As duas saídas inteiras')}
         </Link>
       )}
@@ -107,7 +108,9 @@ export function PromiseList({ promises, name, kept }: { promises: Promises; name
                 <div className="s-promise">
                   <p>
                     <q lang="en">{row.quote}</q>{' '}
-                    <a href={row.source}>{t('where the project says it', 'onde o projeto promete')}</a>
+                    <a className="k-link" href={row.source}>
+                      {t('where the project says it', 'onde o projeto promete')}
+                    </a>
                   </p>
                   {index === 0 && example && (
                     <Example example={example} check={row.check} name={name} kept={kept} />

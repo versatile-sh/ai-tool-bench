@@ -12,7 +12,8 @@ import { PlannedSkill } from '../components/people/skill.tsx'
 import { openedText } from '../components/people/texts.server.ts'
 import { noResult } from '../components/results/words.ts'
 import { useLanguage } from '../components/use-language.ts'
-import { Marked, PageHead } from '../kit/index.tsx'
+import { Marked } from '../kit/marks.tsx'
+import { PageHead } from '../figures/page.tsx'
 import '../styles/skills.css'
 import type { Route } from './+types/skills'
 
@@ -62,7 +63,7 @@ export default function Skills({ loaderData: { people, tested, opened } }: Route
   const { t } = useLanguage()
   const count = people.reduce((sum, { skills }) => sum + skills.length, 0)
   return (
-    <div className="p-page p-cards skills">
+    <div className="k-page p-cards skills">
       <PageHead
         name={
           <>

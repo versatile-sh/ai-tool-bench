@@ -1,5 +1,5 @@
 import { int } from '../../src/format.ts'
-import { Fold } from '../kit/index.tsx'
+import { Fold } from '../figures/fold.tsx'
 import { countOver, type Line, type Page, type Stretch } from './before-after-pages.ts'
 import { useLanguage } from './use-language.ts'
 import './before-after.css'

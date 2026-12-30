@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'bun:test'
-import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { PROGRAM, PROGRAM_PAGE } from '../../src/data/program.ts'
-import { Header, type Entry } from './frame.tsx'
+import { LinkProvider } from '../kit/link.tsx'
+import { Header, type Entry, type Outside } from './frame.tsx'
+import { SiteLink } from './site-link.tsx'
 import { USE_VXC, VXC_SITE } from './vxc/words.ts'
 
 const LINKS: Entry[] = [
@@ -12,9 +13,13 @@ const LINKS: Entry[] = [
   { to: '/how', label: 'How we test' },
 ]
 
-const header = (page: string): string =>
+const header = (page: string, outside?: Outside): string =>
   renderToStaticMarkup(
-    createElement(MemoryRouter, { initialEntries: [page] }, createElement(Header, { links: LINKS })),
+    <MemoryRouter initialEntries={[page]}>
+      <LinkProvider link={SiteLink}>
+        <Header links={LINKS} outside={outside} />
+      </LinkProvider>
+    </MemoryRouter>,
   )
 
 /** The inside of the element that holds a text, from the start of its tag. */
@@ -30,18 +35,13 @@ describe('the header', () => {
     expect(menu).toContain('AI tools')
     expect(menu).toContain('How we test')
     expect(menu).not.toContain(PROGRAM)
-    expect(linkOf(html, PROGRAM)).toContain('hd-control own-link')
+    expect(linkOf(html, PROGRAM)).toContain('class="k-button"')
+    expect(linkOf(html, PROGRAM)).toContain('data-kind="main"')
     expect(html.lastIndexOf('<a')).toBe(html.lastIndexOf('<a', html.indexOf(PROGRAM)))
   })
 
   test('gives the place of our program to the tool that the page is about', () => {
-    const html = renderToStaticMarkup(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ['/vxc'] },
-        createElement(Header, { links: LINKS, outside: { href: VXC_SITE, label: USE_VXC.en } }),
-      ),
-    )
+    const html = header('/vxc', { href: VXC_SITE, label: USE_VXC.en })
     expect(html).not.toContain(PROGRAM)
     expect(linkOf(html, USE_VXC.en)).toContain(`href="${VXC_SITE}"`)
   })
