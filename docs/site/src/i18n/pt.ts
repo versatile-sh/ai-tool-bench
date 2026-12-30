@@ -8,7 +8,7 @@ export const pt: Copy = {
     add: 'Teste a sua ferramenta',
     glossary: 'Glossário',
     code: 'Código no GitHub',
-    theme: 'Alternar claro e escuro',
+    theme: 'Tema escuro',
     skip: 'Ir para o conteúdo',
     menu: 'Menu',
     language: 'Read in English',

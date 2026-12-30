@@ -1,5 +1,6 @@
 import { newerWords, type Release } from '../../../src/data/release.ts'
 import { int } from '../../../src/format.ts'
+import { Fold } from '../../figures/fold.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Choice, Told } from './data.server.ts'
 import { OURS, RIVAL } from './words.ts'
@@ -26,8 +27,7 @@ export function How({ told }: { told: Told }) {
   const { t, language } = useLanguage()
   const { how, open, proof } = told
   return (
-    <details>
-      <summary>{t('How it was measured', 'Como foi medido')}</summary>
+    <Fold title={t('How it was measured', 'Como foi medido')}>
       <div className="vxc-how">
         {how && <p>{how[language]}</p>}
         {open && <p>{open[language]}</p>}
@@ -36,7 +36,7 @@ export function How({ told }: { told: Told }) {
           <a href={proof.numbers}>{t('Every number', 'Todos os números')}</a>
         </p>
       </div>
-    </details>
+    </Fold>
   )
 }
 
@@ -54,14 +54,13 @@ export function Why({ kept, choice }: { kept: number; choice: Choice }) {
     choice.nothing,
   ].map((value) => int(language, value))
   return (
-    <details>
-      <summary>{t(`Why ${some} of ${all}?`, `Por que ${some} de ${all}?`)}</summary>
+    <Fold title={t(`Why ${some} of ${all}?`, `Por que ${some} de ${all}?`)}>
       <p className="vxc-how">
         {t(
           `${out} were left out before the test: ${broken} whose code does not build on the test machine, ${old} with a configuration for the old version 1 of ${RIVAL}, and ${failed} where both linters fail. An earlier check of the same versions found other build errors in ${differed} and nothing to compare in ${nothing}. These are all among the ${out}.`,
           `${out} ficaram de fora antes do teste: ${broken} com código que não compila na máquina de teste, ${old} com configuração para a antiga versão 1 do ${RIVAL} e ${failed} em que os dois linters falham. Uma checagem anterior das mesmas versões achou outros erros de compilação em ${differed} e nada para comparar em ${nothing}. Todos esses estão entre os ${out}.`,
         )}
       </p>
-    </details>
+    </Fold>
   )
 }

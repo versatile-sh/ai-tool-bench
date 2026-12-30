@@ -4,7 +4,10 @@ import { percent } from '../../../src/format.ts'
 import { METRICS } from '../../../src/data/scorecard.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import type { MetricColumn } from '../../../src/data/ledger.ts'
-import { Facts, Panel, Segmented, State } from '../../kit/index.tsx'
+import { Facts } from '../../kit/page.tsx'
+import { Panel } from '../../figures/panel.tsx'
+import { Segmented } from '../../figures/segmented.tsx'
+import { State } from '../../figures/state.tsx'
 import { measureName } from '../comparison.tsx'
 import { changeSaid, isOne } from '../score/jobs.tsx'
 import { betweenOf } from '../score/words.ts'
@@ -251,37 +254,35 @@ export function AllNumbers({ head, measures }: { head: ToolHead; measures: ToolN
         })}
       </Panel>
       <Panel as="h2" title={t('How to read it', 'Como ler')}>
-        <div className="t-facts">
-          <Facts
-            items={[
-              [
-                t('Median', 'Mediana'),
-                t(
-                  `Put the ${many} in order and take the one in the middle.`,
-                  `Coloque em ordem e pegue o valor do meio.`,
-                ),
-              ],
-              [
-                t('Mean', 'Média'),
-                t(
-                  `Add everything up and divide by the number of ${many}. One very large ${one} moves it a lot.`,
-                  `Some tudo e divida pelo número de ${many}. Um valor muito grande muda bastante o resultado.`,
-                ),
-              ],
-              [
-                t('Middle half', 'Metade do meio'),
-                t(
-                  'What is left without the lowest and the highest quarter.',
-                  'O que sobra sem o quarto mais baixo e o quarto mais alto.',
-                ),
-              ],
-              [
-                t('Best and worst', 'Melhor e pior'),
-                t(`One ${one} each, so chance weighs a lot.`, 'Um valor só, então o acaso pesa muito.'),
-              ],
-            ]}
-          />
-        </div>
+        <Facts
+          items={[
+            [
+              t('Median', 'Mediana'),
+              t(
+                `Put the ${many} in order and take the one in the middle.`,
+                `Coloque em ordem e pegue o valor do meio.`,
+              ),
+            ],
+            [
+              t('Mean', 'Média'),
+              t(
+                `Add everything up and divide by the number of ${many}. One very large ${one} moves it a lot.`,
+                `Some tudo e divida pelo número de ${many}. Um valor muito grande muda bastante o resultado.`,
+              ),
+            ],
+            [
+              t('Middle half', 'Metade do meio'),
+              t(
+                'What is left without the lowest and the highest quarter.',
+                'O que sobra sem o quarto mais baixo e o quarto mais alto.',
+              ),
+            ],
+            [
+              t('Best and worst', 'Melhor e pior'),
+              t(`One ${one} each, so chance weighs a lot.`, 'Um valor só, então o acaso pesa muito.'),
+            ],
+          ]}
+        />
       </Panel>
     </div>
   )

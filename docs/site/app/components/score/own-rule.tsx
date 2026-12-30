@@ -10,7 +10,9 @@ export function OwnRule() {
         'Yellow, because for a tool of our own one right job fewer is enough.',
         'Amarelo, porque numa ferramenta nossa basta uma tarefa certa a menos.',
       )}{' '}
-      <a href={OWN_RULE_AT}>{t('The rule', 'A regra')}</a>
+      <a className="k-link" href={OWN_RULE_AT}>
+        {t('The rule', 'A regra')}
+      </a>
     </>
   )
 }

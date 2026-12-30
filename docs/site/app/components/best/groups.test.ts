@@ -112,7 +112,7 @@ describe('the groups of jobs', () => {
         const path = `${prefix}${groupPath(groups, id)}`
         const html = drawn(path, GROUPS[id].place)
         expect(opened(html)).toEqual([id])
-        expect(html).toContain(`<a aria-current="page" href="${path}"`)
+        expect(html).toContain(`<a aria-current="page" class="k-segment" href="${path}"`)
         return toMarkdown(`<main>${html}</main>`, () => [])
       })
       expect(new Set(texts).size).toBe(1)

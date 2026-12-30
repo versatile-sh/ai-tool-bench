@@ -1,4 +1,6 @@
 import { int, percent } from '../../../src/format.ts'
+import { Fold } from '../../figures/fold.tsx'
+import { Facts } from '../../kit/page.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Row } from './data.server.ts'
 
@@ -26,24 +28,26 @@ export function Score({
   const { t, language } = useLanguage()
   const lost = lostIn(rows, pick)
   const all = int(language, rows.length)
+  const won = (
+    <>
+      {said.win} <b>{int(language, rows.length - lost.length)}</b> {t(`of ${all}`, `de ${all}`)}
+    </>
+  )
   return (
     <div className="vxc-score">
-      <p>
-        {said.win} <b>{int(language, rows.length - lost.length)}</b> {t(`of ${all}`, `de ${all}`)}
-      </p>
-      {lost.length > 0 && (
-        <details>
-          <summary>
-            {said.lose} <b>{int(language, lost.length)}</b>
-          </summary>
-          <ul>
-            {lost.map(({ id, by }) => (
-              <li key={id}>
-                {id} <b>{percent(language, by)}</b>
-              </li>
-            ))}
-          </ul>
-        </details>
+      {lost.length > 0 ? (
+        <Fold
+          title={won}
+          note={
+            <>
+              {said.lose} <b>{int(language, lost.length)}</b>
+            </>
+          }
+        >
+          <Facts items={lost.map(({ id, by }) => [id, percent(language, by)])} />
+        </Fold>
+      ) : (
+        <p>{won}</p>
       )}
     </div>
   )

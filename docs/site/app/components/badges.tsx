@@ -1,4 +1,4 @@
-import { State, type Tone } from '../kit/index.tsx'
+import { State, type Tone } from '../figures/state.tsx'
 import './badges.css'
 
 /** What came out in one badge, with a second one only beside a gain with a catch. */

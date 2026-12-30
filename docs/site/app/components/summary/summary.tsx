@@ -7,17 +7,13 @@ import type { Answer as Verdict } from '../../../src/data/scorecard.ts'
 import { isStrict, toneOf, type Tone } from '../../../src/data/tone.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import {
-  Badge,
-  Button,
-  CommandLine,
-  Fold,
-  Mark,
-  State,
-  Words as Coloured,
-  whenSeen,
-} from '../../kit/index.tsx'
-import { vars } from '../../kit/vars.ts'
+import { Badge } from '../../kit/marks.tsx'
+import { Button } from '../../kit/button.tsx'
+import { CommandLine } from '../../figures/code.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { Mark, State, Words as Coloured } from '../../figures/state.tsx'
+import { whenSeen } from '../../figures/motion.tsx'
+import { vars } from '../../kit/cx.ts'
 import { Five } from '../five/five.tsx'
 import { VERDICT_TONES, verdictWords } from '../five/words.ts'
 import { Gauge } from '../gauge.tsx'
@@ -30,9 +26,10 @@ import { useLanguage } from '../use-language.ts'
 import { toneOfLeave, type Advice } from './advice.ts'
 import type { Digest, Jobs, NamedWay, Said, Side, Text, Wrongs } from './data.server.ts'
 import { endsOf, FEW } from './ends.ts'
+import { Roll, type RollClay } from '../roll.tsx'
 import { RightJobs } from './right.tsx'
 import type { Point } from './strip.ts'
-import { shadeOf } from './ways.ts'
+import { CLAY, shadeOf } from './ways.ts'
 import { Tile } from './tile.tsx'
 import {
   eachWords,
@@ -203,30 +200,11 @@ function Moved({ change, whole, tone }: { change: number; whole: boolean; tone?:
   return <State is={tone ?? 'even'}>{Math.abs(change) < 0.05 ? words : `${size} ${words}`}</State>
 }
 
-/** A bar whose end can be read against the line of nothing installed. `most` is the widest bar beside it. */
-function Length({
-  of,
-  most,
-  tone,
-  rest,
-  line,
-}: {
-  of: number
-  most: number
-  tone?: Tone
-  rest?: boolean
-  line?: boolean
-}) {
+/** A roll whose end can be read against the line of nothing installed. `most` is the longest roll beside it. */
+function Length({ of, most, clay, line }: { of: number; most: number; clay: RollClay; line?: boolean }) {
   return (
-    <span
-      className="y-bar"
-      data-tone={tone}
-      data-rest={rest || undefined}
-      data-line={line || undefined}
-      aria-hidden="true"
-      style={vars({ '--of': `${(100 * of) / most}%`, '--line-at': `${10000 / most}%` })}
-    >
-      <i className="k-grow" ref={whenSeen} />
+    <span className="y-bar" data-line={line || undefined} style={vars({ '--line-at': 100 / most })}>
+      <Roll share={of / most} clay={clay} />
     </span>
   )
 }
@@ -297,7 +275,7 @@ function WayRow({ way, side, most, tool }: { way: NamedWay; side: Side; most: nu
         )
       }
     >
-      <Length of={way.share} most={most} tone={tone ?? 'even'} rest={role === 'nothing'} line />
+      <Length of={way.share} most={most} clay={CLAY[role]} line />
     </Row>
   )
 }
@@ -437,7 +415,7 @@ function TextRow({ text, place }: { text: Text; place?: string }) {
       tone={tone}
       figure={<Moved change={change} whole={false} tone={tone} />}
     >
-      <Length of={100 + change} most={most} tone={tone} line={most > 100} />
+      <Length of={100 + change} most={most} clay={CLAY.tool} line={most > 100} />
     </Row>
   )
 }
@@ -668,7 +646,7 @@ export function Summary({
           name={digest.name}
           luck={answers.some(({ answer }) => answer?.luck && !answer.luck.answered)}
         />
-        <Button icon="list-checks" to={path(`/${digest.suite}/${digest.tool}/tests`)}>
+        <Button icon="list-checks" href={path(`/${digest.suite}/${digest.tool}/tests`)}>
           {t('See all tests', 'Ver todos os testes')}
         </Button>
       </div>

@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
 import { int, percent } from '../../../src/format.ts'
-import { Cells, Panel, type Tone } from '../../kit/index.tsx'
-import { vars } from '../../kit/vars.ts'
+import { Cells, Panel } from '../../figures/panel.tsx'
+import { Words, type Tone } from '../../figures/state.tsx'
+import { vars } from '../../kit/cx.ts'
 import { displayTool } from '../bench.tsx'
 import { Glyph } from '../home/icons.tsx'
+import { Roll } from '../roll.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Fair as FairData } from './how.server.ts'
 import { More } from './more.tsx'
@@ -26,8 +28,10 @@ function SameJobs() {
       {(['rtk', 'toon'] as const).map((tool, index) => (
         <p key={tool} data-tool={tool}>
           <small>{t(`Jobs ${'AB'[index]}`, `Tarefas ${'AB'[index]}`)}</small>
-          <span>{t('without', 'sem')}</span>
-          <span>{t('with', 'com')}</span>
+          <span className="k-slab">{t('without', 'sem')}</span>
+          <span className="k-slab" data-tone="pigment">
+            {t('with', 'com')}
+          </span>
         </p>
       ))}
     </div>
@@ -40,10 +44,10 @@ function Machines() {
   return (
     <div className="how-pair" aria-hidden="true">
       {[false, true].map((own) => (
-        <p key={String(own)} data-own={own || undefined}>
+        <p key={String(own)} className="k-slab">
           <Glyph name="agent" />
           <span>{own ? t('with', 'com') : t('without', 'sem')}</span>
-          <i />
+          {own && <i className="k-tile" data-tone="pigment" />}
         </p>
       ))}
     </div>
@@ -54,16 +58,16 @@ function Machines() {
 function Nothing() {
   const { t } = useLanguage()
   const sides = [
-    { id: 'alone', name: t('alone', 'sozinho') },
-    { id: 'empty', name: t('neutral text', 'texto neutro') },
-    { id: 'own', name: t('the tool', 'a ferramenta') },
+    { id: 'alone', name: t('alone', 'sozinho'), adds: 0 },
+    { id: 'empty', name: t('neutral text', 'texto neutro'), adds: 1 },
+    { id: 'own', name: t('the tool', 'a ferramenta'), adds: 1, clay: 'pigment' as const },
   ]
   return (
     <ul className="how-weights" aria-hidden="true">
       {sides.map((side) => (
-        <li key={side.id} data-side={side.id}>
+        <li key={side.id}>
           <Glyph name="agent" />
-          <i />
+          <Roll share={side.adds} clay={side.clay} />
           <span>{side.name}</span>
         </li>
       ))}
@@ -84,10 +88,12 @@ function Bars({ rows }: { rows: Bar[] }) {
   return (
     <dl className="how-bars">
       {rows.map((row) => (
-        <div key={row.key} data-tool={row.tool} data-tone={row.tone}>
+        <div key={row.key}>
           <dt>{row.name}</dt>
-          <dd>{row.value}</dd>
-          <dd aria-hidden="true" style={vars({ '--share': Math.round(row.share * 1000) / 1000 })} />
+          <dd>{row.tone ? <Words is={row.tone}>{row.value}</Words> : row.value}</dd>
+          <dd aria-hidden="true">
+            <Roll share={row.share} clay={row.tool ? 'pigment' : 'block'} />
+          </dd>
         </div>
       ))}
     </dl>
@@ -112,7 +118,7 @@ function Tally({ results }: { results: FairData['results'] }) {
           </div>
         ))}
       </dl>
-      <p aria-hidden="true">
+      <p className="k-groove" aria-hidden="true">
         {parts.map((part) => (
           <i key={part.id} data-tone={part.tone} style={vars({ '--count': part.count })} />
         ))}

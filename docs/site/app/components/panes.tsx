@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react'
 import type { To } from 'react-router'
-import { easeHeight, Tabs } from '../kit/index.tsx'
-import { Phosphor, type Drawing } from '../kit/phosphor.tsx'
+import { easeHeight } from '../figures/motion.tsx'
+import { Tabs } from '../figures/tabs.tsx'
+import { Phosphor, type Drawing } from '../figures/drawing.tsx'
 import './panes.css'
 
 export type Pane = {

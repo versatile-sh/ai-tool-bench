@@ -1,5 +1,5 @@
 import type { Words } from '../../../src/data/status.ts'
-import type { Drawing } from '../../kit/phosphor.tsx'
+import type { Drawing } from '../../figures/drawing.tsx'
 import { PROGRAM } from '../../../src/data/program.ts'
 
 /** How our program works for somebody who never heard of it: three steps, each with its drawing. */

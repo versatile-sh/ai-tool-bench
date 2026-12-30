@@ -3,8 +3,10 @@ import { shareDuel } from '../../../src/data/duel.ts'
 import type { PassRate } from '../../../src/data/ledger.ts'
 import type { QualityVerdict } from '../../../src/data/model.ts'
 import { int } from '../../../src/format.ts'
-import { Facts, Panel, State, type Tone } from '../../kit/index.tsx'
-import { Icon } from '../bench.tsx'
+import { Icon } from '../../kit/icon.tsx'
+import { Facts } from '../../kit/page.tsx'
+import { Panel } from '../../figures/panel.tsx'
+import { State, type Tone } from '../../figures/state.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Check, Fallen, TestRow, ToolHead } from './data.server.ts'
 
@@ -107,7 +109,7 @@ function Row({ check, row, head, only }: { check: Check; row: TestRow; head: Too
   const apart = apartOf(check, words)
   const counted = check.fallen.length + check.better + check.same > 0
   return (
-    <details className="t-check" open={only}>
+    <details className="t-check k-fold" open={only}>
       <summary>
         <span className="t-name">{row.name[language]}</span>
         <span className="t-what">{check.check?.[language]}</span>
@@ -116,7 +118,7 @@ function Row({ check, row, head, only }: { check: Check; row: TestRow; head: Too
         <span className="t-word">
           <State is={toneOf(check)}>{verdictOf(check, words)}</State>
         </span>
-        <Icon name="down" />
+        <Icon name="caret-down" />
         {check.worst && (
           <span className="t-worst">
             {t('Worst project: ', 'Projeto que mais perdeu: ')}
@@ -126,7 +128,7 @@ function Row({ check, row, head, only }: { check: Check; row: TestRow; head: Too
           </span>
         )}
       </summary>
-      <div>
+      <div className="k-fold-body">
         <Facts
           items={[
             [

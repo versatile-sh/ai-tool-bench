@@ -52,7 +52,18 @@ import { calledOf, textOf, verdicts, type Part, type Verdict, type Verdicts } fr
 export type When = { how: 'on' | 'start' | 'asks' | 'switch'; version: string; out: boolean }
 
 /** What one way did: its result, the picture of it, and a few quiet words. */
-export type Side = { name?: Words; tool?: string; tone: Tone; badge: Words; part?: Part; notes: Words[] }
+export type Side = {
+  name?: Words
+  tool?: string
+  tone: Tone
+  badge: Words
+  part?: Part
+  notes: Words[]
+  /** How much the price or the text changed, in per cent. */
+  change?: number
+  /** Why the result is not green. */
+  reason?: Words
+}
 
 /** A call of a tool, or one that Claude goes without. */
 export type Called = Verdict & { when?: When; /** The result may be chance. */ chance?: boolean }
@@ -200,12 +211,16 @@ function ownSide(row: FlavorRow): Side {
       tone: toneOfSaving(row),
       badge: cheaperJob(job.change),
       part: { of: 'price', is: WHOLE + job.change },
+      change: job.change,
+      reason: job.asks ? CUT_TEXTS : undefined,
       notes: [kept, ...(job.asks ? [CUT_TEXTS] : []), ...(right ? [ofAll(JOBS, right.short, right.of)] : [])],
     }
   return {
     tone: 'even',
     badge: shorterText(-shorter),
     part: textOf({ kept: still.there, of: still.of }),
+    change: -shorter,
+    reason: UNTESTED,
     notes: [
       kept,
       right ? ofAll(ANSWERS, right.short, right.of) : UNASKED,

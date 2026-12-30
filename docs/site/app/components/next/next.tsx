@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { Link } from 'react-router'
 import { IN_TEST, NOW } from '../../../src/next.ts'
-import { State } from '../../kit/index.tsx'
+import { State } from '../../figures/state.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { InTest } from './data.server.ts'
 import './next.css'

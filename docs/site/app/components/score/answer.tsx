@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react'
 import type { Wording } from '../../../src/data/requests.server.ts'
 import { percent } from '../../../src/format.ts'
-import { Badge, State, Words } from '../../kit/index.tsx'
+import { Badge } from '../../kit/marks.tsx'
+import { Facts } from '../../kit/page.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { State, Words } from '../../figures/state.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Answer } from '../../../src/data/scorecard.ts'
 import { toneOf } from '../../../src/data/tone.ts'
@@ -31,7 +34,9 @@ export function Chat({ asked }: { asked: Asked }) {
   if (!first) return null
   return (
     <div className="s-chat">
-      <blockquote lang="en">{first.text.trim()}</blockquote>
+      <blockquote className="k-slab" lang="en">
+        {first.text.trim()}
+      </blockquote>
       <p>
         {t(
           `${asked.job}, one of ${asked.jobs} jobs. Wording 1 of ${asked.list.length}${after(styleOf(first, words))}.`,
@@ -39,19 +44,22 @@ export function Chat({ asked }: { asked: Asked }) {
         )}
       </p>
       {others.length > 0 && (
-        <details>
-          <summary>
-            {others.length === 1
+        <Fold
+          title={
+            others.length === 1
               ? t('1 other way it was asked', 'Outro jeito de pedir')
-              : t(`${others.length} other ways it was asked`, `Outros ${others.length} jeitos de pedir`)}
-          </summary>
+              : t(`${others.length} other ways it was asked`, `Outros ${others.length} jeitos de pedir`)
+          }
+        >
           {others.map((wording) => (
             <figure key={wording.id}>
-              <blockquote lang="en">{wording.text.trim()}</blockquote>
+              <blockquote className="k-slab" lang="en">
+                {wording.text.trim()}
+              </blockquote>
               <figcaption>{styleOf(wording, words)}</figcaption>
             </figure>
           ))}
-        </details>
+        </Fold>
       )}
     </div>
   )
@@ -64,19 +72,18 @@ export function Question({ score }: { score: Score }) {
   if (!task) return null
   const filled = (text: string): string => text.replace('{n}', String(asked?.jobs ?? items))
   return (
-    <dl className="s-question">
-      <div>
-        <dt>{t('We asked', 'Pedimos')}</dt>
-        <dd>
-          {filled(task.asked[language])}
-          {asked && <Chat asked={asked} />}
-        </dd>
-      </div>
-      <div>
-        <dt>{t('Right means', 'Certo é')}</dt>
-        <dd>{task.right[language]}</dd>
-      </div>
-    </dl>
+    <Facts
+      items={[
+        [
+          t('We asked', 'Pedimos'),
+          <div key="asked">
+            {filled(task.asked[language])}
+            {asked && <Chat asked={asked} />}
+          </div>,
+        ],
+        [t('Right means', 'Certo é'), task.right[language]],
+      ]}
+    />
   )
 }
 
@@ -177,14 +184,7 @@ export function Counted({ score, why }: { score: Score; why?: ReactNode }) {
   return (
     <div className="s-counted">
       <h3>{t('How we counted', 'Como contamos')}</h3>
-      <dl>
-        {counted(score, words).map(([name, value]) => (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <Facts items={counted(score, words)} />
       {answer?.loss !== undefined && (
         <p>
           {t(

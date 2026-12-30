@@ -5,7 +5,7 @@ import { linkTo } from '../../../src/data/proof.server.ts'
 import { wordingsOf } from '../../../src/data/requests.server.ts'
 import { suiteData } from '../../../src/data/store.server.ts'
 import { skillSuite } from '../../../src/suites.ts'
-import type { Tone } from '../../kit/index.tsx'
+import type { Tone } from '../../figures/state.tsx'
 import {
   brokenPromise,
   failuresIn,

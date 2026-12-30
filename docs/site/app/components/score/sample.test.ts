@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { evalList } from '../../../src/data/evals.server.ts'
-import { paint } from '../../kit/paint.server.ts'
+import { paint } from '../../figures/paint.server.ts'
 import { sampleOf, scoreOf, type Sample, type SampleSide } from './data.server.ts'
 import { SamplePair } from './sample.tsx'
 

@@ -1,8 +1,13 @@
+import { ProgramMark } from '../../figures/program-mark.tsx'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Button, State } from '../../kit/index.tsx'
-import { Dot, styleOf } from '../../kit/figures.tsx'
-import { Phosphor } from '../../kit/phosphor.tsx'
+import { Button } from '../../kit/button.tsx'
+import { clay } from '../../kit/clay-pieces.ts'
+import { Clay } from '../../kit/clay.tsx'
+import { State } from '../../figures/state.tsx'
+import { Dot } from '../../figures/figures.tsx'
+import { vars } from '../../kit/cx.ts'
+import { Phosphor } from '../../figures/drawing.tsx'
 import type { Tone } from '../../../src/data/tone.ts'
 import { Named } from '../select/parts.tsx'
 import { COUNTED, countWords, DOES, nextSaid, saidOf } from '../select/words.ts'
@@ -104,10 +109,9 @@ export function Ours({ ours, pasted, verdicts }: Pick<LandingData, 'ours' | 'pas
     return Object.assign({ y }, line)
   })
   return (
-    <section className="lp-part lp-ours k-card" aria-labelledby="lp-ours">
-      <h2 id="lp-ours" className="k-titled">
-        {PROGRAM}
-      </h2>
+    <section className="lp-part lp-ours" aria-labelledby="lp-ours">
+      <Clay piece={clay.leavesTiny} size="4rem" />
+      <h2 id="lp-ours">{PROGRAM}</h2>
       <p>{DOES[language]}</p>
       <ol className="lp-steps">
         {STEPS.map((step) => (
@@ -123,10 +127,10 @@ export function Ours({ ours, pasted, verdicts }: Pick<LandingData, 'ours' | 'pas
         <strong>{WHY[language]}</strong> {BECAUSE[language]}
       </p>
       {lines.length > 0 && (
-        <div className="lp-flow" style={styleOf({ '--height': `${height}px` })}>
+        <div className="lp-flow" style={vars({ '--height': `${height}px` })}>
           <ul>
             {lines.map(({ id, size, pasted: large, body }) => (
-              <li key={id} data-pasted={large} style={styleOf({ '--row': `${size}px` })}>
+              <li key={id} data-pasted={large} style={vars({ '--row': `${size}px` })}>
                 {body}
               </li>
             ))}
@@ -177,7 +181,8 @@ export function Ours({ ours, pasted, verdicts }: Pick<LandingData, 'ours' | 'pas
         ))}
       </ul>
       <p className="lp-doors">
-        <Button primary icon="program" to={path(PROGRAM_PAGE)}>
+        <Button main href={path(PROGRAM_PAGE)}>
+          <ProgramMark />
           {USE[language]}
         </Button>
       </p>

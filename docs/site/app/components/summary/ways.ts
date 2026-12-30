@@ -1,9 +1,18 @@
 import type { Case, Comparison, Paired, Quality } from '../../../src/data/model.ts'
 import type { Words } from '../../../src/data/status.ts'
 import type { Tone } from '../../../src/data/tone.ts'
+import type { RollClay } from '../roll.tsx'
 
 /** What a way is: nothing installed, the tool, a simpler way, or something idle that only shows how much is chance. */
 export type Role = 'nothing' | 'tool' | 'simpler' | 'idle'
+
+/** The clay of the roll of each way: the tool has the colour of the product, nothing installed is dark, every other way is plain. */
+export const CLAY: Record<Role, RollClay> = {
+  nothing: 'block',
+  tool: 'pigment',
+  simpler: undefined,
+  idle: undefined,
+}
 
 /** One way to do the same jobs. `share` is what all jobs together take, where nothing installed is 100. */
 export type Way = {

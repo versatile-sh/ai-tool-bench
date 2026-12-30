@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
-import { Fold, Words as Tinted } from '../../kit/index.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { Words as Tinted } from '../../figures/state.tsx'
 import { Badges } from '../badges.tsx'
 import { capital, share } from '../score/words.ts'
 import type { Beyond } from '../select/beyond.server.ts'

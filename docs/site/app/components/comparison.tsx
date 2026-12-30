@@ -4,11 +4,12 @@ import { METRIC_COLUMNS, type LedgerSide, type Line } from '../../src/data/ledge
 import { MEASURES } from '../../src/data/measures.ts'
 import type { Test } from '../../src/data/report.server.ts'
 import { int } from '../../src/format.ts'
+import { Roll } from './roll.tsx'
 import { NO_SIDE } from './score/words.ts'
 import { SideTable, type Column } from './side-table.tsx'
 import { sideName } from './sides.ts'
 import { useLanguage } from './use-language.ts'
-import { Gap, Meter, Value } from './value.tsx'
+import { Gap, Value } from './value.tsx'
 
 type Words = ReturnType<typeof useLanguage>
 
@@ -42,7 +43,7 @@ function columnOf(title: string, note: string | undefined, pair: Duel, parts: nu
     cells: ([0, 1] as const).map((index) => (
       <span className="figure" key={index}>
         <Value duel={pair} index={index} />
-        <Meter part={parts[index] ?? 0} />
+        <Roll share={(parts[index] ?? 0) / 100} clay={index === 0 ? 'block' : 'pigment'} />
         <Gap duel={pair} index={index} noted />
       </span>
     )),

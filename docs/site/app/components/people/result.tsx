@@ -5,7 +5,10 @@ import { MEASURES } from '../../../src/data/measures.ts'
 import { portugueseOf } from '../../../src/i18n/portuguese.ts'
 import { int } from '../../../src/format.ts'
 import { modelName } from '../bench.tsx'
-import { Badge, Bold, Fold, State, Words } from '../../kit/index.tsx'
+import { Badge } from '../../kit/marks.tsx'
+import { Bold } from '../../figures/bold.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { State, Words } from '../../figures/state.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Person, Skill } from './data.server.ts'
 import { Measured } from './measures.tsx'
@@ -404,7 +407,7 @@ export function TestedSkill({
       <section className="sk-result p-card k-card">
         <div className="sk-said">
           <header className="sk-head">
-            <h2 className="k-titled">{skill.name}</h2>
+            <h2>{skill.name}</h2>
             <p>{told(language, skill.id, skill.promise, skill.counts).does}</p>
             <a href={person.url}>{t(`By ${person.short}`, `Por ${person.short}`)}</a>
           </header>

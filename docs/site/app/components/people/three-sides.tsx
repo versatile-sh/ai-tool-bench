@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { State, type Tone } from '../../kit/index.tsx'
-import { vars } from '../../kit/vars.ts'
+import { State, type Tone } from '../../figures/state.tsx'
+import { vars } from '../../kit/cx.ts'
 import { Copy } from '../copy.tsx'
 import './three-sides.css'
 

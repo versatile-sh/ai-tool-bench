@@ -4,7 +4,7 @@ import type { Words } from '../../../src/data/status.ts'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
 import { suites } from '../../../src/suites.ts'
-import type { Tone } from '../../kit/index.tsx'
+import type { Tone } from '../../figures/state.tsx'
 import { ofPrice } from '../best/words.ts'
 
 /** Where a call can stand, in the order of every list and of every count. */

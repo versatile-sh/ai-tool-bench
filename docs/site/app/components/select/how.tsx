@@ -1,5 +1,5 @@
 import type { Words } from '../../../src/data/status.ts'
-import { ProgramMark } from '../../kit/index.tsx'
+import { ProgramMark } from '../../figures/program-mark.tsx'
 import { useLanguage } from '../use-language.ts'
 
 const STEPS: { name: Words; said: Words }[] = [

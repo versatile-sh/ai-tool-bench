@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
 import { int } from '../../../src/format.ts'
 import type { LanguageId } from '../../../src/languages.ts'
-import { Panel } from '../../kit/index.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { Panel } from '../../figures/panel.tsx'
+import { vars } from '../../kit/cx.ts'
 import { useLanguage } from '../use-language.ts'
 import { Versions } from './about.tsx'
 import type { Compared, Findings } from './data.server.ts'
@@ -13,11 +15,15 @@ function Reason({ kind }: { kind: Kind }) {
   const { language } = useLanguage()
   const { end, broken, name, rows, parts } = kind
   return (
-    <details>
-      <summary>
-        <i data-end={end} data-broken={broken || undefined} aria-hidden="true" />
-        <b>{int(language, rows.length)}</b> {name[language]}
-      </summary>
+    <Fold
+      name="vxc-reasons"
+      title={
+        <>
+          <i data-end={end} data-broken={broken || undefined} aria-hidden="true" />
+          <b>{int(language, rows.length)}</b> {name[language]}
+        </>
+      }
+    >
       {parts.map(({ says, rows: some }) => (
         <section key={says.en}>
           <p>
@@ -33,7 +39,7 @@ function Reason({ kind }: { kind: Kind }) {
           </ul>
         </section>
       ))}
-    </details>
+    </Fold>
   )
 }
 
@@ -82,7 +88,7 @@ export function Same({ findings, children }: { findings: Findings; children: Rea
             )),
           )}
         </p>
-        <ul className="vxc-reasons">
+        <ul className="vxc-reasons" style={vars({ '--kinds': kinds.length })}>
           {kinds.map((kind) => (
             <li key={kind.end + kind.broken}>
               <Reason kind={kind} />
@@ -110,8 +116,7 @@ export function EveryFinding({ rows }: { rows: Compared[] }) {
   const count = int(language, rows.length)
   const [findings, errors] = [t('Findings', 'Avisos'), t('Build errors', 'Erros de compilação')]
   return (
-    <details>
-      <summary>{t(`All ${count} repositories`, `Os ${count} repositórios`)}</summary>
+    <Fold title={t(`All ${count} repositories`, `Os ${count} repositórios`)}>
       <table className="vxc-table">
         <thead>
           <tr>
@@ -145,6 +150,6 @@ export function EveryFinding({ rows }: { rows: Compared[] }) {
             ))}
         </tbody>
       </table>
-    </details>
+    </Fold>
   )
 }

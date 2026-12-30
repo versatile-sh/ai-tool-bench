@@ -4,7 +4,10 @@ import { untimedWords } from '../../../src/data/counted.ts'
 import type { Proof } from '../../../src/data/proofs.ts'
 import type { MeasureId } from '../../../src/data/scorecard.ts'
 import { int, percent } from '../../../src/format.ts'
-import { CommandLine, easeHeight, type Tone } from '../../kit/index.tsx'
+import { CommandLine } from '../../figures/code.tsx'
+import { easeHeight } from '../../figures/motion.tsx'
+import type { Tone } from '../../figures/state.tsx'
+import { Facts } from '../../kit/page.tsx'
 import type { LensExample } from '../lens/data.server.ts'
 import { Lens } from '../lens/lens.tsx'
 import { useLanguage } from '../use-language.ts'
@@ -60,7 +63,7 @@ function Job({ proof, name, measured }: { proof: Proof; name: string; measured?:
               : t('As a person asked it', 'Como uma pessoa pediu')}
           </figcaption>
           {proof.asked.all.map((text) => (
-            <blockquote key={text} lang="en">
+            <blockquote key={text} className="k-slab" lang="en">
               {text}
             </blockquote>
           ))}
@@ -120,18 +123,12 @@ export function Outputs({
       {typeof pair === 'object' && !pair.lens && (
         <>
           {pair.without.command && (
-            <dl className="s-commands">
-              <div>
-                <dt>{t('Without', 'Sem')}</dt>
-                <dd>
-                  <CommandLine of={pair.without.command} />
-                </dd>
-              </div>
-              <div>
-                <dt>{name}</dt>
-                <dd>{pair.with.command && <CommandLine of={pair.with.command} />}</dd>
-              </div>
-            </dl>
+            <Facts
+              items={[
+                [t('Without', 'Sem'), <CommandLine key="without" of={pair.without.command} />],
+                [name, pair.with.command && <CommandLine key="with" of={pair.with.command} />],
+              ]}
+            />
           )}
           <SamplePair
             sample={pair}
@@ -142,7 +139,7 @@ export function Outputs({
         </>
       )}
       {proof.href && !(typeof pair === 'object' && pair.lens) && (
-        <Link className="s-whole" to={path(proof.href)}>
+        <Link className="s-whole k-link" to={path(proof.href)}>
           {hidden
             ? t('The exact record', 'O registro exato')
             : t('Both whole outputs', 'As duas saídas inteiras')}

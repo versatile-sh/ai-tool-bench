@@ -3,7 +3,8 @@ import { Link } from 'react-router'
 import { amounts, duel, statDuels, type Duel, type Stat } from '../../src/data/duel.ts'
 import type { Test } from '../../src/data/report.server.ts'
 import { int, percent } from '../../src/format.ts'
-import { Icon } from './bench.tsx'
+import { Fold } from '../figures/fold.tsx'
+import { Icon } from '../kit/icon.tsx'
 import { measureName } from './comparison.tsx'
 import { placesAcross } from './scales.ts'
 import { NO_SIDE } from './score/words.ts'
@@ -32,41 +33,45 @@ function JobChart({ series, arm, names }: { series: Series; arm: string; names: 
   if (points.length === 0) return null
   const places = placesAcross(points.map((point) => point.change))
   return (
-    <details className="plot" data-unwritten onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <details className="plot k-fold" data-unwritten onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
-        <Icon name="down" />
-        {t(`Job by job (${points.length})`, `Tarefa por tarefa (${points.length})`)}
+        <span className="f-fold-title">
+          {t(`Job by job (${points.length})`, `Tarefa por tarefa (${points.length})`)}
+        </span>
+        <Icon name="caret-down" />
       </summary>
-      <p>
-        {t(
-          'One dot per job. Left of the middle line the value fell, right of it the value rose.',
-          'Um ponto por tarefa. À esquerda da linha do meio o valor caiu, à direita ele subiu.',
-        )}
-      </p>
-      <div className="plot-list" tabIndex={0} role="region" aria-label={series.words.name[language]}>
-        <div className="plot-line">
-          <b>{t('Job', 'Tarefa')}</b>
-          {names.map((name) => (
-            <b key={name}>{name}</b>
-          ))}
-          <b>{t('Change', 'Mudança')}</b>
-        </div>
-        {(open ? points : []).map(({ row, said, pair }, place) => (
-          <div className="plot-line" key={row.item}>
-            <span>{row.href ? <Link to={path(row.href)}>{row.item}</Link> : row.item}</span>
-            {pair.texts.map((text, index) => (
-              <span className="plot-value" key={names[index]}>
-                {text}
-              </span>
+      <div className="k-fold-body">
+        <p>
+          {t(
+            'One dot per job. Left of the middle line the value fell, right of it the value rose.',
+            'Um ponto por tarefa. À esquerda da linha do meio o valor caiu, à direita ele subiu.',
+          )}
+        </p>
+        <div className="plot-list" tabIndex={0} role="region" aria-label={series.words.name[language]}>
+          <div className="plot-line">
+            <b>{t('Job', 'Tarefa')}</b>
+            {names.map((name) => (
+              <b key={name}>{name}</b>
             ))}
-            <span className="plot-value" data-mark={pair.small ? undefined : pair.marks[1]}>
-              {said}
-            </span>
-            <i aria-hidden="true">
-              <span style={{ left: `${places[place]}%` }} />
-            </i>
+            <b>{t('Change', 'Mudança')}</b>
           </div>
-        ))}
+          {(open ? points : []).map(({ row, said, pair }, place) => (
+            <div className="plot-line" key={row.item}>
+              <span>{row.href ? <Link to={path(row.href)}>{row.item}</Link> : row.item}</span>
+              {pair.texts.map((text, index) => (
+                <span className="plot-value" key={names[index]}>
+                  {text}
+                </span>
+              ))}
+              <span className="plot-value" data-mark={pair.small ? undefined : pair.marks[1]}>
+                {said}
+              </span>
+              <i aria-hidden="true">
+                <span style={{ left: `${places[place]}%` }} />
+              </i>
+            </div>
+          ))}
+        </div>
       </div>
     </details>
   )
@@ -170,18 +175,16 @@ export function Numbers(props: { series: Series[]; arm: string; names: string[];
     return side?.spread && !isProven(side)
   })
   return (
-    <details className="numbers">
-      <summary>
-        <Icon name="down" />
-        {t('All the numbers', 'Todos os números')}
-        <span>
-          {[about, ...series.map((entry) => measureName(entry.metric, language))].filter(Boolean).join(' · ')}
-        </span>
-      </summary>
+    <Fold
+      title={t('All the numbers', 'Todos os números')}
+      note={[about, ...series.map((entry) => measureName(entry.metric, language))]
+        .filter(Boolean)
+        .join(' · ')}
+    >
       {open && <p className="part-note">{NO_SIDE[language]}</p>}
       {series.map((entry) => (
         <Distribution key={entry.metric} series={entry} arm={arm} names={names} />
       ))}
-    </details>
+    </Fold>
   )
 }

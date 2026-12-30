@@ -1,15 +1,23 @@
 import { besideWorkWords } from '../../../src/data/counted.ts'
-import { PHASES, type BesideWork, type Stages } from '../../../src/data/scorecard.ts'
-import { vars } from '../../kit/vars.ts'
+import { PHASES, type BesideWork, type Phase, type Stages } from '../../../src/data/scorecard.ts'
+import { vars } from '../../kit/cx.ts'
+import type { RollClay } from '../roll.tsx'
 import { useLanguage } from '../use-language.ts'
 import { duration, PHASE_NAMES } from './words.ts'
+import '../../kit/styles/stage.css'
+
+/** Parts under this share are too small for a roll of clay, so a small tile stands for them. */
+const SHORT = 0.09
+
+/** The clay of each part. The first and the last one are both plain, and the last one is paler. */
+const CLAY: Partial<Record<Phase, RollClay>> = { working: 'pigment', tools: 'block' }
 
 const totalOf = (stages: Stages): number => PHASES.reduce((sum, phase) => sum + stages[phase], 0)
 
 /** A number stays on one line with its unit. */
 const unbroken = (text: string): string => text.replace(' ', '\u00a0')
 
-/** The time of one job, one bar per side on the same scale, divided in parts with the seconds under it. */
+/** The time of one job, one groove per side on the same scale, with a roll for each part and the seconds under it. */
 export function StageBars({
   sides,
   name,
@@ -30,19 +38,32 @@ export function StageBars({
             <span>{index ? name : t('Without', 'Sem')}</span>
             <b>{duration(language, totalOf(side))}</b>
           </p>
-          <span className="s-bar" aria-hidden="true">
-            {shown.map((phase) => (
-              <i
-                key={phase}
-                data-phase={phase}
-                style={vars({ '--share': `${(100 * side[phase]) / longest}%` })}
-              />
-            ))}
+          <span className="k-groove" aria-hidden="true">
+            <span className="s-bar">
+              {shown.map((phase) => {
+                const share = side[phase] / longest
+                return (
+                  share > 0 && (
+                    <i
+                      key={phase}
+                      className="k-roll"
+                      data-phase={phase}
+                      data-tone={CLAY[phase]}
+                      data-short={share < SHORT || undefined}
+                      style={vars({ '--share': share })}
+                    />
+                  )
+                )
+              })}
+            </span>
           </span>
           <dl>
             {shown.map((phase) => (
-              <div key={phase} data-phase={phase}>
-                <dt>{PHASE_NAMES[phase][language]}</dt>
+              <div key={phase}>
+                <dt>
+                  <i className="k-bead" data-phase={phase} data-tone={CLAY[phase]} aria-hidden="true" />
+                  {PHASE_NAMES[phase][language]}
+                </dt>
                 <dd>
                   {duration(language, side[phase])}
                   {phase === 'working' && side.reasoning !== undefined && (

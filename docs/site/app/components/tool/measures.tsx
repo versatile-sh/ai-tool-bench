@@ -1,18 +1,19 @@
 import { droppedWords } from '../../../src/data/counted.ts'
-import { duel, type Duel as Pair } from '../../../src/data/duel.ts'
+import { duel, type Duel } from '../../../src/data/duel.ts'
 import { int, percent } from '../../../src/format.ts'
 import type { Words } from '../../../src/data/status.ts'
-import { Cells, Duel } from '../../kit/index.tsx'
+import { Cells } from '../../figures/panel.tsx'
 import { betweenOf } from '../score/words.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Rights } from './data.server.ts'
+import { Pair } from './pair.tsx'
 
 type Language = ReturnType<typeof useLanguage>
 
 type Entry = {
   key: string
   label: string
-  pair?: Pair
+  pair?: Duel
   share?: [number, number]
   range?: string
   missing?: string
@@ -20,7 +21,7 @@ type Entry = {
 
 const sharesOf = ([a, b]: [number, number]): [number, number] => {
   const top = Math.max(a, b) || 1
-  return [(100 * a) / top, (100 * b) / top]
+  return [a / top, b / top]
 }
 
 function Pairs({ entries, columns }: { entries: Entry[]; columns: 2 | 3 }) {
@@ -28,7 +29,7 @@ function Pairs({ entries, columns }: { entries: Entry[]; columns: 2 | 3 }) {
   return (
     <Cells columns={columns}>
       {entries.map(({ key, label, pair, share, range, missing }) => (
-        <Duel
+        <Pair
           key={key}
           label={label}
           names={[t('Without', 'Sem'), t('With', 'Com')]}

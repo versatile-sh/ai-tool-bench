@@ -1,5 +1,6 @@
-import { styleOf, Verdict } from '../../kit/figures.tsx'
-import { toolName } from '../../kit/tools.tsx'
+import { Verdict } from '../../figures/figures.tsx'
+import { vars } from '../../kit/cx.ts'
+import { toolName } from '../../figures/tools.tsx'
 import { Gauge } from '../gauge.tsx'
 import { useSwing } from '../home/use-swing.ts'
 import { useLanguage } from '../use-language.ts'
@@ -22,7 +23,7 @@ export function Pusher({ of: { tool, tone, answer, rows, once } }: { of: Tool })
     : pasted && t(`${pasted} only when pasted, and loses something`, `${pasted} só ao colar, e perde algo`)
   return (
     <div className="lp-pusher" data-tone={tone}>
-      <div aria-hidden="true" style={styleOf({ '--side': back ? -1 : 1 })}>
+      <div aria-hidden="true" style={vars({ '--side': back ? -1 : 1 })}>
         <Gauge at={back ? 180 - angle : angle} pose={{ ...pose, since: 90 }} />
       </div>
       <p>

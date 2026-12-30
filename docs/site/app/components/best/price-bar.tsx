@@ -1,7 +1,9 @@
 import type { PriceParts } from '../../../src/data/ceilings.ts'
 import type { Words } from '../../../src/data/status.ts'
-import { whenSeen } from '../../kit/index.tsx'
-import { vars } from '../../kit/vars.ts'
+import { whenSeen } from '../../figures/motion.tsx'
+import { vars } from '../../kit/cx.ts'
+import { Facts } from '../../kit/page.tsx'
+import '../../kit/styles/stage.css'
 import { useLanguage } from '../use-language.ts'
 import { ofPrice, soonAfterWords } from './words.ts'
 
@@ -31,13 +33,13 @@ const PARTS: { part: keyof PriceParts; name: Words; what: Words }[] = [
   },
 ]
 
-/** Where the price of a usual job goes: one bar in four pieces, and under each piece its number and its name. */
+/** Where the price of a usual job goes: one groove with four pieces, and under each piece its number and its name. */
 export function PriceBar({ parts }: { parts: PriceParts }) {
   const { language } = useLanguage()
   const widths = PARTS.map(({ part }) => `minmax(0, ${parts[part]}fr)`).join(' ')
   return (
     <div className="price-parts" style={vars({ '--widths': widths })}>
-      <div className="price-bar" aria-hidden="true">
+      <div className="price-bar k-groove" aria-hidden="true">
         {PARTS.map(({ part }) => (
           <i key={part} className="k-grow" data-price={part} ref={whenSeen} />
         ))}
@@ -57,16 +59,13 @@ export function PriceBar({ parts }: { parts: PriceParts }) {
 export function PriceWords({ soon }: { soon?: number }) {
   const { language } = useLanguage()
   return (
-    <dl className="price-words">
-      {PARTS.map(({ part, name, what }) => (
-        <div key={part}>
-          <dt>{name[language]}</dt>
-          <dd>
-            {what[language]}
-            {part === 'beginning' && soon !== undefined && `; ${soonAfterWords(language, soon)}`}
-          </dd>
-        </div>
-      ))}
-    </dl>
+    <Facts
+      items={PARTS.map(({ part, name, what }) => [
+        name[language],
+        part === 'beginning' && soon !== undefined
+          ? `${what[language]}; ${soonAfterWords(language, soon)}`
+          : what[language],
+      ])}
+    />
   )
 }

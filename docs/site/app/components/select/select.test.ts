@@ -597,7 +597,7 @@ describe('the page for somebody who never heard of it', () => {
       for (const words of [CLAIM, BETWEEN]) expect(html).toContain(words[language])
       expect(html).not.toContain(WHAT[language])
       expect(ASKED.map(({ answer }) => answer)).toContain(WHAT)
-      expect(html.match(/k-primary/g) ?? []).toHaveLength(1)
+      expect(html.match(/data-kind="main"/g) ?? []).toHaveLength(1)
       expect(html).toContain(`href="${prefix}${partPath('install')}#${CARD}"`)
     }
   })
@@ -618,7 +618,7 @@ describe('the page for somebody who never heard of it', () => {
     for (const part of PARTS.slice(1)) {
       const html = drawn(partPath(part), card(part))
       expect(opened(html)).toBe(part)
-      expect(html).toContain(`aria-current="page" href="${partPath(part)}"`)
+      expect(html).toContain(`aria-current="page" class="k-segment" href="${partPath(part)}"`)
     }
   })
 

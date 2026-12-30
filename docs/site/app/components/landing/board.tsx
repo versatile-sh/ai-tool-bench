@@ -1,7 +1,8 @@
 import type { KeyboardEvent } from 'react'
 import { Link } from 'react-router'
-import { Dot, placeIn, styleOf, Verdict } from '../../kit/figures.tsx'
-import { ToolMark, toolName } from '../../kit/tools.tsx'
+import { Dot, placeIn, Verdict } from '../../figures/figures.tsx'
+import { vars } from '../../kit/cx.ts'
+import { ToolMark, toolName } from '../../figures/tools.tsx'
 import { WITH_CATCH, type Tone } from '../../../src/data/tone.ts'
 import { useLanguage } from '../use-language.ts'
 import type { Tool } from './data.server.ts'
@@ -87,7 +88,7 @@ export function Board({
   return (
     <figure
       className="lp-board k-card"
-      style={styleOf({ '--zero': `${place(0)}%` })}
+      style={vars({ '--zero': `${place(0)}%` })}
       onKeyDown={(event) => walk(event, () => pick.pick(undefined))}
       aria-label={t(
         'Change in the price of one job with each tool',
@@ -126,7 +127,7 @@ export function Board({
                     <span className="lp-bar" aria-hidden="true">
                       <i
                         data-tone={tone}
-                        style={styleOf({
+                        style={vars({
                           '--from': `${Math.min(at, place(0))}%`,
                           '--long': `${Math.abs(at - place(0))}%`,
                         })}

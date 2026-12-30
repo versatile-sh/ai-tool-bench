@@ -1,4 +1,4 @@
-import { Panel, Cells } from '../../kit/index.tsx'
+import { Panel, Cells } from '../../figures/panel.tsx'
 import { displayTool } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
 import { Command } from './command.tsx'
@@ -67,7 +67,7 @@ export function Proof({ data }: { data: ProofData }) {
       >
         <ol className="how-chain">
           {chain.map((step) => (
-            <li key={step.name}>
+            <li key={step.name} className="k-slab">
               <h3>{step.name}</h3>
               <p>{step.text}</p>
               <a href={step.file.url}>{step.file.path}</a>

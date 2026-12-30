@@ -1,7 +1,8 @@
 import { Fragment, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { int } from '../../../src/format.ts'
-import { Words } from '../../kit/index.tsx'
+import { Words } from '../../figures/state.tsx'
+import { Facts as Table } from '../../kit/page.tsx'
 import { TwoBars } from '../two-bars.tsx'
 import { useLanguage } from '../use-language.ts'
 import { decidedBy } from './badges.ts'
@@ -81,19 +82,10 @@ function Simpler({ row }: { row: Row }) {
 type Fact = [name: string, said: ReactNode]
 
 /** What is known in a few words each; a fact without words is left out. */
-export const Facts = ({ of }: { of: Fact[] }) => (
-  <dl>
-    {of.map(
-      ([name, said]) =>
-        said && (
-          <div key={name}>
-            <dt>{name}</dt>
-            <dd>{said}</dd>
-          </div>
-        ),
-    )}
-  </dl>
-)
+export function Facts({ of }: { of: Fact[] }) {
+  const known = of.filter(([, said]) => said)
+  return known.length > 0 && <Table items={known} />
+}
 
 /** Everything else about a choice: the sentence, what is missing, how far it came and the way to its test. */
 export function Behind({

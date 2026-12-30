@@ -1,52 +1,37 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type KeyboardEvent,
-  type PointerEvent,
-} from 'react'
+import { useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { Link } from 'react-router'
 import { int } from '../../../src/format.ts'
-import { CommandLine, Ink } from '../../kit/index.tsx'
-import { LOST } from '../../kit/painted.ts'
+import { CommandLine, Ink } from '../../figures/code.tsx'
+import { LOST } from '../../figures/painted.ts'
+import { vars } from '../../kit/cx.ts'
+import { Badge } from '../../kit/marks.tsx'
+import { Facts } from '../../kit/page.tsx'
+import { Segmented } from '../../kit/segmented.tsx'
+import { Count } from '../../kit/swap.tsx'
 import { displayTool } from '../bench.tsx'
-import { useLanguage } from '../use-language.ts'
+import { Roll } from '../roll.tsx'
 import { filledBy } from '../scales.ts'
+import { useLanguage } from '../use-language.ts'
 import type { LensExample, LensRow } from './data.server.ts'
 import './lens.css'
 
-const never = () => () => {}
+/** So many facts are shown one by one as beads; more of them are one roll. */
+const BEADS = 24
 
-/** Whether the page runs its script: the still picture is what a reader without it gets. */
-const useLive = (): boolean =>
-  useSyncExternalStore(
-    never,
-    () => true,
-    () => false,
-  )
-
-const NUDGE = { first: 1800, up: 60, top: 450, down: 120, rows: 5 }
-
-/** Moves the line a few rows up and back, once, to show that it can be moved. */
-function useNudge(on: boolean, end: number, move: (next: number) => void) {
-  useEffect(() => {
-    if (!on || matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {}
-    const turn = Math.max(0, end - NUDGE.rows)
-    let at = end
-    let way = -1
-    let timer = 0
-    const step = () => {
-      at += way
-      move(at)
-      if (at === turn) way = 1
-      if (at < end) timer = window.setTimeout(step, way < 0 ? NUDGE.up : at === turn ? NUDGE.top : NUDGE.down)
-    }
-    timer = window.setTimeout(step, NUDGE.first)
-    return () => clearTimeout(timer)
-  }, [on, end, move])
-}
+/** Puts the line on top of the row under it, and again when the rows change their height. Give it as `ref`. */
+const standsOn =
+  (above: number) =>
+  (line: HTMLDivElement | null): (() => void) | undefined => {
+    const rows = line?.previousElementSibling
+    if (!line || !(rows instanceof HTMLElement)) return undefined
+    const watcher = new ResizeObserver(() => {
+      const row = rows.children.item(above)
+      const top = row instanceof HTMLElement ? row.offsetTop : rows.offsetTop + rows.offsetHeight
+      line.style.translate = `0 ${top}px`
+    })
+    watcher.observe(rows)
+    return () => watcher.disconnect()
+  }
 
 const ruled = (text: string): true | undefined => /([-=_])\1{5}/.test(text) || undefined
 
@@ -89,7 +74,7 @@ function Row({ row, after, edge }: { row: LensRow; after: boolean; edge: boolean
         )}
       </span>
       {broken && lost > 0 && (
-        <em>
+        <Badge tone="bad">
           {row.was?.runs.includes(LOST)
             ? t(
                 `${int(language, lost)} lost`,
@@ -99,7 +84,7 @@ function Row({ row, after, edge }: { row: LensRow; after: boolean; edge: boolean
                 `${int(language, lost)} lost above`,
                 `${int(language, lost)} ${lost === 1 ? 'perdido' : 'perdidos'} acima`,
               )}
-        </em>
+        </Badge>
       )}
     </li>
   )
@@ -111,7 +96,7 @@ const charsAt = (rows: LensRow[], above: number): number =>
 const factsAt = (rows: LensRow[], wanted: number, above: number): number =>
   rows.slice(0, above).reduce((left, row) => left - (row.facts[0] - row.facts[1]), wanted)
 
-/** The whole text as one long bar; what is no longer read is green, or amber where facts went with it. */
+/** What the AI reads as one long roll; the empty part of its groove is green, or amber where facts went with it. */
 function Amount({ example, above }: { example: LensExample; above: number }) {
   const { t, language } = useLanguage()
   const { rows, characters, tokens, facts } = example
@@ -119,28 +104,43 @@ function Amount({ example, above }: { example: LensExample; above: number }) {
   const fewer = characters[0] - chars
   const left = facts && factsAt(rows, facts.wanted, above)
   const doubted = facts !== undefined && left !== undefined && left < facts.wanted
+  const digits = (value: number): number => int(language, value).length
   return (
-    <div className="lens-amount">
-      <p className="la-read">
-        <b>{int(language, chars)}</b>
+    <div className="lens-amount" style={vars({ '--wide': digits(Math.max(...characters)) })}>
+      <p>
+        <b>
+          <Count>{int(language, chars)}</Count>
+        </b>
         <span>{t('characters the AI reads', 'caracteres que a IA lê')}</span>
       </p>
       <p className="la-gone" data-none={fewer <= 0 || undefined} data-doubt={doubted || undefined}>
-        <b>{int(language, Math.abs(fewer))}</b>
+        <b>
+          <Count>{int(language, Math.abs(fewer))}</Count>
+        </b>
         <span>{fewer < 0 ? t('more', 'a mais') : t('fewer', 'a menos')}</span>
       </p>
       {facts && left !== undefined && (
-        <p className="la-facts" data-lost={doubted || undefined}>
+        <p
+          className="la-facts"
+          data-lost={doubted || undefined}
+          style={vars({ '--of': digits(facts.wanted) })}
+        >
           <b>
-            {int(language, left)}
+            <Count>{int(language, left)}</Count>
             <small>/{int(language, facts.wanted)}</small>
           </b>
           <span>{t('facts kept', 'fatos mantidos')}</span>
-          <span className="lens-pips" aria-hidden="true">
-            {facts.list.map((fact, index) => (
-              <i key={index} data-gone={(fact.lost && fact.row < above) || undefined} title={fact.text} />
-            ))}
-          </span>
+          {facts.list.length > BEADS ? (
+            <Roll share={left / facts.wanted} clay="pigment" />
+          ) : (
+            <span className="jb-marks" aria-hidden="true">
+              {facts.list.map((fact, index) => (
+                <span key={index} data-gone={(fact.lost && fact.row < above) || undefined} title={fact.text}>
+                  <i className="k-bead" data-tone="pigment" />
+                </span>
+              ))}
+            </span>
+          )}
         </p>
       )}
       <p className="la-billed">
@@ -152,7 +152,7 @@ function Amount({ example, above }: { example: LensExample; above: number }) {
         data-doubt={doubted || undefined}
         aria-hidden="true"
       >
-        <i style={{ transform: `translateX(${filledBy(chars, characters) * 100}%)` }} />
+        <Roll share={filledBy(chars, characters)} clay={above > 0 ? 'pigment' : 'block'} />
       </span>
     </div>
   )
@@ -160,6 +160,13 @@ function Amount({ example, above }: { example: LensExample; above: number }) {
 
 const onGrip = (target: EventTarget): boolean =>
   target instanceof Element && target.closest('.lens-grip') !== null
+
+/** Holds the pointer for the whole stage while the line follows it. A finger scrolls the page unless it is on the grip. */
+const hold = (event: PointerEvent<HTMLDivElement>): void => {
+  if (event.button !== 0 || (event.pointerType === 'touch' && !onGrip(event.target))) return
+  event.preventDefault()
+  event.currentTarget.setPointerCapture(event.pointerId)
+}
 
 const KEYS: Record<string, number> = {
   ArrowDown: 1,
@@ -170,71 +177,25 @@ const KEYS: Record<string, number> = {
   PageUp: -5,
 }
 
+type Shown = 'without' | 'with' | ''
+
 /**
  * The output of one real command, with a line that the reader moves between the text and what a tool leaves
- * of it. It opens with the tool applied; `demo` nudges the line once. It takes any `lensExample`.
+ * of it. It opens with the tool applied and takes any `lensExample`.
  */
-export function Lens({ example, demo = false }: { example: LensExample; demo?: boolean }) {
+export function Lens({ example }: { example: LensExample }) {
   const { t, path } = useLanguage()
   const { rows, tool, facts, commands } = example
   const name = displayTool(tool)
   const count = rows.length
-  const live = useLive()
-  const flip = useId()
   const [above, setAbove] = useState(count)
-  const [held, setHeld] = useState(false)
-  const [seen, setSeen] = useState(false)
-  const list = useRef<HTMLOListElement>(null)
-  const line = useRef<HTMLDivElement>(null)
-  const dragging = useRef(false)
+  const shown: Shown = above === 0 ? 'without' : above === count ? 'with' : ''
 
-  useNudge(demo && seen && !held, count, setAbove)
+  const go = (next: number) => setAbove(Math.max(0, Math.min(count, next)))
 
-  useEffect(() => {
-    const element = list.current
-    if (!element) return () => {}
-    const watcher = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return
-        setSeen(true)
-        watcher.disconnect()
-      },
-      { threshold: 0.5 },
-    )
-    watcher.observe(element)
-    return () => watcher.disconnect()
-  }, [])
-
-  useEffect(() => {
-    const element = list.current
-    if (!element) return () => {}
-    const place = () => {
-      const row = element.children.item(above)
-      const top = row instanceof HTMLElement ? row.offsetTop : element.offsetTop + element.offsetHeight
-      if (line.current) line.current.style.transform = `translateY(${top}px)`
-    }
-    place()
-    const watcher = new ResizeObserver(place)
-    watcher.observe(element)
-    return () => watcher.disconnect()
-  }, [above])
-
-  const go = (next: number) => {
-    setHeld(true)
-    setAbove(Math.max(0, Math.min(count, next)))
-  }
-
-  const follow = (y: number) => {
-    const items = [...(list.current?.children ?? [])]
+  const follow = (stage: HTMLElement, y: number) => {
+    const items = [...stage.querySelectorAll('li')]
     go(items.filter((item) => item.getBoundingClientRect().top + item.clientHeight / 2 < y).length)
-  }
-
-  const down = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || (event.pointerType === 'touch' && !onGrip(event.target))) return
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    dragging.current = true
-    setHeld(true)
   }
 
   const key = (event: KeyboardEvent) => {
@@ -266,40 +227,43 @@ export function Lens({ example, demo = false }: { example: LensExample; demo?: b
     .join(', ')
 
   return (
-    <div className="lens" data-tool={tool} data-live={live || undefined}>
-      <dl className="lens-commands">
-        <div data-side="with" data-active={above > 0 || undefined}>
-          <dt>{t(`With ${name}`, `Com ${name}`)}</dt>
-          <dd>
-            <CommandLine of={commands[1]} />
-          </dd>
-        </div>
-        <div data-side="without" data-active={above < count || undefined}>
-          <dt>{t('Without', 'Sem')}</dt>
-          <dd>
-            <CommandLine of={commands[0]} />
-          </dd>
-        </div>
-      </dl>
+    <div className="lens" data-tool={tool}>
+      <Facts
+        items={[
+          [
+            <span key="with" data-active={above > 0 || undefined}>
+              {t(`With ${name}`, `Com ${name}`)}
+            </span>,
+            <CommandLine key="with" of={commands[1]} />,
+          ],
+          [
+            <span key="without" data-active={above < count || undefined}>
+              {t('Without', 'Sem')}
+            </span>,
+            <CommandLine key="without" of={commands[0]} />,
+          ],
+        ]}
+      />
       <Amount example={example} above={above} />
       <div
         className="lens-stage"
-        onPointerDown={down}
-        onPointerMove={(event) => dragging.current && follow(event.clientY)}
-        onPointerUp={() => (dragging.current = false)}
-        onPointerCancel={() => (dragging.current = false)}
-        onClick={(event) => {
-          if (!onGrip(event.target)) follow(event.clientY)
+        onPointerDown={hold}
+        onPointerMove={({ currentTarget, pointerId, clientY }) => {
+          if (currentTarget.hasPointerCapture(pointerId)) follow(currentTarget, clientY)
+        }}
+        onClick={({ currentTarget, target, clientY }) => {
+          if (!onGrip(target)) follow(currentTarget, clientY)
         }}
       >
-        <ol className="lens-rows" ref={list} aria-hidden="true">
+        <ol className="lens-rows" aria-hidden="true">
           {rows.map((row, index) => (
             <Row key={index} row={row} after={index < above} edge={index === above} />
           ))}
         </ol>
-        <div className="lens-line" ref={line}>
+        <div className="lens-line" ref={standsOn(above)}>
           <div
-            className="lens-grip"
+            className="lens-grip k-slab"
+            data-tone="block"
             role="slider"
             tabIndex={0}
             aria-orientation="vertical"
@@ -320,7 +284,7 @@ export function Lens({ example, demo = false }: { example: LensExample; demo?: b
           </div>
         </div>
       </div>
-      <p className="lens-hidden">
+      <p className="p-hidden">
         {lostNames
           ? t(`Lost with ${name}: ${lostNames}.`, `Perdido com ${name}: ${lostNames}.`)
           : t('Nothing the test looks for is lost here.', 'Aqui não se perde nada do que o teste procura.')}
@@ -331,24 +295,18 @@ export function Lens({ example, demo = false }: { example: LensExample; demo?: b
         <span>{t('A fact is something the test looks for.', 'Um fato é algo que o teste procura.')}</span>
       </p>
       <div className="lens-foot">
-        <fieldset className="lens-flip">
-          <legend>{t('Show', 'Mostrar')}</legend>
-          <label>
-            <input type="radio" name={flip} value="without" checked={above === 0} onChange={() => go(0)} />
-            {t('Without', 'Sem')}
-          </label>
-          <label>
-            <input
-              type="radio"
-              name={flip}
-              value="with"
-              checked={above === count}
-              onChange={() => go(count)}
-            />
-            {t(`With ${name}`, `Com ${name}`)}
-          </label>
-        </fieldset>
-        <Link to={path(example.href)}>{t('Both whole texts', 'Os dois textos inteiros')}</Link>
+        <Segmented<Shown>
+          label={t('Show', 'Mostrar')}
+          choices={[
+            { value: 'without', label: t('Without', 'Sem') },
+            { value: 'with', label: t(`With ${name}`, `Com ${name}`) },
+          ]}
+          value={shown}
+          onChange={(side) => go(side === 'with' ? count : 0)}
+        />
+        <Link className="k-link" to={path(example.href)}>
+          {t('Both whole texts', 'Os dois textos inteiros')}
+        </Link>
       </div>
     </div>
   )

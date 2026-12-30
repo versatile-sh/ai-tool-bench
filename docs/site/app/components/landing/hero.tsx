@@ -1,6 +1,8 @@
-import { Button } from '../../kit/index.tsx'
-import { Marked, Underlined } from '../../kit/marks.tsx'
-import { Versatile } from '../../kit/versatile.tsx'
+import { ProgramMark } from '../../figures/program-mark.tsx'
+import { Button } from '../../kit/button.tsx'
+import { clay } from '../../kit/clay-pieces.ts'
+import { Clay } from '../../kit/clay.tsx'
+import { FirstWords, Marked, Underlined } from '../../kit/marks.tsx'
 import { useLanguage } from '../use-language.ts'
 import { PROGRAM, PROGRAM_PAGE } from '../../../src/data/program.ts'
 import { bestOf } from '../five/numbers.ts'
@@ -31,9 +33,10 @@ export function Hero({
   const shown = tools.find(({ tool }) => tool === pick.picked) ?? bestOf(tools)
   return (
     <section className="lp-hero">
-      <p className="lp-by">
-        <Versatile />
-      </p>
+      <Clay className="lp-clay" piece={clay.gauge} size="clamp(7rem, 14vw, 10rem)" first arrives />
+      <a className="lp-by" href="https://versatile.sh">
+        <FirstWords>benchmark</FirstWords>
+      </a>
       <h1 className="lp-title">
         {before}
         <Underlined>{under}</Underlined>
@@ -49,10 +52,11 @@ export function Hero({
       </p>
       <div className="lp-call">
         <p className="lp-doors">
-          <Button primary icon="program" to={path(PROGRAM_PAGE)}>
+          <Button main size="large" href={path(PROGRAM_PAGE)}>
+            <ProgramMark />
             {USE[language]}
           </Button>
-          <Button icon="flask" href={repository}>
+          <Button size="large" icon="flask" href={repository}>
             {t('Test your own tool', 'Teste sua ferramenta')}
           </Button>
         </p>

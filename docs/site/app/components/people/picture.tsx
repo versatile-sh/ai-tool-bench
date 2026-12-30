@@ -1,4 +1,4 @@
-import { vars } from '../../kit/vars.ts'
+import { vars } from '../../kit/cx.ts'
 import { Icon } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Sign, Step } from './checks.ts'

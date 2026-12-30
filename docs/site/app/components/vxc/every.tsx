@@ -1,5 +1,6 @@
 import { amounts } from '../../../src/data/duel.ts'
 import { int } from '../../../src/format.ts'
+import { Fold } from '../../figures/fold.tsx'
 import { useLanguage } from '../use-language.ts'
 import { timesOf } from './bars.tsx'
 import type { Race } from './data.server.ts'
@@ -39,13 +40,12 @@ export function Every({ race }: { race: Race }) {
   const count = int(language, rows.length)
   const other = int(language, rows.filter(({ same }) => !same).length)
   return (
-    <details>
-      <summary>
-        {t(
-          `All ${count} repositories, ${other} with other findings`,
-          `Os ${count} repositórios, ${other} com outros avisos`,
-        )}
-      </summary>
+    <Fold
+      title={t(
+        `All ${count} repositories, ${other} with other findings`,
+        `Os ${count} repositórios, ${other} com outros avisos`,
+      )}
+    >
       <table className="vxc-table">
         <thead>
           <tr>
@@ -82,6 +82,6 @@ export function Every({ race }: { race: Race }) {
           ))}
         </tbody>
       </table>
-    </details>
+    </Fold>
   )
 }

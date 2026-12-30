@@ -2,7 +2,7 @@ import { Coded } from '../select/line.tsx'
 import type { SwitchOn } from '../../../src/data/short-outputs.server.ts'
 import { isFlavor, LENGTHS } from '../../../src/data/flavor-lengths.ts'
 import { int } from '../../../src/format.ts'
-import { State } from '../../kit/index.tsx'
+import { State } from '../../figures/state.tsx'
 import { lengthWords } from '../flavors/words.ts'
 import { useLanguage } from '../use-language.ts'
 import './switch-on.css'
@@ -13,7 +13,7 @@ function Cells({ of }: { of: SwitchOn }) {
   return (
     <ul className="sw-cells">
       {of.commands.map(({ command, plain, short, of: all }) => (
-        <li key={command} data-fewer={short < plain || undefined}>
+        <li key={command} className="k-slab" data-fewer={short < plain || undefined}>
           <code>{command}</code>{' '}
           {isFlavor(command) && (
             <span className="sw-length">{lengthWords(language, LENGTHS[command]).short}</span>

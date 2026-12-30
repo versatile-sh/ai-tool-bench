@@ -7,7 +7,7 @@ import type {
   Phase,
   Taken,
 } from '../../../src/data/scorecard.ts'
-import type { Share } from '../../kit/state.tsx'
+import type { Share } from '../../figures/state.tsx'
 import { mostOnlyWords } from '../../../src/data/answers.ts'
 import { isSlight } from '../../../src/data/duel.ts'
 import { excludedOf } from '../../../src/data/excluded.ts'

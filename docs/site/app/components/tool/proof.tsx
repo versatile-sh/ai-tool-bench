@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { decimal, int } from '../../../src/format.ts'
-import { Facts, Panel } from '../../kit/index.tsx'
-import { Icon } from '../bench.tsx'
+import { Command } from '../../kit/command.tsx'
+import { Facts } from '../../kit/page.tsx'
+import { Fold } from '../../figures/fold.tsx'
+import { Panel } from '../../figures/panel.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { Proof, ToolHead } from './data.server.ts'
 import { NOT_RELEASED } from '../../../src/data/release.ts'
@@ -26,7 +28,7 @@ const sentences = (text: string): ReactNode =>
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="t-block">
+    <section className="t-block k-card">
       <h3>{title}</h3>
       {children}
     </section>
@@ -86,13 +88,9 @@ function Rows({ rows }: { rows: ReactNode[] }) {
     <>
       <ul className="t-texts">{rows.slice(0, OPEN)}</ul>
       {rest > 0 && (
-        <details>
-          <summary>
-            <Icon name="down" />
-            {t(`Show ${rest} more`, `Mostrar mais ${rest}`)}
-          </summary>
+        <Fold title={t(`Show ${rest} more`, `Mostrar mais ${rest}`)}>
           <ul className="t-texts">{rows.slice(OPEN)}</ul>
-        </details>
+        </Fold>
       )}
     </>
   )
@@ -182,9 +180,11 @@ export function ProofPanel({ proof, head }: { proof: Proof; head: ToolHead }) {
       <Block title={t('Run it again', 'Rode de novo')}>
         {proof.replay.map(({ command, note }) => (
           <div key={command}>
-            <pre>
-              <code>{command}</code>
-            </pre>
+            <Command
+              text={command}
+              copy={t('Copy the command', 'Copiar o comando')}
+              copied={t('Copied', 'Copiado')}
+            />
             {note && <p>{note[language]}</p>}
           </div>
         ))}

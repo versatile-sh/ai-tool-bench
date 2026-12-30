@@ -1,5 +1,5 @@
 import { PROGRAM, PROGRAM_ID } from '../../src/data/program.ts'
-import { ToolMark } from '../kit/tools.tsx'
+import { ToolMark } from '../figures/tools.tsx'
 type Translate = (en: string, pt: string) => string
 
 const paths = {

@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router'
 import { rises, sortWord, type Column, type Sort } from '../../../src/data/proofs.ts'
-import { Phosphor } from '../../kit/phosphor.tsx'
+import { RoundButton } from '../../kit/button.tsx'
+import { Icon } from '../../kit/icon.tsx'
 import { useHydrated } from '../use-hydrated.ts'
 import { useLanguage } from '../use-language.ts'
 
@@ -27,16 +28,6 @@ export type Sorting = {
   table: string
 }
 
-const directionOf = (sort: Sort): 'ascending' | 'descending' => (rises(sort) ? 'ascending' : 'descending')
-
-function Arrow({ of }: { of?: Sort }) {
-  return (
-    <svg className="s-arrow" viewBox="0 0 8 8" aria-hidden="true" data-direction={of && directionOf(of)}>
-      <path d="M4 1.5 7.25 6.5H.75Z" />
-    </svg>
-  )
-}
-
 /** A click sorts by the head with its best on top, and the same head once more turns the list round. */
 function SortLink({
   head,
@@ -54,14 +45,17 @@ function SortLink({
   const word = next.by === first.by && next.back === first.back ? undefined : sortWord(next)
   return (
     <Link
+      className="k-popup-item"
       to={asked(key, word)}
       aria-current={on ? 'true' : undefined}
+      data-selected={on || undefined}
+      data-rises={(on && rises(sort)) || undefined}
       preventScrollReset
       replace
       onClick={onClick && ((event) => onClick(event.currentTarget))}
     >
       {label(head)}
-      <Arrow of={on ? sort : undefined} />
+      {on && <Icon name="caret-down" />}
     </Link>
   )
 }
@@ -76,10 +70,8 @@ export function SortChoice({ sorting }: { sorting: Sorting }) {
   const said = `${t('Sort by', 'Ordenar por')}: ${label(sort.by)}`
   return (
     <div className="s-sortby" data-unwritten>
-      <button type="button" className="k-button" popoverTarget={menu} title={said} aria-label={said}>
-        <Phosphor name="swap" />
-      </button>
-      <ul id={menu} popover="auto" aria-label={t('Sort by', 'Ordenar por')}>
+      <RoundButton icon="swap" label={said} size="small" popoverTarget={menu} />
+      <ul className="k-popup" id={menu} popover="auto" aria-label={t('Sort by', 'Ordenar por')}>
         {heads.map((head) => (
           <li key={head}>
             <SortLink head={head} sorting={sorting} onClick={shut} />

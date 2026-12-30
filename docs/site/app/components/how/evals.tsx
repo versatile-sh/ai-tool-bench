@@ -1,8 +1,13 @@
+import { RouteLink } from '../../kit/router/route-link.tsx'
 import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import { int } from '../../../src/format.ts'
-import { Badge, Button, Facts, Panel } from '../../kit/index.tsx'
-import { vars } from '../../kit/vars.ts'
+import { Badge } from '../../kit/marks.tsx'
+import { Button } from '../../kit/button.tsx'
+import { Count } from '../../kit/swap.tsx'
+import { Facts } from '../../kit/page.tsx'
+import { Panel } from '../../figures/panel.tsx'
+import { vars } from '../../kit/cx.ts'
 import { displayTool } from '../bench.tsx'
 import { useLanguage } from '../use-language.ts'
 import { HIDDEN } from './claude.ts'
@@ -12,8 +17,6 @@ import { More } from './more.tsx'
 import { Fixed } from './pairs.tsx'
 
 type Kind = EvalsData['kinds'][number]['kind']
-
-const FILLED = 0.999
 
 /** How far one stroke is filled: by its own job, or up to the known total when the source tells nothing more. */
 const fillOf = ({ shares, passed, total }: Opened['strips'][number], index: number): number => {
@@ -30,29 +33,26 @@ function Strip({ strip }: { strip: Opened['strips'][number] }) {
       <dt>{displayTool(strip.name[language])}</dt>
       <dd>
         <span
-          className="how-ticks"
+          className="how-ticks k-groove"
           data-checked={passed !== undefined || undefined}
           style={vars({ '--count': strip.shares.length })}
           aria-hidden="true"
         >
-          {strip.shares.map((_, index) => {
-            const fill = fillOf(strip, index)
-            return (
-              <i
-                key={index}
-                data-part={fill < FILLED || undefined}
-                style={vars({ '--share': Math.round(fill * 100) / 100 })}
-              />
-            )
-          })}
+          {strip.shares.map((_, index) => (
+            <i key={index} style={vars({ '--share': Math.round(fillOf(strip, index) * 100) / 100 })} />
+          ))}
         </span>
         <b>
-          {passed !== undefined && total !== undefined
-            ? t(
+          {passed !== undefined && total !== undefined ? (
+            <Count>
+              {t(
                 `${int(language, passed)} of ${int(language, total)}`,
                 `${int(language, passed)} de ${int(language, total)}`,
-              )
-            : t('no check', 'sem conferência')}
+              )}
+            </Count>
+          ) : (
+            t('no check', 'sem conferência')
+          )}
         </b>
       </dd>
     </div>
@@ -105,7 +105,7 @@ function Detail({ entry }: { entry: Opened }) {
       title={entry.name[language]}
       note={displayTool(entry.tool)}
       actions={
-        <Button primary icon="list-checks" to={path(entry.page)}>
+        <Button main icon="list-checks" href={path(entry.page)}>
           {t('See the result', 'Ver o resultado')}
         </Button>
       }
@@ -196,16 +196,15 @@ function Row({ to, open, name, count }: RowProps) {
   const { path } = useLanguage()
   return (
     <li>
-      <Link
+      <RouteLink
         to={path(`/how/evals/${to}`)}
         aria-current={open ? 'true' : undefined}
         preventScrollReset
         onClick={toTop}
-        prefetch="intent"
       >
         <span>{name}</span>
         <small>{count}</small>
-      </Link>
+      </RouteLink>
     </li>
   )
 }

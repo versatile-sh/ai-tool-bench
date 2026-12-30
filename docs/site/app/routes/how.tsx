@@ -10,7 +10,9 @@ import { Proof } from '../components/how/proof.tsx'
 import { isTab } from '../components/how/tabs.ts'
 import { ProgramCall } from '../components/select/call.tsx'
 import { useLanguage } from '../components/use-language.ts'
-import { PageHead, Tabs, Underlined } from '../kit/index.tsx'
+import { PageHead } from '../figures/page.tsx'
+import { Tabs } from '../figures/tabs.tsx'
+import { Underlined } from '../kit/marks.tsx'
 import '../styles/how.css'
 import type { Route } from './+types/how'
 
@@ -79,7 +81,7 @@ export default function How({ loaderData }: Route.ComponentProps) {
     },
   ]
   return (
-    <div className="p-page p-cards how">
+    <div className="k-page p-cards how">
       <PageHead
         name={
           <>

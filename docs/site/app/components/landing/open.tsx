@@ -1,5 +1,7 @@
 import { Link } from 'react-router'
-import { Button } from '../../kit/index.tsx'
+import { Button } from '../../kit/button.tsx'
+import { clay } from '../../kit/clay-pieces.ts'
+import { Clay } from '../../kit/clay.tsx'
 import { int } from '../../../src/format.ts'
 import { useLanguage } from '../use-language.ts'
 import type { LandingData } from './data.server.ts'
@@ -32,10 +34,9 @@ export function Open({ data }: { data: Pick<LandingData, 'claude' | 'examples' |
     ['/vxc', 'VXC', t('our Go tools against the usual ones', 'nossas ferramentas Go contra as usuais')],
   ]
   return (
-    <section className="lp-part lp-open k-card" aria-labelledby="lp-open">
-      <h2 id="lp-open" className="k-titled">
-        {t('Test your own tool', 'Teste sua ferramenta')}
-      </h2>
+    <section className="lp-part lp-open" aria-labelledby="lp-open">
+      <Clay piece={clay.toolboxTiny} size="4rem" />
+      <h2 id="lp-open">{t('Test your own tool', 'Teste sua ferramenta')}</h2>
       <p>
         {t(
           'bench is open. Every job and every number is there to check and to run again.',

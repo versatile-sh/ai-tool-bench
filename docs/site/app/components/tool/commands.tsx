@@ -1,6 +1,7 @@
-import { Link } from 'react-router'
+import { RouteLink } from '../../kit/router/route-link.tsx'
 import { int, percent } from '../../../src/format.ts'
-import { CommandLine, State } from '../../kit/index.tsx'
+import { CommandLine } from '../../figures/code.tsx'
+import { State } from '../../figures/state.tsx'
 import { useLanguage } from '../use-language.ts'
 import type { CommandRow } from './commands.server.ts'
 
@@ -30,7 +31,7 @@ function Row({ row, to, name, options }: { row: CommandRow; to: string; name: st
   const { count, of } = row.lost
   return (
     <li>
-      <Link to={to} prefetch="intent">
+      <RouteLink to={to}>
         <span className="t-cmds-name">
           <CommandLine of={row.command} prompt={false} />
         </span>
@@ -58,7 +59,7 @@ function Row({ row, to, name, options }: { row: CommandRow; to: string; name: st
           )}
         </span>
         {options && <Option row={row} />}
-      </Link>
+      </RouteLink>
     </li>
   )
 }
