@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react'
-import { createPath, useMatch, type To } from 'react-router'
+import { createPath, useMatch, useResolvedPath, type To } from 'react-router'
 import { RouteLink } from '../kit/router/route-link.tsx'
 import './tabs.css'
 
 export type Tab = { to: To; label: ReactNode; count?: number | string; end?: boolean; current?: boolean }
 
-const addressOf = (to: To): string => (typeof to === 'string' ? to : createPath(to))
+const keyOf = (to: To): string => (typeof to === 'string' ? to : createPath(to))
 
 /** One tab. Without `current` it is the chosen one while its address is, or starts, the address of the page. */
 function TabLink({
@@ -14,11 +14,11 @@ function TabLink({
   current,
   children,
 }: Omit<Tab, 'label' | 'count'> & { children: ReactNode }) {
-  const address = addressOf(to)
-  const matched = useMatch({ path: address.split(/[?#]/)[0] || '.', end }) !== null
+  const { pathname, search, hash } = useResolvedPath(to)
+  const matched = useMatch({ path: pathname, end }) !== null
   return (
     <RouteLink
-      to={address}
+      to={`${pathname}${search}${hash}`}
       aria-current={(current ?? matched) ? 'page' : undefined}
       className="k-segment"
       preventScrollReset
@@ -35,7 +35,7 @@ export function Tabs({ items, label, actions }: { items: Tab[]; label: string; a
     <div className="f-tabs">
       <nav aria-label={label} className="k-segmented">
         {items.map(({ label: name, count, ...tab }) => (
-          <TabLink key={addressOf(tab.to)} {...tab}>
+          <TabLink key={keyOf(tab.to)} {...tab}>
             {name}
             {count !== undefined && <small>{count}</small>}
           </TabLink>
