@@ -3,7 +3,7 @@
     <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/assets/banner-hero-phone-dark.svg">
     <source media="(max-width: 600px)" srcset="docs/assets/banner-hero-phone-light.svg">
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-hero-dark.svg">
-    <img src="docs/assets/banner-hero-light.svg" alt="ai-tool-bench: does this tool move the needle? The same job with Claude, without the tool and with it. The picture shows a person who pushes the needle of a gauge from costs more to costs less." width="100%">
+    <img src="docs/assets/banner-hero-light.svg" alt="ai-tool-bench: Do AI tools really make Claude cheaper? The same job with Claude, without the tool and with it." width="100%">
   </picture>
 </p>
 
