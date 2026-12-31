@@ -1,16 +1,16 @@
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS build
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS build
 WORKDIR /app/docs/site
 COPY docs/site/package.json docs/site/bun.lock docs/site/bunfig.toml ./
 RUN bun install --frozen-lockfile
 COPY docs/site ./
 RUN bun run build
 
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS deps
 WORKDIR /app/docs/site
 COPY docs/site/package.json docs/site/bun.lock docs/site/bunfig.toml ./
 RUN bun install --frozen-lockfile --production
 
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
 WORKDIR /app/docs/site
 COPY --from=deps /app/docs/site/node_modules node_modules
 COPY --from=build /app/docs/site/package.json ./
